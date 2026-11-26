@@ -11,7 +11,7 @@ headers of `atlas/build_atlas.py`, `viewer/tests/check_conjecture_reference.py` 
 `viewer/template.html`), the Stata/R code templates, and the browser tests. Sections 6 and 7
 describe that code from its documentation; the effort to port it is therefore an estimate.
 
-**Marked "to measure":** anything about GADM's files or India's unit counts. None of it was
+**Marked "to measure":** anything about GADM's or OCHA's files, or India's unit counts. None of it was
 downloaded for this draft, so no number is given.
 
 ---
@@ -38,7 +38,7 @@ anora/
   pyproject.toml            one Python package, Python 3.12
   src/anora/
     frame/                  boundaries -> units, grid, crosswalk, neighbours, checks
-      providers/            gadm.py, local.py   (one module per boundary source)
+      providers/            gadm.py, ocha.py, local.py   (one module per source)
     ingest/                 points, rasters, tables -> keyed tables      (from layering.py)
     stats/                  estimators                                    (from template.html)
     codegen/                Stata, R, Python scripts from a test spec
@@ -141,12 +141,23 @@ cell count under a cap; the cap is set once the front end's limits are measured 
 
 ### 4.4 Boundary providers
 
-One interface, `fetch(country) -> units at every level, with licence and version`. Two
-implementations in Phase 1:
+One interface, `fetch(country) -> units at every level, with licence and version`. Three
+implementations in Phase 1 (Rauf, 26 November 2026: "have GADM and OCHA"):
 
-- **`gadm`, the default (Rauf's decision, 26 November 2026).**
+- **`gadm`, the default.** Every country.
+- **`ocha`**: the OCHA Common Operational Datasets (COD-AB), fetched from the Humanitarian Data
+  Exchange. Official boundaries with P-codes, and what the Shrines atlas is built on. It exists
+  only for the countries OCHA covers, and each country's dataset carries its own licence and
+  release date; both are read from the dataset's record and written to `sources.tsv`. Which
+  countries it covers, India among them, is to measure. Where a country has no COD-AB, `anora
+  new --provider ocha` stops and says so; it does not fall back to GADM silently.
 - **`local`**: any GeoPackage, shapefile or GeoJSON set the user supplies, with a small mapping
   of which column is the code, the name and the parent.
+
+A project uses one provider, named in `anora.toml`. The two sources draw different units with
+different codes, so they are never mixed within a project, and a layer keyed to one cannot be
+read by a project built on the other. When both exist for a country, `anora new` lists each
+one's levels and unit counts so the choice is made on what they contain.
 
 **Consequences of choosing GADM, which the design has to carry:**
 
@@ -158,8 +169,11 @@ implementations in Phase 1:
    `sources.tsv` when the provider is written.
 2. **Pakistan will not be tested on GADM.** The Shrines atlas is built on OCHA boundaries (577
    tehsils, 160 districts, 7 provinces, via `pkmapr`). GADM's Pakistan units are a different
-   set, so no atlas value could be compared. The parity project therefore uses the `local`
-   provider with the OCHA files. GADM is first exercised on India.
+   set, so no atlas value could be compared. The parity project uses the exact OCHA files the
+   atlas was built from (`pkmapr` 1.4.0's copy), through the `local` provider, because OCHA's
+   current release may have changed since. The `ocha` provider is then run for Pakistan and
+   compared with those files, unit by unit, and every difference reported. GADM is first
+   exercised on India.
 3. **Disputed territory.** How GADM's India and Pakistan files draw Kashmir, and whether the two
    overlap, is to measure before either is relied on. The frame check reports any area claimed
    by two projects' outlines; it does not resolve it.
@@ -281,7 +295,7 @@ Two things to settle before the fixtures are copied:
 ## 9. Phase 1: command line, server, front end
 
 ```
-anora new <folder> --country IND [--provider gadm|local] [--h3 6]
+anora new <folder> --country IND [--provider gadm|ocha|local] [--h3 6]
 anora frame build            fetch, build units / grid / crosswalk / neighbours
 anora frame check            run 4.5; non-zero exit on any FAIL
 anora rebuild                everything, in dependency order, stopping at the first failure
@@ -308,7 +322,8 @@ from those numbers.
 and on a machine without them every skipped test is named in the output.
 
 **Phase 1:** `anora new` then `anora rebuild` produces a frame for India from GADM with every
-hard check passing; `anora open` shows it; the Pakistan parity project still passes; a second
+hard check passing; the `ocha` provider builds Pakistan's frame and its differences from the
+atlas's boundary files are written down; `anora open` shows either; the Pakistan parity project still passes; a second
 person, starting from a clone and this document, can do the same.
 
 ## 11. Questions (asked in the chat, 26 November 2026)
