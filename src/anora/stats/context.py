@@ -9,6 +9,7 @@ A Context is plain data. Building one from a project on disk is the frame's and 
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 
@@ -74,7 +75,7 @@ class Context:
     placebo_r: int = 200                     # PLACEBO_R
     sc_max_c: int = 6                        # SC_MAX_C: controls varied in the specification curve
     lahore: str | None = None                # LAHORE: the district the fragility check refits without
-    km: float = 111.19508372419142           # KM: kilometres per degree, 6371.0088 * pi / 180
+    km: float = 6371.0088 * math.pi / 180    # KM: kilometres per degree (111.1950802335329)
 
     def has(self, key: str, u: str) -> bool:
         """The viewer's cjHas(key, u)."""
