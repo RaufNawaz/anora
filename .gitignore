@@ -11,3 +11,11 @@ dist/
 sources/
 *.duckdb
 *.gpkg
+# tooling
+tools/goldens/*.log
+tools/goldens/probe.cjs
+projects/
+build/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/

@@ -1,0 +1,11 @@
+{
+  "name": "anora-goldens",
+  "private": true,
+  "description": "Runs the Shrines research viewer in a headless browser to record reference outputs for Anora's parity tests.",
+  "scripts": {
+    "goldens": "node make_goldens.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.61.1"
+  }
+}

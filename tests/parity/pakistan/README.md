@@ -18,14 +18,23 @@ indicator at district, tehsil, province and hexagon) is embedded gzipped and bas
 `check_conjecture_reference.py` shows how to read it out. Do not edit these files: re-copy from
 the Shrines repository and update the hashes and the commit.
 
+## Added 26 November 2026
+
+- **`source/cj_results.json`**: the viewer's exported log of its reference tests. It is not a
+  file in the Shrines repository; it was produced here by running the Shrines browser test
+  (`pipeline/gis/viewer/tests/test_conjecture.cjs`, unchanged) against `viewer_index.html` in
+  headless Chromium (Playwright 1.61.1). 41 checks passed, none failed; the run's output is
+  `source/cj_results.run.log`. `check_conjecture_reference.py` run against it reports MATCH.
+  SHA-256 `ddc4832ea163963560310ac8cc6b041533837cce5c9c4a3553ee63de983e3e8e`.
+- **`golden/`**: reference outputs recorded from the same page by
+  `tools/goldens/make_goldens.cjs`, for the 24 specifications in `tools/goldens/specs.cjs`.
+  `docs/BUILD_GUIDE.md` section 2 lists the files. They carry the same data as the viewer, so
+  the licence note below covers them too.
+
 ## Not here yet
 
-- **The viewer's exported test log (`cj_results.json`).** It is not a file in the Shrines
-  repository: `tests/test_conjecture.cjs` writes it to an output folder when it runs the page in
-  a browser. It has to be generated in Phase 0 and added here.
 - **The OCHA boundary files** the atlas was built from (`pkmapr` 1.4.0). They are a download in
   the Shrines repository, not committed there.
-- **The unpacked tables.** Phase 0 writes them from `viewer_index.html`.
 
 ## Licences: this folder must not be made public as it is
 

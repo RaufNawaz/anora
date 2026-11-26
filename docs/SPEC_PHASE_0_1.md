@@ -53,7 +53,9 @@ anora/
   projects/                 gitignored: local projects while developing
 ```
 
-Tooling: `uv` for the environment and lockfile, `ruff` for lint and format, `pytest`. The front
+Tooling: a plain virtual environment on Python 3.12 (`python3.12 -m venv .venv`; there is no `uv`
+on Rauf's machine), `ruff` for lint, `pytest`. The task-by-task instructions for Phase 0 are in
+`docs/BUILD_GUIDE.md`. The front
 end uses Vite, as the Shrines site does.
 
 ## 3. A project on disk
@@ -275,8 +277,10 @@ Shrines commit, `c62afe95`):
    province 7, hexagons). **Copied 26 November 2026** as `source/viewer_index.html`, with the
    catalog, codebook and native-support tables;
 2. the viewer's exported log of the six reference tests (`cj_results.json`). **Not copied: it is
-   not a file in the Shrines repository.** `tests/test_conjecture.cjs` writes it when it runs
-   the page in a browser, so the first task of Phase 0 is to run that test and keep its output;
+   not a file in the Shrines repository.** Produced 26 November 2026 by running the Shrines
+   browser test against the copied page (41 checks passed) and kept as `source/cj_results.json`;
+   the independent reference reports MATCH against it. A further 24 specifications are recorded
+   in `golden/` by `tools/goldens/make_goldens.cjs`;
 3. `check_conjecture_reference.py`, the independent oracle. **Copied.**
 
 Tests:
