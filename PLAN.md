@@ -4,7 +4,9 @@ A standalone application that does for any country what `pipeline/gis/` and its 
 Pakistan in the Shrines repository: bring up the country's boundaries, load datasets onto them,
 analyse them on a map, and get the code for every step.
 
-Status: **planning only. Nothing is built.** The six decisions at the end were answered by Rauf
+Status: **planning only. Nothing is built.** The technical design for the first two phases is
+`docs/SPEC_PHASE_0_1.md`; where it and this plan differ (the project store, section 3), it is
+current. The ten decisions at the end were answered by Rauf
 in the chat on 26 November 2026; where an answer changed the plan, the section says so.
 
 Source read for this plan: `Shrines Project/docs/GIS_FOUNDATION.md` (lines 1–690),
@@ -83,9 +85,9 @@ Pakistan names. Pakistan becomes the first project and the regression test: Anor
 the committed atlas and the logged conjecture results.
 
 **Phase 1 — bring up any country.**
-- Choose a country → fetch boundaries at every available admin level from geoBoundaries (open
-  licence), with GADM and OCHA COD-AB as alternatives, or load your own shapefile / GeoPackage /
-  GeoJSON.
+- Choose a country → fetch boundaries at every available admin level from GADM (decided 26
+  November 2026; non-commercial licence, no redistribution), or load your own shapefile /
+  GeoPackage / GeoJSON.
 - Build the frame: H3 grid at a chosen resolution, an equal-area projection derived for the
   country, the unit hierarchy and key crosswalk, neighbour graphs.
 - Checks: boundaries nest, no gaps or overlaps above a tolerance, areas sum to the country's.
@@ -151,3 +153,7 @@ as a single HTML file (what the current viewer is).
 | 4 | Languages | **Stata, R and Python**, all first-class. |
 | 5 | Where it lives | **A plain local folder** (`~/code/anora`), cloned from the private GitHub repository `RaufNawaz/anora`. Not Google Drive. |
 | 6 | Name | **Anora.** |
+| 7 | Relation to the Shrines repository | **Copy out; leave Shrines alone.** Anora reads from it and never writes to it. |
+| 8 | Default boundary source | **GADM.** Its licence does not allow redistribution, so its geometry is fetched on each machine, never committed and never included in a shared project. Pakistan's parity test uses the OCHA files instead, because the Shrines atlas is built on them. |
+| 9 | Second country | **India**, as the scale test. |
+| 10 | Next step | **A detailed design before any code**: `docs/SPEC_PHASE_0_1.md`. |
