@@ -1,0 +1,269 @@
+key	label	theme	higher_is_better	year
+wb_poverty_rate	Poverty rate, national line (%, World Bank 2019-20)	Wealth and poverty	0	2019-20
+wb_poverty_gap	Poverty gap (%, World Bank 2019-20)	Wealth and poverty	0	2019-20
+wb_consumption_pae	Monthly consumption per adult equivalent (PKR)	Wealth and poverty	1	2019-20
+rwi_popw	Relative Wealth Index (Meta)	Wealth and poverty	1	2021
+gdp_pc_2023_popw	GDP per capita, PPP $ (division)	Wealth and poverty	1	2023
+gdp_pc_growth_13_23	GDP per capita growth, %/yr 2013-23 (division)	Wealth and poverty	1	2013-2023
+ntl_2023_popw	Night lights where people live	Wealth and poverty	1	2023
+ntl_change_13_23	Change in night lights, 2013-2023	Wealth and poverty	1	2013-2023
+share_pop_lit_at_night	People in a lit cell (%)	Wealth and poverty	1	2023
+mpi	Multidimensional Poverty Index (OPHI, province)	Wealth and poverty	0	2017-18
+mpi_headcount	MPI poor (%, OPHI, province)	Wealth and poverty	0	2017-18
+mpi_severe	In severe multidimensional poverty (%, OPHI, province)	Wealth and poverty	0	2017-18
+mpi_vulnerable	Vulnerable to poverty (%, OPHI, province)	Wealth and poverty	0	2017-18
+ipc_phase3plus	Food insecurity, IPC phase 3+ (%)	Wealth and poverty	0	latest
+pslm_rural_hh_own_agri_land	Rural households owning agricultural land (%)	Wealth and poverty	1	2019-20
+pslm_hh_own_agri_land	Households owning agricultural land (%)	Wealth and poverty	1	2019-20
+pslm_hh_own_cattle	Households owning cattle or buffalo (%)	Wealth and poverty	1	2019-20
+pslm_hh_foreign_remittance	Households receiving remittances from abroad (%)	Wealth and poverty		2019-20
+pslm_hh_domestic_remittance	Households receiving remittances from within Pakistan (%)	Wealth and poverty		2019-20
+literacy	Literacy, 10+ (%)	Education	1	2023
+literacy_female	Female literacy, 10+ (%)	Education	1	2023
+literacy_female_rural	Rural female literacy, 10+ (%)	Education	1	2023
+literacy_gender_gap	Literacy gender gap (points)	Education	0	2023
+youth_literacy_15_24	Youth literacy, 15-24 (%)	Education	1	2023
+youth_literacy_female_15_24	Young women's literacy, 15-24 (%)	Education	1	2023
+youth_literacy_gender_gap	Youth literacy gender gap (points)	Education	0	2023
+out_of_school_5_16	Out of school, 5-16 (%, approx.)	Education	0	2023
+out_of_school_5_16_female	Girls out of school, 5-16 (%, approx.)	Education	0	2023
+never_attended_school	Never attended school, 5+ (%)	Education	0	2023
+dhsms_women_literate	Women 15-49 literate (%, DHS surface)	Education	1	2017-18
+dhsms_men_literate	Men 15-49 literate (%, DHS surface)	Education	1	2017-18
+dhs_women_secondary_plus	Women with secondary+ education (%, DHS region)	Education	1	2017-18
+dhsms_stunted	Children stunted (%, DHS surface)	Health and nutrition	0	2017-18
+dhsms_vacc_all_basic	All 8 basic vaccinations (%, DHS surface)	Health and nutrition	1	2017-18
+dhsms_vacc_dpt3	DPT3 vaccinated (%, DHS surface)	Health and nutrition	1	2017-18
+dhsms_vacc_measles	Measles vaccinated (%, DHS surface)	Health and nutrition	1	2017-18
+dhsms_vacc_dpt1	DPT1 vaccinated (%, DHS surface)	Health and nutrition	1	2017-18
+dhsms_vacc_card_seen	Vaccination card seen (%, DHS surface)	Health and nutrition	1	2017-18
+dhsms_anc4	4+ antenatal visits (%, DHS surface)	Health and nutrition	1	2017-18
+dhsms_facility_delivery	Births in a health facility (%, DHS surface)	Health and nutrition	1	2017-18
+malaria_pv_per_1000	Malaria, P. vivax cases per 1,000	Health and nutrition	0	2024
+malaria_pf_per_1000	Malaria, P. falciparum cases per 1,000	Health and nutrition	0	2024
+dhsms_itn_access	Access to a treated bed net (%, DHS surface)	Health and nutrition	1	2017-18
+dhsms_men_smoke	Men who smoke (%, DHS surface)	Health and nutrition	0	2017-18
+disability	Population with a disability (%)	Health and nutrition	0	2023
+dhs_under5_mortality	Under-5 mortality per 1,000 (DHS region)	Health and nutrition	0	2017-18
+dhs_infant_mortality	Infant mortality per 1,000 (DHS region)	Health and nutrition	0	2017-18
+dhs_stunted	Children stunted (%, DHS region)	Health and nutrition	0	2017-18
+dhs_wasted	Children wasted (%, DHS region)	Health and nutrition	0	2017-18
+dhs_underweight	Children underweight (%, DHS region)	Health and nutrition	0	2017-18
+dhs_fully_vaccinated	Fully vaccinated (%, DHS region)	Health and nutrition	1	2017-18
+dhs_facility_delivery	Births in a facility (%, DHS region)	Health and nutrition	1	2017-18
+child_woman_ratio	Children 0-4 per 1,000 women 15-49	Fertility and family	0	2023
+child_woman_ratio_rural	Child-woman ratio, rural	Fertility and family	0	2023
+child_woman_ratio_urban	Child-woman ratio, urban	Fertility and family	0	2023
+dhs_tfr	Total fertility rate (DHS region)	Fertility and family	0	2017-18
+dhsms_modern_contraception	Modern contraception, married women (%, DHS surface)	Fertility and family	1	2017-18
+dhsms_unmet_need_fp	Unmet need for family planning (%, DHS surface)	Fertility and family	0	2017-18
+dhsms_demand_satisfied_modern	Family-planning demand met by modern methods (%, DHS surface)	Fertility and family	1	2017-18
+dhs_modern_contraception	Modern contraception, married women (%, DHS region)	Fertility and family	1	2017-18
+share_under5	Population under 5 (%)	Fertility and family		2023
+share_under15	Population under 15 (%)	Fertility and family		2023
+dependency_ratio_census	Dependency ratio (0-14 and 65+ per 100 aged 15-64)	Fertility and family	0	2023
+hh_size	Persons per household	Fertility and family		2023
+girls_15_19_ever_married	Girls 15-19 ever married (%)	Women and gender	0	2023
+girls_15_19_ever_married_rural	Rural girls 15-19 ever married (%)	Women and gender	0	2023
+boys_15_19_ever_married	Boys 15-19 ever married (%)	Women and gender	0	2023
+women_20_24_ever_married	Women 20-24 ever married (%)	Women and gender		2023
+sex_ratio_under5	Boys per 100 girls, under 5	Women and gender		2023
+home_owner_female	Owned homes with a woman owner (%)	Women and gender	1	2023
+dhs_partner_violence	Partner violence, ever-married women (%, DHS region)	Women and gender	0	2017-18
+improved_water	Improved drinking water (%)	Water and sanitation	1	2023
+piped_water	Tap water (%)	Water and sanitation	1	2023
+water_inside_home	Water source inside the home (%)	Water and sanitation	1	2023
+flush_toilet	Flush toilet (%)	Water and sanitation	1	2023
+no_toilet	No toilet (%)	Water and sanitation	0	2023
+no_washroom	No bathing room (%)	Water and sanitation	0	2023
+dhsms_improved_water	Improved water (%, DHS surface)	Water and sanitation	1	2017-18
+dhsms_open_defecation	Open defecation (%, DHS surface)	Water and sanitation	0	2017-18
+electricity	Households on grid electricity (%)	Housing and energy	1	2023
+electricity_rural	Rural households on electricity (%)	Housing and energy	1	2023
+solar_lighting	Households lit by solar (%)	Housing and energy		2023
+cooking_gas	Cooking with gas or LPG (%)	Housing and energy	1	2023
+cooking_firewood	Cooking with firewood (%)	Housing and energy	0	2023
+housing_kacha	Kacha (mud) housing (%)	Housing and energy	0	2023
+housing_pakka	Pakka (brick or concrete) housing (%)	Housing and energy	1	2023
+jhuggi_structures	Jhuggi (shack) structures (%)	Housing and energy	0	2023
+homeless_per_100k	Homeless per 100,000	Housing and energy	0	2023
+one_room_home	Living in one room (%)	Housing and energy	0	2023
+no_kitchen	No kitchen (%)	Housing and energy	0	2023
+home_owned	Owning their home (%)	Housing and energy		2023
+dhs_hh_electricity	Households with electricity (%, DHS region)	Housing and energy	1	2017-18
+travel_city_min_popw	Minutes to a city of 50k+	Access and connectivity	0	2015
+share_pop_within_60min_city	Within 60 min of a city (%)	Access and connectivity	1	2015
+main_road_density_popw	Main-road density around residents (m per km2)	Access and connectivity	1	~2018
+road_density_popw	All-road density around residents (m per km2; mapping-dependent)	Access and connectivity	1	~2018
+travel_health_min_popw	Minutes to health care (motorized)	Access and connectivity	0	2020
+share_pop_within_30min_health	Within 30 min of health care (%)	Access and connectivity	1	2020
+walk_health_min_popw	Minutes to health care on foot	Access and connectivity	0	2020
+share_pop_within_60min_walk_health	Within an hour's walk of health care (%)	Access and connectivity	1	2020
+km_to_gov_primary_popw	Km to government primary care (BHU/RHC)	Access and connectivity	0	2017
+pslm_bhu_over_5km	Households > 5 km from a BHU (%, reported)	Access and connectivity	0	2019-20
+share_pop_within_5km_gov_primary	Within 5 km of government primary care (%)	Access and connectivity	1	2017
+km_to_hq_hospital_popw	Km to a tehsil/district HQ hospital	Access and connectivity	0	2017
+gov_primary_per_100k	Government primary facilities per 100,000	Access and connectivity	1	2017
+private_facilities_per_100k	Private health facilities per 100,000	Access and connectivity	1	2017
+mobile_download_mbps	Mobile download speed, Mbps (Speedtest)	Access and connectivity	1	2025 Q2
+fixed_download_mbps	Fixed broadband speed, Mbps (Speedtest)	Access and connectivity	1	2025 Q2
+mobile_devices_per_1000	Devices testing mobile data per 1,000	Access and connectivity	1	2025 Q2
+fixed_devices_per_1000	Devices testing home broadband per 1,000	Access and connectivity	1	2025 Q2
+share_pop_near_mobile_test	Near a tile with mobile-data use (%)	Access and connectivity	1	2025 Q2
+mobile_devices_per_1000_2020	Devices testing mobile data per 1,000 (2020)	Access and connectivity	1	2020 Q2
+fixed_devices_per_1000_2020	Devices testing home broadband per 1,000 (2020)	Access and connectivity	1	2020 Q2
+mobile_download_mbps_2020	Mobile download speed, Mbps (2020)	Access and connectivity	1	2020 Q2
+pm25_2021_popw	Fine-particle air pollution, PM2.5 (ug/m3)	Environment	0	2021
+share_pop_pm25_above_35_2021	Living above WHO's least strict PM2.5 target, 35 ug/m3 (%)	Environment	0	2021
+share_pop_pm25_above_who_2021	Living above WHO's PM2.5 guideline, 5 ug/m3 (%)	Environment	0	2021
+pm25_change_11_21	Change in PM2.5 where people live, 2011-2021 (ug/m3)	Environment	0	2011-2021
+share_pop_flooded_2022	Living inside the 2022 flood extent (%)	Shocks and security	0	2022
+share_pop_flooded_2010	Living inside the 2010 flood extent (%)	Shocks and security	0	2010
+conflict_deaths_per_100k	Conflict deaths per 100,000, 2015-24	Shocks and security	0	2015-2024
+conflict_civilian_deaths_per_100k	Civilian conflict deaths per 100,000, 2015-24	Shocks and security	0	2015-2024
+conflict_onesided_deaths_per_100k	Deaths in violence against civilians per 100,000, 2015-24	Shocks and security	0	2015-2024
+conflict_events	Conflict events, 2015-24	Shocks and security	0	2015-2024
+pop2023	Population (census)	Population and identity		2023
+pop_kontur_2023	Population (Kontur, modelled)	Population and identity		2023
+pop_density	People per km2 (Kontur)	Population and identity		2023
+urban_share	Urban population (%)	Population and identity		2023
+pop_growth_17_23	Population growth, %/yr 2017-23	Population and identity		2017-2023
+share_hindu_all	Hindu population (%)	Population and identity		2023
+share_christian	Christian population (%)	Population and identity		2023
+share_ahmadi	Ahmadi population (%)	Population and identity		2023
+share_sikh	Sikh population (%)	Population and identity		2023
+pslm_satisfied_bhu	Users satisfied with their Basic Health Unit (%)	Public services	1	2019-20
+pslm_satisfied_hospital	Users satisfied with their hospital or clinic (%)	Public services	1	2019-20
+pslm_satisfied_primary_school	Users satisfied with their primary school (%)	Public services	1	2019-20
+pslm_satisfied_police	Users satisfied with the police (%)	Public services	1	2019-20
+undp_health_satisfaction_2015	Households satisfied with their health facility (%, UNDP)	Public services	1	2015
+rural_access_index	Rural Access Index (OSM roads)	OSM-based (read the caveat)	1	2026
+share_access_hospitals_1h	Within 1 h of an OSM hospital (%)	OSM-based (read the caveat)	1	2026
+share_access_primary_healthcare_1h	Within 1 h of OSM primary care (%)	OSM-based (read the caveat)	1	2026
+share_access_education_5km	Within 5 km of an OSM school (%)	OSM-based (read the caveat)	1	2026
+age_heaping_whipple	Age heaping (Whipple index; 100 = none)	Data quality		2023
+rwi_cell_share	Share of people with an RWI tile nearby (%)	Data quality		2021
+n_site	Archive sites (all traditions)	Archive		
+n_mus	Archive Muslim shrines	Archive		
+sites_per_million	Archive sites per million people	Archive		
+mpi_district_2015	District MPI, 2014/15	Wealth and poverty	0	2014-15
+mpi_headcount_2015	District MPI poor (%), 2014/15	Wealth and poverty	0	2014-15
+mpi_headcount_2005	District MPI poor (%), 2004/05	Wealth and poverty	0	2004-05
+mpi_headcount_change_05_15	Change in MPI poor, 2004/05 to 2014/15 (points)	Wealth and poverty	0	2004-2015
+undp_hdi_2015	District Human Development Index (UNDP)	Wealth and poverty	1	2015
+undp_hdi_change_05_15	Change in district HDI, 2005-2015	Change over time	1	2005-2015
+undp_mean_schooling_2015	Mean years of schooling (UNDP)	Education	1	2015
+undp_expected_schooling_2015	Expected years of schooling (UNDP)	Education	1	2015
+pslm_fies_mod_sev	Food insecurity, moderate or severe (%, FIES)	Wealth and poverty	0	2019-20
+pslm_fies_severe	Food insecurity, severe (%, FIES)	Wealth and poverty	0	2019-20
+pslm_whole_day_without_food	Someone went a whole day without food (%)	Wealth and poverty	0	2019-20
+pslm_literacy	Literacy, 10+ (%, PSLM)	Education	1	2019-20
+pslm_literacy_female	Female literacy, 10+ (%, PSLM)	Education	1	2019-20
+pslm_ner_primary_6_10	Net primary enrolment, 6-10 (%)	Education	1	2019-20
+pslm_ner_primary_6_10_girls	Girls' net primary enrolment, 6-10 (%)	Education	1	2019-20
+pslm_out_of_school_5_16_girls	Girls 5-16 out of school (%, PSLM)	Education	0	2019-20
+pslm_fully_immunised	Children 12-23 months fully immunised (%)	Health and nutrition	1	2019-20
+pslm_diarrhoea_u5	Diarrhoea in children under 5, last 30 days (%)	Health and nutrition	0	2019-20
+pslm_ors_given	ORS given for child diarrhoea (%)	Health and nutrition	1	2019-20
+pslm_prenatal_care	Any prenatal care, recent mothers (%)	Health and nutrition	1	2019-20
+pslm_skilled_birth_attendance	Skilled birth attendance (%)	Health and nutrition	1	2019-20
+pslm_facility_delivery	Births in a facility (%, PSLM)	Health and nutrition	1	2019-20
+pslm_postnatal_care	Postnatal check-up (%)	Health and nutrition	1	2019-20
+pslm_lhw_visited	Households visited by a Lady Health Worker (%)	Health and nutrition	1	2019-20
+pslm_women_working	Women 15-64 in paid or family work (%)	Women and gender	1	2019-20
+pslm_own_mobile_women	Women 10+ owning a mobile phone (%)	Women and gender	1	2019-20
+pslm_mobile_gender_gap	Mobile ownership gender gap (points)	Women and gender	0	2019-20
+pslm_internet_3m_women	Women 10+ who used the internet, last 3 months (%)	Women and gender	1	2019-20
+pslm_internet_3m_men	Men 10+ who used the internet, last 3 months (%)	Access and connectivity	1	2019-20
+pslm_own_smartphone	Owning a smartphone, 10+ (%)	Access and connectivity	1	2019-20
+pslm_hh_internet	Households with internet (%)	Access and connectivity	1	2019-20
+pslm_handwash_soap	Handwashing place with soap (%)	Water and sanitation	1	2019-20
+pslm_covered_drainage	Covered or underground drainage (%)	Water and sanitation	1	2019-20
+pslm_no_drainage	No drainage system (%)	Water and sanitation	0	2019-20
+pslm_waste_collected	Household waste collected (%)	Water and sanitation	1	2019-20
+pslm_waste_dumped_open	Waste dumped in the open (%)	Water and sanitation	0	2019-20
+chg_literacy_15_20	Change in literacy, 2014-15 to 2019-20 (points)	Change over time	1	2015-2020
+chg_literacy_female_15_20	Change in female literacy, 2014-15 to 2019-20 (points)	Change over time	1	2015-2020
+chg_out_of_school_5_16_15_20	Change in out of school 5-16, 2014-15 to 2019-20 (points)	Change over time	0	2015-2020
+chg_fully_immunised_15_20	Change in full immunisation, 2014-15 to 2019-20 (points)	Change over time	1	2015-2020
+chg_diarrhoea_u5_15_20	Change in child diarrhoea, 2014-15 to 2019-20 (points)	Change over time	0	2015-2020
+chg_skilled_birth_attendance_15_20	Change in skilled birth attendance, 2014-15 to 2019-20 (points)	Change over time	1	2015-2020
+chg_facility_delivery_15_20	Change in facility births, 2014-15 to 2019-20 (points)	Change over time	1	2015-2020
+chg_prenatal_care_15_20	Change in prenatal care, 2014-15 to 2019-20 (points)	Change over time	1	2015-2020
+chg_lhw_visited_15_20	Change in LHW visits, 2014-15 to 2019-20 (points)	Change over time	1	2015-2020
+pslm15_literacy	Literacy, 10+ (%, PSLM 2014-15)	Education	1	2014-15
+pslm15_fully_immunised	Children fully immunised (%, PSLM 2014-15)	Health and nutrition	1	2014-15
+nns_stunted	Children stunted (%, NNS)	Health and nutrition	0	2018
+nns_wasted	Children wasted (%, NNS)	Health and nutrition	0	2018
+nns_underweight	Children underweight (%, NNS)	Health and nutrition	0	2018
+nns_child_overweight	Children overweight (%, NNS)	Health and nutrition	0	2018
+nns_child_clinical_anaemia	Clinical anaemia in children (%, NNS)	Health and nutrition	0	2018
+nns_child_disability	Children 2-4 with a functional difficulty (%, NNS)	Health and nutrition	0	2018
+nns_iodized_salt	Adequately iodized salt (%, NNS)	Health and nutrition	1	2018
+nns_women_underweight	Women 15-49 underweight (%, NNS)	Women and gender	0	2018
+nns_women_obese	Women 15-49 obese (%, NNS)	Women and gender	0	2018
+nns_married_before_18	Women 20-24 married before 18 (%, NNS)	Women and gender	0	2018
+nns_married_before_15	Women 20-24 married before 15 (%, NNS)	Women and gender	0	2018
+nns_ecoli_water	E. coli in household drinking water (%, tested)	Water and sanitation	0	2018
+nns_arsenic_over_10ppb	Arsenic above WHO 10 ppb in drinking water (%, tested)	Water and sanitation	0	2018
+nns_arsenic_over_50ppb	Arsenic above 50 ppb in drinking water (%, tested)	Water and sanitation	0	2018
+nns_food_secure	Food secure (%, NNS FIES)	Wealth and poverty	1	2018
+nns_food_insecure_severe	Severely food insecure (%, NNS FIES)	Wealth and poverty	0	2018
+nns_social_protection	Households on a government social-protection scheme (%)	Wealth and poverty	1	2018
+mics_under5_mortality	Under-5 mortality per 1,000 (MICS; see its SE)	Health and nutrition	0	2017-19
+mics_infant_mortality	Infant mortality per 1,000 (MICS)	Health and nutrition	0	2017-19
+mics_neonatal_mortality	Neonatal mortality per 1,000 (MICS)	Health and nutrition	0	2017-19
+mics_ecdi	Children developmentally on track (%, MICS)	Health and nutrition	1	2017-19
+mics_tfr	Total fertility rate (MICS)	Fertility and family	0	2017-19
+mics_adolescent_birth_rate	Births per 1,000 women 15-19 (MICS)	Fertility and family	0	2017-19
+mics_contraceptive_prevalence	Contraceptive prevalence (%, MICS)	Fertility and family	1	2017-19
+mics_reading_skills	Children 7-14 with foundational reading (%)	Education	1	2017-19
+mics_numeracy_skills	Children 7-14 with foundational numeracy (%)	Education	1	2017-19
+mics_early_learning	Organised learning before primary (%)	Education	1	2017-19
+mics_birth_registration	Births registered, under 5 (%)	Child protection	1	2017-19
+mics_violent_discipline	Children 1-14 violently disciplined (%)	Child protection	0	2017-19
+mics_child_labour	Children 5-17 in child labour (%)	Child protection	0	2017-19
+mics_married_before_18	Women 20-24 married before 18 (%, MICS)	Child protection	0	2017-19
+mics_feel_safe_women	Women who feel safe walking alone after dark (%)	Women and gender	1	2017-19
+mics_discrimination_women	Women who felt discriminated against (%)	Women and gender	0	2017-19
+dhs_women_justify_wife_beating	Women who say wife-beating can be justified (%, DHS region)	Women and gender	0	2017-18
+dhs_men_justify_wife_beating	Men who say wife-beating can be justified (%, DHS region)	Women and gender	0	2017-18
+dhs_women_say_all_decisions	Married women with a say in all household decisions (%, DHS region)	Women and gender	1	2017-18
+dhs_husband_3plus_controlling	Women whose husband shows 3+ controlling behaviours (%, DHS region)	Women and gender	0	2017-18
+dhs_women_physical_violence_ever	Women who experienced physical violence since 15 (%, DHS region)	Women and gender	0	2017-18
+dhs_partner_violence_12m	Partner violence in the last 12 months (%, DHS region)	Women and gender	0	2017-18
+dhs_violence_never_told	Survivors who never sought help or told anyone (%, DHS region)	Women and gender	0	2017-18
+dhs_women_own_house	Women who own a house (%, DHS region)	Women and gender	1	2017-18
+dhs_women_bank_account	Women with a bank account (%, DHS region)	Women and gender	1	2017-18
+dhs_women_decide_own_earnings	Women who decide how their earnings are used (%, DHS region)	Women and gender	1	2017-18
+dhs_women_health_insurance	Women with health insurance (%, DHS region)	Women and gender	1	2017-18
+dhs_women_no_media	Women with no weekly media access (%, DHS region)	Women and gender	0	2017-18
+mics_life_satisfaction_women	Life satisfaction, women 15-24 (0-10)	Wellbeing	1	2017-19
+mics_life_satisfaction_men	Life satisfaction, men 15-24 (0-10)	Wellbeing	1	2017-19
+mics_safely_managed_water	Safely managed drinking water (%, MICS)	Water and sanitation	1	2017-19
+mics_social_transfers	Covered by social transfers (%, MICS)	Wealth and poverty	1	2017-19
+mobile_download_mbps_2026q2	Mobile download speed, Mbps (Speedtest) (2026 Q2)	Access and connectivity	1	2026 Q2
+fixed_download_mbps_2026q2	Fixed broadband speed, Mbps (Speedtest) (2026 Q2)	Access and connectivity	1	2026 Q2
+mobile_devices_per_1000_2026q2	Devices testing mobile data per 1,000 (2026 Q2)	Access and connectivity	1	2026 Q2
+fixed_devices_per_1000_2026q2	Devices testing home broadband per 1,000 (2026 Q2)	Access and connectivity	1	2026 Q2
+share_pop_near_mobile_test_2026q2	Near a tile with mobile-data use (%) (2026 Q2)	Access and connectivity	1	2026 Q2
+mobile_download_mbps_2026q3	Mobile download speed, Mbps (Speedtest) (2026 Q3)	Access and connectivity	1	2026 Q3
+fixed_download_mbps_2026q3	Fixed broadband speed, Mbps (Speedtest) (2026 Q3)	Access and connectivity	1	2026 Q3
+mobile_devices_per_1000_2026q3	Devices testing mobile data per 1,000 (2026 Q3)	Access and connectivity	1	2026 Q3
+fixed_devices_per_1000_2026q3	Devices testing home broadband per 1,000 (2026 Q3)	Access and connectivity	1	2026 Q3
+share_pop_near_mobile_test_2026q3	Near a tile with mobile-data use (%) (2026 Q3)	Access and connectivity	1	2026 Q3
+conflict_events_ged261	Conflict events, 2015-24 (GED 26.1)	Shocks and security	0	2015-2024
+conflict_deaths_per_100k_ged261	Conflict deaths per 100,000, 2015-24 (GED 26.1)	Shocks and security	0	2015-2024
+conflict_civilian_deaths_per_100k_ged261	Civilian conflict deaths per 100,000, 2015-24 (GED 26.1)	Shocks and security	0	2015-2024
+conflict_onesided_deaths_per_100k_ged261	Deaths in violence against civilians per 100,000, 2015-24 (GED 26.1)	Shocks and security	0	2015-2024
+share_pop_flooded_2025	Living inside the 2025 flood extent (%)	Shocks and security	0	2025
+ntl_2024_popw	Night lights where people live (2024)	Wealth and poverty	1	2024
+ntl_change_13_24	Change in night lights, 2013-2024	Wealth and poverty	1	2013-2024
+share_pop_lit_at_night_2024	People in a lit cell (%) (2024)	Wealth and poverty	1	2024
+gdp_pc_2024_popw	GDP per capita, PPP $ (division) (2024)	Wealth and poverty	1	2024
+gdp_pc_growth_13_24	GDP per capita growth, %/yr 2013-24 (division)	Wealth and poverty	1	2013-2024
+malaria_pv_per_1000_2025	Malaria, P. vivax cases per 1,000 (2025)	Health and nutrition	0	2025
+malaria_pf_per_1000_2025	Malaria, P. falciparum cases per 1,000 (2025)	Health and nutrition	0	2025
+mpi_district_2020	District MPI, 2019/20	Wealth and poverty	0	2019-20
+mpi_headcount_2020	District MPI poor (%), 2019/20	Wealth and poverty	0	2019-20
+mpi_intensity_2020	District MPI intensity (%), 2019/20	Wealth and poverty	0	2019-20

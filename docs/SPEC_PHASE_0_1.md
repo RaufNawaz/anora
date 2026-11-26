@@ -144,7 +144,7 @@ cell count under a cap; the cap is set once the front end's limits are measured 
 One interface, `fetch(country) -> units at every level, with licence and version`. Three
 implementations in Phase 1 (Rauf, 26 November 2026: "have GADM and OCHA"):
 
-- **`gadm`, the default.** Every country.
+- **`gadm`.** Every country.
 - **`ocha`**: the OCHA Common Operational Datasets (COD-AB), fetched from the Humanitarian Data
   Exchange. Official boundaries with P-codes, and what the Shrines atlas is built on. It exists
   only for the countries OCHA covers, and each country's dataset carries its own licence and
@@ -153,6 +153,13 @@ implementations in Phase 1 (Rauf, 26 November 2026: "have GADM and OCHA"):
   new --provider ocha` stops and says so; it does not fall back to GADM silently.
 - **`local`**: any GeoPackage, shapefile or GeoJSON set the user supplies, with a small mapping
   of which column is the code, the name and the parent.
+
+**Which one by default** (Rauf, 26 November 2026: "use OCHA if it is the better one"): with no
+`--provider`, `anora new` takes OCHA where the country has a COD-AB and GADM where it does not,
+and prints which it took and why. OCHA is preferred because its boundaries are the official
+ones with stable P-codes; that is a general judgement, not a measurement for each country, so
+the listing of both sources' levels and unit counts below is always shown, and `--provider gadm`
+overrides. An explicit `--provider ocha` for a country without one still stops.
 
 A project uses one provider, named in `anora.toml`. The two sources draw different units with
 different codes, so they are never mixed within a project, and a layer keyed to one cannot be
@@ -261,14 +268,16 @@ feature that one language cannot match is held back or labelled as unavailable t
 
 ## 8. Parity tests (the definition of "Phase 0 is done")
 
-Fixtures, copied once from the Shrines repository into `tests/parity/pakistan/` with the commit
-hash they came from:
+Fixtures, in `tests/parity/pakistan/` (its `README.md` gives each file's origin, hash and the
+Shrines commit, `c62afe95`):
 
-1. the viewer's embedded data, unpacked to one table per unit (district 160, tehsil 577,
-   province 7, hexagons), from `viewer/index.html`;
-2. the viewer's exported log of the six reference tests (`cj_results.json`, written by
-   `tests/test_conjecture.cjs`);
-3. `check_conjecture_reference.py` itself, as the independent oracle it already is.
+1. the viewer's embedded data, to be unpacked to one table per unit (district 160, tehsil 577,
+   province 7, hexagons). **Copied 26 November 2026** as `source/viewer_index.html`, with the
+   catalog, codebook and native-support tables;
+2. the viewer's exported log of the six reference tests (`cj_results.json`). **Not copied: it is
+   not a file in the Shrines repository.** `tests/test_conjecture.cjs` writes it when it runs
+   the page in a browser, so the first task of Phase 0 is to run that test and keep its output;
+3. `check_conjecture_reference.py`, the independent oracle. **Copied.**
 
 Tests:
 
@@ -285,10 +294,11 @@ Tests:
 
 Two things to settle before the fixtures are copied:
 
-- **Licences of the fixture data.** The atlas mixes sources, some non-commercial and share-alike
-  (Ookla is CC BY-NC-SA 4.0). The repository is private, so copying is not publication, but the
-  licences are recorded beside the fixtures, and the fixtures must be replaced or cut down
-  before the repository is ever made public.
+- **Licences of the fixture data.** Rauf, 26 November 2026: copy it. The fixture README counts
+  the licences: 21 of 338 indicators are non-commercial and most of the rest are government or
+  agency publications with no open licence stated. The repository is private, so the copy is
+  not a publication; before it is ever made public the files must be removed from the git
+  history, not only deleted.
 - **Stata and R on each machine.** The generated-code tests need both installed. They are
   marked so that a machine without Stata skips them and says so, never passes silently.
 
@@ -330,7 +340,7 @@ person, starting from a clone and this document, can do the same.
 
 1. **Do both of you have Stata and R installed?** Rauf, 26 November 2026: **yes, both.** So the
    generated-code tests run on both machines. The skip-and-say-so marking in section 8 stays,
-   for any other machine. Which Stata and R versions each machine has is still to record: the
-   Shrines checks were run on StataNow 19.5 and R 4.6.1.
+   for any other machine. Rauf's machine has the versions the Shrines checks ran on
+   (StataNow 19.5, R 4.6.1). The collaborator's versions are still to record.
 2. **Who is the collaborator on GitHub?** Open: Rauf will send the username when he has it. The
    repository is private and has no collaborator until then.
