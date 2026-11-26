@@ -4,8 +4,8 @@ A standalone application that does for any country what `pipeline/gis/` and its 
 Pakistan in the Shrines repository: bring up the country's boundaries, load datasets onto them,
 analyse them on a map, and get the code for every step.
 
-Status: **planning only. Nothing is built.** The open decisions at the end were asked in the chat
-on 26 November 2026 and are not yet answered.
+Status: **planning only. Nothing is built.** The six decisions at the end were answered by Rauf
+in the chat on 26 November 2026; where an answer changed the plan, the section says so.
 
 Source read for this plan: `Shrines Project/docs/GIS_FOUNDATION.md` (lines 1–690),
 `pipeline/gis/` (tree, `layering.py`, `build_viewer.py`, `rebuild.sh`, the atlas catalog and
@@ -115,15 +115,14 @@ the committed atlas and the logged conjecture results.
 - Run in Stata / R on this computer and compare.
 
 **Phase 4 — it writes the code.**
-Two different things, both wanted eventually:
+**Decided 26 November 2026: deterministic export only. No AI assistant, no model API; nothing
+leaves the machine.**
 - **Deterministic code** (exists today for tests): extend to the whole chain, so a project
-  exports a folder of scripts that rebuilds frame → layers → analysis table → estimates in
-  Python, R or Stata without Anora installed.
-- **An assistant** (new): describe what you want in words; a Claude model, working through
-  Anora's own operations as tools, proposes the import recipe or the test specification, which
-  you approve before it runs. It writes recipes and specs, which the deterministic layer turns
-  into code, so what it produces is always replayable and checked. It also drafts importers for
-  awkward sources (a PDF table, an odd Excel layout) as code for you to review.
+  exports a folder of scripts that rebuilds frame → layers → analysis table → estimates without
+  Anora installed.
+- **Stata, R and Python are all first-class**: each generated script is run in its own program
+  by the test suite and compared with Anora's estimates, as `check_stata_r.py` does today for
+  Stata and R. Python is new and needs the same parity tests.
 
 **Later.** Panels over time; difference-in-differences and event-study designs; spatial
 regression discontinuity at borders; survey microdata with weights; sharing a read-only project
@@ -139,21 +138,16 @@ as a single HTML file (what the current viewer is).
 - **Generic importers will be worse than the 20 hand-written ones** at catching source-specific
   defects (the negative sea pixels, the duplicated RWI tiles). The recipe format must allow
   custom checks.
-- **The assistant must not invent values or sources.** It only acts through operations that
-  record what they read.
+- **Three code generators must stay in step.** Stata, R and Python output for every estimator
+  is three times the parity testing; an estimator is not added until all three agree.
 
-## 6. Open decisions (asked in the chat, 26 November 2026)
+## 6. Decisions (asked and answered in the chat, 26 November 2026)
 
-1. **Form.** Local app with a Python engine (recommended) or browser-only?
-2. **Audience.** A tool for your own research first, or built from the start for others to
-   install?
-3. **The assistant.** Is "write the code for you" the deterministic export, the AI assistant, or
-   both; and if the assistant, may the app call the Claude API (data leaves the machine in
-   prompts unless only schemas are sent)?
-4. **Languages.** Which of Stata, R and Python must the generated code be first-class in?
-5. **Where it lives.** This Google Drive folder is not a git repository; a code project synced by
-   Drive tends to corrupt `.git` and `node_modules`. Move it to a plain local folder with a
-   GitHub remote?
-6. **Name.** Is "Anora" the name, or only the folder?
-
-Answers: *(none yet)*
+| # | Question | Rauf's answer |
+|---|---|---|
+| 1 | Form | **Local app with a Python engine** and a browser front end. Rust was asked about and set aside for the engine (the geospatial and statistics libraries are Python); it remains an option only as a Tauri desktop wrapper later. |
+| 2 | Audience | **Rauf and one collaborator first.** Installers, onboarding and outside-user polish come later. |
+| 3 | "Write the code" | **Deterministic export only.** No AI assistant. |
+| 4 | Languages | **Stata, R and Python**, all first-class. |
+| 5 | Where it lives | **A plain local folder** (`~/code/anora`), cloned from the private GitHub repository `RaufNawaz/anora`. Not Google Drive. |
+| 6 | Name | **Anora.** |
