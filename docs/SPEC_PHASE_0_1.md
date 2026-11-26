@@ -311,9 +311,11 @@ and on a machine without them every skipped test is named in the output.
 hard check passing; `anora open` shows it; the Pakistan parity project still passes; a second
 person, starting from a clone and this document, can do the same.
 
-## 11. Questions
+## 11. Questions (asked in the chat, 26 November 2026)
 
-Asked in the chat on 26 November 2026; answers are added here when they come.
-
-1. Do both of you have Stata and R installed? It decides who can run the generated-code tests.
-2. Who is the collaborator on GitHub, so they can be given access?
+1. **Do both of you have Stata and R installed?** Rauf, 26 November 2026: **yes, both.** So the
+   generated-code tests run on both machines. The skip-and-say-so marking in section 8 stays,
+   for any other machine. Which Stata and R versions each machine has is still to record: the
+   Shrines checks were run on StataNow 19.5 and R 4.6.1.
+2. **Who is the collaborator on GitHub?** Open: Rauf will send the username when he has it. The
+   repository is private and has no collaborator until then.
