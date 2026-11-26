@@ -1,0 +1,283 @@
+"""Moran's I of the residuals and the neighbour lists it uses (viewer_index.html 3760-3920).
+
+Row-standardised weights among the units in the fit:
+I = (n / S0) * sum_i z_i * mean_{j in N(i)} z_j / sum_i z_i^2, with z the centred residuals and S0
+the number of units with a neighbour (isolates keep a zero row, as spdep's zero.policy = TRUE).
+
+OLS: the Cliff-Ord test for regression residuals (spdep::lm.morantest), with A = W,
+H = X(X'X)^-1 X', M = I - H and every trace computed sparsely:
+  E[I] = (n/S0) tr(MA) / (n-k)
+  Var[I] = (n/S0)^2 [tr(MAMA') + tr(MAMA) + tr(MA)^2] / ((n-k)(n-k+2)) - E[I]^2
+and a two-sided normal p. Poisson (Pearson residuals): the permutation distribution, two-sided
+about its own mean, which is the E[I] reported.
+
+Every sum is taken in the JavaScript's order. Sums over a unit's neighbours are vectorised slot by
+slot over a padded neighbour table (slot t of every unit is added in one step, so each unit still
+adds its neighbours in list order), and sums over units use `numpy.add.accumulate`, which adds
+left to right. The permutation statistics are therefore bit-identical to the viewer's, which the
+permutation p-value (a count of comparisons) needs.
+"""
+import math
+
+import numpy as np
+from scipy.stats import norm
+
+from anora.stats.linalg import _seqsum, mm
+from anora.stats.rng import mulberry32, shuffle
+
+
+def _f(x) -> float:
+    """A NumPy scalar as a Python float."""
+    return float(x)
+
+
+def _js_max(a: float, b: float) -> float:
+    """Math.max(a, b): NaN if either is NaN."""
+    if math.isnan(a) or math.isnan(b):
+        return math.nan
+    return max(a, b)
+
+
+def neighbours(ctx, spec, u, idx) -> dict:
+    """The neighbour lists among the units in the fit: {"nb": [[j, ...], ...], "w": description}.
+
+    nb[i] holds positions in idx (not table indices). Contiguity (H3 ring-1 for hexagons) unless the
+    specification asks for k-nearest-neighbour weights at a polygon level; then the k nearest
+    centroids, distance on longitude scaled by cos(30 degrees), ties broken by position.
+    """
+    n = len(idx)
+    pos = {f: j for j, f in enumerate(idx)}
+    if u == "hex" or spec.get("weights") != "knn":
+        allnb = ctx.geometry[u].contiguity
+        return {
+            "nb": [[pos[g] for g in allnb[f] if g in pos] for f in idx],
+            "w": "H3 ring-1 neighbours" if u == "hex" else "contiguity (shared boundary point)",
+        }
+    kk = spec.get("k")
+    if not kk or (isinstance(kk, float) and math.isnan(kk)):
+        kk = 6
+    k = max(1, min(kk, n - 1))
+    coords = ctx.geometry[u].centroids
+    C = [coords[f] for f in idx]
+    cl = math.cos(math.pi / 6)
+    nb = []
+    for i, a in enumerate(C):
+        d = []
+        for j, b in enumerate(C):
+            if j != i:
+                dx = (a[0] - b[0]) * cl
+                dy = a[1] - b[1]
+                d.append((dx * dx + dy * dy, j))
+        d.sort()
+        nb.append(sorted(x[1] for x in d[:k]))
+    return {"nb": nb, "w": f"{k} nearest centroids"}
+
+
+class _Padded:
+    """Neighbour lists as a padded table: rows[:, t] is each unit's t-th neighbour (0 when absent)."""
+
+    def __init__(self, lists, n):
+        self.deg = np.array([len(a) for a in lists], dtype=np.int64)
+        width = int(self.deg.max()) if n else 0
+        self.rows = np.zeros((n, width), dtype=np.intp)
+        for i, a in enumerate(lists):
+            if a:
+                self.rows[i, : len(a)] = a
+        self.slots = [np.nonzero(self.deg > t)[0] for t in range(width)]
+        self.has = np.nonzero(self.deg > 0)[0]
+
+    def sums(self, v) -> np.ndarray:
+        """For each unit, 0 + v[a[0]] + v[a[1]] + ... in list order."""
+        out = np.zeros(len(self.deg), dtype=np.float64)
+        for t, rows in enumerate(self.slots):
+            out[rows] += v[self.rows[rows, t]]
+        return out
+
+
+def _transpose(nb, n):
+    """For each j, the units i with j in nb[i], ascending in i (the order lagCols adds them in)."""
+    src = [[] for _ in range(n)]
+    for i in range(n):
+        for j in nb[i]:
+            src[j].append(i)
+    return src
+
+
+def lag_cols(nb, cols, n, transpose) -> list[np.ndarray]:
+    """W applied to each column (the spatial lag, Wx), or its transpose (W'x) when transpose is True.
+
+    W is row-standardised over nb; a unit without neighbours has a zero row.
+    """
+    deg = np.array([len(a) for a in nb], dtype=np.float64)
+    out = []
+    if transpose:
+        # o[j] += c[i] / len(nb[i]) for i ascending: per j, a left-to-right sum over its sources.
+        P = _Padded(_transpose(nb, n), n)
+        for c in cols:
+            c = np.asarray(c, dtype=np.float64)[:n]
+            v = np.zeros(n, dtype=np.float64)
+            m = deg > 0
+            v[m] = c[m] / deg[m]
+            out.append(P.sums(v))
+    else:
+        P = _Padded(nb, n)
+        for c in cols:
+            c = np.asarray(c, dtype=np.float64)[:n]
+            o = np.zeros(n, dtype=np.float64)
+            o[P.has] = P.sums(c)[P.has] / deg[P.has]
+            out.append(o)
+    return out
+
+
+def _cross(A, B):
+    """A'B for lists of columns: [[dot(a, b) for b in B] for a in A], each dot left to right."""
+    Bm = np.array(B, dtype=np.float64)
+    out = []
+    for a in A:
+        prod = np.asarray(a, dtype=np.float64)[None, :] * Bm
+        if prod.shape[1] == 0:
+            out.append([0.0] * len(B))
+        else:
+            out.append([_f(x) for x in np.add.accumulate(prod, axis=1)[:, -1]])
+    return out
+
+
+def _tr_prod(P, Q) -> float:
+    """trace(PQ) of two square matrices, summed over a then b."""
+    Pm = np.array(P, dtype=np.float64)
+    Qm = np.array(Q, dtype=np.float64)
+    return _seqsum((Pm * Qm.T).ravel())
+
+
+def _moran_padded(P, z, zz, n, s0, p=None) -> float:
+    zp = z if p is None else z[p]
+    lsum = P.sums(zp)
+    has = P.has
+    s = _seqsum((zp[has] * lsum[has]) / P.deg[has])
+    with np.errstate(all="ignore"):
+        return _f(((np.float64(n) / s0) * s) / np.float64(zz))
+
+
+def moran_i(nb, z, zz, s0, p=None) -> float:
+    """Moran's I of the centred vector z under row-standardised weights nb (moranOf's `I`).
+
+    z must already be centred (z = e - mean(e)) and zz = sum z_i^2 summed left to right; s0 is the
+    number of units with at least one neighbour. With a permutation p (an integer array), the
+    statistic of z permuted, z[p[i]] in place of z[i]. Isolates contribute nothing. Summation follows
+    the JavaScript exactly, so permutation counts built on it match the viewer's. Note that the
+    placebo's own `moranI` (viewer line 4076) centres inside its loop and sums differently; it is
+    not this function.
+    """
+    z = np.asarray(z, dtype=np.float64)
+    n = len(z)
+    if p is not None:
+        p = np.asarray(p, dtype=np.intp)
+    return _moran_padded(_Padded(nb, n), z, zz, n, s0, p)
+
+
+def moran_of(ctx, spec, u, idx, e, X):
+    """Moran's I of the residuals e on the units idx, with its expectation, variance, z and p.
+
+    X = {"cols": regressor columns, "XtXi": (X'X)^-1} gives the analytic Cliff-Ord moments (OLS);
+    X = None gives the permutation distribution of spec["mperms"] shuffles seeded spec["seed"] + 1
+    (Poisson). Returns None when no unit has a neighbour.
+    """
+    n = len(idx)
+    nbw = neighbours(ctx, spec, u, idx)
+    nb, w = nbw["nb"], nbw["w"]
+    iso = sum(1 for a in nb if not a)
+    S0 = n - iso
+    if not S0:
+        return None
+    e = np.asarray(e, dtype=np.float64)[:n]
+    with np.errstate(all="ignore"):
+        m = np.float64(_seqsum(e)) / n
+    z = e - m
+    zz = _seqsum(z * z)
+    P = _Padded(nb, n)
+    I0 = _moran_padded(P, z, zz, n, S0)
+
+    if X is not None and X.get("XtXi") is not None:  # JS `X && X.XtXi`: any array is truthy
+        cols = [np.asarray(c, dtype=np.float64)[:n] for c in X["cols"]]
+        k = len(cols)
+        G = X["XtXi"]
+        AX = lag_cols(nb, cols, n, False)
+        AtX = lag_cols(nb, cols, n, True)
+        Pm = _cross(cols, AX)  # X'AX
+        GP = mm(G, Pm)
+        tr = 0
+        for a, r in enumerate(GP):
+            tr = tr + r[a]
+        trMA = -tr
+        sets = [set(a) for a in nb]
+        trAAt = 0.0
+        trAA = 0.0
+        for i in range(n):
+            a = nb[i]
+            if not a:
+                continue
+            trAAt += 1 / len(a)
+            for j in a:
+                if i in sets[j]:
+                    trAA += 1 / (len(a) * len(nb[j]))
+        trHAAt = _tr_prod(G, _cross(AtX, AtX))
+        trHAtA = _tr_prod(G, _cross(AX, AX))
+        trHAA = _tr_prod(G, _cross(AtX, AX))
+        Pt = [[r[b] for r in Pm] for b in range(len(Pm[0]))]
+        GPGPt = _tr_prod(GP, mm(G, Pt))
+        GPGP = _tr_prod(GP, GP)
+        trMAMAt = trAAt - trHAAt - trHAtA + GPGPt
+        trMAMA = trAA - 2 * trHAA + GPGP
+        with np.errstate(all="ignore"):
+            c = np.float64(n) / S0
+            EI = (c * trMA) / np.float64(n - k)
+            VI = (c * c * (trMAMAt + trMAMA + trMA * trMA)) / np.float64((n - k) * (n - k + 2)) - EI * EI
+        EI, VI = _f(EI), _f(VI)
+        # A variance at rounding level (every unit neighbours every other) is no variance.
+        if not (VI > 1e-12 * _js_max(1.0, EI * EI)):
+            return {"I": I0, "EI": EI, "VI": None, "z": None, "p": None, "iso": iso, "w": w, "n": n,
+                    "method": "analytic"}
+        zI = (I0 - EI) / math.sqrt(VI)
+        return {
+            "I": I0,
+            "EI": EI,
+            "VI": VI,
+            "z": zI,
+            "p": float(2 * norm.cdf(-abs(zI), 0, 1)),
+            "iso": iso,
+            "w": w,
+            "n": n,
+            "method": "analytic",
+        }
+
+    R = spec["mperms"]
+    rnd = mulberry32(spec["seed"] + 1)
+    p = list(range(n))
+    sims = []
+    for _ in range(R):
+        shuffle(p, rnd)
+        sims.append(_moran_padded(P, z, zz, n, S0, np.asarray(p, dtype=np.intp)))
+    ms = 0.0
+    for s in sims:
+        ms += s
+    with np.errstate(all="ignore"):
+        ms = _f(np.float64(ms) / R)
+        vs = 0.0
+        for s in sims:
+            d = s - ms
+            vs += d * d
+        sd = _f(np.sqrt(np.float64(vs) / np.float64(R - 1)))
+        dev = abs(I0 - ms)
+        larger = sum(1 for s in sims if abs(s - ms) >= dev - 1e-12)
+        zval = _f(np.float64(I0 - ms) / np.float64(sd))
+    return {
+        "I": I0,
+        "EI": ms,
+        "VI": sd * sd,
+        "z": zval,
+        "p": (larger + 1) / (R + 1),
+        "iso": iso,
+        "w": w,
+        "n": n,
+        "method": "permutation",
+    }
