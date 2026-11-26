@@ -88,6 +88,9 @@ cd ~/code/anora
 .venv/bin/ruff check src tests
 ```
 
+On Windows (PowerShell), the same with `py -3.12 -m venv .venv` and `.venv\Scripts\python.exe`
+in place of `.venv/bin/python`.
+
 There is no `uv` on this machine; use the virtual environment above. Stata is at
 `/Applications/StataNow/StataMP.app/Contents/MacOS/stata-mp` (StataNow 19.5). R is `Rscript`
 (4.6.1; `sandwich`, `fixest` and `jsonlite` installed; **`lmtest` is not installed**, and the
@@ -99,6 +102,41 @@ Re-recording the goldens (only when `tools/goldens/specs.cjs` changes):
 cd tools/goldens && npm install && npx playwright install chromium && cd ../..
 node tools/goldens/make_goldens.cjs
 ```
+
+### Two machines: macOS now, Windows later
+
+Rauf, 26 November 2026: the project will also be worked on from his G16, a Windows laptop (the
+machine the Shrines pipeline was rebuilt on in October 2026). Everything must run on both. The
+rules below are that machine's lessons from `GIS_FOUNDATION.md`, turned into requirements:
+
+- **Paths.** Build every path with `pathlib.Path`; never join with `/` in a string, never
+  assume `~/code/anora`, `/tmp` or `/Applications`. Tests find files relative to their own
+  location.
+- **Text files.** Every `open()` and `read_text()`/`write_text()` names `encoding="utf-8"`.
+  Every file written passes `newline=""` or `newline="\n"`: pandas and Python write CRLF on
+  Windows otherwise, which changed 43 tracked CSVs in the Shrines repository. `.gitattributes`
+  keeps the repository at LF and leaves the fixtures untouched byte for byte.
+- **External programs are found, not assumed.** Stata, Rscript and Node are located by an
+  environment variable first (`ANORA_STATA`, `ANORA_RSCRIPT`), then the known install places on
+  each system (macOS: `/Applications/StataNow/StataMP.app/Contents/MacOS/stata-mp`; Windows:
+  `C:\Program Files\StataNow19\StataMP-64.exe`), then `PATH`. A test that cannot find one
+  skips and says which program it looked for.
+- **Stata in batch mode differs by system**: `stata-mp -b do file.do` on macOS,
+  `StataMP-64.exe /e do file.do` on Windows; both write `file.log` beside the working
+  directory. On the Windows machine, Stata started from a sandboxed Git Bash hung with no log;
+  start it as a direct subprocess, with a time limit that stops the process tree.
+- **No shell scripts in the build.** Anything the project needs to run is a Python entry point
+  or an `anora` command, not `bash`. The virtual environment's interpreter is
+  `.venv/bin/python` on macOS and `.venv\Scripts\python.exe` on Windows.
+- **Gzip output is not byte-identical across systems** (the header carries an OS code). Golden
+  files are compared by content after decompression, never by hash, and are not re-recorded
+  merely because a different machine would write different bytes.
+- **Certificates.** Python on the Windows machine could not verify one data host that
+  Windows' own `curl.exe` could. Downloaders report the failing host and accept a file placed
+  by hand, verified by its SHA-256.
+
+Not yet run on Windows: nothing in this repository has been. The first session on the G16
+should run the whole test suite and record what fails.
 
 ## 2. The golden files
 

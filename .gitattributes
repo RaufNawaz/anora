@@ -1,0 +1,10 @@
+# Anora is developed on macOS and on Windows. Line endings are LF everywhere, on every machine.
+* text=auto eol=lf
+
+# Copied fixtures and recorded outputs are compared by hash or byte for byte: never converted.
+tests/parity/pakistan/source/** -text
+tests/parity/pakistan/golden/** -text
+*.gz binary
+*.parquet binary
+*.gpkg binary
+*.png binary
