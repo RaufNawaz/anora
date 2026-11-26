@@ -1,0 +1,162 @@
+"""OLS and Poisson fits, ported from the Shrines viewer (viewer_index.html 3365-3511).
+
+X is a list of columns (column 0 the intercept), y one value per unit. The fits return the
+JavaScript's keys; `fitted` and `resid` are float64 arrays, as the JavaScript's Float64Array.
+Sums over units are taken left to right (see `linalg._seqsum`).
+"""
+import math
+
+import numpy as np
+
+from anora.stats.linalg import _seqsum, cluster_sandwich, lsq, sandwich
+
+
+def _f64(c) -> np.ndarray:
+    return np.array(c, dtype=np.float64)
+
+
+def _lin(X, beta, start, n):
+    """start[i] + sum_j X[j][i] beta[j], the sum over j taken in order for every unit."""
+    s = start.copy()
+    for j, b in enumerate(beta):
+        s = s + X[j][:n] * b
+    return s
+
+
+def fit_ols(X, y, n, cl=None):
+    """OLS by QR. With cl (each unit's cluster code) Vr is clustered with Stata's regress factor
+    G/(G-1) (n-1)/(n-k), and t-tests take G-1 degrees of freedom (dfP), as Stata's do."""
+    k = len(X)
+    L = lsq(X, y, n)
+    if "error" in L:
+        return L
+    Xc = [_f64(c) for c in X]
+    yv = _f64(y)[:n]
+    fit = _lin(Xc, L["beta"], np.zeros(n), n)
+    e = yv - fit
+    sse = _seqsum(e * e)
+    my = _seqsum(yv)
+    my /= n
+    dev = yv - my
+    tss = _seqsum(dev * dev)
+    s2 = sse / (n - k)
+    C = cluster_sandwich(L["XtXi"], Xc, e, cl, n) if cl is not None else None
+    if C is not None:
+        G = C["G"]
+        Vr = [[((x * G) / (G - 1)) * ((n - 1) / (n - k)) for x in r] for r in C["V"]]
+    else:
+        Vr = [[(x * n) / (n - k) for x in r] for r in sandwich(L["XtXi"], Xc, e * e, n)]
+    return {
+        "beta": L["beta"],
+        "Vc": [[x * s2 for x in r] for r in L["XtXi"]],
+        "Vr": Vr,
+        "G": C["G"] if C is not None else None,
+        "dfP": C["G"] - 1 if C is not None else n - k,
+        "fitted": fit,
+        "resid": e,
+        "r2": 1 - sse / tss,
+        "adj": 1 - sse / (n - k) / (tss / (n - 1)),
+        "df": n - k,
+        "kappa": L["kappa"],
+        "XtXi": L["XtXi"],
+    }
+
+
+def log_fact(y):
+    """log(y!) as the sum of log(j) for j = 2..y."""
+    s = 0.0
+    j = 2
+    while j <= y:
+        s += math.log(j)
+        j += 1
+    return s
+
+
+def fit_poisson(X, y, off, n, cl=None):
+    """Poisson with a log link by iteratively reweighted least squares, each step a weighted QR solve.
+
+    Converged when the deviance changes by less than 1e-12 relative. With cl, Vr is clustered with
+    the factor G/(G-1), Stata's poisson vce(cluster); otherwise robust, HC0 times n/(n-1).
+    """
+    k = len(X)
+    Xc = [_f64(c)[:n] for c in X]
+    yv = _f64(y)[:n]
+    o = _f64(off)[:n] if off is not None else np.zeros(n)
+    mu = yv + 0.5
+    eta = np.log(mu)
+    L = None
+    dev = math.inf
+    conv = False
+    pos = yv > 0
+    ysafe = np.where(pos, yv, 1.0)
+
+    def dev_of(m):
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = np.where(pos, yv * np.log(ysafe / m), 0.0) - (yv - m)
+        return 2 * _seqsum(t)
+
+    it = 0
+    for it in range(1, 101):
+        sw = np.sqrt(mu)
+        Xw = [c * sw for c in Xc]
+        z = (eta - o + (yv - mu) / mu) * sw
+        L = lsq(Xw, z, n)
+        if "error" in L:
+            return L
+        eta = _lin(Xc, L["beta"], o, n)
+        if np.any(eta > 700):
+            return {"error": "diverged"}
+        mu = np.exp(eta)
+        d = dev_of(mu)
+        if abs(d - dev) / (abs(d) + 0.1) < 1e-12:
+            dev = d
+            conv = True
+            break
+        dev = d
+    if not conv:
+        return {"error": "diverged"}
+    # The bread, (X'WX)^-1, at the final fitted means.
+    swf = np.sqrt(mu)
+    B = lsq([c * swf for c in Xc], np.zeros(n), n)
+    if "error" in B:
+        return B
+    r = yv - mu
+    u2 = r * r
+    C = cluster_sandwich(B["XtXi"], Xc, r, cl, n) if cl is not None else None
+    if C is not None:
+        G = C["G"]
+        Vr = [[(x * G) / (G - 1) for x in row] for row in C["V"]]
+    else:
+        Vr = [[(x * n) / (n - 1) for x in row] for row in sandwich(B["XtXi"], Xc, u2, n)]
+    sy = _seqsum(yv)
+    eo = np.exp(o)
+    se = _seqsum(eo)
+    cache: dict = {}
+    lf = np.empty(n)
+    for i, t in enumerate(yv.tolist()):
+        v = cache.get(t)
+        if v is None:
+            v = cache[t] = log_fact(t)
+        lf[i] = v
+    m0 = (eo * sy) / se
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ll = _seqsum(yv * np.log(mu) - mu - lf)
+        ll0 = _seqsum(np.where(pos, yv * np.log(m0), 0.0) - m0 - lf)
+    pr = (yv - mu) / np.sqrt(mu)
+    chi = _seqsum(pr * pr)
+    return {
+        "beta": L["beta"],
+        "Vc": B["XtXi"],
+        "Vr": Vr,
+        "G": C["G"] if C is not None else None,
+        "fitted": mu,
+        "resid": pr,
+        "ll": ll,
+        "ll0": ll0,
+        "pseudo": 1 - ll / ll0,
+        "disp": chi / (n - k),
+        "dev": dev,
+        "iter": it,
+        "kappa": B["kappa"],
+        "XtXi": B["XtXi"],
+    }
