@@ -1,0 +1,352 @@
+"""Fragility and the spatial-noise placebo, ported from the Shrines viewer (viewer_index.html 3926-4195).
+
+`fragility(ctx, u, d, F, pois, cls)` refits without the most influential unit, without the district
+`ctx.lahore` and without each province in turn. `placebo(ctx, spec, u, d, F, pois, cls)` replaces each
+explanatory variable by spatially smooth Gaussian noise (two families, matched to the variable's
+Moran's I) and counts the draws whose |t| reaches the real one.
+
+`d` is the design (`cj_data`'s keys: idx, n, k, y, X, off, cl, nFe); `F` the fit of the full sample
+(`fit_ols` / `fit_poisson`). The placebo's p-values are counts over seeded draws, so the generator is
+used in exactly the JavaScript's order, and every sum whose result feeds a comparison is taken in the
+JavaScript's order: vectorised over units only where each unit's own arithmetic is unchanged
+(`linalg._seqsum` for sums over units, column-by-column accumulation for sums over neighbours).
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from anora.stats.context import Context
+from anora.stats.dist import pval
+from anora.stats.linalg import _seqsum
+from anora.stats.models import fit_ols, fit_poisson
+from anora.stats.rng import mulberry32
+
+MAX_PASSES = 16
+BWS = [25, 50, 100, 150, 250, 400, 600]
+
+
+def _f64(c) -> np.ndarray:
+    return np.asarray(c, dtype=np.float64)
+
+
+def _div(a: float, b: float) -> float:
+    """a / b as JavaScript divides: by zero gives an infinity or NaN instead of raising."""
+    if b == 0:
+        if a == 0 or math.isnan(a):
+            return math.nan
+        return math.copysign(math.inf, a) * math.copysign(1.0, b)
+    return a / b
+
+
+def _sqrt(x: float) -> float:
+    """Math.sqrt: NaN for a negative number instead of raising."""
+    return math.sqrt(x) if x >= 0 else math.nan
+
+
+def _abs_t(b: float, v: float) -> float:
+    """|b / sqrt(v)| as the JavaScript computes it."""
+    return abs(_div(b, _sqrt(v)))
+
+
+# ---------------------------------------------------------------------------------------------
+# Fragility (3926-4038)
+
+
+def refit(ctx: Context, d: dict, keep, pois: bool, cls: bool):
+    """Refit on the units i with keep[i] true (transforms and z-scores kept from the full fit).
+
+    Returns {"n", "b", "p"}, or None when the subset cannot be fitted.
+    """
+    ix = [i for i in range(d["n"]) if keep[i]]
+    n = len(ix)
+    if n < d["k"] + 2:
+        return None
+    ixa = np.asarray(ix, dtype=np.intp)
+    n_named = len(d["X"]) - d["nFe"]
+    X = []
+    for j, c in enumerate(d["X"]):
+        col = _f64(c)[ixa]
+        # A fixed-effect dummy whose group was dropped entirely is all zero: leave it out.
+        if j < n_named or bool(np.any(col != 0)):
+            X.append(col)
+    y = _f64(d["y"])[ixa]
+    off = _f64(d["off"])[ixa] if d.get("off") is not None else None
+    cl = np.asarray(d["cl"])[ixa].astype(np.int32) if d.get("cl") is not None else None
+    if pois and not bool(np.any(y > 0)):
+        return None
+    G = fit_poisson(X, y, off, n, cl) if pois else fit_ols(X, y, n, cl)
+    if "error" in G or (G["G"] is not None and G["G"] < 2):
+        return None
+    df = math.inf if pois else G["dfP"]
+    V = G["Vc"] if cls else G["Vr"]
+    few = n - d["k"] < ctx.min_df
+    return {
+        "n": n,
+        "b": list(G["beta"]),
+        "p": [None if few else pval(_div(b, _sqrt(V[j][j])), df) for j, b in enumerate(G["beta"])],
+    }
+
+
+def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool):
+    """The largest leverage, the most influential unit (Cook's distance; for Poisson the one-step
+    approximation from the weighted hat matrix) refitted away, `ctx.lahore` refitted away, and each
+    province in turn. None at province level."""
+    if u == "province":
+        return None
+    n = d["n"]
+    k = d["k"]
+    G = F["XtXi"]
+    A = ctx.geometry[u]
+    idx = [int(f) for f in d["idx"]]
+    dtab = ctx.tables["district"]
+    d_at = {v: i for i, v in enumerate(dtab.ids)}
+    ptab = ctx.tables["province"]
+    p_at = {v: i for i, v in enumerate(ptab.ids)}
+    utab = ctx.tables[u]
+
+    def d_name(id_):
+        j = d_at.get(id_) if id_ else None
+        return "no district" if j is None else dtab.names[j]
+
+    def nm(i):
+        f = idx[i]
+        if u == "hex":
+            return f"hexagon {utab.ids[f]} ({d_name(A.dist[f])} district)"
+        return utab.names[f]
+
+    def prov_name(id_):
+        i = p_at.get(id_)
+        return (id_ or "outside any province") if i is None else ptab.names[i]
+
+    resid = _f64(F["resid"])[:n]
+    s2 = 0.0
+    if not pois:
+        s2 = _seqsum(resid * resid)
+        s2 /= n - k
+
+    # Leverage h_i = x_i' G x_i, each unit's sums in the JavaScript's order (b inner, a outer).
+    X = [_f64(c)[:n] for c in d["X"]]
+    h = np.zeros(n)
+    for a in range(k):
+        r = np.zeros(n)
+        for b in range(k):
+            r = r + G[a][b] * X[b]
+        h = h + X[a] * r
+    if pois:
+        h = h * _f64(F["fitted"])[:n]
+    hl = h.tolist()
+    e2l = (resid**2).tolist()
+    sc = 1.0 if pois else s2
+    hmax, ih, dmax, id_ = -1.0, -1, -1.0, -1
+    for i in range(n):
+        hi = hl[i]
+        D = _div(e2l[i] * hi, k * sc * (1 - hi) ** 2) if hi < 1 else math.inf
+        if hi > hmax:
+            hmax, ih = hi, i
+        if D > dmax:
+            dmax, id_ = D, i
+
+    def keep_but(pred):
+        return [not pred(i) for i in range(n)]
+
+    dist = [A.dist[f] for f in idx]
+    prov = [A.prov[f] for f in idx]
+    n_lah = sum(1 for x in dist if x == ctx.lahore)
+    provs = sorted({p for p in prov if p})
+    return {
+        "lev": {"h": hmax, "name": nm(ih), "mean": k / n},
+        "top": {"name": nm(id_), "D": dmax, "fit": refit(ctx, d, keep_but(lambda i: i == id_), pois, cls)},
+        "lahore": (
+            {"nDrop": n_lah, "fit": refit(ctx, d, keep_but(lambda i: dist[i] == ctx.lahore), pois, cls)}
+            if n_lah
+            else None
+        ),
+        "lopo": [
+            {
+                "id": pid,
+                "name": prov_name(pid),
+                "nDrop": sum(1 for x in prov if x == pid),
+                "fit": refit(ctx, d, keep_but(lambda i, pid=pid: prov[i] == pid), pois, cls),
+            }
+            for pid in provs
+        ],
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# Spatial-noise placebo (4039-4195)
+
+
+class _Pad:
+    """Neighbour lists as a padded index matrix, so a sum over each unit's neighbours is taken
+    column by column: unit i's sum adds its neighbours in list order, as the JavaScript loop does."""
+
+    def __init__(self, lists):
+        m = len(lists)
+        w = max((len(a) for a in lists), default=0)
+        self.len = np.array([len(a) for a in lists], dtype=np.float64)
+        self.cols = []
+        for c in range(w):
+            mask = np.array([len(a) > c for a in lists], dtype=bool)
+            ix = np.array([a[c] if len(a) > c else 0 for a in lists], dtype=np.intp)
+            self.cols.append((ix, mask))
+        self.m = m
+
+    def acc(self, start, v):
+        """start[i] + v[a[0]] + v[a[1]] + ... for every unit i, left to right."""
+        out = start.copy()
+        for ix, mask in self.cols:
+            np.add(out, v[ix], out=out, where=mask)
+        return out
+
+
+def _gauss(rnd, m: int) -> np.ndarray:
+    """m draws of the Box-Muller normal, each taking two numbers from rnd in order."""
+    out = np.empty(m)
+    log, sqrt, cos, tau = math.log, math.sqrt, math.cos, 2 * math.pi
+    for i in range(m):
+        a = rnd() or 1e-12
+        c = rnd()
+        out[i] = sqrt(-2 * log(a)) * cos(tau * c)
+    return out
+
+
+def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls: bool) -> list[dict]:
+    """One entry per explanatory variable: {passes, bw, Ix, Inoise, R, pN, pK, p, capped}.
+
+    After Kelly (2019): each explanatory variable in turn is replaced by spatially smooth noise
+    matched to its Moran's I (neighbour passes; and, except for hexagons, a Gaussian kernel), the
+    regression refitted, and p = (1 + #{|t*| >= |t|}) / (1 + R), the larger of the two families.
+    """
+    allnb = ctx.geometry[u].contiguity
+    fs_n = len(allnb)
+    idx = np.asarray(d["idx"], dtype=np.intp)
+    pos = {int(f): j for j, f in enumerate(idx.tolist())}
+    nb = [[pos[g] for g in allnb[f] if g in pos] for f in idx.tolist()]
+    rnd = mulberry32(spec["seed"] + 2)
+
+    pad_all = _Pad(allnb)
+    deg1 = pad_all.len + 1
+    pad_nb = _Pad(nb)
+    has_nb = pad_nb.len > 0
+    nb_len = pad_nb.len[has_nb]
+    s0 = int(np.count_nonzero(has_nb))
+
+    def smooth(z):
+        return pad_all.acc(z, z) / deg1
+
+    def moran_i(v):
+        v = _f64(v)
+        n_ = len(v)
+        m = _seqsum(v)
+        m /= n_
+        zc = v - m
+        den = _seqsum(zc * zc)
+        lag = pad_nb.acc(np.zeros(n_), zc)
+        num = _seqsum((zc[has_nb] * lag[has_nb]) / nb_len)
+        # `S0 && den ? ... : 0`: a NaN denominator is falsy in JavaScript.
+        return ((n_ / s0) * num) / den if (s0 and den and not math.isnan(den)) else 0
+
+    def draw(passes):
+        z = _gauss(rnd, fs_n)
+        for _ in range(passes):
+            z = smooth(z)
+        return z[idx]
+
+    # Moran's I of noise after each number of passes, averaged over 12 draws.
+    curve = [0.0] * (MAX_PASSES + 1)
+    for _ in range(12):
+        z = _gauss(rnd, fs_n)
+        for s in range(MAX_PASSES + 1):
+            if s:
+                z = smooth(z)
+            curve[s] += moran_i(z[idx]) / 12
+
+    # Kernel family (not for hexagons): the kernel matrix for one bandwidth, row-normalised.
+    kernel_ok = u != "hex"
+    n = d["n"]
+    km = ctx.km
+    if kernel_ok:
+        cen = ctx.geometry[u].centroids
+        lon = np.array([cen[f][0] for f in idx.tolist()], dtype=np.float64)
+        lat = np.array([cen[f][1] for f in idx.tolist()], dtype=np.float64)
+        DY = (lat[:, None] - lat[None, :]) * km
+        DX = (lon[:, None] - lon[None, :]) * km * np.cos((lat[:, None] + lat[None, :]) * (math.pi / 360))
+        Q = -(DX * DX + DY * DY)
+
+    def kmat(bw):
+        K = np.exp(Q / (2 * bw * bw))
+        w = np.add.accumulate(K, axis=1)[:, -1]
+        return K / w[:, None]
+
+    def kdraw(K):
+        z = _gauss(rnd, n)
+        return np.add.accumulate(K * z[None, :], axis=1)[:, -1]
+
+    kcurve = None
+    if kernel_ok:
+        kcurve = []
+        for bw in BWS:
+            K = kmat(bw)
+            Ik = 0.0
+            for _ in range(8):
+                Ik += moran_i(kdraw(K)) / 8
+            kcurve.append(Ik)
+
+    y, off, cl = d["y"], d.get("off"), d.get("cl")
+    X0 = [_f64(c) for c in d["X"]]
+
+    def run(j, gen):
+        V0 = F["Vc"] if cls else F["Vr"]
+        t0 = _abs_t(F["beta"][j], V0[j][j])
+        hits = 0
+        R = 0
+        for _ in range(ctx.placebo_r):
+            X = list(X0)
+            X[j] = gen()
+            G = fit_poisson(X, y, off, n, cl) if pois else fit_ols(X, y, n, cl)
+            if "error" in G:
+                continue
+            V = G["Vc"] if cls else G["Vr"]
+            t = _abs_t(G["beta"][j], V[j][j])
+            R += 1
+            if t >= t0 - 1e-12:
+                hits += 1
+        return {"R": R, "p": (hits + 1) / (R + 1) if R else None}
+
+    out = []
+    for xi in range(len(spec["x"])):
+        j = 1 + xi
+        Ix = moran_i(X0[j])
+        passes = 0
+        for s in range(1, MAX_PASSES + 1):
+            if abs(curve[s] - Ix) < abs(curve[passes] - Ix):
+                passes = s
+        nbr = run(j, lambda p=passes: draw(p))
+        ker = None
+        bw = None
+        if kernel_ok:
+            b = 0
+            for q in range(1, len(BWS)):
+                if abs(kcurve[q] - Ix) < abs(kcurve[b] - Ix):
+                    b = q
+            bw = BWS[b]
+            K = kmat(bw)
+            ker = run(j, lambda K=K: kdraw(K))
+        ps = [x for x in (nbr["p"], ker["p"] if ker else None) if x is not None]
+        out.append(
+            {
+                "passes": passes,
+                "bw": bw,
+                "Ix": Ix,
+                "Inoise": curve[passes],
+                "R": nbr["R"],
+                "pN": nbr["p"],
+                "pK": ker["p"] if ker else None,
+                "p": max(ps) if ps else None,
+                "capped": passes == MAX_PASSES and Ix > curve[MAX_PASSES],
+            }
+        )
+    return out
