@@ -6,7 +6,7 @@ analyse them on a map, and get the code for every step.
 
 Status: **planning only. Nothing is built.** The technical design for the first two phases is
 `docs/SPEC_PHASE_0_1.md`; where it and this plan differ (the project store, section 3), it is
-current. The ten decisions at the end were answered by Rauf
+current. The eleven decisions at the end were answered by Rauf
 in the chat on 26 November 2026; where an answer changed the plan, the section says so.
 
 Source read for this plan: `Shrines Project/docs/GIS_FOUNDATION.md` (lines 1–690),
@@ -157,3 +157,4 @@ as a single HTML file (what the current viewer is).
 | 8 | Boundary sources | **GADM and OCHA COD-AB, both built in** (first answer GADM; then "have GADM and OCHA"). OCHA is the default where a country has it ("use OCHA if it is the better one"); GADM everywhere else. A project uses one, never a mix. GADM's licence does not allow redistribution, so its geometry is fetched on each machine, never committed and never included in a shared project. Pakistan's parity test uses the exact OCHA files the Shrines atlas was built from. |
 | 9 | Second country | **India**, as the scale test. |
 | 10 | Next step | **A detailed design before any code**: `docs/SPEC_PHASE_0_1.md`. |
+| 11 | Disputed or separately coded areas in a boundary file (GADM's India file has six country-level rows, one holding "Jammu and Kashmir") | **Keep every row as the file has it, and let each project choose which country-level rows are its study area**, recorded in the project file with a note. Nothing is dropped, merged or renamed by default, and Anora takes no position on what the rows mean. (Rauf, 26 November 2026: "yes follow your recommendation".) |

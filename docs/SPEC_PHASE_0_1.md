@@ -183,9 +183,14 @@ one's levels and unit counts so the choice is made on what they contain.
    current release may have changed since. The `ocha` provider is then run for Pakistan and
    compared with those files, unit by unit, and every difference reported. GADM is first
    exercised on India.
-3. **Disputed territory.** How GADM's India and Pakistan files draw Kashmir, and whether the two
-   overlap, is to measure before either is relied on. The frame check reports any area claimed
-   by two projects' outlines; it does not resolve it.
+3. **Disputed territory.** Measured 26 November 2026 (`docs/findings/boundary_sources.md`):
+   GADM's India file has six country-level rows, `IND` and five Z-coded rows, one holding
+   "Jammu and Kashmir"; its Pakistan file has two, the second holding Azad Kashmir and
+   Gilgit-Baltistan. The two GADM files do not overlap. **Decided by Rauf the same day:** every
+   row is kept as the file has it, and each project records which country-level rows are its
+   study area (`[study_area]` in `anora.toml`, with a note); the frame is built from those rows
+   and their descendants. The default is all rows. Anora describes the rows only by the
+   source's own ids and names and takes no position on what they mean.
 4. **Version pinning.** The GADM version is recorded in `anora.toml`; a project never moves to a
    newer version silently, since unit codes can change between versions.
 
