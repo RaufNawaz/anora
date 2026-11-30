@@ -1,0 +1,496 @@
+/* Layout and components. Colours, type and sizes come from tokens.css only. */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body, #root { height: 100%; margin: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-md);
+  line-height: var(--lh);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+h1, h2, h3, p { margin: 0; }
+
+.num, .facts dd, .level-btn .n, .chip { font-variant-numeric: tabular-nums; }
+
+button, input { font: inherit; color: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* --- frame ----------------------------------------------------------------------------------- */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  min-height: var(--header-h);
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.ident { min-width: 0; }
+
+.ident h1 {
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  line-height: 1.25;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 14px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.actions { display: flex; align-items: center; gap: 8px; flex: none; }
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* .stage .map outranks MapLibre's own .maplibregl-map { position: relative }. */
+.stage .map { position: absolute; inset: 0; }
+
+/* --- controls -------------------------------------------------------------------------------- */
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+  flex: none;
+}
+.icon-btn:hover { border-color: var(--border-strong); }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control-h);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chip:hover { border-color: var(--border-strong); }
+.chip[aria-expanded="true"] { border-color: var(--text); }
+.chip-fail { border-color: var(--text); font-weight: 600; }
+
+/* The level switcher reads like an atlas's index of plates: each level with its count. */
+.levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface-sunk);
+}
+
+.level-btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: var(--control-h);
+  padding: 5px 12px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  position: relative;
+}
+.level-btn:last-child { border-right: 0; }
+.level-btn .n { font-size: var(--fs-xs); }
+.level-btn:hover { color: var(--text); }
+.level-btn[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--link);
+}
+.level-btn:focus-visible { outline-offset: -2px; z-index: 1; }
+
+.find { position: relative; display: flex; align-items: center; min-width: 0; flex: 1 1 200px; max-width: 320px; }
+.find input {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.find input::placeholder { color: var(--text-muted); opacity: 1; }
+.find-note {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 5;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.link:hover { text-decoration-thickness: 2px; }
+
+/* --- on the map ------------------------------------------------------------------------------ */
+
+.tooltip {
+  position: absolute;
+  z-index: 7;
+  pointer-events: none;
+  max-width: 260px;
+  padding: 6px 9px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.tt-title { font-weight: 600; overflow-wrap: anywhere; }
+.tt-sub { font-size: var(--fs-xs); color: var(--text-muted); }
+
+.status-line {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 32px);
+  pointer-events: none;
+}
+.pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.pill-error { border-color: var(--text); }
+
+/* --- sheets: the card and the checks panel ---------------------------------------------------- */
+
+.dock {
+  position: absolute;
+  z-index: 6;
+  top: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+.dock-right { right: 12px; width: 368px; }
+.dock-left { left: 12px; width: 420px; }
+
+.sheet {
+  pointer-events: auto;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+.sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.sheet-title { min-width: 0; }
+.kicker { font-size: var(--fs-sm); color: var(--text-muted); }
+.sheet > :last-child { margin-bottom: 0; }
+.sheet h2 {
+  font-size: var(--fs-xl);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.sheet h2:focus { outline: none; }
+.sheet h2:focus-visible { outline: 2px solid var(--focus); }
+.alt { color: var(--text-muted); }
+
+.sheet h3 {
+  display: inline;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.count { margin-left: 4px; font-weight: 400; color: var(--text-muted); }
+
+/* The hierarchy as a gazetteer line: each level on its own row, joined by a rule. */
+.lineage {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 14px;
+}
+.lineage li { display: contents; }
+.lineage .lv {
+  position: relative;
+  padding: 3px 0 3px 16px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.lineage .lv::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--border-strong);
+}
+.lineage li:first-child .lv::before { top: 50%; }
+.lineage li:last-child .lv::before { bottom: 50%; }
+.lineage .lv::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc(50% - 3.5px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+}
+.lineage .here .lv::after { background: var(--text); border-color: var(--text); }
+.lineage li > .link, .lineage li > .name, .lineage li > .missing { padding: 3px 0; overflow-wrap: anywhere; }
+.lineage .name { font-weight: 600; }
+.lineage .missing { color: var(--text-muted); }
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 14px;
+  margin: 0 0 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.facts > div { display: contents; }
+.facts dt { color: var(--text-muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.facts .ident { font-size: var(--fs-sm); }
+
+.note { color: var(--text-muted); font-size: var(--fs-sm); margin-bottom: 12px; }
+.error { color: var(--text); font-weight: 600; margin-bottom: 12px; }
+
+.card-section { margin-top: 12px; }
+.card-section summary { cursor: pointer; }
+.card-section summary::marker { color: var(--text-muted); }
+.unit-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  columns: 2;
+  column-gap: 16px;
+}
+.unit-list li { break-inside: avoid; padding: 2px 0; }
+
+/* Study area (in the checks panel) */
+.study-area { margin-bottom: 14px; }
+.study-area h3 { display: block; margin-bottom: 2px; }
+.study-area .note { margin-bottom: 8px; }
+.study-area .facts { margin-bottom: 0; }
+.plain-list { list-style: none; margin: 0; padding: 0; }
+.muted { color: var(--text-muted); }
+
+/* Checks */
+.check-list { list-style: none; margin: 0; padding: 0; }
+.check { padding: 10px 0; border-top: 1px solid var(--border); }
+.check:first-child { border-top: 0; padding-top: 0; }
+.check-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.check h3 { display: block; }
+.measured { overflow-wrap: anywhere; }
+.reference { margin-top: 4px; font-size: var(--fs-sm); color: var(--text-muted); overflow-wrap: anywhere; }
+.ref-label { color: var(--text); }
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.status-pass { color: var(--pass); }
+.status-warn { color: var(--warn); }
+.status-icon.status-fail { padding: 2px 3px; }
+.status-fail {
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--fail-bg);
+  color: var(--fail-text);
+}
+
+/* --- page states ----------------------------------------------------------------------------- */
+
+.fatal { max-width: 38rem; margin: 15vh auto; padding: 0 16px; }
+.fatal h1 { font-size: var(--fs-xl); margin-bottom: 8px; }
+.fatal p + p { margin-top: 8px; }
+
+/* --- MapLibre's own controls, in our colours -------------------------------------------------- */
+
+.maplibregl-canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.maplibregl-ctrl-group { background: var(--surface) !important; border: 1px solid var(--border); box-shadow: none !important; }
+.maplibregl-ctrl-group button + button { border-top-color: var(--border) !important; }
+:root[data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+}
+.maplibregl-ctrl-attrib { font-size: var(--fs-xs); }
+.maplibregl-ctrl.maplibregl-ctrl-attrib,
+.maplibregl-ctrl-attrib.maplibregl-compact { background: var(--surface); color: var(--text-muted); }
+.maplibregl-ctrl-attrib a { color: var(--text); }
+.maplibregl-ctrl-attrib-button { background-color: transparent !important; }
+:root[data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .maplibregl-ctrl-attrib-button { filter: invert(1); }
+}
+
+/* --- narrow screens: the sheets dock to the bottom; touch targets 44 px ----------------------- */
+
+@media (max-width: 719px) {
+  :root { --control-h: 44px; }
+  /* Title and actions on the first row, the meta line across the full width below them. */
+  .top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title actions" "meta meta";
+    align-items: center;
+    row-gap: 2px;
+    padding: 8px 12px;
+  }
+  .ident { display: contents; }
+  .ident h1 { grid-area: title; }
+  .meta { grid-area: meta; }
+  .actions { grid-area: actions; }
+  .toolbar { padding: 8px 12px; }
+  .meta { column-gap: 10px; }
+  /* Levels as an even grid, the count under the name; rows of equal cells if they wrap. */
+  .levels {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
+    gap: 1px;
+    background: var(--border);
+  }
+  .level-btn {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    padding: 4px 4px;
+    border-right: 0;
+    background: var(--surface-sunk);
+    line-height: 1.25;
+  }
+  .find { max-width: none; flex-basis: 100%; }
+  .dock, .dock-left, .dock-right {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 50%;
+  }
+  .sheet {
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-bottom: 0;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .lineage .link, .unit-list .link { min-height: 44px; display: inline-flex; align-items: center; }
+  .unit-list { columns: 1; }
+  .maplibregl-ctrl-group button { width: 44px !important; height: 44px !important; }
+  /* Keep the basemap credit clear of the zoom buttons: it wraps instead of running under them. */
+  .maplibregl-ctrl-bottom-left { right: 64px; }
+  .maplibregl-ctrl-attrib.maplibregl-compact { max-width: calc(100% - 20px); }
+  .maplibregl-ctrl-attrib-inner { white-space: normal; }
+}
+
+@media (pointer: coarse) {
+  :root { --control-h: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Not "transition-duration: 0.01ms": transition-property defaults to all, so that would add
+     a transition to every property of every element. Map moves are made instant in MapView. */
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
