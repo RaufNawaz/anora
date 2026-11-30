@@ -11,6 +11,7 @@ no gaps or overlaps. `--add-country-level` makes level 0 the union of the provin
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import types
@@ -94,8 +95,13 @@ def made(tmp_path, capsys):
 
 def test_new_creates_the_project(made):
     folder, out = made
-    assert "Chosen: local." in out
+    assert "Chosen: local files." in out
     assert "--provider local was given" in out
+    assert "local files (--provider local): available" in out
+    # Real plurals, km², "hexagon" for an H3 cell.
+    assert "(s)" not in out and "km2" not in out and " cells" not in out
+    assert "area km²" in out and "hexagons over " in out and " km²), parent resolution 4" in out
+    assert "sources.tsv: 2 files;" in out
     for rel in ("anora.toml", "sources.tsv", ".gitignore"):
         assert (folder / rel).is_file(), rel
     for rel in ("build/sources", "build/frame", "checks"):
@@ -123,7 +129,7 @@ def test_flow_build_check_status_rebuild(made, capsys):
     assert rows[0] == "check,measured,reference,result,detail"
     assert [r.split(",")[0] for r in rows[1:]] == ["parents", "coverage", "ids_and_geometry", "grid_mapping",
                                                    "neighbours", "area_sums", "distortion"]
-    assert "1 island: 'D2f' (level 2)" in "\n".join(rows)        # the island is listed, not dropped
+    assert "1 island: Island (district, 'D2f')" in "\n".join(rows)        # the island is listed, not dropped
     assert rows[-1].endswith(",pass,projection: +proj=laea +lat_0=1 +lon_0=11 +datum=WGS84 +units=m +no_defs")
     # The map's display geometry is written at build time, one file per level.
     display = folder / "build" / "frame" / "display"
@@ -136,8 +142,11 @@ def test_flow_build_check_status_rebuild(made, capsys):
 
     code, out, err = run(capsys, "status", "--project", str(folder))
     assert code == 0, out + err
-    assert "Testland (XXX); boundaries local" in out
+    assert "Testland (XXX); boundaries local files" in out
     assert "present, SHA-256 matches" in out
+    assert re.search(r"hexagons [\d,]+ at H3 resolution 5; [\d,]+ assigned to the nearest unit; neighbour rows",
+                     out)
+    assert " cells " not in out and "(s)" not in out
     assert "units by level: 0 country 1; 1 province 2; 2 district 5" in out
     assert "grid_mapping" in out
     assert "display/: level_0.geojson" in out
@@ -177,7 +186,7 @@ def test_build_fetches_nothing_for_local_and_refuses_a_changed_source(made, caps
     gdf.to_file(d, driver="GPKG")
     code, out, err = run(capsys, "rebuild", "--project", str(folder))
     assert code == 2
-    assert "differ from sources.tsv" in err and "local_l2_districts.gpkg" in err
+    assert "a source file differs from sources.tsv" in err and "local_l2_districts.gpkg" in err
     assert "Traceback" not in out + err
     code, out, _ = run(capsys, "status", "--project", str(folder))
     assert code == 0 and "SHA-256 DIFFERS" in out
@@ -199,7 +208,7 @@ def test_broken_input_exits_1_names_the_check_and_still_writes_the_frame(tmp_pat
     code, out, err = run(capsys, "frame", "build", "--project", str(folder))
     assert code == 1, out + err
     assert "FAIL: parents." in out
-    assert "'D2b' 100.00% outside 'P1'" in (folder / "checks" / "frame.csv").read_text(encoding="utf-8")
+    assert "East Lower (district, 'D2b') 100.00% outside Westprovinz (province, 'P1')" in (folder / "checks" / "frame.csv").read_text(encoding="utf-8")
     assert "so it can be inspected" in out
     assert (folder / "build" / "frame" / "frame.json").is_file()
     csv_text = (folder / "checks" / "frame.csv").read_text(encoding="utf-8")
@@ -353,6 +362,29 @@ def test_runs_as_a_module(made):
     assert r.returncode == 2 and "no frame has been built" in r.stderr
 
 
+def test_provider_labels_are_the_maps():
+    from anora.frame.providers import PROVIDER_LABELS, PROVIDER_NAMES
+    assert set(PROVIDER_LABELS) == set(PROVIDER_NAMES)
+    assert cli._named("gadm", "4.1") == "GADM 4.1"
+    assert cli._named("ocha", "2026-08-14") == "OCHA COD-AB 2026-08-14"
+    assert cli._named("local", "") == "local files"
+    assert cli._named("other", "1") == "other 1"
+
+
+def test_output_to_a_console_that_cannot_write_km2(made, capsys):
+    """A console whose encoding has no "²" or "°" (PYTHONIOENCODING=ascii stands in for a Windows
+    code page): the CLI escapes the character and carries on, it does not raise UnicodeEncodeError."""
+    folder, _ = made
+    assert run(capsys, "frame", "build", "--project", str(folder))[0] == 0
+    env = {**os.environ, "PYTHONPATH": str(REPO / "src"), "PYTHONIOENCODING": "ascii", "NO_COLOR": "1"}
+    r = subprocess.run([sys.executable, "-m", "anora.cli", "status", "--project", str(folder)],
+                       capture_output=True, env=env, timeout=120, check=False)
+    assert r.returncode == 0, r.stderr.decode("ascii", "replace")
+    out = r.stdout.decode("ascii")                               # nothing but ASCII was written
+    assert "km\\xb2" in out and "\\xb0 N" in out and "Traceback" not in out
+    assert "Traceback" not in r.stderr.decode("ascii", "replace")
+
+
 # --------------------------------------------------------------------------- the study area
 
 def level0_args(folder: Path, p: Path, d: Path, *extra: str) -> list[str]:
@@ -393,7 +425,7 @@ def test_new_with_a_note_and_all_rows_by_default(tmp_path, capsys):
     assert "without a stated reason" not in out and "Note recorded: east only, for a test" in out
     assert proj.load(tmp_path / "a").study_area_note == "east only, for a test"
     code, out, _ = run(capsys, *level0_args(tmp_path / "b", p, d))
-    assert code == 0 and "all 2 level-0 row(s) included" in out
+    assert code == 0 and "all 2 level-0 rows included" in out
     assert proj.load(tmp_path / "b").level0_excluded == []
 
 
@@ -401,5 +433,5 @@ def test_new_with_an_unknown_level0_id(tmp_path, capsys):
     p, d = write_country(tmp_path / "data")
     code, _, err = run(capsys, *level0_args(tmp_path / "a", p, d, "--level0", "P9"))
     assert code == 2
-    assert "P9 are not in the boundary file; its level-0 rows are P1, P2" in err
+    assert "level-0 id P9 is not in the boundary file; its level-0 rows are P1, P2" in err
     assert not (tmp_path / "a" / "anora.toml").exists()

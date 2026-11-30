@@ -238,7 +238,7 @@ def test_obtain_boundaries_pins_the_recorded_hashes(tmp_path, monkeypatch):
 
     # present but changed on disk: refused before anything is read
     src.write_bytes(b"tampered")
-    with pytest.raises(proj.ProjectError, match="differ from sources.tsv"):
+    with pytest.raises(proj.ProjectError, match="a source file differs from sources.tsv"):
         proj.obtain_boundaries(p, log=lambda m: None)
 
 
@@ -308,7 +308,7 @@ def test_filter_study_area_drops_excluded_rows_and_all_descendants():
 
 
 def test_filter_study_area_errors():
-    with pytest.raises(proj.ProjectError, match="Z99 are not in the boundary file; its level-0 rows are AAA, Z01"):
+    with pytest.raises(proj.ProjectError, match="level-0 id Z99 is not in the boundary file; its level-0 rows are AAA, Z01"):
         proj.filter_study_area(two_rows(), ["AAA", "Z99"])
     with pytest.raises(proj.ProjectError, match="includes no level-0 row"):
         proj.filter_study_area(two_rows(), [])

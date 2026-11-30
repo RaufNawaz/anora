@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
 from pathlib import Path
 
 import geopandas as gpd
@@ -35,13 +36,20 @@ from anora.frame.checks import (
     CHECK_COLUMNS,
     CSV_COLUMNS,
     DISTORTION_WARN,
+    _areal_error,
     _signed_km2,
     any_failed,
     check_area_sums,
     check_coverage,
     check_distortion,
+    check_grid_mapping,
+    check_neighbours,
+    position,
     read_checks,
     run_checks,
+    study_area_distortion,
+    unit_label,
+    unit_labeller,
     write_checks,
 )
 from anora.frame.grid import default_resolution, expected_cells
@@ -242,7 +250,7 @@ def test_every_check_passes(built, tmp_path):
         assert set(r) == set(CSV_COLUMNS)
         assert r["result"] == "pass", r
     assert not any_failed(rows)
-    assert "'XX2f' (level 2)" in rows[4]["measured"]              # the island is listed
+    assert "Unit XX2f (district, 'XX2f')" in rows[4]["measured"]   # the island is listed, named
     path = write_checks(rows, tmp_path / "checks" / "frame.csv")
     raw = path.read_bytes()
     assert b"\r" not in raw
@@ -252,7 +260,9 @@ def test_every_check_passes(built, tmp_path):
 
 
 def test_check_wording(built):
-    """Plurals, km², no signed zero, one "; "-separated clause per level, the projection in detail."""
+    """Plurals, km², no signed zero, one "; "-separated clause per level named as the source names
+    it, the study area (never "country" or "outline") as the area compared against, "hexagon" (never
+    "cell"), a labelled position, the projection in detail."""
     _, _, f = built
     rows = {r["check"]: r for r in run_checks(f)}
     text = " ".join(r["measured"] + " " + r["reference"] for r in rows.values())
@@ -261,11 +271,24 @@ def test_check_wording(built):
     assert rows["parents"]["measured"] == ("0 units without exactly one parent; "
                                            "0 units more than 0.1% outside their parent")
     assert rows["ids_and_geometry"]["measured"] == "9 units; 0 problems"
-    assert "; 1 island: 'XX2f' (level 2)" in rows["neighbours"]["measured"]
+    assert rows["neighbours"]["measured"] == ("16 contiguity rows over 8 units below the country level; "
+                                              "1 island: Unit XX2f (district, 'XX2f')")
     for name in ("coverage", "area_sums"):                         # levels 1 and 2: two clauses
         clauses = rows[name]["measured"].split("; ")
-        assert [c.split(":")[0].split(" (")[0] for c in clauses] == ["level 1", "level 2"], name
+        assert [c.split(":")[0] for c in clauses] == ["provinces", "districts"], name
     assert "km²" in rows["coverage"]["measured"] and "km²" in rows["area_sums"]["reference"]
+    for name in ("coverage", "area_sums"):
+        assert " of the study area's " in rows[name]["reference"], name
+    assert "country's" not in text and "outline's" not in text and "level 1" not in text
+    assert " cell" not in text.replace("cell_", "")
+    assert rows["grid_mapping"]["reference"] == ("every hexagon in the crosswalk exactly once, with a unit at "
+                                                 "every level, each inside the unit one level up")
+    assert re.fullmatch(r"[\d,]+ hexagons; 1 \(0\.\d\d%\) with its centre outside every unit, "
+                        r"assigned to the nearest unit; 0 problems", rows["grid_mapping"]["measured"])
+    m = rows["distortion"]["measured"]
+    assert "° N, " in m and "° E over the study area" in m and " hexagon centres and " in m
+    assert m.split("error ")[1].split("%")[0].split(".")[1].__len__() == 2   # two decimals
+    assert m.endswith("areal scale error under 0.000001%")
     assert rows["distortion"]["detail"] == f"projection: {f.crs}"
     assert rows["distortion"]["reference"] == "below 2% (warn above; never a failure)"
     assert all(r["detail"] == "" for name, r in rows.items() if name != "distortion")
@@ -342,28 +365,31 @@ def _checks(change):
 def test_overlap_fails_coverage():
     r = _checks(_set("XX2b", geom=(90, 0, 200, 100)))["coverage"]   # XX2b reaches 0.1 deg into XX1a
     assert r["result"] == "FAIL"
-    assert "'XX1a' and 'XX2b' share" in r["measured"]
+    assert "Unit XX1a (district, 'XX1a') and Unit XX2b (district, 'XX2b') share" in r["measured"]
 
 
 def test_gap_fails_coverage_and_area_sums():
     rows = _checks(_set("XX1a", geom=(0, 0, 80, 100)))             # XX1a stops 0.2 deg short
     assert rows["coverage"]["result"] == "FAIL"
-    assert "bordering" in rows["coverage"]["measured"] and "'XX1a'" in rows["coverage"]["measured"]
+    gaps = rows["coverage"]["measured"]
+    assert "bordering" in gaps and "Unit XX1a (district, 'XX1a')" in gaps
+    assert re.search(r" km² at \d+\.\d{3}° N, \d+\.\d{3}° E bordering ", gaps)   # the position, labelled
     assert rows["area_sums"]["result"] == "FAIL"
-    assert "level 2 (district)" in rows["area_sums"]["measured"]
+    assert "; districts: sum " in rows["area_sums"]["measured"]
 
 
 def test_orphan_parent_fails_parents():
     rows = _checks(_set("XX2e", parent="XX9"))
     assert rows["parents"]["result"] == "FAIL"
-    assert "'XX2e' (level 2) has parent_id 'XX9'" in rows["parents"]["measured"]
+    assert ("Unit XX2e (district, 'XX2e') has parent_id 'XX9', which is not among the provinces"
+            in rows["parents"]["measured"])
     assert rows["grid_mapping"]["result"] == "FAIL"                # its cells have no known province
 
 
 def test_duplicate_id_fails_ids():
     rows = _checks(_set("XX1c", new_id="XX1a"))
     assert rows["ids_and_geometry"]["result"] == "FAIL"
-    assert "'XX1a' appears 2 times at level 2" in rows["ids_and_geometry"]["measured"]
+    assert "'XX1a' appears 2 times among the districts" in rows["ids_and_geometry"]["measured"]
 
 
 def test_coverage_is_clean_on_the_clean_input():
@@ -403,11 +429,12 @@ def test_distortion_is_measured_over_the_study_area(built):
     assert r["result"] == "pass"
     assert "over the study area" in r["measured"] and "bounding box" not in r["measured"]
     n_inside = int((f.crosswalk["assigned_by_nearest"] == 0).sum())
-    assert f"({n_inside:,} cell centres and " in r["measured"]
-    # Inside the outline the worst error is at most the bounding box's worst.
+    assert f"({n_inside:,} hexagon centres and " in r["measured"]
+    # Inside the outline the worst error is at most the bounding box's worst (unrounded values).
     outline = shapely.union_all(f.units.loc[f.units["level"] == 0].geometry.values)
-    worst = float(r["measured"].split("error ")[1].split("%")[0]) / 100
+    worst = study_area_distortion(f)["worst_linear"]
     assert worst <= distortion(outline, f.crs)["max_linear_scale_error"] + 1e-12
+    assert f"error {worst:.2%} at " in r["measured"]                # printed to two decimals
 
 
 def cross_set() -> BoundarySet:
@@ -428,8 +455,9 @@ def test_distortion_ignores_a_bounding_box_corner_outside_the_outline():
     bbox = distortion(outline, f.crs)
     assert bbox["max_linear_scale_error"] > DISTORTION_WARN           # the box's corner: about 3.1 %
     r = check_distortion(f)
-    worst = float(r["measured"].split("error ")[1].split("%")[0]) / 100
+    worst = study_area_distortion(f)["worst_linear"]
     assert 0.014 < worst < 0.017                                       # the arm tips: about 1.55 %
+    assert f"error {worst:.2%} at " in r["measured"]
     assert r["result"] == "pass"
 
 
@@ -454,3 +482,65 @@ def test_default_resolution_used_when_none():
     f = build_frame(boundary_set("equator"), h3_res=None, cap=1_000)
     # About 52,500 km2: res 4 gives ~30 expected cells, res 5 ~208, so a cap of 1,000 picks 5.
     assert f.h3_res == 5 and f.h3_parent_res == 4
+
+
+# --- how units, positions and small numbers are written ----------------------------------------
+
+def test_unit_label_names_the_unit_its_level_and_its_id(built):
+    _, _, f = built
+    assert unit_label(f, "XX2f", 2) == "Unit XX2f (district, 'XX2f')"
+    assert unit_label(f, "XX1", 1) == "Unit XX1 (province, 'XX1')"
+    label = unit_labeller(f)
+    assert label("XX9", 1) == "'XX9' (province)"                  # not a unit at that level: id only
+    assert label("XX2f", 1) == "'XX2f' (province)"                # a unit, but at another level
+    assert label(None, 2) == "a unit with no id (district)"
+    assert label("XX", 7) == "'XX' (level 7)"                     # a level with no name
+
+
+def test_unit_label_keeps_a_clause_free_of_semicolons():
+    g = build_frame(boundary_set("equator"), h3_res=4)
+    g.units = g.units.copy()
+    g.units.loc[g.units["unit_id"] == "XX1a", "name"] = "North; South"
+    assert unit_label(g, "XX1a", 2) == "North, South (district, 'XX1a')"
+
+
+@pytest.mark.parametrize("lon, lat, text", [
+    (93.876, 6.794, "6.79° N, 93.88° E"),
+    (-43.21, -22.91, "22.91° S, 43.21° W"),
+    (-0.12, 51.51, "51.51° N, 0.12° W"),
+    (151.21, -33.87, "33.87° S, 151.21° E"),
+    (-0.001, -0.004, "0.00° N, 0.00° E"),                          # rounds to zero: no S or W
+])
+def test_position_in_all_four_hemispheres(lon, lat, text):
+    assert position(lon, lat) == text
+
+
+def test_position_precision():
+    assert position(10.8, 0.5, 3) == "0.500° N, 10.800° E"
+
+
+def test_areal_error():
+    assert _areal_error(6.48e-11) == "under 0.000001%"
+    assert _areal_error(0.0) == "under 0.000001%"
+    assert _areal_error(1e-8) == "0.0000%"
+    assert _areal_error(2.5e-5) == "0.0025%"
+
+
+def test_long_offender_lists_stay_bounded():
+    """Every island is named, but a measured text names at most ten before "and N more"."""
+    g = build_frame(boundary_set("equator"), h3_res=4)
+    g.neighbours = g.neighbours.iloc[0:0]                         # no contiguity: every unit an island
+    g.units = pd.concat([g.units] + [g.units.loc[g.units["unit_id"] == "XX2f"].assign(unit_id=f"XX2f{k}")
+                                     for k in range(5)], ignore_index=True)   # 13 units below level 0
+    m = check_neighbours(g)["measured"]
+    assert "; 13 islands: " in m and m.endswith("Unit XX2f (district, 'XX2f1') and 3 more")
+    assert m.count("(province, ") + m.count("(district") == 10
+
+
+def test_grid_mapping_names_levels_not_numbers():
+    g = build_frame(boundary_set("equator"), h3_res=4)
+    g.crosswalk = g.crosswalk.copy()
+    g.crosswalk.loc[g.crosswalk.index[0], "unit_id_l2"] = None
+    r = check_grid_mapping(g)
+    assert r["result"] == "FAIL"
+    assert "1 hexagon with no district, e.g. " in r["measured"]

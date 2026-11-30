@@ -530,19 +530,23 @@ def obtain_boundaries(project: Project, *, log=print) -> BoundarySet:
     missing = [st for st in states if not st.present]
     changed = [st for st in states if st.present and not st.ok]
     if changed:
-        raise ProjectError("source file(s) differ from sources.tsv: " + "; ".join(
+        raise ProjectError(f"{'a source file differs' if len(changed) == 1 else 'source files differ'} "
+                           "from sources.tsv: " + "; ".join(
             f"{st.source.key} ({project.relative(st.source.path)}) has SHA-256 {st.sha256}, sources.tsv "
             f"records {st.source.sha256}" for st in changed)
             + ". The project is pinned to the recorded files; restore them, or create a new project to "
               "move to the changed source.")
     if missing and project.provider == "local":
-        raise ProjectError("local source file(s) are missing: " + ", ".join(
+        raise ProjectError(f"{'a local source file is' if len(missing) == 1 else 'local source files are'} "
+                           "missing: " + ", ".join(
             str(st.source.path) for st in missing))
     if missing:
-        log(f"fetching: {len(missing)} of {len(states)} source file(s) missing from build/sources "
+        log(f"fetching: {len(missing)} of {len(states)} source {'file' if len(states) == 1 else 'files'} "
+            f"missing from build/sources "
             f"({', '.join(st.source.key for st in missing)})")
     else:
-        log(f"sources: {len(states)} file(s) present, SHA-256 equal to sources.tsv")
+        log(f"sources: {len(states)} {'file' if len(states) == 1 else 'files'} present, SHA-256 equal to "
+            f"sources.tsv")
     if project.provider == "local":
         provider = local_provider(project)
     elif project.provider == "ocha" and not missing:
@@ -613,7 +617,8 @@ def filter_study_area(bs: BoundarySet, included) -> BoundarySet:
     valid = [str(x) for x in bs.levels[0].units["unit_id"]]
     unknown = [x for x in ids if x not in valid]
     if unknown:
-        raise ProjectError(f"level-0 id(s) {', '.join(unknown)} are not in the boundary file; its level-0 "
+        raise ProjectError(f"level-0 {'id' if len(unknown) == 1 else 'ids'} {', '.join(unknown)} "
+                           f"{'is' if len(unknown) == 1 else 'are'} not in the boundary file; its level-0 "
                            f"rows are {', '.join(valid)}")
     if not ids:
         raise ProjectError(f"the study area includes no level-0 row; the rows are {', '.join(valid)}")

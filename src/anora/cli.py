@@ -35,7 +35,7 @@ from pathlib import Path
 from anora import project as proj
 from anora.fetch import FetchError
 from anora.frame.model import ProviderUnavailable
-from anora.frame.providers import PROVIDER_NAMES, BoundaryValidationError
+from anora.frame.providers import PROVIDER_NAMES, BoundaryValidationError, provider_label
 
 EXIT_OK, EXIT_FAIL, EXIT_ERROR = 0, 1, 2
 ISO3_RE = re.compile(r"^[A-Za-z]{3}$")
@@ -95,7 +95,8 @@ def _count(n: int, singular: str) -> str:
 
 
 def _named(provider: str, version: str) -> str:
-    return f"{provider} {version}".strip()
+    """The provider as the map names it, with its version: "GADM 4.1", "OCHA COD-AB 2026-08-14"."""
+    return f"{provider_label(provider)} {version}".strip()
 
 
 def _secs(t: float) -> str:
@@ -134,17 +135,19 @@ def _project(args) -> proj.Project:
 # --------------------------------------------------------------------------- anora new
 
 def _describe_line(name: str, d: dict) -> list[str]:
+    """One provider's answer, named as the map names it, with the --provider value that picks it."""
+    head = f"  {provider_label(name)} (--provider {name})"
     if not d.get("available"):
-        return [f"  {name:<5} not available: {d.get('note', '')}"]
-    out = [(f"  {name:<5} available; version {d.get('version') or 'not stated'}; "
+        return [f"{head}: not available: {d.get('note', '')}"]
+    out = [(f"{head}: available; version {d.get('version') or 'not stated'}; "
             f"licence: {d.get('licence') or 'not stated'}")]
     levels = d.get("levels") or []
     if levels:
-        out.append("        levels: " + "; ".join(
+        out.append("      levels: " + "; ".join(
             f"{lv['level']} {lv['name']} ({lv['n_units']:,} units)" if lv.get("n_units") is not None
             else f"{lv['level']} {lv['name']} (count not known before download)" for lv in levels))
     if d.get("note"):
-        out.append(f"        {d['note']}")
+        out.append(f"      {d['note']}")
     return out
 
 
@@ -156,7 +159,7 @@ def _list_providers(country: str, cache: Path) -> None:
         try:
             d = p.describe(country)
         except FetchError as e:
-            say(f"  {name:<5} could not be asked: {e}")
+            say(f"  {provider_label(name)} (--provider {name}): could not be asked: {e}")
             continue
         for line in _describe_line(name, d):
             say(line)
@@ -203,7 +206,7 @@ def cmd_new(args) -> int:
         from anora.frame.providers import choose_provider
         _list_providers(country, cache if cache is not None else sources_dir)
         provider, why = choose_provider(country, args.provider)
-    say(f"Chosen: {provider.name}. {why}")
+    say(f"Chosen: {provider_label(provider.name)}. {why}")
 
     say(f"Fetching boundaries into {sources_dir}" + (f" (download cache {cache})" if cache and local is None
                                                      else "") + " ...")
@@ -217,7 +220,7 @@ def cmd_new(args) -> int:
 
     rows0 = proj.level0_rows(bs)
     say(f"Level-0 rows in the boundary file ({len(rows0)}), as the source names them:")
-    say(f"  {'id':<12} {'level-1 units':>13} {'area km2':>14}  name")
+    say(f"  {'id':<12} {'level-1 units':>13} {'area km²':>14}  name")
     for r in rows0:
         say(f"  {r['id']:<12} {r['n_level1']:>13,} {r['area_km2']:>14,.0f}  {r['name']}")
 
@@ -225,13 +228,16 @@ def cmd_new(args) -> int:
                     study_area_note=args.study_area_note or "",
                     study_area_label=args.study_area_label or "")
     if p.level0_excluded:
-        say(f"Study area: level-0 rows {', '.join(p.level0_included)} included; "
-            f"{', '.join(p.level0_excluded)} excluded, with every unit under them.")
+        say(f"Study area: level-0 {'row' if len(p.level0_included) == 1 else 'rows'} "
+            f"{', '.join(p.level0_included)} included; {', '.join(p.level0_excluded)} excluded, "
+            f"with every unit under them.")
         if not p.study_area_note:
             say("  Reminder: this choice is recorded in anora.toml without a stated reason; "
                 "--study-area-note \"...\" records one (or edit [study_area] note).")
     else:
-        say(f"Study area: all {len(p.level0_included)} level-0 row(s) included, as the file has them.")
+        n = len(p.level0_included)
+        say(f"Study area: {'the one level-0 row' if n == 1 else f'all {n:,} level-0 rows'} included, "
+            f"as the file has {'it' if n == 1 else 'them'}.")
     if p.study_area_note:
         say(f"  Note recorded: {p.study_area_note}")
     if p.study_area_label:
@@ -241,15 +247,16 @@ def cmd_new(args) -> int:
             "--study-area-label \"...\" records what you call it (or edit [study_area] label).")
     from anora.frame.grid import expected_cells
     _, area = proj.outline_crs_and_area(proj.filter_study_area(bs, p.level0_included))
-    how = "as given by --h3" if args.h3 is not None else f"the finest from 3 to 7 expected under {cap:,} cells"
+    how = "as given by --h3" if args.h3 is not None else f"the finest from 3 to 7 expected under {cap:,} hexagons"
     say(f"Created the project {p.folder}:")
     say(f"  {proj.TOML_NAME}: {bs.country_name} ({country}), {_named(bs.provider, bs.version)}, "
         f"{'redistributable' if bs.redistributable else 'not redistributable'}")
     say(f"  projection: {p.crs}")
-    say(f"  H3 resolution {p.h3_res} ({how}; about {expected_cells(area, p.h3_res):,.0f} cells over "
-        f"{area:,.0f} km2), parent resolution {p.h3_parent_res}")
-    say(f"  {proj.SOURCES_NAME}: {len(bs.sources)} file(s); .gitignore: build/")
-    say(f"  {len(bs.notes)} note(s) about the boundaries are in {proj.TOML_NAME}")
+    say(f"  H3 resolution {p.h3_res} ({how}; about {expected_cells(area, p.h3_res):,.0f} hexagons over "
+        f"{area:,.0f} km²), parent resolution {p.h3_parent_res}")
+    say(f"  {proj.SOURCES_NAME}: {_count(len(bs.sources), 'file')}; .gitignore: build/")
+    say(f"  {_count(len(bs.notes), 'note')} about the boundaries {'is' if len(bs.notes) == 1 else 'are'} "
+        f"in {proj.TOML_NAME}")
     if not bs.redistributable:
         say("  These boundaries may not be redistributed: build/ stays out of git (it is in .gitignore).")
     say(f"Next: anora frame build --project {p.folder}")
@@ -300,8 +307,8 @@ def build_project(p: proj.Project) -> int:
     t = time.perf_counter()
     frame = build_frame(bs, h3_res=p.h3_res, cap=p.cell_cap)
     say(f"  frame built in {_secs(time.perf_counter() - t)}: {len(frame.units):,} units, "
-        f"{len(frame.grid):,} cells, {len(frame.neighbours):,} neighbour rows, "
-        f"{int(frame.crosswalk['assigned_by_nearest'].sum()):,} cells assigned by nearest")
+        f"{_count(len(frame.grid), 'hexagon')}, {_count(len(frame.neighbours), 'neighbour row')}, "
+        f"{int(frame.crosswalk['assigned_by_nearest'].sum()):,} assigned to the nearest unit")
     if frame.crs != p.crs:
         raise proj.ProjectError(f"the projection derived from the boundaries is {frame.crs!r}, but "
                                 f"{proj.TOML_NAME} records {p.crs!r}; the boundaries are not the ones the "
@@ -343,8 +350,8 @@ def cmd_frame_check(args) -> int:
         raise proj.ProjectError(f"no frame has been built in {p.frame_dir}; run `anora frame build` first")
     t = time.perf_counter()
     frame = read_frame(p.frame_dir)
-    say(f"Read the frame in {p.frame_dir} ({_secs(time.perf_counter() - t)}): {len(frame.units):,} units, "
-        f"{len(frame.grid):,} cells")
+    say(f"Read the frame in {p.frame_dir} ({_secs(time.perf_counter() - t)}): "
+        f"{_count(len(frame.units), 'unit')}, {_count(len(frame.grid), 'hexagon')}")
     say("Running the checks:")
     rows = _run_checks_timed(frame)
     return _report_checks(p, rows, frame_written=False)
@@ -368,7 +375,7 @@ def cmd_status(args) -> int:
         f"{'redistributable' if p.redistributable else 'not redistributable'}")
     say(f"  licence: {p.licence}")
     say(f"  projection: {p.crs}")
-    say(f"  H3 resolution {p.h3_res}, parent {p.h3_parent_res} (cell cap {p.cell_cap:,})")
+    say(f"  H3 resolution {p.h3_res}, parent {p.h3_parent_res} (at most {p.cell_cap:,} hexagons by default)")
     say("  levels: " + "; ".join(f"{n} {p.level_names[n]} / {p.level_names_plural.get(n, '')}"
                                   for n in sorted(p.level_names)))
     if p.level0_included is None:
@@ -398,8 +405,9 @@ def cmd_status(args) -> int:
         say(f"Frame ({p.frame_dir}):")
         say("  units by level: " + "; ".join(f"{k} {names.get(k, '?')} {v:,}"
                                                for k, v in sorted(c.get("units_by_level", {}).items())))
-        say(f"  cells {c.get('grid', 0):,} at resolution {meta.get('h3_res')}; "
-            f"{c.get('assigned_by_nearest', 0):,} assigned by nearest; neighbour rows {c.get('neighbours', 0):,}")
+        say(f"  hexagons {c.get('grid', 0):,} at H3 resolution {meta.get('h3_res')}; "
+            f"{c.get('assigned_by_nearest', 0):,} assigned to the nearest unit; "
+            f"neighbour rows {c.get('neighbours', 0):,}")
         for name in [*FILES.values(), META_FILE, proj.STUDY_AREA_FILE]:
             f = p.frame_dir / name
             say(f"  {name}: {_size(f.stat().st_size) if f.is_file() else 'missing'}")
@@ -464,8 +472,9 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--country", required=True, help="ISO 3166-1 alpha-3 code, e.g. IND")
     n.add_argument("--provider", choices=list(PROVIDER_NAMES), default=None,
                    help="boundary source (default: OCHA where HDX has a COD-AB for the country, else GADM)")
-    n.add_argument("--h3", type=int, default=None, help="H3 resolution (default: from the country's area and --cap)")
-    n.add_argument("--cap", type=int, default=None, help="cell cap for the default resolution")
+    n.add_argument("--h3", type=int, default=None, help="H3 resolution (default: from the study area's size and --cap)")
+    n.add_argument("--cap", type=int, default=None,
+                   help=f"the most hexagons the default resolution may give (default {proj.DEFAULT_CELL_CAP:,})")
     n.add_argument("--level0", nargs="+", default=None, metavar="ID",
                    help="the level-0 rows (by the source's ids) that make up the study area (default: all)")
     n.add_argument("--study-area-note", default=None, help="a reason for the --level0 choice, recorded in anora.toml")

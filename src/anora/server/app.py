@@ -8,7 +8,8 @@ passes this) or a bare frame folder written by `write_frame` (the tests use this
 the frame is the project's build/frame/, the country's name comes from anora.toml, and the checks
 written at build time (checks/frame.csv) are read rather than recomputed.
 
-Endpoints (JSON, UTF-8; responses over 1 kB are gzipped when the client accepts it):
+Endpoints (JSON, UTF-8, never compressed: on a loopback connection gzip cost about 0.17 s per
+geometry response and saved nothing worth having):
 
     GET /api/project                 frame.json's contents, the levels, the grid, the country's bounds,
                                      country_name (anora.toml's when serving a project; otherwise the
@@ -29,9 +30,17 @@ Endpoints (JSON, UTF-8; responses over 1 kB are gzipped when the client accepts 
 
 Every cached value has its own lock, so a slow computation (the checks take over a minute on
 India) never holds up another request (a level's geometry, the grid).
+
+Caching in the browser. Every /api/ response carries `Cache-Control: no-cache` (the browser keeps
+it but asks again each time) and an `ETag`, a hash of the body; a request whose `If-None-Match`
+holds that tag gets 304 Not Modified with no body. The tag is of the bytes served, so it changes
+when a rebuilt frame (and a restarted server) serves different data, and only then. The front
+end's /assets/* files have hashed names and are sent `public, max-age=31536000, immutable`;
+everything else (index.html) is `no-cache`, so a rebuilt front end is picked up.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import threading
@@ -40,8 +49,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.gzip import GZipMiddleware
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -65,7 +74,8 @@ from anora.frame.model import Frame
 
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 DEFAULT_PORT = 8750
-GZIP_LEVEL = 6
+NO_CACHE = "no-cache"
+IMMUTABLE = "public, max-age=31536000, immutable"
 
 # src/anora/server/app.py -> the repository's web/dist, when running from a checkout.
 DEFAULT_WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
@@ -91,6 +101,64 @@ def _f(v) -> float | None:
 
 
 _json_bytes = json_bytes
+
+
+def _levels_text(levels) -> str:
+    """"level 1", "levels 1, 2": for a person, never a Python list."""
+    levels = list(levels)
+    return f"level{'s' if len(levels) != 1 else ''} {', '.join(str(lv) for lv in levels)}"
+
+
+# --- HTTP caching ---------------------------------------------------------------------------------
+
+def etag_of(body: bytes) -> str:
+    """A strong ETag for a response body: a hash of its bytes."""
+    return '"' + hashlib.blake2b(body, digest_size=16).hexdigest() + '"'
+
+
+def _tagged(body: bytes) -> tuple[bytes, str]:
+    return body, etag_of(body)
+
+
+def if_none_match(header: str | None, etag: str) -> bool:
+    """Whether an If-None-Match header names `etag` (or is "*"); weak tags compare by their value."""
+    if not header:
+        return False
+    tags = [t.strip() for t in header.split(",")]
+    return any(t == "*" or t.removeprefix("W/") == etag for t in tags)
+
+
+def tagged_response(request: Request, tagged: tuple[bytes, str], media_type: str) -> Response:
+    """The body with its ETag, or 304 with the tag and no body when the client already has it."""
+    body, tag = tagged
+    if if_none_match(request.headers.get("if-none-match"), tag):
+        return Response(status_code=304, headers={"ETag": tag})
+    return Response(body, media_type=media_type, headers={"ETag": tag})
+
+
+class CacheControl:
+    """Sets Cache-Control on every response that has none: immutable for a successful /assets/*
+    response (the front end's hashed file names), no-cache for everything else."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        assets = scope.get("path", "").startswith("/assets/")
+
+        async def send_with_header(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                if not any(k.lower() == b"cache-control" for k, _ in headers):
+                    value = IMMUTABLE if assets and message["status"] in (200, 304) else NO_CACHE
+                    headers.append((b"cache-control", value.encode("latin-1")))
+                    message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_header)
 
 
 class KeyedCache:
@@ -189,7 +257,7 @@ class FrameIndex:
             level = max(at)
         elif level not in at:
             raise HTTPException(404, detail=f"no unit with id {uid!r} at level {level}; "
-                                            f"it exists at level(s) {at}")
+                                            f"it exists at {_levels_text(at)}")
         r = self.rows[(level, uid)]
         ancestors = []
         seen = {(level, uid)}
@@ -307,14 +375,18 @@ def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
     cache = KeyedCache()
 
     app = FastAPI(title="Anora", docs_url=None, redoc_url=None, openapi_url=None)
-    # Level 6, not Starlette's default 9: on Pakistan's tehsils (2.8 MB of GeoJSON) 0.14 s instead of
-    # 0.52 s per response, for 0.3 % more bytes. The responses are compressed on every request.
-    app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=GZIP_LEVEL)
+    # No gzip: the server is on 127.0.0.1, where compressing India's taluks (3.4 MB) took 0.17 s a
+    # response against 0.003 s to send them as they are (measured with curl, 30 November 2026).
+    app.add_middleware(CacheControl)
     app.add_middleware(HostGuard)
 
     def need_level(level: int) -> None:
         if level not in index.levels:
-            raise HTTPException(404, detail=f"no level {level}; the levels are {index.levels}")
+            raise HTTPException(404, detail=f"no level {level}; the levels are "
+                                            f"{', '.join(str(lv) for lv in index.levels)}")
+
+    def json_tagged(obj) -> tuple[bytes, str]:
+        return _tagged(_json_bytes(jsonable_encoder(obj)))
 
     level0 = index.by_level.get(0, [])
     if proj is not None and proj.country_name:
@@ -322,8 +394,7 @@ def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
     else:
         country_name = level0[0]["name"] if len(level0) == 1 else None
 
-    @app.get("/api/project")
-    def project():
+    def project_body() -> dict:
         bounds = frame.units.loc[frame.units["level"] == 0].total_bounds
         return {
             "meta": meta,
@@ -343,11 +414,18 @@ def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
             "study_area": study_area,
         }
 
+    @app.get("/api/project")
+    def project(request: Request):
+        return tagged_response(request, cache.get("project", lambda: json_tagged(project_body())),
+                               "application/json")
+
     @app.get("/api/levels/{level}/units")
-    def level_units(level: int):
+    def level_units(level: int, request: Request):
         need_level(level)
         keys = ("unit_id", "name", "name_alt", "parent_id", "area_km2")
-        return [{k: r[k] for k in keys} for r in index.by_level[level]]
+        tagged = cache.get(f"units:{level}",
+                           lambda: json_tagged([{k: r[k] for k in keys} for r in index.by_level[level]]))
+        return tagged_response(request, tagged, "application/json")
 
     def geometry_bytes(level: int) -> bytes:
         built = fresh_display(frame_dir, level, frame_dir / FILES["units"])
@@ -356,10 +434,10 @@ def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
         return level_geojson(frame, level)
 
     @app.get("/api/levels/{level}/geometry")
-    def level_geometry(level: int):
+    def level_geometry(level: int, request: Request):
         need_level(level)
-        body = cache.get(f"geometry:{level}", lambda: geometry_bytes(level))
-        return Response(body, media_type="application/geo+json")
+        tagged = cache.get(f"geometry:{level}", lambda: _tagged(geometry_bytes(level)))
+        return tagged_response(request, tagged, "application/geo+json")
 
     def grid_bytes() -> bytes:
         cw = frame.crosswalk
@@ -373,18 +451,18 @@ def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
         })
 
     @app.get("/api/grid")
-    def grid():
-        return Response(cache.get("grid", grid_bytes), media_type="application/json")
+    def grid(request: Request):
+        return tagged_response(request, cache.get("grid", lambda: _tagged(grid_bytes())), "application/json")
 
     @app.get("/api/units/{unit_id}")
-    def unit(unit_id: str, level: int | None = None):
+    def unit(unit_id: str, request: Request, level: int | None = None):
         """The card for one unit.
 
         The same id can exist at two levels (a city that is both a district and a tehsil). Pass
         `?level=` to choose; without it the finest level holding the id is returned, and
         `levels_with_this_id` lists every level that has it.
         """
-        return index.card(unit_id, level)
+        return tagged_response(request, json_tagged(index.card(unit_id, level)), "application/json")
 
     def checks_body() -> dict:
         rows, why_not = checks_from_file(checks_path, frame_dir)
@@ -393,8 +471,9 @@ def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
         return {"source": "computed", "rows": run_checks(frame), "note": why_not}
 
     @app.get("/api/checks")
-    def checks():
-        return cache.get("checks", checks_body)
+    def checks(request: Request):
+        return tagged_response(request, cache.get("checks", lambda: json_tagged(checks_body())),
+                               "application/json")
 
     dist = Path(web_dist) if web_dist is not None else DEFAULT_WEB_DIST
     if (dist / "index.html").is_file():

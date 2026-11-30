@@ -31,7 +31,14 @@ from anora.frame.model import BoundaryLevel, BoundarySet, Provider, ProviderUnav
 
 LEVEL_COLUMNS = ["unit_id", "name", "name_alt", "parent_id", "geometry"]
 PROVIDER_NAMES = ("ocha", "gadm", "local")
+# How a person reads each provider's name (the map's header uses the same words, web/src/App.tsx).
+PROVIDER_LABELS = {"gadm": "GADM", "ocha": "OCHA COD-AB", "local": "local files"}
 MAX_IDS_IN_MESSAGE = 10
+
+
+def provider_label(name: str) -> str:
+    """"GADM", "OCHA COD-AB", "local files"; an unknown provider as it is named."""
+    return PROVIDER_LABELS.get(name, name)
 
 
 class BoundaryValidationError(ValueError):

@@ -11,7 +11,13 @@ any row is a FAIL (the caller then exits non-zero), `write_checks` writes the ro
 column.
 
 Wording: real plurals ("1 unit", "0 units"), km², and a difference that rounds to zero printed as
-"0.0", never "-0.0".
+"0.0", never "-0.0". Levels are named as the source names them ("states", "taluks"), never by
+number; a unit is named with its level and its id kept for exactness ("Lakshadweep (state,
+'IND.18_1')", `unit_label`); a position reads "6.79° N, 93.88° E" (`position`). One word for one
+thing: the area the checks compare against is the "study area" (the union of the level-0 rows the
+project kept, which need not be a whole country, whatever the source calls its level 0), and an H3
+cell is a "hexagon" in everything a person reads ("cell" stays in file names, column names and
+code).
 
 All areas are measured in the frame's equal-area projection (Frame.crs), never in degrees.
 
@@ -22,6 +28,7 @@ once India (GADM) and Pakistan (OCHA) have been built and their real slivers mea
 from __future__ import annotations
 
 import csv
+from collections.abc import Callable
 from pathlib import Path
 
 import geopandas as gpd
@@ -44,19 +51,20 @@ CSV_COLUMNS = [*CHECK_COLUMNS, "detail"]
 PARENT_OUTSIDE_WARN_SHARE = 0.001   # 0.1 % of the unit
 PARENT_OUTSIDE_FAIL_SHARE = 0.05    # 5 % of the unit
 
-# Coverage: the area of the country's outline that no unit of a level covers (gap), and the area
-# covered by two units of a level at once (overlap, summed over pairs), each as a share of the
-# country's area. 0.01 % of India is about 330 km²; 0.1 % is about 3,300 km².
-COVERAGE_WARN_SHARE = 0.0001        # 0.01 % of the country
-COVERAGE_FAIL_SHARE = 0.001         # 0.1 % of the country
+# Coverage: the part of the study area that no unit of a level covers (gap), and the area covered
+# by two units of a level at once (overlap, summed over pairs), each as a share of the study area.
+# On a study area of about 3.3 million km² (India's size), 0.01 % is about 330 km² and 0.1 % about
+# 3,300 km².
+COVERAGE_WARN_SHARE = 0.0001        # 0.01 % of the study area
+COVERAGE_FAIL_SHARE = 0.001         # 0.1 % of the study area
 
-# Area sums: |sum of a level's unit areas - the outline's area| as a share of the outline's area.
-AREA_SUM_WARN_SHARE = 0.0001        # 0.01 % of the country
-AREA_SUM_FAIL_SHARE = 0.001         # 0.1 % of the country
+# Area sums: |sum of a level's unit areas - the study area's area| as a share of the study area's.
+AREA_SUM_WARN_SHARE = 0.0001        # 0.01 % of the study area
+AREA_SUM_FAIL_SHARE = 0.001         # 0.1 % of the study area
 
-# Distortion: the projection's worst linear scale error over the country (a short distance is
+# Distortion: the projection's worst linear scale error over the study area (a short distance is
 # stretched or shrunk by at most this fraction), measured at points inside the study area: every
-# grid cell's centre and every vertex of the level-0 outline (the extreme of an azimuthal
+# hexagon's centre and every vertex of the study area's outline (the extreme of an azimuthal
 # projection's error lies on the outline, at the vertex farthest from its centre). Never a failure
 # (spec 4.5); a warning above 2 %, which an azimuthal projection reaches about 23 degrees of arc
 # from its centre.
@@ -115,11 +123,63 @@ def _q(x) -> str:
     return f"'{x}'"
 
 
+def level_name(frame: Frame, level: int, plural: bool = False) -> str:
+    """The level's name as the source gives it ("state", "states"); "level N" if it has none."""
+    names = frame.level_names_plural if plural else frame.level_names
+    return names.get(int(level)) or f"level {level}"
+
+
+def _no_clause_break(text: str) -> str:
+    # A clause never contains "; " (the module docstring); a name from the source could.
+    return text.replace("; ", ", ")
+
+
+def unit_labeller(frame: Frame) -> Callable[[object, int], str]:
+    """A function (unit_id, level) -> the unit as a person reads it: its name in frame.units, the
+    level's singular name and the id, "Lakshadweep (state, 'IND.18_1')". An id with no name, or not
+    among the units at that level, reads "'IND.99_1' (state)"; a missing id "a unit with no id
+    (state)". Builds the name lookup once, for a check that names many units."""
+    u = frame.units
+    names: dict[tuple[int, str], str] = {}
+    for lev, uid, name in zip(u["level"], u["unit_id"], u["name"]):
+        if not pd.isna(uid) and isinstance(name, str) and name.strip():
+            names.setdefault((int(lev), str(uid)), _no_clause_break(name.strip()))
+
+    def label(uid, level: int) -> str:
+        lv = level_name(frame, level)
+        if uid is None or pd.isna(uid):
+            return f"a unit with no id ({lv})"
+        name = names.get((int(level), str(uid)))
+        return f"{name} ({lv}, {_q(uid)})" if name else f"{_q(uid)} ({lv})"
+
+    return label
+
+
+def unit_label(frame: Frame, unit_id, level: int) -> str:
+    """One unit as `unit_labeller` names it: "Lakshadweep (state, 'IND.18_1')"."""
+    return unit_labeller(frame)(unit_id, level)
+
+
+def position(lon: float, lat: float, decimals: int = 2) -> str:
+    """A position as "6.79° N, 93.88° E": latitude first, S and W for negative values, and N or E
+    for a value that rounds to zero."""
+    def part(v: float, pos: str, neg: str) -> str:
+        text = f"{abs(v):.{decimals}f}"
+        return f"{text}° {neg if v < 0 and float(text) != 0 else pos}"
+    return f"{part(lat, 'N', 'S')}, {part(lon, 'E', 'W')}"
+
+
+def _areal_error(x: float) -> str:
+    """An areal scale error (a fraction) as a percentage: "under 0.000001%" below 1e-8."""
+    return "under 0.000001%" if x < 1e-8 else f"{x:.4%}"
+
+
 # 1. Parents ------------------------------------------------------------------------------------
 
 def check_parents(frame: Frame) -> dict:
     """Every unit below level 0 has exactly one parent one level up, and lies inside it."""
     p = _projected(frame)
+    label = unit_labeller(frame)
     problems: list[str] = []
     worst: list[tuple[float, str]] = []
     for level in _levels(frame):
@@ -128,15 +188,15 @@ def check_parents(frame: Frame) -> dict:
         here = p[p["level"] == level]
         up = p[p["level"] == level - 1]
         up_counts = up["unit_id"].value_counts()
+        ups = level_name(frame, level - 1, plural=True)
         for uid, pid in zip(here["unit_id"], here["parent_id"]):
             if pd.isna(pid):
-                problems.append(f"{_q(uid)} (level {level}) has no parent_id")
+                problems.append(f"{label(uid, level)} has no parent_id")
             elif pid not in up_counts.index:
-                problems.append(f"{_q(uid)} (level {level}) has parent_id {_q(pid)}, "
-                                f"which is not a unit at level {level - 1}")
+                problems.append(f"{label(uid, level)} has parent_id {_q(pid)}, which is not among the {ups}")
             elif up_counts[pid] > 1:
-                problems.append(f"{_q(uid)} (level {level}) has parent_id {_q(pid)}, "
-                                f"which is {up_counts[pid]} units at level {level - 1}")
+                problems.append(f"{label(uid, level)} has parent_id {_q(pid)}, "
+                                f"which is the id of {up_counts[pid]} {ups}")
         found = here[here["parent_id"].isin(up_counts.index)]
         if len(found):
             parent_geom = up.drop_duplicates("unit_id").set_index("unit_id").geometry
@@ -147,7 +207,7 @@ def check_parents(frame: Frame) -> dict:
             share = np.where(area > 0, outside / np.where(area > 0, area, 1.0), 0.0)
             for s, uid, pid in zip(share, found["unit_id"], found["parent_id"]):
                 if s > PARENT_OUTSIDE_WARN_SHARE:
-                    worst.append((float(s), f"{_q(uid)} {s:.2%} outside {_q(pid)}"))
+                    worst.append((float(s), f"{label(uid, level)} {s:.2%} outside {label(pid, level - 1)}"))
     worst.sort(key=lambda t: -t[0])
     top = worst[0][0] if worst else 0.0
     parts = [f"{_n(len(problems), 'unit')} without exactly one parent"
@@ -165,15 +225,20 @@ def check_parents(frame: Frame) -> dict:
     return _row("parents", "; ".join(parts), reference, result)
 
 
+def _no_level_below(frame: Frame) -> str:
+    return f"no level below the {level_name(frame, 0)} level"
+
+
 # 2. Coverage -----------------------------------------------------------------------------------
 
 def check_coverage(frame: Frame) -> dict:
-    """The units of each level cover the country outline: gaps and overlaps, in km²."""
+    """The units of each level cover the study area: gaps and overlaps, in km²."""
     p = _projected(frame)
-    outline = shapely.union_all(np.asarray(p.loc[p["level"] == 0].geometry.values, dtype=object))
-    country_km2 = outline.area / 1e6
-    if not country_km2 > 0:
-        return _row("coverage", "the level-0 outline has no area", "an outline with area", FAIL)
+    label = unit_labeller(frame)
+    study_area = shapely.union_all(np.asarray(p.loc[p["level"] == 0].geometry.values, dtype=object))
+    study_area_km2 = study_area.area / 1e6
+    if not study_area_km2 > 0:
+        return _row("coverage", "the study area has no area", "a study area of more than 0 km²", FAIL)
     sentences: list[str] = []
     worst_share = 0.0
     for level in _levels(frame):
@@ -192,10 +257,10 @@ def check_coverage(frame: Frame) -> dict:
         pair_km2 = shapely.area(shapely.intersection(geoms[a], geoms[b])) / 1e6
         overlap_km2 = float(pair_km2.sum())
         order = np.argsort(-pair_km2, kind="stable")
-        overlaps = [f"{_q(ids[a[i]])} and {_q(ids[b[i]])} share {pair_km2[i]:,.1f} km²"
+        overlaps = [f"{label(ids[a[i]], level)} and {label(ids[b[i]], level)} share {pair_km2[i]:,.1f} km²"
                     for i in order if pair_km2[i] > 0]
-        # Gaps: the outline less the union of the level, with the units bordering each piece.
-        gap = shapely.difference(outline, shapely.union_all(geoms))
+        # Gaps: the study area less the union of the level, with the units bordering each piece.
+        gap = shapely.difference(study_area, shapely.union_all(geoms))
         gap_km2 = float(gap.area / 1e6)
         pieces = [g for g in shapely.get_parts(gap) if g.area > 0]
         pieces.sort(key=lambda g: -g.area)
@@ -203,27 +268,29 @@ def check_coverage(frame: Frame) -> dict:
         for g in pieces:
             near = tree.query(g, predicate="dwithin", distance=1.0)
             pt = gpd.GeoSeries([g.representative_point()], crs=frame.crs).to_crs(4326).iloc[0]
-            gaps.append(f"{g.area / 1e6:,.1f} km² at ({pt.x:.3f}, {pt.y:.3f}) bordering "
-                        + (", ".join(_q(x) for x in sorted(set(ids[near]))) or "no unit"))
-        g_share, o_share = gap_km2 / country_km2, overlap_km2 / country_km2
+            bordering = [label(x, level) for x in sorted(set(ids[near]))]
+            gaps.append(f"{g.area / 1e6:,.1f} km² at {position(pt.x, pt.y, 3)} bordering "
+                        + (_listed(bordering) or "no unit"))
+        g_share, o_share = gap_km2 / study_area_km2, overlap_km2 / study_area_km2
         worst_share = max(worst_share, g_share, o_share)
-        # One clause per level: the offenders are listed inside it after a dash, never after "; ".
-        s = f"level {level}: gaps {gap_km2:,.1f} km² ({g_share:.4%})"
+        # One clause per level, named as the source names the level: the offenders are listed
+        # inside it after a dash, never after "; ".
+        s = f"{level_name(frame, level, plural=True)}: gaps {gap_km2:,.1f} km² ({g_share:.4%})"
         if g_share > COVERAGE_WARN_SHARE and gaps:
             s += f" — {_listed(gaps)}"
         s += f", overlaps {overlap_km2:,.1f} km² ({o_share:.4%})"
         if o_share > COVERAGE_WARN_SHARE and overlaps:
             s += f" — {_listed(overlaps)}"
         sentences.append(s)
-    reference = (f"gaps and overlaps each below {COVERAGE_WARN_SHARE:.2%} of the country's "
-                 f"{country_km2:,.1f} km² (warn) and {COVERAGE_FAIL_SHARE:.1%} (FAIL)")
+    reference = (f"gaps and overlaps each below {COVERAGE_WARN_SHARE:.2%} of the study area's "
+                 f"{study_area_km2:,.1f} km² (warn) and {COVERAGE_FAIL_SHARE:.1%} (FAIL)")
     if worst_share > COVERAGE_FAIL_SHARE:
         result = FAIL
     elif worst_share > COVERAGE_WARN_SHARE:
         result = WARN
     else:
         result = PASS
-    return _row("coverage", "; ".join(sentences) or "no level below 0", reference, result)
+    return _row("coverage", "; ".join(sentences) or _no_level_below(frame), reference, result)
 
 
 # 3. Ids and geometry ---------------------------------------------------------------------------
@@ -231,6 +298,7 @@ def check_coverage(frame: Frame) -> dict:
 def check_ids_and_geometry(frame: Frame) -> dict:
     """Unit ids unique within a level and present; no empty, missing or invalid geometry."""
     u = frame.units
+    label = unit_labeller(frame)
     fails: list[str] = []
     warns: list[str] = []
     missing_id = u["unit_id"].isna()
@@ -238,10 +306,11 @@ def check_ids_and_geometry(frame: Frame) -> dict:
         fails.append(f"{_n(int(missing_id.sum()), 'unit')} with no unit_id")
     dup = u[~missing_id].groupby(["level", "unit_id"]).size()
     for (level, uid), n in dup[dup > 1].items():
-        fails.append(f"{_q(uid)} appears {n} times at level {level}")
-    across = u[~missing_id].drop_duplicates(["level", "unit_id"]).groupby("unit_id")["level"].nunique()
-    for uid, n in across[across > 1].items():
-        warns.append(f"{_q(uid)} is used at {n} levels")
+        fails.append(f"{_q(uid)} appears {n} times among the {level_name(frame, level, plural=True)}")
+    across = u[~missing_id].drop_duplicates(["level", "unit_id"]).groupby("unit_id")["level"].agg(sorted)
+    for uid, lvs in across[across.map(len) > 1].items():
+        warns.append(f"{_q(uid)} is used at {len(lvs)} levels "
+                     f"({', '.join(level_name(frame, lv) for lv in lvs)})")
     geoms = np.asarray(u.geometry.values, dtype=object)
     missing = shapely.is_missing(geoms)
     empty = ~missing & shapely.is_empty(geoms)
@@ -250,13 +319,14 @@ def check_ids_and_geometry(frame: Frame) -> dict:
     present = ~missing & ~empty
     invalid = np.zeros(len(geoms), dtype=bool)
     invalid[present] = ~shapely.is_valid(geoms[present])
+    def named(i: int) -> str:
+        return label(u["unit_id"].iat[i], int(u["level"].iat[i]))
     for i in np.flatnonzero(missing | empty):
-        fails.append(f"{_q(u['unit_id'].iat[i])} (level {u['level'].iat[i]}) has no geometry")
+        fails.append(f"{named(i)} has no geometry")
     for i in np.flatnonzero(wrong):
-        fails.append(f"{_q(u['unit_id'].iat[i])} (level {u['level'].iat[i]}) is a {geoms[i].geom_type}")
+        fails.append(f"{named(i)} is a {geoms[i].geom_type}")
     for i in np.flatnonzero(invalid):
-        fails.append(f"{_q(u['unit_id'].iat[i])} (level {u['level'].iat[i]}) is invalid: "
-                     f"{shapely.is_valid_reason(geoms[i])}")
+        fails.append(f"{named(i)} is invalid: {shapely.is_valid_reason(geoms[i])}")
     measured = (f"{_n(len(u), 'unit')}; {_n(len(fails), 'problem')}" + (f": {_listed(fails)}" if fails else "")
                 + (f"; ids shared across levels: {_listed(warns)}" if warns else ""))
     reference = ("ids present and unique within each level; every geometry a non-empty valid "
@@ -267,18 +337,21 @@ def check_ids_and_geometry(frame: Frame) -> dict:
 # 4. Grid mapping -------------------------------------------------------------------------------
 
 def check_grid_mapping(frame: Frame) -> dict:
-    """Every grid cell maps to exactly one unit per level; the count assigned by nearest is reported."""
+    """Every hexagon maps to exactly one unit per level; the count assigned to the nearest unit is
+    reported."""
     g, cw, u = frame.grid, frame.crosswalk, frame.units
     fails: list[str] = []
     for name, ids in (("grid", g["h3_id"]), ("crosswalk", cw["h3_id"])):
         d = ids[ids.duplicated()]
         if len(d):
-            fails.append(f"{_n(len(d), 'duplicated cell')} in the {name}: {_listed([_q(x) for x in d.unique()])}")
+            fails.append(f"{_n(len(d), 'duplicated hexagon')} in the {name}: "
+                         f"{_listed([_q(x) for x in d.unique()])}")
     gs, cs = set(g["h3_id"]), set(cw["h3_id"])
     if gs - cs:
-        fails.append(f"{_n(len(gs - cs), 'grid cell')} missing from the crosswalk: {_listed(sorted(gs - cs))}")
+        fails.append(f"{_n(len(gs - cs), 'hexagon')} in the grid missing from the crosswalk: "
+                     f"{_listed(sorted(gs - cs))}")
     if cs - gs:
-        fails.append(f"{_n(len(cs - gs), 'crosswalk cell')} not in the grid: {_listed(sorted(cs - gs))}")
+        fails.append(f"{_n(len(cs - gs), 'hexagon')} in the crosswalk not in the grid: {_listed(sorted(cs - gs))}")
     levels = [lv for lv in _levels(frame) if lv > 0]
     for level in levels:
         col = f"unit_id_l{level}"
@@ -287,12 +360,12 @@ def check_grid_mapping(frame: Frame) -> dict:
             continue
         na = cw[col].isna()
         if na.any():
-            fails.append(f"{_n(int(na.sum()), 'cell')} with no unit at level {level}, e.g. "
+            fails.append(f"{_n(int(na.sum()), 'hexagon')} with no {level_name(frame, level)}, e.g. "
                          f"{_listed([_q(x) for x in cw.loc[na, 'h3_id'].head(3)])}")
         known = set(u.loc[u["level"] == level, "unit_id"])
         unknown = sorted(set(cw.loc[~na, col]) - known)
         if unknown:
-            fails.append(f"level {level} ids in the crosswalk that are not units at level {level}: "
+            fails.append(f"ids in the crosswalk's {col} that are not {level_name(frame, level, plural=True)}: "
                          f"{_listed([_q(x) for x in unknown])}")
         if level >= 2 and f"unit_id_l{level - 1}" in cw.columns:
             lv = u.loc[u["level"] == level, ["unit_id", "parent_id"]].drop_duplicates("unit_id")
@@ -301,15 +374,19 @@ def check_grid_mapping(frame: Frame) -> dict:
             bad = ~(expect.eq(cw[f"unit_id_l{level - 1}"]).fillna(False).astype(bool))
             bad &= ~na
             if bad.any():
-                fails.append(f"{_n(int(bad.sum()), 'cell')} whose level-{level - 1} unit is not the parent "
-                             f"of their level-{level} unit")
+                k = int(bad.sum())
+                fails.append(f"{_n(k, 'hexagon')} whose {level_name(frame, level - 1)} is not the parent "
+                             f"of {'its' if k == 1 else 'their'} {level_name(frame, level)}")
     nearest = int(cw["assigned_by_nearest"].sum()) if "assigned_by_nearest" in cw.columns else 0
     if "assigned_by_nearest" not in cw.columns:
         fails.append("the crosswalk has no column assigned_by_nearest")
     share = nearest / len(cw) if len(cw) else 0.0
-    measured = (f"{_n(len(g), 'cell')}; {nearest:,} ({share:.2%}) assigned by nearest; {_n(len(fails), 'problem')}"
+    centre = "its centre" if nearest == 1 else "their centres"
+    measured = (f"{_n(len(g), 'hexagon')}; {nearest:,} ({share:.2%}) with {centre} outside every unit, "
+                f"assigned to the nearest unit; {_n(len(fails), 'problem')}"
                 + (f": {_listed(fails)}" if fails else ""))
-    reference = "every grid cell in the crosswalk once, with a unit at every level that nests in the one above"
+    reference = ("every hexagon in the crosswalk exactly once, with a unit at every level, each inside the "
+                 "unit one level up")
     return _row("grid_mapping", measured, reference, FAIL if fails else PASS)
 
 
@@ -318,6 +395,7 @@ def check_grid_mapping(frame: Frame) -> dict:
 def check_neighbours(frame: Frame) -> dict:
     """Every unit has at least one contiguity neighbour or is listed as an island."""
     nb, u = frame.neighbours, frame.units
+    label = unit_labeller(frame)
     fails: list[str] = []
     selfp = nb[nb["unit_id"] == nb["neighbour_id"]]
     if len(selfp):
@@ -327,20 +405,22 @@ def check_neighbours(frame: Frame) -> dict:
         fails.append(f"{_n(len(d), 'duplicated row')}")
     cont = nb[nb["kind"] == "contiguity"]
     pairs = set(zip(cont["level"], cont["unit_id"], cont["neighbour_id"]))
-    one_way = sorted(f"{_q(a)}->{_q(b)}" for lev, a, b in pairs if (lev, b, a) not in pairs)
+    one_way = sorted(f"{label(a, lev)} -> {label(b, lev)}" for lev, a, b in pairs if (lev, b, a) not in pairs)
     if one_way:
         fails.append(f"{_n(len(one_way), 'pair')} present in one direction only: {_listed(one_way)}")
     known = set(zip(u["level"], u["unit_id"]))
-    stray = sorted({f"{_q(x)} (level {lev})" for lev, a, b in pairs for x in (a, b) if (lev, x) not in known})
+    stray = sorted({label(x, lev) for lev, a, b in pairs for x in (a, b) if (lev, x) not in known})
     if stray:
         fails.append(f"ids not among the units at their level: {_listed(stray)}")
     kinds = set(nb["kind"]) - {"contiguity", "knn"}
     if kinds:
-        fails.append(f"{'an unknown kind' if len(kinds) == 1 else 'unknown kinds'}: {sorted(kinds)}")
+        fails.append(f"{'an unknown kind' if len(kinds) == 1 else 'unknown kinds'}: "
+                     f"{', '.join(_q(k) for k in sorted(kinds, key=str))}")
     isl = find_islands(u, cont)
-    listed = [f"{_q(r.unit_id)} (level {r.level})" for r in isl.itertuples()]
+    listed = [label(r.unit_id, r.level) for r in isl.itertuples()]
     n_units = int((u["level"] > 0).sum())
-    measured = (f"{_n(len(cont), 'contiguity row')} over {_n(n_units, 'unit')} below level 0; "
+    measured = (f"{_n(len(cont), 'contiguity row')} over {_n(n_units, 'unit')} below the "
+                f"{level_name(frame, 0)} level; "
                 f"{_n(len(isl), 'island')}" + (f": {_listed(listed)}" if listed else "")
                 + (f"; {_n(len(fails), 'problem')}: {_listed(fails)}" if fails else ""))
     reference = "symmetric pairs of known units, no self-pairs; a unit with no neighbour is listed as an island"
@@ -350,35 +430,35 @@ def check_neighbours(frame: Frame) -> dict:
 # 6. Area sums ----------------------------------------------------------------------------------
 
 def check_area_sums(frame: Frame) -> dict:
-    """The sum of unit areas at each level equals the outline's area within a tolerance."""
+    """The sum of unit areas at each level equals the study area's area within a tolerance."""
     u = frame.units
-    outline_km2 = float(u.loc[u["level"] == 0, "area_km2"].sum())
-    if not outline_km2 > 0:
-        return _row("area_sums", "the level-0 outline has no area", "an outline with area", FAIL)
+    study_area_km2 = float(u.loc[u["level"] == 0, "area_km2"].sum())
+    if not study_area_km2 > 0:
+        return _row("area_sums", "the study area has no area", "a study area of more than 0 km²", FAIL)
     parts, worst = [], 0.0
     for level in _levels(frame):
         if level == 0:
             continue
         s = float(u.loc[u["level"] == level, "area_km2"].sum())
-        share = abs(s - outline_km2) / outline_km2
+        share = abs(s - study_area_km2) / study_area_km2
         worst = max(worst, share)
-        parts.append(f"level {level} ({frame.level_names.get(level, '?')}): {s:,.1f} km², "
-                     f"difference {_signed_km2(s - outline_km2)} km² ({share:.4%})")
+        parts.append(f"{level_name(frame, level, plural=True)}: sum {s:,.1f} km², "
+                     f"difference {_signed_km2(s - study_area_km2)} km² ({share:.4%})")
     reference = (f"each level's sum within {AREA_SUM_WARN_SHARE:.2%} (warn) and {AREA_SUM_FAIL_SHARE:.1%} "
-                 f"(FAIL) of the outline's {outline_km2:,.1f} km²")
+                 f"(FAIL) of the study area's {study_area_km2:,.1f} km²")
     result = FAIL if worst > AREA_SUM_FAIL_SHARE else WARN if worst > AREA_SUM_WARN_SHARE else PASS
-    return _row("area_sums", "; ".join(parts) or "no level below 0", reference, result)
+    return _row("area_sums", "; ".join(parts) or _no_level_below(frame), reference, result)
 
 
 # 7. Distortion ---------------------------------------------------------------------------------
 
 def study_area_points(frame: Frame) -> tuple[np.ndarray, np.ndarray, int, int]:
     """Longitudes and latitudes of points inside the study area, and how many of each kind: the
-    centre of every grid cell whose centre lies in the outline (cells added outside it and
-    assigned by nearest are left out), then the vertices of the level-0 outline (every k-th above
-    DISTORTION_MAX_VERTICES)."""
+    centre of every hexagon whose centre lies in the study area (hexagons added outside it and
+    assigned to the nearest unit are left out), then the vertices of the study area's outline
+    (every k-th above DISTORTION_MAX_VERTICES)."""
     u = frame.units
-    outline = shapely.union_all(_repaired(u.loc[u["level"] == 0].geometry.values))
+    study_area = shapely.union_all(_repaired(u.loc[u["level"] == 0].geometry.values))
     g, cw = frame.grid, frame.crosswalk
     inside = np.ones(len(g), dtype=bool)
     if "assigned_by_nearest" in cw.columns and len(g):
@@ -390,7 +470,7 @@ def study_area_points(frame: Frame) -> tuple[np.ndarray, np.ndarray, int, int]:
                                          g["cy_m"].to_numpy(dtype=float)[inside])
     else:
         clon = clat = np.empty(0)
-    v = shapely.get_coordinates(outline)
+    v = shapely.get_coordinates(study_area)
     if len(v) > DISTORTION_MAX_VERTICES:
         v = v[:: -(-len(v) // DISTORTION_MAX_VERTICES)]
     lons = np.concatenate([np.asarray(clon, dtype=float), v[:, 0]])
@@ -398,23 +478,39 @@ def study_area_points(frame: Frame) -> tuple[np.ndarray, np.ndarray, int, int]:
     return lons, lats, int(np.size(clon)), len(v)
 
 
-def check_distortion(frame: Frame) -> dict:
-    """The projection's worst scale distortion over the country (the study area, not its bounding
-    box): reported, a warning at most. The linear scale error at a point is the larger of (Tissot
-    semi-major axis - 1) and (1 - Tissot semi-minor axis), from pyproj's projection factors."""
+def study_area_distortion(frame: Frame) -> dict | None:
+    """The projection's worst scale distortion over the study area (not its bounding box), or None
+    when the study area has no point to measure at: {"worst_linear", "lon", "lat" (where it is),
+    "worst_areal", "n_centres", "n_vertices"}. The linear scale error at a point is the larger of
+    (Tissot semi-major axis - 1) and (1 - Tissot semi-minor axis), from pyproj's projection
+    factors; the areal error is |areal scale - 1|. Both are fractions, unrounded."""
     lons, lats, n_cells, n_vertices = study_area_points(frame)
     if not len(lons):
-        return _row("distortion", "no point of the study area to measure at", "an outline with area", WARN)
+        return None
     f = Proj(frame.crs).get_factors(lons, lats)
     a = np.asarray(f.tissot_semimajor, dtype=float)
     b = np.asarray(f.tissot_semiminor, dtype=float)
     areal = np.asarray(f.areal_scale, dtype=float)
     err = np.maximum(a - 1.0, 1.0 - b)
     i = int(np.nanargmax(err))
-    worst = float(err[i])
-    measured = (f"worst linear scale error {worst:.4%} at ({lons[i]:.2f}, {lats[i]:.2f}) over the study "
-                f"area ({_n(n_cells, 'cell centre')} and {_n(n_vertices, 'outline vertex', 'outline vertices')}); "
-                f"areal scale error {float(np.nanmax(np.abs(areal - 1.0))):.2e}")
+    return {"worst_linear": float(err[i]), "lon": float(lons[i]), "lat": float(lats[i]),
+            "worst_areal": float(np.nanmax(np.abs(areal - 1.0))), "n_centres": n_cells,
+            "n_vertices": n_vertices}
+
+
+def check_distortion(frame: Frame) -> dict:
+    """The projection's worst scale distortion over the study area (`study_area_distortion`):
+    reported, a warning at most. Printed to two decimals of a percentage; the result is decided on
+    the unrounded value."""
+    d = study_area_distortion(frame)
+    if d is None:
+        return _row("distortion", "no point of the study area to measure at", "a study area of more than 0 km²",
+                    WARN)
+    worst = d["worst_linear"]
+    measured = (f"worst linear scale error {worst:.2%} at {position(d['lon'], d['lat'])} over the study area "
+                f"({_n(d['n_centres'], 'hexagon centre')} and "
+                f"{_n(d['n_vertices'], 'outline vertex', 'outline vertices')}); "
+                f"areal scale error {_areal_error(d['worst_areal'])}")
     reference = f"below {DISTORTION_WARN:.0%} (warn above; never a failure)"
     result = WARN if worst > DISTORTION_WARN else PASS
     return _row("distortion", measured, reference, result, detail=f"projection: {frame.crs}")

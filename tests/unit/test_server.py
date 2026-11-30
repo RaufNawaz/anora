@@ -127,7 +127,7 @@ def test_simplify_tolerance_rule():
 def test_grid(client, frame_dir):
     r = client.get("/api/grid", headers={"Accept-Encoding": "gzip"})
     assert r.status_code == 200
-    assert r.headers.get("content-encoding") == "gzip"
+    assert "content-encoding" not in r.headers                     # never compressed (127.0.0.1 only)
     g = r.json()
     assert set(g) == {"h3_res", "cells", "units", "assigned_by_nearest"}
     assert g["h3_res"] == TEST_RES
@@ -176,7 +176,15 @@ def test_unknown_unit_is_404(client):
     assert r.status_code == 404
     assert "NOPE" in r.json()["detail"]
     r = client.get("/api/units/XX2d?level=1")
-    assert r.status_code == 404 and "level(s) [2]" in r.json()["detail"]
+    assert r.status_code == 404
+    assert r.json()["detail"] == "no unit with id 'XX2d' at level 1; it exists at level 2"
+    r = client.get("/api/levels/7/units")
+    assert r.json()["detail"] == "no level 7; the levels are 0, 1, 2"
+
+
+def test_levels_text():
+    assert server_app._levels_text([1]) == "level 1"
+    assert server_app._levels_text([1, 2]) == "levels 1, 2"
 
 
 def test_same_id_at_two_levels(tmp_path):
@@ -192,6 +200,8 @@ def test_same_id_at_two_levels(tmp_path):
         coarse = c.get("/api/units/XX1?level=1").json()
         assert coarse["unit"]["level"] == 1
         assert [k["unit_id"] for k in coarse["children"]["units"]] == ["XX1a", "XX1c"]
+        r = c.get("/api/units/XX1?level=0")
+        assert r.status_code == 404 and r.json()["detail"].endswith("it exists at levels 1, 2")
 
 
 def test_checks(client):
@@ -257,18 +267,70 @@ def test_serves_built_front_end(frame_dir, tmp_path):
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "a.js").write_text("console.log(1)", encoding="utf-8")
     with TestClient(create_app(frame_dir, web_dist=tmp_path), base_url=BASE) as c:
-        assert "built" in c.get("/").text
-        assert c.get("/assets/a.js").text == "console.log(1)"
+        index = c.get("/")
+        assert "built" in index.text
+        assert index.headers["cache-control"] == "no-cache"         # a rebuilt front end is picked up
+        asset = c.get("/assets/a.js")
+        assert asset.text == "console.log(1)"
+        assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"   # hashed names
+        assert c.get("/assets/missing.js").headers["cache-control"] == "no-cache"
         assert c.get("/api/project").status_code == 200            # the API still wins over the mount
 
 
-def test_geometry_gzips_and_is_utf8(client):
+def test_geometry_is_never_gzipped_and_is_utf8(client):
     r = client.get("/api/levels/2/geometry", headers={"Accept-Encoding": "gzip"})
-    assert r.headers.get("content-encoding") == "gzip"
-    plain = client.get("/api/levels/2/geometry", headers={"Accept-Encoding": "identity"})
-    assert "content-encoding" not in plain.headers
-    assert r.content == plain.content                              # the client decompressed it
-    assert len(json.loads(plain.content.decode("utf-8"))["features"]) == len(L2)
+    assert r.status_code == 200
+    assert "content-encoding" not in r.headers and "vary" not in r.headers
+    assert int(r.headers["content-length"]) == len(r.content)
+    assert len(json.loads(r.content.decode("utf-8"))["features"]) == len(L2)
+    names = [m.cls.__name__ for m in client.app.user_middleware]
+    assert "CacheControl" in names and not any("GZip" in n for n in names)
+
+
+API_PATHS = ["/api/project", "/api/levels/2/units", "/api/levels/2/geometry", "/api/grid",
+             "/api/units/XX2d", "/api/checks"]
+
+
+@pytest.mark.parametrize("path", API_PATHS)
+def test_api_etag_and_304(client, path):
+    """Each API response has an ETag and Cache-Control: no-cache; the same tag in If-None-Match
+    gets 304 with no body; another tag gets the body again."""
+    r = client.get(path)
+    assert r.status_code == 200
+    tag = r.headers["etag"]
+    assert tag.startswith('"') and tag.endswith('"') and len(tag) > 10
+    assert r.headers["cache-control"] == "no-cache"
+    assert tag == server_app.etag_of(r.content)                    # the tag is the body's hash
+    again = client.get(path, headers={"If-None-Match": tag})
+    assert again.status_code == 304 and again.content == b""
+    assert again.headers["etag"] == tag and again.headers["cache-control"] == "no-cache"
+    assert client.get(path, headers={"If-None-Match": f'W/{tag}, "other"'}).status_code == 304
+    other = client.get(path, headers={"If-None-Match": '"not-this-one"'})
+    assert other.status_code == 200 and other.content == r.content
+
+
+def test_etags_differ_between_bodies(client):
+    tags = {client.get(p).headers["etag"] for p in API_PATHS}
+    assert len(tags) == len(API_PATHS)
+    assert client.get("/api/levels/1/geometry").headers["etag"] != client.get("/api/levels/2/geometry").headers["etag"]
+
+
+def test_etag_changes_when_the_frame_is_rebuilt(frame_dir, tmp_path):
+    """A frame rebuilt differently (here at another resolution) serves another tag."""
+    other = write_frame(build_frame(boundary_set("equator"), h3_res=TEST_RES - 1), tmp_path / "f")
+    with TestClient(create_app(frame_dir, web_dist=tmp_path), base_url=BASE) as a, \
+            TestClient(create_app(other, web_dist=tmp_path), base_url=BASE) as b:
+        assert a.get("/api/grid").headers["etag"] != b.get("/api/grid").headers["etag"]
+        # and the same frame read again serves the same tag
+    with TestClient(create_app(frame_dir, web_dist=tmp_path), base_url=BASE) as c:
+        tag = c.get("/api/grid").headers["etag"]
+    with TestClient(create_app(frame_dir, web_dist=tmp_path), base_url=BASE) as c:
+        assert c.get("/api/grid", headers={"If-None-Match": tag}).status_code == 304
+
+
+def test_errors_are_not_cached(client):
+    r = client.get("/api/units/NOPE")
+    assert r.status_code == 404 and r.headers["cache-control"] == "no-cache" and "etag" not in r.headers
 
 
 STUDY_AREA = {
