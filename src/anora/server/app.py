@@ -3,30 +3,32 @@
 Listens on 127.0.0.1 only and refuses any request whose Host header is not 127.0.0.1 or
 localhost, so a web page elsewhere cannot reach it through DNS rebinding.
 
+What it serves. `create_app` takes either a project folder (holding anora.toml; `anora open`
+passes this) or a bare frame folder written by `write_frame` (the tests use this). With a project,
+the frame is the project's build/frame/, the country's name comes from anora.toml, and the checks
+written at build time (checks/frame.csv) are read rather than recomputed.
+
 Endpoints (JSON, UTF-8; responses over 1 kB are gzipped when the client accepts it):
 
     GET /api/project                 frame.json's contents, the levels, the grid, the country's bounds,
-                                     and study_area.json's contents when the frame folder has one
+                                     country_name (anora.toml's when serving a project; otherwise the
+                                     level-0 row's name when there is exactly one row, else null),
+                                     level0_rows (how many level-0 rows the frame has), and
+                                     study_area.json's contents when the frame folder has one
     GET /api/levels/{level}/units    every unit at a level, attributes only
-    GET /api/levels/{level}/geometry GeoJSON, simplified (see SIMPLIFY_* below), cached in memory
+    GET /api/levels/{level}/geometry GeoJSON for the map: build/frame/display/level_<n>.geojson when it
+                                     exists and is not older than units.parquet (written by
+                                     `anora frame build`); otherwise simplified now, the same way
+                                     (anora.frame.display), and cached in memory
     GET /api/grid                    cell ids and the unit holding each one, as parallel arrays
     GET /api/units/{unit_id}         the card: the unit, its parents, children, neighbours, cells
-    GET /api/checks                  the seven frame checks (run once, then cached)
+    GET /api/checks                  {"source": "file" | "computed", "rows": [...]}: the seven frame
+                                     checks, read from the project's checks/frame.csv when that file
+                                     is at least as new as frame.json, otherwise run once and cached
     GET /                            web/dist when it has been built; otherwise a page saying how
 
-Geometry simplification. A level's polygons are simplified in the frame's own equal-area
-projection (metres) with
-
-    tolerance = clamp(SIMPLIFY_FRACTION * sqrt(median unit area), SIMPLIFY_MIN_M, SIMPLIFY_MAX_M)
-
-so a level of small units keeps more detail than a level of large ones. If the encoded GeoJSON is
-still larger than GEOMETRY_BUDGET_BYTES, the tolerance is doubled and the level simplified again
-from the original, at most SIMPLIFY_MAX_DOUBLINGS times. The method is shapely's
-`coverage_simplify` (GEOS coverage simplification, Visvalingam-Whyatt), which simplifies each
-shared edge once so neighbours keep sharing it; if it raises (polygons that are not a valid
-coverage), `simplify(preserve_topology=True)` is used for that level instead. The tolerance and
-method used are returned in the FeatureCollection's "anora" member. Coordinates are rounded to 5
-decimals (about 1 m).
+Every cached value has its own lock, so a slow computation (the checks take over a minute on
+India) never holds up another request (a level's geometry, the grid).
 """
 from __future__ import annotations
 
@@ -34,31 +36,36 @@ import json
 import math
 import threading
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 
-import geopandas as gpd
 import numpy as np
-import pandas as pd
-import shapely
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from shapely.geometry import mapping
 
-from anora.frame.checks import run_checks
-from anora.frame.io import frame_meta, read_frame
+from anora import project as anora_project
+from anora.frame.checks import read_checks, run_checks
+from anora.frame.display import (  # noqa: F401 - re-exported for callers and tests
+    COORD_DECIMALS,
+    GEOMETRY_BUDGET_BYTES,
+    SIMPLIFY_FRACTION,
+    SIMPLIFY_MAX_DOUBLINGS,
+    SIMPLIFY_MAX_M,
+    SIMPLIFY_MIN_M,
+    _s,
+    fresh_display,
+    json_bytes,
+    level_geojson,
+    simplify_tolerance,
+)
+from anora.frame.io import FILES, META_FILE, frame_meta, read_frame
 from anora.frame.model import Frame
 
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 DEFAULT_PORT = 8750
-
-SIMPLIFY_FRACTION = 0.004          # of the side of a square with the level's median unit area
-SIMPLIFY_MIN_M = 20.0
-SIMPLIFY_MAX_M = 5_000.0
-GEOMETRY_BUDGET_BYTES = 4_000_000  # uncompressed GeoJSON per level
-SIMPLIFY_MAX_DOUBLINGS = 6
-COORD_DECIMALS = 5
+GZIP_LEVEL = 6
 
 # src/anora/server/app.py -> the repository's web/dist, when running from a checkout.
 DEFAULT_WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
@@ -76,18 +83,6 @@ NOT_BUILT_PAGE = """<!doctype html>
 
 # --- helpers -------------------------------------------------------------------------------------
 
-def _s(v) -> str | None:
-    """A string, or None for a missing value (pandas keeps missing strings as NaN)."""
-    if v is None:
-        return None
-    try:
-        if pd.isna(v):
-            return None
-    except (TypeError, ValueError):
-        pass
-    return str(v)
-
-
 def _f(v) -> float | None:
     if v is None:
         return None
@@ -95,72 +90,26 @@ def _f(v) -> float | None:
     return x if math.isfinite(x) else None
 
 
-def _json_bytes(obj) -> bytes:
-    return json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+_json_bytes = json_bytes
 
 
-def _polygonal(g):
-    """A valid Polygon or MultiPolygon for g (make_valid can return a GeometryCollection)."""
-    if g is None or g.is_empty:
-        return g
-    if not g.is_valid:
-        g = shapely.make_valid(g)
-    if g.geom_type in ("Polygon", "MultiPolygon"):
-        return g
-    polys = [p for p in shapely.get_parts(g) if p.geom_type in ("Polygon", "MultiPolygon")]
-    return shapely.union_all(polys) if polys else shapely.Polygon()
+class KeyedCache:
+    """Values computed once each, with one lock per key: computing one key never waits on another."""
 
+    def __init__(self):
+        self._values: dict[str, object] = {}
+        self._locks: dict[str, threading.Lock] = {}
+        self._guard = threading.Lock()
 
-def simplify_tolerance(areas_km2) -> float:
-    """The starting tolerance in metres for a level whose units have these areas (km2)."""
-    a = np.asarray([x for x in areas_km2 if x is not None and math.isfinite(x) and x > 0], dtype=float)
-    if not len(a):
-        return SIMPLIFY_MIN_M
-    side_m = math.sqrt(float(np.median(a)) * 1e6)
-    return float(min(max(SIMPLIFY_FRACTION * side_m, SIMPLIFY_MIN_M), SIMPLIFY_MAX_M))
-
-
-def _simplify(geoms_proj: np.ndarray, tol: float) -> tuple[np.ndarray, str]:
-    try:
-        out = shapely.coverage_simplify(geoms_proj, tol)
-        method = "shapely.coverage_simplify"
-    except Exception:  # noqa: BLE001 - GEOS raises several types for an invalid coverage
-        out = shapely.simplify(geoms_proj, tol, preserve_topology=True)
-        method = "shapely.simplify(preserve_topology=True)"
-    out = np.asarray(out, dtype=object)
-    lost = shapely.is_empty(out) | shapely.is_missing(out)
-    if lost.any():                      # never drop a unit: keep it unsimplified
-        out[lost] = geoms_proj[lost]
-    return out, method
-
-
-def level_geojson(frame: Frame, level: int) -> bytes:
-    """The GeoJSON FeatureCollection for one level, encoded (see the module docstring)."""
-    lv = frame.units[frame.units["level"] == level]
-    src = np.asarray([_polygonal(g) for g in lv.geometry.values], dtype=object)
-    proj = np.asarray(gpd.GeoSeries(src, crs=4326).to_crs(frame.crs).values, dtype=object)
-    tol = simplify_tolerance(lv["area_km2"].tolist())
-    ids = [_s(v) for v in lv["unit_id"]]
-    names = [_s(v) for v in lv["name"]]
-    parents = [_s(v) for v in lv["parent_id"]]
-    for attempt in range(SIMPLIFY_MAX_DOUBLINGS + 1):
-        simple, method = _simplify(proj, tol)
-        back = np.asarray(gpd.GeoSeries(simple, crs=frame.crs).to_crs(4326).values, dtype=object)
-        back = shapely.transform(back, lambda c: np.round(c, COORD_DECIMALS))
-        features = [{"type": "Feature",
-                     "properties": {"unit_id": i, "name": n, "parent_id": p},
-                     "geometry": mapping(g)}
-                    for i, n, p, g in zip(ids, names, parents, back)]
-        body = _json_bytes({
-            "type": "FeatureCollection",
-            "anora": {"level": level, "tolerance_m": round(tol, 1), "method": method,
-                      "coordinate_decimals": COORD_DECIMALS, "doublings": attempt},
-            "features": features,
-        })
-        if len(body) <= GEOMETRY_BUDGET_BYTES:
-            break
-        tol *= 2
-    return body
+    def get(self, key: str, compute: Callable[[], object]):
+        if key in self._values:
+            return self._values[key]
+        with self._guard:
+            lock = self._locks.setdefault(key, threading.Lock())
+        with lock:
+            if key not in self._values:
+                self._values[key] = compute()
+        return self._values[key]
 
 
 # --- the frame, indexed for the card ------------------------------------------------------------
@@ -319,36 +268,68 @@ def read_study_area(frame_dir: Path) -> dict | None:
     raise ValueError(f"{path}: expected a JSON object, got {type(data).__name__}")
 
 
-def create_app(frame_dir: Path, web_dist: Path | None = None) -> FastAPI:
-    """The FastAPI app for the frame written by `write_frame` in `frame_dir`.
+def checks_from_file(checks_path: Path | None, frame_dir: Path) -> tuple[list[dict] | None, str | None]:
+    """The rows of a project's checks/frame.csv when it can stand for the frame being served: it
+    exists and is at least as new as frame.json. Otherwise (None, why not)."""
+    if checks_path is None:
+        return None, None
+    try:
+        if not checks_path.is_file():
+            return None, f"{checks_path.name} does not exist"
+        if checks_path.stat().st_mtime < (frame_dir / META_FILE).stat().st_mtime:
+            return None, f"{checks_path.name} is older than {META_FILE}"
+        return read_checks(checks_path), None
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        return None, f"{checks_path.name} could not be read ({e})"
+
+
+def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
+    """The FastAPI app for a project folder (holding anora.toml) or a bare frame folder written by
+    `write_frame`.
+
+    With a project: the frame is read from its build/frame/, `country_name` comes from anora.toml,
+    and /api/checks reads checks/frame.csv when it is at least as new as frame.json. With a frame
+    folder: the country's name is the level-0 row's when there is exactly one, and the checks are
+    computed on first request.
 
     web_dist: the built front end to serve at `/`; None looks for the repository's `web/dist`.
-    If `frame_dir` holds study_area.json, its contents are returned by /api/project as
+    If the frame folder holds study_area.json, its contents are returned by /api/project as
     `study_area` (otherwise `study_area` is null).
     """
-    frame = read_frame(Path(frame_dir))
-    study_area = read_study_area(Path(frame_dir))
+    path = Path(path)
+    proj = anora_project.load(path) if (path / anora_project.TOML_NAME).is_file() else None
+    frame_dir = proj.frame_dir if proj is not None else path
+    checks_path = proj.checks_path if proj is not None else None
+    frame = read_frame(frame_dir)
+    study_area = read_study_area(frame_dir)
     index = FrameIndex(frame)
     meta = frame_meta(frame)
-    cache: dict[str, bytes | list] = {}
-    lock = threading.Lock()
+    cache = KeyedCache()
 
     app = FastAPI(title="Anora", docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(GZipMiddleware, minimum_size=1000)
+    # Level 6, not Starlette's default 9: on Pakistan's tehsils (2.8 MB of GeoJSON) 0.14 s instead of
+    # 0.52 s per response, for 0.3 % more bytes. The responses are compressed on every request.
+    app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=GZIP_LEVEL)
     app.add_middleware(HostGuard)
 
     def need_level(level: int) -> None:
         if level not in index.levels:
             raise HTTPException(404, detail=f"no level {level}; the levels are {index.levels}")
 
+    level0 = index.by_level.get(0, [])
+    if proj is not None and proj.country_name:
+        country_name = proj.country_name
+    else:
+        country_name = level0[0]["name"] if len(level0) == 1 else None
+
     @app.get("/api/project")
     def project():
-        level0 = index.by_level.get(0, [])
         bounds = frame.units.loc[frame.units["level"] == 0].total_bounds
         return {
             "meta": meta,
             "country": frame.country,
-            "country_name": level0[0]["name"] if len(level0) == 1 else None,
+            "country_name": country_name,
+            "level0_rows": len(level0),
             "provider": frame.provider,
             "version": frame.version,
             "levels": [{"level": lv, "name": frame.level_names.get(lv),
@@ -368,29 +349,32 @@ def create_app(frame_dir: Path, web_dist: Path | None = None) -> FastAPI:
         keys = ("unit_id", "name", "name_alt", "parent_id", "area_km2")
         return [{k: r[k] for k in keys} for r in index.by_level[level]]
 
+    def geometry_bytes(level: int) -> bytes:
+        built = fresh_display(frame_dir, level, frame_dir / FILES["units"])
+        if built is not None:
+            return built.read_bytes()
+        return level_geojson(frame, level)
+
     @app.get("/api/levels/{level}/geometry")
     def level_geometry(level: int):
         need_level(level)
-        key = f"geometry:{level}"
-        with lock:
-            if key not in cache:
-                cache[key] = level_geojson(frame, level)
-        return Response(cache[key], media_type="application/geo+json")
+        body = cache.get(f"geometry:{level}", lambda: geometry_bytes(level))
+        return Response(body, media_type="application/geo+json")
+
+    def grid_bytes() -> bytes:
+        cw = frame.crosswalk
+        units = {f"l{lv}": [_s(v) for v in cw[f"unit_id_l{lv}"]]
+                 for lv in index.levels if f"unit_id_l{lv}" in cw.columns}
+        return _json_bytes({
+            "h3_res": int(frame.h3_res),
+            "cells": [str(c) for c in cw["h3_id"]],
+            "units": units,
+            "assigned_by_nearest": [int(v) for v in cw["assigned_by_nearest"]],
+        })
 
     @app.get("/api/grid")
     def grid():
-        with lock:
-            if "grid" not in cache:
-                cw = frame.crosswalk
-                units = {f"l{lv}": [_s(v) for v in cw[f"unit_id_l{lv}"]]
-                         for lv in index.levels if f"unit_id_l{lv}" in cw.columns}
-                cache["grid"] = _json_bytes({
-                    "h3_res": int(frame.h3_res),
-                    "cells": [str(c) for c in cw["h3_id"]],
-                    "units": units,
-                    "assigned_by_nearest": [int(v) for v in cw["assigned_by_nearest"]],
-                })
-        return Response(cache["grid"], media_type="application/json")
+        return Response(cache.get("grid", grid_bytes), media_type="application/json")
 
     @app.get("/api/units/{unit_id}")
     def unit(unit_id: str, level: int | None = None):
@@ -402,12 +386,15 @@ def create_app(frame_dir: Path, web_dist: Path | None = None) -> FastAPI:
         """
         return index.card(unit_id, level)
 
+    def checks_body() -> dict:
+        rows, why_not = checks_from_file(checks_path, frame_dir)
+        if rows is not None:
+            return {"source": "file", "rows": rows, "note": None}
+        return {"source": "computed", "rows": run_checks(frame), "note": why_not}
+
     @app.get("/api/checks")
     def checks():
-        with lock:
-            if "checks" not in cache:
-                cache["checks"] = run_checks(frame)
-        return cache["checks"]
+        return cache.get("checks", checks_body)
 
     dist = Path(web_dist) if web_dist is not None else DEFAULT_WEB_DIST
     if (dist / "index.html").is_file():
@@ -420,16 +407,17 @@ def create_app(frame_dir: Path, web_dist: Path | None = None) -> FastAPI:
     return app
 
 
-def serve(frame_dir, host: str = "127.0.0.1", port: int = DEFAULT_PORT, open_browser: bool = True,
+def serve(path, host: str = "127.0.0.1", port: int = DEFAULT_PORT, open_browser: bool = True,
           web_dist: Path | None = None) -> None:
-    """Run the server until interrupted. Only 127.0.0.1 or localhost are accepted as `host`."""
+    """Run the server until interrupted, on a project folder or a frame folder (see `create_app`).
+    Only 127.0.0.1 or localhost are accepted as `host`."""
     import uvicorn
 
     if host not in ALLOWED_HOSTS:
         raise ValueError(f"the server binds 127.0.0.1 only; got host {host!r}")
-    app = create_app(Path(frame_dir), web_dist)
+    app = create_app(Path(path), web_dist)
     url = f"http://127.0.0.1:{port}/"
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    print(f"Anora: serving {Path(frame_dir)} at {url} (Ctrl+C stops it)")
+    print(f"Anora: serving {Path(path)} at {url} (Ctrl+C stops it)")
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

@@ -99,5 +99,10 @@ export const api = {
   grid: () => get<Grid>("/api/grid"),
   unit: (id: string, level: number) =>
     get<UnitCard>(`/api/units/${encodeURIComponent(id)}?level=${level}`),
-  checks: () => get<CheckRow[]>("/api/checks"),
+  // The server answers {source, rows, note} (rows read from the build's checks file, or computed);
+  // an older server answered the bare list. Either way the caller gets the rows.
+  checks: () =>
+    get<CheckRow[] | { source: string; rows: CheckRow[]; note: string | null }>("/api/checks").then((r) =>
+      Array.isArray(r) ? r : r.rows,
+    ),
 };

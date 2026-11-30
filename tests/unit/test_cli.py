@@ -120,10 +120,15 @@ def test_flow_build_check_status_rebuild(made, capsys):
     for name in ("units.parquet", "grid.parquet", "crosswalk.parquet", "neighbours.parquet", "frame.json"):
         assert (folder / "build" / "frame" / name).is_file(), name
     rows = (folder / "checks" / "frame.csv").read_text(encoding="utf-8").splitlines()
-    assert rows[0] == "check,measured,reference,result"
+    assert rows[0] == "check,measured,reference,result,detail"
     assert [r.split(",")[0] for r in rows[1:]] == ["parents", "coverage", "ids_and_geometry", "grid_mapping",
                                                    "neighbours", "area_sums", "distortion"]
-    assert "1 island(s): 'D2f' (level 2)" in "\n".join(rows)     # the island is listed, not dropped
+    assert "1 island: 'D2f' (level 2)" in "\n".join(rows)        # the island is listed, not dropped
+    assert rows[-1].endswith(",pass,projection: +proj=laea +lat_0=1 +lon_0=11 +datum=WGS84 +units=m +no_defs")
+    # The map's display geometry is written at build time, one file per level.
+    display = folder / "build" / "frame" / "display"
+    assert sorted(f.name for f in display.iterdir()) == ["level_0.geojson", "level_1.geojson", "level_2.geojson"]
+    assert "display/level_2.geojson:" in out and "small parts not drawn" in out
 
     code, out, err = run(capsys, "frame", "check", "--project", str(folder))
     assert code == 0, out + err
@@ -135,6 +140,7 @@ def test_flow_build_check_status_rebuild(made, capsys):
     assert "present, SHA-256 matches" in out
     assert "units by level: 0 country 1; 1 province 2; 2 district 5" in out
     assert "grid_mapping" in out
+    assert "display/: level_0.geojson" in out
 
     code, out, err = run(capsys, "rebuild", "--project", str(folder))
     assert code == 0, out + err
@@ -148,6 +154,10 @@ def test_every_written_text_file_has_lf_endings(made, capsys):
         data = (folder / rel).read_bytes()
         assert b"\r" not in data, rel
         assert data.endswith(b"\n"), rel
+        data.decode("utf-8")
+    for f in (folder / "build" / "frame" / "display").glob("*.geojson"):
+        data = f.read_bytes()                     # compact JSON, byte for byte what the server sends
+        assert b"\r" not in data and b"\n" not in data, f.name
         data.decode("utf-8")
 
 
@@ -286,7 +296,7 @@ def test_open_without_the_server_module(made, capsys, monkeypatch):
     assert "not installed in this build" in out
 
 
-def test_open_calls_serve_on_the_frame(made, capsys, monkeypatch):
+def test_open_calls_serve_on_the_project(made, capsys, monkeypatch):
     folder, _ = made
     assert run(capsys, "frame", "build", "--project", str(folder))[0] == 0
     calls = []
@@ -295,7 +305,16 @@ def test_open_calls_serve_on_the_frame(made, capsys, monkeypatch):
     monkeypatch.setitem(sys.modules, "anora.server.app", fake)
     code, _, _ = run(capsys, "open", "--project", str(folder), "--no-browser", "--port", "8765")
     assert code == 0
-    assert calls == [(folder / "build" / "frame", {"open_browser": False, "port": 8765})]
+    assert calls == [(folder, {"open_browser": False, "port": 8765})]      # the project, not build/frame
+
+
+def test_status_reads_a_checks_file_without_the_detail_column(made, capsys):
+    folder, _ = made
+    (folder / "checks" / "frame.csv").write_text(
+        "check,measured,reference,result\nparents,0 unit(s) without exactly one parent,ref,pass\n",
+        encoding="utf-8", newline="")
+    code, out, _ = run(capsys, "status", "--project", str(folder))
+    assert code == 0 and "0 unit(s) without exactly one parent" in out
 
 
 # --------------------------------------------------------------------------- pieces

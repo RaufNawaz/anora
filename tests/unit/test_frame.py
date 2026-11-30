@@ -33,8 +33,14 @@ from shapely.geometry.polygon import orient as orient_polygon
 from anora.frame.build import build_frame
 from anora.frame.checks import (
     CHECK_COLUMNS,
+    CSV_COLUMNS,
+    DISTORTION_WARN,
+    _signed_km2,
     any_failed,
+    check_area_sums,
     check_coverage,
+    check_distortion,
+    read_checks,
     run_checks,
     write_checks,
 )
@@ -233,15 +239,62 @@ def test_every_check_passes(built, tmp_path):
     assert [r["check"] for r in rows] == ["parents", "coverage", "ids_and_geometry", "grid_mapping",
                                          "neighbours", "area_sums", "distortion"]
     for r in rows:
-        assert set(r) == set(CHECK_COLUMNS)
+        assert set(r) == set(CSV_COLUMNS)
         assert r["result"] == "pass", r
     assert not any_failed(rows)
     assert "'XX2f' (level 2)" in rows[4]["measured"]              # the island is listed
     path = write_checks(rows, tmp_path / "checks" / "frame.csv")
     raw = path.read_bytes()
     assert b"\r" not in raw
-    assert raw.decode("utf-8").splitlines()[0] == "check,measured,reference,result"
+    assert raw.decode("utf-8").splitlines()[0] == "check,measured,reference,result,detail"
     assert len(pd.read_csv(path)) == 7
+    assert read_checks(path) == rows
+
+
+def test_check_wording(built):
+    """Plurals, km², no signed zero, one "; "-separated clause per level, the projection in detail."""
+    _, _, f = built
+    rows = {r["check"]: r for r in run_checks(f)}
+    text = " ".join(r["measured"] + " " + r["reference"] for r in rows.values())
+    assert "(s)" not in text and "km2" not in text and "-0.0" not in text
+    assert "+proj" not in text                                     # the projection is not in reference
+    assert rows["parents"]["measured"] == ("0 units without exactly one parent; "
+                                           "0 units more than 0.1% outside their parent")
+    assert rows["ids_and_geometry"]["measured"] == "9 units; 0 problems"
+    assert "; 1 island: 'XX2f' (level 2)" in rows["neighbours"]["measured"]
+    for name in ("coverage", "area_sums"):                         # levels 1 and 2: two clauses
+        clauses = rows[name]["measured"].split("; ")
+        assert [c.split(":")[0].split(" (")[0] for c in clauses] == ["level 1", "level 2"], name
+    assert "km²" in rows["coverage"]["measured"] and "km²" in rows["area_sums"]["reference"]
+    assert rows["distortion"]["detail"] == f"projection: {f.crs}"
+    assert rows["distortion"]["reference"] == "below 2% (warn above; never a failure)"
+    assert all(r["detail"] == "" for name, r in rows.items() if name != "distortion")
+
+
+def test_signed_zero_is_printed_without_a_sign():
+    assert _signed_km2(-0.0) == "0.0" and _signed_km2(-0.04) == "0.0" and _signed_km2(0.04) == "0.0"
+    assert _signed_km2(-12.34) == "-12.3" and _signed_km2(1234.56) == "+1,234.6"
+
+
+def test_area_sums_never_print_minus_zero():
+    """A level whose sum is a hair below the outline's (as on India and Pakistan) reads 0.0."""
+    f = build_frame(boundary_set("equator"), h3_res=4)
+    u = f.units.copy()
+    u.loc[u["level"] == 2, "area_km2"] -= 1e-7
+    f.units = u
+    m = check_area_sums(f)["measured"]
+    assert "difference 0.0 km²" in m and "-0.0" not in m
+
+
+def test_read_checks_tolerates_a_file_without_detail(tmp_path):
+    path = tmp_path / "frame.csv"
+    path.write_text("check,measured,reference,result\nparents,0 unit(s),ref,pass\n", encoding="utf-8", newline="")
+    assert read_checks(path) == [{"check": "parents", "measured": "0 unit(s)", "reference": "ref",
+                                  "result": "pass", "detail": ""}]
+    path.write_text("check,measured,result\nparents,x,pass\n", encoding="utf-8", newline="")
+    with pytest.raises(ValueError, match="reference"):
+        read_checks(path)
+    assert CHECK_COLUMNS == CSV_COLUMNS[:4]
 
 
 def test_round_trip(built, tmp_path):
@@ -342,6 +395,42 @@ def test_distortion_small_near_centre_larger_far_away():
     assert near["max_linear_scale_error"] < 1e-3
     assert far["max_linear_scale_error"] > near["max_linear_scale_error"]
     assert far["max_areal_scale_error"] < 1e-6                     # equal-area everywhere
+
+
+def test_distortion_is_measured_over_the_study_area(built):
+    _, _, f = built
+    r = check_distortion(f)
+    assert r["result"] == "pass"
+    assert "over the study area" in r["measured"] and "bounding box" not in r["measured"]
+    n_inside = int((f.crosswalk["assigned_by_nearest"] == 0).sum())
+    assert f"({n_inside:,} cell centres and " in r["measured"]
+    # Inside the outline the worst error is at most the bounding box's worst.
+    outline = shapely.union_all(f.units.loc[f.units["level"] == 0].geometry.values)
+    worst = float(r["measured"].split("error ")[1].split("%")[0]) / 100
+    assert worst <= distortion(outline, f.crs)["max_linear_scale_error"] + 1e-12
+
+
+def cross_set() -> BoundarySet:
+    """A plus sign centred on (10 E, 0 N): arms 40 degrees long and 2 wide. Its bounding box's
+    corners, about 28 degrees of arc from the centre, lie far outside it; its arm tips are 20."""
+    arms = shapely.union_all([shapely.box(-10, -1, 30, 1), shapely.box(9, -20, 11, 20)])
+    arms = shapely.segmentize(arms, 0.5)
+    return BoundarySet(country="XXX", country_name="Crossland", provider="local", version="test",
+                       licence="none", redistributable=True,
+                       levels=[BoundaryLevel(0, "country", "countries", level_gdf([["X", None, arms]])),
+                               BoundaryLevel(1, "region", "regions", level_gdf([["X1", "X", arms]]))])
+
+
+def test_distortion_ignores_a_bounding_box_corner_outside_the_outline():
+    f = build_frame(cross_set(), h3_res=3)
+    assert f.crs == "+proj=laea +lat_0=0 +lon_0=10 +datum=WGS84 +units=m +no_defs"
+    outline = f.units.loc[f.units["level"] == 0].geometry.iloc[0]
+    bbox = distortion(outline, f.crs)
+    assert bbox["max_linear_scale_error"] > DISTORTION_WARN           # the box's corner: about 3.1 %
+    r = check_distortion(f)
+    worst = float(r["measured"].split("error ")[1].split("%")[0]) / 100
+    assert 0.014 < worst < 0.017                                       # the arm tips: about 1.55 %
+    assert r["result"] == "pass"
 
 
 def test_default_resolution():

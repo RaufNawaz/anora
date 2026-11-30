@@ -5,7 +5,9 @@ Levels: 0 XX; 1 XX1, XX2; 2 XX1a, XX2b, XX1c, XX2d (with a hole), XX2e (in the h
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import threading
 
 import h3
 import pytest
@@ -13,9 +15,13 @@ from fastapi.testclient import TestClient
 from shapely.geometry import shape
 from test_frame import TEST_RES, boundary_set, sea_cell
 
+from anora import project as proj
 from anora.frame.build import build_frame
-from anora.frame.io import write_frame
+from anora.frame.checks import run_checks, write_checks
+from anora.frame.display import display_path, level_geojson, write_display
+from anora.frame.io import read_frame, write_frame
 from anora.frame.model import BoundaryLevel
+from anora.server import app as server_app
 from anora.server.app import COORD_DECIMALS, create_app, simplify_tolerance
 
 BASE = "http://127.0.0.1:8750"
@@ -42,7 +48,8 @@ def test_project(client):
     assert r.headers["content-type"].startswith("application/json")
     p = r.json()
     assert p["country"] == "XXX" and p["provider"] == "local" and p["version"] == "test"
-    assert p["country_name"] == "Unit XX"
+    assert p["country_name"] == "Unit XX"                # a frame folder: the one level-0 row's name
+    assert p["level0_rows"] == 1
     assert [(lv["level"], lv["name"], lv["n_units"]) for lv in p["levels"]] == [
         (0, "country", 1), (1, "province", 2), (2, "district", 6)]
     assert p["levels"][2]["name_plural"] == "districts"
@@ -86,6 +93,7 @@ def test_level_geometry(client, level, ids):
     assert fc["type"] == "FeatureCollection"
     assert fc["anora"]["method"] == "shapely.coverage_simplify"
     assert fc["anora"]["tolerance_m"] > 0
+    assert fc["anora"]["parts_dropped"] == 0
     assert sorted(f["properties"]["unit_id"] for f in fc["features"]) == ids
     for f in fc["features"]:
         assert set(f["properties"]) == {"unit_id", "name", "parent_id"}
@@ -187,12 +195,44 @@ def test_same_id_at_two_levels(tmp_path):
 
 
 def test_checks(client):
-    rows = client.get("/api/checks").json()
+    body = client.get("/api/checks").json()
+    assert body["source"] == "computed"                  # a frame folder has no checks/frame.csv
+    rows = body["rows"]
     assert [r["check"] for r in rows] == ["parents", "coverage", "ids_and_geometry", "grid_mapping",
                                          "neighbours", "area_sums", "distortion"]
     for r in rows:
-        assert set(r) == {"check", "measured", "reference", "result"}
+        assert set(r) == {"check", "measured", "reference", "result", "detail"}
         assert r["result"] == "pass"
+
+
+def test_slow_checks_do_not_block_the_map(frame_dir, tmp_path, monkeypatch):
+    """Each cached value has its own lock: geometry and the grid answer while the checks run."""
+    release = threading.Event()
+    started = threading.Event()
+
+    def slow(frame):
+        started.set()
+        release.wait(60)
+        return run_checks(frame)
+
+    monkeypatch.setattr(server_app, "run_checks", slow)
+    with TestClient(create_app(frame_dir, web_dist=tmp_path), base_url=BASE) as c:
+        got = {}
+        checks = threading.Thread(target=lambda: got.setdefault("checks", c.get("/api/checks")))
+        checks.start()
+        try:
+            assert started.wait(30)
+            other = threading.Thread(target=lambda: (got.setdefault("geometry", c.get("/api/levels/2/geometry")),
+                                                     got.setdefault("grid", c.get("/api/grid"))))
+            other.start()
+            other.join(30)
+            assert not other.is_alive(), "geometry and grid waited for the checks"
+            assert got["geometry"].status_code == 200 and got["grid"].status_code == 200
+            assert "checks" not in got                         # still running
+        finally:
+            release.set()
+            checks.join(60)
+        assert got["checks"].json()["source"] == "computed"
 
 
 def test_host_guard(client):
@@ -274,8 +314,110 @@ def test_two_level0_rows_count_their_own_cells(tmp_path):
     with TestClient(create_app(write_frame(f, tmp_path / "f"), web_dist=tmp_path), base_url=BASE) as c:
         p = c.get("/api/project").json()
         assert p["country_name"] is None and p["levels"][0]["n_units"] == 2
+        assert p["level0_rows"] == 2
         w, e = (c.get(f"/api/units/{u}").json() for u in ("XW", "XE"))
         assert w["n_cells"] == c.get("/api/units/XX1").json()["n_cells"] > 0
         assert e["n_cells"] == c.get("/api/units/XX2").json()["n_cells"] > 0
         assert w["n_cells"] + e["n_cells"] == p["grid"]["n_cells"]
         assert [k["unit_id"] for k in w["children"]["units"]] == ["XX1"]
+
+
+# --- a project folder: anora.toml, checks/frame.csv, build/frame with its display geometry ------
+
+def make_project(folder, frame_dir) -> proj.Project:
+    """A project around the synthetic frame: anora.toml names the country "Testland" (the level-0
+    row is called "Unit XX"), and build/frame is a copy of `frame_dir`."""
+    f = read_frame(frame_dir)
+    p = proj.Project(folder=folder, country="XXX", country_name="Testland", provider="local",
+                     provider_version="test", licence="none", redistributable=True, crs=f.crs,
+                     h3_res=f.h3_res, h3_parent_res=f.h3_parent_res, cell_cap=60_000,
+                     level_names=f.level_names, level_names_plural=f.level_names_plural)
+    p.save()
+    shutil.copytree(frame_dir, p.frame_dir)
+    return p
+
+
+def _age(path, seconds: float) -> None:
+    t = path.stat().st_mtime - seconds
+    os.utime(path, (t, t))
+
+
+def test_project_folder_gives_the_country_name_from_anora_toml(frame_dir, tmp_path):
+    make_project(tmp_path / "p", frame_dir)
+    with TestClient(create_app(tmp_path / "p", web_dist=tmp_path), base_url=BASE) as c:
+        p = c.get("/api/project").json()
+        assert p["country_name"] == "Testland" and p["level0_rows"] == 1
+        assert p["levels"][2]["n_units"] == 6
+
+
+def test_checks_read_from_the_project_file_when_it_is_fresh(frame_dir, tmp_path, monkeypatch):
+    p = make_project(tmp_path / "p", frame_dir)
+    rows = run_checks(read_frame(p.frame_dir))
+    rows[0]["measured"] = "written at build time"                  # tells the file from a new run
+    write_checks(rows, p.checks_path)
+
+    def refuse(frame):
+        raise AssertionError("the checks were recomputed although checks/frame.csv is fresh")
+
+    monkeypatch.setattr(server_app, "run_checks", refuse)
+    with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
+        body = c.get("/api/checks").json()
+    assert body["source"] == "file"
+    assert body["rows"][0]["measured"] == "written at build time"
+    assert body["rows"] == rows
+
+
+def test_checks_computed_when_the_project_file_is_stale_or_missing(frame_dir, tmp_path):
+    p = make_project(tmp_path / "p", frame_dir)
+    with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
+        body = c.get("/api/checks").json()
+    assert body["source"] == "computed" and "does not exist" in body["note"]
+    write_checks([{"check": "parents", "measured": "old", "reference": "", "result": "pass"}], p.checks_path)
+    _age(p.checks_path, 3600)                                      # older than frame.json
+    with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
+        body = c.get("/api/checks").json()
+    assert body["source"] == "computed" and "older than frame.json" in body["note"]
+    assert len(body["rows"]) == 7
+
+
+def test_checks_file_without_detail_column_is_read(frame_dir, tmp_path):
+    """A checks/frame.csv written before the detail column existed still serves."""
+    p = make_project(tmp_path / "p", frame_dir)
+    p.checks_path.parent.mkdir(parents=True, exist_ok=True)
+    p.checks_path.write_text("check,measured,reference,result\nparents,0 unit(s) without exactly one parent,"
+                             "ref,pass\n", encoding="utf-8", newline="")
+    with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
+        body = c.get("/api/checks").json()
+    assert body["source"] == "file"
+    assert body["rows"] == [{"check": "parents", "measured": "0 unit(s) without exactly one parent",
+                             "reference": "ref", "result": "pass", "detail": ""}]
+
+
+def test_geometry_served_from_the_display_file_when_fresh(frame_dir, tmp_path, monkeypatch):
+    p = make_project(tmp_path / "p", frame_dir)
+    written = write_display(read_frame(p.frame_dir), p.frame_dir)
+    assert [w[0].name for w in written] == ["level_0.geojson", "level_1.geojson", "level_2.geojson"]
+    # The file holds what the endpoint would compute.
+    assert display_path(p.frame_dir, 2).read_bytes() == level_geojson(read_frame(p.frame_dir), 2)
+    # Mark level 2's file, then make sure the server serves it and does not simplify.
+    fc = json.loads(display_path(p.frame_dir, 2).read_bytes())
+    fc["anora"]["method"] = "from the file"
+    display_path(p.frame_dir, 2).write_bytes(json.dumps(fc, separators=(",", ":")).encode("utf-8"))
+
+    def refuse(frame, level):
+        raise AssertionError(f"level {level} was simplified although its display file is fresh")
+
+    monkeypatch.setattr(server_app, "level_geojson", refuse)
+    with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
+        assert c.get("/api/levels/2/geometry").json()["anora"]["method"] == "from the file"
+
+
+def test_stale_display_file_is_not_served(frame_dir, tmp_path):
+    p = make_project(tmp_path / "p", frame_dir)
+    write_display(read_frame(p.frame_dir), p.frame_dir)
+    path = display_path(p.frame_dir, 2)
+    path.write_bytes(b'{"stale":true}')
+    _age(path, 3600)                                               # older than units.parquet
+    with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
+        fc = c.get("/api/levels/2/geometry").json()
+    assert fc["type"] == "FeatureCollection" and len(fc["features"]) == len(L2)

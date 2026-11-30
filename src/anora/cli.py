@@ -3,11 +3,12 @@
     anora new <folder> --country ISO3 [--provider gadm|ocha|local] [--h3 N] [--cap N]
               [--level0 ID [ID ...]] [--study-area-note TEXT]
               [--level path:id_column:name_column[:parent_column]] ...   (local only, coarsest first)
-    anora frame build [--project DIR]     fetch what is missing, build the frame, run the checks
+    anora frame build [--project DIR]     fetch what is missing, build the frame and the map's display
+                                          geometry, run the checks
     anora frame check [--project DIR]     run the checks on the frame already built
     anora rebuild     [--project DIR]     sources (fetched if missing, hashes verified), frame, checks
     anora status      [--project DIR]     what exists: configuration, sources, frame, checks
-    anora open        [--project DIR]     start the local server on the built frame
+    anora open        [--project DIR]     start the local server on the project (its built frame)
 
 Exit codes: 0 done; 1 a frame check FAILed (the frame is still written, to be inspected);
 2 the command could not do its work (no project, a provider or download error, invalid
@@ -87,6 +88,10 @@ def _size(n: int) -> str:
             return f"{n:,} bytes" if unit == "bytes" else f"{n:,.1f} {unit}"
         n /= 1024
     return str(n)
+
+
+def _count(n: int, singular: str) -> str:
+    return f"{n:,} {singular if n == 1 else singular + 's'}"
 
 
 def _named(provider: str, version: str) -> str:
@@ -304,9 +309,21 @@ def build_project(p: proj.Project) -> int:
         f = p.frame_dir / name
         if f.is_file():
             say(f"    {name}: {_size(f.stat().st_size)}")
+    _write_display(frame, p)
     say("Running the checks:")
     rows = _run_checks_timed(frame)
     return _report_checks(p, rows, frame_written=True)
+
+
+def _write_display(frame, p: proj.Project) -> None:
+    """The map's simplified geometry, one file per level (anora.frame.display)."""
+    from anora.frame.display import write_display
+    t = time.perf_counter()
+    written = write_display(frame, p.frame_dir)
+    say(f"  display geometry written in {_secs(time.perf_counter() - t)}:")
+    for path, info in written:
+        say(f"    {path.parent.name}/{path.name}: {_size(path.stat().st_size)}; tolerance "
+            f"{info['tolerance_m']:,} m; {_count(info['parts_dropped'], 'small part')} not drawn")
 
 
 def cmd_frame_build(args) -> int:
@@ -336,7 +353,6 @@ def cmd_rebuild(args) -> int:
 # --------------------------------------------------------------------------- status
 
 def cmd_status(args) -> int:
-    import csv
     import json
 
     from anora.frame.io import FILES, META_FILE
@@ -380,11 +396,18 @@ def cmd_status(args) -> int:
         for name in [*FILES.values(), META_FILE, proj.STUDY_AREA_FILE]:
             f = p.frame_dir / name
             say(f"  {name}: {_size(f.stat().st_size) if f.is_file() else 'missing'}")
+        from anora.frame.display import DISPLAY_DIR
+        shown = sorted((p.frame_dir / DISPLAY_DIR).glob("level_*.geojson"))
+        say(f"  {DISPLAY_DIR}/: " + ("; ".join(f"{f.name} {_size(f.stat().st_size)}" for f in shown)
+                                    if shown else "missing (anora frame build writes it)"))
     else:
         say("Frame: not built (anora frame build)")
     if p.checks_path.is_file():
-        with p.checks_path.open("r", encoding="utf-8", newline="") as f:
-            rows = list(csv.DictReader(f))
+        from anora.frame.checks import read_checks
+        try:
+            rows = read_checks(p.checks_path)
+        except ValueError as e:
+            raise proj.ProjectError(str(e)) from e
         say(f"Checks ({p.checks_path}):")
         say(checks_table(rows))
     else:
@@ -412,7 +435,7 @@ def cmd_open(args) -> int:
     if args.port is not None:
         kwargs["port"] = args.port
     try:
-        serve(p.frame_dir, **kwargs)
+        serve(p.folder, **kwargs)
     except KeyboardInterrupt:
         say("Stopped.")
     return EXIT_OK
