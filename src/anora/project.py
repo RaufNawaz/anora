@@ -192,6 +192,10 @@ class Project:
     level0_excluded: list[str] = field(default_factory=list)
     level0_names: dict[str, str] = field(default_factory=dict)
     study_area_note: str = ""
+    # What the user calls the study area as a whole, shown on the map's level-0 tab and in the
+    # header when the source has several level-0 rows. The user's own wording: Anora never
+    # writes a default that characterises the rows. Empty means "not stated".
+    study_area_label: str = ""
 
     # ---- paths
     @property
@@ -237,6 +241,7 @@ class Project:
                 "level0_included": list(self.level0_included),
                 "level0_excluded": list(self.level0_excluded),
                 "note": self.study_area_note,
+                "label": self.study_area_label,
                 "level0_names": dict(self.level0_names),
             }
         if self.local is not None:
@@ -251,7 +256,8 @@ class Project:
         return {"level0_included": rows(self.level0_included or []),
                 "level0_excluded": rows(self.level0_excluded),
                 "all_level0_included": not self.level0_excluded,
-                "note": self.study_area_note}
+                "note": self.study_area_note,
+                "label": self.study_area_label}
 
     def save(self) -> Path:
         return write_text(self.toml_path, TOML_HEADER + "\n" + toml_dumps(self.to_toml()))
@@ -331,7 +337,8 @@ def _study_area_fields(sa: dict | None, where: str) -> dict:
         raise ProjectError(f"{where} [study_area]: level0_included is empty; at least one level-0 row is needed")
     return {"level0_included": inc, "level0_excluded": exc,
             "level0_names": {str(k): str(v) for k, v in (sa.get("level0_names") or {}).items()},
-            "study_area_note": str(sa.get("note", ""))}
+            "study_area_note": str(sa.get("note", "")),
+            "study_area_label": str(sa.get("label", ""))}
 
 
 def find(start=".") -> Project:
@@ -651,7 +658,8 @@ def outline_crs_and_area(bs: BoundarySet) -> tuple[str, float]:
 
 
 def create(folder, boundaries: BoundarySet, *, h3_res: int | None = None, cap: int = DEFAULT_CELL_CAP,
-           local: dict | None = None, level0: list[str] | None = None, study_area_note: str = "") -> Project:
+           local: dict | None = None, level0: list[str] | None = None, study_area_note: str = "",
+           study_area_label: str = "") -> Project:
     """Write a new project for `boundaries` (already fetched into `<folder>/build/sources`):
     anora.toml, sources.tsv, .gitignore, checks/, build/sources/, build/frame/.
 
@@ -683,6 +691,7 @@ def create(folder, boundaries: BoundarySet, *, h3_res: int | None = None, cap: i
         notes=list(boundaries.notes), created=_now(), local=local,
         level0_included=included, level0_excluded=[x for x in all0 if x not in set(included)],
         level0_names=names0, study_area_note=str(study_area_note or ""),
+        study_area_label=str(study_area_label or "").strip(),
     )
     if local is not None:
         for row in local.get("levels", []):

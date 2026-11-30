@@ -337,3 +337,14 @@ def test_create_records_the_study_area(tmp_path):
     with pytest.raises(proj.ProjectError, match="its level-0 rows are AAA, Z01"):
         proj.create(tmp_path / "bad", two_rows(), level0=["XYZ"])
     assert not (tmp_path / "bad" / "anora.toml").exists()
+
+
+def test_study_area_label_is_read_as_written_and_never_invented():
+    """The label is the user's own wording: read back exactly, and empty when not given."""
+    from anora import project as proj
+
+    label = 'Åland (incl. "quoted" areas)'
+    sa = {"level0_included": ["AAA", "Z01"], "level0_excluded": [], "note": "", "label": label,
+          "level0_names": {"AAA": "Åland", "Z01": "Åland"}}
+    assert proj._study_area_fields(sa, "test")["study_area_label"] == label
+    assert proj._study_area_fields({"level0_included": ["AAA"]}, "test")["study_area_label"] == ""

@@ -222,7 +222,8 @@ def cmd_new(args) -> int:
         say(f"  {r['id']:<12} {r['n_level1']:>13,} {r['area_km2']:>14,.0f}  {r['name']}")
 
     p = proj.create(folder, bs, h3_res=args.h3, cap=cap, local=local, level0=args.level0,
-                    study_area_note=args.study_area_note or "")
+                    study_area_note=args.study_area_note or "",
+                    study_area_label=args.study_area_label or "")
     if p.level0_excluded:
         say(f"Study area: level-0 rows {', '.join(p.level0_included)} included; "
             f"{', '.join(p.level0_excluded)} excluded, with every unit under them.")
@@ -233,6 +234,11 @@ def cmd_new(args) -> int:
         say(f"Study area: all {len(p.level0_included)} level-0 row(s) included, as the file has them.")
     if p.study_area_note:
         say(f"  Note recorded: {p.study_area_note}")
+    if p.study_area_label:
+        say(f"  Label recorded: {p.study_area_label}")
+    elif len(p.level0_included) > 1:
+        say("  The study area is made of several level-0 rows and has no label; "
+            "--study-area-label \"...\" records what you call it (or edit [study_area] label).")
     from anora.frame.grid import expected_cells
     _, area = proj.outline_crs_and_area(proj.filter_study_area(bs, p.level0_included))
     how = "as given by --h3" if args.h3 is not None else f"the finest from 3 to 7 expected under {cap:,} cells"
@@ -373,6 +379,7 @@ def cmd_status(args) -> int:
         say(f"  study area: level-0 rows included: {named(p.level0_included)}; excluded: "
             f"{named(p.level0_excluded)}")
         say(f"  study area note: {p.study_area_note or '(none stated)'}")
+        say(f"  study area label: {p.study_area_label or '(none stated)'}")
     say("Sources (sources.tsv):")
     try:
         states = proj.source_states(p)
@@ -462,6 +469,8 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--level0", nargs="+", default=None, metavar="ID",
                    help="the level-0 rows (by the source's ids) that make up the study area (default: all)")
     n.add_argument("--study-area-note", default=None, help="a reason for the --level0 choice, recorded in anora.toml")
+    n.add_argument("--study-area-label", default=None,
+                   help="what you call the study area as a whole, shown on the map (your wording; none by default)")
     n.add_argument("--level", action="append", default=[], metavar="PATH:ID:NAME[:PARENT]",
                    help="local only, repeatable, coarsest first; PARENT may be <containment>")
     n.add_argument("--level-names", default=None, help="local only: comma-separated level names, one per --level")
