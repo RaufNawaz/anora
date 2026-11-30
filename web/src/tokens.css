@@ -47,7 +47,7 @@
   --map-fill-opacity: 0.07;
   --map-fill-hover-opacity: 0.2;
   --map-line: #1b2430;
-  --map-line-opacity: 0.6;
+  --map-line-opacity: 0.7;         /* the peak: admin lines fade to half of it at zoom 4 */
   --map-select: var(--ochre);
   --map-select-casing: var(--ink);
 
@@ -86,12 +86,13 @@
     --fail-bg: var(--paper);
     --fail-text: var(--ink);
     --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
-    --map-plain: #202a36;
+    --map-plain: #202a36;          /* also the dark basemap's land */
+    --map-water: #141b24;          /* the dark basemap's water, darker than land so the coast shows */
     --map-fill: #7db8ba;
-    --map-fill-opacity: 0.08;
-    --map-fill-hover-opacity: 0.22;
+    --map-fill-opacity: 0.16;
+    --map-fill-hover-opacity: 0.32;
     --map-line: #f6f3ec;
-    --map-line-opacity: 0.55;
+    --map-line-opacity: 0.4;
     --map-select-casing: #0c0f13;
     color-scheme: dark;
   }
@@ -113,12 +114,13 @@
   --fail-bg: var(--paper);
   --fail-text: var(--ink);
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
-  --map-plain: #202a36;
+  --map-plain: #202a36;          /* also the dark basemap's land */
+  --map-water: #141b24;          /* the dark basemap's water, darker than land so the coast shows */
   --map-fill: #7db8ba;
-  --map-fill-opacity: 0.08;
-  --map-fill-hover-opacity: 0.22;
+  --map-fill-opacity: 0.16;
+  --map-fill-hover-opacity: 0.32;
   --map-line: #f6f3ec;
-  --map-line-opacity: 0.55;
+  --map-line-opacity: 0.4;
   --map-select-casing: #0c0f13;
   color-scheme: dark;
 }

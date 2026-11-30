@@ -3,7 +3,7 @@ import { Moon, Sun } from "lucide-react";
 import { api, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { capitalise, count, levelLabel } from "./format";
 import { readHash, writeHash, type LevelKey } from "./hash";
-import MapView, { type MapHandle } from "./MapView";
+import MapView, { type ContextLevel, type MapHandle } from "./MapView";
 import { CellCardView, ChecksPanel, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
 import { useTheme } from "./theme";
 import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
@@ -77,11 +77,15 @@ export default function App() {
     }
   }, [project]);
 
-  const contextLevel = project?.levels.some((l) => l.level === 1) ? 1 : 0;
+  // Levels 0 and 1 are drawn as context over the hexagons and over any level finer than 1.
+  const contextLevels: number[] = useMemo(() => {
+    if (level === null || !project || (typeof level === "number" && level < 2)) return [];
+    return project.levels.map((l) => l.level).filter((l) => l <= 1);
+  }, [level, project]);
   const needGeometry: number[] = useMemo(() => {
     if (level === null) return [];
-    return level === "hexagons" ? [contextLevel] : [level];
-  }, [level, contextLevel]);
+    return level === "hexagons" ? contextLevels : [level, ...contextLevels];
+  }, [level, contextLevels]);
 
   useEffect(() => {
     const missing = needGeometry.filter((l) => !geometry[l]);
@@ -240,6 +244,11 @@ export default function App() {
 
   const finestLevel = project ? Math.max(...project.levels.map((l) => l.level)) : 0;
 
+  const contextGeometry: ContextLevel[] = useMemo(() => contextLevels.flatMap((l) => {
+    const g = geometry[l];
+    return g ? [{ level: l, geometry: g }] : [];
+  }), [contextLevels, geometry]);
+
   /** The level-0 row holding cell i: the parent of its level-1 unit (the crosswalk has no level-0
    * column, and a study area can keep several level-0 rows). */
   const level0Of = useCallback((i: number): string | undefined => {
@@ -317,7 +326,6 @@ export default function App() {
     ? `Study area: ${count(sa.level0_included?.length ?? 0)} level-0 row${(sa.level0_included?.length ?? 0) === 1 ? "" : "s"} included, ${count(sa.level0_excluded?.length ?? 0)} excluded`
     : null;
   const shownGeometry = typeof level === "number" ? geometry[level] ?? null : null;
-  const contextGeometry = level === "hexagons" ? geometry[contextLevel] ?? null : null;
   const provider = PROVIDER_LABEL[project.provider] ?? project.provider;
   const stageWidth = stage.current?.clientWidth ?? window.innerWidth;
   const levelUnits = typeof level === "number" ? project.levels.find((l) => l.level === level) : undefined;
