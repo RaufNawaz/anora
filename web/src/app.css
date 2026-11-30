@@ -20,6 +20,23 @@ h1, h2, h3, p { margin: 0; }
 
 button, input { font: inherit; color: inherit; }
 
+/* A plain text button (Try again). */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-h);
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn:hover { border-color: var(--text); }
+.btn-small { min-height: 28px; padding: 0 10px; }
+
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -149,6 +166,7 @@ button, input { font: inherit; color: inherit; }
   position: relative;
 }
 .level-btn:last-child { border-right: 0; }
+.level-name { white-space: nowrap; }
 .level-btn .n { font-size: var(--fs-xs); }
 .level-btn:hover { color: var(--text); }
 .level-btn[aria-pressed="true"] {
@@ -159,28 +177,63 @@ button, input { font: inherit; color: inherit; }
 }
 .level-btn:focus-visible { outline-offset: -2px; z-index: 1; }
 
-.find { position: relative; display: flex; align-items: center; min-width: 0; flex: 1 1 200px; max-width: 320px; }
+.find { position: relative; display: flex; align-items: center; min-width: 0; flex: 1 1 200px; max-width: 340px; }
 .find input {
   width: 100%;
   height: var(--control-h);
-  padding: 0 10px;
+  padding: 0 32px 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg);
 }
 .find input::placeholder { color: var(--text-muted); opacity: 1; }
-.find-note {
+/* The "/" shortcut, shown in the empty box on a screen with a keyboard. */
+.find-key {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font: inherit;
+  font-size: var(--fs-xs);
+  line-height: 16px;
+  text-align: center;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.find:focus-within .find-key,
+.find input:not(:placeholder-shown) ~ .find-key { display: none; }
+.find-note, .find-matches {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
-  z-index: 5;
-  padding: 4px 8px;
+  z-index: 8;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 6px 10px;
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: var(--shadow);
   font-size: var(--fs-sm);
-  white-space: nowrap;
 }
+.find-matches { right: 0; padding: 4px; }
+.find-matches ul { list-style: none; margin: 0; padding: 0; }
+.find-match {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.find-match:hover { background: var(--surface-sunk); }
+.find-matches .note { margin: 4px 8px; }
 
 .link {
   padding: 0;
@@ -197,11 +250,16 @@ button, input { font: inherit; color: inherit; }
 
 /* --- on the map ------------------------------------------------------------------------------ */
 
+/* Placed by Tooltip.tsx (a transform from the stage's corner, after measuring); under the
+   sheets, which are z-index 6. */
 .tooltip {
   position: absolute;
-  z-index: 7;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  visibility: hidden;
   pointer-events: none;
-  max-width: 260px;
+  max-width: min(260px, calc(100% - 16px));
   padding: 6px 9px;
   border-radius: var(--radius);
   background: var(--surface);
@@ -233,7 +291,8 @@ button, input { font: inherit; color: inherit; }
   font-size: var(--fs-sm);
   text-align: center;
 }
-.pill-error { border-color: var(--text); }
+.pill-error { border-color: var(--text); pointer-events: auto; }
+.pill-error .btn { margin-left: 6px; }
 
 /* --- sheets: the card and the checks panel ---------------------------------------------------- */
 
@@ -246,8 +305,9 @@ button, input { font: inherit; color: inherit; }
   flex-direction: column;
   pointer-events: none;
 }
-.dock-right { right: 12px; width: 368px; }
-.dock-left { left: 12px; width: 420px; }
+/* Each sheet takes at most half the stage, so the two never overlap (from 720 px up). */
+.dock-right { right: 12px; width: min(368px, calc(50% - 18px)); }
+.dock-left { left: 12px; width: min(420px, calc(50% - 18px)); }
 
 .sheet {
   pointer-events: auto;
@@ -269,6 +329,8 @@ button, input { font: inherit; color: inherit; }
   margin-bottom: 12px;
 }
 .sheet-title { min-width: 0; }
+.sheet-buttons { display: flex; gap: 6px; flex: none; }
+.sheet-grow { display: none; }
 .kicker { font-size: var(--fs-sm); color: var(--text-muted); }
 .sheet > :last-child { margin-bottom: 0; }
 .sheet h2 {
@@ -280,7 +342,9 @@ button, input { font: inherit; color: inherit; }
 }
 .sheet h2:focus { outline: none; }
 .sheet h2:focus-visible { outline: 2px solid var(--focus); }
-.alt { color: var(--text-muted); }
+.alt { margin-top: 2px; color: var(--text-muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.alt-label { color: var(--text-muted); }
+.alt bdi { color: var(--text); }
 
 .sheet h3 {
   display: inline;
@@ -346,7 +410,8 @@ button, input { font: inherit; color: inherit; }
 .facts .ident { font-size: var(--fs-sm); }
 
 .note { color: var(--text-muted); font-size: var(--fs-sm); margin-bottom: 12px; }
-.error { color: var(--text); font-weight: 600; margin-bottom: 12px; }
+.error { color: var(--text); font-weight: 600; margin-bottom: 8px; }
+.failure { margin-bottom: 14px; }
 
 .card-section { margin-top: 12px; }
 .card-section summary { cursor: pointer; }
@@ -361,7 +426,7 @@ button, input { font: inherit; color: inherit; }
 .unit-list li { break-inside: avoid; padding: 2px 0; }
 
 /* Study area (in the checks panel) */
-.study-area { margin-bottom: 14px; }
+.study-area { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
 .study-area h3 { display: block; margin-bottom: 2px; }
 .study-area .note { margin-bottom: 8px; }
 .study-area .facts { margin-bottom: 0; }
@@ -374,7 +439,16 @@ button, input { font: inherit; color: inherit; }
 .check:first-child { border-top: 0; padding-top: 0; }
 .check-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .check h3 { display: block; }
-.measured { overflow-wrap: anywhere; }
+.measured { margin: 0; padding: 0; overflow-wrap: anywhere; }
+ul.measured { list-style: none; }
+ul.measured li + li { margin-top: 1px; }
+.detail { margin-top: 4px; font-size: var(--fs-sm); color: var(--text-muted); overflow-wrap: anywhere; }
+.detail-label { color: var(--text); }
+.detail code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: var(--fs-xs);
+  word-break: break-all;
+}
 .reference { margin-top: 4px; font-size: var(--fs-sm); color: var(--text-muted); overflow-wrap: anywhere; }
 .ref-label { color: var(--text); }
 
@@ -401,6 +475,7 @@ button, input { font: inherit; color: inherit; }
 .fatal { max-width: 38rem; margin: 15vh auto; padding: 0 16px; }
 .fatal h1 { font-size: var(--fs-xl); margin-bottom: 8px; }
 .fatal p + p { margin-top: 8px; }
+.fatal .btn { margin-top: 8px; }
 
 /* --- MapLibre's own controls, in our colours -------------------------------------------------- */
 
@@ -428,37 +503,53 @@ button, input { font: inherit; color: inherit; }
   /* Title and actions on the first row, the meta line across the full width below them. */
   .top {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
     grid-template-areas: "title actions" "meta meta";
     align-items: center;
     row-gap: 2px;
     padding: 8px 12px;
   }
   .ident { display: contents; }
+  /* The chip gives way to the title: past 60 % of the row its text ends in an ellipsis (the full
+     text is its title attribute, and the panel's kicker). */
+  .actions { min-width: 0; max-width: 60vw; }
+  .chip { min-width: 0; max-width: 100%; }
+  .chip > span:last-child { overflow: hidden; text-overflow: ellipsis; }
   .ident h1 { grid-area: title; }
   .meta { grid-area: meta; }
   .actions { grid-area: actions; }
   .toolbar { padding: 8px 12px; }
   .meta { column-gap: 10px; }
-  /* Levels as an even grid, the count under the name; rows of equal cells if they wrap. */
+  /* Levels in one row, the count under the name. A long name wraps (balanced) inside a tab that
+     takes its share of the row; no tab is narrower than its longest word. If the row still
+     cannot fit, it scrolls sideways inside itself, never the page. */
   .levels {
     width: 100%;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
+    display: flex;
+    flex-wrap: nowrap;
     gap: 1px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
     background: var(--border);
   }
   .level-btn {
+    flex: 1 1 auto;
+    min-width: min-content;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 0;
-    padding: 4px 4px;
+    padding: 4px 6px;
     border-right: 0;
     background: var(--surface-sunk);
     line-height: 1.25;
+    text-align: center;
   }
+  .level-name { white-space: normal; text-wrap: balance; }
   .find { max-width: none; flex-basis: 100%; }
+  .find-match { min-height: 44px; }
+  .btn-small { min-height: 44px; }
   .dock, .dock-left, .dock-right {
     top: auto;
     left: 0;
@@ -467,6 +558,8 @@ button, input { font: inherit; color: inherit; }
     width: auto;
     max-height: 50%;
   }
+  .dock.dock-expanded { max-height: 85%; }
+  .sheet-grow { display: inline-grid; }
   .sheet {
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     border-bottom: 0;
@@ -483,6 +576,16 @@ button, input { font: inherit; color: inherit; }
 
 @media (pointer: coarse) {
   :root { --control-h: 44px; }
+  .find-key { display: none; }
+}
+
+/* A short window, or the page zoomed to 400 %: the page scrolls and the map keeps a usable
+   height, instead of the map collapsing between the header and the bottom of the window. */
+@media (max-height: 560px) {
+  body { overflow: auto; }
+  .app { height: auto; min-height: 100%; overflow: visible; }
+  .stage { flex: none; height: max(300px, 80vh); }
+  .dock.dock-expanded { max-height: calc(100% - 12px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

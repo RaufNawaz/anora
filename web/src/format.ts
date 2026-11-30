@@ -1,4 +1,5 @@
 // Number and label formatting. Numbers use thousands separators and tabular figures (in CSS).
+import type { CheckRow, Project } from "./api";
 
 const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
@@ -30,4 +31,68 @@ export function checkName(s: string): string {
 export function levelLabel(name: string | null, plural: string | null, n: number): string {
   const one = name ?? "unit";
   return capitalise(n === 1 ? one : plural ?? `${one}s`);
+}
+
+/** "1 part", "6 parts". */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${count(n)} ${n === 1 ? one : many}`;
+}
+
+/** The study area's name as the reader sees it in the header and on the level-0 tab: the user's
+ * own label when the project has one, else the country's name (else its code). Never worded by
+ * the app: the label is shown exactly as stored. */
+export function areaName(p: Project): string {
+  const label = p.study_area?.label?.trim();
+  return label || p.country_name || p.country;
+}
+
+/** How many level-0 rows the frame keeps: the server's count, else the level-0 unit count. */
+export function level0Rows(p: Project): number {
+  return p.level0_rows ?? p.levels.find((l) => l.level === 0)?.n_units ?? 1;
+}
+
+/** A check's measured or reference text as the reader sees it. The server already writes km² and
+ * thousands separators; this is the guard for any text that does not: "km2" becomes "km²", a
+ * negative zero ("-0.0") loses its sign, and bare whole numbers of four or more digits get
+ * separators (not inside identifiers such as 'IND.11.14.10_1', not after a decimal point). */
+export function tidyMeasure(s: string): string {
+  return s
+    .replace(/\bkm2\b/g, "km²")
+    .replace(/(?<![\w.])-(0(?:\.0+)?)(?![\d.])/g, "$1")
+    .replace(/(?<![\w.,'’-])(\d{4,})(\.\d+)?(?![\w'’])/g, (_m, int: string, frac: string | undefined) =>
+      `${nf0.format(Number(int))}${frac ?? ""}`);
+}
+
+/** A measured text split at its semicolons, one clause per line (one level, one quantity). */
+export function measureClauses(s: string): string[] {
+  return tidyMeasure(s).split(/;\s+/).map((x) => x.trim()).filter(Boolean);
+}
+
+const ORDER: Record<CheckRow["result"], number> = { FAIL: 0, warn: 1, pass: 2 };
+
+/** FAIL first, then warn, then pass; the server's order within each. */
+export function sortChecks(rows: CheckRow[]): CheckRow[] {
+  return rows.map((r, i) => [r, i] as const)
+    .sort((a, b) => (ORDER[a[0].result] ?? 1) - (ORDER[b[0].result] ?? 1) || a[1] - b[1])
+    .map(([r]) => r);
+}
+
+/** Text for matching a typed name: lower case, accents and other marks removed, spaces folded. */
+export function folded(s: string): string {
+  return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/** An alternative-names field split into names: the sources separate them with "|". */
+export function altNames(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split("|")) {
+    const t = part.trim();
+    if (t && !seen.has(t)) {
+      seen.add(t);
+      out.push(t);
+    }
+  }
+  return out;
 }

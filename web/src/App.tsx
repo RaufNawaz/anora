@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Moon, Sun } from "lucide-react";
+import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
-import { capitalise, count, levelLabel } from "./format";
+import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, plural } from "./format";
 import { readHash, writeHash, type LevelKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
 import { CellCardView, ChecksPanel, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
+import Tooltip, { type TooltipHandle } from "./Tooltip";
 import { useTheme } from "./theme";
 import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
 
 const PROVIDER_LABEL: Record<string, string> = { gadm: "GADM", ocha: "OCHA COD-AB", local: "local files" };
 const NARROW = "(max-width: 719px)";
+/** How many matches the find box lists when a name is not unique. */
+const FIND_LIST_LIMIT = 8;
+/** A clicked point kept at least this far (px) from the edge of a sheet that covers the map. */
+const REVEAL_MARGIN = 72;
 
 function isNarrow(): boolean {
   return window.matchMedia?.(NARROW).matches ?? false;
@@ -19,94 +25,189 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+function cellBBox(cell: string): BBox | null {
+  try {
+    const ring = cellToBoundary(cell, true);
+    const lngs = ring.map((p) => p[0]!);
+    const lats = ring.map((p) => p[1]!);
+    return [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)];
+  } catch {
+    return null;
+  }
+}
+
+/** Level and selection, as one comparable key: a change of it is a step in the history. */
+function navKey(level: LevelKey | null, s: Selection): string {
+  const sel = s === null ? "" : s.kind === "unit" ? `u:${s.level}:${s.id}` : `c:${s.id}`;
+  return `${level}|${sel}`;
+}
+
+function sameSelection(a: Selection, b: Selection): boolean {
+  return navKey(0, a) === navKey(0, b);
+}
+
+interface FindOption {
+  id: string;
+  label: string;
+  display: string;
+  name: string;
+  alts: string[];
+}
+
 export default function App() {
   const [initial] = useState(readHash);
   const [theme, toggleTheme] = useTheme();
   const [project, setProject] = useState<Project | null>(null);
-  const [fatal, setFatal] = useState<string | null>(null);
+  const [projectError, setProjectError] = useState<string | null>(null);
+  const [projectAttempt, setProjectAttempt] = useState(0);
+  /** The level asked for (the pressed tab) and the level drawn: the map keeps the previous level
+   * until everything the next one needs has arrived. */
   const [level, setLevel] = useState<LevelKey | null>(null);
+  const [mapLevel, setMapLevel] = useState<LevelKey | null>(null);
   const [names, setNames] = useState<Record<number, Map<string, UnitRow>>>({});
   const [geometry, setGeometry] = useState<Record<number, UnitFeatureCollection>>({});
+  const [geometryErrors, setGeometryErrors] = useState<Record<number, string>>({});
   const [grid, setGrid] = useState<Grid | null>(null);
   const [gridError, setGridError] = useState<string | null>(null);
+  /** Requests for geometry and the grid still under way. */
+  const [pending, setPending] = useState(0);
   const [selection, setSelection] = useState<Selection>(null);
   const [card, setCard] = useState<UnitCard | null>(null);
   const [cardError, setCardError] = useState<string | null>(null);
   const [cardLoading, setCardLoading] = useState(false);
+  const [cardAttempt, setCardAttempt] = useState(0);
   const [checks, setChecks] = useState<CheckRow[] | null>(null);
   const [checksError, setChecksError] = useState<string | null>(null);
   const [checksOpen, setChecksOpen] = useState(false);
-  const [hover, setHover] = useState<HoverInfo | null>(null);
+  const [sheetExpanded, setSheetExpanded] = useState(false);
   const [basemap, setBasemap] = useState<BasemapStatus>("loading");
-  const [loadingLevel, setLoadingLevel] = useState(false);
   const [find, setFind] = useState("");
   const [findNote, setFindNote] = useState<string | null>(null);
+  const [findMatches, setFindMatches] = useState<{ options: FindOption[]; more: number } | null>(null);
+  /** The text of the polite live region. */
+  const [said, setSaid] = useState("");
+  /** A render with nothing else changed, so the effect that fits to the selection runs. */
+  const [, nudge] = useState(0);
 
   const mapHandle = useRef<MapHandle>(null);
+  const tooltip = useRef<TooltipHandle>(null);
   const cardTitle = useRef<HTMLHeadingElement>(null);
   const checksTitle = useRef<HTMLHeadingElement>(null);
   const checksButton = useRef<HTMLButtonElement>(null);
-  const view = useRef<{ center?: [number, number]; zoom?: number }>({ center: initial.center, zoom: initial.zoom });
-  const pendingFit = useRef(false);
+  const findInput = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLElement>(null);
+  const view = useRef<{ center?: [number, number]; zoom?: number }>({ center: initial.center, zoom: initial.zoom });
+  /** Fit the map to the selection once its card is ready; move focus to the card's title then. */
+  const pendingFit = useRef(false);
+  const pendingFocus = useRef(false);
+  /** A point clicked on the map, to be moved out from under the card that opens for it. */
+  const pendingReveal = useRef<[number, number] | null>(null);
+  const inflight = useRef(new Set<string>());
+  const lastOpened = useRef<"card" | "checks" | null>(null);
+  const lastHash = useRef<string | null>(null);
+  const lastNav = useRef<string | null>(null);
+  /** The next level or selection change comes from Back, Forward or a pasted link: no new entry. */
+  const fromHistory = useRef(false);
+  /** While an address is being applied to the camera, the camera does not write the address. */
+  const applyingAddress = useRef(false);
+  const announceTimer = useRef<number | undefined>(undefined);
+
+  /** Say something through the live region (cleared first, so a repeated message is said again). */
+  const announce = useCallback((text: string) => {
+    window.clearTimeout(announceTimer.current);
+    setSaid("");
+    announceTimer.current = window.setTimeout(() => setSaid(text), 60);
+  }, []);
+
+  const track = useCallback(<T,>(p: Promise<T>): Promise<T> => {
+    setPending((n) => n + 1);
+    return p.finally(() => setPending((n) => n - 1));
+  }, []);
 
   // --- loading --------------------------------------------------------------------------------
+  const startLevel = useCallback((p: Project, asked: LevelKey | undefined): LevelKey => {
+    const numbers = p.levels.map((l) => l.level);
+    if (asked === "hexagons" || (typeof asked === "number" && numbers.includes(asked))) return asked;
+    return numbers.includes(1) ? 1 : (numbers[0] ?? 0);
+  }, []);
+
   useEffect(() => {
+    let cancelled = false;
+    setProjectError(null);
     api.project().then((p) => {
+      if (cancelled) return;
       setProject(p);
-      const numbers = p.levels.map((l) => l.level);
-      const fromHash = initial.level;
-      const start: LevelKey =
-        fromHash === "hexagons" || (typeof fromHash === "number" && numbers.includes(fromHash))
-          ? fromHash
-          : numbers.includes(1) ? 1 : (numbers[0] ?? 0);
+      const start = startLevel(p, initial.level);
       setLevel(start);
       if (start === "hexagons" && initial.cell) setSelection({ kind: "cell", id: initial.cell });
       else if (typeof start === "number" && initial.unit) setSelection({ kind: "unit", id: initial.unit, level: start });
-      document.title = `${p.country_name ?? p.country}, Anora`;
-    }).catch((e) => setFatal(message(e)));
-  }, [initial]);
+      // A link that names a unit or a cell but no view fits the map to it.
+      if ((initial.unit || initial.cell) && !(initial.center && initial.zoom !== undefined)) pendingFit.current = true;
+      document.title = `${areaName(p)}, Anora`;
+    }).catch((e) => {
+      if (!cancelled) setProjectError(message(e));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initial, projectAttempt, startLevel]);
+
+  const loadChecks = useCallback(() => {
+    setChecksError(null);
+    setChecks(null);
+    api.checks().then(setChecks).catch((e) => setChecksError(message(e)));
+  }, []);
 
   useEffect(() => {
     if (!project) return;
-    api.checks().then(setChecks).catch((e) => setChecksError(message(e)));
+    loadChecks();
     for (const lv of project.levels) {
       api.units(lv.level).then((rows) => {
         setNames((prev) => ({ ...prev, [lv.level]: new Map(rows.map((r) => [r.unit_id, r])) }));
       }).catch(() => { /* names are a convenience: tooltips fall back to ids */ });
     }
-  }, [project]);
+  }, [project, loadChecks]);
 
   // Levels 0 and 1 are drawn as context over the hexagons and over any level finer than 1.
-  const contextLevels: number[] = useMemo(() => {
-    if (level === null || !project || (typeof level === "number" && level < 2)) return [];
+  const contextOf = useCallback((lv: LevelKey | null): number[] => {
+    if (lv === null || !project || (typeof lv === "number" && lv < 2)) return [];
     return project.levels.map((l) => l.level).filter((l) => l <= 1);
-  }, [level, project]);
+  }, [project]);
   const needGeometry: number[] = useMemo(() => {
     if (level === null) return [];
-    return level === "hexagons" ? contextLevels : [level, ...contextLevels];
-  }, [level, contextLevels]);
+    return level === "hexagons" ? contextOf(level) : [level, ...contextOf(level)];
+  }, [level, contextOf]);
 
   useEffect(() => {
-    const missing = needGeometry.filter((l) => !geometry[l]);
-    if (!missing.length) return;
-    setLoadingLevel(true);
-    Promise.all(missing.map((l) => api.geometry(l).then((fc) => [l, fc] as const)))
-      .then((pairs) => setGeometry((prev) => {
-        const next = { ...prev };
-        for (const [l, fc] of pairs) next[l] = fc;
-        return next;
-      }))
-      .catch((e) => setFatal(message(e)))
-      .finally(() => setLoadingLevel(false));
-  }, [needGeometry, geometry]);
+    for (const l of needGeometry) {
+      const key = `geometry:${l}`;
+      if (geometry[l] || geometryErrors[l] || inflight.current.has(key)) continue;
+      inflight.current.add(key);
+      track(api.geometry(l))
+        .then((fc) => setGeometry((prev) => ({ ...prev, [l]: fc })))
+        .catch((e) => setGeometryErrors((prev) => ({ ...prev, [l]: message(e) })))
+        .finally(() => inflight.current.delete(key));
+    }
+  }, [needGeometry, geometry, geometryErrors, track]);
 
   const needGrid = level === "hexagons" || selection?.kind === "cell";
   useEffect(() => {
-    if (!needGrid || grid || gridError) return;
-    setLoadingLevel(true);
-    api.grid().then(setGrid).catch((e) => setGridError(message(e))).finally(() => setLoadingLevel(false));
-  }, [needGrid, grid, gridError]);
+    if (!needGrid || grid || gridError || inflight.current.has("grid")) return;
+    inflight.current.add("grid");
+    track(api.grid())
+      .then(setGrid)
+      .catch((e) => setGridError(message(e)))
+      .finally(() => inflight.current.delete("grid"));
+  }, [needGrid, grid, gridError, track]);
+
+  const levelReady = level !== null && needGeometry.every((l) => geometry[l]) && (level !== "hexagons" || grid !== null);
+  useEffect(() => {
+    if (levelReady && level !== mapLevel) setMapLevel(level);
+  }, [levelReady, level, mapLevel]);
+  const levelError = level === null ? null
+    : (level === "hexagons" ? gridError : null) ?? needGeometry.map((l) => geometryErrors[l]).find(Boolean) ?? null;
+  const busy = pending > 0 || (level !== mapLevel && !levelError);
+  const drawLevel: LevelKey | null = mapLevel ?? level;
 
   // The card for a selected unit.
   const selUnitId = selection?.kind === "unit" ? selection.id : null;
@@ -121,11 +222,7 @@ export default function App() {
     setCardLoading(true);
     setCardError(null);
     api.unit(selUnitId, selUnitLevel).then((c) => {
-      if (cancelled) return;
-      setCard(c);
-      if (pendingFit.current && c.unit.bbox) fit(c.unit.bbox);
-      if (pendingFit.current) cardTitle.current?.focus();
-      pendingFit.current = false;
+      if (!cancelled) setCard(c);
     }).catch((e) => {
       if (cancelled) return;
       setCard(null);
@@ -136,47 +233,212 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selUnitId, selUnitLevel]);
+  }, [selUnitId, selUnitLevel, cardAttempt]);
 
   // --- the address --------------------------------------------------------------------------
-  const syncHash = useCallback(() => {
+  const writeAddress = useCallback((mode: "push" | "replace") => {
     if (level === null) return;
-    writeHash({
+    lastHash.current = writeHash({
       level,
       center: view.current.center,
       zoom: view.current.zoom,
       unit: selection?.kind === "unit" ? selection.id : undefined,
       cell: selection?.kind === "cell" ? selection.id : undefined,
-    });
+    }, mode);
   }, [level, selection]);
-  useEffect(syncHash, [syncHash]);
 
-  // --- actions ------------------------------------------------------------------------------
-  function fit(b: BBox) {
-    const narrow = isNarrow();
-    const h = stage.current?.clientHeight ?? window.innerHeight;
-    mapHandle.current?.fitBounds(b, narrow
-      ? { top: 24, right: 24, bottom: Math.round(h * 0.5), left: 24 }
-      : { top: 32, right: 32 + 380, bottom: 32, left: 32 + (checksOpen ? 420 : 0) });
+  useEffect(() => {
+    if (level === null) return;
+    const key = navKey(level, selection);
+    const mode = lastNav.current === null || lastNav.current === key || fromHistory.current ? "replace" : "push";
+    fromHistory.current = false;
+    lastNav.current = key;
+    writeAddress(mode);
+  }, [level, selection, writeAddress]);
+
+  // Back, Forward, and a link pasted into this tab: read the address back in.
+  const applyAddress = useRef<() => void>(() => {});
+  applyAddress.current = () => {
+    if (!project || window.location.hash === lastHash.current) return;
+    lastHash.current = window.location.hash;
+    const h = readHash();
+    const lv = startLevel(project, h.level ?? level ?? undefined);
+    const sel: Selection = lv === "hexagons"
+      ? (h.cell ? { kind: "cell", id: h.cell } : null)
+      : (h.unit ? { kind: "unit", id: h.unit, level: lv } : null);
+    if (navKey(lv, sel) !== lastNav.current) fromHistory.current = true;
+    tooltip.current?.show(null);
+    pendingFocus.current = false;
+    if (h.center && h.zoom !== undefined) {
+      pendingFit.current = false;
+      view.current = { center: h.center, zoom: h.zoom };
+      applyingAddress.current = true;
+      try {
+        mapHandle.current?.jumpTo(h.center, h.zoom);
+      } finally {
+        applyingAddress.current = false;
+      }
+    } else if (sel) {
+      pendingFit.current = true;
+    }
+    setLevel(lv);
+    setSelection((prev) => (sameSelection(prev, sel) ? prev : sel));
+    nudge((n) => n + 1);
+  };
+  useEffect(() => {
+    const on = () => applyAddress.current();
+    window.addEventListener("popstate", on);
+    window.addEventListener("hashchange", on);
+    return () => {
+      window.removeEventListener("popstate", on);
+      window.removeEventListener("hashchange", on);
+    };
+  }, []);
+
+  // --- placing the map around the sheets ------------------------------------------------------
+  /** Map padding that keeps a fitted box clear of the open sheets. */
+  function clearOfSheets(): { top: number; right: number; bottom: number; left: number } {
+    const s = stage.current;
+    if (!s) return { top: 32, right: 32, bottom: 32, left: 32 };
+    const r = s.getBoundingClientRect();
+    const pad = { top: 32, right: 32, bottom: 32, left: 32 };
+    if (isNarrow()) {
+      Object.assign(pad, { top: 24, right: 24, left: 24, bottom: 24 });
+      const sheet = s.querySelector(".dock .sheet");
+      if (sheet) pad.bottom = Math.round(r.bottom - sheet.getBoundingClientRect().top) + 24;
+    } else {
+      const right = s.querySelector(".dock-right");
+      const left = s.querySelector(".dock-left");
+      if (right) pad.right = Math.round(r.right - right.getBoundingClientRect().left) + 24;
+      if (left) pad.left = Math.round(left.getBoundingClientRect().right - r.left) + 24;
+    }
+    // MapLibre refuses a fit whose padding leaves no room; keep at least 40 px of map.
+    if (pad.top + pad.bottom > r.height - 40) pad.bottom = Math.max(0, r.height - 40 - pad.top);
+    if (pad.left + pad.right > r.width - 40) pad.left = Math.max(0, r.width - 40 - pad.right);
+    return pad;
   }
 
+  function fit(b: BBox) {
+    mapHandle.current?.fitBounds(b, clearOfSheets());
+  }
+
+  // After each render: once the selection's card is on screen, fit to it and move focus to its
+  // title (never while the title still reads "Loading"; a failed card takes focus too, so its
+  // message is read).
+  useEffect(() => {
+    if (!pendingFit.current && !pendingFocus.current) return;
+    let box: BBox | null = null;
+    let settled = false;
+    if (selection?.kind === "unit") {
+      if (card && card.unit.unit_id === selection.id && card.unit.level === selection.level) {
+        box = card.unit.bbox;
+        settled = true;
+      } else if (cardError) {
+        settled = true;
+      }
+    } else if (selection?.kind === "cell") {
+      if (grid) {
+        box = cellBBox(selection.id);
+        settled = true;
+      } else if (gridError) {
+        settled = true;
+      }
+    } else {
+      pendingFit.current = false;
+      pendingFocus.current = false;
+      return;
+    }
+    if (!settled) return;
+    if (pendingFit.current && box) fit(box);
+    pendingFit.current = false;
+    if (pendingFocus.current) cardTitle.current?.focus();
+    pendingFocus.current = false;
+  });
+
+  // A unit clicked on the map: if its card now covers the clicked point, move the map so the
+  // point is clear of it.
+  useEffect(() => {
+    const pt = pendingReveal.current;
+    pendingReveal.current = null;
+    const s = stage.current;
+    if (!pt || !selection || !s) return;
+    const r = s.getBoundingClientRect();
+    let dx = 0;
+    let dy = 0;
+    if (isNarrow()) {
+      const coverTop = r.height * (sheetExpanded ? 0.15 : 0.5);
+      if (pt[1] > coverTop - REVEAL_MARGIN) dy = pt[1] - Math.max(REVEAL_MARGIN, coverTop - REVEAL_MARGIN);
+    } else {
+      const dock = s.querySelector(".dock-right");
+      if (dock) {
+        const edge = dock.getBoundingClientRect().left - r.left;
+        if (pt[0] > edge - REVEAL_MARGIN) dx = pt[0] - Math.max(REVEAL_MARGIN, edge - REVEAL_MARGIN);
+      }
+    }
+    if (dx || dy) mapHandle.current?.panBy(Math.round(dx), Math.round(dy));
+    // Only when the selection changes, not when the sheet grows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection]);
+
+  // --- actions ------------------------------------------------------------------------------
   const levelName = useCallback((lv: number) => {
     const info = project?.levels.find((l) => l.level === lv);
     return capitalise(info?.name ?? `level ${lv}`);
   }, [project]);
 
-  /** Select a unit from the card, the find box or the hexagon card: show its level, fit, focus. */
+  /** Select a unit from a card, the find box or the hexagon card: show its level, fit, focus. */
   function goToUnit(id: string, lv: number) {
-    pendingFit.current = true;
     if (isNarrow()) setChecksOpen(false);
+    setFindMatches(null);
+    const already = selection?.kind === "unit" && selection.id === id && selection.level === lv;
+    pendingFit.current = true;
+    pendingFocus.current = true;
+    if (already && level === lv) {
+      // Nothing changes, so nothing re-renders: fit and focus now if the card is here.
+      if (card && card.unit.unit_id === id && card.unit.level === lv) {
+        if (card.unit.bbox) fit(card.unit.bbox);
+        cardTitle.current?.focus();
+        pendingFit.current = false;
+        pendingFocus.current = false;
+      }
+      return;
+    }
+    tooltip.current?.show(null);
     setLevel(lv);
     setSelection({ kind: "unit", id, level: lv });
   }
 
-  function onMapSelect(s: Selection) {
+  function goToCell(id: string) {
     if (isNarrow()) setChecksOpen(false);
+    pendingFit.current = true;
+    pendingFocus.current = true;
+    if (selection?.kind === "cell" && selection.id === id) {
+      const b = cellBBox(id);
+      if (b) fit(b);
+      cardTitle.current?.focus();
+      pendingFit.current = false;
+      pendingFocus.current = false;
+      return;
+    }
+    setSelection({ kind: "cell", id });
+  }
+
+  function onMapSelect(s: Selection, point: [number, number]) {
     pendingFit.current = false;
+    pendingFocus.current = false;
+    if (s === null) {
+      // A click on empty map clears the selection.
+      if (selection) {
+        setSelection(null);
+        setSheetExpanded(false);
+      }
+      return;
+    }
+    // While the next level loads the map still shows the previous one: a click on it would
+    // select a unit of a level other than the pressed tab, so it is ignored.
+    if ((s.kind === "unit" && s.level !== level) || (s.kind === "cell" && level !== "hexagons")) return;
+    if (isNarrow()) setChecksOpen(false);
+    if (!sameSelection(s, selection)) pendingReveal.current = point;
     setSelection(s);
   }
 
@@ -194,42 +456,84 @@ export default function App() {
       const id = next === 0 ? level0Of(i) : grid.units[`l${next}`]?.[i];
       if (i >= 0 && id) keep = { kind: "unit", id, level: next };
     }
-    setHover(null);
+    tooltip.current?.show(null);
+    pendingFit.current = false;
+    pendingFocus.current = false;
+    setFind("");
+    setFindNote(null);
+    setFindMatches(null);
     setLevel(next);
     setSelection(keep);
   }
 
   function closeCard() {
     setSelection(null);
+    setSheetExpanded(false);
     mapHandle.current?.focus();
   }
 
+  function closeChecks() {
+    setChecksOpen(false);
+    setSheetExpanded(false);
+    checksButton.current?.focus();
+  }
+
   function toggleChecks() {
-    setChecksOpen((open) => {
-      if (!open && isNarrow()) setSelection(null);
-      return !open;
-    });
+    if (checksOpen) {
+      closeChecks();
+      return;
+    }
+    if (isNarrow()) setSelection(null);
+    setChecksOpen(true);
   }
 
   useEffect(() => {
-    if (checksOpen) checksTitle.current?.focus();
+    if (checksOpen) {
+      lastOpened.current = "checks";
+      checksTitle.current?.focus();
+    }
   }, [checksOpen]);
-
+  const hasSelection = selection !== null;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (selection) {
+    if (hasSelection) lastOpened.current = "card";
+  }, [hasSelection]);
+
+  // Keys for the whole page: Esc closes the sheet that has focus (else the one opened last);
+  // "/" goes to the find box. The find box handles its own Esc (it clears the box).
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKey.current = (e) => {
+    if (e.defaultPrevented) return;
+    const t = e.target instanceof Element ? e.target : null;
+    if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const typing = t?.closest("input, textarea, select, [contenteditable='true']");
+      if (!typing && findInput.current) {
         e.preventDefault();
-        closeCard();
-      } else if (checksOpen) {
-        e.preventDefault();
-        setChecksOpen(false);
-        checksButton.current?.focus();
+        findInput.current.focus();
+        findInput.current.select();
       }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+      return;
+    }
+    if (e.key !== "Escape") return;
+    if (t?.closest(".find")) return;
+    let target: "card" | "checks" | null = null;
+    if (t?.closest("#checks-panel")) target = "checks";
+    else if (t?.closest(".dock-right")) target = "card";
+    else if (selection && checksOpen) target = lastOpened.current ?? "card";
+    else if (selection) target = "card";
+    else if (checksOpen) target = "checks";
+    if (target === "card" && selection) {
+      e.preventDefault();
+      closeCard();
+    } else if (target === "checks" && checksOpen) {
+      e.preventDefault();
+      closeChecks();
+    }
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => onKey.current(e);
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.basemap = basemap;
@@ -244,10 +548,10 @@ export default function App() {
 
   const finestLevel = project ? Math.max(...project.levels.map((l) => l.level)) : 0;
 
-  const contextGeometry: ContextLevel[] = useMemo(() => contextLevels.flatMap((l) => {
+  const contextGeometry: ContextLevel[] = useMemo(() => contextOf(drawLevel).flatMap((l) => {
     const g = geometry[l];
     return g ? [{ level: l, geometry: g }] : [];
-  }), [contextLevels, geometry]);
+  }), [contextOf, drawLevel, geometry]);
 
   /** The level-0 row holding cell i: the parent of its level-1 unit (the crosswalk has no level-0
    * column, and a study area can keep several level-0 rows). */
@@ -277,74 +581,194 @@ export default function App() {
     return { units, nearest: grid.assigned_by_nearest[i] === 1, loading: false };
   }, [selection, project, cellIndex, grid, levelName, unitName, level0Of]);
 
+  // --- names on the tabs ----------------------------------------------------------------------
+  const tabText = useCallback((lv: LevelKey): string => {
+    if (lv === "hexagons" || !project) return "Hexagons";
+    const info = project.levels.find((l) => l.level === lv);
+    if (lv === 0) return areaName(project);
+    return levelLabel(info?.name ?? null, info?.name_plural ?? null, info?.n_units ?? 2);
+  }, [project]);
+
+  // Announce a level once it is on the map (not the first one drawn).
+  const shownBefore = useRef<LevelKey | null>(null);
+  useEffect(() => {
+    if (mapLevel === null) return;
+    if (shownBefore.current !== null && shownBefore.current !== mapLevel) announce(`${tabText(mapLevel)} shown on the map.`);
+    shownBefore.current = mapLevel;
+  }, [mapLevel, tabText, announce]);
+
+  // Announce the checks when they arrive while the panel is open, or when one needs attention.
+  useEffect(() => {
+    if (!checks) return;
+    const s = summariseChecks(checks);
+    if (checksOpen || s.worst !== "pass") announce(`Frame checks finished: ${s.worst === "pass" ? s.text : `${s.text}. ${s.tally}`}.`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checks]);
+
+  useEffect(() => {
+    if (levelError) announce(`The map could not load this level: ${levelError}`);
+  }, [levelError, announce]);
+
   // --- find ---------------------------------------------------------------------------------
-  const findOptions = useMemo(() => {
+  const findOptions: FindOption[] = useMemo(() => {
     if (typeof level !== "number") return [];
     return [...(names[level]?.values() ?? [])]
-      .map((r) => ({ id: r.unit_id, label: `${r.name ?? r.unit_id} (${r.unit_id})`, name: (r.name ?? "").toLowerCase() }))
+      .map((r) => ({
+        id: r.unit_id,
+        label: `${r.name ?? r.unit_id} (${r.unit_id})`,
+        display: r.name ?? r.unit_id,
+        name: folded(r.name ?? ""),
+        alts: altNames(r.name_alt).map(folded),
+      }))
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [names, level]);
 
-  function tryFind(value: string, submitted: boolean): boolean {
-    if (typeof level !== "number") return false;
+  // The option list is the same element between renders unless the options change, so React
+  // does not walk 2,347 options on every render of the app.
+  const datalist = useMemo(() => (
+    <datalist id="find-options">
+      {findOptions.map((o) => <option key={o.id} value={o.label} />)}
+    </datalist>
+  ), [findOptions]);
+
+  /** Units whose name (or recorded other name, or id) matches: exactly, else by its start, else
+   * anywhere in it. Accents and case are ignored. */
+  function matchUnits(value: string): FindOption[] {
     const v = value.trim();
-    const byLabel = findOptions.find((o) => o.label === v);
-    const byName = submitted ? findOptions.find((o) => o.name === v.toLowerCase() || o.id === v) : undefined;
-    const hit = byLabel ?? byName;
-    if (hit) {
+    const f = folded(v);
+    if (!f) return [];
+    const exact = findOptions.filter((o) => o.label === v || o.name === f || o.id.toLowerCase() === f || o.alts.includes(f));
+    if (exact.length) return exact;
+    const start = findOptions.filter((o) => o.name.startsWith(f) || o.alts.some((a) => a.startsWith(f)));
+    if (start.length) return start;
+    return findOptions.filter((o) => o.name.includes(f) || o.alts.some((a) => a.includes(f)));
+  }
+
+  function noteFind(text: string) {
+    setFindNote(text);
+    announce(text);
+  }
+
+  function findUnit(value: string) {
+    if (typeof level !== "number") return;
+    const v = value.trim();
+    if (!v) return;
+    const lname = levelName(level).toLowerCase();
+    const info = project?.levels.find((l) => l.level === level);
+    const many = levelLabel(info?.name ?? null, info?.name_plural ?? null, 2).toLowerCase();
+    const hits = matchUnits(v);
+    if (hits.length === 1) {
       setFindNote(null);
       setFind("");
-      goToUnit(hit.id, level);
-      return true;
+      goToUnit(hits[0]!.id, level);
+      return;
     }
-    if (submitted) setFindNote(v ? `No ${levelName(level).toLowerCase()} named “${v}”.` : null);
-    return false;
+    if (!hits.length) {
+      setFindMatches(null);
+      noteFind(`No ${lname} named “${v}”.`);
+      return;
+    }
+    setFindNote(null);
+    setFindMatches({ options: hits.slice(0, FIND_LIST_LIMIT), more: Math.max(0, hits.length - FIND_LIST_LIMIT) });
+    announce(`${count(hits.length)} ${many} match “${v}”. Choose one from the list below the find box.`);
+  }
+
+  function findCell(value: string) {
+    const raw = value.trim().toLowerCase();
+    if (!raw || !project) return;
+    let valid = false;
+    try {
+      valid = isValidCell(raw);
+    } catch {
+      valid = false;
+    }
+    if (!valid) {
+      noteFind(`“${value.trim()}” is not an H3 cell id.`);
+      return;
+    }
+    const res = project.grid.h3_res;
+    const r = getResolution(raw);
+    if (r < res) {
+      noteFind(`That is a resolution ${r} hexagon; this grid's hexagons are resolution ${res}.`);
+      return;
+    }
+    const id = r > res ? cellToParent(raw, res) : raw;
+    if (!grid) {
+      noteFind("The hexagon grid is still loading. Try again in a moment.");
+      return;
+    }
+    if (!cellIndex.has(id)) {
+      noteFind(`Hexagon ${id} is not in this frame's grid.`);
+      return;
+    }
+    setFindNote(null);
+    setFind("");
+    goToCell(id);
   }
 
   function onFindSubmit(e: FormEvent) {
     e.preventDefault();
-    tryFind(find, true);
+    if (level === "hexagons") findCell(find);
+    else findUnit(find);
   }
 
   // --- render -------------------------------------------------------------------------------
-  if (fatal) {
+  if (projectError) {
     return (
       <div className="fatal" role="alert">
         <h1>The frame could not be loaded</h1>
-        <p>{fatal}</p>
-        <p>Check that the Anora server is running, then reload this page.</p>
+        <p>{projectError}</p>
+        <p>Check that the Anora server is running, then try again.</p>
+        <p><button type="button" className="btn" onClick={() => setProjectAttempt((n) => n + 1)}>Try again</button></p>
       </div>
     );
   }
-  if (!project || level === null) {
+  if (!project || level === null || drawLevel === null) {
     return <div className="fatal" aria-busy="true"><p>Loading the frame.</p></div>;
   }
 
   const summary = summariseChecks(checks);
   const sa = project.study_area;
-  const studyArea = sa
-    ? `Study area: ${count(sa.level0_included?.length ?? 0)} level-0 row${(sa.level0_included?.length ?? 0) === 1 ? "" : "s"} included, ${count(sa.level0_excluded?.length ?? 0)} excluded`
-    : null;
-  const shownGeometry = typeof level === "number" ? geometry[level] ?? null : null;
+  const label = sa?.label?.trim() ?? "";
+  const nLevel0 = level0Rows(project);
+  let studyArea: string | null = null;
+  if (sa) {
+    const inc = sa.level0_included?.length ?? 0;
+    const total = inc + (sa.level0_excluded?.length ?? 0);
+    studyArea = total <= 1 && inc === total
+      ? "Study area: the whole boundary file"
+      : inc === total
+        ? `Study area: all ${count(total)} parts of the boundary file`
+        : `Study area: ${count(inc)} of ${plural(total, "part")} of the boundary file`;
+  }
+  const shownGeometry = typeof drawLevel === "number" ? geometry[drawLevel] ?? null : null;
+  const mapSelection: Selection = selection?.kind === "unit"
+    ? (selection.level === drawLevel ? selection : null)
+    : selection?.kind === "cell" && drawLevel === "hexagons" ? selection : null;
   const provider = PROVIDER_LABEL[project.provider] ?? project.provider;
-  const stageWidth = stage.current?.clientWidth ?? window.innerWidth;
   const levelUnits = typeof level === "number" ? project.levels.find((l) => l.level === level) : undefined;
+  const findWhat = level === "hexagons" ? "a hexagon by its H3 id" : `a ${levelUnits?.name ?? "unit"}`;
+  const findPlaceholder = level === "hexagons"
+    ? `H3 hexagon id${grid?.cells[0] ? `, e.g. ${grid.cells[0]}` : ""}`
+    : `Find a ${levelUnits?.name ?? "unit"}`;
+  const sheetSize = { expanded: sheetExpanded, onToggle: () => setSheetExpanded((x) => !x) };
 
   return (
     <div className="app">
       <header className="top">
         <div className="ident">
-          <h1>{project.country_name ?? project.country}</h1>
+          <h1>{label || project.country_name || project.country}</h1>
           <p className="meta">
             <span>{project.country}</span>
             <span>Boundaries: {provider} {project.version}</span>
-            <span>Hexagons: H3{"\u00a0"}resolution{"\u00a0"}{project.grid.h3_res}</span>
+            <span>Hexagons: H3{" "}resolution{" "}{project.grid.h3_res}</span>
             {studyArea && <span>{studyArea}</span>}
           </p>
         </div>
         <div className="actions">
           <button ref={checksButton} type="button" className={`chip chip-${summary.worst?.toLowerCase() ?? "none"}`}
-            aria-expanded={checksOpen} aria-controls="checks-panel" onClick={toggleChecks}>
+            aria-expanded={checksOpen} aria-controls="checks-panel" onClick={toggleChecks}
+            title={summary.worst && summary.worst !== "pass" ? `${summary.text} (${summary.tally})` : undefined}>
             {summary.worst && summary.worst !== "pass" ? <StatusIcon result={summary.worst} /> : null}
             <span>{summary.worst === null ? (checksError ? "Checks unavailable" : "Checks: running") : summary.text}</span>
           </button>
@@ -358,37 +782,73 @@ export default function App() {
 
       <div className="toolbar">
         <div className="levels" role="group" aria-label="Show the map at">
-          {project.levels.map((l) => (
-            <button key={l.level} type="button" className="level-btn" aria-pressed={level === l.level}
-              onClick={() => switchLevel(l.level)}>
-              <span>{levelLabel(l.name, l.name_plural, l.n_units)}</span>
-              <span className="n num">{count(l.n_units)}</span>
-            </button>
-          ))}
+          {project.levels.map((l) => {
+            const n = l.level === 0
+              ? (!label && nLevel0 > 1 ? plural(nLevel0, "part") : null)
+              : count(l.n_units);
+            return (
+              <button key={l.level} type="button" className="level-btn" aria-pressed={level === l.level}
+                onClick={() => switchLevel(l.level)}>
+                <span className="level-name">{tabText(l.level)}</span>
+                {n && <span className="n num">{n}</span>}
+              </button>
+            );
+          })}
           <button type="button" className="level-btn" aria-pressed={level === "hexagons"}
             onClick={() => switchLevel("hexagons")}>
-            <span>Hexagons</span>
+            <span className="level-name">Hexagons</span>
             <span className="n num">{count(project.grid.n_cells)}</span>
           </button>
         </div>
-        {typeof level === "number" && (
-          <form className="find" role="search" onSubmit={onFindSubmit}>
-            <label htmlFor="find-input" className="visually-hidden">
-              Find a {levelUnits?.name ?? "unit"}
-            </label>
-            <input id="find-input" type="search" list="find-options" value={find} autoComplete="off"
-              placeholder={`Find a ${levelUnits?.name ?? "unit"}`}
-              onChange={(e) => {
-                setFind(e.target.value);
-                setFindNote(null);
-                tryFind(e.target.value, false);
-              }} />
-            <datalist id="find-options">
-              {findOptions.map((o) => <option key={o.id} value={o.label} />)}
-            </datalist>
-            {findNote && <p className="find-note" role="status">{findNote}</p>}
-          </form>
-        )}
+        <form className="find" role="search" onSubmit={onFindSubmit}>
+          <label htmlFor="find-input" className="visually-hidden">Find {findWhat}</label>
+          <input id="find-input" ref={findInput} type="search" value={find} autoComplete="off" spellCheck={false}
+            list={typeof level === "number" ? "find-options" : undefined}
+            placeholder={findPlaceholder} aria-keyshortcuts="/"
+            aria-describedby={findNote ? "find-note" : undefined}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              // Esc belongs to the box: it clears it and never closes a sheet.
+              e.preventDefault();
+              setFind("");
+              setFindNote(null);
+              setFindMatches(null);
+            }}
+            onChange={(e) => {
+              const v = e.target.value;
+              setFind(v);
+              setFindNote(null);
+              setFindMatches(null);
+              // A pick from the option list goes straight to the unit.
+              if (typeof level === "number") {
+                const hit = findOptions.find((o) => o.label === v);
+                if (hit) {
+                  setFind("");
+                  goToUnit(hit.id, level);
+                }
+              }
+            }} />
+          <kbd className="find-key" aria-hidden="true">/</kbd>
+          {typeof level === "number" && datalist}
+          {findNote && <p id="find-note" className="find-note">{findNote}</p>}
+          {findMatches && typeof level === "number" && (
+            <div className="find-matches">
+              <ul aria-label="Matches">
+                {findMatches.options.map((o) => (
+                  <li key={o.id}>
+                    <button type="button" className="find-match" onClick={() => {
+                      setFind("");
+                      goToUnit(o.id, level);
+                    }}>
+                      {o.display} <span className="muted">({o.id})</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {findMatches.more > 0 && <p className="note">and {count(findMatches.more)} more: type more of the name.</p>}
+            </div>
+          )}
+        </form>
       </div>
 
       <main className="stage" ref={stage}>
@@ -396,65 +856,71 @@ export default function App() {
           handle={mapHandle}
           project={project}
           theme={theme}
-          level={level}
+          level={drawLevel}
           geometry={shownGeometry}
           context={contextGeometry}
           grid={grid}
-          selection={selection}
+          selection={mapSelection}
           initialView={{ center: initial.center, zoom: initial.zoom }}
           levelName={levelName}
           cellLabel={cellLabel}
-          onHover={setHover}
+          onHover={(h: HoverInfo | null) => tooltip.current?.show(h)}
           onSelect={onMapSelect}
           onView={(center, zoom) => {
             view.current = { center, zoom };
-            syncHash();
+            if (!applyingAddress.current) writeAddress("replace");
           }}
           onBasemap={setBasemap}
         />
 
-        {hover && (
-          <div className="tooltip" aria-hidden="true"
-            style={{
-              left: hover.x + 14, top: hover.y + 14,
-              transform: hover.x > stageWidth - 240 ? "translateX(calc(-100% - 28px))" : undefined,
-            }}>
-            <div className="tt-title">{hover.title}</div>
-            <div className="tt-sub">{hover.subtitle}</div>
-          </div>
-        )}
+        <Tooltip handle={tooltip} stage={stage} />
 
-        <div className="status-line" aria-live="polite">
-          {loadingLevel && <span className="pill">Loading</span>}
-          {gridError && <span className="pill pill-error">Hexagons unavailable: {gridError}</span>}
+        <div className="status-line">
+          {busy && <span className="pill pill-loading">Loading</span>}
+          {levelError && (
+            <span className="pill pill-error">
+              The map could not load this level: {levelError}{" "}
+              <button type="button" className="btn btn-small" onClick={() => {
+                setGeometryErrors({});
+                setGridError(null);
+              }}>Try again</button>
+            </span>
+          )}
+          {gridError && level !== "hexagons" && selection?.kind === "cell" && (
+            <span className="pill pill-error">
+              Hexagons unavailable: {gridError}{" "}
+              <button type="button" className="btn btn-small" onClick={() => setGridError(null)}>Try again</button>
+            </span>
+          )}
           {basemap === "unavailable" && (
             <span className="pill">Basemap unavailable: the frame is shown on a plain background.</span>
           )}
         </div>
 
         {checksOpen && (
-          <div id="checks-panel" className="dock dock-left">
+          <div id="checks-panel" className={`dock dock-left${sheetExpanded ? " dock-expanded" : ""}`}>
             <ChecksPanel rows={checks} error={checksError} studyArea={project.study_area}
-              level0Label={levelName(0)} titleRef={checksTitle} onClose={() => {
-              setChecksOpen(false);
-              checksButton.current?.focus();
-            }} />
+              level0Name={levelName(0)} titleRef={checksTitle} size={sheetSize}
+              onRetry={loadChecks} onClose={closeChecks} />
           </div>
         )}
 
         {selection?.kind === "unit" && (
-          <div className="dock dock-right">
+          <div className={`dock dock-right${sheetExpanded ? " dock-expanded" : ""}`}>
             <UnitCardView card={card && card.unit.unit_id === selection.id && card.unit.level === selection.level ? card : null}
-              loading={cardLoading} error={cardError} titleRef={cardTitle} onPick={goToUnit} onClose={closeCard} />
+              loading={cardLoading} error={cardError} titleRef={cardTitle} size={sheetSize}
+              onRetry={() => setCardAttempt((n) => n + 1)} onPick={goToUnit} onClose={closeCard} />
           </div>
         )}
         {selection?.kind === "cell" && cellCard && (
-          <div className="dock dock-right">
+          <div className={`dock dock-right${sheetExpanded ? " dock-expanded" : ""}`}>
             <CellCardView id={selection.id} res={project.grid.h3_res} units={cellCard.units} nearest={cellCard.nearest} loading={cellCard.loading}
-              titleRef={cardTitle} onPick={goToUnit} onClose={closeCard} />
+              titleRef={cardTitle} size={sheetSize} onPick={goToUnit} onClose={closeCard} />
           </div>
         )}
       </main>
+
+      <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{said}</p>
     </div>
   );
 }

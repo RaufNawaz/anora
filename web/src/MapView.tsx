@@ -78,6 +78,10 @@ const CELL_LINE_ALPHA = 70;
 
 export interface MapHandle {
   fitBounds(b: BBox, padding: { top: number; right: number; bottom: number; left: number }): void;
+  /** Put the camera where an address says (Back, Forward, a pasted link). */
+  jumpTo(center: [number, number], zoom: number): void;
+  /** Move the map by this many CSS pixels (to bring a clicked unit out from under its card). */
+  panBy(dx: number, dy: number): void;
   focus(): void;
 }
 
@@ -100,7 +104,8 @@ interface Props {
   levelName: (level: number) => string;
   cellLabel: (index: number) => string;
   onHover: (h: HoverInfo | null) => void;
-  onSelect: (s: Selection) => void;
+  /** A click: what was clicked (null for empty map) and where, in CSS pixels in the map. */
+  onSelect: (s: Selection, point: [number, number]) => void;
   onView: (center: [number, number], zoom: number) => void;
   onBasemap: (s: BasemapStatus) => void;
 }
@@ -363,6 +368,12 @@ export default function MapView(p: Props) {
         padding, maxZoom: 11, duration: prefersReducedMotion() ? 0 : 450,
       });
     },
+    jumpTo(center, zoom) {
+      mapRef.current?.jumpTo({ center, zoom });
+    },
+    panBy(dx, dy) {
+      mapRef.current?.panBy([dx, dy], { duration: prefersReducedMotion() ? 0 : 300 });
+    },
     focus() {
       mapRef.current?.getCanvas().focus();
     },
@@ -564,20 +575,21 @@ export default function MapView(p: Props) {
       map.getCanvas().style.cursor = "";
       latest.current.onHover(null);
     });
-    map.on("click", L_FILL, (e: MapLayerMouseEvent) => {
-      const f = e.features?.[0];
-      const cur = latest.current;
-      if (!f || typeof cur.level !== "number") return;
-      cur.onSelect({ kind: "unit", id: String(f.properties?.unit_id), level: cur.level });
-    });
-    // A click on a hexagon. deck.gl's own onClick does not fire in interleaved mode on MapLibre 6
-    // (hover does), so the map's click asks deck.gl what is under the pointer.
+    // One click handler: a unit, a hexagon, or empty map (which clears the selection). deck.gl's
+    // own onClick does not fire in interleaved mode on MapLibre 6 (hover does), so the map's click
+    // asks deck.gl what is under the pointer.
     map.on("click", (e) => {
       const cur = latest.current;
-      if (cur.level !== "hexagons" || !cur.grid) return;
-      const info = overlay.pickObject({ x: e.point.x, y: e.point.y, radius: 1, layerIds: ["cells"] });
-      const id = info && info.index >= 0 ? cur.grid.cells[info.index] : undefined;
-      if (id) cur.onSelect({ kind: "cell", id });
+      const at: [number, number] = [e.point.x, e.point.y];
+      if (cur.level === "hexagons") {
+        if (!cur.grid) return;
+        const info = overlay.pickObject({ x: e.point.x, y: e.point.y, radius: 1, layerIds: ["cells"] });
+        const id = info && info.index >= 0 ? cur.grid.cells[info.index] : undefined;
+        cur.onSelect(id ? { kind: "cell", id } : null, at);
+        return;
+      }
+      const f = map.getLayer(L_FILL) ? map.queryRenderedFeatures(e.point, { layers: [L_FILL] })[0] : undefined;
+      cur.onSelect(f ? { kind: "unit", id: String(f.properties?.unit_id), level: cur.level } : null, at);
     });
 
     // Test hooks for web/scripts/verify.cjs (see TestHooks).

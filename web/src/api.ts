@@ -10,6 +10,8 @@ export interface LevelInfo {
 export interface Project {
   country: string;
   country_name: string | null;
+  /** How many level-0 rows the frame keeps (several when the source splits the country). */
+  level0_rows?: number;
   provider: string;
   version: string;
   levels: LevelInfo[];
@@ -25,6 +27,9 @@ export interface StudyArea {
   level0_excluded?: { id: string; name: string }[];
   all_level0_included?: boolean;
   note?: string;
+  /** The user's own wording for the study area (`anora new --study-area-label`); may be absent or
+   * empty. Shown as given: the app never words this itself. */
+  label?: string;
 }
 
 export interface UnitRow {
@@ -70,6 +75,8 @@ export interface CheckRow {
   measured: string;
   reference: string;
   result: CheckResult;
+  /** Secondary detail (e.g. the projection as a PROJ string); empty when there is none. */
+  detail?: string;
 }
 
 export type UnitFeatureCollection = GeoJSON.FeatureCollection<

@@ -1,11 +1,17 @@
 // The card (a unit or a hexagon) and the checks panel. Both are sheets: docked to the side on
-// a wide screen, to the bottom on a narrow one.
+// a wide screen, to the bottom on a narrow one, where they can be grown to most of the map.
 import type { ReactNode, Ref } from "react";
-import { CircleCheck, OctagonX, TriangleExclamationPoint, X } from "lucide-react";
+import { ChevronDown, ChevronUp, CircleCheck, OctagonX, TriangleExclamationPoint, X } from "lucide-react";
 import type { CheckResult, CheckRow, StudyArea, UnitCard } from "./api";
-import { area, capitalise, checkName, count, levelLabel } from "./format";
+import { altNames, area, capitalise, checkName, count, levelLabel, measureClauses, plural, sortChecks, tidyMeasure } from "./format";
 
 const LIST_OPEN_LIMIT = 12;
+
+/** The narrow-screen control that grows a bottom sheet to most of the map and back. */
+export interface SheetSize {
+  expanded: boolean;
+  onToggle: () => void;
+}
 
 function SheetHead(props: {
   kicker: string;
@@ -14,8 +20,11 @@ function SheetHead(props: {
   titleRef?: Ref<HTMLHeadingElement>;
   closeLabel: string;
   onClose: () => void;
+  size?: SheetSize;
+  what: string;
   extra?: ReactNode;
 }) {
+  const grow = props.size?.expanded ? `Show less of the ${props.what}` : `Show more of the ${props.what}`;
   return (
     <div className="sheet-head">
       <div className="sheet-title">
@@ -23,10 +32,28 @@ function SheetHead(props: {
         <h2 id={props.titleId} tabIndex={-1} ref={props.titleRef}>{props.title}</h2>
         {props.extra}
       </div>
-      <button type="button" className="icon-btn" aria-label={props.closeLabel} title={props.closeLabel}
-        onClick={props.onClose}>
-        <X size={18} aria-hidden="true" />
-      </button>
+      <div className="sheet-buttons">
+        {props.size && (
+          <button type="button" className="icon-btn sheet-grow" aria-label={grow} title={grow}
+            aria-expanded={props.size.expanded} onClick={props.size.onToggle}>
+            {props.size.expanded ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronUp size={18} aria-hidden="true" />}
+          </button>
+        )}
+        <button type="button" className="icon-btn" aria-label={props.closeLabel} title={props.closeLabel}
+          onClick={props.onClose}>
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** A failed request, said once to assistive technology, with a way to ask again. */
+function Failure(props: { text: string; onRetry?: () => void }) {
+  return (
+    <div className="failure" role="alert">
+      <p className="error">{props.text}</p>
+      {props.onRetry && <button type="button" className="btn" onClick={props.onRetry}>Try again</button>}
     </div>
   );
 }
@@ -75,11 +102,32 @@ function UnitList(props: { units: { unit_id: string; name: string | null }[]; le
   );
 }
 
+/** Other names the source records for a unit, labelled, one per name. Their language is not
+ * recorded, so none is claimed; each name sets its own direction. */
+function AltNames(props: { raw: string | null }) {
+  const names = altNames(props.raw);
+  if (!names.length) return null;
+  return (
+    <p className="alt">
+      <span className="alt-label">Also recorded as </span>
+      {names.map((n, i) => (
+        <span key={n}>
+          {i > 0 && <span aria-hidden="true">{" · "}</span>}
+          <bdi dir="auto">{n}</bdi>
+          {i < names.length - 1 && <span className="visually-hidden">,</span>}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 export function UnitCardView(props: {
   card: UnitCard | null;
   loading: boolean;
   error: string | null;
   titleRef: Ref<HTMLHeadingElement>;
+  size?: SheetSize;
+  onRetry: () => void;
   onPick: (id: string, level: number) => void;
   onClose: () => void;
 }) {
@@ -87,9 +135,9 @@ export function UnitCardView(props: {
   if (!card) {
     return (
       <aside className="sheet card" aria-labelledby="card-title" aria-busy={props.loading}>
-        <SheetHead kicker="Unit" title={props.error ? "Not found" : "Loading"} titleId="card-title"
-          titleRef={props.titleRef} closeLabel="Close the card" onClose={props.onClose} />
-        {props.error && <p className="error">{props.error}</p>}
+        <SheetHead kicker="Unit" title={props.error ? "Not loaded" : "Loading"} titleId="card-title"
+          titleRef={props.titleRef} closeLabel="Close the card" onClose={props.onClose} size={props.size} what="card" />
+        {props.error && <Failure text={`The card could not be loaded: ${props.error}`} onRetry={props.onRetry} />}
       </aside>
     );
   }
@@ -100,8 +148,8 @@ export function UnitCardView(props: {
   return (
     <aside className="sheet card" aria-labelledby="card-title" aria-busy={props.loading}>
       <SheetHead kicker={levelName} title={u.name ?? u.unit_id} titleId="card-title" titleRef={props.titleRef}
-        closeLabel="Close the card" onClose={props.onClose}
-        extra={u.name_alt ? <p className="alt" lang="und">{u.name_alt}</p> : null} />
+        closeLabel="Close the card" onClose={props.onClose} size={props.size} what="card"
+        extra={<AltNames raw={u.name_alt} />} />
       {card.ancestors.length > 0 && (
         <Lineage
           items={card.ancestors.map((a) => ({
@@ -160,13 +208,14 @@ export function CellCardView(props: {
   nearest: boolean | null;
   loading: boolean;
   titleRef: Ref<HTMLHeadingElement>;
+  size?: SheetSize;
   onPick: (id: string, level: number) => void;
   onClose: () => void;
 }) {
   return (
-    <aside className="sheet card" aria-labelledby="card-title">
+    <aside className="sheet card" aria-labelledby="card-title" aria-busy={props.loading}>
       <SheetHead kicker={`Hexagon, H3 resolution ${props.res}`} title={props.id} titleId="card-title"
-        titleRef={props.titleRef} closeLabel="Close the card" onClose={props.onClose} />
+        titleRef={props.titleRef} closeLabel="Close the card" onClose={props.onClose} size={props.size} what="card" />
       {props.loading ? (
         <p className="note">Loading the grid.</p>
       ) : props.nearest === null ? (
@@ -210,15 +259,23 @@ export function Status(props: { result: CheckResult }) {
   );
 }
 
-export function summariseChecks(rows: CheckRow[] | null): { text: string; worst: CheckResult | null } {
-  if (!rows) return { text: "Checks", worst: null };
+/** The chip's text names the check that needs attention (the worst first); `tally` counts each
+ * result for the panel's kicker. */
+export function summariseChecks(rows: CheckRow[] | null): { text: string; tally: string; worst: CheckResult | null } {
+  if (!rows) return { text: "Checks", tally: "", worst: null };
   const fail = rows.filter((r) => r.result === "FAIL").length;
   const warn = rows.filter((r) => r.result === "warn").length;
-  if (!fail && !warn) return { text: `${rows.length} checks: all pass`, worst: "pass" };
-  const parts = [];
-  if (fail) parts.push(`${fail} FAIL`);
-  if (warn) parts.push(`${warn} warn`);
-  return { text: parts.join(", "), worst: fail ? "FAIL" : "warn" };
+  const pass = rows.length - fail - warn;
+  const tally = [fail && `${fail} FAIL`, warn && `${warn} warn`, pass && `${pass} pass`].filter(Boolean).join(", ");
+  if (!fail && !warn) return { text: `${rows.length} checks: all pass`, tally, worst: "pass" };
+  const attention = sortChecks(rows).filter((r) => r.result !== "pass");
+  const first = attention[0]!;
+  const more = attention.length - 1;
+  return {
+    text: `${checkName(first.check)}: ${first.result}${more ? `, ${more} more` : ""}`,
+    tally,
+    worst: fail ? "FAIL" : "warn",
+  };
 }
 
 function StudyAreaRows(props: { rows: { id: string; name: string }[] | undefined }) {
@@ -232,14 +289,20 @@ function StudyAreaRows(props: { rows: { id: string; name: string }[] | undefined
   );
 }
 
-/** The study area recorded beside the frame: which level-0 rows of the source it was built from. */
-function StudyAreaSection(props: { studyArea: StudyArea; level0Label: string }) {
+/** The study area recorded beside the frame: which country-level rows of the source it keeps. */
+function StudyAreaSection(props: { studyArea: StudyArea; level0Name: string }) {
   const sa = props.studyArea;
+  const label = sa.label?.trim();
+  const total = (sa.level0_included?.length ?? 0) + (sa.level0_excluded?.length ?? 0);
   return (
     <section className="study-area" aria-labelledby="study-area-title">
       <h3 id="study-area-title">Study area</h3>
-      <p className="note">The {props.level0Label.toLowerCase()} rows of the boundary file this frame was built from.</p>
+      <p className="note">
+        The boundary file has {plural(total, "row")} at its {props.level0Name.toLowerCase()} level; these are the
+        ones this frame was built from.
+      </p>
       <dl className="facts">
+        {label ? <div><dt>Shown as</dt><dd>{label}</dd></div> : null}
         <div><dt>Included</dt><dd><StudyAreaRows rows={sa.level0_included} /></dd></div>
         <div><dt>Excluded</dt><dd><StudyAreaRows rows={sa.level0_excluded} /></dd></div>
         {sa.note ? <div><dt>Note</dt><dd>{sa.note}</dd></div> : null}
@@ -248,35 +311,61 @@ function StudyAreaSection(props: { studyArea: StudyArea; level0Label: string }) 
   );
 }
 
+/** A check's detail line. A PROJ string ("+proj=...") is code, not prose: set in monospace and
+ * allowed to break anywhere. */
+function Detail(props: { text: string }) {
+  const at = props.text.indexOf("+proj=");
+  if (at < 0) return <p className="detail">{tidyMeasure(props.text)}</p>;
+  const lead = props.text.slice(0, at).replace(/:\s*$/, "").trim();
+  return (
+    <p className="detail">
+      {lead && <span className="detail-label">{capitalise(lead)} </span>}
+      <code>{props.text.slice(at)}</code>
+    </p>
+  );
+}
+
 export function ChecksPanel(props: {
   rows: CheckRow[] | null;
   error: string | null;
   studyArea: StudyArea | null;
-  level0Label: string;
+  level0Name: string;
   titleRef: Ref<HTMLHeadingElement>;
+  size?: SheetSize;
+  onRetry: () => void;
   onClose: () => void;
 }) {
+  const rows = props.rows ? sortChecks(props.rows) : null;
   return (
     <aside className="sheet checks" aria-labelledby="checks-title" aria-busy={!props.rows && !props.error}>
-      <SheetHead kicker={props.rows ? summariseChecks(props.rows).text : "Running"} title="Frame checks" titleId="checks-title" titleRef={props.titleRef}
-        closeLabel="Close the checks" onClose={props.onClose} />
-      {props.studyArea && <StudyAreaSection studyArea={props.studyArea} level0Label={props.level0Label} />}
-      {props.error && <p className="error">{props.error}</p>}
-      {!props.rows && !props.error && <p className="note">Running the checks.</p>}
-      {props.rows && (
+      <SheetHead kicker={rows ? summariseChecks(rows).tally : props.error ? "Not loaded" : "Running"} title="Frame checks"
+        titleId="checks-title" titleRef={props.titleRef} closeLabel="Close the checks" onClose={props.onClose}
+        size={props.size} what="checks" />
+      {props.error && <Failure text={`The checks could not be loaded: ${props.error}`} onRetry={props.onRetry} />}
+      {!rows && !props.error && <p className="note">Running the checks.</p>}
+      {rows && (
         <ul className="check-list">
-          {props.rows.map((r) => (
-            <li key={r.check} className={`check check-${r.result.toLowerCase()}`}>
-              <div className="check-head">
-                <h3>{checkName(r.check)}</h3>
-                <Status result={r.result} />
-              </div>
-              <p className="measured">{r.measured}</p>
-              <p className="reference"><span className="ref-label">Reference:</span> {r.reference}</p>
-            </li>
-          ))}
+          {rows.map((r) => {
+            const clauses = measureClauses(r.measured);
+            return (
+              <li key={r.check} className={`check check-${r.result.toLowerCase()}`}>
+                <div className="check-head">
+                  <h3>{checkName(r.check)}</h3>
+                  <Status result={r.result} />
+                </div>
+                {clauses.length > 1 ? (
+                  <ul className="measured">{clauses.map((c, i) => <li key={i}>{c}</li>)}</ul>
+                ) : (
+                  <p className="measured">{clauses[0] ?? ""}</p>
+                )}
+                {r.detail ? <Detail text={r.detail} /> : null}
+                <p className="reference"><span className="ref-label">Reference:</span> {tidyMeasure(r.reference)}</p>
+              </li>
+            );
+          })}
         </ul>
       )}
+      {props.studyArea && <StudyAreaSection studyArea={props.studyArea} level0Name={props.level0Name} />}
     </aside>
   );
 }
