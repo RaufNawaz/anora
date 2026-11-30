@@ -1,0 +1,489 @@
+"""The `anora` command (spec section 9).
+
+    anora new <folder> --country ISO3 [--provider gadm|ocha|local] [--h3 N] [--cap N]
+              [--level0 ID [ID ...]] [--study-area-note TEXT]
+              [--level path:id_column:name_column[:parent_column]] ...   (local only, coarsest first)
+    anora frame build [--project DIR]     fetch what is missing, build the frame, run the checks
+    anora frame check [--project DIR]     run the checks on the frame already built
+    anora rebuild     [--project DIR]     sources (fetched if missing, hashes verified), frame, checks
+    anora status      [--project DIR]     what exists: configuration, sources, frame, checks
+    anora open        [--project DIR]     start the local server on the built frame
+
+Exit codes: 0 done; 1 a frame check FAILed (the frame is still written, to be inspected);
+2 the command could not do its work (no project, a provider or download error, invalid
+boundaries, a source whose hash differs from sources.tsv, a bad argument).
+
+`anora new` lists every level-0 row of the boundary file (id, name, level-1 units under it, area)
+and, with --level0, records a subset of them as the study area; the frame is built from those rows
+and everything under them. With no --level0 every row is kept as the file has it.
+
+ANORA_CACHE_DIR, when set, is a download cache shared between projects: providers download there
+and the files are copied into the project's build/sources/ (anora.project).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import sys
+import textwrap
+import time
+from pathlib import Path
+
+from anora import project as proj
+from anora.fetch import FetchError
+from anora.frame.model import ProviderUnavailable
+from anora.frame.providers import PROVIDER_NAMES, BoundaryValidationError
+
+EXIT_OK, EXIT_FAIL, EXIT_ERROR = 0, 1, 2
+ISO3_RE = re.compile(r"^[A-Za-z]{3}$")
+
+
+class UsageError(Exception):
+    """A bad argument, reported as one line with exit code 2."""
+
+
+# --------------------------------------------------------------------------- output
+
+def _colour_on(stream) -> bool:
+    return hasattr(stream, "isatty") and stream.isatty() and not os.environ.get("NO_COLOR")
+
+
+_COLOURS = {"pass": "32", "warn": "33", "FAIL": "1;31"}
+
+
+def _result(r: str) -> str:
+    code = _COLOURS.get(r)
+    if code and _colour_on(sys.stdout):
+        return f"\033[{code}m{r:<6}\033[0m"
+    return f"{r:<6}"
+
+
+def say(msg: str = "") -> None:
+    print(msg, flush=True)
+
+
+def _width() -> int:
+    return max(60, min(shutil.get_terminal_size((100, 24)).columns, 140))
+
+
+def checks_table(rows: list[dict]) -> str:
+    """The checks as a table: name, result, then the measured sentence wrapped beneath."""
+    w = _width()
+    name_w = max(len("check"), *(len(r["check"]) for r in rows)) if rows else 5
+    lines = [f"  {'check':<{name_w}}  {'result':<6}  measured"]
+    indent = " " * (2 + name_w + 2 + 6 + 2)
+    for r in rows:
+        wrapped = textwrap.wrap(str(r["measured"]), width=max(30, w - len(indent))) or [""]
+        lines.append(f"  {r['check']:<{name_w}}  {_result(r['result'])}  {wrapped[0]}")
+        lines += [indent + x for x in wrapped[1:]]
+    return "\n".join(lines)
+
+
+def _size(n: int) -> str:
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:,} bytes" if unit == "bytes" else f"{n:,.1f} {unit}"
+        n /= 1024
+    return str(n)
+
+
+def _named(provider: str, version: str) -> str:
+    return f"{provider} {version}".strip()
+
+
+def _secs(t: float) -> str:
+    return f"{t:.1f} s"
+
+
+# --------------------------------------------------------------------------- arguments
+
+def parse_level_spec(text: str):
+    """`path:id_column:name_column[:parent_column]` -> LocalLevel. A Windows drive letter
+    (`C:\\data\\x.gpkg:...`) stays part of the path. parent_column `<containment>` derives the
+    parent by containment."""
+    from anora.frame.providers.local import LocalLevel
+    parts = text.split(":")
+    if len(parts) >= 2 and len(parts[0]) == 1 and parts[0].isalpha() and parts[1][:1] in ("\\", "/"):
+        parts = [parts[0] + ":" + parts[1], *parts[2:]]
+    if len(parts) not in (3, 4) or not all(parts):
+        raise UsageError(f"--level {text!r}: expected path:id_column:name_column[:parent_column]")
+    path, id_col, name_col = parts[:3]
+    parent = parts[3] if len(parts) == 4 else None
+    return LocalLevel(path=Path(path), id_column=id_col, name_column=name_col, parent_column=parent)
+
+
+def _iso3(text: str) -> str:
+    if not ISO3_RE.match(text.strip()):
+        raise UsageError(f"--country {text!r} is not an ISO 3166-1 alpha-3 code (three letters, e.g. IND)")
+    return text.strip().upper()
+
+
+def _project(args) -> proj.Project:
+    if args.project is not None:
+        return proj.load(Path(args.project))
+    return proj.find(Path.cwd())
+
+
+# --------------------------------------------------------------------------- anora new
+
+def _describe_line(name: str, d: dict) -> list[str]:
+    if not d.get("available"):
+        return [f"  {name:<5} not available: {d.get('note', '')}"]
+    out = [(f"  {name:<5} available; version {d.get('version') or 'not stated'}; "
+            f"licence: {d.get('licence') or 'not stated'}")]
+    levels = d.get("levels") or []
+    if levels:
+        out.append("        levels: " + "; ".join(
+            f"{lv['level']} {lv['name']} ({lv['n_units']:,} units)" if lv.get("n_units") is not None
+            else f"{lv['level']} {lv['name']} (count not known before download)" for lv in levels))
+    if d.get("note"):
+        out.append(f"        {d['note']}")
+    return out
+
+
+def _list_providers(country: str, cache: Path) -> None:
+    from anora.frame.providers import get_provider
+    say(f"Boundary sources for {country}:")
+    for name in ("ocha", "gadm"):
+        p = get_provider(name, cache_dir=cache) if name == "gadm" else get_provider(name)
+        try:
+            d = p.describe(country)
+        except FetchError as e:
+            say(f"  {name:<5} could not be asked: {e}")
+            continue
+        for line in _describe_line(name, d):
+            say(line)
+
+
+def cmd_new(args) -> int:
+    country = _iso3(args.country)
+    folder = Path(args.folder)
+    if (folder / proj.TOML_NAME).exists():
+        raise proj.ProjectError(f"{folder} already holds a project ({proj.TOML_NAME}); nothing was changed")
+    if args.h3 is not None and not 1 <= args.h3 <= 15:
+        raise UsageError(f"--h3 {args.h3}: the resolution must be between 1 and 15")
+    if args.cap is not None and args.cap <= 0:
+        raise UsageError(f"--cap {args.cap}: must be positive")
+    cap = args.cap if args.cap is not None else proj.DEFAULT_CELL_CAP
+    sources_dir = folder / "build" / "sources"
+    cache = proj.cache_dir_from_env()
+    local = None
+
+    if args.provider == "local":
+        from anora.frame.providers.local import LocalProvider
+        if not args.level:
+            raise UsageError("--provider local needs at least one --level path:id_column:name_column[:parent]")
+        levels = [parse_level_spec(t) for t in args.level]
+        names = [x.strip() for x in args.level_names.split(",")] if args.level_names else []
+        if names and len(names) != len(levels):
+            raise UsageError(f"--level-names gives {len(names)} names for {len(levels)} --level mappings")
+        for lv, nm in zip(levels, names, strict=False):
+            lv.name = nm
+        provider = LocalProvider(levels, add_country_level=args.add_country_level,
+                                 country_name=args.country_name or "", licence=args.licence or "",
+                                 publisher=args.publisher or "")
+        d = provider.describe(country)
+        say(f"Boundary sources for {country}:")
+        for line in _describe_line("local", d):
+            say(line)
+        why = "The local files are used because --provider local was given."
+        local = proj.local_levels_to_toml(levels, add_country_level=args.add_country_level,
+                                          country_name=args.country_name or "", licence=args.licence or "",
+                                          publisher=args.publisher or "")
+    else:
+        if args.level:
+            raise UsageError("--level is only for --provider local")
+        from anora.frame.providers import choose_provider
+        _list_providers(country, cache if cache is not None else sources_dir)
+        provider, why = choose_provider(country, args.provider)
+    say(f"Chosen: {provider.name}. {why}")
+
+    say(f"Fetching boundaries into {sources_dir}" + (f" (download cache {cache})" if cache and local is None
+                                                     else "") + " ...")
+    t = time.perf_counter()
+    bs = proj.fetch_boundaries(provider.name, country, sources_dir, provider=provider,
+                               cache_dir=None if local is not None else cache)
+    say(f"  read {len(bs.levels)} levels in {_secs(time.perf_counter() - t)}: " + "; ".join(
+        f"{lv.level} {lv.name} {len(lv.units):,}" for lv in bs.levels))
+    for s in bs.sources:
+        say(f"  source {s.key}: {s.path} (sha256 {s.sha256[:12]}...)")
+
+    rows0 = proj.level0_rows(bs)
+    say(f"Level-0 rows in the boundary file ({len(rows0)}), as the source names them:")
+    say(f"  {'id':<12} {'level-1 units':>13} {'area km2':>14}  name")
+    for r in rows0:
+        say(f"  {r['id']:<12} {r['n_level1']:>13,} {r['area_km2']:>14,.0f}  {r['name']}")
+
+    p = proj.create(folder, bs, h3_res=args.h3, cap=cap, local=local, level0=args.level0,
+                    study_area_note=args.study_area_note or "")
+    if p.level0_excluded:
+        say(f"Study area: level-0 rows {', '.join(p.level0_included)} included; "
+            f"{', '.join(p.level0_excluded)} excluded, with every unit under them.")
+        if not p.study_area_note:
+            say("  Reminder: this choice is recorded in anora.toml without a stated reason; "
+                "--study-area-note \"...\" records one (or edit [study_area] note).")
+    else:
+        say(f"Study area: all {len(p.level0_included)} level-0 row(s) included, as the file has them.")
+    if p.study_area_note:
+        say(f"  Note recorded: {p.study_area_note}")
+    from anora.frame.grid import expected_cells
+    _, area = proj.outline_crs_and_area(proj.filter_study_area(bs, p.level0_included))
+    how = "as given by --h3" if args.h3 is not None else f"the finest from 3 to 7 expected under {cap:,} cells"
+    say(f"Created the project {p.folder}:")
+    say(f"  {proj.TOML_NAME}: {bs.country_name} ({country}), {_named(bs.provider, bs.version)}, "
+        f"{'redistributable' if bs.redistributable else 'not redistributable'}")
+    say(f"  projection: {p.crs}")
+    say(f"  H3 resolution {p.h3_res} ({how}; about {expected_cells(area, p.h3_res):,.0f} cells over "
+        f"{area:,.0f} km2), parent resolution {p.h3_parent_res}")
+    say(f"  {proj.SOURCES_NAME}: {len(bs.sources)} file(s); .gitignore: build/")
+    say(f"  {len(bs.notes)} note(s) about the boundaries are in {proj.TOML_NAME}")
+    if not bs.redistributable:
+        say("  These boundaries may not be redistributed: build/ stays out of git (it is in .gitignore).")
+    say(f"Next: anora frame build --project {p.folder}")
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- frame build / check
+
+def _run_checks_timed(frame) -> list[dict]:
+    from anora.frame.checks import CHECKS
+    rows = []
+    for c in CHECKS:
+        t = time.perf_counter()
+        rows.append(c(frame))
+        say(f"  {rows[-1]['check']}: {rows[-1]['result']} ({_secs(time.perf_counter() - t)})")
+    return rows
+
+
+def _report_checks(p: proj.Project, rows: list[dict], frame_written: bool) -> int:
+    from anora.frame.checks import any_failed, write_checks
+    path = write_checks(rows, p.checks_path)
+    say(f"Checks (written to {path}):")
+    say(checks_table(rows))
+    failed = [r["check"] for r in rows if r["result"] == "FAIL"]
+    warned = [r["check"] for r in rows if r["result"] == "warn"]
+    if any_failed(rows):
+        tail = (f" The frame was still written to {p.frame_dir}, so it can be inspected; do not use it "
+                f"until the check passes.") if frame_written else ""
+        say(f"FAIL: {', '.join(failed)}.{tail}")
+        return EXIT_FAIL
+    say(f"All {len(rows)} checks passed" + (f" ({len(warned)} with a warning: {', '.join(warned)})"
+                                             if warned else "") + ".")
+    return EXIT_OK
+
+
+def build_project(p: proj.Project) -> int:
+    from anora.frame.build import build_frame
+    from anora.frame.io import FILES, META_FILE, write_frame
+    say(f"Project {p.folder}: {p.country_name} ({p.country}), {_named(p.provider, p.provider_version)}, "
+        f"H3 resolution {p.h3_res}")
+    t = time.perf_counter()
+    bs = proj.obtain_boundaries(p, log=lambda m: say("  " + m))
+    say(f"  boundaries read in {_secs(time.perf_counter() - t)}: " + "; ".join(
+        f"{lv.level} {lv.name} {len(lv.units):,}" for lv in bs.levels))
+    if p.h3_parent_res != p.h3_res - 1:
+        raise proj.ProjectError(f"{p.toml_path}: h3_parent_res is {p.h3_parent_res}; the frame builder uses "
+                                f"one coarser than h3_res ({p.h3_res - 1})")
+    t = time.perf_counter()
+    frame = build_frame(bs, h3_res=p.h3_res, cap=p.cell_cap)
+    say(f"  frame built in {_secs(time.perf_counter() - t)}: {len(frame.units):,} units, "
+        f"{len(frame.grid):,} cells, {len(frame.neighbours):,} neighbour rows, "
+        f"{int(frame.crosswalk['assigned_by_nearest'].sum()):,} cells assigned by nearest")
+    if frame.crs != p.crs:
+        raise proj.ProjectError(f"the projection derived from the boundaries is {frame.crs!r}, but "
+                                f"{proj.TOML_NAME} records {p.crs!r}; the boundaries are not the ones the "
+                                f"project was created from. Nothing was written.")
+    t = time.perf_counter()
+    write_frame(frame, p.frame_dir)
+    say(f"  written to {p.frame_dir} in {_secs(time.perf_counter() - t)}:")
+    if p.level0_included is not None:
+        proj.write_study_area(p)
+    for name in [*FILES.values(), META_FILE, proj.STUDY_AREA_FILE]:
+        f = p.frame_dir / name
+        if f.is_file():
+            say(f"    {name}: {_size(f.stat().st_size)}")
+    say("Running the checks:")
+    rows = _run_checks_timed(frame)
+    return _report_checks(p, rows, frame_written=True)
+
+
+def cmd_frame_build(args) -> int:
+    return build_project(_project(args))
+
+
+def cmd_frame_check(args) -> int:
+    from anora.frame.io import META_FILE, read_frame
+    p = _project(args)
+    if not (p.frame_dir / META_FILE).is_file():
+        raise proj.ProjectError(f"no frame has been built in {p.frame_dir}; run `anora frame build` first")
+    t = time.perf_counter()
+    frame = read_frame(p.frame_dir)
+    say(f"Read the frame in {p.frame_dir} ({_secs(time.perf_counter() - t)}): {len(frame.units):,} units, "
+        f"{len(frame.grid):,} cells")
+    say("Running the checks:")
+    rows = _run_checks_timed(frame)
+    return _report_checks(p, rows, frame_written=False)
+
+
+def cmd_rebuild(args) -> int:
+    p = _project(args)
+    say("Rebuild: sources (fetched if missing, SHA-256 checked against sources.tsv), frame, checks.")
+    return build_project(p)
+
+
+# --------------------------------------------------------------------------- status
+
+def cmd_status(args) -> int:
+    import csv
+    import json
+
+    from anora.frame.io import FILES, META_FILE
+    p = _project(args)
+    say(f"Project {p.folder}")
+    say(f"  {p.country_name} ({p.country}); boundaries {_named(p.provider, p.provider_version)}; "
+        f"{'redistributable' if p.redistributable else 'not redistributable'}")
+    say(f"  licence: {p.licence}")
+    say(f"  projection: {p.crs}")
+    say(f"  H3 resolution {p.h3_res}, parent {p.h3_parent_res} (cell cap {p.cell_cap:,})")
+    say("  levels: " + "; ".join(f"{n} {p.level_names[n]} / {p.level_names_plural.get(n, '')}"
+                                  for n in sorted(p.level_names)))
+    if p.level0_included is None:
+        say("  study area: not recorded (every level-0 row of the file is used)")
+    else:
+        def named(ids):
+            return ", ".join(f"{i} ({p.level0_names.get(i, '')})" for i in ids) or "none"
+        say(f"  study area: level-0 rows included: {named(p.level0_included)}; excluded: "
+            f"{named(p.level0_excluded)}")
+        say(f"  study area note: {p.study_area_note or '(none stated)'}")
+    say("Sources (sources.tsv):")
+    try:
+        states = proj.source_states(p)
+    except proj.ProjectError as e:
+        say(f"  {e}")
+        states = []
+    for st in states:
+        state = ("present, SHA-256 matches" if st.ok else "present, SHA-256 DIFFERS from sources.tsv"
+                 if st.present else "missing (anora rebuild fetches it)")
+        say(f"  {st.source.key}: {p.relative(st.source.path)}: {state}")
+    meta_path = p.frame_dir / META_FILE
+    if meta_path.is_file():
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        c = meta.get("counts", {})
+        names = meta.get("level_names", {})
+        say(f"Frame ({p.frame_dir}):")
+        say("  units by level: " + "; ".join(f"{k} {names.get(k, '?')} {v:,}"
+                                               for k, v in sorted(c.get("units_by_level", {}).items())))
+        say(f"  cells {c.get('grid', 0):,} at resolution {meta.get('h3_res')}; "
+            f"{c.get('assigned_by_nearest', 0):,} assigned by nearest; neighbour rows {c.get('neighbours', 0):,}")
+        for name in [*FILES.values(), META_FILE, proj.STUDY_AREA_FILE]:
+            f = p.frame_dir / name
+            say(f"  {name}: {_size(f.stat().st_size) if f.is_file() else 'missing'}")
+    else:
+        say("Frame: not built (anora frame build)")
+    if p.checks_path.is_file():
+        with p.checks_path.open("r", encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        say(f"Checks ({p.checks_path}):")
+        say(checks_table(rows))
+    else:
+        say("Checks: none recorded yet")
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- open
+
+def cmd_open(args) -> int:
+    from anora.frame.io import META_FILE
+    p = _project(args)
+    if not (p.frame_dir / META_FILE).is_file():
+        raise proj.ProjectError(f"no frame has been built in {p.frame_dir}; run `anora frame build` first")
+    try:
+        from anora.server.app import serve
+    except ModuleNotFoundError as e:
+        if (e.name or "").startswith("anora.server"):
+            say("The server is not installed in this build of Anora (anora.server.app is missing).")
+        else:
+            say(f"The server needs the package {e.name!r}, which is not installed "
+                f"(pip install -e \".[server]\").")
+        return EXIT_ERROR
+    kwargs = {"open_browser": not args.no_browser}
+    if args.port is not None:
+        kwargs["port"] = args.port
+    try:
+        serve(p.frame_dir, **kwargs)
+    except KeyboardInterrupt:
+        say("Stopped.")
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- main
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="anora", description="Anora: a checked frame for any country.")
+    sub = ap.add_subparsers(dest="command", required=True, metavar="command")
+
+    def with_project(sp):
+        sp.add_argument("--project", default=None,
+                        help="the project folder (default: this folder or the nearest above holding anora.toml)")
+        return sp
+
+    n = sub.add_parser("new", help="create a project and fetch its boundaries")
+    n.add_argument("folder", help="the project folder to create")
+    n.add_argument("--country", required=True, help="ISO 3166-1 alpha-3 code, e.g. IND")
+    n.add_argument("--provider", choices=list(PROVIDER_NAMES), default=None,
+                   help="boundary source (default: OCHA where HDX has a COD-AB for the country, else GADM)")
+    n.add_argument("--h3", type=int, default=None, help="H3 resolution (default: from the country's area and --cap)")
+    n.add_argument("--cap", type=int, default=None, help="cell cap for the default resolution")
+    n.add_argument("--level0", nargs="+", default=None, metavar="ID",
+                   help="the level-0 rows (by the source's ids) that make up the study area (default: all)")
+    n.add_argument("--study-area-note", default=None, help="a reason for the --level0 choice, recorded in anora.toml")
+    n.add_argument("--level", action="append", default=[], metavar="PATH:ID:NAME[:PARENT]",
+                   help="local only, repeatable, coarsest first; PARENT may be <containment>")
+    n.add_argument("--level-names", default=None, help="local only: comma-separated level names, one per --level")
+    n.add_argument("--add-country-level", action="store_true",
+                   help="local only: level 0 is the union of the first --level, which becomes level 1")
+    n.add_argument("--country-name", default=None, help="local only: the country's name")
+    n.add_argument("--licence", default=None, help="local only: the files' licence")
+    n.add_argument("--publisher", default=None, help="local only: who published the files")
+    n.set_defaults(func=cmd_new)
+
+    f = sub.add_parser("frame", help="build or check the frame")
+    fsub = f.add_subparsers(dest="frame_command", required=True, metavar="action")
+    with_project(fsub.add_parser("build", help="build the frame, run the checks")).set_defaults(func=cmd_frame_build)
+    with_project(fsub.add_parser("check", help="run the checks on the built frame")).set_defaults(
+        func=cmd_frame_check)
+
+    with_project(sub.add_parser("rebuild", help="sources, frame and checks, in order")).set_defaults(
+        func=cmd_rebuild)
+    with_project(sub.add_parser("status", help="what the project holds")).set_defaults(func=cmd_status)
+    o = with_project(sub.add_parser("open", help="start the local server on the frame"))
+    o.add_argument("--port", type=int, default=None)
+    o.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    o.set_defaults(func=cmd_open)
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError):
+            pass
+    try:
+        args = build_parser().parse_args(argv)
+    except SystemExit as e:          # argparse: --help (0) or a usage error (2)
+        return int(e.code) if isinstance(e.code, int) else EXIT_ERROR
+    try:
+        return int(args.func(args))
+    except (UsageError, proj.ProjectError, ProviderUnavailable, FetchError, BoundaryValidationError,
+            FileNotFoundError) as e:
+        kind = {ProviderUnavailable: "provider unavailable", FetchError: "download failed",
+                BoundaryValidationError: "invalid boundaries"}.get(type(e), "error")
+        print(f"anora: {kind}: {e}", file=sys.stderr, flush=True)
+        return EXIT_ERROR
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
