@@ -317,6 +317,7 @@ class HostGuard:
 
 
 STUDY_AREA_FILE = "study_area.json"
+SOURCE_FIELDS = ("key", "url", "sha256", "fetched", "publisher", "licence", "licence_url")
 
 
 def read_study_area(frame_dir: Path) -> dict | None:
@@ -370,6 +371,12 @@ def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
     checks_path = proj.checks_path if proj is not None else None
     frame = read_frame(frame_dir)
     study_area = read_study_area(frame_dir)
+    # What a researcher cites: the licence and each pinned download (never its local path).
+    boundaries = None
+    if proj is not None:
+        rows = anora_project.read_sources(proj) if proj.sources_path.is_file() else []
+        boundaries = {"licence": proj.licence, "redistributable": proj.redistributable, "crs": proj.crs,
+                      "sources": [{k: getattr(s, k) for k in SOURCE_FIELDS} for s in rows]}
     index = FrameIndex(frame)
     meta = frame_meta(frame)
     cache = KeyedCache()
@@ -412,6 +419,7 @@ def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
             "bounds": [round(float(x), COORD_DECIMALS) for x in bounds]
             if np.isfinite(bounds).all() else None,
             "study_area": study_area,
+            "boundaries": boundaries,
         }
 
     @app.get("/api/project")

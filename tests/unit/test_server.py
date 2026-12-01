@@ -412,6 +412,26 @@ def test_project_folder_gives_the_country_name_from_anora_toml(frame_dir, tmp_pa
         assert p["levels"][2]["n_units"] == 6
 
 
+def test_project_carries_the_licence_and_the_pinned_sources(frame_dir, tmp_path):
+    p = make_project(tmp_path / "p", frame_dir)
+    with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
+        b = c.get("/api/project").json()["boundaries"]
+    assert b == {"licence": "none", "redistributable": True, "crs": p.crs, "sources": []}  # no sources.tsv yet
+    src = proj.SourceFile(key="k", url="https://example.org/f.gpkg", path=p.folder / "build" / "f.gpkg",
+                          sha256="ab" * 32, fetched="2026-12-01T00:00:00+00:00", publisher="Pub",
+                          licence="CC BY", licence_url="https://example.org/licence", note="n")
+    proj.write_sources(p, [src])
+    with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
+        s = c.get("/api/project").json()["boundaries"]["sources"]
+    assert s == [{"key": "k", "url": "https://example.org/f.gpkg", "sha256": "ab" * 32,
+                  "fetched": "2026-12-01T00:00:00+00:00", "publisher": "Pub", "licence": "CC BY",
+                  "licence_url": "https://example.org/licence"}]          # never the local path
+
+
+def test_a_frame_folder_has_no_boundaries_block(client):
+    assert client.get("/api/project").json()["boundaries"] is None
+
+
 def test_checks_read_from_the_project_file_when_it_is_fresh(frame_dir, tmp_path, monkeypatch):
     p = make_project(tmp_path / "p", frame_dir)
     rows = run_checks(read_frame(p.frame_dir))
