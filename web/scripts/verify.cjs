@@ -6,6 +6,8 @@
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify.cjs http://127.0.0.1:8750/ /tmp/shots [label] [offline]
 // Start the server first (it serves web/dist, so run `npm run build` in web/ before):
 //   .venv/bin/anora open --project projects/<name> --port 8750 --no-browser
+// The browser uses the real GPU (tools/perf/gpu_args.cjs); VERIFY_SOFTWARE_GL=1 runs it on
+// SwiftShader instead. The renderer is printed first.
 // Each screen size and theme must finish within VERIFY_CONTEXT_LIMIT_MS (default 6 minutes) and
 // each wait for the map to go idle within 60 s; either limit fails the run, naming the step.
 //
@@ -332,6 +334,16 @@ async function tapUntil(page, ctx, x, y, what, kind, res, attempts = 5) {
 
 /** The dark basemap's labels take the label tokens, and no land cover is darker than the sea
  * (council 2, items 3 and 5). Colours are parsed by the page's own canvas. */
+/** Council 3: the basemap draws no border of its own in either theme (the frame draws its outline,
+ * and which lines are countries' borders is the basemap's position, not the app's). */
+async function noBasemapBorders(page, ctx, when) {
+  const all = await page.evaluate(() => window.__anoraMapDebug.state().layers.filter((l) => l.sourceLayer === "boundary"));
+  const shown = all.filter((l) => l.visible).map((l) => l.id);
+  if (!all.length) fail(ctx, `${when}: the basemap style has no border layers to check; the test hook may have changed`);
+  else if (shown.length) fail(ctx, `${when}: the basemap draws its own borders: ${shown.join(", ")}`);
+  else ok(`${when}: none of the basemap's ${all.length} border layers is visible`);
+}
+
 async function darkBasemap(page, ctx, when) {
   const r = await page.evaluate(() => {
     const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -547,6 +559,7 @@ async function runOne(browser, size, theme) {
   if (!first) fail(ctx, "the map's test hook is missing");
   else if (first.hiddenBasemapLayers.length) ok(`basemap layers hidden: ${first.hiddenBasemapLayers.join(", ")}`);
   if (theme === "dark" && basemap === "loaded") await darkBasemap(page, ctx, "on load");
+  if (basemap === "loaded") await noBasemapBorders(page, ctx, "on load");
   if (basemap === "loaded") {
     // The credit must be readable: inside the window and not under the zoom buttons.
     const geo = await page.evaluate(() => {
@@ -1056,6 +1069,13 @@ async function runOne(browser, size, theme) {
   // A hexagon.
   await act(buttons.nth(n - 1));
   await idle(page, ctx);
+  // Software WebGL is named at the hexagons, and only there (no fallback is built).
+  {
+    const notice = await page.locator(".pill-software").count();
+    const want = SOFTWARE_RE.test(RENDERER) ? 1 : 0;
+    if (notice !== want) fail(ctx, `software-WebGL notice shown ${notice} time(s) at the hexagons; want ${want} (renderer ${RENDERER})`);
+    else ok(`software-WebGL notice at the hexagons: ${want ? "shown" : "not shown"} (renderer ${RENDERER})`);
+  }
   const hex = await scan(page, (t, s) => s.startsWith("Hexagon"), 1, 40);
   if (hex.length) {
     // The hexagon is then pointed at in its middle, which the hover must name too: a grid point
@@ -1260,6 +1280,7 @@ async function runOne(browser, size, theme) {
         fail(ctx, `theme switch to ${to}: ${frames.length} frames; the fewest showed the frame at ${worst} of ${pts.length} points: ${JSON.stringify(frames.slice(0, 40))}`);
       } else ok(`theme switch to ${to}: all ${frames.length} rendered frames showed the frame at all ${pts.length} points`);
       if (to === "dark") await darkBasemap(page, ctx, "after switching to dark");
+      await noBasemapBorders(page, ctx, `after switching to ${to}`);
     }
     await act(buttons.nth(n - 1));
     await idle(page, ctx);
@@ -1489,8 +1510,26 @@ async function extraDesktop(context, ctx, project) {
   }
 }
 
+/** The renderer the page gets (set at start), and whether it is software. */
+let RENDERER = "";
+const SOFTWARE_RE = /swiftshader|llvmpipe|softpipe|basic render/i;
+
 (async () => {
-  const browser = await chromium.launch();
+  // The real GPU where there is one: Rauf, 1 December 2026, decided against a software-WebGL
+  // fallback (a notice instead), so software is not a path a reader is meant to take.
+  // VERIFY_SOFTWARE_GL=1 runs on SwiftShader, where the hexagons take seconds per frame.
+  const software = process.env.VERIFY_SOFTWARE_GL === "1";
+  const browser = await chromium.launch({ args: software ? [] : require("../../tools/perf/gpu_args.cjs") });
+  {
+    const p = await browser.newPage();
+    RENDERER = await p.evaluate(() => {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+      return gl ? String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : "no WebGL2";
+    });
+    await p.close();
+    console.log(`renderer: ${RENDERER}`);
+  }
   try {
     contexts: for (const size of SIZES) {
       for (const theme of THEMES) {

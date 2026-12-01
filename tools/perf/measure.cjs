@@ -38,7 +38,8 @@ const HARD = setTimeout(() => { console.log("HARD TIMEOUT"); process.exit(3); },
   console.log("FCP", nav.fcp, "long tasks during load (ms):", nav.lts.join(","));
 
   async function step(name, fn) {
-    await page.evaluate(() => { window.__lt = []; });
+    // Only long tasks that start during this step count (one still running from before is not its).
+    const since = await page.evaluate(() => { window.__lt = []; return performance.now(); });
     const a = Date.now();
     await fn();
     const clicked = Date.now() - a;
@@ -46,7 +47,7 @@ const HARD = setTimeout(() => { console.log("HARD TIMEOUT"); process.exit(3); },
     const ready = Date.now() - a;
     await page.evaluate(() => window.__anoraMapIdle());
     const idle = Date.now() - a;
-    const lts = await page.evaluate(() => window.__lt.map((x) => Math.round(x.d)));
+    const lts = await page.evaluate((t) => window.__lt.filter((x) => x.s >= t).map((x) => Math.round(x.d)), since);
     const sum = lts.reduce((s, x) => s + x, 0);
     console.log(`${name}: data ready ${ready} ms, idle after ${idle} ms (action ${clicked} ms); long tasks n=${lts.length} max=${Math.max(0, ...lts)} sum=${sum} [${lts.join(",")}]`);
   }
@@ -94,12 +95,24 @@ const HARD = setTimeout(() => { console.log("HARD TIMEOUT"); process.exit(3); },
   await step("to finest level", () => btns.nth(n - 2).click());
   await panFrames("pan drag on finest level");
   await step("theme toggle (on finest level)", () => page.locator(".icon-btn").click());
-  // click a unit: card latency
-  await page.evaluate(() => { window.__lt = []; });
-  const a = Date.now();
-  await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.5);
-  await page.waitForSelector(".dock-right h2", { timeout: 20000 }).catch(() => {});
-  console.log(`unit card visible after ${Date.now() - a} ms`);
+  // click a unit: card latency. The earlier zooms and pans may have left the middle at sea, so the
+  // point is the first on a 9 x 9 grid that has a unit under it.
+  const spot = await page.evaluate(({ w, h }) => {
+    for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
+      const q = [(w * i) / 10, (h * j) / 10];
+      if (window.__anoraMapDebug.unitAt(q)) return q;
+    }
+    return null;
+  }, { w: box.width, h: box.height });
+  if (!spot) {
+    console.log("unit card: no unit on screen to click");
+  } else {
+    await page.evaluate(() => { window.__lt = []; });
+    const a = Date.now();
+    await page.mouse.click(box.x + spot[0], box.y + spot[1]);
+    const seen = await page.waitForSelector(".dock-right h2", { timeout: 20000 }).then(() => true, () => false);
+    console.log(seen ? `unit card visible after ${Date.now() - a} ms` : "unit card: none within 20 s of the click");
+  }
   const sizes = await page.evaluate(() => performance.getEntriesByType("resource").filter((e) => /api|assets/.test(e.name)).map((e) => `${e.name.replace(/^https?:\/\/[^/]+/, "")} transfer=${e.transferSize} body=${e.decodedBodySize} dur=${Math.round(e.duration)}`));
   console.log(sizes.join("\n"));
   await browser.close();
