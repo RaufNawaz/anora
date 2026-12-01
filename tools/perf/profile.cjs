@@ -1,4 +1,4 @@
-// CPU-profile the page load and the first Hexagons open, with a real GPU (Metal via ANGLE).
+// CPU-profile the page load and the first Hexagons open, with a real GPU (ANGLE: Metal on macOS, Direct3D 11 on Windows).
 // node profile.cjs <url> <outprefix>
 const { chromium } = require("playwright");
 const fs = require("fs");
@@ -26,7 +26,7 @@ function summarise(profile, label) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
+  const browser = await chromium.launch({ args: require("./gpu_args.cjs") });
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: "light" });
   const page = await ctx.newPage();
   await page.addInitScript(() => {

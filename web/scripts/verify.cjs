@@ -413,6 +413,12 @@ async function touchDrag(page, x, y0, y1) {
       await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y0 + ((y1 - y0) * k) / 10 }] });
       await page.waitForTimeout(16);
     }
+    // The finger rests before it lifts. Lifted mid-motion, Chromium (seen on Windows) starts a
+    // fling, and the next tap anywhere on the page only stops it: no click (15 of 22 taps after such
+    // a drag, on the Windows laptop; 0 of 12 after a rest). The sheet rests by position, not speed.
+    await page.waitForTimeout(150);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y1 }] });
+    await page.waitForTimeout(150);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   } finally {
     await cdp.detach();

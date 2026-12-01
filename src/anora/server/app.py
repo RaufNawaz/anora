@@ -498,5 +498,5 @@ def serve(path, host: str = "127.0.0.1", port: int = DEFAULT_PORT, open_browser:
     url = f"http://127.0.0.1:{port}/"
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    print(f"Anora: serving {Path(path)} at {url} (Ctrl+C stops it)")
+    print(f"Anora: serving {Path(path)} at {url} (Ctrl+C stops it)", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

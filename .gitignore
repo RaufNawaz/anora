@@ -14,6 +14,7 @@ sources/
 # tooling
 tools/goldens/*.log
 tools/goldens/probe.cjs
+.playwright-mcp/
 projects/
 build/
 .pytest_cache/

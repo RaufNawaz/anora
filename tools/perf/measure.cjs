@@ -5,7 +5,7 @@ console.log('GPU', !!process.env.GPU);
 const HARD = setTimeout(() => { console.log("HARD TIMEOUT"); process.exit(3); }, 240000);
 
 (async () => {
-  const browser = await chromium.launch({ args: process.env.GPU ? ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] : [] });
+  const browser = await chromium.launch({ args: process.env.GPU ? require("./gpu_args.cjs") : [] });
   const ctx = await browser.newContext({ viewport: { width: +W, height: +H }, colorScheme: theme, reducedMotion: reduced ? "reduce" : "no-preference" });
   const page = await ctx.newPage();
   await page.addInitScript(() => {

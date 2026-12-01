@@ -5,7 +5,7 @@ const [url, out] = process.argv.slice(2);
 const HARD = setTimeout(() => { console.log("HARD TIMEOUT"); process.exit(3); }, 200000);
 
 (async () => {
-  const browser = await chromium.launch({ args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
+  const browser = await chromium.launch({ args: require("./gpu_args.cjs") });
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: "light" });
   const page = await ctx.newPage();
   await page.addInitScript(() => {

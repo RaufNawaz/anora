@@ -1,7 +1,7 @@
 const { chromium } = require("playwright");
-setTimeout(() => process.exit(3), 60000);
+const HARD = setTimeout(() => process.exit(3), 60000);
 (async () => {
-  for (const args of [[], ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader=false"], ["--use-gl=angle", "--use-angle=metal", "--ignore-gpu-blocklist"]]) {
+  for (const args of [[], [...require("./gpu_args.cjs"), "--enable-unsafe-swiftshader=false"], ["--use-gl=angle", ...require("./gpu_args.cjs")]]) {
     const b = await chromium.launch({ args });
     const p = await b.newPage();
     const r = await p.evaluate(() => {
@@ -13,4 +13,5 @@ setTimeout(() => process.exit(3), 60000);
     console.log(JSON.stringify(args), "=>", r);
     await b.close();
   }
+  clearTimeout(HARD);
 })();

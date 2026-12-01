@@ -3,7 +3,7 @@ const { chromium } = require("playwright");
 const [url, out] = process.argv.slice(2);
 const HARD = setTimeout(() => { console.log("HARD TIMEOUT"); process.exit(3); }, 150000);
 (async () => {
-  const browser = await chromium.launch({ args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
+  const browser = await chromium.launch({ args: require("./gpu_args.cjs") });
   const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: "light" })).newPage();
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => typeof window.__anoraMapIdle === "function", null, { timeout: 60000 });
