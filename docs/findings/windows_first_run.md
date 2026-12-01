@@ -182,8 +182,9 @@ right after a fast flick of the handle (it carries `touch-action: none`) was not
 8,446 ms under SwiftShader, before the switch as much as after it (12 readings), and after 17 to
 39 ms on the real GPU (6 readings). The check allows 8 s (`verify.cjs`, "given up to 8 s"), so
 under SwiftShader it passes or fails by chance: it failed in 1 of 3 Pakistan runs and passed in
-India's. The limit was not changed; what to do is a decision for Rauf (asked in the chat,
-1 December 2026), tied to the software-WebGL question in section 7.
+India's. The limit was not changed. Rauf decided (1 December 2026, in the chat): no
+instanced-hexagon fallback; the app names software WebGL at the hexagons instead, and
+`verify.cjs` runs on the real GPU where there is one (`VERIFY_SOFTWARE_GL=1` for SwiftShader).
 
 ## Faults fixed in the code
 

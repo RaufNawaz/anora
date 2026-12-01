@@ -100,7 +100,8 @@ node web\scripts\verify.cjs http://127.0.0.1:8761/ $env:TEMP\anora-shots pak
 `tools/perf/*.cjs` measure load and switch times the same way. Those that use the real GPU take
 their Chromium flags from `tools/perf/gpu_args.cjs`: ANGLE on Metal on macOS, on Direct3D 11 on
 Windows. Without those flags Playwright's headless Chromium draws with SwiftShader (software) on
-both machines, and so does `verify.cjs`.
+both machines. `verify.cjs` uses the same flags (the real GPU) and prints the renderer first;
+`$env:VERIFY_SOFTWARE_GL = "1"` runs it on SwiftShader.
 
 ## Things to watch on the first Windows run
 
