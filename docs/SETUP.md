@@ -1,9 +1,8 @@
 # Setting Anora up on a machine
 
 *1 December 2026. Written for the move to the Windows laptop. Commands are for PowerShell; the
-macOS equivalents are noted where they differ. **Nothing in this file has been run on Windows
-yet**: the first run there is the test of it. Record what breaks in
-`docs/findings/windows_first_run.md`.*
+macOS equivalents are noted where they differ. First run on the Windows laptop: 1 December 2026,
+recorded with exact commands and output in `docs/findings/windows_first_run.md`.*
 
 ## What git carries and what it does not
 
@@ -23,7 +22,7 @@ Mac. GADM's geometry may not be redistributed, so it is downloaded on each machi
 |---|---|---|
 | Git | any recent | |
 | Python | 3.12 (3.12.13) | the engine. `requires-python >= 3.12` |
-| Node.js | 26.4.0 | building the front end; the browser checks |
+| Node.js | 26.4.0 | building the front end; the browser checks. **22 or newer**: a dependency of the map (`@mapbox/jsonlint-lines-primitives`) declares `node >= 22`. On the Windows laptop 20.20.2 built the map with an `EBADENGINE` warning |
 | Stata | optional | running generated `.do` files in tests |
 | R with `lmtest`, `sandwich` | optional | running generated R in tests. `lmtest` is missing on the Mac, so 15 R tests skip there |
 
@@ -66,6 +65,11 @@ parity tests gave 723 passed, 15 skipped (R without `lmtest`) when last run in f
 from step 5: Pakistan 1 / 7 / 160 / 577 units and 22,977 hexagons, 7 checks pass; India
 6 / 41 / 676 / 2,347 units and 12,285 hexagons, 7 checks pass.
 
+Measured on the Windows laptop, 1 December 2026 (`docs/findings/windows_first_run.md`): step 4
+gave 964 passed, 4 skipped (the four that need `ANORA_NETWORK=1`) in 11 min 34 s; R there has
+`lmtest`, so the 15 R tests that skip on the Mac ran and passed, and Stata ran. Step 5 gave the
+same unit and hexagon counts as the Mac, 7 checks passing for each project.
+
 ## Stata and R
 
 Anora looks for each program in this order: the environment variable, known install folders,
@@ -76,8 +80,10 @@ setx ANORA_STATA "C:\Program Files\StataNow19\StataMP-64.exe"
 setx ANORA_RSCRIPT "C:\Program Files\R\R-4.x.x\bin\Rscript.exe"
 ```
 
-(The Stata path is the one the Shrines documents record for the Windows machine; check it. The R
-path is a pattern, not a measured value.) In R: `install.packages(c("lmtest", "sandwich"))`.
+On the Windows laptop neither variable was needed: Stata is at
+`C:\Program Files\StataNow19\StataMP-64.exe`, a known place, and Rscript (4.6.1, not on `PATH`)
+is found under `C:\Program Files\R\R-*\bin\`. The R path above is a pattern. In R:
+`install.packages(c("lmtest", "sandwich"))`.
 
 ## The browser checks (optional, for front-end work)
 
@@ -91,23 +97,27 @@ $env:NODE_PATH = "$PWD\tools\goldens\node_modules"
 node web\scripts\verify.cjs http://127.0.0.1:8761/ $env:TEMP\anora-shots pak
 ```
 
-`tools/perf/*.cjs` measure load and switch times the same way. Their Chromium flag
-`--use-angle=metal` is for macOS; on Windows drop it or use `--use-angle=d3d11`.
+`tools/perf/*.cjs` measure load and switch times the same way. Those that use the real GPU take
+their Chromium flags from `tools/perf/gpu_args.cjs`: ANGLE on Metal on macOS, on Direct3D 11 on
+Windows. Without those flags Playwright's headless Chromium draws with SwiftShader (software) on
+both machines, and so does `verify.cjs`.
 
 ## Things to watch on the first Windows run
 
 - **Line endings.** `.gitattributes` forces LF. If `git status` shows every file modified after
-  cloning, run `git config core.autocrlf false` and re-clone.
+  cloning, run `git config core.autocrlf false` and re-clone. (On the laptop, with
+  `core.autocrlf=true`, the clone was clean: `.gitattributes` wins.)
 - **Console encoding.** Output contains "km²" and "°"; on a console that cannot print them they
   appear as `\xb2` and `\xb0` instead of raising an error. Windows Terminal with UTF-8 shows them.
 - **Long paths and OneDrive.** Clone to a short local path such as `C:\code\anora`, not inside
   OneDrive or Google Drive: synced folders were slow and broke git on the Mac.
 - **Geo packages.** `geopandas`, `pyproj` and `shapely` install from wheels on Windows with
-  Python 3.12; no separate GDAL install should be needed. Not yet confirmed there.
+  Python 3.12; no separate GDAL install is needed (confirmed on the laptop, 1 December 2026).
 - **Graphics.** If the map pans slowly, open `chrome://gpu` and check that WebGL is hardware
   accelerated. Under software rendering, panning hexagons took about 1.3 s per frame on the Mac's
   test browser (`docs/COUNCIL_2026-11-30.md`).
-- **Nothing has been measured on Windows.** Every timing in `docs/` is from an Apple M4.
+- **Timings.** Every timing in `docs/` before 1 December 2026 is from an Apple M4; the laptop's
+  are in `docs/findings/windows_first_run.md`.
 
 ## Working with Claude Code on the new machine
 

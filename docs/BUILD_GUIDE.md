@@ -135,8 +135,8 @@ rules below are that machine's lessons from `GIS_FOUNDATION.md`, turned into req
   Windows' own `curl.exe` could. Downloaders report the failing host and accept a file placed
   by hand, verified by its SHA-256.
 
-Not yet run on Windows: nothing in this repository has been. The first session on the G16
-should run the whole test suite and record what fails.
+First run on the G16: 1 December 2026, the whole test suite passed (964 passed, 4 skipped,
+Stata and R included); see `docs/findings/windows_first_run.md`.
 
 ## 2. The golden files
 
