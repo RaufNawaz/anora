@@ -1,9 +1,16 @@
 // Light and dark: follows prefers-color-scheme until the reader picks one, which is remembered
 // in localStorage (guarded: storage can be unavailable or throw).
-import { useEffect, useState } from "react";
+//
+// The resolved theme is always written to the root element as data-theme="light" or "dark", and
+// tokens.css keys the dark colours on that attribute alone. index.html sets it before the first
+// paint (no flash of the other theme); this module sets it again on load and keeps it in step
+// with the reader's choice and with the system setting. It is set in a layout effect, before any
+// component's ordinary effects run, so MapView reads the new theme's tokens after a switch.
+import { useLayoutEffect, useEffect, useState } from "react";
 
 export type Theme = "light" | "dark";
 const KEY = "anora.theme";
+const DARK = "(prefers-color-scheme: dark)";
 
 function stored(): Theme | null {
   try {
@@ -15,28 +22,32 @@ function stored(): Theme | null {
 }
 
 function system(): Theme {
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return window.matchMedia?.(DARK).matches ? "dark" : "light";
 }
+
+function apply(theme: Theme) {
+  const root = document.documentElement;
+  if (root.dataset.theme !== theme) root.dataset.theme = theme;
+}
+
+// At module start, in case index.html's script did not run.
+apply(stored() ?? system());
 
 export function useTheme(): [Theme, () => void] {
   const [choice, setChoice] = useState<Theme | null>(stored);
   const [sys, setSys] = useState<Theme>(system);
 
   useEffect(() => {
-    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const mq = window.matchMedia?.(DARK);
     if (!mq) return;
     const on = () => setSys(mq.matches ? "dark" : "light");
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, []);
 
-  useEffect(() => {
-    const root = document.documentElement;
-    if (choice) root.dataset.theme = choice;
-    else delete root.dataset.theme;
-  }, [choice]);
-
   const theme = choice ?? sys;
+  useLayoutEffect(() => apply(theme), [theme]);
+
   const toggle = () => {
     const next: Theme = theme === "dark" ? "light" : "dark";
     setChoice(next);

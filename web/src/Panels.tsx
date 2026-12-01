@@ -1,16 +1,100 @@
 // The card (a unit or a hexagon) and the checks panel. Both are sheets: docked to the side on
-// a wide screen, to the bottom on a narrow one, where they can be grown to most of the map.
-import type { ReactNode, Ref } from "react";
+// a wide screen, to the bottom on a narrow one, where they rest at three heights (sheet.ts): a
+// drag on the handle moves between them, and a button steps through them for the keyboard and
+// screen readers.
+import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
 import { ChevronDown, ChevronUp, CircleCheck, OctagonX, TriangleExclamationPoint, X } from "lucide-react";
 import type { CheckResult, CheckRow, StudyArea, UnitCard } from "./api";
-import { altNames, area, capitalise, checkName, count, levelLabel, measureClauses, plural, sortChecks, tidyMeasure } from "./format";
+import { altNames, area, capitalise, checkName, count, levelLabel, measureClauses, plural, sortChecks, withArticle } from "./format";
+import { nearestSnap, nextSnap, snapHeights, type Snap } from "./sheet";
 
 const LIST_OPEN_LIMIT = 12;
+/** A press on the handle that moves less than this (px) is a tap: it steps to the next height. */
+const DRAG_SLOP = 6;
 
-/** The narrow-screen control that grows a bottom sheet to most of the map and back. */
+/** The narrow screen's sheet height, and how to change it. */
 export interface SheetSize {
-  expanded: boolean;
-  onToggle: () => void;
+  snap: Snap;
+  onSnap: (s: Snap) => void;
+}
+
+/** Where the sheet is a bottom sheet (app.css). */
+const BOTTOM_SHEET = "(max-width: 719px)";
+
+/** Drag on the handle (or on the sheet's title): the dock follows the pointer, and on release
+ * comes to rest at the nearest of the three heights; a tap on the handle steps to the next
+ * height. The dock's height is set directly while dragging, so a move re-renders nothing. Only
+ * where the sheet is a bottom sheet. */
+function useSheetDrag(size: SheetSize | undefined) {
+  const drag = useRef<{ id: number; y0: number; h0: number; dock: HTMLElement; heights: Record<Snap, number>; moved: boolean; tap: boolean } | null>(null);
+  const end = (e: ReactPointerEvent, cancelled: boolean) => {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.id || !size) return;
+    drag.current = null;
+    d.dock.classList.remove("dock-dragging");
+    d.dock.style.maxHeight = "";
+    if (cancelled) return;
+    if (!d.moved) {
+      if (d.tap) size.onSnap(nextSnap(size.snap));
+      return;
+    }
+    size.onSnap(nearestSnap(d.h0 - (e.clientY - d.y0), d.heights));
+  };
+  return (tap: boolean) => ({
+    onPointerDown(e: ReactPointerEvent<HTMLElement>) {
+      if (!size || (e.pointerType === "mouse" && e.button !== 0)) return;
+      if (!(window.matchMedia?.(BOTTOM_SHEET).matches ?? false)) return;
+      if ((e.target as Element).closest("button, a, input, summary")) return;
+      const dock = e.currentTarget.closest<HTMLElement>(".dock");
+      const sheet = e.currentTarget.closest<HTMLElement>(".sheet");
+      const stage = dock?.parentElement;
+      if (!dock || !sheet || !stage) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = {
+        id: e.pointerId, y0: e.clientY, h0: sheet.getBoundingClientRect().height, dock,
+        heights: snapHeights(stage.clientHeight), moved: false, tap,
+      };
+    },
+    onPointerMove(e: ReactPointerEvent) {
+      const d = drag.current;
+      if (!d || e.pointerId !== d.id) return;
+      const dy = e.clientY - d.y0;
+      if (!d.moved && Math.abs(dy) < DRAG_SLOP) return;
+      if (!d.moved) {
+        d.moved = true;
+        d.dock.classList.add("dock-dragging");
+      }
+      const h = Math.min(d.heights.full, Math.max(48, d.h0 - dy));
+      d.dock.style.maxHeight = `${Math.round(h)}px`;
+    },
+    onPointerUp(e: ReactPointerEvent) {
+      end(e, false);
+    },
+    onPointerCancel(e: ReactPointerEvent) {
+      end(e, true);
+    },
+  });
+}
+
+/** A sheet: the drag handle (narrow screens only), the head, and a body that scrolls. */
+function Sheet(props: {
+  className: string;
+  labelledBy: string;
+  busy?: boolean;
+  head: ReactNode;
+  size?: SheetSize;
+  children?: ReactNode;
+}) {
+  const drag = useSheetDrag(props.size);
+  return (
+    <aside className={`sheet ${props.className}`} aria-labelledby={props.labelledBy} aria-busy={props.busy}>
+      {props.size && (
+        <div className="sheet-handle" aria-hidden="true" {...drag(true)}><span className="sheet-grip" /></div>
+      )}
+      <div className="sheet-top" {...(props.size ? drag(false) : {})}>{props.head}</div>
+      {props.children ? <div className="sheet-body">{props.children}</div> : null}
+    </aside>
+  );
 }
 
 function SheetHead(props: {
@@ -24,7 +108,9 @@ function SheetHead(props: {
   what: string;
   extra?: ReactNode;
 }) {
-  const grow = props.size?.expanded ? `Show less of the ${props.what}` : `Show more of the ${props.what}`;
+  const next = props.size ? nextSnap(props.size.snap) : null;
+  const shrink = next === "peek";
+  const grow = shrink ? `Show less of the ${props.what}` : `Show more of the ${props.what}`;
   return (
     <div className="sheet-head">
       <div className="sheet-title">
@@ -35,8 +121,8 @@ function SheetHead(props: {
       <div className="sheet-buttons">
         {props.size && (
           <button type="button" className="icon-btn sheet-grow" aria-label={grow} title={grow}
-            aria-expanded={props.size.expanded} onClick={props.size.onToggle}>
-            {props.size.expanded ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronUp size={18} aria-hidden="true" />}
+            aria-expanded={props.size.snap === "full"} onClick={() => props.size!.onSnap(next!)}>
+            {shrink ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronUp size={18} aria-hidden="true" />}
           </button>
         )}
         <button type="button" className="icon-btn" aria-label={props.closeLabel} title={props.closeLabel}
@@ -121,12 +207,25 @@ function AltNames(props: { raw: string | null }) {
   );
 }
 
+/** "This identifier is also used for a district (level 2)." The level's own name from the
+ * project; "at level 2" when the level has none. */
+function sharedIdNote(levels: number[], levelName: (n: number) => string | null): string {
+  const parts = levels.map((n) => {
+    const name = levelName(n);
+    return name ? `for ${withArticle(name)} (level ${n})` : `at level ${n}`;
+  });
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
+  return `This identifier is also used ${list}.`;
+}
+
 export function UnitCardView(props: {
   card: UnitCard | null;
   loading: boolean;
   error: string | null;
   titleRef: Ref<HTMLHeadingElement>;
   size?: SheetSize;
+  /** A level's name as the project records it (lower case, singular), or null. */
+  levelName: (level: number) => string | null;
   onRetry: () => void;
   onPick: (id: string, level: number) => void;
   onClose: () => void;
@@ -134,22 +233,23 @@ export function UnitCardView(props: {
   const { card } = props;
   if (!card) {
     return (
-      <aside className="sheet card" aria-labelledby="card-title" aria-busy={props.loading}>
-        <SheetHead kicker="Unit" title={props.error ? "Not loaded" : "Loading"} titleId="card-title"
-          titleRef={props.titleRef} closeLabel="Close the card" onClose={props.onClose} size={props.size} what="card" />
+      <Sheet className="card" labelledBy="card-title" busy={props.loading} size={props.size}
+        head={<SheetHead kicker="Unit" title={props.error ? "Not loaded" : "Loading"} titleId="card-title"
+          titleRef={props.titleRef} closeLabel="Close the card" onClose={props.onClose} size={props.size} what="card" />}>
         {props.error && <Failure text={`The card could not be loaded: ${props.error}`} onRetry={props.onRetry} />}
-      </aside>
+      </Sheet>
     );
   }
   const u = card.unit;
   const levelName = capitalise(u.level_name ?? `level ${u.level}`);
   const ch = card.children;
   const childLabel = ch.level !== null ? levelLabel(ch.level_name, ch.level_name_plural, 2) : null;
+  const sharedWith = card.levels_with_this_id.filter((l) => l !== u.level);
   return (
-    <aside className="sheet card" aria-labelledby="card-title" aria-busy={props.loading}>
-      <SheetHead kicker={levelName} title={u.name ?? u.unit_id} titleId="card-title" titleRef={props.titleRef}
+    <Sheet className="card" labelledBy="card-title" busy={props.loading} size={props.size}
+      head={<SheetHead kicker={levelName} title={u.name ?? u.unit_id} titleId="card-title" titleRef={props.titleRef}
         closeLabel="Close the card" onClose={props.onClose} size={props.size} what="card"
-        extra={<AltNames raw={u.name_alt} />} />
+        extra={<AltNames raw={u.name_alt} />} />}>
       {card.ancestors.length > 0 && (
         <Lineage
           items={card.ancestors.map((a) => ({
@@ -162,15 +262,10 @@ export function UnitCardView(props: {
       <dl className="facts">
         <div><dt>Area</dt><dd><span className="num">{area(u.area_km2)}</span> km²</dd></div>
         {childLabel && <div><dt>{childLabel} inside</dt><dd className="num">{count(ch.units.length)}</dd></div>}
-        <div><dt>Hexagon cells</dt><dd className="num">{count(card.n_cells)}</dd></div>
+        <div><dt>Hexagons</dt><dd className="num">{count(card.n_cells)}</dd></div>
         <div><dt>Identifier</dt><dd className="ident">{u.unit_id}</dd></div>
       </dl>
-      {card.levels_with_this_id.length > 1 && (
-        <p className="note">
-          This identifier is also used at level{card.levels_with_this_id.length > 2 ? "s" : ""}{" "}
-          {card.levels_with_this_id.filter((l) => l !== u.level).join(", ")}.
-        </p>
-      )}
+      {sharedWith.length > 0 && <p className="note">{sharedIdNote(sharedWith, props.levelName)}</p>}
       {u.level > 0 && (
         <section className="card-section" aria-labelledby="card-nb">
           <h3 id="card-nb">Neighbours <span className="count num">{count(card.neighbours.length)}</span></h3>
@@ -197,7 +292,7 @@ export function UnitCardView(props: {
           )}
         </section>
       )}
-    </aside>
+    </Sheet>
   );
 }
 
@@ -213,13 +308,13 @@ export function CellCardView(props: {
   onClose: () => void;
 }) {
   return (
-    <aside className="sheet card" aria-labelledby="card-title" aria-busy={props.loading}>
-      <SheetHead kicker={`Hexagon, H3 resolution ${props.res}`} title={props.id} titleId="card-title"
-        titleRef={props.titleRef} closeLabel="Close the card" onClose={props.onClose} size={props.size} what="card" />
+    <Sheet className="card" labelledBy="card-title" busy={props.loading} size={props.size}
+      head={<SheetHead kicker={`Hexagon, H3 resolution ${props.res}`} title={props.id} titleId="card-title"
+        titleRef={props.titleRef} closeLabel="Close the card" onClose={props.onClose} size={props.size} what="card" />}>
       {props.loading ? (
         <p className="note">Loading the grid.</p>
       ) : props.nearest === null ? (
-        <p className="note">This cell is not in the frame's grid.</p>
+        <p className="note">This hexagon is not in the frame's grid.</p>
       ) : (
         <>
           <Lineage items={props.units} onPick={props.onPick} />
@@ -233,7 +328,7 @@ export function CellCardView(props: {
           </dl>
         </>
       )}
-    </aside>
+    </Sheet>
   );
 }
 
@@ -315,7 +410,7 @@ function StudyAreaSection(props: { studyArea: StudyArea; level0Name: string }) {
  * allowed to break anywhere. */
 function Detail(props: { text: string }) {
   const at = props.text.indexOf("+proj=");
-  if (at < 0) return <p className="detail">{tidyMeasure(props.text)}</p>;
+  if (at < 0) return <p className="detail">{props.text}</p>;
   const lead = props.text.slice(0, at).replace(/:\s*$/, "").trim();
   return (
     <p className="detail">
@@ -325,11 +420,28 @@ function Detail(props: { text: string }) {
   );
 }
 
+/** The facts the header's second line gives (provider and version, H3 resolution, study area),
+ * at the top of the checks panel on screens where that line is hidden (app.css: a phone, or a
+ * short window on a touch screen). Hidden everywhere else. */
+function AboutFrame(props: { facts: string[] }) {
+  if (!props.facts.length) return null;
+  return (
+    <section className="about-frame" aria-labelledby="about-frame-title">
+      <h3 id="about-frame-title">About this frame</h3>
+      <ul className="plain-list">
+        {props.facts.map((f) => <li key={f}>{f}</li>)}
+      </ul>
+    </section>
+  );
+}
+
 export function ChecksPanel(props: {
   rows: CheckRow[] | null;
   error: string | null;
   studyArea: StudyArea | null;
   level0Name: string;
+  /** The header's facts, shown here where the header hides them. */
+  facts: string[];
   titleRef: Ref<HTMLHeadingElement>;
   size?: SheetSize;
   onRetry: () => void;
@@ -337,10 +449,11 @@ export function ChecksPanel(props: {
 }) {
   const rows = props.rows ? sortChecks(props.rows) : null;
   return (
-    <aside className="sheet checks" aria-labelledby="checks-title" aria-busy={!props.rows && !props.error}>
-      <SheetHead kicker={rows ? summariseChecks(rows).tally : props.error ? "Not loaded" : "Running"} title="Frame checks"
+    <Sheet className="checks" labelledBy="checks-title" busy={!props.rows && !props.error} size={props.size}
+      head={<SheetHead kicker={rows ? summariseChecks(rows).tally : props.error ? "Not loaded" : "Running"} title="Frame checks"
         titleId="checks-title" titleRef={props.titleRef} closeLabel="Close the checks" onClose={props.onClose}
-        size={props.size} what="checks" />
+        size={props.size} what="checks" />}>
+      <AboutFrame facts={props.facts} />
       {props.error && <Failure text={`The checks could not be loaded: ${props.error}`} onRetry={props.onRetry} />}
       {!rows && !props.error && <p className="note">Running the checks.</p>}
       {rows && (
@@ -359,13 +472,13 @@ export function ChecksPanel(props: {
                   <p className="measured">{clauses[0] ?? ""}</p>
                 )}
                 {r.detail ? <Detail text={r.detail} /> : null}
-                <p className="reference"><span className="ref-label">Reference:</span> {tidyMeasure(r.reference)}</p>
+                <p className="reference"><span className="ref-label">Reference:</span> {r.reference}</p>
               </li>
             );
           })}
         </ul>
       )}
       {props.studyArea && <StudyAreaSection studyArea={props.studyArea} level0Name={props.level0Name} />}
-    </aside>
+    </Sheet>
   );
 }

@@ -84,17 +84,32 @@ export type UnitFeatureCollection = GeoJSON.FeatureCollection<
   { unit_id: string; name: string | null; parent_id: string | null }
 > & { anora?: { tolerance_m: number; method: string } };
 
+/** The message when the server cannot be reached at all (fetch rejects with a TypeError: the
+ * server stopped, or the network is down). It already says what to do. */
+export const SERVER_DID_NOT_ANSWER =
+  "the Anora server did not answer; check that `anora open` is still running, then try again";
+
+/** A request to the server. A failure is thrown as an Error whose message is for the reader: the
+ * server's own detail, or its status, or SERVER_DID_NOT_ANSWER; never the request path, which is
+ * written to the console instead. */
 async function get<T>(path: string): Promise<T> {
-  const r = await fetch(path, { headers: { Accept: "application/json" } });
+  let r: Response;
+  try {
+    r = await fetch(path, { headers: { Accept: "application/json" } });
+  } catch (e) {
+    console.error(`GET ${path} failed:`, e);
+    throw new Error(SERVER_DID_NOT_ANSWER);
+  }
   if (!r.ok) {
-    let detail = `${r.status} ${r.statusText}`;
+    let detail = `the server answered ${r.status}${r.statusText ? ` ${r.statusText}` : ""}`;
     try {
-      const body = (await r.json()) as { detail?: string };
-      if (body.detail) detail = body.detail;
+      const body = (await r.json()) as { detail?: unknown };
+      if (typeof body.detail === "string" && body.detail) detail = body.detail;
     } catch {
       /* not JSON */
     }
-    throw new Error(`${path}: ${detail}`);
+    console.error(`GET ${path}: ${r.status}: ${detail}`);
+    throw new Error(detail);
   }
   return (await r.json()) as T;
 }

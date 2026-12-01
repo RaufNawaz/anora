@@ -1,4 +1,5 @@
-// Number and label formatting. Numbers use thousands separators and tabular figures (in CSS).
+// Number and label formatting. Numbers the app counts use thousands separators and tabular
+// figures (in CSS); text the server writes is shown as given.
 import type { CheckRow, Project } from "./api";
 
 const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -22,9 +23,19 @@ export function capitalise(s: string | null | undefined): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-/** "ids_and_geometry" -> "Ids and geometry". */
+/** "ids_and_geometry" -> "IDs and geometry". */
 export function checkName(s: string): string {
-  return capitalise(s.replace(/_/g, " "));
+  return capitalise(s.replace(/_/g, " ").replace(/\bids\b/gi, "IDs").replace(/\bid\b/gi, "ID"));
+}
+
+/** A noun with "a" or "an" before it, by how the word is said: "an admin 1", "a district", "a
+ * union council", "an hour". A guess from the spelling, for level names; never for place names. */
+export function withArticle(noun: string): string {
+  const w = noun.trim().toLowerCase();
+  const an = /^(hour|honest|honou?r|heir)/.test(w) ? true
+    : /^(uni|use|usu|uti|eu|ewe|one\b|once)/.test(w) ? false
+      : /^[aeiou]/.test(w);
+  return `${an ? "an" : "a"} ${noun}`;
 }
 
 /** The label of a level for a count: the singular for one, else the plural. */
@@ -51,21 +62,11 @@ export function level0Rows(p: Project): number {
   return p.level0_rows ?? p.levels.find((l) => l.level === 0)?.n_units ?? 1;
 }
 
-/** A check's measured or reference text as the reader sees it. The server already writes km² and
- * thousands separators; this is the guard for any text that does not: "km2" becomes "km²", a
- * negative zero ("-0.0") loses its sign, and bare whole numbers of four or more digits get
- * separators (not inside identifiers such as 'IND.11.14.10_1', not after a decimal point). */
-export function tidyMeasure(s: string): string {
-  return s
-    .replace(/\bkm2\b/g, "km²")
-    .replace(/(?<![\w.])-(0(?:\.0+)?)(?![\d.])/g, "$1")
-    .replace(/(?<![\w.,'’-])(\d{4,})(\.\d+)?(?![\w'’])/g, (_m, int: string, frac: string | undefined) =>
-      `${nf0.format(Number(int))}${frac ?? ""}`);
-}
-
-/** A measured text split at its semicolons, one clause per line (one level, one quantity). */
+/** A measured text split at its semicolons, one clause per line (one level, one quantity). The
+ * text is otherwise shown exactly as the server wrote it: the server writes its own separators
+ * and km², and a source's names (GADM's taluk "n.a. ( 2304)") must not be altered. */
 export function measureClauses(s: string): string[] {
-  return tidyMeasure(s).split(/;\s+/).map((x) => x.trim()).filter(Boolean);
+  return s.split(/;\s+/).map((x) => x.trim()).filter(Boolean);
 }
 
 const ORDER: Record<CheckRow["result"], number> = { FAIL: 0, warn: 1, pass: 2 };

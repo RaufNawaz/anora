@@ -36,7 +36,38 @@
 // drawn as context layers above the fine outlines; over the hexagons the parents sit above the
 // cells and the cells under the basemap's first place label; a hexagon selected at country zoom
 // gets the ring; and the hexagons at country zoom are not a mesh: see hexagonTone().
+//
+// Council 2 (docs/COUNCIL_2026-11-30.md), map: the phone context is a touch screen (hasTouch,
+// isMobile) and its presses are taps; a tap on a crowded place zooms in and selects nothing, and
+// the phone's unit and hexagon selections tap until the card opens (at most 5 taps). Each level
+// shows only its own units; revisiting a level shows its units from the first frame its tab is
+// pressed (every animation frame recorded); the hexagons stay built while away and come back as
+// the same deck.gl layer; at the opening view a level's outlines are invisible when its median
+// unit is under 8 px and levels 0 and 1 keep theirs; on desktop a theme switch there and back
+// never renders a frame without the units (see probeStart in MapView), and the hexagons still
+// answer the pointer after a switch; in the dark theme every place and sea name takes the label
+// tokens and no land cover is darker than the sea (on load, and after a switch to dark).
+//
+// Council 2, app shell: the Loading pill is tied to "the pressed level is drawn" (the stage's
+// data-waiting attribute, which idle() also waits for; the pill itself only after 150 ms) and
+// never shows for the idle-time prefetch; after the prefetch, every level and the hexagons
+// switch without a geometry or grid request, and none was asked for twice; on a phone the
+// header's meta line is hidden and the same facts open the checks panel as "About this frame"
+// (hidden on the desktop); the "/" hint shows only with a fine pointer; controls take
+// --border-control; the attribution box takes the theme's surface and border, its "i" is
+// inverted in the dark theme only, and MapLibre's focus glow is gone; nothing a person reads
+// says "cell"; level names take "a" or "an" as said; on a phone the card's sheet grows by its
+// button and by a touch drag on its handle between three heights, and the selection is centred
+// in the map left uncovered when it grows; sheets fade in, except under reduced motion; a phone
+// held sideways (844 x 390, touch) keeps the tabs and the find box on one row with no page
+// scroll. Desktop light only: below 1024 px one sheet at a time and from 1024 px both side by
+// side; check text shown exactly as the server wrote it (made-up rows with "n.a. ( 2304)", a bare
+// 12345 and the server's own separators), "IDs and geometry", the checks announcement worded
+// with one sentence break; and a network failure reads "the Anora server did not answer" with no
+// request path.
 const { chromium } = require("playwright");
+// From web/node_modules (this script sits in web/scripts): the hexagon under a tapped point.
+const h3 = require("h3-js");
 const fs = require("fs");
 const path = require("path");
 
@@ -86,8 +117,9 @@ async function idle(page, ctx = "?") {
   const level = await page.evaluate(() =>
     document.querySelector('.level-btn[aria-pressed="true"]')?.textContent?.replace(/\s+/g, " ").trim() ?? "no level")
     .catch(() => "unknown level");
-  // The "Loading" pill disappears when everything the level needs has arrived ...
-  const loaded = await page.waitForFunction(() => !document.querySelector(".pill-loading"),
+  // The stage stops waiting (and the "Loading" pill, shown after 150 ms of waiting, goes) when the
+  // map reports the pressed level drawn ...
+  const loaded = await page.waitForFunction(() => !document.querySelector(".pill-loading") && !document.querySelector(".stage[data-waiting]"),
     null, { timeout: 120000 }).then(() => true, () => false);
   if (!loaded) {
     fail(ctx, `level "${level}" still loading after 120 s`);
@@ -233,6 +265,110 @@ async function scan(page, want, limit = 40, settleMs = 0) {
   return hits;
 }
 
+/** When nothing changes the map stops drawing (council 2, fault 1): after the map is idle,
+ * MapLibre renders at most 2 frames in 2 s (deck.gl draws only inside MapLibre's frames). */
+async function stillness(page, ctx, where) {
+  await idle(page, ctx);
+  await page.waitForTimeout(500);
+  const a = await page.evaluate(() => window.__anoraMapDebug.renderCount());
+  await page.waitForTimeout(2000);
+  const b = await page.evaluate(() => window.__anoraMapDebug.renderCount());
+  if (b - a > 2) fail(ctx, `${where}: the map drew ${b - a} frames in 2 s with nothing changing`);
+  else ok(`${where}: the map is still when idle (${b - a} frames in 2 s)`);
+}
+
+/** Tap at a page point until a card opens (at most `attempts` taps): on a phone a tap on a crowded
+ * place zooms in about it instead of selecting. The selection must be what is under the point. */
+async function tapUntil(page, ctx, x, y, what, kind, res, attempts = 5) {
+  const box = await page.locator(".maplibregl-canvas").boundingBox();
+  const at = [x - box.x, y - box.y];
+  for (let k = 1; k <= attempts; k++) {
+    // What is under the finger before the tap: the place (for the hexagon's id) and the unit.
+    const before = await page.evaluate((q) => {
+      const d = window.__anoraMapDebug;
+      return { zoom: d.state().zoom, lngLat: d.toLngLat([q])[0], unit: d.unitAt(q) };
+    }, at);
+    await page.touchscreen.tap(x, y);
+    // Not a fixed wait: on software WebGL one tap at the hexagons can take seconds. The map
+    // settles (a zoom done, a selection drawn), then the tap is judged.
+    let after = null;
+    for (let w = 0; w < 3 && !after; w++) {
+      await page.waitForTimeout(300);
+      await idle(page, ctx);
+      const r = await page.evaluate(() => ({
+        card: !!document.querySelector(".dock-right .card"),
+        zoom: window.__anoraMapDebug.state().zoom,
+      }));
+      if (r.card || r.zoom > before.zoom + 1.5) after = r;
+    }
+    if (!after) {
+      fail(ctx, `${what}: tap ${k} neither selected anything nor zoomed in (zoom ${before.zoom.toFixed(2)})`);
+      return false;
+    }
+    if (!after.card) continue;
+    // The selection is what is under the tapped point.
+    await page.waitForFunction(() => {
+      const t = document.querySelector(".dock-right .card h2")?.textContent;
+      return t && t !== "Loading";
+    }, null, { timeout: 15000 }).catch(() => {});
+    const got = await page.evaluate(() => {
+      const h = new URLSearchParams(location.hash.slice(1));
+      return { unit: h.get("unit"), cell: h.get("cell"), title: document.querySelector(".dock-right .card h2")?.textContent };
+    });
+    if (kind === "cell") {
+      const want = h3.latLngToCell(before.lngLat[1], before.lngLat[0], res);
+      if (got.cell !== want) fail(ctx, `${what}: tap ${k} selected hexagon ${got.cell}; the hexagon under the tapped point is ${want}`);
+      else ok(`${what} selected by tap ${k}${k > 1 ? ` (the ${k - 1} before zoomed in)` : ""}: ${got.cell}, the hexagon under the tapped point`);
+    } else {
+      // (A unit selected by the box rule, with nothing under the centre itself, is not compared.)
+      if (before.unit && got.unit !== before.unit) fail(ctx, `${what}: tap ${k} selected unit ${got.unit}; the unit under the tapped point is ${before.unit}`);
+      else ok(`${what} selected by tap ${k}${k > 1 ? ` (the ${k - 1} before zoomed in)` : ""}: ${got.unit}${before.unit ? ", the unit under the tapped point" : ""}`);
+    }
+    return true;
+  }
+  fail(ctx, `${what}: ${attempts} taps did not select it`);
+  return false;
+}
+
+/** The dark basemap's labels take the label tokens, and no land cover is darker than the sea
+ * (council 2, items 3 and 5). Colours are parsed by the page's own canvas. */
+async function darkBasemap(page, ctx, when) {
+  const r = await page.evaluate(() => {
+    const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const g = new OffscreenCanvas(1, 1).getContext("2d");
+    const lum = (c) => {
+      g.clearRect(0, 0, 1, 1);
+      g.fillStyle = "#000";
+      g.fillStyle = c;
+      g.fillRect(0, 0, 1, 1);
+      const [r, gg, b] = g.getImageData(0, 0, 1, 1).data;
+      const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(b);
+    };
+    const colours = (v) => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(colours) : [])
+      .filter((s) => /^(#|rgb|hsl)/.test(s));
+    const st = window.__anoraMapDebug.state();
+    const label = css("--map-label"), halo = css("--map-label-halo"), water = css("--map-water");
+    const labels = st.basemapPaint.filter((l) => l.type === "symbol" && l.visible);
+    const fills = st.basemapPaint.filter((l) => l.type === "fill");
+    return {
+      theme: st.basemap?.theme,
+      labels: labels.map((l) => ({ id: l.id, color: l.color, halo: l.halo, transform: l.transform })),
+      badLabels: labels.filter((l) => l.color !== label || l.halo !== halo
+        || (/city|town|village/.test(l.id) && l.sourceLayer === "place" && l.transform !== "none")).map((l) => l.id),
+      sea: labels.some((l) => l.sourceLayer === "water_name"),
+      fills: fills.map((l) => ({ id: l.id, min: Math.min(...colours(l.color).map(lum)) })),
+      waterLum: lum(water),
+    };
+  });
+  const darkFills = r.fills.filter((f) => !(f.min >= r.waterLum));
+  if (r.theme !== "dark") fail(ctx, `${when}: the basemap is ${r.theme}, want dark`);
+  else if (r.badLabels.length || !r.labels.length || !r.sea) fail(ctx, `${when}: dark labels not in the label tokens: ${JSON.stringify(r.badLabels)}; sea names ${r.sea}`);
+  else ok(`${when}: ${r.labels.length} dark label layers in the label colour (sea names included)`);
+  if (darkFills.length || !r.fills.length) fail(ctx, `${when}: land cover darker than the sea (luminance ${r.waterLum.toFixed(4)}): ${JSON.stringify(darkFills)}`);
+  else ok(`${when}: no land cover darker than the sea (${r.fills.map((f) => `${f.id} ${f.min.toFixed(4)}`).join(", ")})`);
+}
+
 async function noSideScroll(page, ctx) {
   const m = await page.evaluate(() => ({
     sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
@@ -253,6 +389,57 @@ async function rect(page, sel) {
 /** Text of the polite live region. */
 async function said(page) {
   return page.evaluate(() => document.querySelector('[role="status"][aria-live="polite"]')?.textContent ?? "");
+}
+
+/** Nothing a person reads says "cell": the page's text, the live region, and placeholders, labels
+ * and titles (council 2, items 8 and 18). */
+async function noCellWord(page, ctx, where) {
+  const t = await page.evaluate(() => {
+    const attrs = [...document.querySelectorAll("[placeholder], [aria-label], [title]")]
+      .flatMap((e) => [e.getAttribute("placeholder"), e.getAttribute("aria-label"), e.getAttribute("title")]).filter(Boolean);
+    return [document.body.innerText, document.querySelector('[role="status"]')?.textContent ?? "", ...attrs].join("\n");
+  });
+  const m = t.match(/.{0,40}\bcells?\b.{0,40}/i);
+  if (m) fail(ctx, `${where}: "cell" in visible text: ${JSON.stringify(m[0])}`);
+  else ok(`${where}: no "cell" in visible text`);
+}
+
+/** A touch drag (real touch events, through the DevTools protocol) from (x, y0) to (x, y1). */
+async function touchDrag(page, x, y0, y1) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
+    for (let k = 1; k <= 10; k++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y0 + ((y1 - y0) * k) / 10 }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await cdp.detach();
+  }
+}
+
+/** The bottom sheet's height class (dock-peek, dock-half, dock-full) and its geometry. */
+async function sheetState(page) {
+  return page.evaluate(() => {
+    const dock = document.querySelector(".dock");
+    const sheet = dock?.querySelector(".sheet")?.getBoundingClientRect();
+    const st = document.querySelector(".stage").getBoundingClientRect();
+    const snap = dock ? ([...dock.classList].find((c) => /^dock-(peek|half|full)$/.test(c)) ?? "").slice(5) : null;
+    return { snap, top: sheet?.top ?? null, height: sheet?.height ?? null, stageTop: st.top, stageH: st.height, stageBottom: st.bottom };
+  });
+}
+
+/** A colour as the page computes it, for comparing with an element's computed colour. */
+async function tokenColour(page, name) {
+  return page.evaluate((n) => {
+    const d = document.createElement("div");
+    d.style.color = `var(${n})`;
+    document.body.appendChild(d);
+    const c = getComputedStyle(d).color;
+    d.remove();
+    return c;
+  }, name);
 }
 
 /** The tooltip at this page point must lie inside the stage and keep a readable width. */
@@ -284,13 +471,35 @@ async function shot(page, ctx, name) {
 async function runOne(browser, size, theme) {
   const ctx = `${size.name}-${theme}`;
   console.log(`\n${ctx}`);
+  const phone = size.name === "phone";
   const context = await browser.newContext({
     viewport: { width: size.width, height: size.height }, colorScheme: theme, deviceScaleFactor: 1,
     // The dark runs also emulate prefers-reduced-motion: reduce.
     reducedMotion: theme === "dark" ? "reduce" : "no-preference",
+    // The phone is a touch screen: its interactions below are taps (council 2, item 24).
+    ...(phone ? { hasTouch: true, isMobile: true } : {}),
   });
   if (OFFLINE) await context.route((u) => u.hostname === BASEMAP_HOST, (route) => route.abort("internetdisconnected"));
+  // When the Loading pill appears, and when the stage first stops waiting (the first level drawn).
+  await context.addInitScript(() => {
+    window.__pillLog = [];
+    window.__firstDrawnAt = null;
+    let pill = false;
+    new MutationObserver(() => {
+      const now = !!document.querySelector(".pill-loading");
+      if (now && !pill) window.__pillLog.push(performance.now());
+      pill = now;
+      const st = document.querySelector(".stage");
+      if (st && !st.hasAttribute("data-waiting") && window.__firstDrawnAt === null) window.__firstDrawnAt = performance.now();
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-waiting", "class"] });
+  });
   const page = await context.newPage();
+  // Requests for geometry and the grid, and which have finished.
+  const dataRequests = [];
+  const dataDone = new Set();
+  const isData = (u) => /\/api\/(levels\/\d+\/geometry|grid)(\?|$)/.test(new URL(u).pathname);
+  page.on("request", (r) => { if (isData(r.url())) dataRequests.push(new URL(r.url()).pathname); });
+  page.on("requestfinished", (r) => { if (isData(r.url())) dataDone.add(new URL(r.url()).pathname); });
   const errors = [];
   const basemapFailures = [];
   page.on("console", (m) => {
@@ -307,6 +516,9 @@ async function runOne(browser, size, theme) {
   page.on("response", (r) => {
     if (r.status() >= 400 && !r.url().includes(BASEMAP_HOST)) errors.push(`HTTP ${r.status()} ${r.url()}`);
   });
+
+  /** A press on a control: a tap on the phone, a click elsewhere. */
+  const act = (locator) => (phone ? locator.tap() : locator.click());
 
   const shots = [];
   await page.goto(url, { waitUntil: "domcontentloaded" });
@@ -328,6 +540,7 @@ async function runOne(browser, size, theme) {
   const first = await mapState(page);
   if (!first) fail(ctx, "the map's test hook is missing");
   else if (first.hiddenBasemapLayers.length) ok(`basemap layers hidden: ${first.hiddenBasemapLayers.join(", ")}`);
+  if (theme === "dark" && basemap === "loaded") await darkBasemap(page, ctx, "on load");
   if (basemap === "loaded") {
     // The credit must be readable: inside the window and not under the zoom buttons.
     const geo = await page.evaluate(() => {
@@ -347,7 +560,12 @@ async function runOne(browser, size, theme) {
 
   const header = (await page.locator(".top").innerText()).replace(/\s+/g, " ");
   ok(`header: ${header}`);
-  if (!/H3 resolution \d+/.test(header)) fail(ctx, "header lacks the hexagon resolution");
+  // On a phone the meta line is hidden (its facts are in the checks panel: see below).
+  const metaShown = await page.locator(".top .meta").isVisible();
+  if (phone) {
+    if (metaShown) fail(ctx, "the header's meta line is shown on a phone");
+    else ok("phone: the header's meta line is hidden");
+  } else if (!/H3 resolution \d+/.test(header)) fail(ctx, "header lacks the hexagon resolution");
   // The study area's name: the project's own label, else the country name; never "level-0".
   const project = await page.evaluate(async () => (await fetch("/api/project")).json());
   const want = expectedArea(project);
@@ -357,8 +575,64 @@ async function runOne(browser, size, theme) {
   if (title !== want.name) fail(ctx, `header title "${title}", want "${want.name}"`);
   else if (tab0 !== [want.name, want.parts].filter(Boolean).join(" ")) fail(ctx, `level-0 tab "${tab0}", want "${want.name}${want.parts ? ` ${want.parts}` : ""}"`);
   else if (/level-0/i.test(header) || /level-0/i.test(tab0)) fail(ctx, `"level-0" shown: ${header} / ${tab0}`);
-  else if (codes !== 1) fail(ctx, `country code ${project.country} shown ${codes} times in the header`);
-  else ok(`header title and level-0 tab read "${title}" / "${tab0}"; country code once`);
+  else if (phone ? codes > 1 : codes !== 1) fail(ctx, `country code ${project.country} shown ${codes} times in the header`);
+  else ok(`header title and level-0 tab read "${title}" / "${tab0}"; country code ${codes} time(s)`);
+
+  // Council 2, item 7: once the first level is drawn, the other levels' geometry and the grid are
+  // fetched in idle time, one at a time, and the Loading pill never shows for them.
+  const wantData = [...project.levels.map((l) => `/api/levels/${l.level}/geometry`), "/api/grid"];
+  const prefetched = await (async () => {
+    for (let t = 0; t < 600; t++) {
+      if (wantData.every((u) => dataDone.has(u))) return true;
+      await page.waitForTimeout(100);
+    }
+    return false;
+  })();
+  const pills = await page.evaluate(() => ({ log: window.__pillLog, first: window.__firstDrawnAt }));
+  const late = pills.log.filter((t) => pills.first !== null && t > pills.first);
+  if (!prefetched) fail(ctx, `prefetch incomplete after 60 s: requested ${JSON.stringify(dataRequests)}, finished ${JSON.stringify([...dataDone])}`);
+  else if (pills.first === null || late.length) fail(ctx, `the Loading pill showed during the prefetch: ${JSON.stringify(pills)}`);
+  else ok(`prefetched ${wantData.length} requests after the first draw with no Loading pill (pill shown ${pills.log.length} time(s) before the first draw)`);
+  const requestsBeforeLevels = dataRequests.length;
+
+  // Council 2, item 24: the "/" hint only with a fine pointer; item 15: controls take the control
+  // edge; item 11: the attribution box in the theme's colours, MapLibre's focus glow gone.
+  {
+    const hint = await page.evaluate(() => getComputedStyle(document.querySelector(".find-key")).display);
+    if (phone ? hint !== "none" : hint === "none") fail(ctx, `the "/" hint is ${hint} on the ${size.name}`);
+    else ok(`the "/" hint: ${hint} on the ${size.name}`);
+    const want = await tokenColour(page, "--border-control");
+    const edges = await page.evaluate(() => [".find input", ".chip", ".icon-btn", ".levels"].map((sel) => [sel, getComputedStyle(document.querySelector(sel)).borderTopColor]));
+    const off = edges.filter(([, c]) => c !== want);
+    if (off.length) fail(ctx, `controls without the control edge ${want}: ${JSON.stringify(off)}`);
+    else ok(`controls take the control edge (${want}): ${edges.map(([s]) => s).join(", ")}`);
+    if (basemap === "loaded") {
+      const surface = await tokenColour(page, "--surface");
+      const border = await tokenColour(page, "--border");
+      await page.locator(".maplibregl-ctrl-zoom-in").focus();
+      const a = await page.evaluate(() => {
+        const box = document.querySelector(".maplibregl-ctrl-attrib");
+        const btn = document.querySelector(".maplibregl-ctrl-attrib-button");
+        const zoom = document.querySelector(".maplibregl-ctrl-zoom-in");
+        const cs = getComputedStyle(box);
+        return {
+          bg: cs.backgroundColor, border: cs.borderTopColor, borderW: cs.borderTopWidth,
+          filter: btn ? getComputedStyle(btn).filter : null, btnBg: btn ? getComputedStyle(btn).backgroundColor : null,
+          zoomShadow: getComputedStyle(zoom).boxShadow, zoomFocused: document.activeElement === zoom,
+        };
+      });
+      await page.locator(".maplibregl-ctrl-zoom-in").blur();
+      const dark = theme === "dark";
+      const bad = [];
+      if (a.bg !== surface) bad.push(`background ${a.bg}, want ${surface}`);
+      if (a.border !== border || a.borderW !== "1px") bad.push(`border ${a.borderW} ${a.border}, want 1px ${border}`);
+      if (a.filter !== null && (dark ? a.filter !== "invert(1)" : a.filter !== "none")) bad.push(`"i" filter ${a.filter}`);
+      if (a.btnBg !== null && a.btnBg !== "rgba(0, 0, 0, 0)") bad.push(`"i" background ${a.btnBg}`);
+      if (!a.zoomFocused || a.zoomShadow !== "none") bad.push(`focused zoom button shadow ${a.zoomShadow}`);
+      if (bad.length) fail(ctx, `attribution and controls: ${bad.join("; ")}`);
+      else ok(`attribution box ${a.bg} with a 1px ${a.border} edge; "i" filter ${a.filter}; no focus glow on the zoom buttons`);
+    }
+  }
 
   // Every level, then hexagons.
   const buttons = page.locator(".level-btn");
@@ -370,17 +644,28 @@ async function runOne(browser, size, theme) {
     const b = buttons.nth(i);
     const name = (await b.innerText()).replace(/\s+/g, " ").trim();
     levelNames.push(name);
-    await b.click();
+    await act(b);
     await idle(page, ctx);
     if ((await b.getAttribute("aria-pressed")) !== "true") fail(ctx, `level ${name} not pressed after click`);
     const hash = await page.evaluate(() => location.hash);
     shots.push(await shot(page, ctx, `level-${i}`));
     ok(`level "${name}" shown; hash ${hash}`);
+    {
+      const ph = await page.locator("#find-input").getAttribute("placeholder");
+      if (/\b[Aa] [aeiouAEIOU]/.test(ph ?? "")) fail(ctx, `find placeholder "${ph}": "a" before a vowel`);
+    }
     await noSideScroll(page, ctx);
     stageHeights.push(Math.round((await rect(page, ".stage")).h));
     const st = await mapState(page);
     const order = visibleOrder(st);
     const at = (id) => order.indexOf(id);
+    // Only this level's units are shown (council 2: each level has its own layers).
+    {
+      const v = await page.evaluate(() => window.__anoraMapDebug.visibleLevel());
+      const want = i === n - 1 ? null : project.levels[i].level;
+      const right = want === null ? v.cells && v.units.length === 0 : !v.cells && v.units.length === 1 && v.units[0] === want;
+      if (!right) fail(ctx, `level "${name}": the map shows ${JSON.stringify(v)}`);
+    }
     if (i === 0) {
       // Level 0 is one outline and a fill: keep its pixels as the reference for the hexagons.
       const lngLats = await insideLngLats(page);
@@ -388,9 +673,11 @@ async function runOne(browser, size, theme) {
     }
     if (st.unitFeatures === 0 && i < n - 1) fail(ctx, `level "${name}" drew no units`);
     if (i >= 2 && i < n - 1) {
-      // A level finer than 1: levels 0 and 1 are drawn above it as context.
-      const ctxOk = at("anora-context-1") > at("anora-line") && at("anora-context-0") > at("anora-context-1")
-        && at("anora-line") >= 0 && st.contextLevels.some((c) => c.level === 0 && c.features > 0)
+      // A level finer than 1: levels 0 and 1 are drawn above it as context. (Each level has its
+      // own outline layer, anora-line-<level>, since council 2; only the shown one is visible.)
+      const line = order.find((x) => /^anora-line-\d+$/.test(x)) ?? "anora-line-?";
+      const ctxOk = at("anora-context-1") > at(line) && at("anora-context-0") > at("anora-context-1")
+        && at(line) >= 0 && st.contextLevels.some((c) => c.level === 0 && c.features > 0)
         && st.contextLevels.some((c) => c.level === 1 && c.features > 0);
       if (!ctxOk) fail(ctx, `level "${name}": parents not drawn above it: ${JSON.stringify({ order: order.filter((x) => x.startsWith("anora")), context: st.contextLevels })}`);
       else ok(`level "${name}": levels 1 and 0 drawn above it (${st.contextLevels.map((c) => `${c.level}: ${c.features}`).join(", ")})`);
@@ -416,6 +703,13 @@ async function runOne(browser, size, theme) {
   }
   if (new Set(stageHeights).size !== 1) fail(ctx, `the map changed height between levels: ${stageHeights}`);
   else ok(`the map kept its height (${stageHeights[0]} px) at every level`);
+  {
+    const during = dataRequests.slice(requestsBeforeLevels);
+    const twice = dataRequests.filter((u, k) => dataRequests.indexOf(u) !== k);
+    if (prefetched && during.length) fail(ctx, `switching levels after the prefetch requested ${JSON.stringify(during)}`);
+    else if (twice.length) fail(ctx, `requested more than once: ${JSON.stringify(twice)}`);
+    else ok(`every level and the hexagons shown without a geometry or grid request; none requested twice (${dataRequests.length} in all)`);
+  }
 
   // Back and Forward step through the levels.
   await page.goBack();
@@ -426,6 +720,89 @@ async function runOne(browser, size, theme) {
   const fwd = await page.evaluate(() => [...document.querySelectorAll(".level-btn")].findIndex((b) => b.getAttribute("aria-pressed") === "true"));
   if (back !== n - 2 || fwd !== n - 1) fail(ctx, `Back/Forward: level ${back} then ${fwd}, want ${n - 2} then ${n - 1}`);
   else ok("Back and Forward step between levels");
+
+  // Council 2, item 4: a level already visited is shown at once, and no frame shows another
+  // level's units under its tab. Every animation frame for 1 s after the press is recorded.
+  const levelOfTab = (k) => (k === n - 1 ? "hexagons" : project.levels[k].level);
+  for (const k of [1, n - 2]) {
+    if (k < 0 || k >= n - 1) continue;
+    await page.evaluate(() => {
+      window.__revisit = [];
+      const loop = () => {
+        const pressed = [...document.querySelectorAll(".level-btn")].findIndex((b) => b.getAttribute("aria-pressed") === "true");
+        const v = window.__anoraMapDebug.visibleLevel();
+        window.__revisit.push({ t: performance.now(), pressed, units: v.units, cells: v.cells });
+        if (window.__revisit.length < 400) window.__revisitRaf = requestAnimationFrame(loop);
+      };
+      window.__revisitRaf = requestAnimationFrame(loop);
+    });
+    await act(buttons.nth(k));
+    await page.waitForTimeout(1000);
+    const frames = await page.evaluate(() => { cancelAnimationFrame(window.__revisitRaf); return window.__revisit; });
+    await idle(page, ctx);
+    const want = levelOfTab(k);
+    const under = frames.filter((f) => f.pressed === k);
+    const wrong = under.filter((f) => f.cells || f.units.length !== 1 || f.units[0] !== want);
+    const firstRight = under.findIndex((f) => !f.cells && f.units.length === 1 && f.units[0] === want);
+    if (!under.length) fail(ctx, `revisit of "${levelNames[k]}": the tab was never pressed in the recorded frames`);
+    else if (wrong.length) fail(ctx, `revisit of "${levelNames[k]}": ${wrong.length} of ${under.length} frames under its tab show ${JSON.stringify(wrong[0])}`);
+    else ok(`revisit of "${levelNames[k]}": its units shown from the first frame its tab was pressed (${under.length} frames, first right ${firstRight})`);
+  }
+
+  // Council 2, item 12: at the opening view, each level's outlines fade by the size of its median
+  // unit on screen: none under 8 px, so a dense level does not draw a mesh; levels 0 and 1 (large
+  // units) keep theirs. (Read from MapLibre's own evaluation of the layer at this zoom.)
+  {
+    const b = project.bounds;
+    await page.evaluate(([l, x, y, z]) => { location.hash = `level=${l}&at=${x},${y}&z=${z}`; },
+      [levelOfTab(n - 2), first.lng.toFixed(5), first.lat.toFixed(5), first.zoom.toFixed(3)]);
+    await idle(page, ctx);
+    const st = await mapState(page);
+    const rows = Object.keys(st.medianUnitPx).map((l) => ({ l: Number(l), px: st.medianUnitPx[l], op: st.lineOpacity[l] }));
+    const bad = rows.filter((r) => r.op === null || (r.px <= 8 && r.op > 0.001) || (r.px >= 20 && r.op < 0.05) || (r.l <= 1 && !(r.op > 0)));
+    const msg = `outline opacity at the opening view (zoom ${st.zoom.toFixed(2)}): ${rows.map((r) => `level ${r.l} median unit ${r.px} px -> ${r.op === null ? "?" : r.op.toFixed(3)}`).join("; ")}`;
+    if (bad.length || rows.length < n - 1 || !b) fail(ctx, msg);
+    else ok(msg);
+    await stillness(page, ctx, `"${levelNames[n - 2]}" at the opening view`);
+
+    // A tap on a crowded place zooms in about it and selects nothing.
+    if (phone) {
+      const sb = await page.locator(".maplibregl-canvas").boundingBox();
+      let spot = null;
+      for (let j = 2; j < 10 && !spot; j++) {
+        for (let i = 2; i < 8 && !spot; i++) {
+          const pt = [(sb.width * i) / 10, (sb.height * j) / 12];
+          const u = await page.evaluate((q) => window.__anoraMapDebug.underFinger(q), pt);
+          if (u.units > 1 && u.zoom) spot = pt;
+        }
+      }
+      if (!spot) fail(ctx, "no crowded place found at the opening view to test a tap");
+      else {
+        const z0 = st.zoom;
+        await page.touchscreen.tap(sb.x + spot[0], sb.y + spot[1]);
+        await page.waitForTimeout(600);
+        await idle(page, ctx);
+        const z1 = (await mapState(page)).zoom;
+        const card = await page.locator(".dock-right").count();
+        if (card || !(z1 - z0 > 1.8 && z1 - z0 < 2.2)) fail(ctx, `a crowded tap at (${spot.map(Math.round)}) ${card ? "opened a card" : "did not select"}; zoom ${z0.toFixed(2)} -> ${z1.toFixed(2)}`);
+        else ok(`a crowded tap zoomed in (${z0.toFixed(2)} -> ${z1.toFixed(2)}) and selected nothing`);
+        shots.push(await shot(page, ctx, "crowded-tap"));
+      }
+    }
+  }
+
+  // Council 2, item 10: the hexagons stay built while another level is shown, and are the same
+  // deck.gl layer (no new tessellation) when they come back.
+  {
+    const away = (await mapState(page)).cells;
+    await act(buttons.nth(n - 1));
+    await idle(page, ctx);
+    const back = (await mapState(page)).cells;
+    if (!away.mounted || away.visible || !back.mounted || !back.visible || away.token !== back.token) {
+      fail(ctx, `hexagons not kept across leaving and returning: away ${JSON.stringify(away)}, back ${JSON.stringify(back)}`);
+    } else ok(`hexagons kept while away (hidden) and shown again as the same layer (${back.token})`);
+    await stillness(page, ctx, "the hexagons");
+  }
 
   // A link with a unit and no view, pasted into the open tab: the card opens and the map fits it.
   // (India's level 1 has units with alternative names: one of them is used, to check how those show.)
@@ -454,7 +831,7 @@ async function runOne(browser, size, theme) {
   }
 
   // A unit at the finest admin level: hover, click, read the card.
-  await buttons.nth(n - 2).click();
+  await act(buttons.nth(n - 2));
   await idle(page, ctx);
   // The tooltip at the stage's bottom-right corner must flip and stay inside: first the map is
   // moved (through the address) to zoom 9 at the middle of the study area, so units fill it.
@@ -484,8 +861,14 @@ async function runOne(browser, size, theme) {
     if (tt[0] && !String(tt[1]).startsWith("Hexagon")) h = { x: under[0], y: under[1], title: tt[0], sub: tt[1] };
     else ok("no unit where the card opens; the clicked unit is elsewhere");
     const clickedLngLat = (await page.evaluate(([x, y]) => window.__anoraMapDebug.toLngLat([[x, y]]), [h.x - sbox.x, h.y - sbox.y]))[0];
-    await page.mouse.move(h.x, h.y);
-    await page.mouse.click(h.x, h.y);
+    if (phone) {
+      // A tap selects only a unit that fills the finger; else it zooms in about the tap, which
+      // keeps the unit under the same point, so tapping again comes to it.
+      await tapUntil(page, ctx, h.x, h.y, "the unit", "unit");
+    } else {
+      await page.mouse.move(h.x, h.y);
+      await page.mouse.click(h.x, h.y);
+    }
     await page.waitForFunction(() => {
       const t = document.querySelector(".card h2")?.textContent;
       return t && t !== "Loading";
@@ -499,7 +882,7 @@ async function runOne(browser, size, theme) {
     }));
     if (card.title !== h.title) fail(ctx, `card title ${card.title} != hovered ${h.title}`);
     if (!card.facts.some((f) => /^Area [\d,]+(\.\d+)? km²$/.test(f))) fail(ctx, `no area fact: ${card.facts}`);
-    if (!card.facts.some((f) => /^Hexagon cells [\d,]+$/.test(f))) fail(ctx, `no hexagon count: ${card.facts}`);
+    if (!card.facts.some((f) => /^Hexagons [\d,]+$/.test(f))) fail(ctx, `no hexagon count: ${card.facts}`);
     ok(`card: ${JSON.stringify(card)}`);
     await idle(page, ctx);
     // The clicked place is not left under the card.
@@ -514,6 +897,71 @@ async function runOne(browser, size, theme) {
     ok(`selected unit ring: ${(await mapState(page)).ring ? "shown (the unit is under 20 px)" : "not shown"}`);
     shots.push(await shot(page, ctx, "card"));
     await noSideScroll(page, ctx);
+    await noCellWord(page, ctx, "unit card");
+    // Council 2, item 22: the sheet fades in, except under reduced motion (the dark runs).
+    {
+      const anim = await page.evaluate(() => getComputedStyle(document.querySelector(".sheet")).animationName);
+      if (theme === "dark" ? anim !== "none" : anim !== "sheet-in") fail(ctx, `sheet animation ${anim} (reduced motion ${theme === "dark"})`);
+      else ok(`sheet animation: ${anim}`);
+    }
+    // Council 2, items 6 and 13, phone: the card's sheet grows by its button and by a drag on its
+    // handle, rests at three heights, and the selection is centred in the map left uncovered.
+    if (phone) {
+      const sel = await page.evaluate(async () => {
+        const h = new URLSearchParams(location.hash.slice(1));
+        const c = await (await fetch(`/api/units/${encodeURIComponent(h.get("unit"))}?level=${h.get("level")}`)).json();
+        const b = c.unit.bbox;
+        return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+      });
+      const before = await sheetState(page);
+      await page.locator(".sheet-grow").tap();
+      await page.waitForTimeout(500);
+      await idle(page, ctx);
+      const grown = await sheetState(page);
+      const [[px, py]] = await page.evaluate((ll) => window.__anoraMapDebug.toPoint([ll]), sel);
+      const y = grown.stageTop + py;
+      const mid = grown.stageTop + 24 + (grown.top - 24 - grown.stageTop - 24) / 2;
+      if (before.snap !== "half" || grown.snap !== "full") fail(ctx, `the grow button: ${before.snap} -> ${grown.snap}, want half -> full`);
+      else if (!(y > grown.stageTop && y < grown.top) || Math.abs(y - mid) > 30 || Math.abs(px - 390 / 2) > 30) {
+        fail(ctx, `after the sheet grew the selection's centre is at (${Math.round(px)}, ${Math.round(y)}); the uncovered map runs ${Math.round(grown.stageTop)}-${Math.round(grown.top)} (middle ${Math.round(mid)})`);
+      } else ok(`the sheet grew (half -> full, ${Math.round(before.height)} -> ${Math.round(grown.height)} px) and the selection's centre is at y ${Math.round(y)}, the middle of the uncovered map (${Math.round(mid)})`);
+      shots.push(await shot(page, ctx, "card-full"));
+      const heights = (st) => ({ peek: Math.round(st.stageH * 0.25), half: Math.round(st.stageH * 0.5), full: Math.max(Math.round(st.stageH * 0.5), Math.round(st.stageH - 120)) });
+      const handle = await rect(page, ".sheet-handle");
+      if (!handle || handle.h < 16) fail(ctx, `no drag handle on the phone's sheet: ${JSON.stringify(handle)}`);
+      else {
+        await touchDrag(page, handle.x + handle.w / 2, handle.y + handle.h / 2, grown.stageBottom - 20);
+        await page.waitForTimeout(400);
+        const down = await sheetState(page);
+        const h2 = await rect(page, ".sheet-handle");
+        await touchDrag(page, h2.x + h2.w / 2, h2.y + h2.h / 2, down.stageTop + down.stageH * 0.5);
+        await page.waitForTimeout(400);
+        const up = await sheetState(page);
+        const hs = heights(up);
+        if (down.snap !== "peek" || up.snap !== "half" || down.height > hs.peek + 2 || up.height > hs.half + 2) {
+          fail(ctx, `drag on the handle: down -> ${down.snap} (${Math.round(down.height)} px), up to the middle -> ${up.snap} (${Math.round(up.height)} px); heights ${JSON.stringify(hs)}`);
+        } else ok(`drag on the handle: down -> peek (${Math.round(down.height)} px), up to the middle -> half (${Math.round(up.height)} px)`);
+        // The button steps through the same heights: half -> full -> peek -> half.
+        const steps = [];
+        for (let k = 0; k < 3; k++) {
+          await page.locator(".sheet-grow").tap();
+          await page.waitForTimeout(250);
+          steps.push((await sheetState(page)).snap);
+        }
+        if (steps.join(",") !== "full,peek,half") fail(ctx, `the grow button steps ${steps}, want full,peek,half`);
+        else ok(`the grow button steps half -> ${steps.join(" -> ")}`);
+        // The content still scrolls inside the sheet.
+        const scrolls = await page.evaluate(() => {
+          const b = document.querySelector(".sheet-body");
+          if (!b || b.scrollHeight <= b.clientHeight) return null;
+          b.scrollTop = 40;
+          return b.scrollTop;
+        });
+        if (scrolls === 0) fail(ctx, "the sheet's content does not scroll");
+        else ok(`the sheet's content ${scrolls === null ? "fits (no scroll needed)" : "scrolls inside the sheet"}`);
+      }
+      await idle(page, ctx);
+    }
     const hash = await page.evaluate(() => location.hash);
     if (!hash.includes("unit=")) fail(ctx, `hash lacks the unit: ${hash}`);
 
@@ -529,7 +977,7 @@ async function runOne(browser, size, theme) {
     if (await anc.count()) {
       const parent = anc.last();
       const pname = await parent.textContent();
-      await parent.click();
+      await act(parent);
       await page.waitForFunction((t) => document.querySelector(".card h2")?.textContent === t, pname, { timeout: 10000 })
         .then(() => ok(`ancestor link opened "${pname}"`))
         .catch(() => fail(ctx, `ancestor link ${pname} did not open its card`));
@@ -552,7 +1000,7 @@ async function runOne(browser, size, theme) {
     else ok("Esc closed the card; focus is on the map");
 
     // The find box, by keyboard: back at the unit's level, type its name, press Enter.
-    await buttons.nth(n - 2).click();
+    await act(buttons.nth(n - 2));
     await idle(page, ctx);
     const target = hits[0].title;
     // Case and accents do not matter.
@@ -586,8 +1034,8 @@ async function runOne(browser, size, theme) {
     if (!note) fail(ctx, `no-match not announced (live region: ${JSON.stringify(await said(page))})`);
     else ok(`no-match announced: ${JSON.stringify(await said(page))}`);
     await page.locator("#find-input").press("Escape");
-    // Both sheets open (side by side on a wide screen): Esc closes the one with focus.
-    if (size.width >= 720) {
+    // Both sheets open (side by side from 1024 px): Esc closes the one with focus.
+    if (size.width >= 1024) {
       await page.locator(".chip").click();
       await page.waitForFunction(() => document.activeElement?.id === "checks-title", null, { timeout: 5000 }).catch(() => {});
       await page.keyboard.press("Escape");
@@ -600,13 +1048,30 @@ async function runOne(browser, size, theme) {
   }
 
   // A hexagon.
-  await buttons.nth(n - 1).click();
+  await act(buttons.nth(n - 1));
   await idle(page, ctx);
   const hex = await scan(page, (t, s) => s.startsWith("Hexagon"), 1, 40);
+  if (hex.length) {
+    // The hexagon is then pointed at in its middle, which the hover must name too: a grid point
+    // can fall within a pixel or two of an edge, where the hexagon drawn (straight edges between
+    // its corners) and the cell containing the point (H3's curved edges) can differ, and where
+    // zooming in (a phone's taps) can tip it to the neighbour. On software WebGL the hover
+    // catches up slowly, so it is given up to 8 s.
+    const [lat, lng] = h3.cellToLatLng(hex[0].title);
+    const [[cx, cy]] = await pagePoints(page, [[lng, lat]]);
+    await page.mouse.move(cx, cy);
+    const named = await page.waitForFunction((t) => document.querySelector(".tooltip .tt-title")?.textContent === t, hex[0].title, { timeout: 8000 })
+      .then(() => true, () => false);
+    const now = await page.evaluate(() => document.querySelector(".tooltip .tt-title")?.textContent ?? null);
+    if (!named) fail(ctx, `the hover at the middle of hexagon ${hex[0].title} names ${now}`);
+    else ok(`the hover at the middle of hexagon ${hex[0].title} names it`);
+    Object.assign(hex[0], { x: cx, y: cy });
+  }
   if (!hex.length) {
     fail(ctx, "no hexagon under the pointer");
   } else {
-    await page.mouse.click(hex[0].x, hex[0].y);
+    if (phone) await tapUntil(page, ctx, hex[0].x, hex[0].y, "the hexagon", "cell", project.grid.h3_res);
+    else await page.mouse.click(hex[0].x, hex[0].y);
     await page.waitForSelector(".card .lineage", { timeout: 10000 }).catch(() => {});
     const hc = await page.evaluate(() => ({
       kicker: document.querySelector(".card .kicker")?.textContent,
@@ -622,7 +1087,10 @@ async function runOne(browser, size, theme) {
     if (!hc.facts.some((f) => f.startsWith("Assigned"))) fail(ctx, "hexagon card does not say how it was assigned");
     if (hc.lineage.length < 2) fail(ctx, `hexagon card lists ${hc.lineage.length} containing units`);
     ok(`hexagon card: ${JSON.stringify(hc)}`);
+    if (/\bcells?\b/i.test(hex[0].sub)) fail(ctx, `hexagon tooltip says "cell": ${hex[0].sub}`);
+    else ok(`hexagon tooltip: "${hex[0].sub}"`);
     shots.push(await shot(page, ctx, "hexagon-card"));
+    await noCellWord(page, ctx, "hexagon card");
     await noSideScroll(page, ctx);
     // Zoomed out until the selected cell is a few pixels wide, it must be marked by the ring.
     // (By keyboard: on a phone the card's sheet covers the zoom buttons.)
@@ -656,7 +1124,8 @@ async function runOne(browser, size, theme) {
     const corner = await page.evaluate(() => window.__anoraMapDebug.toLngLat([[16, 16]])[0]);
     const b = project.bounds;
     if (b && (corner[0] < b[0] || corner[0] > b[2] || corner[1] < b[1] || corner[1] > b[3])) {
-      await page.mouse.click(st.x + 16, st.y + 16);
+      if (phone) await page.touchscreen.tap(st.x + 16, st.y + 16);
+      else await page.mouse.click(st.x + 16, st.y + 16);
       await page.waitForTimeout(300);
       if (await page.locator(".card").count()) fail(ctx, "a click on empty map left the card open");
       else ok("a click on empty map cleared the selection");
@@ -682,7 +1151,7 @@ async function runOne(browser, size, theme) {
   }
 
   // Checks panel.
-  await page.locator(".chip").click();
+  await act(page.locator(".chip"));
   await page.waitForSelector(".check", { timeout: 60000 });
   const rows = await page.evaluate(() => [...document.querySelectorAll(".check")].map((li) => ({
     name: li.querySelector("h3")?.textContent,
@@ -713,15 +1182,33 @@ async function runOne(browser, size, theme) {
     const missing = ids.filter((id) => !(saText ?? "").includes(id));
     if (!saText || missing.length) fail(ctx, `study area not listed in the checks panel (missing ${missing})`);
     else ok(`study area listed: ${JSON.stringify(saText.replace(/\s+/g, " "))}`);
-    const header = await page.locator(".top .meta").innerText();
-    if (!/Study area: /.test(header)) fail(ctx, "the header does not mention the study area");
+    const header = await page.locator(phone ? ".about-frame" : ".top .meta").innerText();
+    if (!/Study area: /.test(header)) fail(ctx, `the ${phone ? "checks panel's About this frame" : "header"} does not mention the study area`);
   } else if (saText) {
     fail(ctx, "a study area is shown but the server reports none");
   } else {
     ok("no study area recorded; none shown");
   }
+  // Council 2, item 14: on a phone the header's facts open the checks panel; not on the desktop.
+  {
+    const about = await page.evaluate(() => {
+      const el = document.querySelector(".about-frame");
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const first = document.querySelector("#checks-panel .sheet-body")?.firstElementChild;
+      return { shown: r.height > 0, text: el.innerText.replace(/\s+/g, " "), first: first === el };
+    });
+    if (phone) {
+      const want = ["About this frame", "Boundaries: ", "H3 resolution ", project.country];
+      const miss = want.filter((w) => !(about?.text ?? "").includes(w));
+      if (!about?.shown || !about.first || miss.length) fail(ctx, `About this frame on the phone: ${JSON.stringify(about)}; missing ${JSON.stringify(miss)}`);
+      else ok(`About this frame at the top of the checks panel: "${about.text}"`);
+    } else if (about?.shown) fail(ctx, "About this frame is shown on the desktop");
+    else ok("About this frame hidden on the desktop (the header has the facts)");
+  }
   shots.push(await shot(page, ctx, "checks"));
   await noSideScroll(page, ctx);
+  await noCellWord(page, ctx, "checks panel");
   await page.keyboard.press("Escape");
 
   // Keyboard: the first control takes focus with a visible ring.
@@ -744,6 +1231,34 @@ async function runOne(browser, size, theme) {
     else ok("every control at least 44 px");
   }
 
+  // Council 2, item 9: a theme switch keeps the frame on screen. At the finest level, every frame
+  // MapLibre renders while the theme switches there and back must still show the units under a
+  // set of points inside the study area (a switch that discarded the sources drew frames
+  // without them for 150-250 ms).
+  if (size.name === "desktop" && basemap === "loaded") {
+    await act(buttons.nth(n - 2));
+    await idle(page, ctx);
+    const box = await page.locator(".maplibregl-canvas").boundingBox();
+    const all = await pagePoints(page, await insideLngLats(page));
+    const pts = all.filter((_, k) => k % Math.max(1, Math.floor(all.length / 16)) === 0).slice(0, 16)
+      .map(([x, y]) => [x - box.x, y - box.y]);
+    for (const step of ["there", "back"]) {
+      await page.evaluate((q) => window.__anoraMapDebug.probeStart(q), pts);
+      await page.locator(".actions .icon-btn").click();
+      await page.waitForTimeout(800);
+      await idle(page, ctx);
+      const frames = await page.evaluate(() => window.__anoraMapDebug.probeStop());
+      const worst = Math.min(...frames);
+      const to = await page.evaluate(() => window.__anoraMapDebug.state().basemap?.theme);
+      if (pts.length < 4 || frames.length < 2 || worst < pts.length) {
+        fail(ctx, `theme switch to ${to}: ${frames.length} frames; the fewest showed the frame at ${worst} of ${pts.length} points: ${JSON.stringify(frames.slice(0, 40))}`);
+      } else ok(`theme switch to ${to}: all ${frames.length} rendered frames showed the frame at all ${pts.length} points`);
+      if (to === "dark") await darkBasemap(page, ctx, "after switching to dark");
+    }
+    await act(buttons.nth(n - 1));
+    await idle(page, ctx);
+  }
+
   // The theme toggle: flips the theme and is remembered across a reload.
   if (size.name === "desktop") {
     const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -757,6 +1272,22 @@ async function runOne(browser, size, theme) {
       if (c !== 1) fail(ctx, `${c} attribution controls after switching the theme; want exactly 1`);
       else ok("1 attribution control after switching the theme");
       shots.push(await shot(page, ctx, "theme-switched"));
+      // The hexagons (deck.gl) still draw and answer the pointer after the switch.
+      const pressed = await page.evaluate(() => document.querySelector('.level-btn[aria-pressed="true"]')?.textContent ?? "");
+      if (/Hexagons/.test(pressed)) {
+        // One hover at the middle of the map, where the hexagon found by its id was fitted (a
+        // full scan costs minutes under software WebGL).
+        const cb = await page.locator(".maplibregl-canvas").boundingBox();
+        const cx = cb.x + cb.width / 2, cy = cb.y + cb.height / 2;
+        await page.mouse.move(cx - 3, cy);
+        await page.mouse.move(cx, cy);
+        const t = await page.waitForFunction(() => {
+          const sub = document.querySelector(".tooltip .tt-sub")?.textContent ?? "";
+          return sub.startsWith("Hexagon") ? document.querySelector(".tooltip .tt-title")?.textContent : false;
+        }, null, { timeout: 8000 }).then((h) => h.jsonValue(), () => null);
+        if (!t) fail(ctx, "after a theme switch no hexagon answers the pointer at the middle of the map");
+        else ok(`after a theme switch the hexagons still answer the pointer ("${t}")`);
+      }
     }
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForSelector(".level-btn");
@@ -766,7 +1297,44 @@ async function runOne(browser, size, theme) {
     await page.evaluate(() => { try { localStorage.clear(); } catch { /* */ } });
   }
 
+  // Council 2, item 14: a phone held sideways (844 x 390, touch): no meta line, the level tabs and
+  // the find box on one row, the map fills the rest with no page scroll.
+  if (phone) {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(500);
+    await idle(page, ctx);
+    const m = await page.evaluate(() => {
+      const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+      const se = document.scrollingElement;
+      return {
+        meta: getComputedStyle(document.querySelector(".top .meta")).display,
+        levelsTop: r(".levels").top, levelsBottom: r(".levels").bottom, findTop: r(".find").top, findBottom: r(".find").bottom,
+        stage: Math.round(r(".stage").height), stageBottom: Math.round(r(".stage").bottom),
+        sh: se.scrollHeight, ch: se.clientHeight, sw: se.scrollWidth, cw: se.clientWidth,
+      };
+    });
+    const oneRow = m.findTop < m.levelsBottom && m.levelsTop < m.findBottom;
+    if (m.meta !== "none" || !oneRow || m.sh > m.ch || m.sw > m.cw || m.stage < 200 || m.stageBottom > 390) fail(ctx, `at 844 x 390 (touch): ${JSON.stringify(m)}`);
+    else ok(`at 844 x 390 (touch): meta hidden, tabs and find on one row, the map ${m.stage} px tall, no page scroll`);
+    shots.push(await shot(page, ctx, "landscape"));
+  }
+
   if (size.name === "desktop" && theme === "light") await extraDesktop(context, ctx, project);
+
+  // A page opened straight at the hexagons, zoomed in: once idle, the map stops drawing even
+  // while the app fetches the other levels in idle time (council 2, fault 1: each level handed to
+  // the map there cost a redraw of every cell, seconds on software WebGL).
+  {
+    const b = project.bounds;
+    const p3 = await context.newPage();
+    try {
+      await p3.goto(`${url}#level=hexagons&at=${((b[0] + b[2]) / 2).toFixed(4)},${((b[1] + b[3]) / 2).toFixed(4)}&z=8`, { waitUntil: "domcontentloaded" });
+      await p3.waitForSelector(".maplibregl-canvas", { timeout: 30000 });
+      await stillness(p3, ctx, "a page opened at the hexagons, zoom 8");
+    } finally {
+      await p3.close();
+    }
+  }
 
   if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);
   else ok("no console errors");
@@ -782,7 +1350,10 @@ async function extraDesktop(context, ctx, project) {
     source: "file", note: null,
     rows: [
       { check: "parents", measured: "0 units without exactly one parent", reference: "r", result: "pass", detail: "" },
-      { check: "coverage", measured: "level 1: gaps -0.0 km2 (0.0000%); level 2: gaps 12345.6 km2 (0.0100%)", reference: "below 0.01% of 876134.0 km2", result: "FAIL", detail: "" },
+      // As the server now writes it: its own separators and km²; a GADM name "n.a. ( 2304)" and a
+      // bare 12345 that the page must show unaltered.
+      { check: "coverage", measured: "states: gaps 0.0 km² (0.0000%); taluks: gaps 12,345.6 km² (0.0100%); 2 islands: n.a. ( 2304) (taluk, 'IND.1.1.1_1'), n.a. ( 1087) (taluk, 'IND.11.14.10_1'); 12345 rows", reference: "below 0.01% of 876,134.0 km²", result: "FAIL", detail: "" },
+      { check: "ids_and_geometry", measured: "745 units; 0 problems", reference: "r", result: "pass", detail: "" },
       { check: "distortion", measured: "worst linear scale error 2.1%", reference: "below 2%", result: "warn", detail: "projection: +proj=laea +lat_0=30 +lon_0=69 +datum=WGS84 +units=m +no_defs" },
     ],
   };
@@ -793,6 +1364,13 @@ async function extraDesktop(context, ctx, project) {
     await page.waitForSelector(".level-btn", { timeout: 30000 });
     await idle(page, ctx);
     const chip = (await page.locator(".chip").innerText()).replace(/\s+/g, " ");
+    // A FAIL is announced as the checks arrive: one sentence break, no doubled colon.
+    const announced = await page.waitForFunction(() => {
+      const t = document.querySelector('[role="status"][aria-live="polite"]')?.textContent ?? "";
+      return t.startsWith("Frame checks") ? t : false;
+    }, null, { timeout: 10000 }).then((h) => h.jsonValue(), () => null);
+    if (announced !== "Frame checks finished. Coverage: FAIL, 1 more. 1 FAIL, 1 warn, 2 pass.") fail(ctx, `checks announcement ${JSON.stringify(announced)}`);
+    else ok(`checks announced: "${announced}"`);
     await page.locator(".chip").click();
     await page.waitForSelector(".check");
     const got = await page.evaluate(() => ({
@@ -802,26 +1380,39 @@ async function extraDesktop(context, ctx, project) {
     }));
     const bad = [];
     if (chip !== "Coverage: FAIL, 1 more") bad.push(`chip "${chip}"`);
-    if (got.order.join(",") !== "Coverage,Distortion,Parents") bad.push(`order ${got.order}`);
-    if (/-0\.0\b|\bkm2\b/.test(got.text)) bad.push("-0.0 or km2 shown");
-    if (!got.text.includes("12,345.6 km²") || !got.text.includes("876,134.0 km²")) bad.push("numbers without separators");
+    if (got.order.join(",") !== "Coverage,Distortion,Parents,IDs and geometry") bad.push(`order ${got.order}`);
+    for (const w of ["12,345.6 km²", "876,134.0 km²", "n.a. ( 2304) (taluk, 'IND.1.1.1_1')", "n.a. ( 1087)", "12345 rows"]) {
+      if (!got.text.includes(w)) bad.push(`"${w}" not shown as the server wrote it`);
+    }
     if (!got.code?.startsWith("+proj=laea")) bad.push("PROJ string not set apart");
     if (bad.length) fail(ctx, `made-up checks: ${bad.join("; ")}: ${got.text.slice(0, 400)}`);
     else ok(`made-up checks: chip "${chip}", order ${got.order}, PROJ string in code`);
     await page.keyboard.press("Escape");
 
-    // 760 px: a card and the checks panel side by side must not overlap.
+    // Council 2, item 13: below 1024 px one sheet at a time (at 760 px, opening the checks closes
+    // the card); from 1024 px a card and the checks panel sit side by side without overlapping.
+    // (Council 1 checked the two side by side at 760 px; that width now shows one.)
     await page.setViewportSize({ width: 760, height: 900 });
     const u = (await page.evaluate(async () => (await fetch("/api/levels/1/units")).json()))[0];
     await page.evaluate((id) => { location.hash = `level=1&unit=${encodeURIComponent(id)}`; }, u.unit_id);
     await page.waitForSelector(".card .facts", { timeout: 15000 }).catch(() => {});
     await page.locator(".chip").click();
     await page.waitForSelector("#checks-panel");
+    const one = await page.evaluate(() => ({ docks: document.querySelectorAll(".dock").length, card: !!document.querySelector(".card") }));
+    if (one.docks !== 1 || one.card) fail(ctx, `at 760 px opening the checks left ${JSON.stringify(one)}; want the checks alone`);
+    else ok("at 760 px opening the checks closed the card: one sheet");
+    await shot(page, ctx, "760-one-sheet");
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.evaluate((id) => { location.hash = `level=1&unit=${encodeURIComponent(id)}`; }, u.unit_id);
+    await page.waitForSelector(".card .facts", { timeout: 15000 }).catch(() => {});
+    await page.locator(".chip").click();
+    await page.waitForSelector("#checks-panel");
     const l = await rect(page, ".dock-left");
     const r = await rect(page, ".dock-right");
-    if (!l || !r || l.right > r.x) fail(ctx, `at 760 px the sheets overlap: ${JSON.stringify({ l, r })}`);
-    else ok(`at 760 px the sheets sit side by side (${Math.round(l.right)} <= ${Math.round(r.x)})`);
-    await shot(page, ctx, "760-both-sheets");
+    if (!l || !r || l.right > r.x) fail(ctx, `at 1024 px the sheets overlap or one is missing: ${JSON.stringify({ l, r })}`);
+    else ok(`at 1024 px the sheets sit side by side (${Math.round(l.right)} <= ${Math.round(r.x)})`);
+    await shot(page, ctx, "1024-both-sheets");
 
     // 320 x 200 (1280 x 800 at 400 %): the page scrolls, the map keeps a usable height.
     await page.setViewportSize({ width: 320, height: 200 });
@@ -840,12 +1431,13 @@ async function extraDesktop(context, ctx, project) {
     await context.unroute("**/api/checks");
   }
 
-  // A level whose geometry fails once: the previous level stays drawn, the failure is shown with
-  // Try again, and Try again draws the level.
+  // A level whose geometry fails: the previous level stays drawn, the failure is shown with Try
+  // again, and Try again draws the level. (Every request for it fails until Try again is pressed:
+  // since council 2 the level is first asked for by the idle-time prefetch, whose failure is
+  // dropped, so a single failure would never reach the reader.)
   let failNext = true;
   await context.route("**/api/levels/2/geometry", (route) => {
     if (!failNext) return route.continue();
-    failNext = false;
     return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "made-up failure" }) });
   });
   const p2 = await context.newPage();
@@ -859,6 +1451,7 @@ async function extraDesktop(context, ctx, project) {
     if (!shown) fail(ctx, "a failed level shows no Try again");
     else if (during.level !== 1 || during.unitFeatures === 0) fail(ctx, `while level 2 failed the map shows ${JSON.stringify({ level: during.level, units: during.unitFeatures })}, not level 1`);
     else {
+      failNext = false;
       await p2.locator(".pill-error .btn").click();
       await idle(p2, ctx);
       const after = await mapState(p2);
@@ -868,6 +1461,25 @@ async function extraDesktop(context, ctx, project) {
   } finally {
     await p2.close();
     await context.unroute("**/api/levels/2/geometry");
+  }
+
+  // Council 2, item 17: a request that gets no answer (the server stopped) says so, and what to
+  // do, with no request path and no "Failed to fetch".
+  await context.route("**/api/units/**", (route) => route.abort("connectionrefused"));
+  const p3 = await context.newPage();
+  try {
+    await p3.goto(url, { waitUntil: "domcontentloaded" });
+    await p3.waitForSelector(".level-btn", { timeout: 30000 });
+    const u = (await p3.evaluate(async () => (await fetch("/api/levels/1/units")).json()))[0];
+    await p3.evaluate((id) => { location.hash = `level=1&unit=${encodeURIComponent(id)}`; }, u.unit_id);
+    const text = await p3.waitForSelector(".card .failure", { timeout: 15000 }).then((h) => h.innerText(), () => null);
+    const want = "The card could not be loaded: the Anora server did not answer; check that `anora open` is still running, then try again";
+    if (!text || !text.includes(want) || /\/api\/|Failed to fetch/i.test(text)) fail(ctx, `network failure reads ${JSON.stringify(text)}`);
+    else ok(`network failure reads "${text.replace(/\s+/g, " ")}"`);
+    await shot(p3, ctx, "network-failure");
+  } finally {
+    await p3.close();
+    await context.unroute("**/api/units/**");
   }
 }
 
