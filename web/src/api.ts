@@ -20,6 +20,16 @@ export interface Project {
   meta: Record<string, unknown>;
   /** build/frame/study_area.json as anora.project writes it; null when the frame has none. */
   study_area: StudyArea | null;
+  /** The licence and the pinned downloads (sources.tsv); null for a bare frame folder. */
+  boundaries?: Boundaries | null;
+}
+
+export interface Boundaries {
+  licence: string;
+  redistributable: boolean;
+  /** The analysis CRS (areas and distances), as a PROJ string. */
+  crs: string;
+  sources: { key: string; url: string; sha256: string; fetched: string; publisher: string; licence: string; licence_url: string }[];
 }
 
 export interface StudyArea {
@@ -92,12 +102,14 @@ export const SERVER_DID_NOT_ANSWER =
 /** A request to the server. A failure is thrown as an Error whose message is for the reader: the
  * server's own detail, or its status, or SERVER_DID_NOT_ANSWER; never the request path, which is
  * written to the console instead. */
-async function get<T>(path: string): Promise<T> {
+async function get<T>(path: string, timeoutMs: number | null = REQUEST_LIMIT_MS): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(path, { headers: { Accept: "application/json" } });
+    // A time limit, so a stalled answer ends in a message and "Try again" makes a new request.
+    r = await fetch(path, { headers: { Accept: "application/json" }, signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined });
   } catch (e) {
     console.error(`GET ${path} failed:`, e);
+    if ((e as Error).name === "TimeoutError") throw new Error(`the server took more than ${timeoutMs! / 1000} s to answer; try again`);
     throw new Error(SERVER_DID_NOT_ANSWER);
   }
   if (!r.ok) {
@@ -114,6 +126,8 @@ async function get<T>(path: string): Promise<T> {
   return (await r.json()) as T;
 }
 
+const REQUEST_LIMIT_MS = 60_000;
+
 export const api = {
   project: () => get<Project>("/api/project"),
   units: (level: number) => get<UnitRow[]>(`/api/levels/${level}/units`),
@@ -124,7 +138,8 @@ export const api = {
   // The server answers {source, rows, note} (rows read from the build's checks file, or computed);
   // an older server answered the bare list. Either way the caller gets the rows.
   checks: () =>
-    get<CheckRow[] | { source: string; rows: CheckRow[]; note: string | null }>("/api/checks").then((r) =>
+    // No time limit: when the build's checks file is stale the server runs the checks (minutes for India).
+    get<CheckRow[] | { source: string; rows: CheckRow[]; note: string | null }>("/api/checks", null).then((r) =>
       Array.isArray(r) ? r : r.rows,
     ),
 };

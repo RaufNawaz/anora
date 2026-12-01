@@ -4,7 +4,7 @@
 // screen readers.
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
 import { ChevronDown, ChevronUp, CircleCheck, OctagonX, TriangleExclamationPoint, X } from "lucide-react";
-import type { CheckResult, CheckRow, StudyArea, UnitCard } from "./api";
+import type { Boundaries, CheckResult, CheckRow, StudyArea, UnitCard } from "./api";
 import { altNames, area, capitalise, checkName, count, levelLabel, measureClauses, plural, sortChecks, withArticle } from "./format";
 import { nearestSnap, nextSnap, snapHeights, type Snap } from "./sheet";
 
@@ -265,6 +265,8 @@ export function UnitCardView(props: {
         <div><dt>Hexagons</dt><dd className="num">{count(card.n_cells)}</dd></div>
         <div><dt>Identifier</dt><dd className="ident">{u.unit_id}</dd></div>
       </dl>
+      <p className="note">Area is computed from the boundary file in the frame's equal-area projection;
+        hexagons are counted where their centres fall, so they do not measure coverage.</p>
       {sharedWith.length > 0 && <p className="note">{sharedIdNote(sharedWith, props.levelName)}</p>}
       {u.level > 0 && (
         <section className="card-section" aria-labelledby="card-nb">
@@ -356,18 +358,19 @@ export function Status(props: { result: CheckResult }) {
 
 /** The chip's text names the check that needs attention (the worst first); `tally` counts each
  * result for the panel's kicker. */
-export function summariseChecks(rows: CheckRow[] | null): { text: string; tally: string; worst: CheckResult | null } {
-  if (!rows) return { text: "Checks", tally: "", worst: null };
+export function summariseChecks(rows: CheckRow[] | null): { text: string; name: string; tally: string; worst: CheckResult | null } {
+  if (!rows) return { text: "Checks", name: "", tally: "", worst: null };
   const fail = rows.filter((r) => r.result === "FAIL").length;
   const warn = rows.filter((r) => r.result === "warn").length;
   const pass = rows.length - fail - warn;
   const tally = [fail && `${fail} FAIL`, warn && `${warn} warn`, pass && `${pass} pass`].filter(Boolean).join(", ");
-  if (!fail && !warn) return { text: `${rows.length} checks: all pass`, tally, worst: "pass" };
+  if (!fail && !warn) return { text: `${rows.length} checks: all pass`, name: "", tally, worst: "pass" };
   const attention = sortChecks(rows).filter((r) => r.result !== "pass");
   const first = attention[0]!;
   const more = attention.length - 1;
   return {
     text: `${checkName(first.check)}: ${first.result}${more ? `, ${more} more` : ""}`,
+    name: checkName(first.check),
     tally,
     worst: fail ? "FAIL" : "warn",
   };
@@ -397,7 +400,7 @@ function StudyAreaSection(props: { studyArea: StudyArea; level0Name: string }) {
         ones this frame was built from.
       </p>
       <dl className="facts">
-        {label ? <div><dt>Shown as</dt><dd>{label}</dd></div> : null}
+        {label ? <div><dt>Your label</dt><dd>{label} <span className="muted">(anora.toml; not from the boundary file)</span></dd></div> : null}
         <div><dt>Included</dt><dd><StudyAreaRows rows={sa.level0_included} /></dd></div>
         <div><dt>Excluded</dt><dd><StudyAreaRows rows={sa.level0_excluded} /></dd></div>
         {sa.note ? <div><dt>Note</dt><dd>{sa.note}</dd></div> : null}
@@ -435,6 +438,33 @@ function AboutFrame(props: { facts: string[] }) {
   );
 }
 
+/** What a researcher cites: each pinned download, its licence, and where areas are computed. */
+function SourcesSection(props: { boundaries: Boundaries }) {
+  const b = props.boundaries;
+  return (
+    <section className="sources" aria-labelledby="sources-title">
+      <h3 id="sources-title">Sources</h3>
+      {!b.redistributable && <p className="note">The project records these boundaries as not
+        redistributable: see the licence below.</p>}
+      {b.sources.map((s) => (
+        <dl className="facts" key={s.key}>
+          <div><dt>Publisher</dt><dd>{s.publisher}</dd></div>
+          <div><dt>File</dt><dd><a className="link" href={s.url} target="_blank" rel="noreferrer">{s.url.split("/").pop() || s.url}</a></dd></div>
+          <div><dt>Downloaded</dt><dd>{s.fetched.slice(0, 10)}</dd></div>
+          <div><dt>SHA-256</dt><dd className="ident"><code>{s.sha256}</code></dd></div>
+          <div><dt>Licence</dt><dd>{s.licence_url
+            ? <a className="link" href={s.licence_url} target="_blank" rel="noreferrer">{s.licence}</a>
+            : s.licence}</dd></div>
+        </dl>
+      ))}
+      <dl className="facts">
+        <div><dt>Areas in</dt><dd><code>{b.crs}</code></dd></div>
+        <div><dt>Map drawn in</dt><dd>Web Mercator (the basemap's projection)</dd></div>
+      </dl>
+    </section>
+  );
+}
+
 export function ChecksPanel(props: {
   rows: CheckRow[] | null;
   error: string | null;
@@ -442,6 +472,7 @@ export function ChecksPanel(props: {
   level0Name: string;
   /** The header's facts, shown here where the header hides them. */
   facts: string[];
+  boundaries: Boundaries | null;
   titleRef: Ref<HTMLHeadingElement>;
   size?: SheetSize;
   onRetry: () => void;
@@ -478,7 +509,10 @@ export function ChecksPanel(props: {
           })}
         </ul>
       )}
+      {rows && <p className="note checks-scope">Each check compares the boundary file with itself; no figure
+        from outside it is compared.</p>}
       {props.studyArea && <StudyAreaSection studyArea={props.studyArea} level0Name={props.level0Name} />}
+      {props.boundaries && <SourcesSection boundaries={props.boundaries} />}
     </Sheet>
   );
 }

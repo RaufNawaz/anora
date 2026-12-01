@@ -11,6 +11,33 @@ import Tooltip, { type TooltipHandle } from "./Tooltip";
 import { useTheme } from "./theme";
 import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
 
+/** The browser's WebGL renderer, from a throwaway context. */
+function webglRenderer(): string {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return "";
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const r = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return r;
+  } catch {
+    return "";
+  }
+}
+
+/** Software WebGL (SwiftShader, llvmpipe, Microsoft Basic Render): every frame at the hexagons
+ * takes seconds. Rauf, 1 December 2026: a notice, not a fallback layer. */
+const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|basic render/i.test(webglRenderer());
+
+/** The boundaries' credit for the map's credit line, on every screenshot: the source and version,
+ * and the licence's short name, or that the project records them as not redistributable. */
+function boundaryCredit(project: Project, provider: string): string {
+  const b = project.boundaries;
+  const terms = !b ? "" : !b.redistributable ? ", not for redistribution"
+    : `, ${b.licence.match(/\(([^()]+)\)\s*$/)?.[1] ?? b.licence}`;
+  return `Boundaries: ${provider} ${project.version}${terms}`;
+}
+
 const PROVIDER_LABEL: Record<string, string> = { gadm: "GADM", ocha: "OCHA COD-AB", local: "local files" };
 /** Below this width the sheets dock to the bottom (app.css). */
 const NARROW = "(max-width: 719px)";
@@ -108,6 +135,10 @@ export default function App() {
   /** The bottom sheet's height on a narrow screen. */
   const [snap, setSnap] = useState<Snap>("half");
   const [basemap, setBasemap] = useState<BasemapStatus>("loading");
+  /** The map could not be made (no WebGL): its sentence replaces the Loading pill. */
+  const [mapFatal, setMapFatal] = useState<string | null>(null);
+  /** Build the hexagon layer once the reader reaches for its tab (council 3, item 8). */
+  const [wantHexagons, setWantHexagons] = useState(false);
   const [find, setFind] = useState("");
   const [findNote, setFindNote] = useState<string | null>(null);
   const [findMatches, setFindMatches] = useState<{ options: FindOption[]; more: number } | null>(null);
@@ -185,11 +216,11 @@ export default function App() {
   useEffect(() => {
     if (!project) return;
     loadChecks();
-    for (const lv of project.levels) {
-      api.units(lv.level).then((rows) => {
-        setNames((prev) => ({ ...prev, [lv.level]: new Map(rows.map((r) => [r.unit_id, r])) }));
-      }).catch(() => { /* names are a convenience: tooltips fall back to ids */ });
-    }
+    // Names are a convenience (tooltips fall back to ids), but find needs them: two more tries.
+    const loadNames = (level: number, tries: number) => api.units(level).then((rows) => {
+      setNames((prev) => ({ ...prev, [level]: new Map(rows.map((r) => [r.unit_id, r])) }));
+    }).catch(() => { if (tries > 0) setTimeout(() => loadNames(level, tries - 1), 5000); });
+    for (const lv of project.levels) loadNames(lv.level, 2);
   }, [project, loadChecks]);
 
   // Levels 0 and 1 are drawn as context over the hexagons and over any level finer than 1.
@@ -289,7 +320,7 @@ export default function App() {
     : (level === "hexagons" ? gridError : null) ?? needGeometry.map((l) => geometryErrors[l]).find(Boolean) ?? null;
   // Waiting: the pressed level is not yet on the map (as MapView reports it drawn), not merely
   // "its data has arrived". The pill says so only after PILL_DELAY_MS.
-  const waiting = level !== null && drawn !== level && !levelError;
+  const waiting = level !== null && drawn !== level && !levelError && !mapFatal;
   useEffect(() => {
     if (!waiting) {
       setPillShown(false);
@@ -572,6 +603,11 @@ export default function App() {
     if (isSingle()) setChecksOpen(false);
     if (!sameSelection(s, selection)) pendingReveal.current = point;
     setSelection(s);
+    // Focus stays on the map, so a screen reader is told what was chosen and where the card is.
+    if (!sameSelection(s, selection)) {
+      const what = s.kind === "cell" ? `Hexagon ${s.id}` : `${names[s.level]?.get(s.id)?.name ?? s.id}, ${levelName(s.level)}`;
+      announce(`${what}. Card opened; press Tab to reach it.`);
+    }
   }
 
   function switchLevel(next: LevelKey) {
@@ -900,7 +936,10 @@ export default function App() {
     <div className="app">
       <header className="top">
         <div className="ident">
-          <h1>{label || project.country_name || project.country}</h1>
+          <div className="title-row">
+            <h1>{label || project.country_name || project.country}</h1>
+            {label && <span className="own-label" title="Your label for the study area, from anora.toml; the boundary file does not use it">your label</span>}
+          </div>
           <p className="meta">
             {facts.map((f) => <span key={f}>{f}</span>)}
           </p>
@@ -910,7 +949,11 @@ export default function App() {
             aria-expanded={checksOpen} aria-controls="checks-panel" onClick={toggleChecks}
             title={summary.worst && summary.worst !== "pass" ? `${summary.text} (${summary.tally})` : undefined}>
             {summary.worst && summary.worst !== "pass" ? <StatusIcon result={summary.worst} /> : null}
-            <span>{summary.worst === null ? (checksError ? "Checks unavailable" : "Checks: running") : summary.text}</span>
+            {summary.name ? (
+              <span className="chip-text">
+                <span className="chip-name">{summary.name}</span><span className="chip-verdict">{summary.text.slice(summary.name.length)}</span>
+              </span>
+            ) : <span>{summary.worst === null ? (checksError ? "Checks unavailable" : "Checks: running") : summary.text}</span>}
           </button>
           <button type="button" className="icon-btn" onClick={toggleTheme}
             aria-label={theme === "dark" ? "Use the light theme" : "Use the dark theme"}
@@ -935,7 +978,8 @@ export default function App() {
             );
           })}
           <button type="button" className="level-btn" aria-pressed={level === "hexagons"}
-            onClick={() => switchLevel("hexagons")}>
+            onClick={() => switchLevel("hexagons")}
+            onPointerEnter={() => setWantHexagons(true)} onFocus={() => setWantHexagons(true)}>
             <span className="level-name">Hexagons</span>
             <span className="n num">{count(project.grid.n_cells)}</span>
           </button>
@@ -1013,12 +1057,21 @@ export default function App() {
           }}
           onBasemap={setBasemap}
           onDrawn={setDrawn}
+          credit={boundaryCredit(project, provider)}
+          onFatal={setMapFatal}
+          prebuildHexagons={wantHexagons}
+          onTapZoom={() => announce("Zoomed in: several areas were under your finger. Tap again to choose one.")}
         />
 
         <Tooltip handle={tooltip} stage={stage} />
 
         <div className="status-line">
           {waiting && pillShown && <span className="pill pill-loading">Loading</span>}
+          {mapFatal && <span className="pill pill-error" role="alert">{mapFatal}</span>}
+          {SOFTWARE_GL && level === "hexagons" && (
+            <span className="pill pill-software">This browser draws the map in software, without the graphics
+              card, so the hexagons will be slow. Its chrome://gpu page shows why.</span>
+          )}
           {levelError && (
             <span className="pill pill-error">
               The map could not load this level: {levelError}{" "}
@@ -1042,7 +1095,7 @@ export default function App() {
         {checksOpen && (
           <div id="checks-panel" className={`dock dock-left${snapClass}`}>
             <ChecksPanel rows={checks} error={checksError} studyArea={project.study_area}
-              level0Name={levelName(0)} facts={facts} titleRef={checksTitle} size={sheetSize}
+              level0Name={levelName(0)} facts={facts} boundaries={project.boundaries ?? null} titleRef={checksTitle} size={sheetSize}
               onRetry={loadChecks} onClose={closeChecks} />
           </div>
         )}
