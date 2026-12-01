@@ -1,21 +1,8 @@
 // The map: MapLibre draws the basemap and the admin outlines; deck.gl draws the hexagons,
 // interleaved into MapLibre's own layer stack so the cells sit under the basemap's place labels.
 //
-// The basemap is OpenFreeMap (Positron in the light theme, Dark in the dark theme; no key). Both
-// styles are fetched when this module loads, in parallel with the app's first request, each with
-// a time limit. The map is built on the theme's style if it arrives within STYLE_WAIT_MS of that,
-// else on a plain background in the theme's colour, and the basemap is put in later. If a style
-// cannot be fetched the map stays on the plain background and everything else still works,
-// because the frame comes from the local server and nothing else needs the network. The fetched
-// style is edited before use (see `restrain`): roads, buildings, airports and the basemap's own
-// sub-national and disputed borders are hidden, country names are faded, and the dark style's
-// land, water, land cover and labels take the theme's colours, so the frame is the strongest
-// thing on the map.
-//
-// The basemap is never replaced with setStyle: that would discard the frame's sources and parse
-// every level's GeoJSON again, leaving no frame on screen meanwhile. A theme switch (or the late
-// arrival of the basemap) edits the basemap's own layers in place (`applyBasemap`); the two
-// styles share their sources, sprite and glyphs, so the tiles stay and the frame is never touched.
+// The basemap (OpenFreeMap, fetched and edited so it does not compete with the frame) is in
+// basemap.ts; the test hooks verify.cjs reads are in mapDebug.ts.
 //
 // Every admin level has its own GeoJSON source and layers, added once, when its data first
 // arrives; a level switch only flips which level's layers are visible. Levels 0 and 1, drawn as
@@ -34,6 +21,8 @@ import {
   AttributionControl,
   Map as MlMap,
   NavigationControl,
+  ScaleControl,
+  type LngLat,
   setWorkerUrl,
   type DataDrivenPropertyValueSpecification,
   type ExpressionSpecification,
@@ -41,7 +30,6 @@ import {
   type GeoJSONSource,
   type LayerSpecification,
   type MapMouseEvent,
-  type SourceSpecification,
   type StyleSpecification,
 } from "maplibre-gl";
 // MapLibre 6 looks for its worker next to its own module, which bundling moves; ship the worker
@@ -57,27 +45,17 @@ import type { LevelKey } from "./hash";
 import type { Theme } from "./theme";
 import { prefersReducedMotion } from "./theme";
 import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
-
-export const BASEMAP_URLS: Record<Theme, string> = {
-  light: "https://tiles.openfreemap.org/styles/positron",
-  dark: "https://tiles.openfreemap.org/styles/dark",
-};
-// The required attribution, "OpenFreeMap © OpenMapTiles Data from OpenStreetMap", comes with the
-// basemap's own tile source (its TileJSON), so the attribution control shows it without a custom
-// string; verify.cjs checks the text is there, once, whenever the basemap loaded.
-const BASEMAP_SOURCE = "openmaptiles";
-const STYLE_TIMEOUT_MS = 8000;
-/** The map waits this long (from this module's load) for the basemap style before it starts on
- * the plain background. */
-const STYLE_WAIT_MS = 1000;
+import {
+  applyBasemap, BASEMAP_SOURCE, cssVar, loadBasemap, M_BOTTOM, M_TOP, marker, MODULE_T0, plainParts, restrain,
+  STYLE_WAIT_MS, styleCache, type BasemapParts,
+} from "./basemap";
+import { installMapDebug, installMapIdle } from "./mapDebug";
 
 const SRC_RING = "anora-ring";
-const M_BOTTOM = "anora-bottom";
 const M_FILLS_END = "anora-fills-end";
 /** An invisible layer placed just under the basemap's first place label (or last, when there is
  * none): the hexagons are inserted before it, the levels' fills before M_FILLS_END under it. */
 const ANCHOR = "anora-label-anchor";
-const M_TOP = "anora-top";
 const M_LINES_END = "anora-lines-end";
 const M_CONTEXT_END = "anora-context-end";
 const M_SELS_END = "anora-sels-end";
@@ -156,171 +134,17 @@ interface Props {
   /** Called when `level` (with its context levels) is on screen: its data handed to the map, its
    * layers shown, and a frame rendered with its tiles loaded. Basemap tiles are not waited for. */
   onDrawn?: (level: LevelKey) => void;
+  /** The boundaries' credit, shown in the attribution control (also when the basemap is not). */
+  credit?: string;
+  /** The map cannot be made (no WebGL): a plain sentence for the reader. */
+  onFatal?: (message: string) => void;
+  /** The reader shows intent to visit the hexagons: build their layer now, before the click. */
+  prebuildHexagons?: boolean;
+  /** A crowded touch tap zoomed in instead of selecting. */
+  onTapZoom?: () => void;
 }
 
 setWorkerUrl(maplibreWorkerUrl);
-
-// --- the basemap ------------------------------------------------------------------------------
-
-const MODULE_T0 = performance.now();
-const styleCache: Partial<Record<Theme, StyleSpecification | "failed">> = {};
-const styleRequests: Partial<Record<Theme, Promise<StyleSpecification | null>>> = {};
-
-function loadBasemap(theme: Theme): Promise<StyleSpecification | null> {
-  const asked = styleRequests[theme];
-  if (asked) return asked;
-  const req = (async () => {
-    const ctl = new AbortController();
-    const timer = window.setTimeout(() => ctl.abort(), STYLE_TIMEOUT_MS);
-    try {
-      const r = await fetch(BASEMAP_URLS[theme], { signal: ctl.signal });
-      if (!r.ok) throw new Error(String(r.status));
-      const style = (await r.json()) as StyleSpecification;
-      styleCache[theme] = style;
-      return style;
-    } catch {
-      styleCache[theme] = "failed";
-      return null;
-    } finally {
-      window.clearTimeout(timer);
-    }
-  })();
-  styleRequests[theme] = req;
-  return req;
-}
-
-// Both styles, now: the first one is needed before the map can draw, the other on a theme switch.
-loadBasemap("light");
-loadBasemap("dark");
-
-/** Positron's layer for the names of seas and lakes, also given to the dark style. */
-const WATER_POINT_LABEL = "water_name_point_label";
-
-const HIDDEN_SOURCE_LAYERS = new Set(["transportation", "transportation_name", "aeroway", "aerodrome_label", "building"]);
-
-function sourceLayer(l: LayerSpecification): string | undefined {
-  return "source-layer" in l ? l["source-layer"] : undefined;
-}
-
-/** True when a filter selects admin_level above 2 (states, provinces, districts). */
-function selectsSubNational(filter: unknown): boolean {
-  if (!Array.isArray(filter)) return false;
-  const [op, a, b] = filter as unknown[];
-  const isAdmin = (x: unknown) => x === "admin_level" || (Array.isArray(x) && x[0] === "get" && x[1] === "admin_level");
-  if (typeof op === "string" && isAdmin(a) && typeof b === "number") {
-    if ((op === "==" || op === ">=") && b > 2) return true;
-    if (op === ">" && b >= 2) return true;
-  }
-  return filter.some((x) => selectsSubNational(x));
-}
-
-/** The first symbol layer drawing the `place` source-layer (city, state and country names). */
-function firstPlaceLabel(layers: LayerSpecification[]): string | undefined {
-  return layers.find((l) => l.type === "symbol" && sourceLayer(l) === "place")?.id;
-}
-
-function marker(id: string): LayerSpecification {
-  return { id, type: "background", layout: { visibility: "none" }, paint: {} };
-}
-
-/** A basemap as the map uses it: its layers split at the place labels, which go above the frame's
- * fill and the hexagons, and everything else, which goes under them. */
-interface BasemapParts {
-  kind: "style" | "plain";
-  theme: Theme;
-  sources: Record<string, SourceSpecification>;
-  sprite?: StyleSpecification["sprite"];
-  glyphs?: string;
-  below: LayerSpecification[];
-  above: LayerSpecification[];
-  hidden: string[];
-}
-
-function setPaint(layer: LayerSpecification, values: Record<string, unknown>) {
-  (layer as { paint?: unknown }).paint = { ...((layer as { paint?: object }).paint ?? {}), ...values };
-}
-
-function setLayout(layer: LayerSpecification, values: Record<string, unknown>) {
-  (layer as { layout?: unknown }).layout = { ...((layer as { layout?: object }).layout ?? {}), ...values };
-}
-
-/** A copy of the basemap style edited so it does not compete with the frame. */
-function restrain(raw: StyleSpecification, theme: Theme): BasemapParts {
-  const style = structuredClone(raw);
-  const hidden: string[] = [];
-  const dark = theme === "dark";
-  const land = cssVar("--map-plain");
-  for (const layer of style.layers) {
-    const sl = sourceLayer(layer);
-    const hide = (sl !== undefined && HIDDEN_SOURCE_LAYERS.has(sl))
-      || (sl === "boundary" && selectsSubNational("filter" in layer ? layer.filter : undefined))
-      || /state|disputed/.test(layer.id);
-    if (hide) {
-      setLayout(layer, { visibility: "none" });
-      hidden.push(layer.id);
-      continue;
-    }
-    if (layer.type === "symbol" && sl === "place" && /country/.test(layer.id)) {
-      setPaint(layer, { "text-opacity": 0.55 });
-    }
-    if (!dark) continue;
-    if (layer.type === "background") {
-      if (land) setPaint(layer, { "background-color": land });
-    } else if (layer.type === "fill" && sl === "water") {
-      const water = cssVar("--map-water");
-      if (water) setPaint(layer, { "fill-color": water });
-    } else if (layer.type === "fill" && (sl === "landcover" || sl === "landuse")) {
-      // The dark style draws glaciers near-black (darker than its water): over the Himalaya they
-      // read as holes. Ice takes its own quiet blue-grey; other land cover takes the land colour.
-      const ice = /(^|[_-])(glacier|ice)([_-]|$)/.test(layer.id)
-        || /"(glacier|ice|ice_shelf)"/.test(JSON.stringify("filter" in layer ? layer.filter : ""));
-      const colour = ice ? cssVar("--map-ice") : land;
-      if (colour) setPaint(layer, { "fill-color": colour });
-    } else if (layer.type === "symbol" && (sl === "place" || sl === "water_name")) {
-      // The dark style's names are grey on black at about 1.6:1 over our land, and its sea names
-      // are black: one readable colour with a halo in the land colour.
-      const text = cssVar("--map-label");
-      const halo = cssVar("--map-label-halo");
-      if (text && halo) setPaint(layer, { "text-color": text, "text-halo-color": halo, "text-halo-width": 1.2, "text-halo-blur": 0 });
-      if (sl === "place" && /city|town|village/.test(layer.id)) setLayout(layer, { "text-transform": "none" });
-    }
-  }
-  if (dark && !style.layers.some((l) => l.id === WATER_POINT_LABEL)) {
-    // The dark style labels only water drawn as lines; seas and lakes (points) get no name at all.
-    // Positron's own layer for them, in the dark theme's label colours, after the dark style's
-    // water names.
-    const text = cssVar("--map-label");
-    const halo = cssVar("--map-label-halo");
-    const after = style.layers.findIndex((l) => sourceLayer(l) === "water_name");
-    if (text && halo && after >= 0) {
-      style.layers.splice(after + 1, 0, {
-        id: WATER_POINT_LABEL, type: "symbol", source: BASEMAP_SOURCE, "source-layer": "water_name",
-        filter: ["match", ["geometry-type"], ["MultiPoint", "Point"], true, false],
-        layout: {
-          "text-field": ["case", ["has", "name:nonlatin"], ["concat", ["get", "name:latin"], "\n", ["get", "name:nonlatin"]], ["coalesce", ["get", "name_en"], ["get", "name"]]],
-          "text-font": ["Noto Sans Italic"], "text-letter-spacing": 0.2, "text-max-width": 5,
-          "text-size": ["interpolate", ["linear"], ["zoom"], 0, 10, 8, 14],
-        },
-        paint: { "text-color": text, "text-halo-color": halo, "text-halo-width": 1.2, "text-halo-blur": 0 },
-      });
-    }
-  }
-  const at = firstPlaceLabel(style.layers);
-  const i = at ? style.layers.findIndex((l) => l.id === at) : style.layers.length;
-  return {
-    kind: "style", theme,
-    sources: style.sources as Record<string, SourceSpecification>,
-    sprite: style.sprite, glyphs: style.glyphs,
-    below: style.layers.slice(0, i), above: style.layers.slice(i), hidden,
-  };
-}
-
-function plainParts(theme: Theme): BasemapParts {
-  return {
-    kind: "plain", theme, sources: {}, hidden: [], above: [],
-    below: [{ id: "plain", type: "background", paint: { "background-color": cssVar("--map-plain") || "#eeeae0" } }],
-  };
-}
 
 /** The style the map is built on: the basemap, the markers that hold the frame's place in the
  * order, and the ring (the levels and the hexagons are added as their data arrives). */
@@ -340,63 +164,7 @@ function composeStyle(parts: BasemapParts): StyleSpecification {
   };
 }
 
-/** Two layer specs can be turned into each other by setting paint and layout properties. */
-function sameShape(a: LayerSpecification, b: LayerSpecification): boolean {
-  const keys = ["type", "source", "source-layer", "minzoom", "maxzoom", "filter"] as const;
-  return keys.every((k) => JSON.stringify((a as Record<string, unknown>)[k]) === JSON.stringify((b as Record<string, unknown>)[k]));
-}
-
-/** Replace the basemap's layers (and, from the plain background, add its sources, sprite and
- * glyphs) without touching the frame's sources or layers. A layer the two basemaps share is
- * edited in place, so its tiles keep drawing; the others are removed or added. */
-function applyBasemap(map: MlMap, from: BasemapParts, to: BasemapParts) {
-  for (const [id, spec] of Object.entries(to.sources)) {
-    if (!map.getSource(id)) map.addSource(id, spec);
-  }
-  const old = new Map([...from.below, ...from.above].map((l) => [l.id, l]));
-  const next = new Map([...to.below, ...to.above].map((l) => [l.id, l]));
-  for (const [id, l] of old) {
-    const n = next.get(id);
-    if ((!n || !sameShape(l, n)) && map.getLayer(id)) map.removeLayer(id);
-  }
-  const place = (list: LayerSpecification[], end: string) => {
-    let before = end;
-    for (let k = list.length - 1; k >= 0; k--) {
-      const l = list[k]!;
-      const was = old.get(l.id);
-      if (was && map.getLayer(l.id) && sameShape(was, l)) {
-        for (const kind of ["paint", "layout"] as const) {
-          const a = ((was as Record<string, unknown>)[kind] ?? {}) as Record<string, unknown>;
-          const b = ((l as Record<string, unknown>)[kind] ?? {}) as Record<string, unknown>;
-          for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-            if (JSON.stringify(a[key]) === JSON.stringify(b[key])) continue;
-            if (kind === "paint") map.setPaintProperty(l.id, key as never, b[key] as never);
-            else map.setLayoutProperty(l.id, key as never, b[key] as never);
-          }
-        }
-        const order = map.getLayersOrder();
-        if (order[order.indexOf(l.id) + 1] !== before) map.moveLayer(l.id, before);
-      } else {
-        map.addLayer(l, before);
-      }
-      before = l.id;
-    }
-  };
-  place(to.below, M_BOTTOM);
-  place(to.above, M_TOP);
-  for (const id of Object.keys(from.sources)) {
-    if (!(id in to.sources) && map.getSource(id)) map.removeSource(id);
-  }
-  // Last: these can start loads, and the layer edits above need the style to count as loaded.
-  if (to.glyphs && to.glyphs !== from.glyphs) map.setGlyphs(to.glyphs);
-  if (to.sprite && JSON.stringify(to.sprite) !== JSON.stringify(from.sprite)) map.setSprite(to.sprite as string);
-}
-
 // --- tokens -----------------------------------------------------------------------------------
-
-function cssVar(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
 
 function cssNum(name: string, fallback: number): number {
   const raw = cssVar(name);
@@ -575,35 +343,6 @@ function whenIdle(fn: () => void): () => void {
   return () => window.clearTimeout(id);
 }
 
-// --- test hooks -------------------------------------------------------------------------------
-
-/** Read by web/scripts/verify.cjs. Harmless in production: they only report. Points are CSS
- * pixels relative to the map's container. */
-interface TestHooks {
-  __anoraMapIdle?: () => Promise<boolean>;
-  __anoraMapDebug?: {
-    state(): unknown;
-    /** The hexagon deck.gl picks at a point, or null. */
-    cellAt(point: [number, number]): string | null;
-    /** The id of the shown level's unit under a point, or null. */
-    unitAt(point: [number, number]): string | null;
-    /** MapLibre frames rendered since the map was made. */
-    renderCount(): number;
-    /** Which level's units are shown (fill layers visible) and whether the hexagons are. */
-    visibleLevel(): { units: number[]; cells: boolean };
-    inside(points: [number, number][]): boolean[];
-    /** What a touch tap at this point would do at a unit level: zoom in, or select `id` (null:
-     * nothing); `units` is how many distinct units lie within TAP_RADIUS of it. */
-    underFinger(point: [number, number]): { zoom: boolean; id: string | null; units: number };
-    toLngLat(points: [number, number][]): [number, number][];
-    toPoint(lngLats: [number, number][]): [number, number][];
-    /** Count, at every rendered frame from now, how many of these points show the frame: inside a
-     * unit of the shown level, or, at the hexagons, 0 or all of them as the cells are drawn. */
-    probeStart(points: [number, number][]): void;
-    probeStop(): number[];
-  };
-}
-
 // --- the component ----------------------------------------------------------------------------
 
 export default function MapView(p: Props) {
@@ -611,6 +350,9 @@ export default function MapView(p: Props) {
   const mapRef = useRef<MlMap | null>(null);
   const overlayRef = useRef<MapboxOverlay | null>(null);
   const attributionRef = useRef<AttributionControl | null>(null);
+  /** The credit the attribution control was made with (it cannot be changed on a made control). */
+  const attributionCredit = useRef<string | undefined>(undefined);
+  const scaleRef = useRef<ScaleControl | null>(null);
   const styleReady = useRef(false);
   /** The basemap as now applied to the map. */
   const applied = useRef<BasemapParts | null>(null);
@@ -639,8 +381,6 @@ export default function MapView(p: Props) {
   const [styleVersion, setStyleVersion] = useState(0);
   /** The camera, rounded: deck.gl paint that depends on zoom is recomputed when this changes. */
   const [camera, setCamera] = useState<{ zoom: number; lat: number }>({ zoom: 5, lat: 30 });
-  /** The cells layer may be built ahead of a first visit to the hexagons, in idle time. */
-  const [prebuild, setPrebuild] = useState(false);
 
   const unitSelected = p.selection?.kind === "unit" ? p.selection.id : null;
   const unitSelectedLevel = p.selection?.kind === "unit" ? p.selection.level : null;
@@ -829,6 +569,8 @@ export default function MapView(p: Props) {
 
   /** Show a ring around the selection when it is under RING_BELOW_PX on screen. */
   function updateRing(map: MlMap) {
+    // No style while the WebGL context is lost.
+    if (!styleReady.current) return;
     const src = map.getSource(SRC_RING) as GeoJSONSource | undefined;
     if (!src) return;
     const cur = latest.current;
@@ -874,19 +616,42 @@ export default function MapView(p: Props) {
 
   // --- the basemap ----------------------------------------------------------------------------
 
+  /** One attribution control while there is something to credit: the basemap, or the boundaries
+   * (so a screenshot carries their credit even offline). Bottom corners stack the newest control
+   * on top, so the scale bar is put back above it. */
+  function syncAttribution(map: MlMap) {
+    const credit = latest.current.credit || undefined;
+    const want = applied.current?.kind === "style" || !!credit;
+    if (attributionRef.current && (!want || attributionCredit.current !== credit)) {
+      map.removeControl(attributionRef.current);
+      attributionRef.current = null;
+    }
+    if (!want || attributionRef.current) return;
+    attributionRef.current = new AttributionControl({ compact: true, customAttribution: credit });
+    attributionCredit.current = credit;
+    map.addControl(attributionRef.current, "bottom-left");
+    if (scaleRef.current) {
+      map.removeControl(scaleRef.current);
+      map.addControl(scaleRef.current, "bottom-left");
+    }
+  }
+
   /** Bring the basemap in line with the theme: now if its style is here, else when it arrives. */
-  function syncBasemap(map: MlMap) {
+  function syncBasemap(map: MlMap, retry = true) {
     const cur = latest.current;
     const theme = cur.theme;
     const gen = ++basemapGen.current;
     const from = applied.current;
     if (!from || !styleReady.current) return;
+    // Switching to a theme whose style failed before asks for it again, through the late-arrival
+    // path below (whose own call back does not, so a second failure ends on the plain background).
+    if (retry && from.theme !== theme && styleCache[theme] === "failed") delete styleCache[theme];
     const cached = styleCache[theme];
     if (from.theme === theme && (from.kind === "style" || cached === "failed" || cached === undefined)) {
       if (cached === "failed" && from.kind === "plain") cur.onBasemap("unavailable");
       if (cached === undefined && from.kind === "plain") {
         loadBasemap(theme).then(() => {
-          if (gen === basemapGen.current && mapRef.current === map) syncBasemap(map);
+          if (gen === basemapGen.current && mapRef.current === map) syncBasemap(map, false);
         });
       }
       return;
@@ -898,7 +663,7 @@ export default function MapView(p: Props) {
       setStyleVersion((v) => v + 1);
       cur.onBasemap("loading");
       loadBasemap(theme).then(() => {
-        if (gen === basemapGen.current && mapRef.current === map) syncBasemap(map);
+        if (gen === basemapGen.current && mapRef.current === map) syncBasemap(map, false);
       });
       return;
     }
@@ -910,19 +675,8 @@ export default function MapView(p: Props) {
     paintFrame(map);
     setStyleVersion((v) => v + 1);
     if (import.meta.env.DEV) console.info(`basemap (${theme}): hid ${to.hidden.length} layers:`, to.hidden.join(", "));
-    if (to.kind === "style") {
-      if (!attributionRef.current) {
-        attributionRef.current = new AttributionControl({ compact: true });
-        map.addControl(attributionRef.current, "bottom-left");
-      }
-      cur.onBasemap(hadTiles ? "loaded" : "loading");
-    } else {
-      if (attributionRef.current) {
-        map.removeControl(attributionRef.current);
-        attributionRef.current = null;
-      }
-      cur.onBasemap("unavailable");
-    }
+    syncAttribution(map);
+    cur.onBasemap(to.kind === "style" ? (hadTiles ? "loaded" : "loading") : "unavailable");
   }
 
   // --- the map --------------------------------------------------------------------------------
@@ -933,25 +687,13 @@ export default function MapView(p: Props) {
     const el = container.current;
     if (!el) return;
     let cancelled = false;
-    let map: MlMap | null = null;
-    const w = window as unknown as TestHooks;
+    /** The map could not be made (no WebGL). */
+    let fatal = false;
     let cleanup = () => {};
 
-    // Test hook for web/scripts/verify.cjs (see TestHooks), from the start: the map itself may
+    // Test hook for web/scripts/verify.cjs (see mapDebug.ts), from the start: the map itself may
     // wait for the basemap style before it is built.
-    w.__anoraMapIdle = () => new Promise<boolean>((resolve) => {
-      const step = () => {
-        const mm = mapRef.current;
-        if (cancelled) resolve(false);
-        else if (!mm) window.setTimeout(step, 50);
-        else if (frameDrawn() && mm.loaded() && !mm.isMoving()) resolve(true);
-        else {
-          mm.once("idle", step);
-          mm.triggerRepaint();
-        }
-      };
-      step();
-    });
+    const removeIdle = installMapIdle(() => mapRef.current, frameDrawn, () => cancelled || fatal);
 
     const create = (raw: StyleSpecification | null) => {
       if (cancelled) return;
@@ -959,27 +701,35 @@ export default function MapView(p: Props) {
       const parts = raw ? restrain(raw, theme) : plainParts(theme);
       applied.current = parts;
       const b = project.bounds;
-      map = new MlMap({
-        container: el,
-        style: composeStyle(parts),
-        attributionControl: false,
-        dragRotate: false,
-        pitchWithRotate: false,
-        touchPitch: false,
-        ...(initialView.center && initialView.zoom !== undefined
-          ? { center: initialView.center, zoom: initialView.zoom }
-          : b ? { bounds: [[b[0], b[1]], [b[2], b[3]]] as [[number, number], [number, number]], fitBoundsOptions: { padding: 32 } }
-            : { center: [0, 20] as [number, number], zoom: 1.5 }),
-      });
-      const m = map;
+      let m: MlMap;
+      try {
+        m = new MlMap({
+          container: el,
+          style: composeStyle(parts),
+          attributionControl: false,
+          dragRotate: false,
+          pitchWithRotate: false,
+          touchPitch: false,
+          ...(initialView.center && initialView.zoom !== undefined
+            ? { center: initialView.center, zoom: initialView.zoom }
+            : b ? { bounds: [[b[0], b[1]], [b[2], b[3]]] as [[number, number], [number, number]], fitBoundsOptions: { padding: 32 } }
+              : { center: [0, 20] as [number, number], zoom: 1.5 }),
+        });
+      } catch (err) {
+        // MapLibre throws when it cannot get a WebGL2 context (WebGL off, blocklisted GPU, remote
+        // desktop): said once, in words, instead of a Loading that never ends.
+        fatal = true;
+        console.error("map:", err);
+        latest.current.onFatal?.("This map needs WebGL, which this browser could not start. Turn on hardware acceleration in the browser's settings, or open the page in another browser.");
+        return;
+      }
       m.touchZoomRotate.disableRotation();
       m.keyboard.disableRotation();
-      m.getCanvas().setAttribute("aria-label", "Map. Arrow keys pan, plus and minus zoom.");
+      m.getCanvas().setAttribute("aria-label", "Map. Arrow keys pan, plus and minus zoom, Enter or Space selects what is at the centre.");
       m.addControl(new NavigationControl({ showCompass: false }), "bottom-right");
-      if (parts.kind === "style") {
-        attributionRef.current = new AttributionControl({ compact: true });
-        m.addControl(attributionRef.current, "bottom-left");
-      }
+      scaleRef.current = new ScaleControl({ unit: "metric" });
+      m.addControl(scaleRef.current, "bottom-left");
+      syncAttribution(m);
       // deck.gl 9.4's interleaved mode reads `map.transform.height` (MapLibre 4–5 internals) to
       // scale the near and far planes MapLibre passes to custom layers; MapLibre 6 no longer has
       // a `transform` on the map, and without one every interleaved frame throws. The height it
@@ -991,10 +741,45 @@ export default function MapView(p: Props) {
           get: () => ({ height: m.getCanvas().clientHeight }),
         });
       }
-      const overlay = new MapboxOverlay({ interleaved: true, layers: [] });
-      m.addControl(overlay);
-      overlayRef.current = overlay;
+      const addOverlay = () => {
+        overlayRef.current = new MapboxOverlay({ interleaved: true, layers: [] });
+        m.addControl(overlayRef.current);
+      };
+      addOverlay();
       mapRef.current = m;
+
+      // A lost WebGL context (driver reset, GPU switch, sleep): MapLibre rebuilds its own style
+      // from a snapshot when the context comes back, but not deck.gl's layers, whose GPU objects
+      // died with the context. The overlay is dropped on loss, with what luma.gl (deck.gl's GPU
+      // layer) did to the context: it keeps its device there, and wraps the context's state
+      // setters in a cache that skips any call it thinks is redundant, a cache that is wrong once
+      // the context is reset (and a second device would wrap the wrappers, skipping every call).
+      // This runs before MapLibre's own restore, so MapLibre sets its state on a plain context. A
+      // new overlay is made on restore; the cells are marked unbuilt meanwhile, so the idle hook
+      // waits for them, and the cells effect sets them on the new overlay once the restored style
+      // has loaded.
+      m.on("webglcontextlost", () => {
+        styleReady.current = false;
+        shownLevel.current = null;
+        hovered.current = null;
+        cellsFor.current = null;
+        cellsShown.current = false;
+        changeSeq.current++;
+        if (overlayRef.current) m.removeControl(overlayRef.current);
+        overlayRef.current = null;
+        const gl = m.getCanvas().getContext("webgl2") as unknown as Record<string, unknown> | null;
+        if (!gl) return;
+        // luma.gl's state-cache wrappers are own properties shadowing the prototype's methods; stale
+        // after a loss, they would make the restored context skip every state call.
+        // shortcut: relies on luma.gl 9.4 internals (luma, lumaState); re-test context loss on upgrade.
+        for (const k of Object.keys(gl)) if (typeof gl[k] === "function") delete gl[k];
+        delete gl.luma;
+        delete gl.lumaState;
+      });
+      m.on("webglcontextrestored", () => {
+        addOverlay();
+        setStyleVersion((v) => v + 1);
+      });
 
       const noteCamera = () => {
         const z = Math.round(m.getZoom() * 20) / 20;
@@ -1102,11 +887,12 @@ export default function MapView(p: Props) {
       el.addEventListener("touchend", noteTouch, { capture: true, passive: true });
       el.addEventListener("mousemove", dropTouchMouse, true);
 
-      const zoomInAt = (e: MapMouseEvent) => {
+      const zoomInAt = (lngLat: LngLat) => {
         m.easeTo({
-          zoom: Math.min(m.getMaxZoom(), m.getZoom() + TAP_ZOOM), around: e.lngLat,
+          zoom: Math.min(m.getMaxZoom(), m.getZoom() + TAP_ZOOM), around: lngLat,
           duration: prefersReducedMotion() ? 0 : 300,
         });
+        latest.current.onTapZoom?.();
       };
       const boxPx = (box: BBox) => {
         const a = m.project([box[0], box[3]]);
@@ -1137,27 +923,27 @@ export default function MapView(p: Props) {
       };
       const cellsNear = (x: number, y: number): number[] => {
         const r = TAP_RADIUS;
-        const picks = overlay.pickObjects({ x: x - r, y: y - r, width: 2 * r, height: 2 * r, layerIds: ["cells"] });
-        return [...new Set(picks.map((i) => i.index).filter((i) => i >= 0))];
+        const picks = overlayRef.current?.pickObjects({ x: x - r, y: y - r, width: 2 * r, height: 2 * r, layerIds: ["cells"] });
+        return [...new Set((picks ?? []).map((i) => i.index).filter((i) => i >= 0))];
       };
-      // One click handler: a unit, a hexagon, or empty map (which clears the selection). deck.gl's
+      // One selection path: a unit, a hexagon, or empty map (which clears the selection). deck.gl's
       // own onClick does not fire in interleaved mode on MapLibre 6 (hover does), so the map's
       // click asks deck.gl what is under the pointer.
-      m.on("click", (e: MapMouseEvent) => {
+      const selectAt = (x: number, y: number, lngLat: LngLat, touch: boolean) => {
         const cur = latest.current;
-        const at: [number, number] = [e.point.x, e.point.y];
-        const touch = lastPointer.current === "touch" && m.getZoom() < m.getMaxZoom() - 0.5;
+        if (!styleReady.current) return;
+        const at: [number, number] = [x, y];
         if (cur.level === "hexagons") {
           if (!cur.grid) return;
-          const px = cellWidthPx(cur.project.grid.h3_res, m.getZoom(), e.lngLat.lat);
+          const px = cellWidthPx(cur.project.grid.h3_res, m.getZoom(), lngLat.lat);
           if (touch && px < TAP_SURE_PX) {
-            const near = cellsNear(e.point.x, e.point.y);
-            if (near.length > 1 || (near.length === 1 && px < TAP_MIN_PX)) return zoomInAt(e);
+            const near = cellsNear(x, y);
+            if (near.length > 1 || (near.length === 1 && px < TAP_MIN_PX)) return zoomInAt(lngLat);
             const id = near.length === 1 ? cur.grid.cells[near[0]!] : undefined;
             cur.onSelect(id ? { kind: "cell", id } : null, at);
             return;
           }
-          const info = overlay.pickObject({ x: e.point.x, y: e.point.y, radius: 1, layerIds: ["cells"] });
+          const info = overlayRef.current?.pickObject({ x, y, radius: 1, layerIds: ["cells"] });
           const id = info && info.index >= 0 ? cur.grid.cells[info.index] : undefined;
           cur.onSelect(id ? { kind: "cell", id } : null, at);
           return;
@@ -1165,153 +951,75 @@ export default function MapView(p: Props) {
         const n = shownLevel.current;
         if (n === null || n !== cur.level) return;
         if (touch) {
-          const t = tapUnit(e.point.x, e.point.y);
-          if (t.zoom) return zoomInAt(e);
+          const t = tapUnit(x, y);
+          if (t.zoom) return zoomInAt(lngLat);
           cur.onSelect(t.id ? { kind: "unit", id: t.id, level: n } : null, at);
           return;
         }
-        const f = m.queryRenderedFeatures(e.point, { layers: [fillOf(n)] })[0];
+        const f = m.queryRenderedFeatures([x, y], { layers: [fillOf(n)] })[0];
         cur.onSelect(f ? { kind: "unit", id: String(f.properties?.unit_id), level: n } : null, at);
+      };
+      m.on("click", (e: MapMouseEvent) => {
+        const touch = lastPointer.current === "touch" && m.getZoom() < m.getMaxZoom() - 0.5;
+        selectAt(e.point.x, e.point.y, e.lngLat, touch);
       });
 
-      // Test hooks for web/scripts/verify.cjs (see TestHooks).
-      const tokens = new WeakMap<object, number>();
-      let nextToken = 1;
-      const tokenOf = (o: object | undefined | null) => {
-        if (!o) return null;
-        if (!tokens.has(o)) tokens.set(o, nextToken++);
-        return tokens.get(o)!;
+      // The keyboard's click: Enter or Space selects what is under the centre of the map, which a
+      // crosshair marks while the map has keyboard focus.
+      const canvas = m.getCanvas();
+      const cross = document.createElement("div");
+      cross.setAttribute("aria-hidden", "true");
+      Object.assign(cross.style, {
+        position: "absolute", left: "50%", top: "50%", width: "22px", height: "22px", margin: "-11px 0 0 -11px",
+        pointerEvents: "none", display: "none",
+      });
+      cross.innerHTML = '<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke-linecap="round">'
+        + '<path d="M11 2v6M11 14v6M2 11h6M14 11h6" style="stroke:var(--map-select-casing,#1b2430);stroke-width:4"/>'
+        + '<path d="M11 2v6M11 14v6M2 11h6M14 11h6" style="stroke:var(--map-select,#c8862a);stroke-width:2"/></svg>';
+      el.append(cross);
+      const showCross = () => { cross.style.display = canvas.matches(":focus-visible") ? "block" : "none"; };
+      canvas.addEventListener("focus", showCross);
+      canvas.addEventListener("blur", showCross);
+      canvas.addEventListener("keydown", (e) => {
+        showCross();
+        if ((e.key !== "Enter" && e.key !== " ") || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+        e.preventDefault();
+        const x = canvas.clientWidth / 2, y = canvas.clientHeight / 2;
+        selectAt(x, y, m.unproject([x, y]), false);
+      });
+
+      // A basemap that failed while offline is asked for again when the network comes back.
+      const online = () => {
+        const t = latest.current.theme;
+        if (styleCache[t] !== "failed") return;
+        delete styleCache[t];
+        syncBasemap(m);
       };
-      let probe: { frames: number[]; fn: () => void } | null = null;
-      const shownUnits = () => [...levels.current.keys()].filter((n) => m.getLayer(fillOf(n)) && m.getLayoutProperty(fillOf(n), "visibility") === "visible");
-      w.__anoraMapDebug = {
-        state() {
-          const order = m.getLayersOrder();
-          const layers = order.map((id) => {
-            const l = m.getLayer(id);
-            let visible = true;
-            try {
-              visible = m.getLayoutProperty(id, "visibility") !== "none";
-            } catch { /* custom layers have no layout */ }
-            return { id, type: l?.type ?? "?", visible };
-          });
-          const cur = latest.current;
-          const c = m.getCenter();
-          const z = m.getZoom();
-          // MapLibre's own evaluation of each level's outline opacity at this zoom (not hovered).
-          const lineOpacityNow: Record<string, number | null> = {};
-          const unitPx: Record<string, number> = {};
-          for (const [n, d] of levels.current) {
-            unitPx[n] = Math.round(((d.span * 512 * 2 ** z) / 360) * 10) / 10;
-            try {
-              const v = (m.getLayer(lineOf(n)) as unknown as { paint: { get(k: string): { evaluate?: (f: unknown, s: unknown) => number } | number } }).paint.get("line-opacity");
-              lineOpacityNow[n] = typeof v === "number" ? v : v.evaluate ? v.evaluate({ type: 2, properties: {} }, {}) : null;
-            } catch {
-              lineOpacityNow[n] = null;
-            }
-          }
-          // The basemap's land cover and labels, as the map now has them.
-          const basemapPaint = order.flatMap((id) => {
-            const l = m.getLayer(id) as unknown as { type: string; sourceLayer?: string } | undefined;
-            const sl = l?.sourceLayer;
-            if (!l || !sl || !["landcover", "landuse", "place", "water_name"].includes(sl)) return [];
-            const get = (k: string) => { try { return m.getPaintProperty(id, k as never) ?? null; } catch { return null; } };
-            return [{
-              id, type: l.type, sourceLayer: sl,
-              visible: m.getLayoutProperty(id, "visibility") !== "none",
-              color: l.type === "fill" ? get("fill-color") : get("text-color"),
-              halo: l.type === "symbol" ? get("text-halo-color") : null,
-              transform: l.type === "symbol" ? m.getLayoutProperty(id, "text-transform") ?? null : null,
-            }];
-          });
-          const deckLayers = ((overlay as unknown as { _deck?: { layerManager?: { getLayers(): { id: string; props: { visible: boolean }; internalState?: object }[] } } })._deck?.layerManager?.getLayers()) ?? [];
-          const cellsLayer = deckLayers.find((l) => l.id === "cells");
-          return {
-            zoom: z, lat: c.lat, lng: c.lng,
-            level: cur.level, layers,
-            contextLevels: cur.context.map((x) => ({ level: x.level, features: x.geometry.features.length })),
-            unitFeatures: cur.geometry?.features.length ?? 0,
-            levelsGiven: [...levels.current.keys()],
-            hiddenBasemapLayers: applied.current?.hidden ?? [],
-            basemap: applied.current ? { theme: applied.current.theme, kind: applied.current.kind } : null,
-            basemapPaint,
-            lineOpacity: lineOpacityNow,
-            medianUnitPx: unitPx,
-            cells: { mounted: !!cellsLayer, visible: !!cellsLayer?.props.visible, token: tokenOf(cellsLayer?.internalState) },
-            cellWidthPx: cellWidthPx(cur.project.grid.h3_res, z, c.lat),
-            ring: ringShown.current,
-          };
-        },
-        cellAt([x, y]) {
-          const g = latest.current.grid;
-          const info = overlay.pickObject({ x, y, radius: 1, layerIds: ["cells"] });
-          return g && info && info.index >= 0 ? g.cells[info.index] ?? null : null;
-        },
-        unitAt([x, y]) {
-          const n = shownLevel.current;
-          if (n === null || !m.getLayer(fillOf(n))) return null;
-          const f = m.queryRenderedFeatures([x, y], { layers: [fillOf(n)] })[0];
-          return f ? String(f.properties?.unit_id) : null;
-        },
-        renderCount() {
-          return renders.current;
-        },
-        visibleLevel() {
-          return { units: shownUnits(), cells: cellsShown.current };
-        },
-        inside(points) {
-          const n = shownLevel.current;
-          if (n === null || !m.getLayer(fillOf(n))) return points.map(() => false);
-          return points.map(([x, y]) => m.queryRenderedFeatures([x, y], { layers: [fillOf(n)] }).length > 0);
-        },
-        underFinger([x, y]) {
-          return tapUnit(x, y);
-        },
-        toLngLat(points) {
-          return points.map(([x, y]) => {
-            const ll = m.unproject([x, y]);
-            return [ll.lng, ll.lat];
-          });
-        },
-        toPoint(lngLats) {
-          return lngLats.map(([lng, lat]) => {
-            const pt = m.project([lng, lat]);
-            return [pt.x, pt.y];
-          });
-        },
-        probeStart(points) {
-          if (probe) m.off("render", probe.fn);
-          const frames: number[] = [];
-          const fn = () => {
-            if (cellsShown.current) {
-              frames.push(points.length);
-              return;
-            }
-            const n = shownLevel.current;
-            if (n === null || !m.getLayer(fillOf(n))) {
-              frames.push(0);
-              return;
-            }
-            frames.push(points.filter(([x, y]) => m.queryRenderedFeatures([x, y], { layers: [fillOf(n)] }).length > 0).length);
-          };
-          probe = { frames, fn };
-          m.on("render", fn);
-        },
-        probeStop() {
-          if (!probe) return [];
-          m.off("render", probe.fn);
-          const f = probe.frames;
-          probe = null;
-          return f;
-        },
-      };
+      window.addEventListener("online", online);
+
+      // Test hooks for web/scripts/verify.cjs (see mapDebug.ts).
+      const removeDebug = installMapDebug({
+        map: m,
+        overlay: () => overlayRef.current,
+        current: () => latest.current,
+        levels: () => levels.current,
+        shownLevel: () => shownLevel.current,
+        cellsShown: () => cellsShown.current,
+        ringShown: () => ringShown.current,
+        basemap: () => applied.current,
+        renders: () => renders.current,
+        fillOf, lineOf, cellWidthPx,
+        underFinger: tapUnit,
+      });
 
       cleanup = () => {
         el.removeEventListener("pointerdown", notePointer, true);
         el.removeEventListener("touchstart", noteTouch, true);
         el.removeEventListener("touchend", noteTouch, true);
         el.removeEventListener("mousemove", dropTouchMouse, true);
-        delete w.__anoraMapDebug;
+        window.removeEventListener("online", online);
+        cross.remove();
+        removeDebug();
         m.remove();
       };
     };
@@ -1332,7 +1040,7 @@ export default function MapView(p: Props) {
       cancelled = true;
       cancelLater.current?.();
       cancelLater.current = null;
-      delete w.__anoraMapIdle;
+      removeIdle();
       cleanup();
       mapRef.current = null;
       overlayRef.current = null;
@@ -1364,6 +1072,13 @@ export default function MapView(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.theme]);
 
+  // A control's credit is fixed when it is made: a new credit makes a new control.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map) syncAttribution(map);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.credit]);
+
   // The levels' data, and which level (and which context) is shown.
   useEffect(() => {
     const map = mapRef.current;
@@ -1379,15 +1094,13 @@ export default function MapView(p: Props) {
   }, [unitSelected, unitSelectedLevel, cellSelected, p.level]);
 
   // Hexagons, inserted under the basemap's place labels. The cells layer stays mounted once built
-  // (hidden away from the hexagons), so coming back costs no tessellation; with the grid in hand
-  // before the first visit, it is built in idle time.
-  useEffect(() => {
-    if (!p.grid || isHex || prebuild) return;
-    return whenIdle(() => setPrebuild(true));
-  }, [p.grid, isHex, prebuild]);
+  // (hidden away from the hexagons), so coming back costs no tessellation. It is built when the
+  // reader shows intent (prebuildHexagons: the Hexagons button hovered or focused) or arrives,
+  // not at idle after load: on a cold shader cache building it links its shaders in one blocking
+  // task of up to 2 s, which would land on whatever the reader does next.
   const keepCells = useRef(false);
-  if (isHex && p.grid) keepCells.current = true;
-  const mountCells = !!p.grid && (isHex || prebuild || keepCells.current);
+  if (p.grid && (isHex || p.prebuildHexagons)) keepCells.current = true;
+  const mountCells = !!p.grid && keepCells.current;
 
   const indices = useMemo(() => (p.grid ? p.grid.cells.map((_, i) => i) : []), [p.grid]);
   const getHexagon = useCallback((i: number) => p.grid?.cells[i] ?? "", [p.grid]);
