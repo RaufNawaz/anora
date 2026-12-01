@@ -51,7 +51,13 @@ def conley(B, X, u, C, n: int, cuts, fac: float, km: float = KM) -> list:
     for q in range(k):
         G[:, q] = np.asarray(X[q], dtype=np.float64)[:n] * uu
     M = [np.zeros((k, k), dtype=np.float64) for _ in cuts]
+    # A bucket is 1.1 * cmax * cos(lat) / cl km wide east-west, so the 3x3 neighbourhood finds every
+    # pair within cmax only where cos(lat) >= cl / 1.1. The viewer's cos(30°) holds that to about
+    # 38°; beyond, cl is the cosine of the sample's largest |lat| (Pakistan's buckets are unchanged).
     cl = math.cos(math.pi / 6)
+    worst = max((abs(C[i][1]) for i in range(n)), default=0.0)
+    if math.cos(math.radians(worst)) < cl / 1.1:
+        cl = max(math.cos(math.radians(min(worst, 89.9))), 1e-9)
     cell = (1.1 * cmax) / km
     lon = np.array([C[i][0] for i in range(n)], dtype=np.float64)
     lat = np.array([C[i][1] for i in range(n)], dtype=np.float64)
