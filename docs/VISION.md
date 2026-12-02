@@ -85,7 +85,9 @@ rasters are read in bands of rows (`raster.MAX_CELLS`), so a raster larger than 
 fixed effects is fast: above 200 columns least squares is LAPACK's (the viewer's exact code below, so every
 golden is bit-for-bit), and the placebo partials the other regressors out once. `tools/perf/scale.py`: 5,000
 hexagons, 578 district dummies, a test with every check 53 s (the fit alone took 65 s before). Not done:
-absorbing fixed effects (the design is still n x k: at India's size, 600,000 x 700, 3.4 GB). From "A day in 2029": 5 (the Explore view: distributions and scatters,
+absorbing fixed effects (the design is still n x k: at India's size, 600,000 x 700, 3.4 GB; at the default
+60,000-cell cap, 340 MB). The grid needs no parallel build (`tools/perf/frame_scale.py`: 125,120 cells in 6 s).
+`ANORA_SCALE=1` runs an India-sized end-to-end test (tests/unit/test_scale.py). From "A day in 2029": 5 (the Explore view: distributions and scatters,
 the outcome blinded), 10 (`anora review`), 11 (referee rounds). The rest wait for the decisions above.
 
 ## Tensions, named
