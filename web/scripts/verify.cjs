@@ -621,10 +621,18 @@ async function runOne(browser, size, theme) {
     if (phone ? hint !== "none" : hint === "none") fail(ctx, `the "/" hint is ${hint} on the ${size.name}`);
     else ok(`the "/" hint: ${hint} on the ${size.name}`);
     const want = await tokenColour(page, "--border-control");
-    const edges = await page.evaluate(() => [".find input", ".chip", ".icon-btn", ".levels"].map((sel) => [sel, getComputedStyle(document.querySelector(sel)).borderTopColor]));
+    const edges = await page.evaluate(() => [".find input", ".chip", ".icon-btn"].map((sel) => [sel, getComputedStyle(document.querySelector(sel)).borderTopColor]));
     const off = edges.filter(([, c]) => c !== want);
     if (off.length) fail(ctx, `controls without the control edge ${want}: ${JSON.stringify(off)}`);
     else ok(`controls take the control edge (${want}): ${edges.map(([s]) => s).join(", ")}`);
+    // Design B (Rauf, 1 December 2026): the level tabs have no box; their edge is the title
+    // block's rule under them, in ink (well above 3:1), at least 1 px.
+    {
+      const ink = await tokenColour(page, "--rule-heavy");
+      const rule = await page.evaluate(() => { const c = getComputedStyle(document.querySelector(".toolbar")); return { w: parseFloat(c.borderBottomWidth), c: c.borderBottomColor }; });
+      if (!(rule.w >= 1) || rule.c !== ink) fail(ctx, `the level tabs' edge (the toolbar's rule) is ${rule.w}px ${rule.c}; want at least 1px ${ink}`);
+      else ok(`the level tabs stand on the toolbar's ${rule.w}px rule in ${ink}`);
+    }
     if (basemap === "loaded") {
       const surface = await tokenColour(page, "--surface");
       const border = await tokenColour(page, "--border");

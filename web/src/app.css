@@ -10,13 +10,19 @@ body {
   font-family: var(--font);
   font-size: var(--fs-md);
   line-height: var(--lh);
+  font-feature-settings: "kern";
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
 
 h1, h2, h3, p { margin: 0; }
 
-.num, .facts dd, .level-btn .n, .chip { font-variant-numeric: tabular-nums; }
+/* The text face for what is read; the UI face (body) for what is operated. */
+.sheet, .tooltip, .ident h1, .fatal { font-family: var(--font-text); font-optical-sizing: auto; }
+.sheet { font-size: var(--fs-text); }
+/* Figures: lining and tabular where they are compared (tables, counts), old-style in prose. */
+.note, .detail, .reference, .alt, .kicker { font-variant-numeric: oldstyle-nums proportional-nums; }
+.num, .facts dd, .measured, .level-btn .n, .chip, .count { font-variant-numeric: lining-nums tabular-nums; }
 
 button, input { font: inherit; color: inherit; }
 
@@ -34,7 +40,7 @@ button, input { font: inherit; color: inherit; }
   font-weight: 600;
   cursor: pointer;
 }
-.btn:hover { border-color: var(--text); }
+.btn:hover { border-color: var(--text); background: var(--surface-sunk); }
 .btn-small { min-height: 28px; padding: 0 10px; }
 
 :focus-visible {
@@ -58,15 +64,15 @@ button, input { font: inherit; color: inherit; }
   overflow: hidden;
 }
 
+/* The header and the toolbar are one title block, closed by a 1px ink rule the level tabs stand on. */
 .top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--gap);
   min-height: var(--header-h);
-  padding: 8px 16px;
+  padding: 12px 20px 4px;
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
 }
 
 .ident { min-width: 0; }
@@ -74,17 +80,19 @@ button, input { font: inherit; color: inherit; }
 .ident h1 {
   font-size: var(--fs-lg);
   font-weight: 600;
-  letter-spacing: -0.005em;
-  line-height: 1.25;
+  letter-spacing: -0.003em;
+  line-height: 1.2;
 }
 
-.title-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.title-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 /* The study-area label is the user's wording, not the boundary file's: marked as such. */
 .own-label {
   flex: none;
-  padding: 0 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  padding: 0 5px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  font-family: var(--font);
+  font-style: italic;
   font-size: var(--fs-xs);
   color: var(--text-muted);
   white-space: nowrap;
@@ -93,21 +101,22 @@ button, input { font: inherit; color: inherit; }
 .meta {
   display: flex;
   flex-wrap: wrap;
-  column-gap: 14px;
+  column-gap: 18px;
+  margin-top: 3px;
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 
-.actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.actions { display: flex; align-items: center; gap: 8px; flex: none; padding-top: 2px; }
 
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  padding: 8px 16px;
+  align-items: flex-end;
+  gap: 8px 24px;
+  padding: 6px 20px 0;
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--rule-heavy);
 }
 
 .stage {
@@ -133,34 +142,31 @@ button, input { font: inherit; color: inherit; }
   cursor: pointer;
   flex: none;
 }
-.icon-btn:hover { border-color: var(--text); }
+.icon-btn:hover { border-color: var(--text); background: var(--surface-sunk); }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-height: var(--control-h);
   padding: 0.25em 12px;
   border: 1px solid var(--border-control);
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--surface);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
   cursor: pointer;
   white-space: nowrap;
 }
-.chip:hover { border-color: var(--text); }
+.chip:hover { border-color: var(--text); background: var(--surface-sunk); }
 .chip[aria-expanded="true"] { border-color: var(--text); }
 .chip-fail { border-color: var(--text); font-weight: 600; }
 
-/* The level switcher reads like an atlas's index of plates: each level with its count. */
+/* The level switcher reads like an atlas's index of plates: each level with its count, the words
+   standing on the title block's rule (their edge) and the chosen one underlined in ink. */
 .levels {
   display: flex;
   flex-wrap: wrap;
-  gap: 0;
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius);
-  overflow: hidden;
-  background: var(--surface-sunk);
+  gap: 2px;
 }
 
 .level-btn {
@@ -168,37 +174,37 @@ button, input { font: inherit; color: inherit; }
   align-items: baseline;
   gap: 6px;
   min-height: var(--control-h);
-  padding: 5px 12px;
+  padding: 6px 10px 8px;
   border: 0;
-  border-right: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
   background: transparent;
   cursor: pointer;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
   color: var(--text-muted);
   position: relative;
 }
-.level-btn:last-child { border-right: 0; }
 .level-name { white-space: nowrap; }
 .level-btn .n { font-size: var(--fs-xs); }
-.level-btn:hover { color: var(--text); }
+.level-btn:hover { color: var(--text); background: var(--surface-sunk); }
 .level-btn[aria-pressed="true"] {
-  background: var(--surface);
+  background: transparent;
   color: var(--text);
   font-weight: 600;
-  box-shadow: inset 0 -2px 0 var(--link);
+  box-shadow: inset 0 -3px 0 var(--link);
 }
+.level-btn[aria-pressed="true"] .n { color: var(--text); font-weight: 400; }
 .level-btn:focus-visible { outline-offset: -2px; z-index: 1; }
 
-.find { position: relative; display: flex; align-items: center; min-width: 0; flex: 1 1 200px; max-width: 340px; }
+.find { position: relative; display: flex; align-items: center; min-width: 0; flex: 1 1 200px; max-width: 340px; margin-bottom: 6px; }
 .find input {
   width: 100%;
   min-height: var(--control-h);
   padding: 0.25em 32px 0.25em 10px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--surface);
 }
-.find input:hover { border-color: var(--text); }
+.find input:hover { border-color: var(--text); background: var(--surface-sunk); }
 .find input::placeholder { color: var(--text-muted); opacity: 1; }
 /* Chrome and Edge draw the datalist's arrow on hover, beside the "/" hint; the list still opens as
    the reader types and on the down arrow. */
@@ -214,7 +220,7 @@ button, input { font: inherit; color: inherit; }
   min-width: 18px;
   padding: 0 4px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font: inherit;
   font-size: var(--fs-xs);
   line-height: 16px;
@@ -248,7 +254,7 @@ button, input { font: inherit; color: inherit; }
   min-height: 32px;
   padding: 4px 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -264,10 +270,11 @@ button, input { font: inherit; color: inherit; }
   text-align: left;
   text-decoration: underline;
   text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   cursor: pointer;
 }
-.link:hover { text-decoration-thickness: 2px; }
+.link:hover { text-decoration-color: currentColor; }
 
 /* --- on the map ------------------------------------------------------------------------------ */
 
@@ -285,10 +292,11 @@ button, input { font: inherit; color: inherit; }
   border-radius: var(--radius);
   background: var(--surface);
   border: 1px solid var(--border-raised);
+  border-top: 2px solid var(--rule-heavy);
   box-shadow: var(--shadow);
 }
 .tt-title { font-weight: 600; overflow-wrap: anywhere; }
-.tt-sub { font-size: var(--fs-xs); color: var(--text-muted); }
+.tt-sub { font-size: var(--fs-xs); font-style: italic; color: var(--text-muted); }
 
 .status-line {
   position: absolute;
@@ -305,7 +313,7 @@ button, input { font: inherit; color: inherit; }
 }
 .pill {
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--surface);
   border: 1px solid var(--border-raised);
   box-shadow: var(--shadow);
@@ -315,13 +323,13 @@ button, input { font: inherit; color: inherit; }
 .pill-error { border-color: var(--text); pointer-events: auto; }
 .pill-error .btn { margin-left: 6px; }
 
-/* --- sheets: the card and the checks panel ---------------------------------------------------- */
+/* --- sheets: the card and the checks panel, offprints laid on the figure ---------------------- */
 
 .dock {
   position: absolute;
   z-index: 6;
   top: 12px;
-  bottom: 12px;
+  bottom: 40px; /* above the figure's source line */
   display: flex;
   flex-direction: column;
   pointer-events: none;
@@ -332,7 +340,8 @@ button, input { font: inherit; color: inherit; }
 .dock-left { left: 12px; width: min(420px, calc(50% - 18px)); }
 
 /* A sheet: its head stays put and its body scrolls. It fades in (opacity only: the reveal logic
-   in App.tsx measures the sheet as soon as it is rendered). */
+   in App.tsx measures the sheet as soon as it is rendered). Square at the top, under a heavy
+   rule, like a page torn from a journal. */
 .sheet {
   pointer-events: auto;
   max-height: 100%;
@@ -341,12 +350,13 @@ button, input { font: inherit; color: inherit; }
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--border-raised);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
+  border-top: 2px solid var(--rule-heavy);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  box-shadow: var(--shadow-sheet);
   animation: sheet-in 170ms ease-out;
 }
 @keyframes sheet-in { from { opacity: 0; } }
-.sheet-top { flex: none; padding: 14px 16px 0; }
+.sheet-top { flex: none; padding: 14px 18px 0; }
 .sheet-top:last-child { padding-bottom: 4px; }
 .sheet-body {
   flex: 0 1 auto;
@@ -357,7 +367,7 @@ button, input { font: inherit; color: inherit; }
      sheet that scrolls and one that does not), thin, in place of most of the right padding. */
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-  padding: 0 10px 16px 16px;
+  padding: 0 12px 18px 18px;
 }
 .sheet-body:focus-visible { outline-offset: -2px; }
 /* The phone's drag handle (aria-hidden: the grow button is the keyboard and screen-reader way). */
@@ -368,47 +378,50 @@ button, input { font: inherit; color: inherit; }
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 .sheet-title { min-width: 0; }
 .sheet-buttons { display: flex; gap: 6px; flex: none; }
 .sheet-grow { display: none; }
-.kicker { font-size: var(--fs-sm); color: var(--text-muted); }
+.kicker { font-size: var(--fs-md); font-style: italic; color: var(--text-muted); }
 .sheet-body > :last-child { margin-bottom: 0; }
 .sheet h2 {
+  margin-top: 1px;
   font-size: var(--fs-xl);
   font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+  line-height: 1.15;
+  letter-spacing: -0.008em;
   overflow-wrap: anywhere;
 }
 .sheet h2:focus { outline: none; }
 .sheet h2:focus-visible { outline: 2px solid var(--focus); }
-.alt { margin-top: 2px; color: var(--text-muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.alt-label { color: var(--text-muted); }
+.alt { margin-top: 4px; color: var(--text-muted); font-size: var(--fs-md); overflow-wrap: anywhere; }
+.alt-label { font-style: italic; color: var(--text-muted); }
 .alt bdi { color: var(--text); }
 
 .sheet h3 {
   display: inline;
-  font-size: var(--fs-md);
+  font-size: var(--fs-text);
   font-weight: 600;
 }
-.count { margin-left: 4px; font-weight: 400; color: var(--text-muted); }
+.count { margin-left: 4px; font-size: var(--fs-md); font-weight: 400; color: var(--text-muted); }
 
-/* The hierarchy as a gazetteer line: each level on its own row, joined by a rule. */
+/* The hierarchy as a gazetteer line: each level on its own row, its name in italic, joined by a
+   rule; the unit's own row marked in ink. */
 .lineage {
   list-style: none;
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   padding: 0;
   display: grid;
   grid-template-columns: max-content 1fr;
-  column-gap: 14px;
+  column-gap: 16px;
 }
 .lineage li { display: contents; }
 .lineage .lv {
   position: relative;
-  padding: 3px 0 3px 16px;
-  font-size: var(--fs-sm);
+  padding: 3px 0 3px 18px;
+  font-size: var(--fs-md);
+  font-style: italic;
   color: var(--text-muted);
 }
 .lineage .lv::before {
@@ -430,42 +443,50 @@ button, input { font: inherit; color: inherit; }
   height: 7px;
   border-radius: 50%;
   background: var(--surface);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--text-muted);
 }
-.lineage .here .lv::after { background: var(--text); border-color: var(--text); }
+.lineage .here .lv { color: var(--text); }
+.lineage .here .lv::after { background: var(--link); border-color: var(--link); }
 .lineage li > .link, .lineage li > .name, .lineage li > .missing { padding: 3px 0; overflow-wrap: anywhere; }
 .lineage .name { font-weight: 600; }
 .lineage .missing { color: var(--text-muted); }
 
+/* A table of facts, set like a journal's (booktabs): a heavy rule above and below, the figures
+   right-aligned. */
 .facts {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 4px 14px;
-  margin: 0 0 14px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  grid-template-columns: 1fr auto;
+  gap: 3px 24px;
+  margin: 0 0 8px;
+  padding: 7px 0 8px;
+  border-top: 1.5px solid var(--rule-heavy);
+  border-bottom: 1.5px solid var(--rule-heavy);
 }
 .facts > div { display: contents; }
-.facts dt { color: var(--text-muted); }
-.facts dd { margin: 0; overflow-wrap: anywhere; }
-.facts .ident { font-size: var(--fs-sm); }
+.facts dt { color: var(--text); }
+.facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.facts .ident { font-size: var(--fs-md); }
+/* A table of words, not figures (the study area, the sources, a hexagon's assignment), reads left to right. */
+.facts:not(:has(.num)) { grid-template-columns: max-content 1fr; }
+.facts:not(:has(.num)) dd { text-align: left; }
 
-.note { color: var(--text-muted); font-size: var(--fs-sm); margin-bottom: 12px; }
+.note { color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.5; margin-bottom: 12px; }
+/* The table's note, as a journal sets it. */
+.card .facts + .note::before { content: "Note. "; font-style: italic; color: var(--text); }
 .error { color: var(--text); font-weight: 600; margin-bottom: 8px; }
 .failure { margin-bottom: 14px; }
 
-.card-section { margin-top: 12px; }
+.card-section { margin-top: 16px; }
 .card-section summary { cursor: pointer; }
 .card-section summary::marker { color: var(--text-muted); }
 .unit-list {
   list-style: none;
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   padding: 0;
   columns: 2;
-  column-gap: 16px;
+  column-gap: 20px;
 }
-.unit-list li { break-inside: avoid; padding: 2px 0; }
+.unit-list li { break-inside: avoid; padding: 1px 0; }
 
 /* About this frame: the header's facts, at the top of the checks panel where the header hides
    them (a phone, a short touch screen: below). */
@@ -483,31 +504,42 @@ button, input { font: inherit; color: inherit; }
 .plain-list { list-style: none; margin: 0; padding: 0; }
 .muted { color: var(--text-muted); }
 
-/* Checks */
-.check-list { list-style: none; margin: 0; padding: 0; }
-.check { padding: 10px 0; border-top: 1px solid var(--border); }
-.check:first-child { border-top: 0; padding-top: 0; }
+/* Checks: one table with booktabs rules (heavy above and below, light between checks). */
+.check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1.5px solid var(--rule-heavy);
+  border-bottom: 1.5px solid var(--rule-heavy);
+}
+.check { padding: 10px 0 11px; border-top: 1px solid var(--border); }
+.check:first-child { border-top: 0; padding-top: 9px; }
 .check-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .check h3 { display: block; }
-.measured { margin: 0; padding: 0; overflow-wrap: anywhere; }
+.measured { margin: 0; padding: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
 ul.measured { list-style: none; }
 ul.measured li + li { margin-top: 1px; }
 .detail { margin-top: 4px; font-size: var(--fs-sm); color: var(--text-muted); overflow-wrap: anywhere; }
-.detail-label { color: var(--text); }
+.detail-label { font-style: italic; color: var(--text); }
 .detail code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   font-size: var(--fs-xs);
   word-break: break-all;
 }
 .reference { margin-top: 4px; font-size: var(--fs-sm); color: var(--text-muted); overflow-wrap: anywhere; }
-.ref-label { color: var(--text); }
+.ref-label { font-style: italic; color: var(--text); }
+.checks-scope { margin-top: 10px; }
 
+/* The verdict: a closed vocabulary, so in the text face's small caps. */
 .status {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   flex: none;
-  font-size: var(--fs-sm);
+  font-family: var(--font-text);
+  font-size: var(--fs-text);
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.04em;
   font-weight: 600;
 }
 .status-pass { color: var(--pass); }
@@ -515,7 +547,7 @@ ul.measured li + li { margin-top: 1px; }
 .status-icon.status-fail { padding: 2px 3px; }
 .status-fail {
   padding: 1px 7px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--fail-bg);
   color: var(--fail-text);
 }
@@ -546,14 +578,57 @@ ul.measured li + li { margin-top: 1px; }
 .maplibregl-ctrl-attrib-button:focus { box-shadow: none; }
 .maplibregl-ctrl-group button:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
 .maplibregl-ctrl-attrib-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.maplibregl-ctrl-attrib { font-size: var(--fs-xs); }
+.maplibregl-ctrl-group { border-radius: var(--radius); }
+.maplibregl-ctrl-scale {
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  border-color: var(--text);
+  color: var(--text);
+  font-family: var(--font);
+}
+.maplibregl-ctrl-bottom-left .maplibregl-ctrl-scale { margin: 0 0 8px 12px; }
+
+/* The map is set as a figure, and the credit is its caption: a strip the width of the map along
+   its bottom, in the text face, opening "Source." (Collapsed by its "i", it is a small box.) */
 .maplibregl-ctrl.maplibregl-ctrl-attrib,
 .maplibregl-ctrl-attrib.maplibregl-compact {
   background: var(--surface);
   color: var(--text-muted);
   border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: var(--font-text);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
 }
-.maplibregl-ctrl-attrib a { color: var(--text); }
+.maplibregl-ctrl-bottom-left { right: 0; }
+.maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  float: none;
+  box-sizing: border-box;
+  width: auto;
+  min-height: 28px;
+  margin: 0;
+  /* The right padding keeps the text clear of the zoom buttons' column, however it wraps. */
+  padding: 5px 64px 5px 40px;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+.maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button { left: 12px; top: 4px; width: 20px; height: 20px; background-size: 20px; }
+.maplibregl-ctrl-attrib-inner::before {
+  content: "Source.";
+  margin-right: 0.45em;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+  color: var(--text);
+}
+.maplibregl-ctrl-attrib a {
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+}
+.maplibregl-ctrl-attrib a:hover { color: var(--text); text-decoration-color: currentColor; }
+/* The zoom buttons stand on the strip. */
+.maplibregl-map:has(.maplibregl-compact-show) .maplibregl-ctrl-bottom-right { bottom: 28px; }
 .maplibregl-ctrl-attrib-button,
 .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button { background-color: transparent; }
 /* The "i" is a black image: white in the dark theme. */
@@ -561,6 +636,10 @@ ul.measured li + li { margin-top: 1px; }
 @media (forced-colors: active) {
   :root[data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: none; }
 }
+
+/* Light on dark reads heavier: the text face drops a little weight at night. */
+:root[data-theme="dark"] .sheet, :root[data-theme="dark"] .maplibregl-ctrl-attrib { font-weight: 360; }
+:root[data-theme="dark"] .ident h1, :root[data-theme="dark"] .sheet h2, :root[data-theme="dark"] .sheet h3 { font-weight: 560; }
 
 /* --- narrow screens: the sheets dock to the bottom; touch targets 44 px ----------------------- */
 
@@ -576,9 +655,10 @@ ul.measured li + li { margin-top: 1px; }
     grid-template-columns: minmax(0, 1fr) minmax(0, auto);
     grid-template-areas: "title actions";
     align-items: center;
-    padding: 8px 12px;
+    padding: 10px 12px 4px;
   }
   .ident { display: contents; }
+  .ident h1 { font-size: 1.0625rem; }
   /* The chip gives way to the title: past 60 % of the row its text ends in an ellipsis (the full
      text is its title attribute, and the panel's kicker). */
   .actions { min-width: 0; max-width: 60vw; }
@@ -590,7 +670,7 @@ ul.measured li + li { margin-top: 1px; }
   .title-row { grid-area: title; }
   .meta { grid-column: 1 / -1; }
   .actions { grid-area: actions; }
-  .toolbar { padding: 8px 12px; }
+  .toolbar { padding: 4px 12px 0; }
   /* Levels in one row, the count under the name. A long name wraps (balanced) inside a tab that
      takes its share of the row; no tab is narrower than its longest word. If the row still
      cannot fit, it scrolls sideways inside itself, never the page. */
@@ -598,11 +678,10 @@ ul.measured li + li { margin-top: 1px; }
     width: 100%;
     display: flex;
     flex-wrap: nowrap;
-    gap: 1px;
+    gap: 0;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
-    background: var(--border);
   }
   .level-btn {
     flex: 1 1 auto;
@@ -611,14 +690,12 @@ ul.measured li + li { margin-top: 1px; }
     align-items: center;
     justify-content: center;
     gap: 0;
-    padding: 4px 6px;
-    border-right: 0;
-    background: var(--surface-sunk);
+    padding: 4px 6px 7px;
     line-height: 1.25;
     text-align: center;
   }
   .level-name { white-space: normal; text-wrap: balance; }
-  .find { max-width: none; }
+  .find { max-width: none; margin-bottom: 8px; }
   .find-match { min-height: 44px; }
   .btn-small { min-height: 44px; }
   .dock, .dock-left, .dock-right {
@@ -633,10 +710,7 @@ ul.measured li + li { margin-top: 1px; }
   .dock.dock-peek { max-height: 25%; }
   .dock.dock-full { max-height: max(50%, calc(100% - 120px)); }
   .sheet-grow { display: inline-grid; }
-  .sheet {
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    border-bottom: 0;
-  }
+  .sheet { border-radius: 0; border-bottom: 0; }
   .sheet-body, .sheet-top:last-child { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   .sheet-handle {
     display: flex;
@@ -653,10 +727,10 @@ ul.measured li + li { margin-top: 1px; }
   .lineage .link, .unit-list .link { min-height: 44px; display: inline-flex; align-items: center; }
   .unit-list { columns: 1; }
   .maplibregl-ctrl-group button { width: 44px; height: 44px; }
-  /* Keep the basemap credit clear of the zoom buttons: it wraps instead of running under them. */
-  .maplibregl-ctrl-bottom-left { right: 64px; }
-  .maplibregl-ctrl-attrib.maplibregl-compact { max-width: calc(100% - 20px); }
+  /* The credit wraps (left of the zoom buttons: the strip's right padding) instead of running on,
+     to about three lines at phone width; the zoom buttons stand above them. */
   .maplibregl-ctrl-attrib-inner { white-space: normal; }
+  .maplibregl-map:has(.maplibregl-compact-show) .maplibregl-ctrl-bottom-right { bottom: 62px; }
 }
 
 /* A touchscreen laptop: the primary pointer is the touchpad, but a finger may tap. */
@@ -697,7 +771,7 @@ ul.measured li + li { margin-top: 1px; }
   .app { height: 100%; overflow: hidden; }
   .stage { flex: 1 1 auto; height: auto; }
   .top { min-height: 0; padding-top: 4px; padding-bottom: 4px; }
-  .toolbar { flex-wrap: nowrap; padding-top: 4px; padding-bottom: 4px; }
+  .toolbar { flex-wrap: nowrap; padding-top: 4px; }
   .levels {
     flex: 1 1 auto;
     width: auto;
@@ -708,7 +782,7 @@ ul.measured li + li { margin-top: 1px; }
     scrollbar-width: none;
   }
   .level-btn { flex: none; }
-  .find { flex: 0 1 240px; flex-basis: 240px; min-width: 140px; }
+  .find { flex: 0 1 240px; flex-basis: 240px; min-width: 140px; margin-bottom: 4px; }
 }
 
 /* The page zoomed to 200-400 % (a short window with a mouse): the sheets flow below the map and

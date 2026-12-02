@@ -7,9 +7,9 @@
 // cannot be fetched the map stays on the plain background and everything else still works,
 // because the frame comes from the local server and nothing else needs the network. The fetched
 // style is edited before use (see `restrain`): roads, buildings, airports and every border the
-// basemap draws are hidden, country names are faded, and the dark style's
-// land, water, land cover and labels take the theme's colours, so the frame is the strongest
-// thing on the map.
+// basemap draws are hidden, country names are faded, and both styles' land, water, land cover
+// and labels take the theme's colours (the --map-* tokens), so the frame is the strongest thing
+// on the map.
 //
 // The basemap is never replaced with setStyle: that would discard the frame's sources and parse
 // every level's GeoJSON again, leaving no frame on screen meanwhile. A theme switch (or the late
@@ -115,7 +115,6 @@ function setLayout(layer: LayerSpecification, values: Record<string, unknown>) {
 export function restrain(raw: StyleSpecification, theme: Theme): BasemapParts {
   const style = structuredClone(raw);
   const hidden: string[] = [];
-  const dark = theme === "dark";
   const land = cssVar("--map-plain");
   for (const layer of style.layers) {
     const sl = sourceLayer(layer);
@@ -128,7 +127,6 @@ export function restrain(raw: StyleSpecification, theme: Theme): BasemapParts {
     if (layer.type === "symbol" && sl === "place" && /country/.test(layer.id)) {
       setPaint(layer, { "text-opacity": 0.55 });
     }
-    if (!dark) continue;
     if (layer.type === "background") {
       if (land) setPaint(layer, { "background-color": land });
     } else if (layer.type === "fill" && sl === "water") {
@@ -150,7 +148,7 @@ export function restrain(raw: StyleSpecification, theme: Theme): BasemapParts {
       if (sl === "place" && /city|town|village/.test(layer.id)) setLayout(layer, { "text-transform": "none" });
     }
   }
-  if (dark && !style.layers.some((l) => l.id === WATER_POINT_LABEL)) {
+  if (!style.layers.some((l) => l.id === WATER_POINT_LABEL)) {
     // The dark style labels only water drawn as lines; seas and lakes (points) get no name at all.
     // Positron's own layer for them, in the dark theme's label colours, after the dark style's
     // water names.

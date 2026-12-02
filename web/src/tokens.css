@@ -1,72 +1,82 @@
 /*
  * Anora's colours and type, in one place.
  *
- * The five brand colours are the PROPOSED palette in design/gemini/00_style_block.md
- * (paper, ink, ochre, teal, mist); it is not approved. Change them here and nowhere else:
+ * Direction B, "Working paper" (chosen 1 December 2026): neutral greys, one blue-black ink for
+ * links, selection, focus and the pressed tab; Source Serif 4 for the text (the frame's title, the
+ * sheets, the source line) and Source Sans 3 for the controls. Change them here and nowhere else:
  * the components and the map read only these custom properties.
  *
  * The dark theme is one block, keyed on data-theme="dark" on the root element: theme.ts (and a
  * script in index.html, before the first paint) always sets data-theme to the resolved theme,
  * the system's until the reader picks one.
  *
- * Contrast (WCAG 2.x, measured for the pairs used; AA needs 4.5 for text, 3 for large text and
- * non-text marks):
- *   light  ink on paper 14.12, ink on surface 15.40, muted on paper 6.44, muted on surface 7.02,
- *          teal on paper 5.20, teal on surface 5.67, warn (ochre darkened) on surface 5.81,
- *          paper on teal 5.20, paper on ink 14.12 (the FAIL badge)
- *   dark   paper on ink 14.12, paper on surface 12.42, muted on ink 7.40, muted on surface 6.51,
- *          teal-light on surface 6.19, ochre on surface 4.52, ochre on ink 5.14
- *   ochre on paper is only 2.75, so in the light theme ochre is never text: it is the selection
- *   line on the map, drawn over a 3 px ink casing.
+ * Contrast (WCAG 2.x, measured for the pairs used; AA needs 4.5 for text, 3 for non-text marks):
+ *   light  text on surface 16.60, on bg 15.20, on sunk 14.66; muted 6.62 / 6.07 / 5.85;
+ *          link (blue-black) 8.67 / 7.95 / 7.66; warn 6.28 / 5.75 / 5.54; the FAIL badge 16.60;
+ *          control edge 3.70 / 3.39 / 3.27; map labels 6.82 on their halo, 5.45 on the water
+ *   dark   text on surface 13.24, on bg 14.38, on sunk 14.78; muted 6.91 / 7.51 / 7.72;
+ *          link 9.01 / 9.79 / 10.06; warn 7.34 / 7.98 / 8.19; the FAIL badge 14.38;
+ *          control edge 3.87 / 4.21 / 4.32; map labels 6.57 on their halo, 7.37 on the water
  */
 
 :root {
-  /* the proposed palette */
-  --paper: #f6f3ec;
-  --ink: #1b2430;
-  --ochre: #c8862a;
-  --teal: #2f6f73;
-  --mist: #c9d3d1;
+  /* the palette: paper, margin, ink, graphite, rule, blue-black */
+  --paper: #fdfdfc;
+  --margin: #f3f3f1;
+  --ink: #1b1d20;
+  --graphite: #575c63;
+  --rule: #d9dbdd;
+  --blueblack: #1e4a86;
 
   /* derived, light theme */
-  --bg: var(--paper);
-  --surface: #fffdf8;
-  --surface-sunk: #efebe1;
+  --bg: var(--margin);
+  --surface: var(--paper);
+  --surface-sunk: #efefec;
   --text: var(--ink);
-  --text-muted: #4e5965;
-  --border: var(--mist);            /* dividers */
-  --border-strong: #8d9a9b;
-  --border-control: #7d898b;       /* a control's edge (input, button, tabs): 3.55 on surface, 3.25 on paper, 3.03 on sunk */
-  --border-raised: var(--border);  /* the edge of a panel floating over the map */
-  --link: var(--teal);
-  --focus: var(--teal);
-  --pass: var(--teal);
-  --warn: #8a5a14;
+  --text-muted: var(--graphite);
+  --border: var(--rule);           /* dividers */
+  --border-strong: #9a9fa5;
+  --border-control: #7f848b;       /* a control's edge (input, button) */
+  --border-raised: #c9ccd0;        /* the edge of a panel floating over the map */
+  --rule-heavy: var(--ink);        /* booktabs: the rules above and below a table, the title block's rule */
+  --link: var(--blueblack);
+  --focus: var(--blueblack);
+  --pass: var(--ink);
+  --warn: #8a5200;
   --fail-bg: var(--ink);
   --fail-text: var(--paper);
-  --shadow: 0 1px 2px rgb(27 36 48 / 0.08), 0 6px 18px rgb(27 36 48 / 0.10);
+  --shadow: 0 1px 1px rgb(20 22 25 / 0.05), 0 3px 12px rgb(20 22 25 / 0.07);
+  --shadow-sheet: 0 1px 1px rgb(20 22 25 / 0.05), 0 8px 24px -6px rgb(20 22 25 / 0.16);
 
-  /* the map (read by MapView through getComputedStyle) */
-  --map-plain: #eeeae0;            /* the background when the basemap is unavailable */
-  --map-fill: #2f6f73;
-  --map-fill-opacity: 0.07;
-  --map-fill-hover-opacity: 0.2;
-  --map-line: #1b2430;
-  --map-line-opacity: 0.7;         /* the peak: admin lines fade to half of it at zoom 4 */
-  --map-select: var(--ochre);
-  --map-select-casing: var(--ink);
+  /* the map (read by MapView and basemap.ts through getComputedStyle) */
+  --map-plain: #f4f4f2;            /* the basemap's land, and the background when it is unavailable */
+  --map-water: #d8dcdf;            /* darker than the land, so the coast shows */
+  --map-ice: #fbfbfa;              /* glaciers and ice shelves: a shade whiter than the land */
+  --map-label: #50555c;            /* place and sea names */
+  --map-label-halo: #f4f4f2;       /* their halo: the land colour */
+  --map-fill: var(--blueblack);
+  --map-fill-opacity: 0.05;
+  --map-fill-hover-opacity: 0.16;
+  --map-line: #2a2d31;
+  --map-line-opacity: 0.6;         /* the peak: admin lines fade to half of it at zoom 4 */
+  --map-select: var(--blueblack);
+  /* White, so the blue-black selection is parted from the grey outlines around it at country zoom. */
+  --map-select-casing: #ffffff;
 
-  /* type: the system's own UI face; numbers in tabular figures */
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --fs-xs: 0.75rem;   /* 12 */
-  --fs-sm: 0.8125rem; /* 13 */
-  --fs-md: 0.875rem;  /* 14 */
-  --fs-lg: 1.0625rem; /* 17 */
-  --fs-xl: 1.375rem;  /* 22 */
+  /* type: Source Sans 3 for controls, Source Serif 4 for reading (both bundled: main.tsx) */
+  --font: "Source Sans 3 Variable", system-ui, "Segoe UI", sans-serif;
+  --font-text: "Source Serif 4 Variable", Georgia, "Times New Roman", serif;
+  --fs-xs: 0.75rem;     /* 12  captions, counts */
+  --fs-sm: 0.8125rem;   /* 13  controls, notes */
+  --fs-md: 0.875rem;    /* 14  UI body */
+  --fs-text: 0.9375rem; /* 15  reading text in the sheets */
+  --fs-lg: 1.1875rem;   /* 19  the frame's title */
+  --fs-xl: 1.5rem;      /* 24  a unit's name */
   --lh: 1.45;
 
-  --radius: 6px;
-  --radius-lg: 10px;
+  --radius-sm: 2px;
+  --radius: 4px;
+  --radius-lg: 4px;
   --gap: 12px;
   --control-h: 32px;
   --header-h: 52px;
@@ -75,32 +85,33 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: var(--ink);
-  --surface: #232e3b;
-  --surface-sunk: #1f2935;
-  --text: var(--paper);
-  --text-muted: #a9b4ba;
-  --border: #3a4756;
-  --border-strong: #6b7a86;
-  --border-control: #6b7a86;       /* 3.12 on surface, 3.54 on ink */
-  --border-raised: #56677a;        /* floating panels' edge (2.37 on surface), with the shadow's dark ring */
-  --link: #7db8ba;
-  --focus: #7db8ba;
-  --pass: #7db8ba;
-  --warn: #d9a355;
-  --fail-bg: var(--paper);
-  --fail-text: var(--ink);
-  --shadow: 0 0 0 1px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.45);
-  --map-plain: #202a36;          /* also the dark basemap's land */
-  --map-water: #141b24;          /* the dark basemap's water, darker than land so the coast shows */
-  --map-ice: #2a3644;            /* the dark basemap's glaciers and ice shelves (were near-black) */
-  --map-label: #a9b4ba;          /* the dark basemap's place and sea names: 6.9:1 on the land */
-  --map-label-halo: #202a36;     /* their halo: the land colour */
-  --map-fill: #7db8ba;
-  --map-fill-opacity: 0.16;
-  --map-fill-hover-opacity: 0.32;
-  --map-line: #f6f3ec;
-  --map-line-opacity: 0.4;
-  --map-select-casing: #0c0f13;
+  /* the same paper at night: neutral, not navy */
+  --paper: #1d1f22;
+  --margin: #161719;
+  --ink: #e8e6e1;
+  --graphite: #a4a8ae;
+  --rule: #34373b;
+  --blueblack: #a9c1e6;
+
+  --surface-sunk: #131416;
+  --border-strong: #6b7077;
+  --border-control: #767b82;
+  --border-raised: #3d4045;
+  --rule-heavy: #9a9ea4;
+  --warn: #d9a35a;
+  --fail-text: var(--margin);
+  --shadow: 0 0 0 1px rgb(0 0 0 / 0.4), 0 6px 18px rgb(0 0 0 / 0.45);
+  --shadow-sheet: 0 0 0 1px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.5);
+
+  --map-plain: #1c1e21;
+  --map-water: #111214;
+  --map-ice: #26292d;              /* the dark style drew glaciers near-black, darker than its water */
+  --map-label: #9ea3a8;
+  --map-label-halo: #1c1e21;
+  --map-fill-opacity: 0.1;
+  --map-fill-hover-opacity: 0.24;
+  --map-line: #e8e6e1;
+  --map-line-opacity: 0.42;
+  --map-select-casing: #0b0c0d;
   color-scheme: dark;
 }
