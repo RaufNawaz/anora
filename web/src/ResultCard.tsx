@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Check, Copy, Download } from "lucide-react";
 import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type TestId, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
+import type { KindsMap } from "./Crosswalk";
 import { Failure } from "./Panels";
 import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, DominancePart, RegimesPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, LincomPart, QuantilePart, PredictionsPart, SensitivityPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
 import { toast } from "./Toasts";
@@ -87,6 +88,8 @@ export default function ResultCard(props: {
   /** The test whose residuals are on the map, and drawing or removing them. */
   mapped: TestId | null;
   onMap: (r: ResidualMap | null) => void;
+  /** Draw a layer of kinds on the map (residual clusters, a local coefficient). */
+  onKinds?: (k: KindsMap) => void;
   action?: CardAction;
 }) {
   const e = props.entry;
@@ -178,8 +181,8 @@ export default function ResultCard(props: {
             <p className="cj-text">{moranText(e.moran)}</p>
             {!e.stale && e.spec.model === "ols" && <LmTestsPart e={e} />}
             {!e.stale && <ResidualCorrelogramPart e={e} />}
-            {!e.stale && <ResidualLisaPart e={e} unitPlural={unit?.plural ?? "units"} />}
-            {!e.stale && e.spec.model === "ols" && <GwrPart e={e} label={label} unitPlural={unit?.plural ?? "units"} />}
+            {!e.stale && <ResidualLisaPart e={e} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />}
+            {!e.stale && e.spec.model === "ols" && <GwrPart e={e} label={label} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />}
           </section>
 
           {!e.stale && (

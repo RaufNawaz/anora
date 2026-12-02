@@ -467,7 +467,7 @@ const method = (d: Lisa) => d.stat === "gi"
   : `${d.y ? (d.stat === "geary" ? "Multivariate local Geary c" : "Bivariate local Moran’s I") : STAT_TEXT[d.stat]}, ${count(d.perms ?? 0)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`;
 const ADJUST_TEXT = { fdr: "Benjamini–Hochberg adjusted", bonferroni: "Bonferroni adjusted", none: "unadjusted" };
 
-function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
+export function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
   const level = u.level!;
   return {
     key: `${d.stat}:${d.key}:${d.tf}`, level, levelName: u.name,

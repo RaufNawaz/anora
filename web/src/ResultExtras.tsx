@@ -5,10 +5,11 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type Gwr, type InfoCriteria, type Lisa, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type InfoCriteria, type Lisa, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
-import { LISA_ROWS, MoranPlot } from "./Explore";
+import type { KindsMap } from "./Crosswalk";
+import { LISA_ROWS, MoranPlot, lisaKinds } from "./Explore";
 import { Failure } from "./Panels";
 import { fn, fp, num, termName } from "./ResultCard";
 import { toast } from "./Toasts";
@@ -364,7 +365,8 @@ export function RegimesPart(props: { e: Entry; label: (key: string) => string; g
 }
 
 /** An OLS test as a geographically weighted regression (GET /api/analyses/{id}/gwr; PySAL's mgwr), on request. */
-export function GwrPart(props: { e: Entry; label: (key: string) => string; unitPlural: string }) {
+export function GwrPart(props: { e: Entry; label: (key: string) => string; unitPlural: string; unit?: CjUnit;
+  onKinds?: (k: KindsMap) => void; announce: (t: string) => void }) {
   const shown = useRef(props.e.id);
   shown.current = props.e.id;
   const [d, setD] = useState<Gwr | null>(null);
@@ -405,14 +407,46 @@ export function GwrPart(props: { e: Entry; label: (key: string) => string; unitP
         bisquare kernel, bandwidth chosen by AICc; PySAL’s mgwr). AICc {fn(d.aicc, 1)} against {fn(d.aicc_ols, 1)} for one global fit (lower is
         better); R² {fn(d.r2, 3)}{d.fe ? "; the test’s fixed effects are left out" : ""}. A wide spread says the association differs over the map in
         this sample; the local fits overlap, so their many t-values are not tests.</p>
-      <div className="cj-actions"><button type="button" className="btn btn-small" onClick={save}>
-        <Download size={14} aria-hidden="true" /> Each unit’s local coefficients (CSV)</button></div>
+      <div className="cj-actions">
+        {props.onKinds && props.unit?.level != null && d.terms.map((t, j) => t.role === "const" ? null : (
+          <button key={`${t.role}-${t.key}-${t.tf}`} type="button" className="btn btn-small" onClick={() => {
+            props.onKinds!(gwrKinds(d, j, name(t), props.unit!));
+            props.announce(`The local coefficient of ${name(t)} is drawn on the map.`);
+          }}><MapIcon size={14} aria-hidden="true" /> Map {name(t)}</button>))}
+        <button type="button" className="btn btn-small" onClick={save}>
+          <Download size={14} aria-hidden="true" /> Each unit’s local coefficients (CSV)</button>
+      </div>
     </>
   );
 }
 
+/** A local coefficient on the map's diverging palette: about 0 neutral (within a tenth of the largest), then small and
+ * large (beyond the median size) on each side. */
+function gwrKinds(d: Gwr, j: number, label: string, u: CjUnit): KindsMap {
+  const b = d.rows.map((r) => r.b[j] ?? 0);
+  const a = b.map(Math.abs).sort((x, y) => x - y);
+  const M = a[a.length - 1] || 1;
+  const T = a[Math.floor(a.length / 2)] || M;
+  const z = Math.min(0.1 * M, T / 2);
+  const step = (v: number) => (v <= -T ? 1 : v < -z ? 2 : v <= z ? 3 : v < T ? 4 : 5);
+  const rows = [
+    { step: 5, text: `${fn(T, 3)} or more` }, { step: 4, text: `${fn(z, 3)} to ${fn(T, 3)}` },
+    { step: 3, text: `About 0 (within ${fn(z, 3)})` }, { step: 2, text: `−${fn(T, 3)} to −${fn(z, 3)}` },
+    { step: 1, text: `−${fn(T, 3)} or less` },
+  ];
+  const level = u.level!;
+  return {
+    key: `gwr:${d.id}:${j}`, level, levelName: u.name,
+    choropleth: { level, steps: rows.map((r) => r.step), palette: "div",
+      units: rows.map((r) => d.rows.filter((x) => step(x.b[j] ?? 0) === r.step).map((x) => x.id)), noData: [] },
+    legend: { title: `Local coefficient: ${label}`, rows, noData: "Not in the test", kind: `Geographically weighted regression of test ${d.id}, ${d.bw} nearest (mgwr)`,
+      source: "Where the fit differs over the map, not why." },
+  };
+}
+
 /** Local Moran's I of the test's residuals under its own neighbours (GET /api/analyses/{id}/residual-lisa), on request. */
-export function ResidualLisaPart(props: { e: Entry; unitPlural: string }) {
+export function ResidualLisaPart(props: { e: Entry; unitPlural: string; unit?: CjUnit; onKinds?: (k: KindsMap) => void;
+  announce: (t: string) => void }) {
   const shown = useRef(props.e.id);
   shown.current = props.e.id;
   const [d, setD] = useState<(Lisa & { id: TestId; model: string }) | null>(null);
@@ -438,6 +472,10 @@ export function ResidualLisaPart(props: { e: Entry; unitPlural: string }) {
         ))}
       </ul>
       <MoranPlot d={d} />
+      {props.onKinds && props.unit?.level != null && <div className="cj-actions"><button type="button" className="btn btn-small" onClick={() => {
+        props.onKinds!(lisaKinds(d, props.unit!));
+        props.announce("The residual clusters are drawn on the map.");
+      }}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button></div>}
       {sig.length > 0 && <p className="note">In a cluster: {sig.slice(0, 20).map((r) => `${r.name} (${r.cluster})`).join(", ")}{sig.length > 20 ? `, and ${count(sig.length - 20)} more` : ""}.</p>}
       <p className="note">Each unit’s {d.model === "poisson" ? "Pearson " : ""}residual against its neighbours’ ({d.w}; {count(d.perms ?? 0)} permutations,
         Benjamini–Hochberg adjusted pseudo p ≤ 0.05): HH marks {props.unitPlural} the fit underpredicts beside others it underpredicts, LL the

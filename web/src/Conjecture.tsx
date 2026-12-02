@@ -177,7 +177,7 @@ export function ConjectureSheet(props: {
           {view === "result" && entry && vars && log && (
             <ResultCard entry={entry} vars={vars} m={log.m} tools={tools} fresh={fresh === entry.id}
               announce={props.announce} onChanged={() => void loadLog()} onOpen={(id) => { setFresh(null); open(id); }}
-              mapped={props.mapped} onMap={props.onMap} action={action} />
+              mapped={props.mapped} onMap={props.onMap} onKinds={props.onKinds} action={action} />
           )}
           {view === "curve" && (ran && vars ? <CurveView entry={ran} vars={vars} announce={props.announce} />
             : log ? <p className="note">Run a test first: the curve re-estimates a test that ran.</p> : <Skeleton rows={4} />)}
