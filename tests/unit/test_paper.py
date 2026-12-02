@@ -1,0 +1,291 @@
+"""Paper outputs (anora.paper) on the made-up project of tests/synthetic_project.py: the regression
+table's numbers equal the log's, no output words a result causally, the hand-written .docx is a valid
+zip of well-formed XML with a real table of the right shape, the LaTeX compiles (when pdflatex is on
+PATH), numbers.tex's macros are valid, unique and equal to the entries, the appendix's counts are
+log_bh's, the methods paragraph says "not recorded" for what is not recorded, and the CLI, the server
+and the export package write them."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import re
+import shutil
+import subprocess
+import zipfile
+from xml.etree import ElementTree as ET
+
+import pytest
+import synthetic_project as sp
+from fastapi.testclient import TestClient
+
+from anora import cli, paper
+from anora import project as proj
+from anora.analysis import jobs as jb
+from anora.analysis import more
+from anora.analysis.context import project_context_for
+from anora.analysis.log import LOG, append, entry_of, log_bh, read_log, run_and_log, set_hidden
+from anora.export import build_package
+from anora.frame.io import read_frame
+from anora.frame.model import SourceFile
+from anora.paper import appendix, methods, numbers, tables
+from anora.paper import common as c
+from anora.server.app import create_app
+from anora.stats.run import head_p, hyp_key
+
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+CAUSAL = re.compile(r"\b(effects?|impacts?|impacted|causes?|caused|causal(ly)?|causing|drives?|driven|driving|"
+                    r"lead(s)? to|led to|affects?|affected|affecting)\b", re.IGNORECASE)
+
+
+@pytest.fixture(scope="module")
+def project(tmp_path_factory):
+    root = tmp_path_factory.mktemp("paper") / "p"
+    sp.build(root)
+    # One column recorded as modelled and measured per province; the others record neither.
+    r = root / "recipes" / "welfare.toml"
+    r.write_text(r.read_text(encoding="utf-8").replace(
+        'name = "lights"\nlabel = "Night lights"',
+        'name = "lights"\nlabel = "Night lights"\nmodelled = true\nmethod = "satellite composite"\nnative_level = 1'),
+        encoding="utf-8", newline="\n")
+    f = read_frame(root / "build" / "frame")
+    p = proj.Project(folder=root, country="XXX", country_name="Testland", provider="ocha", provider_version="",
+                     licence="CC BY-IGO", redistributable=True, crs=f.crs, h3_res=f.h3_res,
+                     h3_parent_res=f.h3_parent_res, cell_cap=60_000, level_names=f.level_names,
+                     level_names_plural=f.level_names_plural)
+    p.save()
+    raw = root / "build" / "sources" / "ocha" / "xxx.zip"
+    raw.parent.mkdir(parents=True)
+    raw.write_bytes(b"boundaries\n")
+    proj.write_sources(p, [SourceFile("ocha_xxx", "https://example.org/xxx.zip", raw, "ab" * 32, "2026-12-01", "OCHA",
+                                      "CC BY-IGO", "", "")])
+    (root / "matches").mkdir()
+    (root / "matches" / "welfare.tsv").write_text(
+        "source_key\tsource_parent\tunit_id\tunit_name\thow\tdecided\tby\n"
+        "D00\t\tD00\tDistrict 00\texact_code\t\t\nD01\t\tD01\tDistrict 01\tconfirmed\t2026-12-01\tg\n"
+        "D02\t\t\t\trejected\t2026-12-01\tg\nX99\t\t\t\tunmatched\t\t\n", encoding="utf-8", newline="\n")
+    ctx = project_context_for(root)
+    e1 = run_and_log(root, ctx, sp.spec())
+    e2 = run_and_log(root, ctx, sp.spec(model="poisson", y={"key": "cases", "tf": "none"}, exposure="population",
+                                        se="cl_" + sp.TOP_KEY, c=[]))
+    e3 = run_and_log(root, ctx, sp.spec(x=[{"key": "lights", "tf": "none", "sign": "-"}], c=[]))
+    set_hidden(root, e3["id"])
+    s = sp.spec(statement="did not run")
+    append(root, entry_of(s, {"unit": s["unit"], "error": "made-up failure"}, "made-1", "2026-12-01T00:00:00Z", None))
+    cx, _ = jb.ContextCache(root).get()
+    more.save_curve(root, more.curve(cx, e1, {"c": True, "u": False, "tf": True, "fe": False}))
+    return root, [e1["id"], e2["id"], e3["id"]]
+
+
+@pytest.fixture(scope="module")
+def pp(project):
+    return paper.load(project[0])
+
+
+def entry(pp_, id_):
+    return next(e for e in pp_.log if e["id"] == id_)
+
+
+def every_output(pp_, ids) -> dict[str, str]:
+    out = {f"table.{f}": tables.render(pp_, ids, f) for f in ("md", "tex")}
+    out["table.stars.md"] = tables.render(pp_, ids, "md", ci=True, stars=True)
+    out |= {f"appendix.{f}": appendix.render(pp_, f) for f in ("md", "tex")}
+    out |= {f"methods.{f}": methods.render(pp_, f) for f in ("md", "tex")}
+    out |= {f"numbers.{f}": numbers.render(pp_, f) for f in ("tex", "csv")}
+    for name, data in (("table.docx", tables.render(pp_, ids, "docx")), ("appendix.docx", appendix.render(pp_, "docx"))):
+        out[name] = " ".join(t.text or "" for t in ET.fromstring(zipfile.ZipFile(io.BytesIO(data))
+                                                                  .read("word/document.xml")).iter(W + "t"))
+    return out
+
+
+def test_table_values_equal_the_log_entries(project, pp):
+    _, (t1, t2, _) = project
+    t = tables.build(pp, [t1, t2])
+    rows = {r[0]: r[1:] for r in t["rows"] if r is not None and r[0]}
+    adj = log_bh(project[0])["adjusted"]
+    E = [entry(pp, t1), entry(pp, t2)]
+    x = [next(t for t in e["terms"] if t["role"] == "x") for e in E]
+    name = c.name(pp, "n_shrines", "log1p")
+    assert rows[name] == [c.num(tt["b"]) for tt in x]
+    i = next(k for k, r in enumerate(t["rows"]) if r and r[0] == name)
+    assert t["rows"][i + 1][1:] == [f"({c.num(tt['seR'])})" for tt in x]     # hc1 and clustered: seR
+    assert rows["Headline p"] == [c.pnum(head_p(tt)) for tt in x]
+    assert rows["BH-adjusted p"] == [c.pnum(adj[hyp_key(e, tt)]) for e, tt in zip(E, x)]
+    assert rows["N"] == [str(e["n"]) for e in E] and rows["Test"] == [t1, t2]
+    assert rows["R²"] == [c.num(E[0]["r2"]), ""] and rows["Pseudo-R²"] == ["", c.num(E[1]["pseudo"])]
+    assert rows["Expected sign"] == ["positive", "positive"]
+    assert rows["Conley cutoffs (km)"] == ["50, 100, 200, 500"] * 2
+    assert any(f"{log_bh(project[0])['m']} distinct hypotheses" in n for n in t["notes"])
+    # no stars by default; asked for, the thresholds are stated
+    md = tables.render(pp, [t1, t2], "md")
+    assert not any("*" in line for line in md.splitlines() if line.startswith("|")) and c.STARS_NOTE not in md
+    ci = tables.build(pp, [t1, t2], ci=True, stars=True)
+    i = next(k for k, r in enumerate(ci["rows"]) if r and r[0] == name)
+    assert ci["rows"][i + 1][1] == f"[{c.num(x[0]['loR'])}, {c.num(x[0]['hiR'])}]"
+    assert ci["rows"][i][1] == c.num(x[0]["b"]) + c.stars(head_p(x[0])) and c.STARS_NOTE in ci["notes"]
+    tex = tables.render(pp, [t1, t2], "tex")
+    assert r"\toprule" in tex and r"\bottomrule" in tex and r"\documentclass" not in tex
+    assert tables.render(pp, [t1, t2], "tex", standalone=True).rstrip().endswith(r"\end{document}")
+
+
+def test_a_test_that_did_not_run_or_is_missing_is_refused(pp):
+    with pytest.raises(c.PaperError, match="did not run"):
+        tables.build(pp, ["made-1"])
+    with pytest.raises(c.PaperError, match="no test"):
+        tables.build(pp, ["nobody-9"])
+
+
+def test_no_output_words_a_result_causally(project, pp):
+    for name, text in every_output(pp, project[1][:2]).items():
+        hits = CAUSAL.findall(re.sub(r"fixed effects", "", text, flags=re.IGNORECASE))
+        assert not hits, (name, hits)
+
+
+def test_the_docx_is_a_valid_zip_of_well_formed_xml_with_a_real_table(project, pp):
+    ids = project[1][:2]
+    for data, t, k in ((tables.render(pp, ids, "docx"), tables.build(pp, ids), 3),
+                       (appendix.render(pp, "docx"), None, len(appendix.HEAD))):
+        z = zipfile.ZipFile(io.BytesIO(data))
+        assert z.testzip() is None
+        assert set(z.namelist()) == {"[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels",
+                                     "word/document.xml", "word/styles.xml"}
+        for n in z.namelist():
+            ET.fromstring(z.read(n))                  # raises on XML that is not well formed
+        doc = ET.fromstring(z.read("word/document.xml"))
+        tbls = list(doc.iter(W + "tbl"))
+        assert len(tbls) == 1
+        want = 1 + (sum(1 for r in t["rows"] if r is not None) if t else len(appendix.build(pp)["rows"]))
+        trs = tbls[0].findall(W + "tr")
+        assert len(trs) == want and all(len(tr.findall(W + "tc")) == k for tr in trs)
+        assert all(tc.find(W + "p") is not None for tr in trs for tc in tr.findall(W + "tc"))
+        assert doc.find(f"{W}body/{W}sectPr") is not None
+    assert tables.render(pp, ids, "docx") == tables.render(pp, ids, "docx")      # same content, same bytes
+
+
+@pytest.mark.skipif(shutil.which("pdflatex") is None, reason="pdflatex is not on PATH, so the LaTeX is not compiled")
+def test_the_latex_compiles(project, pp, tmp_path):
+    ids = project[1][:2]
+    docs = {"table": tables.render(pp, ids, "tex", standalone=True),
+            "appendix": appendix.render(pp, "tex", standalone=True),
+            "methods": methods.render(pp, "tex", standalone=True)}
+    (tmp_path / "numbers.tex").write_text(numbers.render(pp, "tex"), encoding="utf-8", newline="\n")
+    first = numbers.rows(pp)[0]["macro"]
+    docs["numbers"] = ("\\documentclass{article}\n\\input{numbers.tex}\n\\begin{document}\nn is \\" + first
+                       + ".\n\\end{document}\n")
+    for name, text in docs.items():
+        (tmp_path / f"{name}.tex").write_text(text, encoding="utf-8", newline="\n")
+        r = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", f"{name}.tex"], check=False,
+                           cwd=tmp_path,
+                           capture_output=True, text=True, errors="replace", timeout=300)
+        assert r.returncode == 0, (name, r.stdout[-2000:])
+
+
+def test_numbers_macros_are_valid_unique_and_equal_the_entries(project, pp):
+    R = numbers.rows(pp)
+    names = [r["macro"] for r in R]
+    assert all(re.fullmatch(r"[A-Za-z]+", n) for n in names) and len(set(names)) == len(names)
+    shown = {e["id"] for e in c.chosen(pp)}
+    assert {r["test"] for r in R} == shown and project[1][2] not in shown      # the hidden test is not shown
+    raw = [json.loads(s) for s in (project[0] / LOG).read_text(encoding="utf-8").splitlines() if s.strip()]
+    hashes = {o["id"]: o["hash"] for o in raw if o.get("type") == "test"}
+    tex = numbers.render(pp, "tex")
+    for r in R:
+        e = entry(pp, r["test"])
+        if r["quantity"] == "N":
+            want = e["n"]
+        elif r["quantity"] in ("RTwo", "PseudoRTwo"):
+            want = e["r2" if r["quantity"] == "RTwo" else "pseudo"]
+        else:
+            t = next(t for t in e["terms"] if r["term"] == ("constant" if t["key"] is None else t["key"]
+                                                            if t["tf"] == "none" else f"{t['tf']}({t['key']})"))
+            o = c.own(e, t)
+            want = {"Coef": t["b"], "Se": o["se"], "CiLow": o["lo"], "CiHigh": o["hi"], "P": o["p"], "PHead": head_p(t),
+                    "PBh": c.bh_p(pp, e, t)}[r["quantity"]]
+        assert r["value"] == want, r
+        assert "\\newcommand{\\" + r["macro"] + "}{" + c.tex(r["text"]) + "}" in tex
+        assert r["log_hash"] == hashes[r["test"]] and f"% test {r['test']}: log line SHA-256 {r['log_hash']}" in tex
+    rows = list(csv.DictReader(io.StringIO(numbers.render(pp, "csv"))))
+    assert [x["macro"] for x in rows] == names
+    assert all(float(x["value"]) == r["value"] for x, r in zip(rows, R) if r["value"] is not None)
+    assert numbers.letters("rauf-3") == "RaufDashThree" and numbers.letters("log1p") == "LogOneP"
+
+
+def test_the_appendix_counts_are_log_bh(project, pp):
+    b = log_bh(project[0])
+    a = appendix.build(pp)
+    assert b["hidden"] == 1
+    assert a["text"][0] == (f"We ran {len(read_log(project[0]))} tests of {b['m']} distinct hypotheses; 1 of these "
+                            "tests is not shown in the main text and remains in the multiple-testing adjustment.")
+    assert [r[0] for r in a["rows"] if r[0]] == [str(e["id"]) for e in read_log(project[0])]
+    hidden = next(r for r in a["rows"] if r[0] == project[1][2])
+    assert hidden[1] == "hidden" and hidden[5:7] == ["negative", c.observed(entry(pp, project[1][2])["terms"][1]["b"])]
+    assert next(r for r in a["rows"] if r[0] == "made-1")[4] == "did not run: made-up failure"
+    assert len(a["curves"]) == 1 and a["curves"][0].startswith(f"Test {project[1][0]}, ")
+    assert a["curve_note"].startswith("Exploratory.") and "not logged" in a["curve_note"]
+    assert "## Specification curves" in appendix.render(pp, "md")
+
+
+def test_the_methods_paragraph_says_not_recorded_for_an_absent_field(project, pp):
+    S = methods.sentences(pp)
+    text = " ".join(s for s, _ in S)
+    assert "(version not recorded; licence CC BY-IGO)" in text
+    assert "For Welfare index, modelled: not recorded; native level: not recorded." in text
+    assert ("For Night lights, modelled: yes (satellite composite); native level: province or territory (level 1), "
+            f"coarser than the unit of test {project[1][0]}.") in text
+    assert (f"Of its 4 distinct keys, matched to {pp.p.level_names_plural[2]} by code, 1 matched exactly, 1 were "
+            "confirmed by a person, 1 were rejected and 1 remain unmatched.") in text
+    assert "The boundary file xxx.zip has SHA-256 " + "ab" * 32 in text
+    assert f"Hexagons are H3 cells at resolution {pp.p.h3_res}" in text and pp.p.crs in text
+    assert "Dataset shrines is read from shrines.csv (SHA-256 shrines0000)." in text
+    assert all(src for _, src in S)
+    tex = methods.render(pp, "tex")
+    assert "% 1: anora.toml [boundaries]" in tex
+    assert "Where each sentence comes from:" in methods.render(pp, "md")
+
+
+def test_cli_paper(project, tmp_path, capsys):
+    root, (t1, t2, _) = project
+    out = tmp_path / "t.docx"
+    assert cli.main(["paper", "table", t1, t2, "--format", "docx", "--out", str(out), "--project", str(root)]) == 0
+    assert zipfile.ZipFile(out).testzip() is None
+    capsys.readouterr()
+    assert cli.main(["paper", "table", t1, "--format", "md", "--project", str(root)]) == 0
+    assert capsys.readouterr().out.startswith(f"**Tests {t1}**")
+    assert cli.main(["paper", "numbers", "--out", str(tmp_path / "numbers.tex"), "--project", str(root)]) == 0
+    assert (tmp_path / "numbers.tex").is_file() and (tmp_path / "numbers.csv").is_file()
+    assert b"\r" not in (tmp_path / "numbers.tex").read_bytes()
+    assert cli.main(["paper", "appendix", "--format", "md", "--project", str(root)]) == 0
+    assert "We ran " in capsys.readouterr().out
+    assert cli.main(["paper", "methods", "--format", "tex", "--project", str(root)]) == 0
+    assert cli.main(["paper", "table", "nobody-9", "--project", str(root)]) == 2
+    assert "no test #nobody-9" in capsys.readouterr().err
+    assert cli.main(["paper", "appendix", "--format", "docx", "--project", str(root)]) == 2
+
+
+def test_server_paper(project, pp, tmp_path):
+    root, (t1, t2, _) = project
+    with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        r = cl.get(f"/api/paper/table?ids={t1},{t2}&format=md")
+        assert r.status_code == 200 and r.text == tables.render(pp, [t1, t2], "md")
+        assert "content-disposition" not in r.headers
+        r = cl.get(f"/api/paper/table?ids={t1}&format=tex&download=1")
+        assert 'filename="paper_table.tex"' in r.headers["content-disposition"]
+        r = cl.get(f"/api/paper/table?ids={t1}&format=docx")
+        assert r.status_code == 200 and zipfile.ZipFile(io.BytesIO(r.content)).testzip() is None
+        assert r.text and "attachment" in r.headers["content-disposition"]
+        assert cl.get("/api/paper/appendix?format=md").text == appendix.render(pp, "md")
+        assert cl.get("/api/paper/methods").text == methods.render(pp, "md")
+        assert cl.get("/api/paper/numbers?format=csv").text == numbers.render(pp, "csv")
+        assert cl.get("/api/paper/table").status_code == 422
+        assert cl.get("/api/paper/table?ids=../x").status_code == 422
+        assert cl.get("/api/paper/methods?format=docx").status_code == 422
+        r = cl.get("/api/paper/table?ids=nobody-9")
+        assert r.status_code == 400 and "no test" in r.json()["detail"]
+
+
+def test_the_export_package_writes_paper(project, tmp_path):
+    root, _ = project
+    out = build_package(root, tmp_path / "pkg", include=("results",))
+    assert sorted(f.name for f in (out / "paper").iterdir()) == sorted(paper.FILES)
+    assert (out / "paper" / "appendix.md").read_text(encoding="utf-8") == appendix.render(paper.load(root), "md")
+    assert "We ran " in (out / "paper" / "appendix.md").read_text(encoding="utf-8")

@@ -1,0 +1,73 @@
+"""The paper endpoints (anora.paper), for a project only. GET only: nothing is written.
+
+    GET /api/paper/table?ids=rauf-1,rauf-2&format=tex|md|docx[&ci=1][&stars=1][&standalone=1]
+    GET /api/paper/appendix?format=tex|md|docx[&standalone=1]
+    GET /api/paper/methods?format=md|tex[&ids=...][&standalone=1]
+    GET /api/paper/numbers?format=tex|csv[&ids=...]
+
+ids: comma-separated test ids (methods and numbers default to every test shown that ran). The text is
+the body (UTF-8); with download=1 it is an attachment named paper_<what>.<ext>. A .docx is always an
+attachment. 404 when the server is serving a frame folder, 422 for an unknown format or a malformed id,
+400 for a test not in the log or one that did not run (the detail says which).
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import Response
+
+from anora import paper
+from anora import project as anora_project
+from anora.analysis.log import parse_id
+
+MEDIA = {"md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "csv": "text/csv; charset=utf-8",
+         "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+FORMATS = {"table": ("tex", "md", "docx"), "appendix": ("tex", "md", "docx"), "methods": ("md", "tex"),
+           "numbers": ("tex", "csv")}
+
+
+def add_paper_routes(app: FastAPI, project_dir) -> None:
+    root = Path(project_dir)
+    is_project = (root / anora_project.TOML_NAME).is_file()
+
+    def answer(what: str, fmt: str, ids: str | None, download: bool, make) -> Response:
+        if not is_project:
+            raise HTTPException(404, detail="paper outputs belong to a project; this server is serving a frame folder")
+        if fmt not in FORMATS[what]:
+            raise HTTPException(422, detail=f"no {what} as {fmt!r}; the formats are {', '.join(FORMATS[what])}")
+        keys = None
+        if ids:
+            keys = [parse_id(x.strip()) for x in ids.split(",") if x.strip()]
+            if any(k is None for k in keys):
+                raise HTTPException(422, detail=f"{ids!r} is not a list of test ids (rauf-3,rauf-4)")
+        try:
+            body = make(paper.load(root), keys)
+        except anora_project.ProjectError as e:          # PaperError is one
+            raise HTTPException(400, detail=str(e)) from None
+        data = body if isinstance(body, bytes) else body.encode("utf-8")
+        head = ({"Content-Disposition": f'attachment; filename="paper_{what}.{fmt}"'}
+                if download or fmt == "docx" else {})
+        return Response(data, media_type=MEDIA[fmt], headers=head)
+
+    @app.get("/api/paper/table")
+    def table(ids: str | None = None, format: str = "tex", ci: bool = False, stars: bool = False,
+              standalone: bool = False, download: bool = False):
+        if not ids:
+            raise HTTPException(422, detail="name the tests: ?ids=rauf-1,rauf-2")
+        return answer("table", format, ids, download,
+                      lambda pp, k: paper.tables.render(pp, k, format, ci=ci, stars=stars, standalone=standalone))
+
+    @app.get("/api/paper/appendix")
+    def appendix(format: str = "tex", standalone: bool = False, download: bool = False):
+        return answer("appendix", format, None, download,
+                      lambda pp, _: paper.appendix.render(pp, format, standalone=standalone))
+
+    @app.get("/api/paper/methods")
+    def methods(format: str = "md", ids: str | None = None, standalone: bool = False, download: bool = False):
+        return answer("methods", format, ids, download,
+                      lambda pp, k: paper.methods.render(pp, format, k, standalone=standalone))
+
+    @app.get("/api/paper/numbers")
+    def numbers(format: str = "tex", ids: str | None = None, download: bool = False):
+        return answer("numbers", format, ids, download, lambda pp, k: paper.numbers.render(pp, format, k))

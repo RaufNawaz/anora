@@ -1,0 +1,109 @@
+"""The "what was tried" appendix: every test in the analysis log in order, hidden ones included and
+marked, with its statement, its outcome variable, each explanatory variable's expected and observed
+sign, headline p and Benjamini-Hochberg-adjusted p; the disclosure sentence with N, M and H from the
+log; and each specification curve drawn (analyses/curves/*.json) summarised, with its exploratory note.
+Markdown, LaTeX (longtable) or Word.
+"""
+from __future__ import annotations
+
+import json
+
+from anora.analysis.log import _decode
+from anora.analysis.more import CURVE_NOTE, CURVE_P_NOTE, CURVES
+from anora.paper import common as c
+from anora.paper.docx import docx
+from anora.paper.tables import PREAMBLE
+from anora.stats.run import head_p
+
+TITLE = "What was tried"
+HEAD = ["Test", "Shown", "Statement", "Outcome variable", "Explanatory variable", "Expected sign", "Observed sign",
+        "Headline p", "BH-adjusted p"]
+WIDTHS = (".08", ".06", ".19", ".11", ".13", ".08", ".08", ".07", ".07")
+
+
+def disclosure(pp: c.Paper) -> str:
+    """The fixed sentence: N tests, M distinct hypotheses, H hidden (anora.stats.run.bh's m and hidden)."""
+    n, m, h = len(pp.log), pp.bh["m"], pp.bh["hidden"]
+    return (f"We ran {c.count(n, 'test')} of {c.count(m, 'distinct hypothesis', 'distinct hypotheses')}; "
+            f"{h} of these tests {'is' if h == 1 else 'are'} not shown in the main text and "
+            f"{'remains' if h == 1 else 'remain'} in the multiple-testing adjustment.")
+
+
+def _curves(pp: c.Paper) -> list[dict]:
+    d = pp.root / CURVES
+    order = {json.dumps(e.get("id")): i for i, e in enumerate(pp.log)}
+    out = [_decode(json.loads(f.read_text(encoding="utf-8"))) for f in sorted(d.glob("*.json"))] if d.is_dir() else []
+    return sorted(out, key=lambda x: order.get(json.dumps(x.get("id")), len(order)))
+
+
+def build(pp: c.Paper) -> dict:
+    rows = []
+    for e in pp.log:
+        test = str(e["id"]) + (f" (re-run of {e['maupOf']})" if e.get("maupOf") is not None else "")
+        base = [test, "hidden" if e.get("cleared") else "yes", e.get("statement") or "",
+                c.name(pp, e["spec"]["y"]["key"], e["spec"]["y"]["tf"])]
+        if e.get("error"):
+            rows.append([*base, f"did not run: {e['error']}", "", "", "", ""])
+            continue
+        for t in c.x_terms(e):
+            rows.append([*base, c.name(pp, t["key"], t["tf"]), c.SIGN.get(t.get("sign"), c.NR), c.observed(t["b"]),
+                         c.pnum(head_p(t)), c.pnum(c.bh_p(pp, e, t))])
+            base = ["", "", "", ""]
+    failed = sum(1 for e in pp.log if e.get("error"))
+    text = [disclosure(pp),
+            (f"Each distinct hypothesis (a specification at a unit and one of its explanatory variables) is counted "
+             f"once, at its first run's headline p, and the Benjamini-Hochberg adjustment covers all {pp.bh['m']}. "
+             "The headline p is the largest of the p from the test's own standard errors, the Conley p at each cutoff "
+             "and the spatial-noise placebo p.")]
+    if failed:
+        text.append(f"{failed} of the {c.count(len(pp.log), 'test')} did not run and "
+                    f"{'adds' if failed == 1 else 'add'} no hypothesis; {'it is' if failed == 1 else 'they are'} "
+                    "listed below.")
+    curves = []
+    for cv in _curves(pp):
+        tm = cv.get("term") or {}
+        curves.append(f"Test {cv.get('id')}, {c.name(pp, tm.get('key'), tm.get('tf', 'none'))}: "
+                      f"{(cv.get('summary') or {}).get('text') or c.NR}")
+    return {"title": TITLE, "text": text, "rows": rows, "curves": curves,
+            "curve_note": f"Exploratory. {CURVE_NOTE} {CURVE_P_NOTE}", "read_with": c.READ_WITH}
+
+
+def to_md(a: dict) -> str:
+    L = [f"# {a['title']}", "", *[x for t in a["text"] for x in (c.md(t), "")],
+         "| " + " | ".join(HEAD) + " |", "|" + "---|" * len(HEAD)]
+    L += ["| " + " | ".join(c.md(x) for x in r) + " |" for r in a["rows"]]
+    L += ["", c.md(a["read_with"]), ""]
+    if a["curves"]:
+        L += ["## Specification curves", "", c.md(a["curve_note"]), ""] + [f"- {c.md(x)}" for x in a["curves"]] + [""]
+    return "\n".join(L)
+
+
+def to_tex(a: dict, standalone: bool = False) -> str:
+    spec = "".join(rf">{{\raggedright\arraybackslash}}p{{{w}\linewidth}}" for w in WIDTHS)
+    L = [f"% Anora: {a['title']}, from analyses/log.jsonl."]
+    if not standalone:
+        L.append(r"% Needs \usepackage{booktabs}, \usepackage{longtable} and \usepackage{array} in the preamble.")
+    L += [rf"\section*{{{c.tex(a['title'])}}}", *[c.tex(t) + "\n" for t in a["text"]],
+          r"\begingroup\scriptsize\setlength{\tabcolsep}{3pt}", rf"\begin{{longtable}}{{{spec}}}", r"\toprule",
+          " & ".join(c.tex(h) for h in HEAD) + r" \\", r"\midrule", r"\endhead",
+          *[" & ".join(c.tex(x) for x in r) + r" \\" for r in a["rows"]], r"\bottomrule", r"\end{longtable}",
+          r"\endgroup", "", c.tex(a["read_with"]), ""]
+    if a["curves"]:
+        L += [r"\subsection*{Specification curves}", c.tex(a["curve_note"]), "", r"\begin{itemize}",
+              *[rf"\item {c.tex(x)}" for x in a["curves"]], r"\end{itemize}"]
+    if standalone:
+        return "\n".join([*PREAMBLE[:-1], r"\usepackage{array}", PREAMBLE[-1], *L, r"\end{document}"]) + "\n"
+    return "\n".join(L) + "\n"
+
+
+def to_docx(a: dict) -> bytes:
+    blocks = [("title", a["title"]), *[("para", t) for t in a["text"]], ("table", [HEAD, *a["rows"]], 1),
+              ("note", a["read_with"])]
+    if a["curves"]:
+        blocks += [("heading", "Specification curves"), ("note", a["curve_note"]), *[("para", x) for x in a["curves"]]]
+    return docx(blocks, landscape=True)
+
+
+def render(pp: c.Paper, fmt: str, standalone: bool = False):
+    a = build(pp)
+    return to_md(a) if fmt == "md" else to_tex(a, standalone) if fmt == "tex" else to_docx(a)

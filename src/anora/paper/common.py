@@ -1,0 +1,164 @@
+"""What every paper output reads, read once: the project, the analysis log with each line's hash, the
+Benjamini-Hochberg family (anora.stats.run.bh), the project's Context and codebook; and the small
+formatters the outputs share. Nothing here computes a statistic: every number is a logged one.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from anora import project as proj
+from anora.analysis import jobs as jb
+from anora.analysis.flags import fn, fp, se_label
+from anora.analysis.log import LOG, _raw, read_log
+from anora.stats.design import term_name
+from anora.stats.run import bh, hyp_key
+
+NR = "not recorded"
+SIGN = {"+": "positive", "-": "negative", "0": "none predicted"}
+STARS = ((0.01, "***"), (0.05, "**"), (0.10, "*"))
+STARS_NOTE = "Stars mark the headline p: * p < 0.10, ** p < 0.05, *** p < 0.01."
+READ_WITH = ("Coefficients describe associations among areal units, not among people, and none of them says why "
+             "one thing goes with another.")
+
+
+class PaperError(proj.ProjectError):
+    """A paper output cannot be written: no such test, a test that did not run, no log."""
+
+
+@dataclass
+class Paper:
+    p: proj.Project
+    root: Path
+    log: list[dict]
+    bh: dict
+    ctx: object
+    codebook: dict
+    hashes: dict                # json.dumps(test id) -> its log line's SHA-256 (v2 logs only)
+
+
+def load(project_dir, ctx=None, codebook=None) -> Paper:
+    """The project at project_dir with its log; ctx and codebook when the caller has built them."""
+    p = proj.load(project_dir)
+    log = read_log(p.folder)
+    if ctx is None and log:
+        try:
+            ctx, codebook = jb.ContextCache(p.folder).get()
+        except (ValueError, OSError) as e:
+            raise PaperError(f"the project's data could not be read: {e}") from e
+    hashes = {json.dumps(o.get("id")): o.get("hash") for o in _raw(p.folder / LOG) if o.get("type") == "test"}
+    return Paper(p, p.folder, log, bh(log), ctx, codebook or {}, hashes)
+
+
+def chosen(pp: Paper, ids=None) -> list[dict]:
+    """The entries named by ids, in that order; with no ids, every test that ran and is not hidden.
+    PaperError for an id not in the log or a test that did not run."""
+    if not ids:
+        return [e for e in pp.log if not e.get("error") and not e.get("cleared")]
+    out = []
+    for i in ids:
+        e = next((x for x in pp.log if x.get("id") == i), None)
+        if e is None:
+            raise PaperError(f"no test #{i} in the analysis log")
+        if e.get("error"):
+            raise PaperError(f"test #{i} did not run ({e['error']}), so it has no numbers")
+        out.append(e)
+    return out
+
+
+def name(pp: Paper, key, tf: str = "none") -> str:
+    """A term's name as the page shows it; asinh spelled out, which term_name leaves bare."""
+    if key is None:
+        return "Constant"
+    if pp.ctx is None:
+        lab = str(key)
+    else:
+        lab = term_name(pp.ctx, key, tf if tf not in ("asinh", "asinh_z") else "none")
+    return f"asinh({lab})" if tf == "asinh" else f"z(asinh({lab}))" if tf == "asinh_z" else lab
+
+
+def unit_name(pp: Paper, u: str, plural: bool = False) -> str:
+    if pp.ctx is None:
+        return u
+    return (pp.ctx.unitn if plural else pp.ctx.unit1).get(u, u)
+
+
+def own(e: dict, t: dict) -> dict:
+    """A term's numbers under the test's own standard errors (classical or robust/clustered)."""
+    c = e["spec"].get("se") == "classical"
+    return {"se": t["seC" if c else "seR"], "p": t.get("pC" if c else "pR"), "lo": t.get("loC" if c else "loR"),
+            "hi": t.get("hiC" if c else "hiR")}
+
+
+def bh_p(pp: Paper, e: dict, t: dict):
+    return pp.bh["adjusted"].get(hyp_key(e, t)) if t["role"] == "x" else None
+
+
+def se_text(pp: Paper, e: dict) -> str:
+    return se_label(e, pp.ctx)
+
+
+def fe_text(pp: Paper, e: dict) -> str:
+    fe = e["spec"].get("fe")
+    if not fe:
+        return "none"
+    return unit_name(pp, fe)
+
+
+def model_text(e: dict) -> str:
+    return "Poisson" if e["spec"]["model"] == "poisson" else "OLS"
+
+
+def observed(b) -> str:
+    return "—" if b is None or math.isnan(b) else "positive" if b > 0 else "negative" if b < 0 else "zero"
+
+
+def stars(p) -> str:
+    return next((s for cut, s in STARS if p is not None and p < cut), "")
+
+
+def num(v) -> str:
+    return fn(v, 3)
+
+
+def pnum(v) -> str:
+    return fp(v)
+
+
+def km(cuts) -> str:
+    return ", ".join(fn(c, 0) for c in cuts or []) or "none"
+
+
+def count(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
+def x_terms(e: dict) -> list[dict]:
+    return [t for t in e.get("terms") or [] if t["role"] == "x"]
+
+
+# ---- text escapes ------------------------------------------------------------------------------------
+
+_TEX = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "{": r"\{",
+        "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}", "²": r"\textsuperscript{2}",
+        "—": "---", "–": "--", "<": r"\textless{}", ">": r"\textgreater{}"}
+# A number in text (not inside a word such as a test id "rauf-3"): its minus and exponent need math mode.
+_NUM = re.compile(r"(?<![\w.])(-?)(\d+(?:\.\d+)?)(?:e([+-]\d+))?")
+
+
+def _tex_num(m) -> str:
+    if not m.group(1) and not m.group(3):
+        return m.group(0)
+    return "$" + m.group(1) + m.group(2) + (rf"\times 10^{{{int(m.group(3))}}}" if m.group(3) else "") + "$"
+
+
+def tex(s) -> str:
+    """Text for LaTeX: special characters escaped, -0.5 with a minus sign, 1.2e-5 as 1.2 x 10^-5."""
+    return _NUM.sub(_tex_num, "".join(_TEX.get(ch, ch) for ch in str(s)))
+
+
+def md(s) -> str:
+    return re.sub(r"[\r\n]+", " ", str(s)).replace("|", "\\|")

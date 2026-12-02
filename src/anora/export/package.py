@@ -17,6 +17,8 @@
       results/log.jsonl               analyses/log.jsonl copied byte for byte (the hash chain), and
       results/verify_log.py           its checker (anora.analysis.verify_log; Python standard library only)
       results/runs/<id>_<lang>.json   the runs made on the exporting machine (analyses/runs), if any
+      paper/                          the "what was tried" appendix (.md, .tex, .docx), the methods
+                                      paragraph (.md, .tex), numbers.tex and numbers.csv (anora.paper)
 
 Nothing under build/sources/ is copied: a raw download is described (URL, SHA-256, licence) and,
 when its licence forbids redistribution, the README says how to fetch it and verify it. Nothing is
@@ -43,7 +45,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from anora import __version__
+from anora import __version__, paper
 from anora import project as proj
 from anora.analysis import jobs as jb
 from anora.analysis import verify_log
@@ -198,6 +200,8 @@ def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
         add("results/verify_log.py", "checks results/log.jsonl's hash chain (Python standard library only)")
         for f in _runs(p):
             add(f"results/runs/{f.name}", "a run of the generated code on the exporting machine")
+        for name, what in paper.FILES.items():
+            add(f"paper/{name}", what)
     for part in PARTS:
         if part not in pl.include:
             exc.append({"what": f"{part}/", "why": "not asked for in this export"})
@@ -638,6 +642,7 @@ def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False
     b, views = _views(pl) if pl.log else (None, [])
     if "results" in pl.include and pl.log:
         _write_results(pl, out, b, views)
+        paper.write_all(paper.load(pl.p.folder, pl.ctx, pl.codebook), out / "paper")
     _text(out / "README.md", _readme(pl, out, man, b, views, code_ids))
     if make_zip:
         zp = out.with_name(out.name + ".zip")
