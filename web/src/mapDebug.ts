@@ -3,7 +3,7 @@ import type { Map as MlMap } from "maplibre-gl";
 import type { MapboxOverlay } from "@deck.gl/mapbox";
 import type { Grid, Project, UnitFeatureCollection } from "./api";
 import type { LevelKey } from "./hash";
-import type { ContextLevel } from "./MapView";
+import type { Choropleth, ContextLevel } from "./MapView";
 import type { BasemapParts } from "./basemap";
 
 /** Read by web/scripts/verify.cjs. Harmless in production: they only report. Points are CSS
@@ -30,6 +30,9 @@ interface TestHooks {
      * unit of the shown level, or, at the hexagons, 0 or all of them as the cells are drawn. */
     probeStart(points: [number, number][]): void;
     probeStop(): number[];
+    /** The class (0 = lowest) a unit is drawn in, "none" for a hatched unit, null when no
+     * dataset is drawn or the unit is not in it. */
+    choroplethClassOf(id: string): number | "none" | null;
   };
 }
 
@@ -48,6 +51,8 @@ export interface DebugSource {
   lineOf(n: number): string;
   cellWidthPx(res: number, zoom: number, lat: number): number;
   underFinger(x: number, y: number): { zoom: boolean; id: string | null; units: number };
+  choropleth(): Choropleth | null;
+  noDataOf(n: number): string;
 }
 
 /** window.__anoraMapIdle: true once the frame the props describe is drawn and the map is still;
@@ -85,6 +90,30 @@ export function installMapDebug(src: DebugSource): () => void {
   };
   let probe: { frames: number[]; fn: () => void } | null = null;
   const shownUnits = () => [...src.levels().keys()].filter((n) => m.getLayer(src.fillOf(n)) && m.getLayoutProperty(src.fillOf(n), "visibility") === "visible");
+  /** The dataset drawn (null: none): its classes as given and as the map paints them, and the
+   * no-data hatch as the map has it. */
+  const choroplethState = () => {
+    const ch = src.choropleth();
+    if (!ch) return null;
+    const fill = m.getLayer(src.fillOf(ch.level)) ? m.getPaintProperty(src.fillOf(ch.level), "fill-color") : null;
+    const hatch = src.noDataOf(ch.level);
+    return {
+      level: ch.level,
+      steps: ch.steps,
+      counts: ch.units.map((u) => u.length),
+      noData: ch.noData.length,
+      noDataIds: ch.noData.slice(0, 50),
+      // The match expression's colours in class order (MapLibre keeps the expression as given).
+      colours: Array.isArray(fill) ? fill.filter((_, i) => i >= 2 && i % 2 === 1 && i < fill.length - 1) : fill,
+      fallback: Array.isArray(fill) ? fill[fill.length - 1] : fill,
+      hatch: {
+        layer: !!m.getLayer(hatch),
+        visible: !!m.getLayer(hatch) && m.getLayoutProperty(hatch, "visibility") === "visible",
+        pattern: m.getLayer(hatch) ? m.getPaintProperty(hatch, "fill-pattern") ?? null : null,
+        image: m.hasImage("anora-hatch"),
+      },
+    };
+  };
   w.__anoraMapDebug = {
     state() {
       const order = m.getLayersOrder();
@@ -142,6 +171,7 @@ export function installMapDebug(src: DebugSource): () => void {
         cells: { mounted: !!cellsLayer, visible: !!cellsLayer?.props.visible, token: tokenOf(cellsLayer?.internalState) },
         cellWidthPx: src.cellWidthPx(cur.project.grid.h3_res, z, c.lat),
         ring: src.ringShown(),
+        choropleth: choroplethState(),
       };
     },
     cellAt([x, y]) {
@@ -198,6 +228,12 @@ export function installMapDebug(src: DebugSource): () => void {
       };
       probe = { frames, fn };
       m.on("render", fn);
+    },
+    choroplethClassOf(id) {
+      const ch = src.choropleth();
+      if (!ch) return null;
+      const k = ch.units.findIndex((u) => u.includes(id));
+      return k >= 0 ? k : ch.noData.includes(id) ? "none" : null;
     },
     probeStop() {
       if (!probe) return [];

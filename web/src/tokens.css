@@ -63,6 +63,20 @@
   /* White, so the blue-black selection is parted from the grey outlines around it at country zoom. */
   --map-select-casing: #ffffff;
 
+  /* The data palette: one hue (ochre to umber, away from the blue-black selection), five classes,
+     lowest first. Checked with the dataviz validator (--ordinal) on --map-plain: lightness
+     monotone, adjacent steps 1.50-1.60:1 apart, the lowest class 2.09:1 on the land and the
+     highest 12.23:1, the two ends 5.84:1 apart. Dark: its own steps, the lowest nearest the paper
+     (2.82:1 to 12.55:1 on the dark land; ends 4.45:1; adjacent 1.36-1.58:1). Units with no value
+     are hatched in --data-none (6.12:1 light, 6.99:1 dark), never filled. */
+  --data-1: #dc9f4c;
+  --data-2: #c07a2c;
+  --data-3: #9c5819;
+  --data-4: #743c10;
+  --data-5: #4a2507;
+  --data-none: #575c63;            /* the hatch's lines: graphite */
+  --data-opacity: 0.88;
+
   /* type: Source Sans 3 for controls, Source Serif 4 for reading (both bundled: main.tsx) */
   --font: "Source Sans 3 Variable", system-ui, "Segoe UI", sans-serif;
   --font-text: "Source Serif 4 Variable", Georgia, "Times New Roman", serif;
@@ -113,5 +127,11 @@
   --map-line: #e8e6e1;
   --map-line-opacity: 0.42;
   --map-select-casing: #0b0c0d;
+  --data-1: #8f5719;
+  --data-2: #b5762b;
+  --data-3: #d4963f;
+  --data-4: #ebb86c;
+  --data-5: #f8dca6;
+  --data-none: #a4a8ae;
   color-scheme: dark;
 }

@@ -10,7 +10,7 @@
 //
 // Layer order, bottom to top (the anora-* markers are invisible layers that hold the order):
 //   basemap land, water and borders
-//   anora-bottom, the levels' fills, anora-fills-end, the deck.gl hexagons, ANCHOR
+//   anora-bottom, the levels' fills (and a dataset's no-data hatch), anora-fills-end, the deck.gl hexagons, ANCHOR
 //   the basemap's place labels
 //   anora-top, the levels' outlines, anora-lines-end
 //   level 1 and level 0 as context, anora-context-end
@@ -70,6 +70,10 @@ const fillOf = (n: number) => `anora-fill-${n}`;
 const lineOf = (n: number) => `anora-line-${n}`;
 const selCasingOf = (n: number) => `anora-sel-casing-${n}`;
 const selOf = (n: number) => `anora-sel-${n}`;
+const noDataOf = (n: number) => `anora-nodata-${n}`;
+/** The no-data hatch, drawn in the theme's --data-none (updated in place on a theme switch). */
+const HATCH = "anora-hatch";
+const TRANSPARENT = "rgba(0,0,0,0)";
 
 /** A selected unit or cell whose box is smaller than this on screen also gets a ring. */
 const RING_BELOW_PX = 20;
@@ -103,6 +107,15 @@ export interface MapHandle {
    * exists). */
   project(lngLat: [number, number]): [number, number] | null;
   focus(): void;
+}
+
+/** A dataset drawn on one level's fill: class i's units take --data-<steps[i]>; the units with no
+ * value are hatched (a pattern, not a colour that could be read as a value). */
+export interface Choropleth {
+  level: number;
+  steps: number[];
+  units: string[][];
+  noData: string[];
 }
 
 /** A parent level drawn as context over a finer level or over the hexagons. */
@@ -142,6 +155,8 @@ interface Props {
   prebuildHexagons?: boolean;
   /** A crowded touch tap zoomed in instead of selecting. */
   onTapZoom?: () => void;
+  /** A dataset to draw on its level's fill; null or absent: the plain fill. */
+  choropleth?: Choropleth | null;
 }
 
 setWorkerUrl(maplibreWorkerUrl);
@@ -282,6 +297,21 @@ function cellWidthPx(res: number, zoom: number, lat: number): number {
 function cellLineAlpha(px: number): number {
   const t = (px - CELL_LINE_FADE_FROM) / (CELL_LINE_FADE_TO - CELL_LINE_FADE_FROM);
   return Math.round(CELL_LINE_ALPHA * Math.min(1, Math.max(0, t)));
+}
+
+/** 20 x 20 pixels at pixel ratio 2: a one-CSS-pixel diagonal line every 10 CSS pixels, seamless
+ * when tiled, on a transparent ground (closer set, the hatch outweighed the classes). */
+function hatchImage(): { width: number; height: number; data: Uint8Array } {
+  const size = 20;
+  const [r, g, b] = rgb("--data-none", 255);
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if ((x - y + size) % size >= 2) continue;
+      data.set([r, g, b, 255], (y * size + x) * 4);
+    }
+  }
+  return { width: size, height: size, data };
 }
 
 function selectedFilter(id: string | null): FilterSpecification {
@@ -438,9 +468,7 @@ export default function MapView(p: Props) {
     const line = cssVar("--map-line");
     for (const [n, d] of levels.current) {
       if (!map.getLayer(fillOf(n))) continue;
-      map.setPaintProperty(fillOf(n), "fill-color", cssVar("--map-fill"));
-      map.setPaintProperty(fillOf(n), "fill-opacity",
-        ["case", HOVER, cssNum("--map-fill-hover-opacity", 0.2), cssNum("--map-fill-opacity", 0.07)]);
+      paintFill(map, n);
       map.setPaintProperty(lineOf(n), "line-color", line);
       map.setPaintProperty(lineOf(n), "line-opacity", lineOpacity(d.span));
       map.setPaintProperty(selCasingOf(n), "line-color", cssVar("--map-select-casing"));
@@ -449,6 +477,51 @@ export default function MapView(p: Props) {
     for (const id of [L_CONTEXT1, L_CONTEXT0]) if (map.getLayer(id)) map.setPaintProperty(id, "line-color", line);
     map.setPaintProperty(L_RING_CASING, "circle-stroke-color", cssVar("--map-select-casing"));
     map.setPaintProperty(L_RING, "circle-stroke-color", cssVar("--map-select"));
+    if (map.hasImage(HATCH)) map.updateImage(HATCH, hatchImage());
+  }
+
+  /** A level's fill: the dataset's classes when the choropleth is on this level, else the plain
+   * tint. Units outside every class are left transparent (the hatch layer marks them). */
+  function paintFill(map: MlMap, n: number) {
+    const ch = latest.current.choropleth;
+    if (ch && ch.level === n) {
+      const expr: unknown[] = ["match", ["get", "unit_id"]];
+      ch.units.forEach((ids, i) => {
+        if (ids.length) expr.push(ids, cssVar(`--data-${ch.steps[i]}`));
+      });
+      expr.push(TRANSPARENT);
+      map.setPaintProperty(fillOf(n), "fill-color", (expr.length > 3 ? expr : TRANSPARENT) as ExpressionSpecification);
+      map.setPaintProperty(fillOf(n), "fill-opacity", ["case", HOVER, 1, cssNum("--data-opacity", 0.88)]);
+      return;
+    }
+    map.setPaintProperty(fillOf(n), "fill-color", cssVar("--map-fill"));
+    map.setPaintProperty(fillOf(n), "fill-opacity",
+      ["case", HOVER, cssNum("--map-fill-hover-opacity", 0.2), cssNum("--map-fill-opacity", 0.07)]);
+  }
+
+  /** The choropleth on its level's fill, every other level plain, and the hatch over the units
+   * with no value, shown only while that level is. */
+  function syncChoropleth(map: MlMap) {
+    if (!styleReady.current) return;
+    const ch = latest.current.choropleth;
+    let changed = false;
+    for (const n of levels.current.keys()) {
+      if (!map.getLayer(fillOf(n))) continue;
+      paintFill(map, n);
+      const on = !!ch && ch.level === n;
+      if (on && !map.getLayer(noDataOf(n))) {
+        if (!map.hasImage(HATCH)) map.addImage(HATCH, hatchImage(), { pixelRatio: 2 });
+        map.addLayer({
+          id: noDataOf(n), type: "fill", source: srcOf(n), layout: { visibility: "none" },
+          paint: { "fill-pattern": HATCH },
+        }, M_FILLS_END);
+      }
+      if (!map.getLayer(noDataOf(n))) continue;
+      map.setFilter(noDataOf(n), ["in", ["get", "unit_id"], ["literal", on ? ch!.noData : []]]);
+      changed = setVisible(map, noDataOf(n), on && shownLevel.current === n) || changed;
+    }
+    if (changed) changeSeq.current++;
+    map.triggerRepaint();
   }
 
   /** Give the map a level's data: the first time, its source and (hidden) layers; later, only if
@@ -552,6 +625,8 @@ export default function MapView(p: Props) {
       changeSeq.current++;
       map.triggerRepaint();
     }
+    // A level's fill is made plain when first added: the choropleth goes on as its level arrives.
+    if (changed || [...now.keys()].includes(cur.choropleth?.level ?? -1)) syncChoropleth(map);
     updateRing(map);
   }
 
@@ -798,6 +873,10 @@ export default function MapView(p: Props) {
         // The theme may have changed, or the basemap arrived, while the map was being built.
         syncBasemap(m);
       });
+      // A style rebuilt after a lost context may come back without the hatch.
+      m.on("styleimagemissing", (e) => {
+        if (e.id === HATCH && !m.hasImage(HATCH)) m.addImage(HATCH, hatchImage(), { pixelRatio: 2 });
+      });
       m.on("sourcedata", (e) => {
         if (e.sourceId === BASEMAP_SOURCE && e.tile && !tileSeen.current) {
           tileSeen.current = true;
@@ -1010,6 +1089,8 @@ export default function MapView(p: Props) {
         renders: () => renders.current,
         fillOf, lineOf, cellWidthPx,
         underFinger: tapUnit,
+        choropleth: () => latest.current.choropleth ?? null,
+        noDataOf,
       });
 
       cleanup = () => {
@@ -1085,6 +1166,13 @@ export default function MapView(p: Props) {
     if (map) syncFrame(map);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.allGeometry, p.geometry, p.context, p.level]);
+
+  // A dataset chosen, changed or cleared.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map) syncChoropleth(map);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.choropleth]);
 
   // The selected unit's outline, and the ring when it is small.
   useEffect(() => {

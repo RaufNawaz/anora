@@ -77,7 +77,7 @@ function useSheetDrag(size: SheetSize | undefined) {
 }
 
 /** A sheet: the drag handle (narrow screens only), the head, and a body that scrolls. */
-function Sheet(props: {
+export function Sheet(props: {
   className: string;
   labelledBy: string;
   busy?: boolean;
@@ -97,7 +97,7 @@ function Sheet(props: {
   );
 }
 
-function SheetHead(props: {
+export function SheetHead(props: {
   kicker: string;
   title: string;
   titleId: string;
@@ -135,7 +135,7 @@ function SheetHead(props: {
 }
 
 /** A failed request, said once to assistive technology, with a way to ask again. */
-function Failure(props: { text: string; onRetry?: () => void }) {
+export function Failure(props: { text: string; onRetry?: () => void }) {
   return (
     <div className="failure" role="alert">
       <p className="error">{props.text}</p>
@@ -229,6 +229,8 @@ export function UnitCardView(props: {
   onRetry: () => void;
   onPick: (id: string, level: number) => void;
   onClose: () => void;
+  /** Shown under the facts: the value of the dataset on the map, when there is one. */
+  extra?: ReactNode;
 }) {
   const { card } = props;
   if (!card) {
@@ -268,6 +270,7 @@ export function UnitCardView(props: {
       <p className="note">Area is computed from the boundary file in the frame's equal-area projection;
         hexagons are counted where their centres fall, so they do not measure coverage.</p>
       {sharedWith.length > 0 && <p className="note">{sharedIdNote(sharedWith, props.levelName)}</p>}
+      {props.extra}
       {u.level > 0 && (
         <section className="card-section" aria-labelledby="card-nb">
           <h3 id="card-nb">Neighbours <span className="count num">{count(card.neighbours.length)}</span></h3>
@@ -465,6 +468,32 @@ function SourcesSection(props: { boundaries: Boundaries }) {
   );
 }
 
+/** Checks as one booktabs table, in the order given. */
+export function CheckList(props: { rows: CheckRow[] }) {
+  return (
+    <ul className="check-list">
+      {props.rows.map((r) => {
+        const clauses = measureClauses(r.measured);
+        return (
+          <li key={r.check} className={`check check-${r.result.toLowerCase()}`}>
+            <div className="check-head">
+              <h3>{checkName(r.check)}</h3>
+              <Status result={r.result} />
+            </div>
+            {clauses.length > 1 ? (
+              <ul className="measured">{clauses.map((c, i) => <li key={i}>{c}</li>)}</ul>
+            ) : (
+              <p className="measured">{clauses[0] ?? ""}</p>
+            )}
+            {r.detail ? <Detail text={r.detail} /> : null}
+            <p className="reference"><span className="ref-label">Reference:</span> {r.reference}</p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function ChecksPanel(props: {
   rows: CheckRow[] | null;
   error: string | null;
@@ -487,28 +516,7 @@ export function ChecksPanel(props: {
       <AboutFrame facts={props.facts} />
       {props.error && <Failure text={`The checks could not be loaded: ${props.error}`} onRetry={props.onRetry} />}
       {!rows && !props.error && <p className="note">Running the checks.</p>}
-      {rows && (
-        <ul className="check-list">
-          {rows.map((r) => {
-            const clauses = measureClauses(r.measured);
-            return (
-              <li key={r.check} className={`check check-${r.result.toLowerCase()}`}>
-                <div className="check-head">
-                  <h3>{checkName(r.check)}</h3>
-                  <Status result={r.result} />
-                </div>
-                {clauses.length > 1 ? (
-                  <ul className="measured">{clauses.map((c, i) => <li key={i}>{c}</li>)}</ul>
-                ) : (
-                  <p className="measured">{clauses[0] ?? ""}</p>
-                )}
-                {r.detail ? <Detail text={r.detail} /> : null}
-                <p className="reference"><span className="ref-label">Reference:</span> {r.reference}</p>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {rows && <CheckList rows={rows} />}
       {rows && <p className="note checks-scope">Each check compares the boundary file with itself; no figure
         from outside it is compared.</p>}
       {props.studyArea && <StudyAreaSection studyArea={props.studyArea} level0Name={props.level0Name} />}

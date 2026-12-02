@@ -1,0 +1,339 @@
+// Browser check of adding a dataset and drawing it, against a running Anora server serving a
+// THROWAWAY COPY of a Pakistan (OCHA) project: it writes recipes, matches and layers into it.
+// Never point it at projects/pak-ocha itself. Not part of the build.
+//
+//   node web/scripts/verify_data.cjs <server url> <screenshot folder> [label]
+//
+// Playwright is not a dependency of web/: point NODE_PATH at a node_modules that has it, e.g.
+//   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_data.cjs http://127.0.0.1:8791/ /tmp/shots
+// The browser uses the real GPU (tools/perf/gpu_args.cjs), as verify.cjs does.
+//
+// At 1400x900 and 390x844 (a touch screen), light and dark, each under its own dataset name:
+// opens the data sheet from the header, uploads fixtures/pak_districts_test_values.csv (Pakistan
+// district names, made-up test values: one name misspelt, one that matches nothing), matches it by
+// name at the district level, finds the misspelling under "To confirm" and the other under
+// "Unmatched" with Import disabled, confirms the misspelling's first suggestion with Enter on its
+// row and leaves the other out with x (Delete on the phone), downloads the unmatched keys as CSV,
+// imports, reads every check (none FAILs), draws the column, and checks the map's choropleth
+// (its classes against quantiles computed here from /api/layers, the colours from the tokens, the
+// no-data units hatched), the legend's text, a unit's value, source and caveat on its card; then
+// reloads and finds the layer still drawn; on the desktop, switches the theme (the classes take the
+// other theme's tokens) and loses and restores the WebGL context (the choropleth and its hatch come
+// back). No console error, no sideways scroll. Exits 1 on any failure.
+const { chromium } = require("playwright");
+const fs = require("fs");
+const path = require("path");
+
+const [url, outDir, label = "data"] = process.argv.slice(2);
+if (!url || !outDir) {
+  console.error("usage: node verify_data.cjs <server url> <screenshot folder> [label]");
+  process.exit(2);
+}
+fs.mkdirSync(outDir, { recursive: true });
+
+const FIXTURE = path.join(__dirname, "fixtures", "pak_districts_test_values.csv");
+const MISSPELT = "Muzafarabad";
+const MEANT = { id: "PK107", name: "Muzaffarabad", value: 17 };
+const NOWHERE = "Nowhere Test Place";
+const NO_VALUE = "Lahore";
+const COLUMN = "test_value";
+const LEVEL = 2;
+const BASEMAP_HOST = "tiles.openfreemap.org";
+const SIZES = [{ name: "desktop", width: 1400, height: 900 }, { name: "phone", width: 390, height: 844 }];
+const THEMES = ["light", "dark"];
+const CONTEXT_LIMIT_MS = Number(process.env.VERIFY_CONTEXT_LIMIT_MS) || 6 * 60 * 1000;
+const failures = [];
+let lastStep = "start";
+
+function fail(ctx, msg) {
+  failures.push(`${ctx}: ${msg}`);
+  console.log(`  FAIL ${msg}`);
+  lastStep = `FAIL ${msg}`.slice(0, 200);
+}
+function ok(msg) {
+  console.log(`  ok   ${msg}`);
+  lastStep = msg.slice(0, 200);
+}
+function within(promise, ms, what) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`timed out after ${ms / 1000} s: ${typeof what === "function" ? what() : what}`)), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/** The pressed level drawn and the map still (the same test hooks verify.cjs waits on). */
+async function idle(page, ctx) {
+  // After a load, the stage and the hooks exist only once the frame's description has arrived.
+  await page.waitForFunction(() => document.querySelector(".stage") && window.__anoraMapIdle, null, { timeout: 60000 })
+    .catch(() => fail(ctx, "the map never appeared"));
+  const loaded = await page.waitForFunction(() => !document.querySelector(".pill-loading") && !document.querySelector(".stage[data-waiting]"),
+    null, { timeout: 120000 }).then(() => true, () => false);
+  if (!loaded) return fail(ctx, "the pressed level still loading after 120 s");
+  const drawn = await within(page.evaluate(() => Promise.race([
+    window.__anoraMapIdle ? window.__anoraMapIdle() : Promise.resolve("no test hook"),
+    new Promise((r) => setTimeout(() => r("not idle within 60 s"), 60000)),
+  ])), 65000, "the page did not answer").catch((e) => e.message);
+  if (drawn !== true) fail(ctx, `map not idle: ${drawn}`);
+  await page.waitForTimeout(300);
+}
+
+/** The classes Data.tsx should draw: quantile lower bounds (a fifth of the sorted values each,
+ * ties kept together), computed here independently from the layer's values. */
+function expectedClasses(values) {
+  const have = Object.entries(values).filter(([, v]) => typeof v === "number");
+  const sorted = have.map(([, v]) => v).sort((a, b) => a - b);
+  const breaks = [];
+  for (let i = 0; i < 5; i++) {
+    const b = sorted[Math.floor((i * sorted.length) / 5)];
+    if (!breaks.length || b > breaks[breaks.length - 1]) breaks.push(b);
+  }
+  const counts = breaks.map((lo, k) => have.filter(([, v]) => v >= lo && (k === breaks.length - 1 || v < breaks[k + 1])).length);
+  const fmt = (v) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(v);
+  const max = sorted[sorted.length - 1];
+  const text = breaks.map((lo, k) => (k < breaks.length - 1 ? `${fmt(lo)} to under ${fmt(breaks[k + 1])}` : lo === max ? fmt(lo) : `${fmt(lo)} to ${fmt(max)}`));
+  return { breaks, counts, text, noData: Object.keys(values).length - have.length };
+}
+
+async function shot(page, ctx, name) {
+  const file = path.join(outDir, `${label}-${ctx}-${name}.png`);
+  await page.screenshot({ path: file });
+  console.log(`  shot ${file}`);
+  return file;
+}
+
+async function runOne(browser, size, theme) {
+  const ctx = `${size.name}-${theme}`;
+  console.log(`\n${ctx}`);
+  const phone = size.name === "phone";
+  const key = `t_${size.name}_${theme}`;
+  const context = await browser.newContext({
+    viewport: { width: size.width, height: size.height }, colorScheme: theme, deviceScaleFactor: 1,
+    ...(phone ? { hasTouch: true, isMobile: true } : {}),
+    acceptDownloads: true,
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const where = m.location()?.url ?? "";
+    if (where.includes(BASEMAP_HOST) || m.text().includes(BASEMAP_HOST)) return;
+    errors.push(m.text());
+  });
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  page.on("requestfailed", (r) => { if (!r.url().includes(BASEMAP_HOST)) errors.push(`request failed: ${r.url()} ${r.failure()?.errorText}`); });
+  page.on("response", (r) => { if (r.status() >= 400 && !r.url().includes(BASEMAP_HOST)) errors.push(`HTTP ${r.status()} ${r.url()}`); });
+  const act = (locator) => (phone ? locator.tap() : locator.click());
+
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await idle(page, ctx);
+
+    // --- the sheet, the upload, the preview ----------------------------------------------------
+    await act(page.locator(".data-open"));
+    await page.waitForSelector("#data-panel .data-sheet");
+    const focused = await page.evaluate(() => document.activeElement?.id);
+    if (focused !== "data-title") fail(ctx, `opening the data sheet left focus on #${focused}, not its title`);
+    else ok("the data sheet opens from the header with focus on its title");
+    await page.locator("#data-panel input[type=file]").setInputFiles(FIXTURE);
+    await page.waitForSelector("#data-key", { timeout: 30000 });
+    const facts = (await page.locator("#data-panel .data-form .facts").innerText()).replace(/\s+/g, " ");
+    const head = await page.locator("#data-panel .preview thead").innerText();
+    if (!/Rows 13\b/.test(facts) || !/Columns 2\b/.test(facts) || !/district/.test(head) || !/test_value/.test(head)) fail(ctx, `preview: "${facts}" / "${head}"`);
+    else ok(`preview: ${facts}; columns ${head.replace(/\s+/g, ", ")}`);
+    if (!(await page.locator("#data-panel button[type=submit]").isDisabled())) fail(ctx, "Match is enabled before the level, key column and code-or-name are chosen");
+    await page.locator("#data-key").fill(key);
+    await page.locator("#data-level").selectOption(String(LEVEL));
+    await page.locator("#data-keycol").selectOption("district");
+    await act(page.locator("#data-panel input[name=data-by][value=name]"));
+    await act(page.locator("#data-panel .choice", { hasText: COLUMN }).locator("input"));
+    await act(page.locator("#data-panel button[type=submit]"));
+    await page.waitForSelector("#data-panel .match", { timeout: 60000 });
+
+    // --- the match screen ----------------------------------------------------------------------
+    const groups = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#data-panel .match-group")].map((g) => [
+      g.querySelector("h3")?.firstChild?.textContent?.trim(),
+      [...g.querySelectorAll(".match-row .match-key bdi:first-child")].map((b) => b.textContent),
+    ])));
+    const exactN = await page.locator("#data-panel details.match-group tbody tr").count();
+    if (JSON.stringify(groups["To confirm"]) !== JSON.stringify([MISSPELT]) || JSON.stringify(groups.Unmatched) !== JSON.stringify([NOWHERE]) || exactN !== 11) {
+      fail(ctx, `match groups ${JSON.stringify(groups)}, ${exactN} exact; want ${MISSPELT} to confirm, ${NOWHERE} unmatched, 11 exact`);
+    } else ok(`match screen: 11 exact, "${MISSPELT}" to confirm, "${NOWHERE}" unmatched`);
+    const first = (await page.locator(`#data-panel .match-row[data-id^="${MISSPELT}"] .suggestion`).first().innerText()).replace(/\s+/g, " ");
+    if (!first.includes(MEANT.name) || !first.includes("Azad Kashmir") || !/0\.96/.test(first)) fail(ctx, `first suggestion "${first}"`);
+    else ok(`first suggestion "${first}" (name, parent, ratio)`);
+    const importBtn = page.locator("#data-panel .match .btn-primary", { hasText: "Import" });
+    if (!(await importBtn.isDisabled())) fail(ctx, "Import is enabled with two keys undecided");
+    else ok("Import disabled while keys are undecided");
+    if (await page.locator("#data-panel").getByText(/accept all|confirm all/i).count()) fail(ctx, "a bulk accept is offered");
+    await shot(page, ctx, "match");
+
+    // --- one row at a time, by keyboard --------------------------------------------------------
+    await page.locator(`#data-panel .match-row[data-id^="${MISSPELT}"]`).focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((k) => /Confirmed/.test(document.querySelector(`#data-panel .match-row[data-id^="${k}"] .match-state`)?.textContent ?? ""), MISSPELT, { timeout: 30000 });
+    const state1 = (await page.locator(`#data-panel .match-row[data-id^="${MISSPELT}"] .match-state`).innerText()).replace(/\s+/g, " ");
+    if (!state1.includes(MEANT.name) || !state1.includes(MEANT.id)) fail(ctx, `after Enter the row reads "${state1}"`);
+    else ok(`Enter on the row confirmed it: "${state1}"`);
+    await page.waitForFunction((k) => document.activeElement?.dataset?.id?.startsWith(k), NOWHERE, { timeout: 5000 })
+      .then(() => ok("focus moved to the next undecided row"), () => fail(ctx, "focus did not move to the next undecided row"));
+    if (!(await importBtn.isDisabled())) fail(ctx, "Import enabled with one key undecided");
+    await page.keyboard.press(phone ? "Delete" : "x");
+    await page.waitForFunction((k) => /Left out/.test(document.querySelector(`#data-panel .match-row[data-id^="${k}"] .match-state`)?.textContent ?? ""), NOWHERE, { timeout: 30000 })
+      .then(() => ok(`${phone ? "Delete" : "x"} on the row left "${NOWHERE}" out`), () => fail(ctx, `"${NOWHERE}" not left out`));
+    await page.keyboard.press("ArrowUp");
+    const up = await page.evaluate(() => document.activeElement?.dataset?.id ?? "");
+    if (!up.startsWith(MISSPELT)) fail(ctx, `ArrowUp moved focus to "${up}"`);
+    else ok("ArrowUp moves to the row above");
+    const saved = await page.evaluate(async (k) => (await fetch("/api/datasets")).json().then((ds) => ds.find((d) => d.key === k)), key);
+    if (saved?.unresolved !== 0 || saved.matches.confirmed !== 1 || saved.matches.rejected !== 1) fail(ctx, `saved verdicts ${JSON.stringify(saved?.matches)}, unresolved ${saved?.unresolved}`);
+    else ok(`verdicts saved: ${JSON.stringify(saved.matches)}`);
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 10000 }),
+      act(page.locator("#data-panel .btn", { hasText: "Download" })),
+    ]);
+    const csv = fs.readFileSync(await download.path(), "utf8");
+    if (!csv.startsWith("source_key,") || !csv.includes(`${MISSPELT},,confirmed,${MEANT.id}`) || !csv.includes(`${NOWHERE},,rejected`)) fail(ctx, `downloaded CSV: ${JSON.stringify(csv.slice(0, 300))}`);
+    else ok(`downloaded ${download.suggestedFilename()}: ${csv.trim().split(/\r?\n/).length - 1} keys without an exact match`);
+
+    // --- import and its checks -----------------------------------------------------------------
+    if (await importBtn.isDisabled()) fail(ctx, "Import still disabled with every key decided");
+    await act(importBtn);
+    await page.waitForSelector("#data-panel .imported", { timeout: 60000 });
+    const checks = await page.evaluate(() => [...document.querySelectorAll("#data-panel .check")].map((c) => ({
+      name: c.querySelector("h3")?.textContent, result: c.querySelector(".status span:last-child")?.textContent, measured: c.querySelector(".measured")?.textContent,
+    })));
+    const bad = checks.filter((c) => c.result !== "pass");
+    const excluded = checks.find((c) => c.name === "Excluded");
+    if (checks.length < 8 || bad.length) fail(ctx, `dataset checks: ${JSON.stringify(checks)}`);
+    else if (!excluded?.measured.includes(NOWHERE)) fail(ctx, `the Excluded check does not name "${NOWHERE}": ${excluded?.measured}`);
+    else ok(`${checks.length} dataset checks, all pass: ${checks.map((c) => c.name).join(", ")}`);
+    if (!(await page.locator("#data-panel .check-list").count())) fail(ctx, "the checks are not set as the frame checks' table");
+    await shot(page, ctx, "imported");
+
+    // --- the choropleth ------------------------------------------------------------------------
+    await act(page.locator("#data-panel .imported .btn-primary", { hasText: COLUMN }));
+    // The sheet covers the legend's corner: closed, focus goes back to the header's button.
+    await act(page.locator("#data-panel .sheet-head button[aria-label='Close the data sheet']"));
+    if ((await page.evaluate(() => document.activeElement?.className)) !== "data-open") fail(ctx, "closing the data sheet did not return focus to Add data");
+    await idle(page, ctx);
+    const values = await page.evaluate(async ([k, c, l]) => (await fetch(`/api/layers/${k}/${c}?level=${l}`)).json(), [key, COLUMN, LEVEL]);
+    const want = expectedClasses(values);
+    const checkMap = async (when) => {
+      const st = await page.evaluate(() => window.__anoraMapDebug.state().choropleth);
+      const shown = await page.evaluate(() => window.__anoraMapDebug.visibleLevel());
+      const tokens = await page.evaluate(() => [1, 2, 3, 4, 5].map((i) => getComputedStyle(document.documentElement).getPropertyValue(`--data-${i}`).trim()));
+      const colours = st?.steps.map((s) => tokens[s - 1]);
+      if (!st || st.level !== LEVEL || JSON.stringify(st.counts) !== JSON.stringify(want.counts) || st.noData !== want.noData) {
+        fail(ctx, `${when}: choropleth ${JSON.stringify(st)}; want counts ${JSON.stringify(want.counts)}, ${want.noData} without data`);
+      } else if (JSON.stringify(st.colours) !== JSON.stringify(colours) || st.fallback !== "rgba(0,0,0,0)") {
+        fail(ctx, `${when}: fill colours ${JSON.stringify(st.colours)} (fallback ${st.fallback}); the tokens give ${JSON.stringify(colours)}`);
+      } else if (!st.hatch.visible || st.hatch.pattern !== "anora-hatch" || !st.hatch.image) {
+        fail(ctx, `${when}: no-data hatch ${JSON.stringify(st.hatch)}`);
+      } else if (JSON.stringify(shown.units) !== JSON.stringify([LEVEL])) {
+        fail(ctx, `${when}: levels shown ${JSON.stringify(shown.units)}`);
+      } else ok(`${when}: ${st.counts.length} quantile classes ${JSON.stringify(st.counts)} in ${JSON.stringify(st.colours)}; ${st.noData} units hatched`);
+      const cls = await page.evaluate((id) => window.__anoraMapDebug.choroplethClassOf(id), MEANT.id);
+      const k = want.breaks.findLastIndex((b) => MEANT.value >= b);
+      if (cls !== k) fail(ctx, `${when}: ${MEANT.name} drawn in class ${cls}; its value ${MEANT.value} is in class ${k}`);
+      const legend = (await page.locator(".legend").innerText()).replace(/\s+/g, " ");
+      const missing = [COLUMN, "Quantile classes", "No data", `${want.noData}`, "pak_districts_test_values.csv", ...want.text].filter((t) => !legend.includes(t));
+      if (missing.length) fail(ctx, `${when}: legend "${legend}" lacks ${JSON.stringify(missing)}`);
+      else ok(`${when}: legend "${legend}"`);
+      const font = await page.evaluate(() => getComputedStyle(document.querySelector(".legend")).fontFamily);
+      if (!/Source Serif 4/.test(font)) fail(ctx, `legend set in ${font}`);
+      const swatch = await page.evaluate(() => getComputedStyle(document.querySelector(".legend .swatch-none")).backgroundImage);
+      if (!/repeating-linear-gradient/.test(swatch)) fail(ctx, `the legend's no-data swatch is not hatched: ${swatch}`);
+    };
+    await checkMap("drawn");
+    const scroll = await page.evaluate(() => ({ sw: document.scrollingElement.scrollWidth, cw: document.scrollingElement.clientWidth }));
+    if (scroll.sw > scroll.cw) fail(ctx, `the page scrolls sideways: ${JSON.stringify(scroll)}`);
+    await shot(page, ctx, "choropleth");
+
+    // --- a unit's card -------------------------------------------------------------------------
+    for (const [name, wantValue] of [[MEANT.name, String(MEANT.value)], [NO_VALUE, "no data"]]) {
+      await page.locator("#find-input").fill(name);
+      await page.locator("#find-input").press("Enter");
+      await page.waitForFunction((n) => document.querySelector(".dock-right .card h2")?.textContent === n, name, { timeout: 30000 });
+      await page.waitForSelector(".dock-right .data-value", { timeout: 10000 });
+      const card = (await page.locator(".dock-right .data-value").innerText()).replace(/\s+/g, " ");
+      const value = (await page.locator(".dock-right .data-value dd").first().innerText()).trim();
+      if (value !== wantValue || !card.includes(`Source pak_districts_test_values.csv, column ${COLUMN}`) || !card.includes("The codebook records no caveat")) {
+        fail(ctx, `card of ${name}: "${card}"`);
+      } else ok(`card of ${name}: "${card}"`);
+    }
+    await idle(page, ctx);
+    await shot(page, ctx, "card");
+
+    // --- reload --------------------------------------------------------------------------------
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await idle(page, ctx);
+    await page.waitForSelector(".legend", { timeout: 30000 });
+    await idle(page, ctx);
+    await checkMap("after a reload");
+    const pick = await page.locator(".data-pick select").inputValue();
+    if (pick !== `${key}\u0000${COLUMN}`) fail(ctx, `after a reload the data picker reads ${JSON.stringify(pick)}`);
+    else ok("after a reload the data picker names the column drawn");
+    await shot(page, ctx, "reloaded");
+
+    if (!phone) {
+      // A theme switch repaints the classes and the hatch in the other theme's tokens, and back.
+      await page.locator(".actions .icon-btn").click();
+      await idle(page, ctx);
+      await checkMap("after a theme switch");
+      await page.locator(".actions .icon-btn").click();
+      await idle(page, ctx);
+      // A lost WebGL context: MapLibre rebuilds its style; the choropleth and the hatch come back.
+      const lost = await page.evaluate(async () => {
+        const ext = document.querySelector(".maplibregl-canvas")?.getContext("webgl2")?.getExtension("WEBGL_lose_context");
+        if (!ext) return false;
+        ext.loseContext();
+        await new Promise((r) => setTimeout(r, 500));
+        ext.restoreContext();
+        return true;
+      });
+      if (!lost) fail(ctx, "WEBGL_lose_context unavailable; context loss not tested");
+      else {
+        await page.waitForTimeout(1000);
+        await idle(page, ctx);
+        await checkMap("after a lost and restored WebGL context");
+        await shot(page, ctx, "restored");
+      }
+      // Esc inside the data sheet closes it and gives focus back to Add data.
+      await page.locator(".data-open").click();
+      await page.waitForSelector("#data-panel .dataset");
+      await page.locator("#data-panel .dataset .link").first().focus();
+      await page.keyboard.press("Escape");
+      const after = await page.evaluate(() => ({ open: !!document.querySelector("#data-panel"), focus: document.activeElement?.className }));
+      if (after.open || after.focus !== "data-open") fail(ctx, `Esc in the data sheet: ${JSON.stringify(after)}`);
+      else ok("Esc closes the data sheet and returns focus to Add data");
+    }
+  } finally {
+    if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);
+    else ok("no console errors");
+    await context.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch({ args: require("../../tools/perf/gpu_args.cjs") });
+  try {
+    contexts: for (const size of SIZES) {
+      for (const theme of THEMES) {
+        const ctx = `${size.name}-${theme}`;
+        try {
+          await within(runOne(browser, size, theme), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
+        } catch (e) {
+          fail(ctx, e.message.split("\n")[0]);
+          if (e.message.startsWith("timed out")) break contexts;
+        }
+      }
+    }
+  } finally {
+    await within(browser.close(), 15000, "closing the browser").catch((e) => console.log(`  ${e.message}`));
+  }
+  console.log(`\n${failures.length ? `${failures.length} FAILURE(S)` : "all passed"}; screenshots in ${outDir}`);
+  for (const f of failures) console.log(`  ${f}`);
+  process.exit(failures.length ? 1 : 0);
+})();

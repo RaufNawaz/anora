@@ -94,6 +94,96 @@ export type UnitFeatureCollection = GeoJSON.FeatureCollection<
   { unit_id: string; name: string | null; parent_id: string | null }
 > & { anora?: { tolerance_m: number; method: string } };
 
+// --- datasets (src/anora/ingest; the shapes of src/anora/server/app.py's /api/datasets) ---------
+
+/** A column's codebook: text fields are "" when not stated; the others null. */
+export interface Codebook {
+  name: string;
+  label: string;
+  unit: string;
+  direction: string;
+  year: string;
+  caveat: string;
+  count: boolean | null;
+  population: boolean | null;
+  native_level: number | null;
+}
+
+/** GET /api/datasets: one recipe, its match counts and its checks (null before the first import). */
+export interface Dataset {
+  key: string;
+  file: string;
+  sha256: string;
+  format: string;
+  rows: number;
+  level: number;
+  key_column: string;
+  by: "code" | "name";
+  parent_column: string;
+  columns: Codebook[];
+  matches: Record<string, number>;
+  unresolved: number;
+  checks: CheckRow[] | null;
+  failed: boolean | null;
+  layer: boolean;
+}
+
+/** POST /api/datasets: the upload, stored by its hash, and a preview of it. */
+export interface Preview {
+  filename: string;
+  sha256: string;
+  format: string;
+  size: number;
+  key: string;
+  columns: string[];
+  rows: (string | number | null)[][];
+  n_rows: number;
+}
+
+export interface MatchRequest {
+  sha256?: string;
+  filename?: string;
+  level: number;
+  key_column: string;
+  by: "code" | "name";
+  parent_column?: string;
+  columns?: string[];
+}
+
+export type How = "exact_code" | "exact_name" | "confirmed" | "rejected" | "unmatched" | "ambiguous";
+
+export interface Suggestion {
+  unit_id: string;
+  name: string;
+  parent_name: string;
+  ratio: number;
+}
+
+/** One distinct source key (and parent) and how it matched (src/anora/ingest/match.py). */
+export interface MatchRow {
+  source_key: string;
+  source_parent: string;
+  how: How;
+  unit_id: string;
+  unit_name: string;
+  parent_name: string;
+  suggestions: Suggestion[];
+  note: string;
+  decided: string;
+}
+
+/** The match endpoint's and the import endpoint's answer. */
+export interface MatchTable {
+  key: string;
+  rows: MatchRow[];
+  unresolved: number;
+  checks: CheckRow[];
+  failed: boolean;
+  layer: boolean;
+  left_out: string[];
+  dropped: unknown[];
+}
+
 /** The message when the server cannot be reached at all (fetch rejects with a TypeError: the
  * server stopped, or the network is down). It already says what to do. */
 export const SERVER_DID_NOT_ANSWER =
@@ -102,13 +192,13 @@ export const SERVER_DID_NOT_ANSWER =
 /** A request to the server. A failure is thrown as an Error whose message is for the reader: the
  * server's own detail, or its status, or SERVER_DID_NOT_ANSWER; never the request path, which is
  * written to the console instead. */
-async function get<T>(path: string, timeoutMs: number | null = REQUEST_LIMIT_MS): Promise<T> {
+async function request<T>(method: string, path: string, init: RequestInit = {}, timeoutMs: number | null = REQUEST_LIMIT_MS): Promise<T> {
   let r: Response;
   try {
     // A time limit, so a stalled answer ends in a message and "Try again" makes a new request.
-    r = await fetch(path, { headers: { Accept: "application/json" }, signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined });
+    r = await fetch(path, { ...init, method, headers: { Accept: "application/json", ...init.headers }, signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined });
   } catch (e) {
-    console.error(`GET ${path} failed:`, e);
+    console.error(`${method} ${path} failed:`, e);
     if ((e as Error).name === "TimeoutError") throw new Error(`the server took more than ${timeoutMs! / 1000} s to answer; try again`);
     throw new Error(SERVER_DID_NOT_ANSWER);
   }
@@ -120,10 +210,23 @@ async function get<T>(path: string, timeoutMs: number | null = REQUEST_LIMIT_MS)
     } catch {
       /* not JSON */
     }
-    console.error(`GET ${path}: ${r.status}: ${detail}`);
+    console.error(`${method} ${path}: ${r.status}: ${detail}`);
     throw new Error(detail);
   }
   return (await r.json()) as T;
+}
+
+function get<T>(path: string, timeoutMs: number | null = REQUEST_LIMIT_MS): Promise<T> {
+  return request<T>("GET", path, {}, timeoutMs);
+}
+
+/** A change: the server's write guard refuses any without X-Anora: 1 (a page on another site
+ * cannot add that header without a preflight, which the server never grants). No time limit: a
+ * large upload or a match against many units takes as long as it takes. */
+function send<T>(method: "POST" | "PUT", path: string, body?: unknown, raw?: Blob): Promise<T> {
+  const headers: Record<string, string> = { "X-Anora": "1" };
+  if (!raw && body !== undefined) headers["Content-Type"] = "application/json";
+  return request<T>(method, path, { headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) }, null);
 }
 
 const REQUEST_LIMIT_MS = 60_000;
@@ -142,4 +245,12 @@ export const api = {
     get<CheckRow[] | { source: string; rows: CheckRow[]; note: string | null }>("/api/checks", null).then((r) =>
       Array.isArray(r) ? r : r.rows,
     ),
+  datasets: () => get<Dataset[]>("/api/datasets"),
+  layer: (key: string, column: string, level: number) =>
+    get<Record<string, number | null>>(`/api/layers/${encodeURIComponent(key)}/${encodeURIComponent(column)}?level=${level}`),
+  upload: (file: File) => send<Preview>("POST", `/api/datasets?filename=${encodeURIComponent(file.name)}`, undefined, file),
+  match: (key: string, body: MatchRequest) => send<MatchTable>("POST", `/api/datasets/${encodeURIComponent(key)}/match`, body),
+  verdict: (key: string, v: { source_key: string; source_parent: string; unit_id: string | null }) =>
+    send<{ unresolved: number }>("PUT", `/api/datasets/${encodeURIComponent(key)}/verdicts`, { verdicts: [v] }),
+  import: (key: string) => send<MatchTable>("POST", `/api/datasets/${encodeURIComponent(key)}/import`),
 };

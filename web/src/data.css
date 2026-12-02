@@ -1,0 +1,214 @@
+/* The data sheet, the legend and the data picker (Data.tsx). Colours and type from tokens.css only. */
+
+/* The header's "Add data": the checks chip's shape (verify.cjs addresses .chip and .actions .icon-btn
+   alone, so this is neither). */
+.data-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h);
+  padding: 0.25em 12px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--fs-md);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.data-open:hover { border-color: var(--text); background: var(--surface-sunk); }
+.data-open[aria-expanded="true"] { border-color: var(--text); }
+
+.btn:disabled, .find-match:disabled, .suggestion:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn:disabled:hover { border-color: var(--border-control); background: var(--surface); }
+.btn { gap: 6px; }
+/* The step's action, in ink. */
+.btn-primary { background: var(--text); color: var(--surface); border-color: var(--text); }
+.btn-primary:hover:not(:disabled) { background: var(--text); color: var(--surface); box-shadow: inset 0 0 0 1px var(--surface); }
+.btn-primary:disabled:hover { background: var(--text); border-color: var(--text); }
+.btn[aria-pressed="true"]:not(.btn-primary) { border-color: var(--text); box-shadow: inset 0 -3px 0 var(--link); }
+
+/* The data on the map, beside the find box. */
+.data-pick { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; min-width: 0; font-size: var(--fs-sm); color: var(--text-muted); }
+.data-pick select, .data-form select, .data-form input:not([type="radio"]):not([type="checkbox"]), .unit-pick input {
+  min-height: var(--control-h);
+  max-width: 100%;
+  padding: 0.25em 8px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font);
+  font-size: var(--fs-md);
+}
+.data-pick select { max-width: 280px; min-width: 0; }
+.data-pick select:hover, .data-form select:hover, .unit-pick input:hover { border-color: var(--text); }
+
+/* --- the sheet ------------------------------------------------------------------------------- */
+
+.data-sheet h4 { margin: 0; font-size: var(--fs-text); font-weight: 600; overflow-wrap: anywhere; }
+.data-busy { font-style: italic; }
+
+.drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+  padding: 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-sunk);
+  font-family: var(--font);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.drop-over { border-style: solid; border-color: var(--link); }
+
+.datasets { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.datasets > h3 { display: block; margin-bottom: 6px; }
+.dataset { padding: 9px 0 10px; border-top: 1px solid var(--border); }
+.dataset:first-of-type { border-top: 1.5px solid var(--rule-heavy); }
+.dataset:last-child { border-bottom: 1.5px solid var(--rule-heavy); }
+.dataset .note { margin: 2px 0 6px; }
+.column-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; font-family: var(--font); }
+
+.data-form .field { margin: 12px 0 0; padding: 0; border: 0; min-width: 0; }
+.data-form label, .data-form legend { display: block; margin-bottom: 3px; padding: 0; font-weight: 600; }
+.data-form .field > input, .data-form .field > select { width: 100%; }
+.data-form .choice { display: flex; align-items: center; gap: 6px; font-weight: 400; min-height: 28px; margin: 0; }
+.data-form .choice input { margin: 0; accent-color: var(--link); width: 16px; height: 16px; }
+.data-form .field .note { margin: 4px 0 0; }
+
+/* The preview and the exact matches: booktabs, the figures in the controls' face. */
+.preview-wrap { overflow-x: auto; margin-bottom: 4px; }
+.preview {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-family: var(--font);
+  font-size: var(--fs-sm);
+  font-variant-numeric: lining-nums tabular-nums;
+  border-top: 1.5px solid var(--rule-heavy);
+  border-bottom: 1.5px solid var(--rule-heavy);
+}
+.preview th { text-align: left; font-weight: 600; border-bottom: 1px solid var(--border-strong); }
+.preview th, .preview td { padding: 3px 10px 3px 0; white-space: nowrap; vertical-align: top; }
+.exact-table td { white-space: normal; overflow-wrap: anywhere; }
+
+.data-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; font-family: var(--font); }
+.data-actions + .note { margin-top: 6px; }
+
+/* --- matching -------------------------------------------------------------------------------- */
+
+.match > .facts { margin-bottom: 6px; }
+.match-group { margin-top: 16px; }
+.match-group > h3, .match-group summary h3 { display: inline; }
+.match-group > .note { margin: 2px 0 6px; }
+.match-group summary { cursor: pointer; }
+.match-group details[open] summary, .match-group[open] summary { margin-bottom: 6px; }
+.match-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1.5px solid var(--rule-heavy);
+  border-bottom: 1.5px solid var(--rule-heavy);
+}
+.match-row { padding: 9px 6px 10px; border-top: 1px solid var(--border); }
+.match-row:first-child { border-top: 0; }
+.match-row:focus-visible { outline-offset: -2px; background: var(--surface-sunk); }
+.match-row:focus-within { background: var(--surface-sunk); }
+.match-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.match-key { font-weight: 600; overflow-wrap: anywhere; }
+.match-key .muted { font-weight: 400; }
+.match-state { font-family: var(--font); font-size: var(--fs-sm); color: var(--text-muted); }
+.match-state.is-decided { color: var(--text); }
+.match-note { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+.suggestions { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.suggestion {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+.suggestion:hover:not(:disabled) { border-color: var(--text); background: var(--surface-sunk); }
+.suggestion[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 3px 0 0 var(--link); }
+.s-verb { font-weight: 600; }
+.s-ratio { margin-left: auto; padding-left: 12px; font-size: var(--fs-sm); color: var(--text-muted); }
+.unit-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-family: var(--font); }
+.unit-pick input { flex: 1 1 140px; min-width: 0; }
+.unit-pick input::-webkit-calendar-picker-indicator { display: none; }
+.pick-list { list-style: none; margin: 4px 0 0; padding: 0; font-family: var(--font); }
+
+/* --- the legend: the figure's key, in the map's lower left corner ------------------------------ */
+
+.legend {
+  position: absolute;
+  z-index: 4;
+  left: 12px;
+  bottom: 76px;
+  width: min(272px, calc(100% - 24px));
+  max-height: calc(100% - 100px);
+  overflow-y: auto;
+  padding: 8px 12px 9px;
+  background: var(--surface);
+  border: 1px solid var(--border-raised);
+  border-top: 2px solid var(--rule-heavy);
+  border-radius: 0 0 var(--radius) var(--radius);
+  box-shadow: var(--shadow);
+  font-family: var(--font-text);
+  font-size: var(--fs-sm);
+}
+.legend-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.legend h2 { font-size: var(--fs-md); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.legend-clear { flex: none; font-family: var(--font); font-size: var(--fs-xs); }
+.legend-kind, .legend-source, .legend-note { color: var(--text-muted); font-size: var(--fs-xs); }
+.legend-kind { margin-top: 2px; font-style: italic; }
+.legend-note .link { font-family: var(--font); }
+.legend-rows {
+  list-style: none;
+  margin: 5px 0 5px;
+  padding: 4px 0;
+  border-top: 1px solid var(--rule-heavy);
+  border-bottom: 1px solid var(--rule-heavy);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.legend-rows li { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 8px; padding: 1px 0; }
+.legend-n { color: var(--text-muted); text-align: right; }
+.swatch { display: block; width: 22px; height: 13px; border: 1px solid color-mix(in srgb, var(--text) 25%, transparent); }
+/* The map's hatch, drawn the same way: graphite diagonals on the paper, never a fill colour. */
+.swatch-none {
+  background: repeating-linear-gradient(45deg, var(--data-none) 0 1px, transparent 1px 6px), var(--map-plain);
+}
+:root[data-theme="dark"] .legend { font-weight: 360; }
+:root[data-theme="dark"] .legend h2 { font-weight: 560; }
+
+@media (max-width: 719px) {
+  /* The bottom sheet covers the lower corners: the key goes to the upper left, narrower. */
+  .legend { top: 8px; bottom: auto; left: 8px; width: min(220px, calc(100% - 16px)); max-height: 45%; padding: 5px 9px 6px; font-size: var(--fs-xs); }
+  .legend h2 { font-size: var(--fs-sm); }
+  .legend-rows { margin: 3px 0; padding: 2px 0; }
+  .legend-rows li { grid-template-columns: 18px 1fr auto; gap: 6px; padding: 0; }
+  .swatch { width: 18px; height: 11px; }
+  .data-pick { flex: 1 1 100%; margin-bottom: 8px; }
+  .data-pick select { flex: 1 1 auto; max-width: none; }
+  .suggestion, .find-match { min-height: 44px; }
+  .legend-clear, .legend-note .link { min-height: 32px; }
+}
+@media (pointer: coarse) {
+  .data-pick select, .unit-pick input, .data-form select, .data-form input:not([type="radio"]):not([type="checkbox"]) { font-size: 16px; }
+}
+@media (forced-colors: active) {
+  .swatch-none { background: repeating-linear-gradient(45deg, CanvasText 0 1px, Canvas 1px 5px); }
+  .swatch { forced-color-adjust: none; }
+}

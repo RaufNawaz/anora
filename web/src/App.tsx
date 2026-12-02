@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Moon, Sun } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, SERVER_DID_NOT_ANSWER, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
+import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer } from "./Data";
 import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, plural, withArticle } from "./format";
 import { readHash, writeHash, type LevelKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
@@ -144,6 +145,7 @@ export default function App() {
   const [findMatches, setFindMatches] = useState<{ options: FindOption[]; more: number } | null>(null);
   /** The text of the polite live region. */
   const [said, setSaid] = useState("");
+  const [dataOpen, setDataOpen] = useState(false);
   /** A render with nothing else changed, so the effect that fits to the selection runs. */
   const [, nudge] = useState(0);
 
@@ -152,6 +154,8 @@ export default function App() {
   const cardTitle = useRef<HTMLHeadingElement>(null);
   const checksTitle = useRef<HTMLHeadingElement>(null);
   const checksButton = useRef<HTMLButtonElement>(null);
+  const dataTitle = useRef<HTMLHeadingElement>(null);
+  const dataButton = useRef<HTMLButtonElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLElement>(null);
   const view = useRef<{ center?: [number, number]; zoom?: number }>({ center: initial.center, zoom: initial.zoom });
@@ -212,6 +216,9 @@ export default function App() {
     setChecks(null);
     api.checks().then(setChecks).catch((e) => setChecksError(message(e)));
   }, []);
+
+  // Datasets (Data.tsx): the list, the column on the map, its values and classes.
+  const data = useDataLayer(project !== null);
 
   useEffect(() => {
     if (!project) return;
@@ -652,6 +659,7 @@ export default function App() {
       return;
     }
     if (isSingle()) setSelection(null);
+    setDataOpen(false);
     setChecksOpen(true);
   }
 
@@ -664,7 +672,38 @@ export default function App() {
   const hasSelection = selection !== null;
   useEffect(() => {
     if (hasSelection) lastOpened.current = "card";
+    // One sheet at a time on a narrow screen: a selection closes the data sheet.
+    if (hasSelection && isSingle()) setDataOpen(false);
   }, [hasSelection]);
+
+  function closeData() {
+    setDataOpen(false);
+    setSnap("half");
+    dataButton.current?.focus();
+  }
+
+  function toggleData() {
+    if (dataOpen) {
+      closeData();
+      return;
+    }
+    setChecksOpen(false);
+    if (isSingle()) setSelection(null);
+    if (isNarrow()) setSnap("full");
+    setDataOpen(true);
+  }
+
+  useEffect(() => {
+    if (dataOpen) dataTitle.current?.focus();
+  }, [dataOpen]);
+
+  /** Draw a dataset's column (null: none), switching to its level. */
+  function showLayer(key: string | null, column = "") {
+    const d = data.choose(key, column);
+    if (d && d.level !== level) switchLevel(d.level);
+    if (d) announce(`${columnTitle(d.columns.find((c) => c.name === column), column)} drawn on the map.`);
+    else announce("No data drawn on the map.");
+  }
 
   // Keys for the whole page: Esc closes the sheet that has focus (else the one opened last);
   // "/" goes to the find box. The find box handles its own Esc (it clears the box).
@@ -682,7 +721,14 @@ export default function App() {
       return;
     }
     if (e.key !== "Escape") return;
-    if (t?.closest(".find")) return;
+    // Esc in a search box (find, or choosing a unit for a key) belongs to the box.
+    if (t?.closest(".find, .unit-pick")) return;
+    // The data sheet: an Esc inside it, or elsewhere while it is the only sheet open.
+    if (t?.closest("#data-panel") || (dataOpen && !selection && !checksOpen)) {
+      e.preventDefault();
+      closeData();
+      return;
+    }
     let target: "card" | "checks" | null = null;
     if (t?.closest("#checks-panel")) target = "checks";
     else if (t?.closest(".dock-right")) target = "card";
@@ -945,6 +991,8 @@ export default function App() {
           </p>
         </div>
         <div className="actions">
+          <button ref={dataButton} type="button" className="data-open" aria-expanded={dataOpen} aria-controls="data-panel"
+            onClick={toggleData}>Add data</button>
           <button ref={checksButton} type="button" className={`chip chip-${summary.worst?.toLowerCase() ?? "none"}`}
             aria-expanded={checksOpen} aria-controls="checks-panel" onClick={toggleChecks}
             title={summary.worst && summary.worst !== "pass" ? `${summary.text} (${summary.tally})` : undefined}>
@@ -1033,6 +1081,7 @@ export default function App() {
             </div>
           )}
         </form>
+        <DataPicker datasets={data.datasets} shown={data.drawn?.shown ?? null} onShow={showLayer} />
       </div>
 
       <main className="stage" ref={stage} data-waiting={waiting ? "true" : undefined}>
@@ -1061,7 +1110,14 @@ export default function App() {
           onFatal={setMapFatal}
           prebuildHexagons={wantHexagons}
           onTapZoom={() => announce("Zoomed in: several areas were under your finger. Tap again to choose one.")}
+          choropleth={data.choropleth}
         />
+
+        {data.drawn?.classes && (
+          <Legend dataset={data.drawn.dataset} column={data.drawn.shown.column} classes={data.drawn.classes} onClear={() => showLayer(null)}
+            elsewhere={drawLevel !== data.drawn.dataset.level
+              ? { levelName: levelName(data.drawn.dataset.level).toLowerCase(), onShow: () => switchLevel(data.drawn!.dataset.level) } : null} />
+        )}
 
         <Tooltip handle={tooltip} stage={stage} />
 
@@ -1087,6 +1143,12 @@ export default function App() {
               <button type="button" className="btn btn-small" onClick={() => setGridError(null)}>Try again</button>
             </span>
           )}
+          {data.layerError && (
+            <span className="pill pill-error">
+              The data could not be drawn: {data.layerError}{" "}
+              <button type="button" className="btn btn-small" onClick={data.load}>Try again</button>
+            </span>
+          )}
           {basemap === "unavailable" && (
             <span className="pill">Basemap unavailable: the frame is shown on a plain background.</span>
           )}
@@ -1100,11 +1162,22 @@ export default function App() {
           </div>
         )}
 
+        {dataOpen && (
+          <div id="data-panel" className={`dock dock-left${snapClass}`}>
+            <DataSheet levels={project.levels} names={names} datasets={data.datasets} datasetsError={data.datasetsError}
+              shown={data.drawn?.shown ?? null} titleRef={dataTitle} size={sheetSize} onDatasets={data.load}
+              onShow={(k, c) => showLayer(k, c)} onClose={closeData} announce={announce} />
+          </div>
+        )}
+
         {selection?.kind === "unit" && (
           <div className={`dock dock-right${snapClass}`}>
             <UnitCardView card={card && card.unit.unit_id === selection.id && card.unit.level === selection.level ? card : null}
               loading={cardLoading} error={cardError} titleRef={cardTitle} size={sheetSize} levelName={recordedLevelName}
-              onRetry={() => setCardAttempt((n) => n + 1)} onPick={goToUnit} onClose={closeCard} />
+              onRetry={() => setCardAttempt((n) => n + 1)} onPick={goToUnit} onClose={closeCard}
+              extra={data.drawn?.values && selection.level === data.drawn.dataset.level
+                ? <DataValue dataset={data.drawn.dataset} column={data.drawn.shown.column} value={data.drawn.values[selection.id]} />
+                : undefined} />
           </div>
         )}
         {selection?.kind === "cell" && cellCard && (
