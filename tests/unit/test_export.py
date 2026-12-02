@@ -150,7 +150,13 @@ def test_layers_units_and_codebook_equal_the_project(built):
     assert cb[("welfare", "welfare")]["direction"] == "higher is better" and cb[("welfare", "lights")]["direction"] == ""
     assert cb[("census", "population")]["level"] == "" and cb[("census", "population")]["year"] == "2023"
     assert cb[("welfare", "lights")]["sha256"] == "welfare0000" and cb[("welfare", "lights")]["source_file"] == "welfare.csv"
-    assert (out / "data" / "matches" / "welfare.tsv").read_bytes() == (root / "matches" / "welfare.tsv").read_bytes()
+    # Not redistributable: the verdicts without the boundary source's unit names, every other cell as it is.
+    def tsv(path):
+        with path.open(encoding="utf-8", newline="") as f:
+            return list(csv.DictReader(f, delimiter="	"))
+    got, want = tsv(out / "data" / "matches" / "welfare.tsv"), tsv(root / "matches" / "welfare.tsv")
+    assert any(r["unit_name"] for r in want) and not any(r["unit_name"] for r in got)
+    assert [{**r, "unit_name": ""} for r in want] == got
 
 
 def test_each_test_gets_three_scripts_and_the_failed_one_none(built):
@@ -213,6 +219,7 @@ def test_a_redistributable_project_includes_its_geometry(tmp_path):
         g = gpd.read_file(out / "data" / "boundaries.gpkg", layer=f"level_{lv}")
         assert g.crs.to_epsg() == 4326 and len(g) == {0: 1, 1: 3, 2: 36}[lv]
     assert "PROJCRS" in (out / "data" / "project_crs.prj").read_text(encoding="utf-8")
+    assert (out / "data" / "matches" / "welfare.tsv").read_bytes() == (root / "matches" / "welfare.tsv").read_bytes()
     assert not (out / "code").exists() and not (out / "results").exists()
     assert "The raw file is not copied" in (out / "README.md").read_text(encoding="utf-8")
 

@@ -119,3 +119,8 @@ the outcome blinded), 10 (`anora review`), 11 (referee rounds). The rest wait fo
   17,877). Without a GPU (software rendering) 17,877 cells already pan at about 2 s a frame. Raising the cap to
   about 130,000 would give India resolution 6; the analysis then runs on 7 times the units (a test with district
   fixed effects at 80,000 hexagons: about a minute without the heavy checks).
+- Open (for Rauf, 2 December 2026): unit names from a boundary source that may not be redistributed (GADM)
+  still reach an export in three places: `results/log.jsonl` (fragility rows name the dropped units; the
+  file is byte for byte, its hash chain), `results/log.json`, and `paper/` ("leaving out Province 2"). The
+  verdicts (`data/matches/*.tsv`) now leave `unit_name` blank. Either names in results are facts a paper
+  states anyway, or the README says so, or results name units by id when the boundaries may not travel.

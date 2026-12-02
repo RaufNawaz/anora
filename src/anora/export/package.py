@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import csv
 import importlib.metadata
+import io
 import json
 import math
 import platform
@@ -292,9 +293,22 @@ def _write_data(pl: Plan, out: Path) -> None:
                          *(cb.get(f) for f in CODEBOOK_FIELDS), src.get("file"), src.get("sha256")])
         for kind, path in (("matches", p.matches_dir / f"{k}.tsv"), ("recipes", p.recipes_dir / f"{k}.toml")):
             if path.is_file():
-                _text(data / kind / path.name, path.read_text(encoding="utf-8").replace("\r\n", "\n"))
+                text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+                _text(data / kind / path.name, text if kind == "recipes" or p.redistributable else _no_names(text))
     if rows:
         _csv(data / "codebook.csv", CODEBOOK_COLUMNS, rows)
+
+
+def _no_names(tsv: str) -> str:
+    """A matches TSV with unit_name blanked: the names come from boundaries that may not be redistributed."""
+    rows = list(csv.reader(io.StringIO(tsv), delimiter="\t"))
+    if not rows or "unit_name" not in rows[0]:
+        return tsv
+    j = rows[0].index("unit_name")
+    out = io.StringIO()
+    csv.writer(out, delimiter="\t", lineterminator="\n").writerows(
+        [rows[0], *([*r[:j], "", *r[j + 1:]] if len(r) > j else r for r in rows[1:])])
+    return out.getvalue()
 
 
 def _write_code(pl: Plan, out: Path) -> list:
