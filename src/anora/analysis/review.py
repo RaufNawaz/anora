@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -51,8 +52,13 @@ def _lines(text: str) -> list[str]:
     return [x.rstrip("\r") for x in text.split("\n") if x.strip()]
 
 
+_REF = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./~^@{}-]*")
+
+
 def old_from_git(project_dir, ref: str) -> tuple[list[str], dict[str, str]]:
     """(the log's lines at ref, {matches file name: its text at ref})."""
+    if not _REF.fullmatch(ref or "") or ".." in ref:
+        raise ReviewError(f"{ref!r} is not a commit name (a hash, a branch, a tag, HEAD~1, ORIG_HEAD)")
     root = Path(project_dir)
     log = _git(root, "show", f"{ref}:{_rel(root, root / LOG)}")
     olds = {}
@@ -140,7 +146,7 @@ def to_md(r: dict) -> str:
         L += [(f"**The analysis log was rewritten:** its line {r['diverged']} is not the line {r['diverged']} of the log "
               f"at {r['since']} ({r['old_lines']} lines then). A line was edited, removed or reordered after it was "
               "seen; the log is append-only, so nothing after that point is listed as new."), ""]
-    L += [f"The analysis log's chain now: {'intact' if ok else 'BROKEN'}. {' '.join(msg)}", "",
+    L += [f"The analysis log's chain now: {' '.join(msg) if ok else 'BROKEN, ' + ' '.join(msg)}", "",
           (f"Added since: {len(r['added'])} log line(s), {len(r['verdicts'])} match verdict(s) added or changed. "
           f"Authors: {', '.join(r['authors']) or 'none'}."), ""]
     if r["added"]:

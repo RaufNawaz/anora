@@ -7,6 +7,7 @@ import { Download, FileUp, Package } from "lucide-react";
 import { api, logExportUrl, pollJob, type Analyses, type Job, type TestId, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
 import { Failure } from "./Panels";
+import { Markdown } from "./Paper";
 import { fn, fp, signVerdict } from "./ResultCard";
 import { toast } from "./Toasts";
 
@@ -170,7 +171,47 @@ export default function Log(props: {
           </table>
         </div>
       )}
+      <ReviewSince />
     </section>
+  );
+}
+
+/** The co-author review sheet (anora.analysis.review): what was added to the log and the match verdicts since a
+ * git commit, ORIG_HEAD after a pull. */
+function ReviewSince() {
+  const [ref, setRef] = useState("ORIG_HEAD");
+  const [md, setMd] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function show() {
+    setBusy(true);
+    setError(null);
+    try {
+      setMd((await api.review(ref.trim())).md);
+    } catch (e) {
+      setMd(null);
+      setError(capitalise((e as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details className="cj-more cj-review">
+      <summary>What co-authors added since a commit</summary>
+      <form className="cj-form cj-review-form" onSubmit={(e) => { e.preventDefault(); if (!busy && ref.trim()) void show(); }}>
+        <div className="field">
+          <label htmlFor="cj-review-ref">Since the commit</label>
+          <input id="cj-review-ref" type="text" value={ref} onChange={(e) => setRef(e.target.value)} spellCheck={false}
+            aria-describedby="cj-review-note" />
+        </div>
+        <p id="cj-review-note" className="note">ORIG_HEAD is where this project was before the last pull; a hash, a branch or
+          HEAD~3 work too. The sheet lists every log line and match verdict added since, by author, and says if a line was
+          rewritten.</p>
+        <button type="submit" className="btn btn-small cj-review-show" disabled={busy || !ref.trim()}>{busy ? "Reading…" : "Show"}</button>
+      </form>
+      {error && <Failure text={error} />}
+      {md && <div className="paper-out cj-review-out"><Markdown text={md} /></div>}
+    </details>
   );
 }
 

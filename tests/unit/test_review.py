@@ -82,3 +82,22 @@ def test_cli(root, tmp_path, capsys):
     assert "1 log line(s) and 0 verdict(s) since git HEAD." in capsys.readouterr().out
     assert out.read_text(encoding="utf-8").startswith("# Review since git HEAD")
     assert cli.main(["review", "--git", "nonsense-ref", "--project", str(root)]) == 2
+
+
+def test_a_ref_that_is_an_option_is_refused(root):
+    for bad in ("--output=x", "-p", "HEAD..main", ""):
+        with pytest.raises(rv.ReviewError):
+            rv.old_from_git(root, bad)
+
+
+def test_the_server_route(root, tmp_path):
+    from fastapi.testclient import TestClient
+    from test_server_analysis import BASE
+
+    from anora.server.app import create_app
+    lg.run_and_log(root, project_context_for(root), sp.spec(se="classical"))
+    with TestClient(create_app(root, web_dist=tmp_path), base_url=BASE) as c:
+        r = c.get("/api/review?git=HEAD").json()
+        assert r["added"] == 1 and r["chain_ok"] and r["diverged"] is None and "# Review since git HEAD" in r["md"]
+        assert c.get("/api/review?git=--output=x").status_code == 422
+        assert c.get("/api/review").status_code == 422
