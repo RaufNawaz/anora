@@ -274,13 +274,9 @@ class _Pad:
 
 def _gauss(rnd, m: int) -> np.ndarray:
     """m draws of the Box-Muller normal, each taking two numbers from rnd in order."""
-    out = np.empty(m)
-    log, sqrt, cos, tau = math.log, math.sqrt, math.cos, 2 * math.pi
-    for i in range(m):
-        a = rnd() or 1e-12
-        c = rnd()
-        out[i] = sqrt(-2 * log(a)) * cos(tau * c)
-    return out
+    u = rnd.take(2 * m).tolist()
+    log, sqrt, cos, tau = math.log, math.sqrt, math.cos, 2 * math.pi   # math's, not numpy's: the viewer's digits
+    return np.array([sqrt(-2 * log(a or 1e-12)) * cos(tau * c) for a, c in zip(u[0::2], u[1::2])])
 
 
 def _ols_t(X0: list, j: int, y, n: int, cl, cls: bool):
