@@ -33,6 +33,7 @@
     GET  /api/analyses/{id}/zip          a Poisson test refitted as zero-inflated Poisson (Stata's zip)
     GET  /api/analyses/{id}/huber        an OLS test refitted by Huber's M-estimator (statsmodels' RLM, rlm)
     GET  /api/analyses/{id}/lag[?method=ml]   an OLS test refitted as spatial lag and error models (spreg's GM_*, or ML_*)
+    GET  /api/analyses/{id}/lag-code[?method=ml&download=1]  that refit as a PySAL spreg script (text/plain)
     GET  /api/analyses/{id}/interaction?x=0&m=1   the test refitted with x times m: the product's coefficient
                                          and x's slope at m's 10th to 90th percentiles (Stata's c.x##c.m, margins)
     GET  /api/analyses/{id}/permutation?x=0[&B=9999&seed=1&within=province]   Freedman-Lane permutation p of an
@@ -337,6 +338,19 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             return _json(more.lag_of(ctx, e, method))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/lag-code")
+    def lag_code(id_: str, method: str = "gm", download: bool = False):
+        from anora.codegen.spreg import spreg_code
+        if method not in ("gm", "ml"):
+            raise HTTPException(422, detail="method: gm (GMM, spreg's GM_*) or ml (maximum likelihood, ML_*)")
+        e, ctx = current(id_)
+        try:
+            text = spreg_code(ctx, e, method)
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        headers = {"Content-Disposition": f'attachment; filename="anora_spatial_{e["id"]}_{method}.py"'} if download else {}
+        return Response(text, media_type="text/plain; charset=utf-8", headers=headers)
 
     @app.get("/api/analyses/{id_}/huber")
     def huber(id_: str):

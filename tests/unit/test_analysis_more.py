@@ -137,6 +137,12 @@ def test_lm_tests_for_spatial_dependence(client):
     assert lg.status_code == 200 and len(lg.json()["terms"]) == 2, lg.text
     assert c.get(f"/api/analyses/{i}/lag?method=ml").json()["method"] == "ml"
     assert c.get(f"/api/analyses/{i}/lag?method=x").status_code == 422
+    code = c.get(f"/api/analyses/{i}/lag-code?download=1")
+    assert code.status_code == 200 and "attachment" in code.headers["content-disposition"]
+    compile(code.text, "spreg.py", "exec")
+    assert "GM_Lag(" in code.text and "TSLS(" in code.text and f"rho {lg.json()['rho']!r}" in code.text
+    assert "ML_Lag(" in c.get(f"/api/analyses/{i}/lag-code?method=ml").text
+    assert c.get(f"/api/analyses/{i}/lag-code?method=x").status_code == 422
     hu = c.get(f"/api/analyses/{i}/huber").json()
     assert len(hu["terms"]) == 2 and 0 <= hu["down"] <= hu["n"] and len(hu["low"]) <= 5
     assert all(a["w"] <= b["w"] < 1 for a, b in zip(hu["low"], hu["low"][1:], strict=False))
@@ -144,7 +150,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr", "joint",
-                 "interaction", "permutation", "negbin", "zip", "logit", "huber", "lag"):
+                 "interaction", "permutation", "negbin", "zip", "logit", "huber", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 

@@ -669,6 +669,8 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
       </select>
       <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
         {busy ? "Fitting…" : "Refit as spatial lag and error models"}</button>
+      {d && <a className="btn btn-small" href={`/api/analyses/${props.e.id}/lag-code?method=${method}&download=1`} download>
+        Download as a PySAL spreg script</a>}
     </div>);
   if (error) return <>{pick}<Failure text={capitalise(error)} onRetry={load} /></>;
   if (!d) return pick;

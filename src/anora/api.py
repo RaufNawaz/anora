@@ -675,6 +675,16 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def lag_code(self, id_: int | str, method: str = "gm") -> str:
+        """That spatial refit as a PySAL spreg script carrying its data and neighbours, with Anora's estimates as
+        comments (GET /api/analyses/{id}/lag-code)."""
+        from anora.codegen.spreg import spreg_code
+        e, ctx = self._open(id_)
+        try:
+            return spreg_code(ctx, e, method)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def huber(self, id_: int | str) -> dict:
         """An OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm): robust coefficients with H1
         standard errors beside OLS's, and the units downweighted (GET /api/analyses/{id}/huber)."""
