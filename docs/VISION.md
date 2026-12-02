@@ -1,0 +1,85 @@
+# Anora — the blue-sky vision (2 December 2026)
+
+*Rauf, 2 December 2026: "plan a blue sky vision and then work on implementing that". Drawn from
+three drafts written that evening (the researcher's day; platform and engine; trust,
+collaboration and publication), each reading the code as it stood after commit 4a144f4. Sizes:
+S days, M 1–3 weeks, L 1–2 months, XL a quarter or more; they are judgement, not measurement.*
+
+## In one paragraph
+
+Anora becomes the place where a spatial research question is answered in a way an outsider can
+check. A researcher starts a study from a form, pulls pinned sources from a catalog, assembles
+them on any country's units and hexagons, explores with the outcome blinded, seals a plan of
+conjectures, runs it as a batch whose every try is counted, and leaves with the paper's tables,
+maps and numbers, a methods paragraph built from what was recorded, and a replication package a
+referee can re-run and verify — all on her own machine, with nothing invented and no result
+worded causally. Underneath, the recipes become a build graph with content-addressed outputs that
+runs at country scale.
+
+## Fixed constraints (Rauf's decisions; the vision designs within them)
+
+Local-first: data never leaves the machine unless the researcher exports it. Deterministic code
+only: no AI model or assistant inside the app (26 November 2026). Results never worded causally.
+Nothing invented. GADM geometry and data never redistributed. macOS and Windows. Parity with the
+recorded goldens and with Stata and R is never loosened.
+
+## A day in 2029 (the researcher's view)
+
+1. **New study** from a start screen: a typed question (outcome, exposure, unit, period).
+2. **Sources** from a catalog shipped with the app: licence, years, resolution, SHA-256; fetched
+   and pinned, with each source's own checks.
+3. **Lines and distances**: road density, distance to the nearest road, population within 2 km.
+4. **Time**: layers by year; boundary vintages bridged by the crosswalks; panel views.
+5. **Exploration with the outcome blinded** until the plan is sealed: scatter, distributions,
+   compare-two maps.
+6. **Seal the plan**: conjectures with signs, chosen Conley cutoffs, BH families; hashed,
+   timestamped; exported for OSF/EGAP by the researcher, never uploaded by Anora.
+7. **Run the plan as a batch**; anything else is labelled exploratory.
+8. **Robustness lattice**: H3 resolution and admin level (MAUP), boundary vintage, the Conley
+   ladder, displacement re-draws, the spatial-noise band.
+9. **Paper outputs**: LaTeX/Word/Markdown tables, map figures with legend, scale and source line,
+   `numbers.tex` so every number in the text traces to a log id.
+10. **Co-author** pulls the project from git; a review sheet shows their new verdicts and tests.
+11. **Referee rounds**: requested re-runs in their own family; a response table.
+12. **Replication**: `anora verify package.zip` rebuilds and diffs every logged estimate.
+
+## Three things in today's code that the vision changes first
+
+- Hiding a test rewrites `analyses/log.jsonl` in place (`log.set_hidden`): a tamper-evident log
+  needs hiding to be an appended line.
+- Test ids are the highest id plus one: two co-authors on two branches both make test 42.
+- Match verdicts record when, not who (`matches/<key>.tsv` `decided`).
+
+## Build order
+
+| Phase | What | Size | Needs from Rauf |
+|---|---|---|---|
+| **1 Trust foundation** | Log v2: hash chain (`prev`, `hash`), author-namespaced ids, hiding as an appended line, full data id, a converter for existing logs, `anora verify-log`; `by` on match verdicts | M | — |
+| **2 Paper outputs** | "What was tried" appendix with the disclosure sentence; a methods paragraph from recorded choices only ("not recorded" where absent); regression tables in LaTeX (booktabs) and Markdown; `numbers.tex` macros keyed to log ids | M | Word tables need python-docx (or a hand-written .docx) |
+| **3 Maps for papers** | Figure export (PNG at 300 dpi with legend, scale bar, projection, source and licence line); compare-two (bivariate) and composite modes; links that keep the layer; copy link | M–L | Vector (SVG/PDF) export of GADM geometry: redistribution? |
+| **4 Lines and distances** | Road/river layers: length density, distance to nearest, population within a buffer, checked against totals | M | — |
+| **5 Crosswalk screens** | Build a crosswalk, see unchanged/split/merged/redrawn, bridge a table | M | — |
+| **6 Pre-registration** | `analyses/plan.toml` sealed into the chain; deviations report; BH for planned and for all; optional outcome blinding | L | — |
+| **7 Referee mode** | `anora verify` on a package: hashes, fetch of non-redistributable sources, run_all in Stata/R/Python, compare to 1e-6, the chain; a report on the AEA checks | L | — |
+| **8 Scripting API** | `anora.open(dir)`, `add_*`, `test(spec)` writing the same recipes and log | S–M | — |
+| **9 Build graph** | Recipes declare inputs; content-addressed outputs; `anora rebuild --plan`; jobs as graph nodes | L | — |
+| **10 Scale** | Block-wise raster reads, absorbed fixed effects held equal to the dummy path, parallel grid build, a synthetic India-sized test suite | XL | DuckDB as a read layer |
+| **11 Vector tiles** | PMTiles per level, values by feature-state, a pinned offline basemap | L | Tile tooling |
+| **12 Source catalog** | Pinned recipes for WorldPop, VIIRS, RWI, travel time, OSM, DHS surfaces, UCDP, PM2.5 with licence gates | L | Which sources first; ACLED/EOG need keys |
+| **13 Panels** | Layers by (unit, period); two-way FE and event studies once Stata, R and Python agree | XL | — |
+| **14 Distribution** | Lockfiles; `export --verify` in a clean environment; a Tauri desktop app with a start screen | L | Tauri; code signing |
+| **15 Teaching packs** | A course folder with tasks; graded by verify mode | L | — |
+| **CI** | macOS + Windows test matrix, a guard that fails if goldens or tolerances change | M | GitHub Actions minutes on the private repo |
+
+Phases 1–5 and 8 need no new dependency or decision and are built first (from the night of 2–3
+December 2026). The rest wait for the decisions in the last column.
+
+## Tensions, named
+
+- A vector map exports geometry: for GADM projects, raster figures by default until Rauf rules.
+- Event studies and spatial RD invite causal claims: labels stay neutral, caveats under results.
+- A catalog inside the app means a new release to update it (no Anora server).
+- No assistant: discovery is search over metadata; slower for novices, by design.
+- A hash chain proves nothing until its last hash is anchored outside the machine (a commit, a
+  registry, a timestamp); the app must say so.
+- Merging two co-authors' logs changes BH-adjusted p-values after the fact; the report says so.
