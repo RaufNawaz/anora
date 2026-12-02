@@ -59,6 +59,10 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
 
       <Part what="table" title="Results table" formats={["tex", "md", "docx"]} shows={["tex", "md"]}
         params={{ ids, ci, stars }} blocked={ids ? null : "Choose at least one test."} announce={props.announce} />
+      <Part what="sumstats" title="Summary statistics" formats={["tex", "md", "docx"]} shows={["tex", "md"]}
+        params={{ ids }} blocked={ids && !ids.includes(",") ? null : "Choose exactly one test: the table describes its sample."}
+        about="The outcome, explanatory variables and controls as the test entered them, over its units. Computed from the data, so refused if the data changed since the test ran."
+        announce={props.announce} />
       <Part what="appendix" title="Appendix: what was tried" formats={["tex", "md", "docx"]} shows={["md", "tex"]}
         params={{}} announce={props.announce}
         about="Every test in the log, hidden ones included and marked, with the disclosure sentence." />
