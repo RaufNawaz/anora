@@ -240,6 +240,10 @@ def test_dominance_of_a_test(built):
     d = more.dominance_of(ctx, {"id": "d", "spec": s})
     assert [t["role"] for t in d["terms"]] == ["x"] * len(s["x"]) + ["c"] * len(s["c"])
     assert sum(t["share"] for t in d["terms"]) == pytest.approx(d["r2_full"] - d["r2_base"])
+    cj = cj_data(ctx, s, s["unit"])                  # no fixed effects: beta is the slope on z-scores
+    Z = np.column_stack([np.ones(cj["n"])] + [(np.asarray(c) - np.mean(c)) / np.std(c, ddof=1) for c in cj["X"][1:]])
+    yz = (np.asarray(cj["y"]) - np.mean(cj["y"])) / np.std(cj["y"], ddof=1)
+    assert [t["beta"] for t in d["terms"]] == pytest.approx(np.linalg.lstsq(Z, yz, rcond=None)[0][1:].tolist())
     with pytest.raises(ValueError, match="for OLS"):
         more.dominance_of(ctx, {"id": "p", "spec": {**s, "model": "poisson", "y": {"key": "n_shrines", "tf": "none"},
                                                      "x": [{"key": "lights", "tf": "none", "sign": "+"}], "c": []}})

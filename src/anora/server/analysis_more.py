@@ -18,7 +18,7 @@
                                          a /api/lisa answer (stat moran) of the test's residuals under its own
                                          neighbours, plus {id, model}: where the fit runs high or low in clusters
     GET  /api/analyses/{id}/dominance    {id, unit, n, fe, r2_base, r2_full, terms: [{key, tf, role, share,
-                                         standardized}]}: each variable's Shapley share of an OLS test's R²
+                                         standardized, beta}]}: each variable's Shapley share of an OLS test's R²
                                          (relaimpo's lmg); 409 for Poisson or more than 12 variables
     GET  /api/analyses/{id}/quantile?q=0.5
                                          {id, unit, n, q, df, fe, clustered, terms: [{key, tf, role, ols, b, se, p,

@@ -541,7 +541,7 @@ export interface Predictions {
 /** GET /api/analyses/{id}/dominance: each variable's Shapley share of an OLS test's R² (relaimpo's lmg). */
 export interface Dominance {
   id: TestId; unit: string; n: number; fe: boolean; r2_base: number; r2_full: number;
-  terms: { key: string; tf: string; role: "x" | "c"; share: number; standardized: number | null }[];
+  terms: { key: string; tf: string; role: "x" | "c"; share: number; standardized: number | null; beta: number | null }[];
 }
 /** GET /api/analyses/{id}/quantile: an OLS test as a quantile regression at q (R's rq, se "ker"). */
 export interface Quantile {

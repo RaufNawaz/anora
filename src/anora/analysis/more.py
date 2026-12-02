@@ -190,9 +190,14 @@ def dominance_of(ctx: Context, e: dict) -> dict:
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     p = len(terms)
     r = lmg(d["y"], X[:, 1:p + 1], np.delete(X, np.s_[1:p + 1], axis=1))
+    y = np.asarray(d["y"], dtype=np.float64)
+    b = np.linalg.lstsq(X, y, rcond=None)[0]
+    sy = float(y.std(ddof=1))
+    beta = [float(b[j] * X[:, j].std(ddof=1) / sy) if sy > 0 else None for j in range(1, p + 1)]   # regress, beta
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "r2_base": r["r2_base"],
             "r2_full": r["r2_full"],
-            "terms": [{**t, "share": a, "standardized": b} for t, a, b in zip(terms, r["shares"], r["standardized"], strict=True)]}
+            "terms": [{**t, "share": a, "standardized": s_, "beta": bt}
+                      for t, a, s_, bt in zip(terms, r["shares"], r["standardized"], beta, strict=True)]}
 
 
 def quantile_of(ctx: Context, e: dict, q: float = 0.5) -> dict:

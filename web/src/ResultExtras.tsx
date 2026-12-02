@@ -288,18 +288,19 @@ export function DominancePart(props: { e: Entry; label: (key: string) => string 
     <>
       <div className="cj-table-wrap">
         <table className="cj-table">
-          <thead><tr><th scope="col">Variable</th><th scope="col">Role</th><th scope="col">Share of R²</th><th scope="col">Of the variables’ part</th></tr></thead>
+          <thead><tr><th scope="col">Variable</th><th scope="col">Role</th><th scope="col">Share of R²</th><th scope="col">Of the variables’ part</th><th scope="col">Beta</th></tr></thead>
           <tbody>{d.terms.map((t) => (
             <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
               <td>{t.role === "x" ? "explanatory" : "control"}</td><td className="num">{fn(t.share, 3)}</td>
-              <td className="num">{t.standardized == null ? "—" : `${(100 * t.standardized).toFixed(0)}%`}</td></tr>
+              <td className="num">{t.standardized == null ? "—" : `${(100 * t.standardized).toFixed(0)}%`}</td><td className="num">{fn(t.beta, 3)}</td></tr>
           ))}</tbody>
         </table>
       </div>
       <p className="note">R² is {fn(d.r2_full, 3)}{d.fe ? `, of which the fixed effects alone give ${fn(d.r2_base, 3)}` : ""}. Each
         variable’s share is its gain in R² when it joins the others, averaged over every order they could enter (Shapley;
         R’s relaimpo “lmg”, Stata’s domin), so the shares add up to what the variables give together. Correlated variables
-        split what they share. It describes the fit in this sample, not what any variable does.</p>
+        split what they share. Beta is the coefficient in standard deviations of the outcome per standard deviation of the
+        variable (Stata’s regress, beta), on the test’s units. Both describe the fit in this sample, not what any variable does.</p>
     </>
   );
 }
