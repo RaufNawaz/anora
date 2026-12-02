@@ -53,3 +53,19 @@ def test_blocks():
     assert within["t"] == free["t"] and 0 < within["p"] <= 1
     with pytest.raises(ValueError, match="one unit"):
         freedman_lane(X, y, 1, B=199, blocks=np.arange(n))
+
+
+def test_batches_and_whole_numbers(monkeypatch):
+    """The p is the same however the draws are batched (large n gets small batches), and B and seed are whole."""
+    import anora.stats.permtest as pt
+    rng = np.random.default_rng(7)
+    n = 50
+    X = np.column_stack([np.ones(n), rng.normal(size=n), rng.normal(size=n)])
+    y = X[:, 1] * 0.2 + rng.normal(size=n)
+    cl = rng.integers(0, 9, n)
+    whole = freedman_lane(X, y, 1, B=299, seed=2, vc="cluster", cl=cl)
+    monkeypatch.setattr(pt, "_CELLS", n * 7)        # batches of 7 rows
+    assert freedman_lane(X, y, 1, B=299, seed=2, vc="cluster", cl=cl) == whole
+    for bad in ({"B": 999.0}, {"B": True}, {"seed": 1.5}, {"seed": -1}):
+        with pytest.raises(ValueError, match="whole number"):
+            freedman_lane(X, y, 1, **bad)

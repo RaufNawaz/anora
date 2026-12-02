@@ -8,25 +8,42 @@ from __future__ import annotations
 
 import numpy as np
 from scipy.optimize import minimize
-from scipy.special import digamma, gammaln
+from scipy.special import digamma, gammaln, polygamma
 from scipy.stats import chi2
 
 
-def _ll_scores(theta, X, y, off):
-    """The log likelihood and each unit's score (n x (k + 1)) at theta = (b, ln alpha)."""
+def _ll_scores(theta, X, y, off, hessian=False):
+    """The log likelihood, each unit's score (n x (k + 1)) and, if asked, the Hessian ((k + 1) x (k + 1)) at
+    theta = (b, ln alpha)."""
     b, la = theta[:-1], theta[-1]
     mu = np.exp(X @ b + off)
     r = np.exp(-la)                                   # 1 / alpha
+    a = 1 / r
     ll = gammaln(y + r) - gammaln(r) - gammaln(y + 1) + r * np.log(r / (r + mu)) + y * np.log(mu / (r + mu))
-    sb = X * ((y - mu) * r / (r + mu))[:, None]
+    sb = X * ((y - mu) / (1 + a * mu))[:, None]
     dr = digamma(y + r) - digamma(r) + np.log(r / (r + mu)) + (mu - y) / (r + mu)
-    return float(ll.sum()), np.column_stack([sb, -r * dr])
+    S = np.column_stack([sb, -r * dr])
+    if not hessian:
+        return float(ll.sum()), S
+    q = (1 + a * mu) ** 2
+    k = X.shape[1]
+    H = np.empty((k + 1, k + 1))
+    H[:k, :k] = -(X * (mu * (1 + a * y) / q)[:, None]).T @ X
+    H[:k, k] = H[k, :k] = -X.T @ (a * mu * (y - mu) / q)
+    ddr = polygamma(1, y + r) - polygamma(1, r) + 1 / r - 1 / (r + mu) - (mu - y) / (r + mu) ** 2
+    H[k, k] = float((r * (dr + r * ddr)).sum())
+    return float(ll.sum()), S, H
+
+
+ALPHA_MIN = 1e-6                                       # below this the counts show no overdispersion
 
 
 def fit_nb2(X, y, b_poisson, off=None, cl=None) -> dict:
     """X: n x k (the intercept included), y: counts, b_poisson: the Poisson fit's coefficients (the start, and the
     likelihood the LR test compares with), off: offset (log exposure) or None, cl: cluster labels or None.
-    Returns {b, alpha, se_alpha, V (k x k, of b), ll, ll_poisson, lr: {stat, p}, converged}. ValueError when the fit does not converge or alpha runs to 0."""
+    Newton-Raphson with the analytic Hessian and step halving (BFGS when a Newton step does not climb).
+    Returns {b, alpha, se_alpha, V (k x k, of b), ll, ll_poisson, lr: {stat, p}, converged}. ValueError when the
+    fit does not converge or alpha runs to 0."""
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     n, k = X.shape
@@ -34,26 +51,43 @@ def fit_nb2(X, y, b_poisson, off=None, cl=None) -> dict:
     start = np.asarray(b_poisson, dtype=np.float64)
     mu0 = np.exp(X @ start + off)
     ll_p = float((y * np.log(mu0) - mu0 - gammaln(y + 1)).sum())
-    theta0 = np.r_[start, 0.0]
-
-    def f(t):
-        ll, s = _ll_scores(t, X, y, off)
-        return -ll, -s.sum(axis=0)
-
-    res = minimize(f, theta0, jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": 2000})
-    t = res.x
-    ll, S = _ll_scores(t, X, y, off)
+    a0 = float(((y - mu0) ** 2 - y).sum() / (mu0 ** 2).sum())   # the moment estimate of alpha, as a start
+    t = np.r_[start, np.log(max(a0, 0.05))]
+    lo = np.log(ALPHA_MIN) - 2
+    converged = False
+    for _ in range(200):
+        ll, S, H = _ll_scores(t, X, y, off, hessian=True)
+        g = S.sum(axis=0)
+        try:
+            step = np.linalg.solve(-H, g)
+        except np.linalg.LinAlgError:
+            break
+        if not np.all(np.isfinite(step)) or g @ step <= 0:
+            break                                     # not an ascent direction: hand over to BFGS
+        lam = 1.0
+        while lam > 1e-8:
+            tn = t + lam * step
+            if tn[-1] >= lo and _ll_scores(tn, X, y, off)[0] >= ll - 1e-12 * abs(ll):
+                break
+            lam /= 2
+        else:
+            break
+        t = tn
+        if np.abs(lam * step).max() < 1e-10 * (1 + np.abs(t).max()):
+            converged = True
+            break
+    if not converged:
+        def f(u):
+            v, s = _ll_scores(u, X, y, off)
+            return -v, -s.sum(axis=0)
+        t = minimize(f, t, jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": 2000}).x
+    ll, S, H = _ll_scores(t, X, y, off, hessian=True)
     if not np.isfinite(ll) or np.abs(S.sum(axis=0)).max() > 1e-4 * max(1.0, np.abs(S).sum() / n):
+        if t[-1] <= lo + 1:
+            raise ValueError("alpha runs to 0: the counts show no overdispersion, and Poisson is the fit")
         raise ValueError("the negative binomial fit did not converge")
-    if t[-1] < -20:
+    if np.exp(t[-1]) < ALPHA_MIN:
         raise ValueError("alpha runs to 0: the counts show no overdispersion, and Poisson is the fit")
-    h = 1e-5                                          # the observed information: central differences of the scores
-    H = np.empty((k + 1, k + 1))
-    for j in range(k + 1):
-        e = np.zeros(k + 1)
-        e[j] = h * max(1.0, abs(t[j]))
-        H[:, j] = (_ll_scores(t + e, X, y, off)[1].sum(axis=0) - _ll_scores(t - e, X, y, off)[1].sum(axis=0)) / (2 * e[j])
-    H = (H + H.T) / 2
     Hi = np.linalg.inv(-H)
     if cl is None:
         meat = S.T @ S * n / (n - 1)
@@ -68,4 +102,4 @@ def fit_nb2(X, y, b_poisson, off=None, cl=None) -> dict:
     lr = max(2 * (ll - ll_p), 0.0)
     return {"b": t[:-1].tolist(), "V": V[:k, :k].tolist(), "alpha": alpha,
             "se_alpha": float(alpha * np.sqrt(V[k, k])), "ll": ll, "ll_poisson": ll_p,
-            "lr": {"stat": lr, "p": float(0.5 * chi2.sf(lr, 1))}, "converged": bool(res.success)}
+            "lr": {"stat": lr, "p": 1.0 if lr == 0 else float(0.5 * chi2.sf(lr, 1))}, "converged": True}

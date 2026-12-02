@@ -819,20 +819,19 @@ export function WildBootPart(props: { e: Entry; label: (key: string) => string }
 
 /** Freedman-Lane permutation p of each explanatory variable (GET /api/analyses/{id}/permutation). */
 export function PermutationPart(props: { e: Entry; label: (key: string) => string; groups: { key: string; name: string }[] }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
+  const asked = useRef(0);                          // the latest request: one sent before a change of test is dropped
   const [within, setWithin] = useState<string>("");
   const [d, setD] = useState<Permutation[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); setWithin(""); }, [props.e.id]);
+  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setWithin(""); }, [props.e.id]);
   const load = () => {
     setBusy(true);
     setError(null);
-    const id = props.e.id;
-    Promise.all(props.e.spec.x.map((_, i) => api.permutation(id, i, within || null)))
-      .then((r) => { if (id === shown.current) setD(r); })
-      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+    const ask = ++asked.current;
+    Promise.all(props.e.spec.x.map((_, i) => api.permutation(props.e.id, i, within || null)))
+      .then((r) => { if (ask === asked.current) setD(r); })
+      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   const pick = (

@@ -16,6 +16,7 @@ import numpy as np
 PERM_B = 9999
 MAX_WORK = 200_000_000                                 # n * B: about a minute at the most
 _BATCH = 512
+_CELLS = 4_000_000                                     # a batch's m x n arrays stay about 32 MB each
 
 
 def freedman_lane(X, y, j: int, B: int = PERM_B, seed: int = 1, vc: str = "classical", cl=None, blocks=None) -> dict:
@@ -25,8 +26,10 @@ def freedman_lane(X, y, j: int, B: int = PERM_B, seed: int = 1, vc: str = "class
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     n, k = X.shape
-    if not 99 <= B <= 99999:
+    if isinstance(B, bool) or not isinstance(B, (int, np.integer)) or not 99 <= B <= 99999:
         raise ValueError("B: a whole number from 99 to 99999")
+    if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)) or seed < 0:
+        raise ValueError("seed: a whole number, 0 or more")
     if n * B > MAX_WORK:
         raise ValueError(f"{n:,} units times {B:,} permutations is past {MAX_WORK:,}: choose fewer permutations")
     if np.linalg.matrix_rank(X) < k:
@@ -43,8 +46,8 @@ def freedman_lane(X, y, j: int, B: int = PERM_B, seed: int = 1, vc: str = "class
         G = int(g.max()) + 1
         if G < 2:
             raise ValueError("one cluster: the clustered standard error is undefined")
-        C = np.zeros((n, G))
-        C[np.arange(n), g] = 1.0
+        order = np.argsort(g, kind="stable")             # the units grouped by cluster; starts: each cluster's first
+        starts = np.flatnonzero(np.r_[True, np.diff(g[order]) != 0])
         factor = G / (G - 1) * (n - 1) / (n - k)
     elif vc not in ("classical", "hc1"):
         raise ValueError(f"no covariance {vc!r}")
@@ -58,7 +61,7 @@ def freedman_lane(X, y, j: int, B: int = PERM_B, seed: int = 1, vc: str = "class
         elif vc == "hc1":
             se = np.sqrt(((E * a) ** 2).sum(axis=1) * n / (n - k))
         else:
-            se = np.sqrt((((E * a) @ C) ** 2).sum(axis=1) * factor)
+            se = np.sqrt((np.add.reduceat((E * a)[:, order], starts, axis=1) ** 2).sum(axis=1) * factor)
         with np.errstate(divide="ignore", invalid="ignore"):
             return b[:, j] / se
 
@@ -74,7 +77,7 @@ def freedman_lane(X, y, j: int, B: int = PERM_B, seed: int = 1, vc: str = "class
     hits = 0
     left = B
     while left:
-        m = min(left, _BATCH)
+        m = min(left, _BATCH, max(1, _CELLS // n))     # the draws are the same however they are batched
         R = rng.random((m, n))
         if blocks is None:
             P = np.argsort(R, axis=1)
