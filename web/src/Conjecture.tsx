@@ -14,12 +14,13 @@ import { capitalise, count } from "./format";
 import Log from "./Log";
 import PaperView from "./Paper";
 import PlanView, { addToPlan } from "./Plan";
+import RoundsView from "./Rounds";
 import type { ResidualMap } from "./ResultExtras";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";
 import "./conjecture.css";
 
-export type View = "test" | "result" | "curve" | "log" | "paper" | "plan";
+export type View = "test" | "result" | "curve" | "log" | "paper" | "plan" | "rounds";
 
 /** What the command palette asks of the sheet: a view, and an action there; `n` makes each new. */
 export interface CjStart { view: View; action?: "every" | "residual" | "rerun"; n: number }
@@ -119,7 +120,7 @@ export function ConjectureSheet(props: {
   const entry = log?.entries.find((e) => e.id === shown) ?? null;
   const ran = entry && !entry.error ? entry : null;
   const title = view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : view === "curve" ? "Specification curve"
-    : view === "paper" ? "Paper outputs" : view === "plan" ? "Pre-registration"
+    : view === "paper" ? "Paper outputs" : view === "plan" ? "Pre-registration" : view === "rounds" ? "Referee rounds"
     : entry ? `Test #${entry.id}` : "Result";
   const kicker = log ? `Conjectures: ${count(log.n)} in the log` : "Conjectures";
 
@@ -146,6 +147,7 @@ export function ConjectureSheet(props: {
               Log <span className="num">{log ? count(log.n) : ""}</span></button>
             <button type="button" className="cj-view" aria-pressed={view === "paper"} onClick={() => go("paper")}>Paper</button>
             <button type="button" className="cj-view" aria-pressed={view === "plan"} onClick={() => go("plan")}>Plan</button>
+            <button type="button" className="cj-view" aria-pressed={view === "rounds"} onClick={() => go("rounds")}>Rounds</button>
           </div>
         } />}>
       <div ref={body}>
@@ -176,6 +178,9 @@ export function ConjectureSheet(props: {
           {view === "plan" && (logError
             ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
             : !log ? <Skeleton rows={4} /> : <PlanView log={log} vars={vars} announce={props.announce} onChanged={() => void loadLog()} />)}
+          {view === "rounds" && (logError
+            ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
+            : !log ? <Skeleton rows={4} /> : <RoundsView log={log} announce={props.announce} />)}
         </div>
       </div>
     </Sheet>

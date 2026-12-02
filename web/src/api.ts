@@ -332,6 +332,14 @@ export const api = {
   amendPlan: (reason: string, plan?: PlanBody) => send<{ event: PlanEvent; state: PlanState }>("POST", "/api/plan/amend", { reason, plan }),
   runPlan: () => send<{ jobs: { plan_id: string; job: string }[]; done: string[] }>("POST", "/api/plan/run"),
   planText: (what: "report" | "export", format: string) => request<string>("GET", planUrl(what, format), {}, REQUEST_LIMIT_MS, true),
+  // Referee rounds (src/anora/server/rounds_routes.py; Rounds.tsx).
+  rounds: () => get<Rounds>("/api/rounds"),
+  openRound: (title: string) => send<RoundEvent>("POST", "/api/rounds", { title }),
+  closeRound: () => send<RoundEvent>("POST", "/api/rounds/close"),
+  addRequest: (text: string) => send<RoundEvent>("POST", "/api/rounds/requests", { text }),
+  answerRequest: (rid: string, tests: TestId[], note: string) =>
+    send<RoundEvent>("POST", `/api/rounds/requests/${encodeURIComponent(rid)}/answer`, { tests, note }),
+  roundsReport: (format: "md" | "tex") => request<string>("GET", `/api/rounds/report?format=${format}`, {}, REQUEST_LIMIT_MS, true),
   // The replication package (src/anora/server/export_routes.py; Export.tsx).
   manifest: () => get<Manifest>("/api/export/manifest"),
   exportPackage: () => send<Exported>("POST", "/api/export"),
@@ -416,8 +424,14 @@ export interface Entry {
   corr_note?: string;
   /** Against the plan in force when it was logged (anora.analysis.prereg). */
   plan_status?: PlanStatus;
+  /** The referee round it was run in (anora.analysis.rounds), or null. */
+  round?: string | null;
   plan?: { plan_id: string | null; differs: { field: string; planned: unknown; run: unknown }[] };
 }
+export interface RoundRequest { id: string; text: string; ts: string; by: string; answers: { tests: TestId[]; note: string; ts: string; by: string }[] }
+export interface Round { id: string; title: string; opened: string; by: string; closed: string | null; tests: TestId[]; requests: RoundRequest[] }
+export interface Rounds { rounds: Round[]; open: string | null }
+export interface RoundEvent { event: string; round?: string; request?: string; hash: string }
 export type PlanStatus = "planned" | "deviation" | "exploratory" | "pre-seal";
 export interface PlannedTest { id: string; statement: string; cuts: number[] | null; spec: Partial<Spec> }
 export interface Plan { title: string; authors: string; known: string; blind: boolean; bh_families: string[]; tests: PlannedTest[] }

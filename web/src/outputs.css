@@ -104,3 +104,9 @@
 .plan-test .note { display: block; margin: 2px 0 0; }
 .plan code { overflow-wrap: anywhere; }
 .plan .field input, .plan .field textarea { width: 100%; }
+
+/* --- referee rounds (Rounds.tsx) ---------------------------------------------------------------- */
+
+.round-pick { flex: 1 1 100%; margin-top: 6px; }
+.round-pick .paper-options { max-height: 200px; overflow: auto; }
+.rounds .field input, .rounds .field textarea { width: 100%; }

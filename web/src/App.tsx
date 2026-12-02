@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Blend, ChartSpline, Check, Download, FileText, FileUp, Grid3x3, History, Hexagon, ImageDown, Layers, Link2, ListChecks, Lock, Map as MapIcon, MapPin, Moon, Package, Plus, Route, Search, Sigma, Sun, TableProperties } from "lucide-react";
+import { Blend, ChartSpline, Check, Download, FileText, FileUp, Grid3x3, History, Hexagon, ImageDown, Layers, Link2, ListChecks, Lock, Map as MapIcon, MessageSquare, MapPin, Moon, Package, Plus, Route, Search, Sigma, Sun, TableProperties } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { ConjectureSheet, type CjStart } from "./Conjecture";
@@ -1347,6 +1347,7 @@ export default function App() {
     { id: "do:log-json", group: "Conjectures", label: "Export the log as JSON", icon: <Download size={15} />, run: () => download(logExportUrl("json")) },
     { id: "do:paper", group: "Conjectures", label: "Paper outputs", hint: "table, appendix, methods, numbers: LaTeX, Markdown, Word", icon: <FileText size={15} />, run: () => openCj({ view: "paper" }) },
     { id: "do:plan", group: "Conjectures", label: "Pre-registration plan", hint: "draft, seal, run, deviations report, export for OSF", icon: <Lock size={15} />, run: () => openCj({ view: "plan" }) },
+    { id: "do:rounds", group: "Conjectures", label: "Referee rounds", hint: "requests, the tests that answer them, the response table", icon: <MessageSquare size={15} />, run: () => openCj({ view: "rounds" }) },
     { id: "do:rerun", group: "Conjectures", label: "Re-run a JSON file", hint: "a specification, a list or an export", icon: <FileUp size={15} />, run: () => openCj({ view: "log", action: "rerun" }) },
     ...(data.datasets ?? []).filter((d) => d.layer).flatMap((d) => d.columns.map((c) => ({
       id: `col:${d.key}:${c.name}`, group: "Data on the map", label: columnTitle(c, c.name), hint: d.file,

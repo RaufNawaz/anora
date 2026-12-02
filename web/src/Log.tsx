@@ -133,7 +133,8 @@ export default function Log(props: {
                       <span className={`tag cj-plan-status${e.plan_status === "planned" ? " tag-accent" : ""}`}
                         title={e.plan?.differs.length ? `differs from ${e.plan.plan_id} in ${e.plan.differs.map((d) => d.field).join(", ")}` : undefined}>
                         {e.plan_status}{e.plan?.plan_id ? ` ${e.plan.plan_id}` : ""}</span>
-                    )}</span>
+                    )}
+                    {e.round && <span className="tag cj-round">round {e.round}</span>}</span>
                 </>
               );
               const actions = (rowSpan?: number) => (
