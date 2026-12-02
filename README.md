@@ -8,8 +8,9 @@ for any country, checked and browsed on a map; datasets joined by code or name (
 points, rasters, other polygons, lines, tables on old boundaries through a crosswalk); conjectures
 tested with Stata, R and Python code that reproduces each estimate to 1e-6; a tamper-evident
 analysis log; paper outputs; map figures; pre-registration; referee rounds; a co-author review
-sheet; replication packages that a referee can check with one command; an Explore view (distributions and
-scatters, the outcome blinded); teaching packs graded by referee mode.
+sheet; replication packages that a referee can check with one command; an Explore view (distributions,
+scatters with a binned scatter adjusted for controls, local Moran's I clusters and Getis-Ord Gi* hot spots
+on the map, the outcome blinded); LM tests for a spatial lag or error after OLS; summary statistics of a test's sample; teaching packs graded by referee mode.
 
 To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teaching a course: [docs/TEACHING.md](docs/TEACHING.md). The Python scripting API:
 [docs/API.md](docs/API.md). The plan and its decisions: [PLAN.md](PLAN.md).
@@ -26,7 +27,7 @@ To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teachi
 | `anora crosswalk add FILE ...` | old boundaries against the frame, to bridge tables keyed to them |
 | `anora plan new / add / seal / run / report` | pre-registration, sealed into the log's hash chain |
 | `anora run ID --lang stata\|r\|python` | run a test's generated code here and compare it with the log |
-| `anora paper table / appendix / methods / numbers` | tables, the "what was tried" appendix, a methods paragraph, `numbers.tex` |
+| `anora paper table / sumstats / appendix / methods / numbers` | tables, a test's summary statistics, the "what was tried" appendix, a methods paragraph, `numbers.tex` |
 | `anora round open / request / answer / close / report` | referee rounds and the response table |
 | `anora review --git REF` | what co-authors added since a commit, and whether the log was rewritten |
 | `anora log verify [--anchor HASH]` | the analysis log's hash chain |
