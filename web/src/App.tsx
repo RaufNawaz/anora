@@ -1544,7 +1544,7 @@ export default function App() {
             elsewhere={multiDrawn && drawLevel !== multiDrawn.level
               ? { levelName: levelName(multiDrawn.level).toLowerCase(), onShow: () => switchLevel(multiDrawn.level) } : null} />
         ) : data.drawn?.classes && (
-          <Legend dataset={data.drawn.dataset} column={data.drawn.shown.column} classes={data.drawn.classes} onClear={() => showLayer(null)}
+          <Legend dataset={data.drawn.dataset} column={data.drawn.shown.column} classes={data.drawn.classes} onClear={() => showLayer(null)} onMethod={data.setMethod}
             elsewhere={drawLevel !== data.drawn.dataset.level
               ? { levelName: levelName(data.drawn.dataset.level).toLowerCase(), onShow: () => switchLevel(data.drawn!.dataset.level) } : null} />
         )}

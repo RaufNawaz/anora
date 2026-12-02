@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Codebook, type Dataset } from "./api";
 import { classify, classText, columnTitle, CLASSES, figure, type Classes } from "./Data";
+import { classKind } from "./classes";
 import type { Col, MapKey } from "./hash";
 import type { Choropleth } from "./MapView";
 import { count, plural } from "./format";
@@ -248,7 +249,7 @@ export function multiFigureKey(m: Multi, colour: (v: string) => string): FigureK
 export function singleFigureKey(d: Dataset, column: string, c: Classes, colour: (v: string) => string): FigureKey {
   return {
     title: columnTitle(d.columns.find((x) => x.name === column), column),
-    kind: `Quantile classes${c.breaks.length < CLASSES && c.breaks.length > 0 ? ` (${c.breaks.length}: equal values share a class)` : ""}`,
+    kind: classKind(c),
     rows: c.breaks.map((_, k) => ({ color: colour(`--data-${c.steps[k]}`), text: classText(c, k), n: c.units[k]!.length })),
     noData: { text: "No data", n: c.noData.length },
     notes: [],

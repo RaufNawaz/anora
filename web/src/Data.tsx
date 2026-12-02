@@ -16,10 +16,9 @@ import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./for
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import { toast } from "./Toasts";
+import { classify, classNote, CLASS_METHODS, type ClassMethod, type Classes } from "./classes";
 import "./data.css";
 
-/** The number of quantile classes the map draws. */
-export const CLASSES = 5;
 /** How many units the "another unit" search lists when the text fits several. */
 const PICK_LIST_LIMIT = 8;
 /** Preview rows shown (the server sends up to 20). */
@@ -36,47 +35,9 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-// --- the classes ---------------------------------------------------------------------------------
+// --- the classes (classes.ts) --------------------------------------------------------------------
 
-export interface Classes {
-  /** Each class's lower bound (a value in the data), lowest first; a class runs to the next bound. */
-  breaks: number[];
-  max: number;
-  /** The palette step (1-5, --data-<n>) of each class: spread over the palette when ties leave
-   * fewer than five classes. */
-  steps: number[];
-  units: string[][];
-  /** Units at the level with no value (no row, a row left out, or an empty cell). */
-  noData: string[];
-}
-
-/** Quantile classes: the units with a value sorted by it, cut where each fifth begins; equal
- * values stay in one class, so ties can leave fewer than five. */
-export function classify(values: Record<string, number | null>): Classes {
-  const have: [string, number][] = [];
-  const noData: string[] = [];
-  for (const [id, v] of Object.entries(values)) {
-    if (typeof v === "number" && Number.isFinite(v)) have.push([id, v]);
-    else noData.push(id);
-  }
-  const sorted = have.map(([, v]) => v).sort((a, b) => a - b);
-  const n = sorted.length;
-  if (!n) return { breaks: [], max: NaN, steps: [], units: [], noData };
-  const breaks: number[] = [];
-  for (let i = 0; i < CLASSES; i++) {
-    const b = sorted[Math.floor((i * n) / CLASSES)]!;
-    if (!breaks.length || b > breaks[breaks.length - 1]!) breaks.push(b);
-  }
-  const m = breaks.length;
-  const steps = m === 1 ? [3] : breaks.map((_, i) => Math.round(1 + (i * (CLASSES - 1)) / (m - 1)));
-  const units = breaks.map(() => [] as string[]);
-  for (const [id, v] of have) {
-    let k = m - 1;
-    while (k > 0 && v < breaks[k]!) k--;
-    units[k]!.push(id);
-  }
-  return { breaks, max: sorted[n - 1]!, steps, units, noData };
-}
+export { classify, CLASSES, type Classes } from "./classes";
 
 /** The bounds of class k as words: "10 to under 20", the last "40 to 52". */
 export function classText(c: Classes, k: number): string {
@@ -103,6 +64,17 @@ function storedLayer(): Shown | null {
     return v && typeof v.key === "string" && typeof v.column === "string" ? v : null;
   } catch {
     return null;
+  }
+}
+
+/** How the map's classes are cut, remembered across reloads (guarded: storage can throw). */
+const METHOD_KEY = "anora.classes";
+function storedMethod(): ClassMethod {
+  try {
+    const v = window.localStorage.getItem(METHOD_KEY);
+    return CLASS_METHODS.some((m) => m.value === v) ? v as ClassMethod : "quantile";
+  } catch {
+    return "quantile";
   }
 }
 
@@ -161,7 +133,12 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   }, [shown, datasets, dataset]);
 
   const values = shown && layer && layer.key === shown.key && layer.column === shown.column ? layer.values : null;
-  const classes = useMemo(() => (values ? classify(values) : null), [values]);
+  const [method, setMethodState] = useState<ClassMethod>(storedMethod);
+  const setMethod = useCallback((m: ClassMethod) => {
+    setMethodState(m);
+    try { window.localStorage.setItem(METHOD_KEY, m); } catch { /* this page only */ }
+  }, []);
+  const classes = useMemo(() => (values ? classify(values, method) : null), [values, method]);
   const choropleth: Choropleth | null = useMemo(() => (classes && dataset
     ? { level: dataset.level, steps: classes.steps, units: classes.units, noData: classes.noData }
     : null), [classes, dataset]);
@@ -176,7 +153,7 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   }
 
   return {
-    datasets, datasetsError, load, choose, choropleth,
+    datasets, datasetsError, load, choose, choropleth, method, setMethod,
     layerError: shown ? layerError : null,
     /** What is drawn: the choice, its dataset, and (once they arrive) its values and classes. */
     drawn: shown && dataset ? { shown, dataset, values, classes } : null,
@@ -243,6 +220,7 @@ export function Legend(props: {
   /** The legend's level is not the one on the map: a way to show it. */
   elsewhere: { levelName: string; onShow: () => void } | null;
   onClear: () => void;
+  onMethod: (m: ClassMethod) => void;
 }) {
   const { classes: c, dataset: d } = props;
   const col = d.columns.find((x) => x.name === props.column);
@@ -256,7 +234,10 @@ export function Legend(props: {
         <p className="legend-note">Drawn at the {props.elsewhere.levelName} level.{" "}
           <button type="button" className="link" onClick={props.elsewhere.onShow}>Show it</button></p>
       ) : null}
-      <p className="legend-kind">Quantile classes{c.breaks.length < CLASSES && c.breaks.length > 0 ? ` (${c.breaks.length}: equal values share a class)` : ""}</p>
+      <p className="legend-kind">
+        <select className="cj-tf" value={c.method} aria-label="How the classes are cut" onChange={(ev) => props.onMethod(ev.target.value as ClassMethod)}>
+          {CLASS_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+        </select>{classNote(c) ? ` (${classNote(c)})` : ""}</p>
       <ul className="legend-rows">
         {c.breaks.map((_, k) => (
           <li key={k}>

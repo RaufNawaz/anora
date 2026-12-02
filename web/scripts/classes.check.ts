@@ -1,0 +1,24 @@
+// node web/scripts/classes.check.ts — the map's equal intervals and natural breaks against PySAL's
+// mapclassify (mapclassify_bins.json, made with mapclassify 2.11: EqualInterval and FisherJenks, k = 5).
+import { readFileSync } from "node:fs";
+import { classify, equalIntervals, fisherJenks, type ClassMethod } from "../src/classes.ts";
+
+const ref = JSON.parse(readFileSync(new URL("./mapclassify_bins.json", import.meta.url), "utf8")) as {
+  k: number; cases: Record<string, { y: number[]; equal: number[]; jenks: number[] }>;
+};
+let bad = 0;
+const close = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) <= 1e-9 * Math.max(1, Math.abs(v)));
+for (const [name, c] of Object.entries(ref.cases)) {
+  const sorted = [...c.y].sort((a, b) => a - b);
+  for (const [method, got, want] of [
+    ["equal", equalIntervals(sorted, ref.k), c.equal], ["jenks", fisherJenks(sorted, ref.k), c.jenks],
+  ] as [ClassMethod, number[], number[]][]) {
+    // the units in each class as mapclassify bins them (y <= bin, first bin that holds), empty classes dropped
+    const counts = want.map((u, i) => c.y.filter((v) => v <= u && (i === 0 || v > want[i - 1]!)).length).filter((n) => n > 0);
+    const cl = classify(Object.fromEntries(c.y.map((v, i) => [String(i), v])), method);
+    const ok = close(got, want) && close(cl.units.map((u) => u.length), counts);
+    if (!ok) { bad++; console.error(`${name} ${method}: bins ${got} vs ${want}; counts ${cl.units.map((u) => u.length)} vs ${counts}`); }
+  }
+}
+console.log(bad ? `${bad} mismatches` : "classes match mapclassify");
+process.exit(bad ? 1 : 0);
