@@ -1109,6 +1109,30 @@ def cmd_verify(args) -> int:
     return EXIT_OK if res["ok"] else EXIT_FAIL
 
 
+def cmd_course(args) -> int:
+    from anora import course as cs
+    what = args.course_command
+    if what == "new":
+        say(f"Written: {cs.new(args.course, args.title)} and README.md beside it. Add tasks with `anora course task`.")
+    elif what == "task":
+        t = cs.task_from_test(args.course, _project(args).folder, args.from_test, args.prompt, args.points, args.tol)
+        say(f"Task {t['id']}: {t['term']} on {t['y']} at the {t['unit']} level, b = {t['b']:.6g} "
+            f"(within a relative {t['tol']:g}){', sign ' + t['sign'] if t['sign'] else ''}. README.md rewritten.")
+    else:
+        c = cs.load(args.course)
+        results = []
+        for sub_ in args.submissions:
+            r = cs.grade(args.course, sub_, tuple(args.lang or ("python",)), args.timeout)
+            results.append(r)
+            say(f"{r['submission']} ({', '.join(r['authors']) or 'no author recorded'}): {r['points']:g} of {r['max']:g}"
+                + ("" if r["verified"] else f"; NOT VERIFIED ({len(r['failed'])} check(s) failed), so not graded"))
+            for t in r["tasks"]:
+                say(f"  {t['task']}: {t['result']}; {t['detail']}")
+        if args.out:
+            say(f"Written: {proj.write_text(Path(args.out), cs.gradebook(c, results))}")
+    return EXIT_OK
+
+
 def cmd_open(args) -> int:
     from anora.frame.io import META_FILE
     p = _project(args)
@@ -1350,6 +1374,26 @@ def build_parser() -> argparse.ArgumentParser:
     since.add_argument("--since", default=None, metavar="HASH", help="a line hash of the analysis log")
     rv_.add_argument("--out", default=None, help="write the sheet as Markdown to this file (default: print it)")
     rv_.set_defaults(func=cmd_review)
+    co = sub.add_parser("course", help="teaching packs: a course folder of tasks, graded from students' packages")
+    cosub = co.add_subparsers(dest="course_command", required=True, metavar="action")
+    con = cosub.add_parser("new", help="a course folder: course.toml and the students' README.md")
+    con.add_argument("course", help="the course folder")
+    con.add_argument("--title", required=True)
+    cot = with_project(cosub.add_parser("task", help="a task from a test in your project's log"))
+    cot.add_argument("course", help="the course folder")
+    cot.add_argument("--from-test", required=True, type=_test_id, help="the test id whose estimate is the answer")
+    cot.add_argument("--prompt", required=True, help="what the students are asked to do")
+    cot.add_argument("--points", type=float, default=1.0)
+    cot.add_argument("--tol", type=float, default=1e-6, help="relative tolerance on the coefficient (default 1e-6)")
+    cog = cosub.add_parser("grade", help="verify each submitted package, then check each task in its log")
+    cog.add_argument("course", help="the course folder")
+    cog.add_argument("submissions", nargs="+", help="packages: folders or .zip files")
+    cog.add_argument("--lang", action="append", choices=("stata", "r", "python"), default=None,
+                     help="re-run these languages' scripts (repeat it; default: python)")
+    cog.add_argument("--timeout", type=float, default=300.0, help="seconds each script may run (default 300)")
+    cog.add_argument("--out", default=None, help="write the gradebook as CSV to this file")
+    for sp_ in (con, cot, cog):
+        sp_.set_defaults(func=cmd_course)
     vf_ = sub.add_parser("verify", help="referee mode: check a replication package (folder or .zip) without its project")
     vf_.add_argument("package", help="the package's folder or .zip")
     vf_.add_argument("--lang", action="append", choices=("stata", "r", "python"), default=None,

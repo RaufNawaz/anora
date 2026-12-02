@@ -8,7 +8,8 @@ for any country, checked and browsed on a map; datasets joined by code or name (
 points, rasters, other polygons, lines, tables on old boundaries through a crosswalk); conjectures
 tested with Stata, R and Python code that reproduces each estimate to 1e-6; a tamper-evident
 analysis log; paper outputs; map figures; pre-registration; referee rounds; a co-author review
-sheet; replication packages that a referee can check with one command.
+sheet; replication packages that a referee can check with one command; an Explore view (distributions and
+scatters, the outcome blinded); teaching packs graded by referee mode.
 
 To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). The Python scripting API:
 [docs/API.md](docs/API.md). The plan and its decisions: [PLAN.md](PLAN.md).
@@ -31,4 +32,5 @@ To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). The Py
 | `anora log verify [--anchor HASH]` | the analysis log's hash chain |
 | `anora export FOLDER [--zip]` | the replication package (AEA/REStud README, data, code, results) |
 | `anora verify PACKAGE` | referee mode: check a package without its project, re-running every script |
+| `anora course new / task / grade` | teaching packs: tasks made from logged tests, graded from students' packages by referee mode |
 | `anora rebuild [--plan] [--all]` | rebuild what changed since the last build, and say why |

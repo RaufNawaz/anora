@@ -79,8 +79,9 @@ distances), 5 (crosswalk screens), 6 (pre-registration: `anora plan`, the Plan v
 the deviations report, OSF export), 7 (referee mode: `anora verify` on a package folder or zip, with
 `MANIFEST.sha256`; Stata, R and Python re-runs compared to 1e-6), 8 (scripting API), 9 (build graph:
 `build/graph.json`, `anora rebuild --plan`; jobs are not yet graph nodes, and a dataset added from the
-app is recorded at the next rebuild). Next without a decision: referee rounds and the co-author review
-sheet from "A day in 2029", then 15 (teaching packs).
+app is recorded at the next rebuild), 15 (teaching packs: `anora course new / task / grade`, graded from
+students' packages by referee mode). From "A day in 2029": 5 (the Explore view: distributions and scatters,
+the outcome blinded), 10 (`anora review`), 11 (referee rounds). The rest wait for the decisions above.
 
 ## Tensions, named
 

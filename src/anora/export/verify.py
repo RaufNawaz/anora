@@ -29,6 +29,7 @@ import tempfile
 import time
 import tomllib
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from anora.analysis import prereg
@@ -255,29 +256,37 @@ def _extract(zp: Path, into: Path) -> None:
         z.extractall(into)
 
 
-def verify(package, langs=LANGS, anchor: str | None = None, timeout: float = rl.TIMEOUT) -> dict:
-    """{package, rows, ok}: every check above on the package folder or .zip."""
+@contextmanager
+def opened(package):
+    """The package's root folder: the folder itself, or a .zip extracted to a temporary folder removed afterwards."""
     src = Path(package)
     if not src.exists():
         raise VerifyError(f"{src} does not exist")
-    tmp = None
+    if src.is_dir():
+        yield _root(src)
+        return
+    if not zipfile.is_zipfile(src):
+        raise VerifyError(f"{src} is neither a folder nor a .zip")
+    tmp = Path(tempfile.mkdtemp(prefix="anora-verify-"))
     try:
-        if src.is_file():
-            if not zipfile.is_zipfile(src):
-                raise VerifyError(f"{src} is neither a folder nor a .zip")
-            tmp = Path(tempfile.mkdtemp(prefix="anora-verify-"))
-            _extract(src, tmp)
-            root = _root(tmp)
-        else:
-            root = _root(src)
-        rows = [check_files(root), *check_readme(root), check_chain(root, anchor)]
-        p = check_plan(root)
-        rows += [p] if p else []
-        rows += check_runs(root, langs, timeout)
+        _extract(src, tmp)
+        yield _root(tmp)
     finally:
-        if tmp is not None:
-            shutil.rmtree(tmp, ignore_errors=True)
-    return {"package": str(src), "rows": rows, "ok": not any(r["result"] == "FAIL" for r in rows)}
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def checks(root: Path, langs=LANGS, anchor: str | None = None, timeout: float = rl.TIMEOUT) -> list[dict]:
+    """Every check above on an opened package."""
+    rows = [check_files(root), *check_readme(root), check_chain(root, anchor)]
+    p = check_plan(root)
+    return rows + ([p] if p else []) + check_runs(root, langs, timeout)
+
+
+def verify(package, langs=LANGS, anchor: str | None = None, timeout: float = rl.TIMEOUT) -> dict:
+    """{package, rows, ok}: every check above on the package folder or .zip."""
+    with opened(package) as root:
+        rows = checks(root, langs, anchor, timeout)
+    return {"package": str(package), "rows": rows, "ok": not any(r["result"] == "FAIL" for r in rows)}
 
 
 def to_md(res: dict) -> str:
