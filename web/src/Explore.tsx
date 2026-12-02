@@ -443,6 +443,10 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
           {d.stat === "moran" && !d.y && <MoranPlot d={d} />}
           {d.y && <p className="note">Global bivariate Moran’s I = {fn(d.global_I ?? null, 3)}: {termName(d.label, d.tf)} at a unit against
             {" "}{termName(d.y.label, d.y.tf)} among its neighbours, both standardised (0 when they are unrelated across space).</p>}
+          {d.stat === "gi" && (d.global_G ? <p className="note">Global General G = {fn(d.global_G.G, 4)} against {fn(d.global_G.EG, 4)} expected
+            without clustering (z = {minus(fn(d.global_G.z, 2))}, two-sided normal p = {fn(d.global_G.p, 3)}; binary weights, Getis and Ord 1992):
+            above it, high values sit near each other; below, low ones do.</p>
+            : <p className="note">No global General G: it is defined for variables with no negative value.</p>)}
           {d.stat === "geary" && <p className="note">Global Geary’s C = {fn(d.global_C ?? null, 3)} (1 when neighbours are no
             more alike than any two {d.units}; below 1 when they are).</p>}
           <p className="note">{`${capitalise(d.w)}; ${method(d)}. `}{d.note}</p>

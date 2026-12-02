@@ -94,6 +94,22 @@ def test_ties_are_counted_in_both_tails():
     assert low["p"][0] > 0.1 and (low["cluster"] == "ns").all()
 
 
+def test_general_g_matches_esda():
+    """esda 2.10 G (binary weights) on the Geary lattice's exp(x), with its contiguity and with asymmetric 3-neighbour
+    lists (esda_general_g.json); esda's p_norm is one-sided, ours two-sided."""
+    import json
+    from pathlib import Path
+
+    from anora.spatial.lisa import general_g
+    d = json.loads((Path(__file__).parent / "esda_general_g.json").read_text(encoding="utf-8"))
+    for nb, want in ((d["nb"], d["sym"]), (d["nb_asym"], d["asym"])):
+        g = general_g(d["x"], nb)
+        for k in ("G", "EG", "VG", "z"):
+            assert g[k] == pytest.approx(want[k], rel=1e-10), k
+        assert g["p"] == pytest.approx(2 * want["p_one"], rel=1e-9)
+    assert general_g([-1.0, *d["x"][1:]], d["nb"]) is None and general_g(d["x"], [[] for _ in d["x"]]) is None
+
+
 def test_bivariate_local_moran_matches_esda():
     """esda 2.10 Moran_Local_BV and Moran_BV (9,999 permutations, seed 3) on the Geary lattice (esda_moran_bv.json)."""
     import json

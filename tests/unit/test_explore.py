@@ -132,6 +132,7 @@ def test_hot_spots(built):
     g = ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="gi")
     assert g["stat"] == "gi" and set(g["counts"]) == {"hot", "cold", "ns", "isolate"} and "perms" not in g
     assert sum(g["counts"].values()) == g["n"] and all("z" in r for r in g["rows"])
+    assert g["global_G"]["EG"] > 0 and 0 <= g["global_G"]["p"] <= 1                   # welfare is positive here
     with pytest.raises(ex.ExploreError, match="no statistic"):
         ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="getis")
     gc = ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="geary", perms=199)

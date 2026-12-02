@@ -494,6 +494,8 @@ export interface Lisa {
   unit: string; units: string; key: string; tf: string; label: string; stat: LisaStat; n: number; missing: number; w: string;
   /** Bivariate local Moran: the neighbours' variable. */
   y?: { key: string; tf: string; label: string };
+  /** Gi* only: Getis and Ord's global General G (binary weights); null for a variable with a negative value. */
+  global_G?: { G: number | null; EG: number | null; VG: number | null; z: number | null; p: number | null } | null;
   perms?: number; seed?: number; global_I?: number | null; global_C?: number | null; alpha: number; adjust: "fdr" | "bonferroni" | "none"; counts: Partial<Record<LisaCluster, number>>; rows: LisaRow[]; note: string;
 }
 export interface PlanView { plan: Plan | null; state: PlanState; pending: string[]; done: string[] }

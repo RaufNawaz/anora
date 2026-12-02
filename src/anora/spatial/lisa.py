@@ -31,6 +31,8 @@ Descriptive: a cluster says where similar values are near each other, not why.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from scipy.stats import false_discovery_control, norm
 
@@ -151,6 +153,44 @@ def _adjusted(p, adjust: str):
     elif adjust == "bonferroni":
         p_adj[ok] = np.minimum(p[ok] * ok.sum(), 1.0)
     return p_adj, ok
+
+
+def general_g(x, nb: list[list[int]]) -> dict | None:
+    """Getis and Ord's (1992) global General G with binary weights (w_ij = 1 for j in nb[i]), as esda's G: G =
+    sum_ij w_ij x_i x_j / sum_(i != j) x_i x_j, its expectation S0 / (n (n - 1)), its variance from the moments, z and
+    a two-sided normal p. High when high values sit near each other. None for a negative value, fewer than 4 units,
+    or no neighbour pairs (G is defined for non-negative values)."""
+    x = np.asarray(x, dtype=np.float64)
+    n = len(x)
+    if n < 4 or (x < 0).any():
+        return None
+    pairs = [(i, j) for i, a in enumerate(nb) for j in a]
+    if not pairs:
+        return None
+    sy, sy2, sy3, sy4 = x.sum(), (x * x).sum(), (x ** 3).sum(), (x ** 4).sum()
+    den = sy * sy - sy2
+    if den <= 0:
+        return None
+    i_, j_ = np.array(pairs).T
+    G = float((x[i_] * x[j_]).sum()) / den
+    s0 = float(len(pairs))
+    links = set(pairs)
+    s1 = 0.5 * sum((1 + ((j, i) in links)) ** 2 for i, j in pairs) + 0.5 * sum(1 for i, j in pairs if (j, i) not in links)
+    out_deg = np.bincount(i_, minlength=n)
+    in_deg = np.bincount(j_, minlength=n)
+    s2 = float(((out_deg + in_deg) ** 2).sum())
+    n2 = n * n
+    b0 = (n2 - 3 * n + 3) * s1 - n * s2 + 3 * s0 * s0
+    b1 = -((n2 - n) * s1 - 2 * n * s2 + 6 * s0 * s0)
+    b2 = -(2 * n * s1 - (n + 3) * s2 + 6 * s0 * s0)
+    b3 = 4 * (n - 1) * s1 - 2 * (n + 1) * s2 + 8 * s0 * s0
+    b4 = s1 - s2 + s0 * s0
+    EG = s0 / (n * (n - 1))
+    EG2 = (b0 * sy2 ** 2 + b1 * sy4 + b2 * sy ** 2 * sy2 + b3 * sy * sy3 + b4 * sy ** 4) / (
+        den ** 2 * n * (n - 1) * (n - 2) * (n - 3))
+    VG = EG2 - EG * EG
+    z = (G - EG) / math.sqrt(VG) if VG > 0 else None
+    return {"G": G, "EG": EG, "VG": VG, "z": z, "p": None if z is None else float(2 * norm.sf(abs(z)))}
 
 
 def getis_ord(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr") -> dict:

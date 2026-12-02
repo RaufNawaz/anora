@@ -17,7 +17,7 @@ import math
 
 import numpy as np
 
-from anora.spatial.lisa import ADJUST, getis_ord, local_geary, local_moran, local_moran_bv
+from anora.spatial.lisa import ADJUST, general_g, getis_ord, local_geary, local_moran, local_moran_bv
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.corr import spearman
@@ -324,7 +324,9 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
         rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "z": num(g["z"][j]), "p": num(g["p"][j]),
                  "p_adj": num(g["p_adj"][j]), "cluster": g["cluster"][j]} for j, f in enumerate(idx)]
         counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("hot", "cold", "ns", "isolate")}
-        return head | {"counts": counts, "rows": rows, "note": GI_NOTE}
+        gg = general_g([vals[i] for i in idx], nbw["nb"])
+        return head | {"counts": counts, "rows": rows, "note": GI_NOTE,
+                       "global_G": None if gg is None else {k: num(v) if v is not None else None for k, v in gg.items()}}
     if stat == "geary":
         g = local_geary([vals[i] for i in idx], nbw["nb"], perms, seed, alpha, adjust)
         rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "lag": num(g["lag"][j]), "c": num(g["c"][j]),
