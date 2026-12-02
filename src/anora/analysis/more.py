@@ -645,7 +645,8 @@ def logit_of(ctx: Context, e: dict) -> dict:
     slope of the probability (AME). An outcome of shares from 0 to 1 (not all 0 or 1) is refitted as a fractional
     logit (Papke and Wooldridge 1996, Stata's fracreg logit; always the sandwich) and has no pseudo R². Units in a
     fixed-effect group whose 0/1 outcome never varies are left out, as Stata's logit drops them (their dummy would
-    run off). Not logged. ValueError for a Poisson test, an outcome outside 0 to 1, or separation."""
+    run off; for a share, the groups where it is 0 throughout or 1 throughout). Not logged. ValueError for a Poisson
+    test, an outcome outside 0 to 1, separation, or one cluster left."""
     from scipy.stats import norm
     s = e["spec"]
     if s["model"] != "ols":
@@ -661,7 +662,7 @@ def logit_of(ctx: Context, e: dict) -> dict:
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     nt = len(terms)
     dropped = 0
-    if not frac and X.shape[1] > 1 + nt:               # fixed effects: leave out the groups the outcome never varies in
+    if X.shape[1] > 1 + nt:                            # fixed effects: leave out the groups where y is all 0 or all 1
         g = np.zeros(n, dtype=np.int64)
         for j in range(1 + nt, X.shape[1]):
             g[X[:, j] == 1] = j

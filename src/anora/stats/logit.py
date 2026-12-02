@@ -14,17 +14,30 @@ import numpy as np
 MAX_ITER = 100
 
 
+LP_SECONDS = 10                                        # past this the LP gives up and Newton is the backstop
+
+
 def separated(X, y) -> bool:
     """Whether the 0/1 outcome is completely or quasi-completely separated (Albert and Anderson 1984), so the logit
     has no finite maximum: a direction d with X d >= 0 where y = 1, <= 0 where y = 0, and not 0 everywhere. A
-    linear programme (Konis 2007, R's detectseparation), on columns scaled to a largest value of 1."""
+    linear programme (Konis 2007, R's detectseparation) on columns scaled to a largest value of 1, or, when X is
+    ill-conditioned, on an orthonormal basis of its columns (times sqrt(n)): separation is a property of the space
+    they span, and near-collinear columns in large units would hide it from the scaled ones.
+    False when the LP runs past LP_SECONDS (Newton then fails to converge instead)."""
     from scipy.optimize import linprog
-    s = np.abs(X).max(axis=0)
-    Xs = X / np.where(s > 0, s, 1.0)
-    sign = np.where(y > 0.5, 1.0, -1.0)
-    A = -Xs * sign[:, None]                            # sign_i x_i d >= 0
-    r = linprog(-(A * -1).sum(axis=0), A_ub=A, b_ub=np.zeros(len(y)), bounds=[(-1, 1)] * X.shape[1], method="highs")
-    return r.status == 0 and -r.fun > 1e-7 * len(y)
+    X = np.asarray(X, dtype=np.float64)
+    n = len(y)
+    U, sv, _ = np.linalg.svd(X, full_matrices=False)
+    if sv[-1] > 1e-6 * sv[0]:                          # well-conditioned: the scaled columns keep the dummies' zeros
+        m = np.abs(X).max(axis=0)
+        Q = X / np.where(m > 0, m, 1.0)
+    else:
+        Q = U[:, sv > 1e-10 * sv[0]] * np.sqrt(n)
+    sign = np.where(np.asarray(y) > 0.5, 1.0, -1.0)
+    A = -Q * sign[:, None]                             # sign_i q_i d >= 0
+    r = linprog(A.sum(axis=0), A_ub=A, b_ub=np.zeros(n), bounds=[(-1, 1)] * Q.shape[1], method="highs",
+                options={"time_limit": LP_SECONDS})
+    return r.status == 0 and -r.fun > 1e-7 * n
 
 
 def fit_logit(X, y, cl=None, robust: bool = True, frac: bool = False) -> dict:
@@ -43,6 +56,8 @@ def fit_logit(X, y, cl=None, robust: bool = True, frac: bool = False) -> dict:
     ybar = float(y.mean())
     if ybar in (0.0, 1.0):
         raise ValueError("the outcome never varies")
+    if cl is not None and len(np.unique(np.asarray(cl))) < 2:
+        raise ValueError("the units left are all in one cluster, so clustered standard errors are not defined")
     if not frac and separated(X, y):
         raise ValueError("a variable predicts the outcome perfectly for some units (separation), so the logit "
                          "coefficients are not finite")

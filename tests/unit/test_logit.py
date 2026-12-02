@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import statsmodels.api as sm
 
-from anora.stats.logit import fit_logit
+from anora.stats.logit import fit_logit, separated
 
 
 @pytest.fixture(scope="module")
@@ -60,6 +60,19 @@ def test_refusals():
         fit_logit(X, [1, 1, 1, 1, 1, 1])
     with pytest.raises(ValueError, match="perfectly"):
         fit_logit(X, [0, 0, 0, 1, 1, 1])                 # x separates the outcome
+    with pytest.raises(ValueError, match="one cluster"):
+        fit_logit(X, [0, 1, 0, 1, 1, 0], cl=[3] * 6)
+
+
+def test_separation_in_near_collinear_columns():
+    """y = 1 where x1 - x2 > 0, both near 1e6: the scaled columns hid it (review #8); the LP on X's basis finds it."""
+    rng = np.random.default_rng(3)
+    n = 5000
+    x2 = 1e6 + rng.normal(0, 10, n)
+    t = rng.normal(0, 0.1, n)
+    assert separated(np.column_stack([np.ones(n), x2 + t, x2]), (t > 0).astype(float))
+    y = (rng.random(n) < 1 / (1 + np.exp(-t * 10))).astype(float)
+    assert not separated(np.column_stack([np.ones(n), x2 + t, x2]), y)
 
 
 def test_fractional_matches_a_binomial_glm():

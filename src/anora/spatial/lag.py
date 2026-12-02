@@ -9,7 +9,8 @@ Durbin model is this on [X, W x]: spreg's slx_lags=1 gives the same fit (its ins
 
 The spatial error model y = X b + u, u = lambda W u + e, as spreg's GM_Error: lambda from Kelejian and Prucha's
 (1999) three moments of the OLS residuals (minimised here to the end, spreg stops its L-BFGS-B earlier, so they
-agree to about 1e-6), then OLS on the filtered y - lambda W y and X - lambda W X, sigma² = e'e / n. lambda gets
+agree to about 1e-6 where spreg's search reaches the minimum; in small samples it can stop short, often at
+±0.99, and anora's lambda has the lower objective), then OLS on the filtered y - lambda W y and X - lambda W X, sigma² = e'e / n. lambda gets
 no standard error (spreg reports none either).
 """
 from __future__ import annotations
