@@ -174,3 +174,11 @@ def test_read_in_bands_equals_one_read(project, tmp_path, monkeypatch):
         (c["check"], c["measured"], c["result"]) for c in banded.checks]
     x, y = layer(project, "one")["one_mean"], layer(project, "banded")["banded_mean"]
     assert np.allclose(x, y, rtol=1e-12, atol=0, equal_nan=True) and x.notna().sum() > 40
+
+
+def test_a_band_only_bounding_boxes_reach_adds_nothing():
+    """A multipolygon with parts above and below a band, and a box touching its edge: zero sums, not a crash."""
+    t = from_origin(0, 6, 1, 1)
+    parts = shapely.MultiPolygon([shapely.box(1, 7, 3, 9), shapely.box(1, 1, 3, 3)])
+    z = ra.zonal(np.array([parts, shapely.box(5, 2, 7, 4)], dtype=object), np.ones((2, 10)), np.ones((2, 10), bool), t)
+    assert all((a == 0).all() for a in z.values())

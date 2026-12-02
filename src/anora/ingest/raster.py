@@ -266,6 +266,8 @@ def zonal(geoms: np.ndarray, values: np.ndarray, valid: np.ndarray, t, weights: 
     shapely.prepare(frame)
     outside = ~shapely.contains_properly(frame, px)
     px[outside] = shapely.intersection(px[outside], frame)
+    if not (shapely.area(px) > 0).any():                       # a band only their bounding boxes reach
+        return out
     (cp, cr, cc, cs), (rp, rr, c0, c1, rs) = coverage(px)
     inside = (cr >= 0) & (cr < h) & (cc >= 0) & (cc < w_)
     cp, cr, cc, cs = cp[inside], cr[inside], cc[inside], cs[inside]
