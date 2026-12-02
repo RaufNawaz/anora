@@ -23,6 +23,9 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
                raster    stat ("mean" | "sum"), band, negatives_valid, weights_sha256 + weights_filename
                polygons  id_column, extensive [..], intensive [..], layer,
                          polygons_sha256 + polygons_filename (when the values are a separate table)
+               bridged   crosswalk (its key), key_column, by ("code" | "name"), extensive [..],
+                         intensive [..], weights ("area" | "population:COLUMN"); matched to the
+                         crosswalk's old units like a table (rows, unresolved; PUT .../verdicts)
             -> {key, kind, rows ([] but for tables), unresolved, checks, failed, layer, left_out,
                 dropped, columns (the codebook rows: name, modelled, method, ...)}
     GET  /api/datasets/{key}/layer/{column}?level=N | ?level=hex
@@ -56,7 +59,7 @@ SHA256_LEN = 64
 def add_ingest_routes(app: FastAPI, proj, index) -> None:
     """Register the endpoints above. `proj`: the project (None when serving a bare frame folder);
     `index`: app.py's FrameIndex (the units of each level)."""
-    from anora.ingest import interpolate, points, raster
+    from anora.ingest import crosswalk, interpolate, points, raster
     from anora.ingest import recipe as rc
     from anora.ingest.layers import HEX
     from anora.ingest.table import (
@@ -207,6 +210,12 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
                 res = guarded(raster.add_raster, p, path, key=key, stat=str(body.get("stat") or "mean"),
                               band=int(body.get("band") or 1), weights=wpath, weights_filename=wname,
                               negatives_valid=bool(body.get("negatives_valid", False)), filename=name)
+            elif kind == "bridged":
+                res = guarded(crosswalk.add_bridged, p, path, key=key, crosswalk=str(body["crosswalk"]),
+                              key_column=str(body["key_column"]), by=str(body.get("by", "name")),
+                              extensive=as_list(body.get("extensive"), "extensive"),
+                              intensive=as_list(body.get("intensive"), "intensive"),
+                              weights=str(body.get("weights") or "area"), filename=name, sheet=sheet)
             else:
                 pname, ppath = second_file(body, "polygons", old)
                 res = guarded(interpolate.add_polygons, p, path, key=key, id_column=str(body["id_column"]),

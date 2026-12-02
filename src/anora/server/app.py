@@ -121,6 +121,7 @@ from anora.frame.display import (  # noqa: F401 - re-exported for callers and te
 from anora.frame.io import FILES, META_FILE, frame_meta, read_frame
 from anora.frame.model import Frame
 from anora.server.analysis_more import add_more_analysis_routes
+from anora.server.crosswalk_routes import add_crosswalk_routes
 from anora.server.export_routes import add_export_routes
 from anora.server.ingest_routes import add_ingest_routes
 
@@ -858,6 +859,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     stops.extend(add_analysis_routes(app, proj, index, json_tagged))
     stops.extend(add_more_analysis_routes(app, proj.folder if proj is not None else None))
     add_export_routes(app, path)
+    add_crosswalk_routes(app, proj)
 
     dist = Path(web_dist) if web_dist is not None else DEFAULT_WEB_DIST
     if (dist / "index.html").is_file():

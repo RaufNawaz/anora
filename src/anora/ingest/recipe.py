@@ -15,7 +15,9 @@
 The other kinds (anora.ingest.points, .raster, .interpolate) have no matching step: their recipe
 has `kind` in [source] and its options in a table named after the kind ([points], [raster],
 [polygons]) in place of [match], no matches file, and a layer with a row for every unit of every
-level and every hexagon (anora.ingest.layers). `replay` dispatches on the kind.
+level and every hexagon (anora.ingest.layers). `replay` dispatches on the kind. A "bridged" table
+(anora.ingest.crosswalk) is matched like a table, to the old units of a crosswalk, with a matches
+file; its options are in [bridged].
 `replay` re-imports from a recipe and its saved matches; a key the matches file does not list is a
 FAIL ("new key"), so a rebuild never matches anything a person has not seen. `set_verdict` records a
 person's confirmation or rejection of one row. A rejected row is the explicit exclusion: its values
@@ -55,7 +57,7 @@ TEXT_FIELDS = ("label", "unit", "direction", "year", "caveat")
 # Written only once stated (as rate is), so a recipe written before they existed reads back unchanged:
 # modelled (true: the value is estimated, not measured on the unit) and method (how it was made).
 OPTIONAL_FIELDS = ("rate", "modelled", "method")
-KINDS = ("table", "points", "raster", "polygons")
+KINDS = ("table", "points", "raster", "polygons", "bridged")
 CODEBOOK_FIELDS = ("label", "unit", "direction", "count", "population", "year", "native_level", "caveat")
 RESERVED_KEYS = ("frame",)          # checks/frame.csv belongs to the frame
 
@@ -188,7 +190,9 @@ def read_recipe(project: proj.Project, key: str) -> Recipe:
                   "format": str(s["format"]), "rows": int(s.get("rows", 0)), "sheet": str(s.get("sheet", "")),
                   "kind": kind, "columns": [codebook_entry(str(c["name"]), c) for c in d.get("columns", [])]}
         if kind != "table":
-            return Recipe(level=None, key_column="", by="", options=dict(d[kind]), **common)
+            o = dict(d[kind])
+            return Recipe(level=None, key_column=str(o.get("key_column", "")), by=str(o.get("by", "")),
+                          parent_column=str(o.get("parent_column", "")), options=o, **common)
         mt = d["match"]
         return Recipe(level=int(mt["level"]), key_column=str(mt["key_column"]), by=str(mt["by"]),
                       parent_column=str(mt.get("parent_column", "")), **common)
@@ -263,12 +267,18 @@ def _key_text(row: dict) -> str:
 
 
 def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, strict: bool,
-            left_out: list[str]) -> ImportResult:
-    lu = m.read_level_units(project, r.level)
+            left_out: list[str], lu: m.LevelUnits | None = None, where: str = "", place=None) -> ImportResult:
+    """Match and write the layer. `lu`, `where` (what the keys are matched to, for the checks) and
+    `place` (old-unit values -> the layer, adding its checks; None when it cannot) are a bridged
+    import's: the keys are matched to a crosswalk's old units, then moved onto the frame's."""
+    level_name = project.level_names.get(r.level, f"level {r.level}")
+    where = where or f"{level_name} (level {r.level})"
+    lu = lu or m.read_level_units(project, r.level)
+    if place is not None:
+        level_name = "old unit"
     pairs = _pairs(df, r)
     present = [p for p in pairs if p is not None]
     rows = m.match_keys(lu, present, r.by, saved)
-    level_name = project.level_names.get(r.level, f"level {r.level}")
     checks = [_row("rows_read", f"{_n(len(df), 'row')} read from {r.file}", f"SHA-256 {r.sha256}", PASS)]
 
     blank = [i + 1 for i, p in enumerate(pairs) if p is None]
@@ -289,7 +299,7 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
     how = Counter(x["how"] for x in rows)
     checks.append(_row("matched_exact", f"{_n(how['exact_code'] + how['exact_name'], 'key')} matched exactly "
                        f"({how['exact_code']:,} by code, {how['exact_name']:,} by name)",
-                       f"{_n(len(rows), 'distinct key')}; by {r.by}, {level_name} (level {r.level})", PASS))
+                       f"{_n(len(rows), 'distinct key')}; by {r.by}, {where}", PASS))
     checks.append(_row("confirmed", f"{_n(how['confirmed'], 'key')} confirmed by a person",
                        "each confirmed one by one; saved in " + project.relative(matches_path(project, r.key)), PASS))
     rejected = [_key_text(x) for x in rows if x["how"] == "rejected"]
@@ -326,14 +336,18 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
                        "units without a row have no value (shown as no data)", PASS))
 
     lp = layer_path(project, r.key)
-    if any_failed(checks):
-        lp.unlink(missing_ok=True)
-        layer = None
-    else:
+    out = None
+    if not any_failed(checks):
         order = sorted(on_unit, key=lambda u: on_unit[u][0])
         idx = [on_unit[u][0] for u in order]
         out = pd.DataFrame({"unit_id": pd.Series(order, dtype=object),
                             **{c: values[c].iloc[idx].to_numpy() for c in r.column_names}})
+        if place is not None:
+            out = place(out, checks)
+    if out is None or any_failed(checks):
+        lp.unlink(missing_ok=True)
+        layer = None
+    else:
         lp.parent.mkdir(parents=True, exist_ok=True)
         tmp = lp.with_name(lp.name + ".part")
         out.to_parquet(tmp, index=False)
@@ -395,15 +409,18 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
     write_recipe(project, r)
     saved = read_matches(project, key)
     res = _import(project, r, df, saved, strict=False, left_out=left_out)
+    return save_matches(project, res, saved)
+
+
+def save_matches(project: proj.Project, res: ImportResult, saved: dict) -> ImportResult:
+    """Write an add's match rows to matches/<key>.tsv, keeping a verdict's date while it stands,
+    and list the saved verdicts whose key left the file in res.dropped."""
     now = _now()
-    out_rows = []
     for x in res.rows:
         prev = saved.get((x["source_key"], x["source_parent"]))
         same = prev is not None and prev["how"] == x["how"] and prev["unit_id"] == x["unit_id"]
-        decided = prev["decided"] if same else (now if x["how"] in m.MATCHED or x["how"] == "rejected" else "")
-        x["decided"] = decided
-        out_rows.append(x)
-    write_matches(project, key, out_rows)
+        x["decided"] = prev["decided"] if same else (now if x["how"] in m.MATCHED or x["how"] == "rejected" else "")
+    write_matches(project, res.recipe.key, res.rows)
     seen = {(x["source_key"], x["source_parent"]) for x in res.rows}
     res.dropped = [v for k, v in saved.items() if k not in seen and v["how"] in m.VERDICTS]
     return res
@@ -415,7 +432,7 @@ def replay(project: proj.Project, key: str) -> ImportResult:
     r = read_recipe(project, key)
     if r.kind != "table":
         import importlib
-        module = {"points": "points", "raster": "raster", "polygons": "interpolate"}[r.kind]
+        module = {"points": "points", "raster": "raster", "polygons": "interpolate", "bridged": "crosswalk"}[r.kind]
         return importlib.import_module(f"anora.ingest.{module}").replay(project, r)
     path = pinned(project, source_path(project, r), r.sha256, f"dataset {key}")
     df = read_table(path, r.format, r.file, r.sheet or None)
@@ -439,6 +456,12 @@ def set_verdict(project: proj.Project, key: str, source_key: str, unit_id: str |
     row = dict(saved[hits[0]])
     if unit_id is None:
         row.update(how="rejected", unit_id="", unit_name="")
+    elif r.kind == "bridged":
+        from anora.ingest.crosswalk import old_units
+        lu = old_units(project, r.options["crosswalk"])
+        if unit_id not in lu.names:
+            raise IngestError(f"no old unit {unit_id!r} in crosswalk {r.options['crosswalk']}")
+        row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
     else:
         lu = m.read_level_units(project, r.level)
         if unit_id not in lu.names:

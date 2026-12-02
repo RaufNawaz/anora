@@ -70,6 +70,40 @@ def layers_of(path) -> list[str]:
         return []
 
 
+def overlaps(ids, g: np.ndarray, area: np.ndarray) -> list[str]:
+    """"A and B share x km²" for every pair of polygons (projected, repaired) overlapping by more
+    than noise, largest first."""
+    ia, ib, a = intersection_areas(g, g)
+    pairs = [(i, j, x) for i, j, x in zip(ia, ib, a, strict=True)
+             if i < j and x > OVERLAP_NOISE * min(area[i], area[j])]
+    return [f"{ids[i]} and {ids[j]} share {x / 1e6:,.6g} km²" for i, j, x in sorted(pairs, key=lambda p: -p[2])]
+
+
+def polygon_checks(gdf: gpd.GeoDataFrame, idc: str, pfile: str, need: str) -> tuple[list[dict], list, np.ndarray]:
+    """The crs, ids and geometry checks of a polygon file, with its ids (text) and geometry."""
+    checks = []
+    checks.append(_row("crs", f"CRS {gdf.crs.to_string()}" if gdf.crs is not None else f"{pfile} has no CRS",
+                       "polygons without a CRS cannot be placed", PASS if gdf.crs is not None else FAIL))
+    ids = key_strings(gdf[idc])
+    blank = [i + 1 for i, x in enumerate(ids) if x is None]
+    seen, dup = set(), []
+    for x in ids:
+        if x is not None and x in seen and x not in dup:
+            dup.append(x)
+        seen.add(x)
+    checks.append(_row("ids", f"{_n(len(blank), 'polygon')} without an id" + (f": rows {_listed(list(map(str, blank)))}" if blank else "")
+                       + f"; {_n(len(dup), 'id')} on two or more polygons" + (f": {_listed(dup)}" if dup else ""),
+                       f"every polygon has its own id in {idc!r}", FAIL if blank or dup else PASS))
+    geoms = np.asarray(gdf.geometry.values, dtype=object)
+    kinds = shapely.get_type_id(geoms)
+    notpoly = [str(ids[i]) for i in range(len(geoms)) if geoms[i] is None or kinds[i] not in (3, 6) or geoms[i].is_empty]
+    invalid = ~shapely.is_valid(geoms) & np.isin(kinds, (3, 6))
+    checks.append(_row("geometry", f"{_n(len(notpoly), 'feature')} not a polygon" + (f": {_listed(notpoly)}" if notpoly else "")
+                       + f"; {_n(int(invalid.sum()), 'polygon')} invalid, repaired for measuring",
+                       need, FAIL if notpoly else WARN if invalid.any() else PASS))
+    return checks, ids, geoms
+
+
 def _method(r: rc.Recipe, extensive: bool) -> str:
     o = r.options
     src = o.get("polygons_file") or r.file
@@ -158,25 +192,8 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, table: p
     checks = [_row("rows_read", f"{_n(len(gdf), 'polygon')} read from {pfile}"
                    + (f", {_n(len(table), 'row')} from {r.file}" if table is not None else ""),
                    f"SHA-256 {r.sha256}" + (f"; polygons {o['polygons_sha256']}" if table is not None else ""), PASS)]
-    checks.append(_row("crs", f"CRS {gdf.crs.to_string()}" if gdf.crs is not None else f"{pfile} has no CRS",
-                       "polygons without a CRS cannot be placed", PASS if gdf.crs is not None else FAIL))
-    ids = key_strings(gdf[idc])
-    blank = [i + 1 for i, x in enumerate(ids) if x is None]
-    seen, dup = set(), []
-    for x in ids:
-        if x is not None and x in seen and x not in dup:
-            dup.append(x)
-        seen.add(x)
-    checks.append(_row("ids", f"{_n(len(blank), 'polygon')} without an id" + (f": rows {_listed(list(map(str, blank)))}" if blank else "")
-                       + f"; {_n(len(dup), 'id')} on two or more polygons" + (f": {_listed(dup)}" if dup else ""),
-                       f"every polygon has its own id in {idc!r}", FAIL if blank or dup else PASS))
-    geoms = np.asarray(gdf.geometry.values, dtype=object)
-    kinds = shapely.get_type_id(geoms)
-    notpoly = [str(ids[i]) for i in range(len(geoms)) if geoms[i] is None or kinds[i] not in (3, 6) or geoms[i].is_empty]
-    invalid = ~shapely.is_valid(geoms) & np.isin(kinds, (3, 6))
-    checks.append(_row("geometry", f"{_n(len(notpoly), 'feature')} not a polygon" + (f": {_listed(notpoly)}" if notpoly else "")
-                       + f"; {_n(int(invalid.sum()), 'polygon')} invalid, repaired for measuring",
-                       "areal interpolation needs polygons", FAIL if notpoly else WARN if invalid.any() else PASS))
+    more, ids, geoms = polygon_checks(gdf, idc, pfile, "areal interpolation needs polygons")
+    checks += more
     # The values: from the polygons' own attributes, or the table joined by id.
     if table is None:
         source = gdf.drop(columns="geometry")
@@ -207,10 +224,7 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, table: p
     g = projected(geoms, gdf.crs, targets.crs)
     g = np.where(shapely.is_valid(g), g, shapely.make_valid(g))
     src_area = shapely.area(g)
-    ia, ib, a = intersection_areas(g, g)
-    pairs = [(i, j, x) for i, j, x in zip(ia, ib, a, strict=True)
-             if i < j and x > OVERLAP_NOISE * min(src_area[i], src_area[j])]
-    over = [f"{ids[i]} and {ids[j]} share {x / 1e6:,.6g} km²" for i, j, x in sorted(pairs, key=lambda p: -p[2])]
+    over = overlaps(ids, g, src_area)
     checks.append(_row("overlaps", f"{_n(len(over), 'pair')} of source polygons overlapping" + (f": {_listed(over)}" if over else ""),
                        f"an overlap would count its area twice (above {OVERLAP_NOISE:g} of the smaller polygon: noise)", FAIL if over else PASS, "; ".join(over)))
     if over:

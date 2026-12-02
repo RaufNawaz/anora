@@ -7,7 +7,8 @@
                                           geometry, run the checks
     anora frame check [--project DIR]     run the checks on the frame already built
     anora rebuild     [--project DIR]     sources (fetched if missing, hashes verified), frame, checks,
-                                          then every dataset replayed from its recipe and saved verdicts
+                                          then every crosswalk rebuilt and every dataset
+                                          replayed from its recipe and saved verdicts
     anora data add FILE --level N --key COL [--by code|name] [--parent-col COL] [--columns a,b]
                    [--name KEY] [--sheet NAME]
                                           import a CSV, .xlsx or .dta table: exact matches only; every
@@ -23,6 +24,16 @@
     anora data add POLYGONS --id COL --extensive a,b --intensive c,d
                                           values on other polygons moved onto every unit and hexagon by
                                           area (anora.ingest.interpolate); flagged as modelled
+    anora data add FILE --old-boundaries CROSSWALK --key COL [--by code|name] --extensive a,b
+                   --intensive c [--weights area|population:COLUMN]
+                                          a table keyed to a crosswalk's old units, matched to them and
+                                          bridged onto the frame's units (anora.ingest.crosswalk);
+                                          flagged as modelled
+    anora crosswalk add POLYGONS --id COL [--name COL] [--level N] [--key KEY] [--tolerance SHARE]
+                                          an older (or newer) boundary set compared with the frame:
+                                          each old unit unchanged, renamed, split, merged, redrawn or
+                                          no-match, and the frame's units no old unit covers (new)
+    anora crosswalk show KEY              a crosswalk's counts by kind, its split and merged units
     anora data confirm KEY SOURCE_KEY UNIT_ID [--parent TEXT]   a person's match for one key
     anora data reject KEY SOURCE_KEY [--parent TEXT]            one key left out, explicitly
     anora data list                       the datasets, their matches and checks
@@ -386,13 +397,19 @@ def cmd_frame_check(args) -> int:
 
 
 def cmd_rebuild(args) -> int:
+    from anora.ingest import crosswalk as cw
     from anora.ingest import recipe as rc
     p = _project(args)
-    say("Rebuild: sources (fetched if missing, SHA-256 checked against sources.tsv), frame, checks, datasets.")
+    say("Rebuild: sources (fetched if missing, SHA-256 checked against sources.tsv), frame, checks, crosswalks, "
+        "datasets.")
     code = build_project(p)
     if code != EXIT_OK:
         return code
-    keys = rc.list_keys(p)
+    for key in cw.list_crosswalks(p):
+        say(f"Crosswalk {key}: rebuilding crosswalks/{key}.tsv from crosswalks/{key}.toml")
+        code = max(code, _report_crosswalk(p, cw.replay_crosswalk(p, key)))
+    # A bridged dataset may weight by another dataset's population layer: those are replayed first.
+    keys = sorted(rc.list_keys(p), key=lambda k: rc.read_recipe(p, k).kind == "bridged")
     for key in keys:
         say(f"Dataset {key}: replaying recipes/{key}.toml with matches/{key}.tsv")
         code = max(code, _report_import(p, rc.replay(p, key)))
@@ -405,20 +422,26 @@ def cmd_rebuild(args) -> int:
 
 KIND_TEXT = {"points": "points counted into every unit and hexagon",
              "raster": "raster summarised over every unit and hexagon",
-             "polygons": "other polygons' values interpolated onto every unit and hexagon by area"}
+             "polygons": "other polygons' values interpolated onto every unit and hexagon by area",
+             "bridged": "a table on old boundaries, bridged onto the frame's units through a crosswalk"}
 
 
 def _report_import(p: proj.Project, res, max_shown: int = 50) -> int:
     from anora.ingest import recipe as rc
     r = res.recipe
     if r.kind != "table":
-        say(f"  {KIND_TEXT[r.kind]} (no matching step)")
+        say(f"  {KIND_TEXT[r.kind]}" + (" (no matching step)" if r.kind != "bridged" else
+                                        f": crosswalk {r.options['crosswalk']}, weights {r.options['weights']}"))
         for c in r.columns:
             say(f"  {c['name']}: " + ("modelled; " if c.get("modelled") else "") + str(c.get("method", "")))
+    if r.kind not in ("table", "bridged"):
         return _report_checks_and_layer(p, res)
-    level = f"{p.level_names.get(r.level, '')} (level {r.level})".strip()
-    say(f"  matched at {level} by {r.by}, key column {r.key_column!r}"
-        + (f", parent column {r.parent_column!r}" if r.parent_column else "") + ":")
+    if r.kind == "table":
+        level = f"{p.level_names.get(r.level, '')} (level {r.level})".strip()
+        say(f"  matched at {level} by {r.by}, key column {r.key_column!r}"
+            + (f", parent column {r.parent_column!r}" if r.parent_column else "") + ":")
+    else:
+        say(f"  matched to the old units of crosswalk {r.options['crosswalk']} by {r.by}, key column {r.key_column!r}:")
     say(f"  {'source key':<32} {'how':<11} unit")
     for x in res.rows[:max_shown]:
         key = x["source_key"] + (f" ({x['source_parent']})" if x["source_parent"] else "")
@@ -463,6 +486,7 @@ KIND_OPTIONS = {
     "points": ("lat", "lon", "urban_col", "displacement", "max_outside", "value", "stat"),
     "raster": ("raster_stat", "weights", "band", "negatives_valid"),
     "polygons": ("polygons", "id", "extensive", "intensive", "layer"),
+    "bridged": ("old_boundaries", "key", "by", "extensive", "intensive", "weights"),
 }
 OPTION_DEFAULTS = {"by": "name", "displacement": "none", "max_outside": 0, "stat": "sum", "raster_stat": "mean",
                    "band": 1, "negatives_valid": False}
@@ -475,16 +499,19 @@ def _names(text: str | None) -> list[str]:
 def _data_kind(args) -> str:
     from anora.ingest.table import detect_kind
     kind = detect_kind(Path(args.file).name)[0]
-    if args.polygons or kind == "polygons":
+    if args.old_boundaries:
+        kind = "bridged"
+    elif args.polygons or kind == "polygons":
         kind = "polygons"
     elif kind == "table" and (args.lat or args.lon):
         kind = "points"
-    given = [o for k, opts in KIND_OPTIONS.items() if k != kind for o in opts
-             if getattr(args, o) not in (None, OPTION_DEFAULTS.get(o))]
+    given = list(dict.fromkeys(o for k, opts in KIND_OPTIONS.items() if k != kind for o in opts
+                               if o not in KIND_OPTIONS[kind] and getattr(args, o) not in (None, OPTION_DEFAULTS.get(o))))
     if given:
         raise UsageError(f"{Path(args.file).name} is read as {kind}; "
                          + ", ".join("--" + o.replace("_", "-") for o in given) + " belong to another kind of import")
-    need = {"table": ("level", "key"), "points": ("lat", "lon"), "polygons": ("id",), "raster": ()}[kind]
+    need = {"table": ("level", "key"), "points": ("lat", "lon"), "polygons": ("id",), "raster": (),
+            "bridged": ("key",)}[kind]
     missing = ["--" + o for o in need if getattr(args, o) is None]
     if missing:
         raise UsageError(f"{Path(args.file).name} is read as {kind}: give {' and '.join(missing)}")
@@ -492,17 +519,17 @@ def _data_kind(args) -> str:
 
 
 def cmd_data_add(args) -> int:
-    from anora.ingest import interpolate, points, raster
+    from anora.ingest import crosswalk, interpolate, points, raster
     from anora.ingest import recipe as rc
     from anora.ingest.table import dataset_key
     p = _project(args)
     path = Path(args.file)
     if not path.is_file():
         raise UsageError(f"{path} does not exist")
-    for extra in (args.weights, args.polygons):
+    kind = _data_kind(args)
+    for extra in (args.weights if kind == "raster" else None, args.polygons):
         if extra and not Path(extra).is_file():
             raise UsageError(f"{extra} does not exist")
-    kind = _data_kind(args)
     key = args.name or dataset_key(path.name)
     if kind == "points":
         res = points.add_points(p, path, key=key, lat=args.lat, lon=args.lon, sheet=args.sheet,
@@ -511,6 +538,10 @@ def cmd_data_add(args) -> int:
     elif kind == "raster":
         res = raster.add_raster(p, path, key=key, stat=args.raster_stat, band=args.band, weights=args.weights,
                                 negatives_valid=args.negatives_valid)
+    elif kind == "bridged":
+        res = crosswalk.add_bridged(p, path, key=key, crosswalk=args.old_boundaries, key_column=args.key, by=args.by,
+                                    extensive=_names(args.extensive), intensive=_names(args.intensive),
+                                    weights=args.weights or "area", sheet=args.sheet)
     elif kind == "polygons":
         res = interpolate.add_polygons(p, path, key=key, id_column=args.id, extensive=_names(args.extensive),
                                        intensive=_names(args.intensive), polygons=args.polygons, layer=args.layer,
@@ -527,7 +558,7 @@ def cmd_data_add(args) -> int:
         if r.options.get(f"{role}_file"):
             say(f"  {role}: {r.options[f'{role}_file']} (sha256 {r.options[f'{role}_sha256'][:12]}...), copied to "
                 f"{p.relative(rc.role_path(p, r, role))}")
-    if kind != "table":
+    if kind not in ("table", "bridged"):
         say(f"  recipe: {p.relative(rc.recipe_path(p, key))}")
         return _report_import(p, res)
     say(f"  recipe: {p.relative(rc.recipe_path(p, key))}; matches: {p.relative(rc.matches_path(p, key))}")
@@ -569,12 +600,73 @@ def cmd_data_list(args) -> int:
         d = rc.describe(p, key)
         counts = ", ".join(f"{n:,} {h}" for h, n in sorted(d["matches"].items())) or "not matched"
         state = "not imported" if d["checks"] is None else "FAIL" if d["failed"] else "checks pass"
-        how = f"level {d['level']} by {d['by']}; {counts}" if d["kind"] == "table" else KIND_TEXT[d["kind"]]
+        how = (f"level {d['level']} by {d['by']}; {counts}" if d["kind"] == "table" else KIND_TEXT[d["kind"]]
+               + (f" ({d['options']['crosswalk']}); {counts}" if d["kind"] == "bridged" else ""))
         rows = f", {_count(d['rows'], 'row')}" if d["kind"] != "raster" else ""
         say(f"{key}: {d['file']} ({d['format']}{rows}), {how}; {state}; "
             f"layer {'written' if d['layer'] else 'not written'}")
         say(f"  columns: {', '.join(c['name'] for c in d['columns'])}")
     return EXIT_OK
+
+
+# --------------------------------------------------------------------------- crosswalks
+
+def _report_crosswalk(p: proj.Project, xw, max_shown: int = 50) -> int:
+    from anora.ingest import crosswalk as cw
+    m = xw.meta
+    level = f"{p.level_names.get(m['level'], '')} (level {m['level']})".strip()
+    say(f"  compared with {level}; slivers below {m['sliver_tolerance']:.2%} of both units' area are not weights")
+    if xw.rows:
+        say("  " + ", ".join(f"{n:,} {k}" for k, n in xw.counts.items()) + " (old units; new: frame units no old "
+            "unit covers; sliver: pieces)")
+        for kind, arrow in (("split", "->"), ("merged", "<-")):
+            by: dict[str, tuple[str, list[dict]]] = {}
+            for r in xw.rows:
+                if r["kind"] == kind:
+                    head = r["old_id"] if kind == "split" else r["unit_id"]
+                    by.setdefault(head, (r["old_name"] if kind == "split" else r["unit_name"], []))[1].append(r)
+            if by:
+                say(f"  {kind} ({len(by):,}):")
+            for head, (name, rs) in list(by.items())[:max_shown]:
+                parts = [f"{r['unit_id']} {r['unit_name']} ({r['share_of_old']:.1%})" if kind == "split" else
+                         f"{r['old_id']} {r['old_name']}".strip() for r in rs]
+                say(f"    {head} {name}".rstrip() + f" {arrow} " + ", ".join(parts))
+            if len(by) > max_shown:
+                say(f"    ... and {len(by) - max_shown:,} more in crosswalks/{xw.key}.tsv")
+    say(f"Checks (written to crosswalks/{xw.key}.checks.csv):")
+    say(checks_table(xw.checks))
+    if xw.failed:
+        say(f"FAIL: {', '.join(c['check'] for c in xw.checks if c['result'] == 'FAIL')}. "
+            f"crosswalks/{xw.key}.tsv was not written.")
+        return EXIT_FAIL
+    say(f"Written: {p.relative(cw.crosswalks_dir(p) / (xw.key + '.tsv'))} ({_count(len(xw.rows), 'row')})")
+    return EXIT_OK
+
+
+def cmd_crosswalk_add(args) -> int:
+    from anora.ingest import crosswalk as cw
+    p = _project(args)
+    path = Path(args.file)
+    if not path.is_file():
+        raise UsageError(f"{path} does not exist")
+    xw = cw.build_crosswalk(p, path, args.id, args.name, args.level, key=args.key, tolerance=args.tolerance)
+    m = xw.meta
+    say(f"Crosswalk {xw.key}: {m['file']} ({m['format']}, sha256 {m['sha256'][:12]}...), copied to "
+        f"{p.relative(cw.source_file(p, xw.key, m))}; recipe crosswalks/{xw.key}.toml")
+    return _report_crosswalk(p, xw)
+
+
+def cmd_crosswalk_show(args) -> int:
+    from anora.ingest import crosswalk as cw
+    p = _project(args)
+    xw = cw.read_crosswalk(p, args.key)
+    m = xw.meta
+    say(f"Crosswalk {xw.key}: {m['file']} (sha256 {m['sha256'][:12]}...), id column {m['id_column']!r}"
+        + (f", name column {m['name_column']!r}" if m["name_column"] else ""))
+    if not xw.checks:
+        say("  not built yet (anora rebuild)")
+        return EXIT_FAIL
+    return _report_crosswalk(p, xw)
 
 
 # --------------------------------------------------------------------------- status
@@ -790,7 +882,9 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--value", default=None, help="points: a value column to sum or average per unit")
     a.add_argument("--stat", choices=["sum", "mean"], default="sum", help="points: what --value gives per unit")
     a.add_argument("--raster-stat", choices=["mean", "sum"], default="mean", help="raster: the zonal statistic")
-    a.add_argument("--weights", default=None, help="raster: a second raster on the same grid weighting the mean")
+    a.add_argument("--weights", default=None,
+                   help="raster: a second raster on the same grid weighting the mean; bridging: area (default) or "
+                        "population:COLUMN (a dataset layer's population column, or population:DATASET.COLUMN)")
     a.add_argument("--band", type=int, default=1, help="raster: the band (default 1)")
     a.add_argument("--negatives-valid", action="store_true",
                    help="raster: negative values are valid values (otherwise they FAIL)")
@@ -799,6 +893,8 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--extensive", default=None, help="interpolation: totals, split by area share (a,b)")
     a.add_argument("--intensive", default=None, help="interpolation: rates or means, averaged by area (c,d)")
     a.add_argument("--layer", default=None, help="interpolation: the GeoPackage layer (default: the only one)")
+    a.add_argument("--old-boundaries", default=None, metavar="CROSSWALK",
+                   help="bridging: the crosswalk whose old units the --key column names")
     a.set_defaults(func=cmd_data_add)
     c = with_project(dsub.add_parser("confirm", help="match one source key to a unit"))
     c.add_argument("dataset")
@@ -812,6 +908,21 @@ def build_parser() -> argparse.ArgumentParser:
     rj.add_argument("--parent", default=None, help="the parent column's text, when the key appears under several")
     rj.set_defaults(func=cmd_data_reject)
     with_project(dsub.add_parser("list", help="the datasets and their checks")).set_defaults(func=cmd_data_list)
+    xc = sub.add_parser("crosswalk", help="compare an older or newer boundary set with the frame")
+    xsub = xc.add_subparsers(dest="crosswalk_command", required=True, metavar="action")
+    xa = with_project(xsub.add_parser("add", help="build a crosswalk from old polygons"))
+    xa.add_argument("file", help="the old polygons: .gpkg, .geojson or .zip (a shapefile)")
+    xa.add_argument("--id", required=True, help="the old units' id column")
+    xa.add_argument("--name", default=None, help="the old units' name column (to match names and see renames)")
+    xa.add_argument("--level", type=int, default=None,
+                    help="the frame level to compare with (default: the one whose unit count is closest)")
+    xa.add_argument("--key", default=None, help="the crosswalk's key (default: from the file name)")
+    xa.add_argument("--tolerance", type=float, default=0.001,
+                    help="a piece below this share of both units' area is a sliver, not a weight (default 0.001)")
+    xa.set_defaults(func=cmd_crosswalk_add)
+    xs = with_project(xsub.add_parser("show", help="a crosswalk's counts by kind and its split and merged units"))
+    xs.add_argument("key")
+    xs.set_defaults(func=cmd_crosswalk_show)
     r = with_project(sub.add_parser("run", help="run a logged test's code in Stata, R or Python and compare"))
     r.add_argument("analysis_id", type=int, help="the test's number in the analysis log")
     r.add_argument("--lang", required=True, choices=["stata", "r", "python"])
