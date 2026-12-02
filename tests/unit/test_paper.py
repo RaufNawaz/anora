@@ -343,3 +343,18 @@ def test_coefplot_draws_the_logged_estimates(project, pp, tmp_path, capsys):
         r = cl.get(f"/api/paper/coefplot?ids={t1},{t2}")
         assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml") and r.text == svg
         assert cl.get("/api/paper/coefplot").status_code == 422
+
+
+def test_summary_statistics_are_blinded_with_the_outcome(project, tmp_path, capsys):
+    from anora.analysis import prereg as pr
+    root, (t1, _, _) = project
+    copy = tmp_path / "p"
+    shutil.copytree(root, copy)
+    pr.draft(copy, title="T", blind=True)
+    pr.add_test(copy, project_context_for(copy), sp.spec())                 # welfare, t1's outcome, is planned
+    assert cli.main(["paper", "sumstats", t1, "--format", "md", "--project", str(copy)]) == 2
+    assert "blinded" in capsys.readouterr().err
+    with TestClient(create_app(copy, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        r = cl.get(f"/api/paper/sumstats?ids={t1}&format=md")
+        assert r.status_code == 403 and "welfare" in r.json()["detail"], r.text
+        assert cl.get(f"/api/lisa?unit={sp.FINE_KEY}&x=composite").status_code == 403

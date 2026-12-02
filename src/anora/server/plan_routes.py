@@ -79,7 +79,14 @@ class Blind:
         if method == "GET" and parts[1:] in (["explore"], ["lisa"]):
             q = query or {}
             cs = {v.partition(":")[0] for v in q.get("c", "").split(",")}
-            hit = sorted(({q.get("x"), q.get("y")} | cs) & blinded)
+            asked = {q.get("x"), q.get("y")} | cs
+            if "composite" in asked:                 # built from parts this query does not name: fail closed
+                return msg.format("a composite (it may hold one)")
+            hit = sorted(asked & blinded)
+            return msg.format(", ".join(hit)) if hit else None
+        if method == "GET" and parts[1:] == ["paper", "sumstats"]:          # the data's values, not logged ones
+            keys = [parse_id(x.strip()) for x in (query or {}).get("ids", "").split(",") if x.strip()]
+            hit = sorted({k for e in read_log(self.root) if e.get("id") in keys for k in _keys(e["spec"])} & blinded)
             return msg.format(", ".join(hit)) if hit else None
         if method == "GET" and len(parts) == 4 and parts[1] == "analyses" and parts[3] == "data.csv":
             return msg.format("every variable at the unit, the planned outcomes among them,")
