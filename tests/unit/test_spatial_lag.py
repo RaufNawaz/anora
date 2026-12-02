@@ -69,6 +69,15 @@ def test_spatial_durbin_is_the_lag_model_with_w_x():
     assert m["ll"] == pytest.approx(REF["sdm_ml"]["ll"], abs=1e-6)
 
 
+def test_mean_direct_matches_spreg_full_impacts():
+    from anora.spatial.lag import mean_direct
+    n = len(REF["y"])
+    r = gm_lag(REF["y"], np.column_stack([np.ones(n), np.array(REF["X"])]), REF["nb"])
+    a = mean_direct(REF["nb"], r["rho"])
+    assert [a, 1 / (1 - r["rho"]) - a, 1 / (1 - r["rho"])] == pytest.approx(REF["impacts_full"], rel=1e-10)
+    assert mean_direct(REF["nb"], 1.0) is None
+
+
 def test_refusals():
     n = 10
     X = np.column_stack([np.ones(n), np.arange(n, dtype=float)])

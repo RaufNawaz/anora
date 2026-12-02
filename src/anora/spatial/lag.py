@@ -130,3 +130,15 @@ def resid_moran(e, nb: list[list[int]], perms: int = MORAN_PERMS, seed: int = 1)
         np.add.at(L.T, r, (w * Z[:, c]).T)
         hits += int((n / s0 * (Z * L).sum(axis=1) / zz >= i0 - 1e-12 * abs(i0)).sum())
     return {"I": i0, "p": (1 + hits) / (perms + 1), "perms": perms}
+
+
+def mean_direct(nb: list[list[int]], rho: float) -> float | None:
+    """tr((I - rho W)^-1) / n, the average own-unit multiplier of a lag model (LeSage and Pace 2009; spreg's "full"
+    spat_impacts), with W row-standardised. A unit's own y moves by it per unit of its own x b; the rest of
+    1 / (1 - rho) is through its neighbours. None when |rho| >= 1 or there are more than ML_MAX units (a dense
+    n x n solve). For the Spatial Durbin model, tr((I - rho W)^-1 W) / n = (mean_direct - 1) / rho."""
+    from anora.spatial.ml import ML_MAX, _dense
+    n = len(nb)
+    if abs(rho) >= 1 or n > ML_MAX:
+        return None
+    return float(np.trace(np.linalg.inv(np.eye(n) - rho * _dense(nb, n)))) / n

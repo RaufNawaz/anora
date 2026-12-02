@@ -717,6 +717,7 @@ def test_spatial_lag_refit(built, se):
     assert t["b_slx"] == pytest.approx(m.params[1], rel=1e-9) and t["p_theta"] == pytest.approx(m.pvalues[-1], rel=1e-6)
     # Moran's I of each model's residuals: OLS's as the plain Moran's I, the lag model's from y - rho W y - X b
     from anora.spatial.lag import resid_moran
+    from anora.spatial.ml import _dense
     W1 = _row_std(neighbours(ctx, s, s["unit"], cj["idx"])["nb"], cj["n"])
     nb1 = neighbours(ctx, s, s["unit"], cj["idx"])["nb"]
     y1, X1 = np.asarray(cj["y"]), np.column_stack(cj["X"])
@@ -733,6 +734,14 @@ def test_spatial_lag_refit(built, se):
     assert sd["rho"] == rd["rho"] and sd["terms"][0]["b"] == rd["b"][1] and sd["terms"][0]["theta"] == rd["b"][2]
     assert sd["terms"][0]["total"] == (None if abs(rd["rho"]) >= 1 else pytest.approx((rd["b"][1] + rd["b"][2]) / (1 - rd["rho"])))
     assert "I" in r["moran"]["sdm"]
+    # direct and indirect: the total split by tr((I - rho W)^-1) / n, checked against a dense inverse
+    Sinv = np.linalg.inv(np.eye(cj["n"]) - r["rho"] * np.asarray(_dense(nb1, cj["n"])))
+    assert t["direct"] == pytest.approx(np.trace(Sinv) / cj["n"] * t["b"], rel=1e-9)
+    assert t["direct"] + t["indirect"] == pytest.approx(t["total"], rel=1e-12)
+    if sd["terms"][0]["direct"] is not None:
+        Sd = np.linalg.inv(np.eye(cj["n"]) - sd["rho"] * np.asarray(_dense(nb1, cj["n"])))
+        M = Sd @ (np.eye(cj["n"]) * sd["terms"][0]["b"] + _dense(nb1, cj["n"]) * sd["terms"][0]["theta"])
+        assert sd["terms"][0]["direct"] == pytest.approx(np.trace(M) / cj["n"], rel=1e-9)
     with pytest.raises(ValueError, match="Poisson"):
         more.lag_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
     from anora.spatial.ml import ml_lag

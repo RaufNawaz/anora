@@ -680,24 +680,26 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Spatial lag</th><th scope="col">p</th>
-            <th scope="col">With feedback, b / (1 − ρ)</th>{err && <><th scope="col">Spatial error</th><th scope="col">p</th></>}</tr></thead>
+            <th scope="col">With feedback, b / (1 − ρ)</th><th scope="col">Own unit</th><th scope="col">Through neighbours</th>{err && <><th scope="col">Spatial error</th><th scope="col">p</th></>}</tr></thead>
           <tbody>
             {d.terms.map((t) => (
               <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
                 <td className="num">{fn(t.b_ols, 3)} ({fn(t.se_ols, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
                 <td className="num">{fp(t.p)}</td><td className="num">{t.total === null ? "—" : fn(t.total, 3)}</td>
+                <td className="num">{t.direct === null ? "—" : fn(t.direct, 3)}</td><td className="num">{t.indirect === null ? "—" : fn(t.indirect, 3)}</td>
                 {err && <><td className="num">{fn(t.b_err, 3)} ({fn(t.se_err, 3)})</td><td className="num">{fp(t.p_err)}</td></>}</tr>
             ))}
             <tr><th scope="row">ρ, the neighbours’ average outcome</th><td className="num">—</td>
               <td className="num">{fn(d.rho, 3)} ({fn(d.se_rho, 3)})</td><td className="num">{fp(d.p_rho)}</td><td className="num">—</td>
+              <td className="num">—</td><td className="num">—</td>
               {err && <><td className="num">—</td><td className="num">—</td></>}</tr>
             {err && <tr><th scope="row">λ, the neighbours’ average residual</th><td className="num">—</td><td className="num">—</td>
-              <td className="num">—</td><td className="num">—</td>
+              <td className="num">—</td><td className="num">—</td><td className="num">—</td><td className="num">—</td>
               <td className="num">{fn(err.lam, 3)}{err.se_lam !== undefined ? ` (${fn(err.se_lam, 3)})` : ""}</td>
               <td className="num">{err.p_lam !== undefined ? fp(err.p_lam) : "—"}</td></tr>}
             {ml && <tr><th scope="row">Log likelihood (AIC)</th>
               <td className="num">{fn(d.ll_ols, 1)} ({fn(d.aic_ols, 1)})</td><td className="num">{fn(d.ll, 1)} ({fn(d.aic, 1)})</td>
-              <td className="num">—</td><td className="num">—</td>
+              <td className="num">—</td><td className="num">—</td><td className="num">—</td><td className="num">—</td>
               {err && <><td className="num">{fn(err.ll, 1)} ({fn(err.aic, 1)})</td><td className="num">—</td></>}</tr>}
           </tbody>
         </table>
@@ -708,7 +710,9 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
         neighbours, row-standardised: {d.w}{d.isolates > 0 ? `; ${count(d.isolates)} unit${d.isolates === 1 ? " has" : "s have"} none` : ""}.
         Lag-model standard errors in parentheses are {d.robust ? "White’s (heteroskedasticity-robust)" : "homoskedastic"}
         {d.clustered ? ", not clustered as the test’s are" : ""}. In a lag model b is the association with the neighbours’
-        outcomes held fixed; b / (1 − ρ) averages it with the feedback through them counted (LeSage and Pace’s total).
+        outcomes held fixed; b / (1 − ρ) averages it with the feedback through them counted (LeSage and Pace’s total), split
+        into the part at the unit’s own outcome and the part through its neighbours’ (their direct and indirect, from the trace of
+        (I − ρW)⁻¹ as spreg’s “full”; — over 3,000 units).
         {err ? <> The spatial error model ({ml ? "by maximum likelihood, as spreg’s ML_Error" : "as spreg’s GM_Error"}) keeps y = Xb but lets the residuals follow their neighbours’,
           {ml ? " with homoskedastic standard errors throughout." : " λ from Kelejian and Prucha’s moments (no standard error), b with homoskedastic standard errors."}
           {ml ? " Lower AIC is the better fit after a penalty for each parameter." : ""}
@@ -737,14 +741,15 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
               {ml ? " ML_Lag" : " GM_Lag"} with slx_lags=1), ρ = {fn(d.sdm.rho, 3)} ({fn(d.sdm.se_rho, 3)}), p {fp(d.sdm.p_rho)}
               {d.sdm.ll !== undefined ? `; log likelihood ${fn(d.sdm.ll, 1)}, AIC ${fn(d.sdm.aic, 1)}` : ""}</caption>
             <thead><tr><th scope="col">Variable</th><th scope="col">Own value</th><th scope="col">p</th><th scope="col">Neighbours’ average</th>
-              <th scope="col">p</th><th scope="col">Both with feedback, (b + θ) / (1 − ρ)</th></tr></thead>
+              <th scope="col">p</th><th scope="col">Both with feedback, (b + θ) / (1 − ρ)</th><th scope="col">Own unit</th><th scope="col">Through neighbours</th></tr></thead>
             <tbody>{d.sdm.terms.map((t, i) => {
               const v = d.terms[i]!;
               return (
                 <tr key={`sdm-${v.role}-${v.key}-${v.tf}`}><th scope="row">{termName(props.label(v.key), v.tf)}</th>
                   <td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td><td className="num">{fp(t.p)}</td>
                   <td className="num">{fn(t.theta, 3)} ({fn(t.se_theta, 3)})</td><td className="num">{fp(t.p_theta)}</td>
-                  <td className="num">{t.total === null ? "—" : fn(t.total, 3)}</td></tr>);
+                  <td className="num">{t.total === null ? "—" : fn(t.total, 3)}</td>
+                  <td className="num">{t.direct === null ? "—" : fn(t.direct, 3)}</td><td className="num">{t.indirect === null ? "—" : fn(t.indirect, 3)}</td></tr>);
             })}</tbody>
           </table>
           {Math.abs(d.sdm.rho) >= 1 && <p className="note">ρ lies outside (−1, 1): the Spatial Durbin model is not identified well by these data.</p>}

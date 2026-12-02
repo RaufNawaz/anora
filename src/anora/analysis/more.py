@@ -24,7 +24,7 @@ from anora import __version__
 from anora.analysis.flags import fn
 from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_units
 from anora.codegen.jsnum import js_str, to_fixed
-from anora.spatial.lag import gm_error, gm_lag, resid_moran
+from anora.spatial.lag import gm_error, gm_lag, mean_direct, resid_moran
 from anora.spatial.lmtests import _lag, _row_std, lm_tests
 from anora.spatial.ml import ml_error, ml_lag
 from anora.spatial.moran import neighbours
@@ -132,7 +132,8 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     each model's residuals (the error model's after filtering by lambda) with a permutation p (anora.spatial.lag),
     whether the spatial dependence is left in them. sdm: the Spatial Durbin model, the lag model with W x added
     (spreg's GM_Lag or ML_Lag with slx_lags=1): rho, each term's b and theta, and (b + theta) / (1 - rho), or why
-    it failed.
+    it failed. direct and indirect: the total split into the unit's own and through its neighbours (LeSage and Pace
+    2009, from tr((I - rho W)^-1); spreg's "full"; None over ML_MAX units), the Durbin's with theta's own share.
     Not logged. ValueError for a Poisson test, no neighbours, a bad method, or a fit that fails."""
     s = e["spec"]
     if method not in ("gm", "ml"):
@@ -156,6 +157,9 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     rows = [{**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": r["b"][j],
              "se": float(np.sqrt(max(Vl[j, j], 0.0))), "p": r["p"][j],
              "total": r["b"][j] / (1 - rho) if abs(rho) < 1 else None} for j, t in enumerate(terms, start=1)]
+    a = mean_direct(nbw["nb"], rho)
+    for row in rows:
+        row.update(direct=None if a is None else a * row["b"], indirect=None if a is None else row["total"] - a * row["b"])
     try:
         er = ml_error(d["y"], X, nbw["nb"]) if ml else gm_error(d["y"], X, nbw["nb"])
         Ve = np.asarray(er["V"])
@@ -196,6 +200,10 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
              "p_theta": rd["p"][k + j - 1],
              "total": (rd["b"][j] + rd["b"][k + j - 1]) / (1 - rd["rho"]) if abs(rd["rho"]) < 1 else None}
             for j in range(1, nt + 1)]}
+        ad = mean_direct(nbw["nb"], rd["rho"])
+        for t in sdm["terms"]:                         # tr((I - rho W)^-1 W) / n = (ad - 1) / rho, and 0 at rho = 0
+            dt = None if ad is None else ad * t["b"] + ((ad - 1) / rd["rho"] if rd["rho"] else 0.0) * t["theta"]
+            t.update(direct=dt, indirect=None if dt is None else t["total"] - dt)
         if ml:
             sdm.update(ll=rd["ll"], aic=-2 * rd["ll"] + 2 * (kd + 1))
         moran["sdm"] = resid_moran(yv - rd["rho"] * _lag(Wr, yv) - Xd @ np.asarray(rd["b"]), nbw["nb"])
