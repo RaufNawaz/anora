@@ -20,6 +20,10 @@
     GET  /api/analyses/{id}/dominance    {id, unit, n, fe, r2_base, r2_full, terms: [{key, tf, role, share,
                                          standardized, beta}]}: each variable's Shapley share of an OLS test's R²
                                          (relaimpo's lmg); 409 for Poisson or more than 12 variables
+    GET  /api/analyses/{id}/gwr          {id, unit, n, fe, bw, aicc, aicc_ols, tr_s, r2, terms: [{key, tf, role, q:
+                                         [min, q25, median, q75, max]}], rows: [{id, name, b, se}]}: an OLS test as
+                                         a geographically weighted regression (mgwr's, bandwidth by AICc); 409 for
+                                         Poisson, under 50 or over 2,000 units
     GET  /api/analyses/{id}/quantile?q=0.5
                                          {id, unit, n, q, df, fe, clustered, terms: [{key, tf, role, ols, b, se, p,
                                          lo, hi}]}: an OLS test as a quantile regression at q (R's rq, se "ker");
@@ -257,6 +261,14 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
                                 "variable(s), counting from 0, and points must be between 2 and 200")
         try:
             return _json(more.predictions_of(ctx, e, x, points))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/gwr")
+    def gwr(id_: str):
+        e, ctx = current(id_)
+        try:
+            return _json(more.gwr_of(ctx, e))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

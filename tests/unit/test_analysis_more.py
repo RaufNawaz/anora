@@ -123,7 +123,7 @@ def test_lm_tests_for_spatial_dependence(client):
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
-                 "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa"):
+                 "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -301,6 +301,32 @@ def test_residual_lisa_of_a_test(built):
     want = local_moran(resid.tolist(), neighbours(ctx, s, s["unit"], cj["idx"])["nb"], 99, 1, 0.05, "fdr")
     assert [r["value"] for r in d["rows"]] == pytest.approx(resid.tolist(), abs=1e-9)
     assert [r["cluster"] for r in d["rows"]] == list(want["cluster"]) and sum(d["counts"].values()) == d["n"]
+
+
+def test_gwr_of_a_test_passes_its_units(built, monkeypatch):
+    ctx = project_context_for(built)
+    s = sp.spec(fe=sp.TOP_KEY)
+    seen = {}
+
+    def fake(y, X, lon, lat):
+        seen.update(y=y, X=X, lon=lon, lat=lat)
+        n, k = X.shape
+        return {"bw": 9, "aicc": 1.0, "tr_s": 2.0, "r2": 0.5, "beta": [[0.0] * k] * n, "se": [[1.0] * k] * n}
+    monkeypatch.setattr(more, "gwr", fake)
+    d = more.gwr_of(ctx, {"id": "g", "spec": s})
+    cj = cj_data(ctx, s, s["unit"])
+    cen = ctx.geometry[s["unit"]].centroids
+    assert seen["X"].shape[1] == 1 + len(s["x"]) + len(s["c"])          # the fixed effects left out
+    assert seen["lon"] == [cen[int(i)][0] for i in cj["idx"]] and d["fe"] and len(d["rows"]) == cj["n"]
+    assert [t["role"] for t in d["terms"]] == ["const", "x", "c"]
+
+
+def test_gwr_of_a_test_refuses_few_units(built):
+    ctx = project_context_for(built)                 # the made-up project has 36 units: too few for GWR
+    with pytest.raises(ValueError, match="at least"):
+        more.gwr_of(ctx, {"id": "g", "spec": sp.spec()})
+    with pytest.raises(ValueError, match="Poisson"):
+        more.gwr_of(ctx, {"id": "g", "spec": {**sp.spec(), "model": "poisson"}})
 
 
 def test_quantile_of_a_test(built):

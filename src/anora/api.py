@@ -606,6 +606,15 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def gwr(self, id_: int | str) -> dict:
+        """An OLS test as a geographically weighted regression (mgwr's; GET /api/analyses/{id}/gwr)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.gwr_of(ctx, e)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def residual_lisa(self, id_: int | str, perms: int = 999) -> dict:
         """Local Moran's I of a test's residuals under its own neighbours (GET /api/analyses/{id}/residual-lisa)."""
         from anora.analysis import more

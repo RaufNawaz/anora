@@ -334,6 +334,7 @@ export const api = {
   dominance: (id: TestId) => get<Dominance>(`/api/analyses/${id}/dominance`),
   regimes: (id: TestId, group: string, vc: "classical" | "white") =>
     get<Regimes>(`/api/analyses/${id}/regimes?group=${encodeURIComponent(group)}&vc=${vc}`),
+  gwr: (id: TestId) => get<Gwr>(`/api/analyses/${id}/gwr`),
   residualLisa: (id: TestId) => get<Lisa & { id: TestId; model: "ols" | "poisson" }>(`/api/analyses/${id}/residual-lisa`),
   residualCorrelogram: (id: TestId) => get<ResidualCorrelogram>(`/api/analyses/${id}/correlogram`),
   everyUnit: (id: TestId) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
@@ -542,6 +543,12 @@ export interface Predictions {
 export interface Dominance {
   id: TestId; unit: string; n: number; fe: boolean; r2_base: number; r2_full: number;
   terms: { key: string; tf: string; role: "x" | "c"; share: number; standardized: number | null; beta: number | null }[];
+}
+/** GET /api/analyses/{id}/gwr: an OLS test as a geographically weighted regression (mgwr's). */
+export interface Gwr {
+  id: TestId; unit: string; n: number; fe: boolean; bw: number; aicc: number; aicc_ols: number; tr_s: number; r2: number;
+  terms: { key: string; tf: string; role: "const" | "x" | "c"; q: number[] }[];
+  rows: { id: string; name: string; b: number[]; se: number[] }[];
 }
 /** GET /api/analyses/{id}/quantile: an OLS test as a quantile regression at q (R's rq, se "ker"). */
 export interface Quantile {

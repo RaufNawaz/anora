@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type InfoCriteria, type Lisa, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type Gwr, type InfoCriteria, type Lisa, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { LISA_ROWS, MoranPlot } from "./Explore";
@@ -359,6 +359,54 @@ export function RegimesPart(props: { e: Entry; label: (key: string) => string; g
             {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
         </>
       )}
+    </>
+  );
+}
+
+/** An OLS test as a geographically weighted regression (GET /api/analyses/{id}/gwr; PySAL's mgwr), on request. */
+export function GwrPart(props: { e: Entry; label: (key: string) => string; unitPlural: string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<Gwr | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.gwr(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Fitting… (up to 10 seconds)" : "Geographically weighted regression"}</button></div>;
+  const name = (t: Gwr["terms"][number]) => (t.role === "const" ? "Intercept" : termName(props.label(t.key), t.tf));
+  const save = () => {
+    const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+    const head = ["id", "name", ...d.terms.flatMap((t) => [`b ${name(t)}`, `se ${name(t)}`])].map(q).join(",");
+    const lines = d.rows.map((r) => [r.id, r.name, ...r.b.flatMap((b, j) => [b, r.se[j]])].map((v) => q(String(v))).join(","));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([[head, ...lines].join("\n") + "\n"], { type: "text/csv" }));
+    a.download = `gwr-${d.id}-${d.unit}.csv`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  };
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Local coefficient</th><th scope="col">Min</th><th scope="col">25%</th><th scope="col">Median</th><th scope="col">75%</th><th scope="col">Max</th></tr></thead>
+          <tbody>{d.terms.map((t) => (
+            <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{name(t)}</th>{t.q.map((v, j) => <td className="num" key={j}>{fn(v, 3)}</td>)}</tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">Each of the {count(d.n)} {props.unitPlural} gets its own fit, weighting its {count(d.bw)} nearest by distance (adaptive
+        bisquare kernel, bandwidth chosen by AICc; PySAL’s mgwr). AICc {fn(d.aicc, 1)} against {fn(d.aicc_ols, 1)} for one global fit (lower is
+        better); R² {fn(d.r2, 3)}{d.fe ? "; the test’s fixed effects are left out" : ""}. A wide spread says the association differs over the map in
+        this sample; the local fits overlap, so their many t-values are not tests.</p>
+      <div className="cj-actions"><button type="button" className="btn btn-small" onClick={save}>
+        <Download size={14} aria-hidden="true" /> Each unit’s local coefficients (CSV)</button></div>
     </>
   );
 }

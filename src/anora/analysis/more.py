@@ -31,6 +31,7 @@ from anora.stats.curve import SC_MAX, curve_specs, quick_fit
 from anora.stats.design import cj_data
 from anora.stats.diagnostics import diagnostics, dispersion
 from anora.stats.dominance import lmg
+from anora.stats.gwr import gwr
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.quantreg import rq
 from anora.stats.regimes import chow
@@ -198,6 +199,36 @@ def dominance_of(ctx: Context, e: dict) -> dict:
             "r2_full": r["r2_full"],
             "terms": [{**t, "share": a, "standardized": s_, "beta": bt}
                       for t, a, s_, bt in zip(terms, r["shares"], r["standardized"], beta, strict=True)]}
+
+
+def gwr_of(ctx: Context, e: dict) -> dict:
+    """An OLS test refitted as a geographically weighted regression (anora.stats.gwr; PySAL's mgwr, adaptive bisquare,
+    bandwidth by AICc) on its own units, the intercept, explanatory variables and controls local, its fixed effects
+    left out: how each coefficient varies over the map, beside the global OLS fit's AICc. ValueError for a Poisson
+    test, too few or too many units, or one that cannot be refitted."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("geographically weighted regression is of an OLS test; this test is Poisson")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    terms = [{"key": "_cons", "tf": "none", "role": "const"}] + [
+        {"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"][:len(terms)]])
+    y = np.asarray(d["y"], dtype=np.float64)
+    cen = ctx.geometry[s["unit"]].centroids
+    idx = [int(i) for i in d["idx"]]
+    r = gwr(y, X, [cen[i][0] for i in idx], [cen[i][1] for i in idx])
+    n, k = X.shape
+    e_ols = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+    llf = -n / 2 * (1 + math.log(2 * math.pi) + math.log(float(e_ols @ e_ols) / n))
+    B = np.asarray(r["beta"])
+    t = ctx.tables[s["unit"]]
+    return {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "bw": r["bw"], "aicc": r["aicc"],
+            "aicc_ols": -2 * llf + 2 * n * (k + 1) / (n - k - 2), "tr_s": r["tr_s"], "r2": r["r2"],
+            "terms": [{**tm, "q": np.quantile(B[:, j], [0, 0.25, 0.5, 0.75, 1]).tolist()} for j, tm in enumerate(terms)],
+            "rows": [{"id": t.ids[i], "name": t.names[i], "b": r["beta"][j], "se": r["se"][j]} for j, i in enumerate(idx)]}
 
 
 def quantile_of(ctx: Context, e: dict, q: float = 0.5) -> dict:

@@ -8,7 +8,7 @@ import { Check, Copy, Download } from "lucide-react";
 import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type TestId, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
 import { Failure } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, DominancePart, RegimesPart, ResidualCorrelogramPart, ResidualLisaPart, EveryUnitSection, LincomPart, QuantilePart, PredictionsPart, SensitivityPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
+import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, DominancePart, RegimesPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, LincomPart, QuantilePart, PredictionsPart, SensitivityPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
 import { toast } from "./Toasts";
 
 const LANGS: { lang: Lang; name: string }[] = [
@@ -179,6 +179,7 @@ export default function ResultCard(props: {
             {!e.stale && e.spec.model === "ols" && <LmTestsPart e={e} />}
             {!e.stale && <ResidualCorrelogramPart e={e} />}
             {!e.stale && <ResidualLisaPart e={e} unitPlural={unit?.plural ?? "units"} />}
+            {!e.stale && e.spec.model === "ols" && <GwrPart e={e} label={label} unitPlural={unit?.plural ?? "units"} />}
           </section>
 
           {!e.stale && (
