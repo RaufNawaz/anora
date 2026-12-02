@@ -74,6 +74,14 @@ recorded goldens and with Stata and R is never loosened.
 Phases 1–5 and 8 need no new dependency or decision and are built first (from the night of 2–3
 December 2026). The rest wait for the decisions in the last column.
 
+**Status, 2 December 2026.** Built: 1 (log v2), 2 (paper outputs), 3 (maps for papers), 4 (lines and
+distances), 5 (crosswalk screens), 6 (pre-registration: `anora plan`, the Plan view, outcome blinding,
+the deviations report, OSF export), 7 (referee mode: `anora verify` on a package folder or zip, with
+`MANIFEST.sha256`; Stata, R and Python re-runs compared to 1e-6), 8 (scripting API), 9 (build graph:
+`build/graph.json`, `anora rebuild --plan`; jobs are not yet graph nodes, and a dataset added from the
+app is recorded at the next rebuild). Next without a decision: referee rounds and the co-author review
+sheet from "A day in 2029", then 15 (teaching packs).
+
 ## Tensions, named
 
 - A vector map exports geometry: Rauf ruled (2 December 2026) that vector or PNG export is allowed.
