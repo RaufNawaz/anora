@@ -262,6 +262,8 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds
           <div className="ex-actions">
             {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button>
               : props.unit.level === null && <p className="note">The map draws clusters at a boundary level, not on hexagons.</p>}
+            <button type="button" className="btn btn-small" onClick={() => saveLisa(d)}>
+              <Download size={14} aria-hidden="true" /> Every {d.units.replace(/s$/, "")}’s result (CSV)</button>
           </div>
         </>
       )}
@@ -352,6 +354,18 @@ function binsText(d: Exploration): string {
   const yn = termName(d.y!.label, d.y!.tf);
   return `Diamonds: the mean of ${yn} in each of ${d.binned!.length} bins of equal count along the x axis`
     + (ctl.length ? `, adjusted for ${ctl.map((c) => termName(c.label, c.tf)).join(", ")} as Cattaneo et al. (2024) do: one regression of y on the bins and the controls, the controls at their mean (${count(d.binned_n ?? 0)} ${d.units} with every value).` : ".");
+}
+
+function saveLisa(d: Lisa) {
+  const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const cols = d.stat === "gi" ? ["z", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
+  const head = ["id", "name", termName(d.label, d.tf), ...cols].map(q).join(",");
+  const rows = d.rows.map((r) => [r.id, r.name, r.value, ...cols.map((c) => r[c] ?? "")].map((v) => q(String(v))).join(","));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([[head, ...rows].join("\n") + "\n"], { type: "text/csv" }));
+  a.download = `${d.stat === "gi" ? "hotspots" : "lisa"}-${d.key}-${d.unit}.csv`;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
 }
 
 function saveCsv(d: Exploration) {
