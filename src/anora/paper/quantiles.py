@@ -34,8 +34,8 @@ def build(pp: c.Paper, ids) -> dict:
     units = c.unit_name(pp, e["unit"], True)
     fe = " and fixed effects" if f0["fe"] else ""
     cl = ", not clustered as the test's are" if f0["clustered"] else ""
-    notes = [(f"Quantile regressions of test {e['id']} (analysis log) on its {f0['n']} {units}, the same outcome, "
-              f"variables{fe}; the first column is its OLS coefficient. Standard errors in parentheses, robust to "
+    notes = [(f"Quantile regressions of test {e['id']} (analysis log) on its {f0['n']} {units}, with the same outcome "
+              f"and variables{fe}; the first column is its OLS coefficient. Standard errors in parentheses, robust to "
               f"heteroskedasticity (Powell's kernel sandwich, R's summary.rq se = \"ker\"){cl}."),
              "Each column describes how that quantile of the outcome moves with the variables in this sample.",
              "Computed from the project's data, which match the test's recorded data id."]
