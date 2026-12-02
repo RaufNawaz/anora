@@ -145,6 +145,32 @@ def local_geary(x, nb: list[list[int]], perms: int = 999, seed: int = 1, alpha: 
     return {"c": c, "lag": lag, "p": p, "p_adj": p_adj, "cluster": cluster, "C": C}
 
 
+def local_geary_mv(X, nb: list[list[int]], perms: int = 999, seed: int = 1, alpha: float = 0.05,
+                   adjust: str = "fdr") -> dict:
+    """Multivariate local Geary c (Anselin 2019; GeoDa 1.22, esda's Geary_Local_MV) of the columns of X (n x k, each
+    standardised): per unit the mean over the variables of its mean squared difference from its neighbours, with a
+    folded conditional-permutation pseudo p (whole rows of X drawn together). cluster: "POS" (significant and below
+    the mean c: like its neighbours on the variables together), "NEG" (significant and above), "ns" or "isolate"."""
+    if adjust not in ADJUST:
+        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    if not isinstance(perms, int) or not 99 <= perms <= 99999:
+        raise ValueError("perms: a whole number from 99 to 99999")
+    X = np.asarray(X, dtype=np.float64)
+    sd = X.std(axis=0)
+    if (sd == 0).any():
+        raise ValueError("a variable has the same value in every unit")
+    Z = (X - X.mean(axis=0)) / sd
+    deg = np.array([len(a) for a in nb])
+    has = deg > 0
+    c = np.array([((Z[i] - Z[a]) ** 2).mean() if len(a) else np.nan for i, a in enumerate(nb)])
+    p = _pseudo_p(c, deg, perms, seed, lambda i, j: ((Z[i] - Z[j]) ** 2).mean(axis=(1, 2)))
+    p_adj, ok = _adjusted(p, adjust)
+    sig = ok & (p_adj <= alpha)
+    with np.errstate(invalid="ignore"):
+        kind = np.where(c < (np.nanmean(c) if has.any() else np.nan), "POS", "NEG")
+    return {"c": c, "p": p, "p_adj": p_adj, "cluster": np.where(~has, "isolate", np.where(sig, kind, "ns"))}
+
+
 def _adjusted(p, adjust: str):
     ok = ~np.isnan(p)
     p_adj = p.copy()

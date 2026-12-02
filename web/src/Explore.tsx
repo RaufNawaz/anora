@@ -450,12 +450,16 @@ const JOIN_ROWS: { c: LisaCluster; step: number; text: string }[] = [
   { c: "join", step: 5, text: "1s together (join cluster)" }, { c: "ns", step: 4, text: "A 1 beside 1s, not significant" },
   { c: "zero", step: 3, text: "A 0, or a 1 with no 1 beside it" },
 ];
-const rowsOf = (d: Lisa) => (d.stat === "gi" ? GI_ROWS : d.stat === "geary" ? GEARY_ROWS : d.stat === "join" ? JOIN_ROWS : LISA_ROWS);
+const GEARY_MV_ROWS: { c: LisaCluster; step: number; text: string }[] = [
+  { c: "POS", step: 5, text: "Like its neighbours on both" }, { c: "ns", step: 3, text: "Not significant" },
+  { c: "NEG", step: 1, text: "Unlike its neighbours" },
+];
+const rowsOf = (d: Lisa) => (d.y && d.stat === "geary" ? GEARY_MV_ROWS : d.stat === "gi" ? GI_ROWS : d.stat === "geary" ? GEARY_ROWS : d.stat === "join" ? JOIN_ROWS : LISA_ROWS);
 const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*", geary: "Local Geary c", join: "Local join counts" };
 const method = (d: Lisa) => d.stat === "gi"
   ? `${STAT_TEXT.gi} z-scores, ${ADJUST_TEXT[d.adjust]} normal p ≤ ${d.alpha}`
   : d.stat === "join" ? `${STAT_TEXT.join} (binary weights), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
-  : `${d.y ? "Bivariate local Moran’s I" : STAT_TEXT[d.stat]}, ${count(d.perms ?? 0)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`;
+  : `${d.y ? (d.stat === "geary" ? "Multivariate local Geary c" : "Bivariate local Moran’s I") : STAT_TEXT[d.stat]}, ${count(d.perms ?? 0)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`;
 const ADJUST_TEXT = { fdr: "Benjamini–Hochberg adjusted", bonferroni: "Bonferroni adjusted", none: "unadjusted" };
 
 function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
@@ -495,13 +499,14 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
     setBusy(true);
     setError(null);
     try {
-      const r = await api.lisa({ unit: props.unit.key, x: props.x.key, tf: props.x.tf, stat: props.y ? "moran" : stat,
+      const r = await api.lisa({ unit: props.unit.key, x: props.x.key, tf: props.x.tf, stat: props.y ? (stat === "geary" ? "geary" : "moran") : stat,
         weights: weights === "contig" ? "contig" : "knn", k: weights === "contig" ? "6" : weights.slice(3),
         ...(props.y ? { y: props.y.key, ty: props.y.tf } : {}), ...(perNow ? { per: perNow } : {}) });
       if (n !== asked.current) return;
       setD(r);
       props.announce(r.stat === "gi" ? `${count(r.counts.hot ?? 0)} hot spots, ${count(r.counts.cold ?? 0)} cold spots.`
         : r.stat === "join" ? `${count(r.counts.join ?? 0)} units in join clusters.`
+        : r.y && r.stat === "geary" ? `${count(r.counts.POS ?? 0)} like their neighbours on both, ${count(r.counts.NEG ?? 0)} unlike.`
         : `Clusters found: ${count(r.counts.HH ?? 0)} high among high, ${count(r.counts.LL ?? 0)} low among low`
           + (r.stat === "geary" ? `, ${count(r.counts.NEG ?? 0)} unlike their neighbours.` : "."));
     } catch (e) {
@@ -517,7 +522,13 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
   return (
     <section className="ex-lisa" aria-labelledby="ex-lisa-title">
       <h4 id="ex-lisa-title">{props.y ? "Clusters of the two: each unit beside its neighbours" : "Clusters and hot spots"}</h4>
-      {props.y ? <p className="note">Bivariate local Moran’s I: each unit’s first variable against its neighbours’ second (GeoDa’s bivariate LISA).</p> : <div className="field">
+      {props.y ? <div className="field">
+        <label htmlFor="ex-lisa-stat2">Statistic</label>
+        <select id="ex-lisa-stat2" value={stat === "geary" ? "geary" : "moran"} onChange={(e) => setStat(e.target.value as LisaStat)}>
+          <option value="moran">Bivariate local Moran’s I: each unit’s first against its neighbours’ second</option>
+          <option value="geary">Multivariate local Geary c: like or unlike its neighbours on both</option>
+        </select>
+      </div> : <div className="field">
         <label htmlFor="ex-lisa-stat">Statistic</label>
         <select id="ex-lisa-stat" value={stat} onChange={(e) => setStat(e.target.value as LisaStat)}>
           <option value="moran">Local Moran’s I: clusters and outliers</option>
@@ -561,14 +572,14 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
             {(d.counts.isolate ?? 0) > 0 && <li>No neighbour with a value: <span className="num">{count(d.counts.isolate ?? 0)}</span></li>}
           </ul>
           {d.stat === "moran" && !d.y && <MoranPlot d={d} />}
-          {d.y && <p className="note">Global bivariate Moran’s I = {fn(d.global_I ?? null, 3)}: {termName(d.label, d.tf)} at a unit against
+          {d.y && d.stat === "moran" && <p className="note">Global bivariate Moran’s I = {fn(d.global_I ?? null, 3)}: {termName(d.label, d.tf)} at a unit against
             {" "}{termName(d.y.label, d.y.tf)} among its neighbours, both standardised (0 when they are unrelated across space).</p>}
           {d.stat === "gi" && (d.global_G ? <p className="note">Global General G = {fn(d.global_G.G, 4)} against {fn(d.global_G.EG, 4)} expected
             without clustering (z = {minus(fn(d.global_G.z, 2))}, two-sided normal p = {fn(d.global_G.p, 3)}; binary weights, Getis and Ord 1992):
             above it, high values sit near each other; below, low ones do.</p>
             : <p className="note">No global General G: it needs no negative value, at least 4 {d.units} and some neighbouring pairs
               with a positive sum.</p>)}
-          {d.stat === "geary" && <p className="note">Global Geary’s C = {fn(d.global_C ?? null, 3)} (1 when neighbours are no
+          {d.stat === "geary" && !d.y && <p className="note">Global Geary’s C = {fn(d.global_C ?? null, 3)} (1 when neighbours are no
             more alike than any two {d.units}; below 1 when they are).</p>}
           {d.per && <p className="note">Each unit’s rate per {d.per.label}, Empirical Bayes standardised (Assunção and Reis 1999, GeoDa’s EB
             rate): a rate over a small population, which varies more by chance, counts for less.</p>}
@@ -679,7 +690,7 @@ function binsText(d: Exploration): string {
 
 function saveLisa(d: Lisa) {
   const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const cols = d.stat === "gi" ? ["z", "p", "p_adj", "cluster"] as const : d.stat === "join" ? ["joins", "p", "p_adj", "cluster"] as const
+  const cols = d.stat === "gi" || (d.stat === "geary" && d.y) ? [d.stat === "gi" ? "z" : "c", "p", "p_adj", "cluster"] as const : d.stat === "join" ? ["joins", "p", "p_adj", "cluster"] as const
     : d.stat === "geary" ? ["lag", "c", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
   const head = ["id", "name", d.per ? `${d.label} per ${d.per.label} (EB standardised)` : termName(d.label, d.tf), ...(d.y ? [termName(d.y.label, d.y.tf)] : []), ...cols].map(q).join(",");
   const rows = d.rows.map((r) => [r.id, r.name, r.value, ...(d.y ? [r.y ?? ""] : []), ...cols.map((c) => r[c] ?? "")].map((v) => q(String(v))).join(","));

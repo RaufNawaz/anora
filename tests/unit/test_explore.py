@@ -149,6 +149,8 @@ def test_lisa_of_an_eb_rate(built):
     at = [i for i in range(len(e)) if e[i] is not None and b[i] and b[i] > 0]
     assert r["per"] == {"key": "population", "label": "Population"} and r["n"] == len(at)
     assert [x["value"] for x in r["rows"]] == pytest.approx(eb_rate([e[i] for i in at], [b[i] for i in at]).tolist())
+    mv = ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="geary", y="lights", perms=99)
+    assert mv["y"]["key"] == "lights" and set(mv["counts"]) == {"POS", "NEG", "ns", "isolate"} and mv["rows"][0]["c"] >= 0
     with pytest.raises(ex.ExploreError, match="0 or 1"):
         ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="join")
     for kw, msg in (({"x": "welfare"}, "not a count"), ({"per": "lights"}, "not a population"),
@@ -169,7 +171,7 @@ def test_bivariate_lisa(built):
     nb = neighbours(ctx, {"weights": "contig", "k": 6}, sp.FINE_KEY, [ids.index(x["id"]) for x in b["rows"]])["nb"]
     r = local_moran_bv([x["value"] for x in b["rows"]], [x["y"] for x in b["rows"]], nb, 199, 1)
     assert b["global_I"] == pytest.approx(r["global_I"], rel=1e-12)
-    with pytest.raises(ex.ExploreError, match="Moran's I only"):
+    with pytest.raises(ex.ExploreError, match="Moran's I or local Geary c only"):
         ex.lisa(ctx, sp.FINE_KEY, "lights", stat="gi", y="welfare")
 
 

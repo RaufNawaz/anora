@@ -23,6 +23,7 @@ from anora.spatial.lisa import (
     general_g,
     getis_ord,
     local_geary,
+    local_geary_mv,
     local_join_count,
     local_moran,
     local_moran_bv,
@@ -57,6 +58,12 @@ JC_NOTE = ("Local join count (Anselin and Li 2019): for each unit with a 1, how 
            "with the exact chance of that many or more if the 1s were scattered at random, adjusted for testing every "
            "unit. A join cluster shows where the 1s sit together, not why; it is not a finding until a conjecture, its "
            "sign stated first, is tested.")
+
+
+MV_GEARY_NOTE = ("Multivariate local Geary c (Anselin 2019, GeoDa's Multivariate Local Geary): each unit's squared "
+                 "differences from its neighbours on both variables, standardised, averaged; pseudo p-values from "
+                 "conditional permutations, adjusted for testing every unit. Like neighbours marks a unit close to its "
+                 "neighbours on the two together, unlike one far from them. It shows where, not why.")
 
 
 BV_NOTE = ("Bivariate local Moran's I: each unit's value of the first variable against its neighbours' mean of the "
@@ -333,8 +340,8 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
         raise ExploreError("perms: a whole number from 99 to 99999")
     if not 0 < alpha < 1:
         raise ExploreError("alpha: a number between 0 and 1")
-    if y is not None and stat != "moran":
-        raise ExploreError("a second variable is for local Moran's I only")
+    if y is not None and stat not in ("moran", "geary"):
+        raise ExploreError("a second variable is for local Moran's I or local Geary c only")
     vals = column(ctx, unit, x, tf)
     if per is not None:
         if y is not None or tf != "none":
@@ -366,6 +373,17 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     head = {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
             "stat": stat, "n": len(idx), "missing": len(vals) - len(idx), "w": nbw["w"], "alpha": alpha, "adjust": adjust,
             "per": None if per is None else {"key": per, "label": ctx.label(per)}}
+    if ys is not None and stat == "geary":
+        try:
+            g = local_geary_mv(np.column_stack([[vals[i] for i in idx], [ys[i] for i in idx]]), nbw["nb"], perms, seed,
+                               alpha, adjust)
+        except ValueError as err:
+            raise ExploreError(str(err)) from None
+        rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "y": ys[f], "c": num(g["c"][j]), "p": num(g["p"][j]),
+                 "p_adj": num(g["p_adj"][j]), "cluster": g["cluster"][j]} for j, f in enumerate(idx)]
+        counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("POS", "NEG", "ns", "isolate")}
+        return head | {"y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label}, "perms": perms, "seed": seed,
+                       "counts": counts, "rows": rows, "note": MV_GEARY_NOTE}
     if ys is not None:
         r = local_moran_bv([vals[i] for i in idx], [ys[i] for i in idx], nbw["nb"], perms, seed, alpha, adjust)
         rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "y": ys[f], "lag": num(r["lag"][j]),

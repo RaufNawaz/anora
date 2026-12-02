@@ -177,3 +177,15 @@ def test_local_join_count_matches_esda():
     assert set(r["cluster"]) <= {"join", "ns", "zero"}
     with pytest.raises(ValueError, match="0 or 1"):
         local_join_count([0, 2, 1], [[1], [0, 2], [1]])
+
+
+def test_multivariate_local_geary_matches_esda():
+    # esda 2.10's Geary_Local_MV (row-standardised rook 8 x 8 lattice, three variables, 99,999 permutations): the
+    # same c, and pseudo p within what two runs of 99,999 draws differ by.
+    from anora.spatial.lisa import local_geary_mv
+    ref = json.loads((Path(__file__).parent / "esda_geary_mv.json").read_text())
+    r = local_geary_mv(ref["X"], ref["nb"], perms=99999, adjust="none")
+    assert r["c"] == pytest.approx(ref["c"], rel=1e-10)
+    assert np.abs(r["p"] - np.array(ref["p_sim"])).max() < 0.01
+    with pytest.raises(ValueError, match="same value"):
+        local_geary_mv([[1, 2], [1, 3], [1, 4]], [[1], [0, 2], [1]])
