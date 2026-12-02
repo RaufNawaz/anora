@@ -74,9 +74,9 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.lm(id)` | LM tests for a spatial lag or error after an OLS test | nothing |
 | `.diagnostics(id)` | VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET of an OLS test | nothing |
 | `.predictions(id, x=0, points=25)` | the average prediction across explanatory variable x with a 95% band (margins, at()) | nothing |
+| `.export(out_dir, zip=False)` | `anora export` | out_dir (and out_dir.zip) |
 
 `curve`, `every_unit`, `lm`, `diagnostics` and `predictions` are refused while the plan blinds a variable of the test, as the page's are.
-| `.export(out_dir, zip=False)` | `anora export` | out_dir (and out_dir.zip) |
 
 `test` with keywords fills in the page's blank form (OLS, HC1, contiguity weights, 2,000
 permutations, 999 for Moran's I, seed 20261030, the finest unit that is not hexagons). Each variable
