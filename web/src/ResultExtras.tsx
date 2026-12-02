@@ -754,6 +754,9 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
                   <td className="num">{t.direct === null ? "—" : fn(t.direct, 3)}</td><td className="num">{t.indirect === null ? "—" : fn(t.indirect, 3)}</td></tr>);
             })}</tbody>
           </table>
+          <p className="note">Common factor test that each θ = −ρ b, when the Spatial Durbin model is the spatial error model
+            in another form (Burridge 1981, as spreg’s): χ² = {fn(d.sdm.comfac, 3)} on {d.sdm.terms.length} df, p {fp(d.sdm.p_comfac)}.
+            A small p says the neighbours’ averages carry more than the error model allows.</p>
           {Math.abs(d.sdm.rho) >= 1 && <p className="note">ρ lies outside (−1, 1): the Spatial Durbin model is not identified well by these data.</p>}
         </div>
       ) : <p className="note">The Spatial Durbin model could not be fitted: {d.sdm.error}.</p>}

@@ -228,3 +228,16 @@ def gm_error_het(y, X, nb: list[list[int]]) -> dict:
     z = d / np.sqrt(np.maximum(np.diag(V), 1e-300))
     return {"b": b.tolist(), "lam": lam, "V": V.tolist(), "z": z.tolist(), "p": [float(2 * norm.sf(abs(v))) for v in z],
             "at_bound": abs(lam) >= LAMBDA_BOUND - 1e-9}
+
+
+def common_factor(b, theta, rho: float, V) -> tuple[float, float]:
+    """The common factor test of a Spatial Durbin model (Burridge 1981; spreg's cfh_test): a Wald test that
+    theta = -rho b for every lagged variable, when the model is the spatial error model in disguise. b, theta: the
+    lagged variables' coefficients and their W x's; V: their covariance with rho, ordered b, theta, rho.
+    Returns (W, p), chi-squared with len(b) degrees of freedom."""
+    b, theta = np.asarray(b, dtype=np.float64), np.asarray(theta, dtype=np.float64)
+    m = len(b)
+    g = rho * b + theta
+    G = np.vstack([rho * np.eye(m), np.eye(m), b[None, :]])
+    w = float(g @ np.linalg.inv(G.T @ np.asarray(V) @ G) @ g)
+    return w, float(chi2.sf(w, m))

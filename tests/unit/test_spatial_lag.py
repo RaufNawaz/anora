@@ -96,6 +96,23 @@ def test_anselin_kelejian_matches_spreg():
         assert [r["ak"], r["p_ak"]] == pytest.approx(REF["ak"][key], rel=1e-9)
 
 
+@pytest.mark.parametrize("key", ["y", "error_y"])
+def test_common_factor_matches_spreg(key):
+    from anora.spatial.lag import common_factor
+    from anora.spatial.lmtests import _lag, _row_std
+    n = len(REF["y"])
+    y = REF["y"] if key == "y" else REF["error"]["y"]
+    X0 = np.array(REF["X"])
+    Wr = _row_std(REF["nb"], n)
+    X = np.column_stack([np.ones(n), X0, *[_lag(Wr, X0[:, j]) for j in range(2)]])
+    idx = [1, 2, 3, 4, 5]                              # b, theta, rho
+    for name, r in ((f"gm_{key}_None", gm_lag(y, X, REF["nb"])), (f"gm_{key}_white", gm_lag(y, X, REF["nb"], robust=True)),
+                    (f"ml_{key}", ml_lag(y, X, REF["nb"]))):
+        V = np.asarray(r["V"])[np.ix_(idx, idx)]
+        tol = 1e-9 if name.startswith("gm") else 1e-5     # spreg's ML stops its search at 1e-7
+        assert common_factor(r["b"][1:3], r["b"][3:5], r["rho"], V) == pytest.approx(REF["comfac"][name], rel=tol)
+
+
 def test_refusals():
     n = 10
     X = np.column_stack([np.ones(n), np.arange(n, dtype=float)])

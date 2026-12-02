@@ -737,6 +737,9 @@ def test_spatial_lag_refit(built, se):
     assert sd["rho"] == rd["rho"] and sd["terms"][0]["b"] == rd["b"][1] and sd["terms"][0]["theta"] == rd["b"][2]
     assert sd["terms"][0]["total"] == (None if abs(rd["rho"]) >= 1 else pytest.approx((rd["b"][1] + rd["b"][2]) / (1 - rd["rho"])))
     assert "I" in r["moran"]["sdm"]
+    from anora.spatial.lag import common_factor
+    Vr = np.asarray(rd["V"])[np.ix_([1, 2, 3], [1, 2, 3])]
+    assert [sd["comfac"], sd["p_comfac"]] == list(common_factor(rd["b"][1:2], rd["b"][2:3], rd["rho"], Vr))
     # direct and indirect: the total split by tr((I - rho W)^-1) / n, checked against a dense inverse
     Sinv = np.linalg.inv(np.eye(cj["n"]) - r["rho"] * np.asarray(_dense(nb1, cj["n"])))
     assert t["direct"] == pytest.approx(np.trace(Sinv) / cj["n"] * t["b"], rel=1e-9)
