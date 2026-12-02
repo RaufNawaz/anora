@@ -332,6 +332,9 @@ export const api = {
   amendPlan: (reason: string, plan?: PlanBody) => send<{ event: PlanEvent; state: PlanState }>("POST", "/api/plan/amend", { reason, plan }),
   runPlan: () => send<{ jobs: { plan_id: string; job: string }[]; done: string[] }>("POST", "/api/plan/run"),
   planText: (what: "report" | "export", format: string) => request<string>("GET", planUrl(what, format), {}, REQUEST_LIMIT_MS, true),
+  // Exploration (src/anora/server/explore_routes.py; Explore.tsx).
+  explore: (q: { unit: string; x: string; tfx: string; y?: string; tfy?: string }) =>
+    get<Exploration>(`/api/explore?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`),
   // Referee rounds (src/anora/server/rounds_routes.py; Rounds.tsx).
   rounds: () => get<Rounds>("/api/rounds"),
   openRound: (title: string) => send<RoundEvent>("POST", "/api/rounds", { title }),
@@ -439,6 +442,15 @@ export interface PlanBody { title: string; authors: string; known: string; blind
 export interface PlanState {
   exists: boolean; sealed: boolean; sha256: string | null; sealed_sha256: string | null; modified: boolean;
   sealed_at: string | null; sealed_by: string | null; seal_hash: string | null; amendments: number; blinded: string[];
+}
+export interface ExploreVar {
+  key: string; tf: string; label: string; n: number; missing: number; mean?: number; sd?: number | null; min?: number;
+  q25?: number; median?: number; q75?: number; max?: number; bins: { lo: number; hi: number; n: number }[];
+}
+export interface ExplorePair { id: string; name: string; x: number; y: number }
+export interface Exploration {
+  unit: string; units: string; n_units: number; note: string; x: ExploreVar; y?: ExploreVar; pairs?: ExplorePair[];
+  n_pairs?: number; r?: number | null; rho?: number | null;
 }
 export interface PlanView { plan: Plan | null; state: PlanState; pending: string[]; done: string[] }
 export interface PlanEvent { event: string; ts: string; by: string; hash: string; plan_sha256: string; n_planned: number }

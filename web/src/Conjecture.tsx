@@ -15,12 +15,13 @@ import Log from "./Log";
 import PaperView from "./Paper";
 import PlanView, { addToPlan } from "./Plan";
 import RoundsView from "./Rounds";
+import ExploreView from "./Explore";
 import type { ResidualMap } from "./ResultExtras";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";
 import "./conjecture.css";
 
-export type View = "test" | "result" | "curve" | "log" | "paper" | "plan" | "rounds";
+export type View = "explore" | "test" | "result" | "curve" | "log" | "paper" | "plan" | "rounds";
 
 /** What the command palette asks of the sheet: a view, and an action there; `n` makes each new. */
 export interface CjStart { view: View; action?: "every" | "residual" | "rerun"; n: number }
@@ -31,7 +32,7 @@ const SIGNS: { value: Sign; text: string }[] = [
   { value: "0", text: "no prediction (exploratory)" },
 ];
 
-const TF_TEXT: Record<string, string> = {
+export const TF_TEXT: Record<string, string> = {
   none: "as it is", log1p: "log(1 + x)", z: "z-score", log1p_z: "z-score of log(1 + x)", asinh: "asinh", asinh_z: "z-score of asinh",
 };
 
@@ -101,6 +102,10 @@ export function ConjectureSheet(props: {
   }, []);
   useEffect(() => {
     body.current?.closest(".sheet-body")?.scrollTo?.({ top: 0 });
+    // On a phone the views scroll sideways: keep the one shown in sight (a palette command can pick any).
+    const b = body.current?.closest(".sheet")?.querySelector<HTMLElement>('.cj-view[aria-pressed="true"]');
+    const row = b?.parentElement;
+    if (b && row) row.scrollTo?.({ left: row.scrollLeft + b.getBoundingClientRect().left - row.getBoundingClientRect().left - 24 });
   }, [view, shown]);
 
   // A request from the palette: its view, on the test shown (else the latest that ran), and its action.
@@ -119,7 +124,7 @@ export function ConjectureSheet(props: {
 
   const entry = log?.entries.find((e) => e.id === shown) ?? null;
   const ran = entry && !entry.error ? entry : null;
-  const title = view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : view === "curve" ? "Specification curve"
+  const title = view === "explore" ? "Explore the data" : view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : view === "curve" ? "Specification curve"
     : view === "paper" ? "Paper outputs" : view === "plan" ? "Pre-registration" : view === "rounds" ? "Referee rounds"
     : entry ? `Test #${entry.id}` : "Result";
   const kicker = log ? `Conjectures: ${count(log.n)} in the log` : "Conjectures";
@@ -139,6 +144,7 @@ export function ConjectureSheet(props: {
         closeLabel="Close the conjectures sheet" onClose={props.onClose} size={props.size} what="conjectures sheet"
         extra={
           <div className="cj-views" role="group" aria-label="Show">
+            <button type="button" className="cj-view" aria-pressed={view === "explore"} onClick={() => go("explore")}>Explore</button>
             <button type="button" className="cj-view" aria-pressed={view === "test"} onClick={() => go("test")}>Test</button>
             <button type="button" className="cj-view" aria-pressed={view === "result"} disabled={!entry} onClick={() => go("result")}>
               Result{entry ? ` #${entry.id}` : ""}</button>
@@ -152,6 +158,9 @@ export function ConjectureSheet(props: {
         } />}>
       <div ref={body}>
         <div key={view === "result" || view === "curve" ? `${view}-${shown}` : view} className="cj-pane">
+          {view === "explore" && (varsError
+            ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
+            : !vars ? <Skeleton rows={5} /> : <ExploreView vars={vars} announce={props.announce} />)}
           {view === "test" && (varsError
             ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
             : !vars ? <><p className="visually-hidden">Reading the project's variables.</p><Skeleton rows={5} /></>
@@ -495,7 +504,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
   );
 }
 
-function groupBy(xs: CjVariable[]): [string, CjVariable[]][] {
+export function groupBy(xs: CjVariable[]): [string, CjVariable[]][] {
   const m = new Map<string, CjVariable[]>();
   for (const x of xs) m.set(x.group, [...(m.get(x.group) ?? []), x]);
   return [...m.entries()];

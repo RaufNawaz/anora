@@ -282,7 +282,9 @@
   .cj-open { padding: 0 10px; width: var(--control-h); }
   .cj-open svg { display: block; }
   .cj-open-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .cj-view { min-height: 44px; }
+  .cj-view { min-height: 44px; flex: 0 0 auto; padding: 2px 10px; }
+  /* Eight views: one row that scrolls sideways, not three rows of buttons. */
+  .cj-views { display: flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .cj-log-actions .link { min-height: 44px; }
 }
 @media (pointer: coarse) {

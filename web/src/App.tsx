@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Blend, ChartSpline, Check, Download, FileText, FileUp, Grid3x3, History, Hexagon, ImageDown, Layers, Link2, ListChecks, Lock, Map as MapIcon, MessageSquare, MapPin, Moon, Package, Plus, Route, Search, Sigma, Sun, TableProperties } from "lucide-react";
+import { Blend, ChartScatter, ChartSpline, Check, Download, FileText, FileUp, Grid3x3, History, Hexagon, ImageDown, Layers, Link2, ListChecks, Lock, Map as MapIcon, MessageSquare, MapPin, Moon, Package, Plus, Route, Search, Sigma, Sun, TableProperties } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { ConjectureSheet, type CjStart } from "./Conjecture";
@@ -1345,6 +1345,7 @@ export default function App() {
     { id: "do:log-csv", group: "Conjectures", label: "Export the log as CSV", icon: <Download size={15} />, run: () => download(logExportUrl("csv")) },
     { id: "do:log-md", group: "Conjectures", label: "Export the log as Markdown", icon: <Download size={15} />, run: () => download(logExportUrl("md")) },
     { id: "do:log-json", group: "Conjectures", label: "Export the log as JSON", icon: <Download size={15} />, run: () => download(logExportUrl("json")) },
+    { id: "do:explore", group: "Conjectures", label: "Explore the data", hint: "a distribution, or two variables against each other; no test", icon: <ChartScatter size={15} />, run: () => openCj({ view: "explore" }) },
     { id: "do:paper", group: "Conjectures", label: "Paper outputs", hint: "table, appendix, methods, numbers: LaTeX, Markdown, Word", icon: <FileText size={15} />, run: () => openCj({ view: "paper" }) },
     { id: "do:plan", group: "Conjectures", label: "Pre-registration plan", hint: "draft, seal, run, deviations report, export for OSF", icon: <Lock size={15} />, run: () => openCj({ view: "plan" }) },
     { id: "do:rounds", group: "Conjectures", label: "Referee rounds", hint: "requests, the tests that answer them, the response table", icon: <MessageSquare size={15} />, run: () => openCj({ view: "rounds" }) },

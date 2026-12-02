@@ -110,3 +110,34 @@
 .round-pick { flex: 1 1 100%; margin-top: 6px; }
 .round-pick .paper-options { max-height: 200px; overflow: auto; }
 .rounds .field input, .rounds .field textarea { width: 100%; }
+
+/* --- exploration (Explore.tsx) ------------------------------------------------------------------ */
+
+/* The one mark colour: the accent in light; a step darker than the dark accent so it sits in the chart band. */
+.ex { --ex-mark: var(--accent); }
+:root[data-theme="dark"] .ex { --ex-mark: #4d94ff; }
+.ex-picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
+.ex-pick { display: flex; gap: 6px; }
+.ex-pick > select:first-child { flex: 1 1 auto; min-width: 0; }
+.ex-pick .cj-tf { flex: 0 1 auto; max-width: 45%; }
+.ex-result { margin-top: 14px; }
+.ex-summary { font-weight: 500; margin-bottom: 6px; }
+.ex-plot { position: relative; margin: 6px 0 10px; touch-action: pan-y; }
+.ex-plot svg { display: block; }
+.ex-axis line { stroke: var(--border); stroke-width: 1; }
+.ex-axis text { fill: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ex-axis .ex-axis-name { fill: var(--text); font-size: 12px; font-weight: 500; }
+.ex-base { stroke: var(--text-muted); stroke-width: 1; }
+.ex-bar { fill: var(--ex-mark); }
+.ex-bar.ex-on { fill: color-mix(in srgb, var(--ex-mark) 70%, var(--surface)); }
+.ex-hit { fill: transparent; }
+.ex-dots circle { fill: var(--ex-mark); fill-opacity: 0.8; stroke: var(--surface); stroke-width: 1; }
+.ex-on-dot { fill: none; stroke: var(--text); stroke-width: 2; }
+.ex-tip {
+  position: absolute; transform: translate(-50%, -100%); pointer-events: none; z-index: 2; white-space: nowrap;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 6px 8px; font-size: var(--fs-xs); font-variant-numeric: tabular-nums;
+}
+.ex-tip-head { font-weight: 600; }
+.ex-stats td.num { font-variant-numeric: tabular-nums; }
+.ex-csv { margin-top: 8px; display: inline-flex; gap: 6px; align-items: center; }

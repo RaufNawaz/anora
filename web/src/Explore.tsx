@@ -1,0 +1,288 @@
+// Exploration (src/anora/analysis/explore.py, served by src/anora/server/explore_routes.py): one variable's
+// distribution at a unit, or two against each other, before a conjecture is written. Descriptive only: no p-value
+// (the server's note says why), and a planned outcome is withheld while the plan is blinded (the server refuses it;
+// the lists say so before it is picked).
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { Download } from "lucide-react";
+import { api, type Exploration, type ExplorePair, type ExploreVar, type Variables } from "./api";
+import { groupBy, TF_TEXT } from "./Conjecture";
+import { capitalise, count } from "./format";
+import { Failure, Skeleton } from "./Panels";
+import { fn, termName } from "./ResultCard";
+import { useWidth } from "./ResultExtras";
+import "./outputs.css";
+
+interface Pick { key: string; tf: string }
+
+const minus = (s: string) => s.replace(/^-/, "−");
+
+/** Round axis ticks: about n of them, steps of 1, 2 or 5 times a power of ten. */
+function ticks(lo: number, hi: number, n = 5): number[] {
+  const span = hi - lo || Math.abs(hi) || 1;
+  const mag = 10 ** Math.floor(Math.log10(span / n));
+  const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => span / s <= n) ?? 10 * mag;
+  const out: number[] = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi + step * 1e-9; t += step) out.push(Number(t.toPrecision(12)));
+  return out;
+}
+
+const tickFmt = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
+const tickFmtBig = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+function tick(t: number, top: number): string {
+  return minus((Math.abs(top) >= 1e4 ? tickFmtBig : tickFmt).format(t));
+}
+
+export default function ExploreView(props: { vars: Variables; announce: (t: string) => void }) {
+  const v = props.vars;
+  const [unit, setUnit] = useState(() => (v.units.find((u) => u.key !== "hex") ?? v.units[0])?.key ?? "");
+  const here = v.variables.filter((z) => z.units.includes(unit));
+  const [x, setX] = useState<Pick>(() => ({ key: here[0]?.key ?? "", tf: "none" }));
+  const [y, setY] = useState<Pick>({ key: "", tf: "none" });
+  const [blinded, setBlinded] = useState<string[]>([]);
+  const [data, setData] = useState<Exploration | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const asked = useRef(0);
+  const label = (k: string) => v.variables.find((z) => z.key === k)?.label ?? k;
+
+  useEffect(() => {
+    api.plan().then((p) => setBlinded(p.state.blinded)).catch(() => setBlinded([]));
+  }, []);
+  // A unit without the chosen variables: the first that is there, and no second.
+  useEffect(() => {
+    if (!here.some((z) => z.key === x.key)) setX({ key: here[0]?.key ?? "", tf: "none" });
+    if (y.key && !here.some((z) => z.key === y.key)) setY({ key: "", tf: "none" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unit]);
+
+  async function load() {
+    if (!x.key || !here.some((z) => z.key === x.key)) return;
+    const n = ++asked.current;
+    setError(null);
+    try {
+      const d = await api.explore({ unit, x: x.key, tfx: x.tf, ...(y.key ? { y: y.key, tfy: y.tf } : {}) });
+      if (n !== asked.current) return;
+      setData(d);
+      props.announce(d.y ? `${count(d.n_pairs ?? 0)} ${d.units} with both values.` : `${count(d.x.n)} ${d.units} with a value.`);
+    } catch (e) {
+      if (n !== asked.current) return;
+      setData(null);
+      setError(capitalise((e as Error).message));
+    }
+  }
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unit, x.key, x.tf, y.key, y.tf]);
+
+  const options = (skip: string) => groupBy(here.filter((z) => z.key !== skip)).map(([g, xs]) => (
+    <optgroup key={g} label={g}>
+      {xs.map((z) => (
+        <option key={z.key} value={z.key} disabled={blinded.includes(z.key)}>
+          {z.label}{blinded.includes(z.key) ? " (blinded until the plan is sealed)" : ""}
+        </option>
+      ))}
+    </optgroup>
+  ));
+  const tfSelect = (p: Pick, set: (p: Pick) => void, id: string) => (
+    <select id={id} className="cj-tf" value={p.tf} disabled={!p.key} aria-label={`Transform of ${label(p.key)}`}
+      onChange={(e) => set({ ...p, tf: e.target.value })}>
+      {v.transforms.map((t) => <option key={t} value={t}>{TF_TEXT[t] ?? t}</option>)}
+    </select>
+  );
+
+  return (
+    <section className="ex cj-form" aria-labelledby="ex-title">
+      <h3 id="ex-title" className="visually-hidden">Explore the data</h3>
+      <p className="note">Look at a variable, or two against each other, before writing a conjecture. Nothing here is
+        logged or tested.{blinded.length > 0 && ` The plan blinds ${blinded.map(label).join(", ")} until it is sealed.`}</p>
+      <div className="ex-picks">
+        <div className="field">
+          <label htmlFor="ex-unit">Unit</label>
+          <select id="ex-unit" value={unit} onChange={(e) => setUnit(e.target.value)}>
+            {v.units.map((u) => <option key={u.key} value={u.key}>{capitalise(u.plural)} ({count(u.n)})</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="ex-x">{y.key ? "Across (x)" : "Variable"}</label>
+          <div className="ex-pick">
+            <select id="ex-x" value={x.key} onChange={(e) => setX({ key: e.target.value, tf: x.tf })}>{options(y.key)}</select>
+            {tfSelect(x, setX, "ex-tfx")}
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="ex-y">Against (y)</label>
+          <div className="ex-pick">
+            <select id="ex-y" value={y.key} onChange={(e) => setY({ key: e.target.value, tf: y.tf })}>
+              <option value="">nothing: its distribution</option>
+              {options(x.key)}
+            </select>
+            {tfSelect(y, setY, "ex-tfy")}
+          </div>
+        </div>
+      </div>
+      {error ? <Failure text={error} onRetry={() => void load()} />
+        : !data ? <Skeleton rows={4} />
+          : <Result d={data} />}
+    </section>
+  );
+}
+
+function Result({ d }: { d: Exploration }) {
+  const name = (s: ExploreVar) => termName(s.label, s.tf);
+  return (
+    <div className="ex-result">
+      {d.y && d.pairs
+        ? <>
+          <p className="ex-summary">
+            {d.r == null ? `Too few ${d.units} with two varying values for a correlation.`
+              : <>Pearson’s r = {fn(d.r, 2)}, Spearman’s ρ = {fn(d.rho, 2)}, over {count(d.n_pairs ?? 0)} {d.units} with both values.</>}
+          </p>
+          <Scatter d={d} />
+        </>
+        : <Histogram s={d.x} units={d.units} />}
+      <p className="note">{d.note}</p>
+      <div className="cj-table-wrap">
+        <table className="cj-table ex-stats">
+          <thead><tr><th scope="col"><span className="visually-hidden">Statistic</span></th><th scope="col">{name(d.x)}</th>{d.y && <th scope="col">{name(d.y)}</th>}</tr></thead>
+          <tbody>
+            {([["n", "units with a value"], ["missing", "no value"], ["mean", "mean"], ["sd", "standard deviation"], ["min", "minimum"],
+              ["q25", "25th percentile"], ["median", "median"], ["q75", "75th percentile"], ["max", "maximum"]] as const).map(([k, t]) => (
+              <tr key={k}>
+                <th scope="row">{t}</th>
+                {[d.x, d.y].filter((s): s is ExploreVar => !!s).map((s) => (
+                  <td key={s.key} className="num">{k === "n" || k === "missing" ? count(s[k]) : fn(s[k])}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {d.pairs && <a className="btn btn-small ex-csv" href={csvUrl(d)} download={`${d.x.key}-${d.y?.key}-${d.unit}.csv`}>
+        <Download size={14} aria-hidden="true" /> Every {d.units.replace(/s$/, "")}’s pair (CSV)</a>}
+    </div>
+  );
+}
+
+function csvUrl(d: Exploration): string {
+  const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const rows = [["id", "name", termName(d.x.label, d.x.tf), termName(d.y!.label, d.y!.tf)].map(q).join(","), ...(d.pairs ?? []).map((p) => [p.id, p.name, p.x, p.y].map((c) => q(String(c))).join(","))];
+  return URL.createObjectURL(new Blob([rows.join("\n") + "\n"], { type: "text/csv" }));
+}
+
+// --- the charts ---------------------------------------------------------------------------------
+
+interface Tip { left: number; top: number; lines: string[] }
+
+function TipBox({ tip, W }: { tip: Tip | null; W: number }) {
+  return tip && (
+    <div className="ex-tip" role="presentation" style={{ left: Math.min(Math.max(tip.left, 90), W - 90), top: tip.top }}>
+      {tip.lines.map((l, i) => <div key={i} className={i ? "" : "ex-tip-head"}>{l}</div>)}
+    </div>
+  );
+}
+
+const L = 48, R = 12, T = 10, B = 34;
+
+function Histogram({ s, units }: { s: ExploreVar; units: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const W = useWidth(box);
+  const [tip, setTip] = useState<Tip | null>(null);
+  const [on, setOn] = useState<number | null>(null);
+  const H = Math.min(260, Math.max(180, W * 0.45));
+  const bins = s.bins;
+  if (!bins.length) return <p className="note">No {units} have a value.</p>;
+  const x0 = bins[0]!.lo, x1 = bins[bins.length - 1]!.hi;
+  const top = Math.max(...bins.map((b) => b.n));
+  const yt = ticks(0, top, 4).filter((t) => Number.isInteger(t));
+  const y1 = Math.max(top, yt[yt.length - 1] ?? top);
+  const sx = (v: number) => L + ((v - x0) / (x1 - x0 || 1)) * (W - L - R);
+  const sy = (v: number) => T + (1 - v / (y1 || 1)) * (H - T - B);
+  const xt = ticks(x0, x1, W < 520 ? 4 : 6).filter((t) => t >= x0 && t <= x1);
+  const name = termName(s.label, s.tf);
+  const show = (i: number, e: PointerEvent) => {
+    const b = bins[i]!;
+    const r = box.current!.getBoundingClientRect();
+    setOn(i);
+    setTip({ left: e.clientX - r.left, top: sy(b.n) - 8,
+      lines: [`${fn(b.lo)} to ${fn(b.hi)}`, `${count(b.n)} ${b.n === 1 ? units.replace(/s$/, "") : units}`] });
+  };
+  return (
+    <div className="ex-plot" ref={box} onPointerLeave={() => { setTip(null); setOn(null); }}>
+      {W > 0 && (
+        <svg width={W} height={H} role="img" aria-labelledby="ex-h-title ex-h-desc">
+          <title id="ex-h-title">{`Distribution of ${name} over ${count(s.n)} ${units}`}</title>
+          <desc id="ex-h-desc">{`${bins.length} bins from ${fn(x0)} to ${fn(x1)}; the tallest holds ${count(top)} ${units}. The table below gives the quartiles.`}</desc>
+          <g className="ex-axis">
+            {yt.map((t) => <g key={t}><line x1={L} x2={W - R} y1={sy(t)} y2={sy(t)} /><text x={L - 6} y={sy(t) + 4} textAnchor="end">{tick(t, y1)}</text></g>)}
+            {xt.map((t) => <text key={t} x={sx(t)} y={H - B + 16} textAnchor="middle">{tick(t, Math.max(Math.abs(x0), Math.abs(x1)))}</text>)}
+            <text className="ex-axis-name" x={L + (W - L - R) / 2} y={H - 4} textAnchor="middle">{name}</text>
+          </g>
+          {bins.map((b, i) => {
+            const xa = sx(b.lo) + 1, xb = sx(b.hi) - 1, w = Math.max(1, xb - xa), ya = sy(b.n), yb = sy(0);
+            const rr = Math.min(4, w / 2, yb - ya);
+            return (
+              <g key={i}>
+                {b.n > 0 && <path className={`ex-bar${on === i ? " ex-on" : ""}`}
+                  d={`M${xa},${yb}V${ya + rr}Q${xa},${ya} ${xa + rr},${ya}H${xa + w - rr}Q${xa + w},${ya} ${xa + w},${ya + rr}V${yb}Z`} />}
+                <rect className="ex-hit" x={xa - 1} y={T} width={w + 2} height={H - T - B} onPointerMove={(e) => show(i, e)} onPointerDown={(e) => show(i, e)} />
+              </g>
+            );
+          })}
+          <line className="ex-base" x1={L} x2={W - R} y1={sy(0)} y2={sy(0)} />
+        </svg>
+      )}
+      <TipBox tip={tip} W={W} />
+    </div>
+  );
+}
+
+function Scatter({ d }: { d: Exploration }) {
+  const box = useRef<HTMLDivElement>(null);
+  const W = useWidth(box);
+  const [on, setOn] = useState<ExplorePair | null>(null);
+  const pairs = d.pairs ?? [];
+  const H = Math.min(420, Math.max(240, W * 0.62));
+  if (!pairs.length) return <p className="note">No {d.units} have both values.</p>;
+  const xs = pairs.map((p) => p.x), ys = pairs.map((p) => p.y);
+  const pad = (lo: number, hi: number): [number, number] => { const m = (hi - lo || 1) * 0.04; return [lo - m, hi + m]; };
+  const [x0, x1] = pad(Math.min(...xs), Math.max(...xs));
+  const [y0, y1] = pad(Math.min(...ys), Math.max(...ys));
+  const sx = (v: number) => L + ((v - x0) / (x1 - x0)) * (W - L - R);
+  const sy = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+  const xt = ticks(x0, x1, W < 520 ? 4 : 6).filter((t) => t >= x0 && t <= x1);
+  const yt = ticks(y0, y1, 5).filter((t) => t >= y0 && t <= y1);
+  const r = pairs.length > 2000 ? 2.5 : 4;
+  const xn = termName(d.x.label, d.x.tf), yn = termName(d.y!.label, d.y!.tf);
+  // The nearest unit within 16px of the pointer (a scan: a few thousand units at most).
+  const find = (e: PointerEvent) => {
+    const b = box.current!.getBoundingClientRect();
+    const px = e.clientX - b.left, py = e.clientY - b.top;
+    let best: ExplorePair | null = null, bd = 16 * 16;
+    for (const p of pairs) {
+      const dd = (sx(p.x) - px) ** 2 + (sy(p.y) - py) ** 2;
+      if (dd < bd) { bd = dd; best = p; }
+    }
+    setOn(best);
+  };
+  return (
+    <div className="ex-plot" ref={box} onPointerMove={find} onPointerDown={find} onPointerLeave={() => setOn(null)}>
+      {W > 0 && (
+        <svg width={W} height={H} role="img" aria-labelledby="ex-s-title ex-s-desc">
+          <title id="ex-s-title">{`${yn} against ${xn}, ${count(pairs.length)} ${d.units}`}</title>
+          <desc id="ex-s-desc">{`Each dot is one of the ${d.units}. ${d.r == null ? "" : `Pearson's r is ${fn(d.r, 2)}. `}Every pair is in the CSV below.`}</desc>
+          <g className="ex-axis">
+            {yt.map((t) => <g key={`y${t}`}><line x1={L} x2={W - R} y1={sy(t)} y2={sy(t)} /><text x={L - 6} y={sy(t) + 4} textAnchor="end">{tick(t, Math.max(Math.abs(y0), Math.abs(y1)))}</text></g>)}
+            {xt.map((t) => <text key={`x${t}`} x={sx(t)} y={H - B + 16} textAnchor="middle">{tick(t, Math.max(Math.abs(x0), Math.abs(x1)))}</text>)}
+            <text className="ex-axis-name" x={L + (W - L - R) / 2} y={H - 4} textAnchor="middle">{xn}</text>
+            <text className="ex-axis-name" x={12} y={T + 2} transform={`rotate(-90 12 ${T + 2})`} textAnchor="end">{yn}</text>
+          </g>
+          <g className="ex-dots">
+            {pairs.map((p) => <circle key={p.id} cx={sx(p.x)} cy={sy(p.y)} r={r} />)}
+          </g>
+          {on && <circle className="ex-on-dot" cx={sx(on.x)} cy={sy(on.y)} r={r + 2} />}
+        </svg>
+      )}
+      <TipBox tip={on && { left: sx(on.x), top: sy(on.y) - r - 6, lines: [on.name, `${xn}: ${fn(on.x)}`, `${yn}: ${fn(on.y)}`] }} W={W} />
+    </div>
+  );
+}
