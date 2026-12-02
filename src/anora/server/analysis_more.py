@@ -15,6 +15,8 @@
                                          benchmarks: [{key, tf, r2dxj_x, r2yxj_dx, bounds: [{k, r2dz_x, r2yz_dx,
                                          b, se, t, lo, hi}]}]}]}: omitted-variable sensitivity of an OLS test
                                          (Cinelli and Hazlett 2020), classical standard errors; 409 for Poisson
+    GET  /api/analyses/{id}/avplot?x=0   {id, unit, n, key, tf, b, points: [{id, name, x, y}]}: the added-variable
+                                         plot of an OLS test (the slope is the coefficient); 409 for Poisson
     GET  /api/analyses/{id}/wildboot?x=0 {id, unit, n, key, tf, t, p, B, G, enumerated, seed}: the wild cluster
                                          bootstrap p (WCR, Rademacher) of a clustered OLS test; 409 otherwise
     GET  /api/analyses/{id}/predictions?x=0&points=25
@@ -151,6 +153,16 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         e, ctx = current(id_)
         try:
             return _json(more.sensitivity_of(ctx, e))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/avplot")
+    def avplot(id_: str, x: int = 0):
+        e, ctx = current(id_)
+        if not 0 <= x < len(e["spec"]["x"]):
+            raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
+        try:
+            return _json(more.avplot_of(ctx, e, x))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

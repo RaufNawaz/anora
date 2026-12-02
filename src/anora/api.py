@@ -500,6 +500,16 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def avplot(self, id_: int | str, x: int = 0) -> dict:
+        """The added-variable plot's points of an OLS test's explanatory variable x; the slope is its coefficient
+        (GET /api/analyses/{id}/avplot)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.avplot_of(ctx, e, x)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def wildboot(self, id_: int | str, x: int = 0, B: int = 9999, seed: int = 1) -> dict:
         """The wild cluster bootstrap p (WCR, Rademacher; exact by enumeration when 2^G <= B) of a clustered OLS
         test's explanatory variable x (GET /api/analyses/{id}/wildboot)."""

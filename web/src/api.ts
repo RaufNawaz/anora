@@ -323,6 +323,7 @@ export const api = {
   // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
   residuals: (id: TestId) => get<Residuals>(`/api/analyses/${id}/units`),
   lmTests: (id: TestId) => get<LmTests>(`/api/analyses/${id}/lm`),
+  avplot: (id: TestId, x: number) => get<AvPlot>(`/api/analyses/${id}/avplot?x=${x}`),
   wildboot: (id: TestId, x: number) => get<WildBoot>(`/api/analyses/${id}/wildboot?x=${x}`),
   sensitivity: (id: TestId) => get<Sensitivity>(`/api/analyses/${id}/sensitivity`),
   predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
@@ -490,6 +491,7 @@ export interface PlanEvent { event: string; ts: string; by: string; hash: string
 export interface Flag { key: string; severity: "warning" | "note"; term: string; text: string }
 export interface LmTest { stat: Num; df: number; p: Num }
 export interface LmTests { id: TestId; unit: string; n: number; k: number; w: string; isolates: number; tests: LmSet; others: { w: string; isolates: number; tests: LmSet }[] }
+export interface AvPlot { id: TestId; unit: string; n: number; key: string; tf: string; b: number; points: { id: string; name: string; x: number; y: number }[] }
 export interface WildBoot { id: TestId; unit: string; n: number; key: string; tf: string; t: number; p: number; B: number; G: number; enumerated: boolean; seed: number }
 export interface SensBound { k: number; r2dz_x: number | null; r2yz_dx: number | null; b: number | null; se: number | null; t: number | null; lo: number | null; hi: number | null }
 export interface Sensitivity {

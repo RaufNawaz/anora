@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Entry, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -312,6 +312,78 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
         an assumption of plain OLS looks strained here; it does not say what to change, and none of these checks
         says why.</p>
     </>
+  );
+}
+
+/** The added-variable plot (GET /api/analyses/{id}/avplot): the outcome against one explanatory variable, both with
+ * every other regressor partialled out; its slope is the coefficient. */
+export function AvPlotPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const xs = props.e.spec.x;
+  const [x, setX] = useState(0);
+  const [d, setD] = useState<AvPlot | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setX(0); }, [props.e.id]);
+  const load = (i: number) => {
+    setX(i);
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.avplot(id, i).then((r) => { if (r.id === shown.current) setD(r); })
+      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={() => load(x)} />;
+  const pick = xs.length > 1 && (
+    <select className="cj-tf" value={x} disabled={busy} aria-label="Added-variable plot of" onChange={(ev) => load(Number(ev.target.value))}>
+      {xs.map((v, i) => <option key={`${v.key}-${v.tf}`} value={i}>{termName(props.label(v.key), v.tf)}</option>)}
+    </select>
+  );
+  if (!d) return <div className="cj-actions">{pick}<button type="button" className="btn btn-small" disabled={busy} onClick={() => load(x)}>
+    {busy ? "Computing…" : "Added-variable plot"}</button></div>;
+  const xName = termName(props.label(d.key), d.tf);
+  return (
+    <>
+      {pick && <div className="cj-actions">{pick}</div>}
+      <AvScatter d={d} xName={xName} yName={props.e.spec.y ? termName(props.label(props.e.spec.y.key), props.e.spec.y.tf) : "Outcome"} />
+      <p className="note">Each dot is one of the {count(d.n)} units: the outcome and {xName}, each with the other regressors
+        {props.e.spec.fe ? " and the fixed effects" : ""} partialled out (Stata's avplot). The line's slope, {fn(d.b, 3)}, is the
+        test's coefficient; a dot far from the rest moves it most.</p>
+    </>
+  );
+}
+
+function AvScatter(props: { d: AvPlot; xName: string; yName: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const W = useWidth(box);
+  const H = 220;
+  const P = props.d.points;
+  const pad = { l: 56, r: 10, t: 10, b: 30 };
+  const xsv = P.map((p) => p.x), ysv = P.map((p) => p.y);
+  const x0 = Math.min(...xsv), x1 = Math.max(...xsv), y0 = Math.min(...ysv), y1 = Math.max(...ysv);
+  const sx = (v: number) => pad.l + ((v - x0) / (x1 - x0 || 1)) * (W - pad.l - pad.r);
+  const sy = (v: number) => pad.t + ((y1 - v) / (y1 - y0 || 1)) * (H - pad.t - pad.b);
+  const dots = P.map((p) => `M${sx(p.x).toFixed(1)} ${sy(p.y).toFixed(1)}h0`).join("");
+  const clampY = (v: number) => Math.max(y0, Math.min(y1, v));
+  return (
+    <div className="cj-plot" ref={box}>
+      {W > 0 && P.length > 0 && (
+        <svg width={W} height={H} role="img" aria-labelledby="cj-av-title cj-av-desc">
+          <title id="cj-av-title">{`${props.yName} against ${props.xName}, the other regressors partialled out`}</title>
+          <desc id="cj-av-desc">{`${P.length} points; the fitted line has slope ${fn(props.d.b, 3)}.`}</desc>
+          <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
+          <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />
+          {[y1, y0].map((v, i) => <text key={i} className="plot-tick" x={pad.l - 6} y={sy(v) + 4} textAnchor="end">{fn(v, 2)}</text>)}
+          <text className="plot-tick" x={pad.l} y={H - 12} textAnchor="start">{fn(x0, 2)}</text>
+          <text className="plot-tick" x={W - pad.r} y={H - 12} textAnchor="end">{fn(x1, 2)}</text>
+          <text className="plot-label" x={(pad.l + W - pad.r) / 2} y={H - 12} textAnchor="middle">{props.xName} | others</text>
+          <text className="plot-label" x={12} y={(pad.t + H - pad.b) / 2} textAnchor="middle" transform={`rotate(-90 12 ${(pad.t + H - pad.b) / 2})`}>{props.yName} | others</text>
+          <path className="plot-dots" d={dots} />
+          <line className="plot-line" x1={sx(x0)} y1={sy(clampY(props.d.b * x0))} x2={sx(x1)} y2={sy(clampY(props.d.b * x1))} />
+        </svg>
+      )}
+    </div>
   );
 }
 

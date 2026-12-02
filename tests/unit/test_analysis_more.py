@@ -113,7 +113,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert 0 <= dg["bp"]["p"] <= 1 and dg["reset"]["df"][0] == 3
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
-    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot"):    # the outcome is blinded now
+    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot"):    # blinded now
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -158,6 +158,18 @@ def test_sensitivity_from_the_refit(client):
     bm = row["benchmarks"][0]
     assert bm["key"] == "lights" and [x["k"] for x in bm["bounds"]] == [1, 2, 3]
     assert bm["bounds"][0]["b"] == pytest.approx(bound(row["b"], row["se"], d["df"], bm["r2dxj_x"], bm["r2yxj_dx"])["b"])
+
+
+def test_added_variable_plot_has_the_coefficient_as_its_slope(client):
+    root, c = client
+    i = run(c)
+    d = c.get(f"/api/analyses/{i}/avplot").json()
+    e = next(x for x in read_log(root) if x["id"] == i)
+    b = next(t for t in e["terms"] if t["role"] == "x")["b"]
+    xs, ys = np.array([p["x"] for p in d["points"]]), np.array([p["y"] for p in d["points"]])
+    assert len(xs) == e["n"] == d["n"] and abs(xs.mean()) < 1e-9                      # partialled on the intercept
+    assert d["b"] == pytest.approx(b, rel=1e-9) and np.polyfit(xs, ys, 1)[0] == pytest.approx(b, rel=1e-9)
+    assert c.get(f"/api/analyses/{i}/avplot?x=1").status_code == 422
 
 
 def test_wild_cluster_bootstrap_of_a_clustered_test(client):

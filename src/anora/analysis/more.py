@@ -175,6 +175,33 @@ def sensitivity_of(ctx: Context, e: dict) -> dict:
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "df": df, "fe": bool(d.get("nFe")), "rows": rows}
 
 
+def avplot_of(ctx: Context, e: dict, x: int = 0) -> dict:
+    """The added-variable plot of an OLS test's x-th explanatory variable (Stata's avplot): the outcome and the
+    variable each with every other regressor (the other explanatory variables, controls, fixed effects) partialled
+    out, one point per unit; by Frisch-Waugh-Lovell the slope of the cloud is the test's coefficient. ValueError for
+    a Poisson test, a bad x, or one that cannot be refitted."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the added-variable plot is for OLS; this test is Poisson")
+    if not 0 <= x < len(s["x"]):
+        raise ValueError(f"the test has {len(s['x'])} explanatory variable(s); there is no number {x + 1}")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    y = np.asarray(d["y"], dtype=np.float64)
+    others = np.delete(X, 1 + x, axis=1)
+    part = lambda v: v - others @ np.linalg.lstsq(others, v, rcond=None)[0]
+    xr, yr = part(X[:, 1 + x]), part(y)
+    b = float(xr @ yr / (xr @ xr))
+    t = ctx.tables[s["unit"]]
+    v = s["x"][x]
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "b": b,
+            "points": [{"id": t.ids[i], "name": t.names[i], "x": float(a), "y": float(c)}
+                       for i, a, c in zip(d["idx"], xr, yr, strict=True)]}
+
+
 WILD_B = 9999
 
 

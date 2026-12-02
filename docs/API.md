@@ -75,11 +75,12 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.lm(id)` | LM tests for a spatial lag or error after an OLS test | nothing |
 | `.diagnostics(id)` | VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET of an OLS test | nothing |
 | `.sensitivity(id)` | how strong an omitted variable would have to be (Cinelli and Hazlett 2020, as sensemakr): partial R², robustness values, bounds on 1 to 3 times each control | nothing |
+| `.avplot(id, x=0)` | the added-variable plot's points (outcome and variable, the other regressors partialled out); the slope is the coefficient | nothing |
 | `.wildboot(id, x=0, B=9999, seed=1)` | the wild cluster bootstrap p of a clustered OLS test (WCR, Rademacher, as boottest; exact when 2^G <= B) | nothing |
 | `.predictions(id, x=0, points=25)` | the average prediction across explanatory variable x with a 95% band (margins, at()) | nothing |
 | `.export(out_dir, zip=False)` | `anora export` | out_dir (and out_dir.zip) |
 
-`curve`, `every_unit`, `lm`, `diagnostics`, `sensitivity`, `wildboot` and `predictions` are refused while the plan blinds a variable of the test, as the page's are.
+`curve`, `every_unit`, `lm`, `diagnostics`, `sensitivity`, `wildboot`, `avplot` and `predictions` are refused while the plan blinds a variable of the test, as the page's are.
 
 `test` with keywords fills in the page's blank form (OLS, HC1, contiguity weights, 2,000
 permutations, 999 for Moran's I, seed 20261030, the finest unit that is not hexagons). Each variable
