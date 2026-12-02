@@ -28,6 +28,28 @@ geometry response and saved nothing worth having):
                                      is at least as new as frame.json, otherwise run once and cached
     GET /                            web/dist when it has been built; otherwise a page saying how
 
+Datasets (a project only; anora.ingest):
+
+    GET  /api/datasets                   every recipe with its match counts and its checks
+    GET  /api/layers/{key}/{column}?level=N
+                                         {unit_id: value or null} for every unit at the level
+    POST /api/datasets?filename=NAME     the raw file as the body: stored as
+                                         build/sources/uploads/<sha256>.<ext>; returns a preview
+                                         (columns, first 20 rows, row count, format, a proposed key)
+    POST /api/datasets/{key}/match       {level, key_column, by, parent_column, columns, and sha256 +
+                                         filename of an upload (omitted: the dataset's own file)}:
+                                         imports with exact matches and saved verdicts; the match table
+    PUT  /api/datasets/{key}/verdicts    {verdicts: [{source_key, source_parent, unit_id or null}]}: one
+                                         person's verdict per row, saved in matches/<key>.tsv
+    POST /api/datasets/{key}/import      replays the recipe with the saved verdicts; the checks
+
+Every request that is not GET or HEAD passes the write guard (WriteGuard): an Origin header, when
+present, must be this server's own (http://127.0.0.1:<port> or http://localhost:<port>); the header
+X-Anora: 1 is required (a page elsewhere cannot send it without a CORS preflight, which this server
+never grants); the body must state its length and be at most 200 MB. Browsers always send Origin
+with such requests, so an absent Origin is a program on this machine (curl, the tests), which could
+write to the project folder anyway.
+
 Every cached value has its own lock, so a slow computation (the checks take over a minute on
 India) never holds up another request (a level's geometry, the grid).
 
@@ -43,16 +65,22 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import re
+import tempfile
 import threading
 import webbrowser
 from collections.abc import Callable
 from pathlib import Path
+from typing import Annotated
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, Request
+import pandas as pd
+from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from anora import project as anora_project
 from anora.frame.checks import read_checks, run_checks
@@ -316,6 +344,46 @@ class HostGuard:
         await self.app(scope, receive, send)
 
 
+MAX_BODY_BYTES = 200 * 1024 * 1024
+READ_METHODS = ("GET", "HEAD")
+
+
+class WriteGuard:
+    """Refuse a request that is not GET or HEAD unless it comes from this server's own page (see
+    the module's docstring): 403 for a foreign Origin or no X-Anora: 1, 411 for a body without a
+    length, 413 for one over `max_body` bytes."""
+
+    def __init__(self, app, max_body: int = MAX_BODY_BYTES):
+        self.app = app
+        self.max_body = max_body
+
+    def refusal(self, scope) -> tuple[int, str] | None:
+        h = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        server = scope.get("server")
+        own = {f"http://{name}:{server[1]}" for name in ALLOWED_HOSTS} if server else set()
+        origin = h.get("origin")
+        if origin is not None and origin.lower() not in own:
+            return 403, f"refused: Origin {origin!r} is not this server's own page"
+        if h.get("x-anora") != "1":
+            return 403, "refused: a change needs the header X-Anora: 1"
+        length = h.get("content-length")
+        if length is None:
+            return (411, "refused: a body must state its Content-Length") if "transfer-encoding" in h else None
+        if not length.isdigit():
+            return 400, f"refused: Content-Length {length!r}"
+        if int(length) > self.max_body:
+            return 413, f"refused: the body is {int(length):,} bytes; the limit is {self.max_body:,}"
+        return None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] not in READ_METHODS:
+            refused = self.refusal(scope)
+            if refused is not None:
+                await JSONResponse({"detail": refused[1]}, status_code=refused[0])(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 STUDY_AREA_FILE = "study_area.json"
 SOURCE_FIELDS = ("key", "url", "sha256", "fetched", "publisher", "licence", "licence_url")
 
@@ -352,7 +420,141 @@ def checks_from_file(checks_path: Path | None, frame_dir: Path) -> tuple[list[di
         return None, f"{checks_path.name} could not be read ({e})"
 
 
-def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> None:
+    """The /api/datasets and /api/layers endpoints (see the module's docstring). Writes are made one
+    at a time; errors in what was asked are 400 or 404 with the reason, never a traceback."""
+    from anora.ingest import recipe as rc
+    from anora.ingest.table import IngestError, dataset_key, detect_format, preview, read_table, safe_filename
+
+    write_lock = threading.Lock()
+
+    def need_project():
+        if proj is None:
+            raise HTTPException(404, detail="datasets belong to a project; this server is serving a frame folder")
+        return proj
+
+    def need_dataset(key: str):
+        try:
+            return rc.read_recipe(need_project(), key)
+        except IngestError as e:
+            raise HTTPException(404, detail=str(e)) from None
+
+    def guarded(fn, *args, **kwargs):
+        with write_lock:
+            try:
+                return fn(*args, **kwargs)
+            except anora_project.ProjectError as e:          # IngestError is one
+                raise HTTPException(400, detail=str(e)) from None
+
+    def table(res) -> dict:
+        return {"key": res.recipe.key, "rows": res.rows, "unresolved": len(res.unresolved), "checks": res.checks,
+                "failed": res.failed, "layer": res.layer is not None, "left_out": res.left_out,
+                "dropped": res.dropped}
+
+    @app.get("/api/datasets")
+    def datasets(request: Request):
+        p = need_project()
+        return tagged_response(request, json_tagged([rc.describe(p, k) for k in rc.list_keys(p)]),
+                               "application/json")
+
+    @app.get("/api/layers/{key}/{column}")
+    def layer(key: str, column: str, level: int, request: Request):
+        r = need_dataset(key)
+        if level != r.level:
+            raise HTTPException(404, detail=f"dataset {key} is at level {r.level}, not {level}")
+        if column not in r.column_names:
+            raise HTTPException(404, detail=f"dataset {key} has no column {column!r}; it has "
+                                            f"{', '.join(r.column_names)}")
+        path = rc.layer_path(proj, key)
+        if not path.is_file():
+            raise HTTPException(404, detail=f"dataset {key} has no layer: it is not imported or a check FAILed")
+        df = pd.read_parquet(path, columns=["unit_id", column])
+        have = {str(u): _f(v) for u, v in zip(df["unit_id"], df[column], strict=True)}
+        return tagged_response(request, json_tagged({u["unit_id"]: have.get(u["unit_id"])
+                                                     for u in index.by_level.get(level, [])}), "application/json")
+
+    @app.post("/api/datasets")
+    async def upload(request: Request, filename: str):
+        p = need_project()
+        try:
+            name = safe_filename(filename)
+            fmt = detect_format(name)
+        except IngestError as e:
+            raise HTTPException(400, detail=str(e)) from None
+        p.uploads_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=p.uploads_dir, suffix=".part")
+        h, size = hashlib.sha256(), 0
+        try:
+            with os.fdopen(fd, "wb") as f:
+                async for chunk in request.stream():
+                    h.update(chunk)
+                    f.write(chunk)
+                    size += len(chunk)
+            if size == 0:
+                raise HTTPException(400, detail="the upload is empty")
+            dest = p.uploads_dir / f"{h.hexdigest()}{Path(name).suffix.lower()}"
+            os.replace(tmp, dest)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+        try:
+            df = await run_in_threadpool(read_table, dest, fmt, name)
+        except IngestError as e:
+            raise HTTPException(422, detail=str(e)) from None
+        return JSONResponse(jsonable_encoder({
+            "filename": name, "sha256": h.hexdigest(), "format": fmt, "size": size, "key": dataset_key(name),
+            "columns": [str(c) for c in df.columns], "rows": preview(df), "n_rows": len(df)}))
+
+    @app.post("/api/datasets/{key}/match")
+    def match(key: str, body: Annotated[dict, Body()]):
+        p = need_project()
+        sha, filename = body.get("sha256"), body.get("filename")
+        if sha is not None:
+            if not isinstance(sha, str) or not SHA256_RE.match(sha) or not filename:
+                raise HTTPException(400, detail="sha256 must be an upload's 64-character hash, with its filename")
+            name = guarded(safe_filename, str(filename))
+            path = p.uploads_dir / f"{sha}{Path(name).suffix.lower()}"
+            if not path.is_file():
+                raise HTTPException(404, detail=f"no upload {sha} with the extension of {name!r}")
+        else:
+            r = need_dataset(key)
+            name, path = r.file, rc.source_path(p, r)
+        try:
+            level = int(body["level"])
+            key_column = str(body["key_column"])
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(400, detail="level (a number) and key_column are required") from None
+        res = guarded(rc.add_dataset, p, path, key=key, level=level, key_column=key_column,
+                      by=str(body.get("by", "name")), parent_column=str(body.get("parent_column") or ""),
+                      columns=body.get("columns"), filename=name)
+        return JSONResponse(jsonable_encoder(table(res)))
+
+    @app.put("/api/datasets/{key}/verdicts")
+    def verdicts(key: str, body: Annotated[dict, Body()]):
+        p = need_project()
+        need_dataset(key)
+        items = body.get("verdicts")
+        if not isinstance(items, list) or not all(isinstance(v, dict) and "source_key" in v and "unit_id" in v
+                                                  for v in items):
+            raise HTTPException(400, detail="verdicts must be a list of {source_key, source_parent, unit_id} "
+                                            "(unit_id null rejects the key)")
+        left = None
+        for v in items:
+            unit = v["unit_id"]
+            parent = v.get("source_parent")
+            _, left = guarded(rc.set_verdict, p, key, str(v["source_key"]),
+                              None if unit is None else str(unit), None if parent is None else str(parent))
+        return JSONResponse(jsonable_encoder({"rows": list(rc.read_matches(p, key).values()), "unresolved": left}))
+
+    @app.post("/api/datasets/{key}/import")
+    def import_(key: str):
+        need_dataset(key)
+        return JSONResponse(jsonable_encoder(table(guarded(rc.replay, proj, key))))
+
+
+def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BODY_BYTES) -> FastAPI:
     """The FastAPI app for a project folder (holding anora.toml) or a bare frame folder written by
     `write_frame`.
 
@@ -376,7 +578,8 @@ def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
     if proj is not None:
         rows = anora_project.read_sources(proj) if proj.sources_path.is_file() else []
         boundaries = {"licence": proj.licence, "redistributable": proj.redistributable, "crs": proj.crs,
-                      "sources": [{k: getattr(s, k) for k in SOURCE_FIELDS} for s in rows]}
+                      "sources": [{k: getattr(s, k) for k in SOURCE_FIELDS} for s in rows
+                                  if not anora_project.is_dataset_source(s)]}
     index = FrameIndex(frame)
     meta = frame_meta(frame)
     cache = KeyedCache()
@@ -385,7 +588,8 @@ def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
     # No gzip: the server is on 127.0.0.1, where compressing India's taluks (3.4 MB) took 0.17 s a
     # response against 0.003 s to send them as they are (measured with curl, 30 November 2026).
     app.add_middleware(CacheControl)
-    app.add_middleware(HostGuard)
+    app.add_middleware(WriteGuard, max_body=max_body)
+    app.add_middleware(HostGuard)          # added last, so it runs first
 
     def need_level(level: int) -> None:
         if level not in index.levels:
@@ -482,6 +686,8 @@ def create_app(path: Path, web_dist: Path | None = None) -> FastAPI:
     def checks(request: Request):
         return tagged_response(request, cache.get("checks", lambda: json_tagged(checks_body())),
                                "application/json")
+
+    add_dataset_routes(app, proj, index, json_tagged)
 
     dist = Path(web_dist) if web_dist is not None else DEFAULT_WEB_DIST
     if (dist / "index.html").is_file():

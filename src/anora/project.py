@@ -6,8 +6,12 @@
       sources.tsv         one row per source file: key, url, path, sha256, fetched, publisher,
                           licence, licence_url, note (tracked)
       checks/frame.csv    the frame checks: check, measured, reference, result (tracked)
+      checks/<key>.csv    each dataset import's checks (tracked)
+      recipes/<key>.toml  each dataset import, replayable (tracked; anora.ingest)
+      matches/<key>.tsv   each dataset's source keys and how each was matched (tracked)
       .gitignore          "build/"
-      build/sources/      the downloads themselves (not tracked)
+      build/sources/      the downloads themselves, and datasets/<key>/ and uploads/ (not tracked)
+      build/layers/       one Parquet table per dataset: unit_id and its value columns (not tracked)
       build/frame/        units, grid, crosswalk, neighbours, frame.json, study_area.json (not tracked)
 
 The study area ([study_area] in anora.toml, and build/frame/study_area.json for the server): which
@@ -57,6 +61,8 @@ CHECKS_REL = Path("checks") / "frame.csv"
 GITIGNORE_TEXT = "build/\n"
 SOURCE_COLUMNS = ["key", "url", "path", "sha256", "fetched", "publisher", "licence", "licence_url", "note"]
 CACHE_ENV = "ANORA_CACHE_DIR"
+# sources.tsv rows for datasets (anora.ingest) carry this prefix; every other row is a boundary file.
+DATASET_SOURCE_PREFIX = "dataset:"
 
 TOML_HEADER = (
     "# Anora project: what this project's frame is built from. Tracked in git; build/ is not.\n"
@@ -222,6 +228,26 @@ class Project:
     def frame_dir(self) -> Path:
         return self.build_dir / "frame"
 
+    @property
+    def recipes_dir(self) -> Path:
+        return self.folder / "recipes"
+
+    @property
+    def matches_dir(self) -> Path:
+        return self.folder / "matches"
+
+    @property
+    def layers_dir(self) -> Path:
+        return self.build_dir / "layers"
+
+    @property
+    def datasets_dir(self) -> Path:
+        return self.sources_dir / "datasets"
+
+    @property
+    def uploads_dir(self) -> Path:
+        return self.sources_dir / "uploads"
+
     # ---- anora.toml
     def to_toml(self) -> dict:
         levels = sorted(self.level_names)
@@ -386,6 +412,11 @@ def read_sources(project: Project) -> list[SourceFile]:
     return out
 
 
+def is_dataset_source(s: SourceFile) -> bool:
+    """A dataset's row (anora.ingest), not one of the boundary files."""
+    return s.key.startswith(DATASET_SOURCE_PREFIX)
+
+
 @dataclass
 class SourceState:
     source: SourceFile
@@ -526,7 +557,7 @@ def obtain_boundaries(project: Project, *, log=print) -> BoundarySet:
     Raises ProjectError on a missing local file or a hash that differs from the record; provider
     errors (ProviderUnavailable, FetchError, BoundaryValidationError) propagate.
     """
-    states = source_states(project)
+    states = [st for st in source_states(project) if not is_dataset_source(st.source)]
     missing = [st for st in states if not st.present]
     changed = [st for st in states if st.present and not st.ok]
     if changed:

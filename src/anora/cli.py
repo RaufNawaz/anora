@@ -6,11 +6,20 @@
     anora frame build [--project DIR]     fetch what is missing, build the frame and the map's display
                                           geometry, run the checks
     anora frame check [--project DIR]     run the checks on the frame already built
-    anora rebuild     [--project DIR]     sources (fetched if missing, hashes verified), frame, checks
+    anora rebuild     [--project DIR]     sources (fetched if missing, hashes verified), frame, checks,
+                                          then every dataset replayed from its recipe and saved verdicts
+    anora data add FILE --level N --key COL [--by code|name] [--parent-col COL] [--columns a,b]
+                   [--name KEY]           import a CSV or .dta table: exact matches only; every other key
+                                          is listed with its suggestions and the layer is not written
+    anora data confirm KEY SOURCE_KEY UNIT_ID [--parent TEXT]   a person's match for one key
+    anora data reject KEY SOURCE_KEY [--parent TEXT]            one key left out, explicitly
+    anora data list                       the datasets, their matches and checks
     anora status      [--project DIR]     what exists: configuration, sources, frame, checks
     anora open        [--project DIR]     start the local server on the project (its built frame)
 
-Exit codes: 0 done; 1 a frame check FAILed (the frame is still written, to be inspected);
+Exit codes: 0 done; 1 a frame check FAILed (the frame is still written, to be inspected), or a
+dataset check FAILed (an unresolved key, two rows on one unit, a cell that is not a number: its
+layer is not written);
 2 the command could not do its work (no project, a provider or download error, invalid
 boundaries, a source whose hash differs from sources.tsv, a bad argument).
 
@@ -358,9 +367,117 @@ def cmd_frame_check(args) -> int:
 
 
 def cmd_rebuild(args) -> int:
+    from anora.ingest import recipe as rc
     p = _project(args)
-    say("Rebuild: sources (fetched if missing, SHA-256 checked against sources.tsv), frame, checks.")
-    return build_project(p)
+    say("Rebuild: sources (fetched if missing, SHA-256 checked against sources.tsv), frame, checks, datasets.")
+    code = build_project(p)
+    if code != EXIT_OK:
+        return code
+    keys = rc.list_keys(p)
+    for key in keys:
+        say(f"Dataset {key}: replaying recipes/{key}.toml with matches/{key}.tsv")
+        code = max(code, _report_import(p, rc.replay(p, key)))
+    if keys:
+        say(f"{_count(len(keys), 'dataset')} replayed" + ("; at least one FAILed." if code else "; every check passed."))
+    return code
+
+
+# --------------------------------------------------------------------------- data
+
+def _report_import(p: proj.Project, res, max_shown: int = 50) -> int:
+    from anora.ingest import recipe as rc
+    r = res.recipe
+    level = f"{p.level_names.get(r.level, '')} (level {r.level})".strip()
+    say(f"  matched at {level} by {r.by}, key column {r.key_column!r}"
+        + (f", parent column {r.parent_column!r}" if r.parent_column else "") + ":")
+    say(f"  {'source key':<32} {'how':<11} unit")
+    for x in res.rows[:max_shown]:
+        key = x["source_key"] + (f" ({x['source_parent']})" if x["source_parent"] else "")
+        unit = f"{x['unit_id']} {x['unit_name']}" if x["unit_id"] else "-"
+        say(f"  {key:<32} {x['how']:<11} {unit}")
+    if len(res.rows) > max_shown:
+        say(f"  ... and {len(res.rows) - max_shown:,} more in {p.relative(rc.matches_path(p, r.key))}")
+    if res.unresolved:
+        say(f"Unresolved ({len(res.unresolved):,}); confirm or reject each, one by one:")
+        for x in res.unresolved:
+            sug = "; ".join(f"{s['unit_id']} {s['name']}" + (f" in {s['parent_name']}" if s["parent_name"] else "")
+                            + f" ({s['ratio']:.2f})" for s in x["suggestions"]) or "none"
+            say(f"  {x['source_key']!r}" + (f" (parent {x['source_parent']!r})" if x["source_parent"] else "")
+                + f": {x['how']}" + (f", {x['note']}" if x["note"] else "") + f"; suggestions: {sug}")
+        x = res.unresolved[0]
+        par = f' --parent "{x["source_parent"]}"' if x["source_parent"] else ""
+        say(f'  e.g. anora data confirm {r.key} "{x["source_key"]}" UNIT_ID{par}   or   '
+            f'anora data reject {r.key} "{x["source_key"]}"{par}')
+    for v in res.dropped:
+        say(f"  note: {v['source_key']!r} is no longer in the file; its verdict ({v['how']}) was dropped")
+    say(f"Checks (written to {p.relative(rc.checks_path(p, r.key))}):")
+    say(checks_table(res.checks))
+    if res.failed:
+        failed = [c["check"] for c in res.checks if c["result"] == "FAIL"]
+        say(f"FAIL: {', '.join(failed)}. Nothing was written to build/layers for {r.key}.")
+        return EXIT_FAIL
+    say(f"Layer written: {p.relative(res.layer)} ({_count(len(r.columns), 'column')}: "
+        f"{', '.join(r.column_names)})")
+    return EXIT_OK
+
+
+def cmd_data_add(args) -> int:
+    from anora.ingest import recipe as rc
+    from anora.ingest.table import dataset_key
+    p = _project(args)
+    path = Path(args.file)
+    if not path.is_file():
+        raise UsageError(f"{path} does not exist")
+    key = args.name or dataset_key(path.name)
+    cols = [c.strip() for c in args.columns.split(",") if c.strip()] if args.columns else None
+    res = rc.add_dataset(p, path, key=key, level=args.level, key_column=args.key, by=args.by,
+                         parent_column=args.parent_col or "", columns=cols)
+    r = res.recipe
+    say(f"Dataset {key}: {r.file} ({r.format}, {_count(r.rows, 'row')}, sha256 {r.sha256[:12]}...), "
+        f"copied to {p.relative(rc.source_path(p, r))}")
+    say(f"  recipe: {p.relative(rc.recipe_path(p, key))}; matches: {p.relative(rc.matches_path(p, key))}")
+    if res.left_out:
+        say(f"  columns left out (no number in them): {', '.join(res.left_out)}")
+    return _report_import(p, res)
+
+
+def _verdict(args, unit_id: str | None) -> int:
+    from anora.ingest import recipe as rc
+    p = _project(args)
+    row, left = rc.set_verdict(p, args.dataset, args.source_key, unit_id, args.parent)
+    what = f"confirmed as {row['unit_id']} {row['unit_name']}" if unit_id else "rejected (left out)"
+    par = f" (parent {row['source_parent']!r})" if row["source_parent"] else ""
+    say(f"{args.dataset}: {row['source_key']!r}{par} {what}; saved in {p.relative(rc.matches_path(p, args.dataset))}")
+    if left:
+        say(f"{_count(left, 'key')} still unresolved; the layer is written when none is.")
+        return EXIT_OK
+    say("No key is unresolved: importing.")
+    return _report_import(p, rc.replay(p, args.dataset))
+
+
+def cmd_data_confirm(args) -> int:
+    return _verdict(args, args.unit_id)
+
+
+def cmd_data_reject(args) -> int:
+    return _verdict(args, None)
+
+
+def cmd_data_list(args) -> int:
+    from anora.ingest import recipe as rc
+    p = _project(args)
+    keys = rc.list_keys(p)
+    if not keys:
+        say("No datasets yet (anora data add FILE --level N --key COLUMN).")
+        return EXIT_OK
+    for key in keys:
+        d = rc.describe(p, key)
+        counts = ", ".join(f"{n:,} {h}" for h, n in sorted(d["matches"].items())) or "not matched"
+        state = "not imported" if d["checks"] is None else "FAIL" if d["failed"] else "checks pass"
+        say(f"{key}: {d['file']} ({d['format']}, {_count(d['rows'], 'row')}), level {d['level']} by {d['by']}; "
+            f"{counts}; {state}; layer {'written' if d['layer'] else 'not written'}")
+        say(f"  columns: {', '.join(c['name'] for c in d['columns'])}")
+    return EXIT_OK
 
 
 # --------------------------------------------------------------------------- status
@@ -395,7 +512,8 @@ def cmd_status(args) -> int:
         states = []
     for st in states:
         state = ("present, SHA-256 matches" if st.ok else "present, SHA-256 DIFFERS from sources.tsv"
-                 if st.present else "missing (anora rebuild fetches it)")
+                 if st.present else "missing (anora data add the file again)" if proj.is_dataset_source(st.source)
+                 else "missing (anora rebuild fetches it)")
         say(f"  {st.source.key}: {p.relative(st.source.path)}: {state}")
     meta_path = p.frame_dir / META_FILE
     if meta_path.is_file():
@@ -499,6 +617,32 @@ def build_parser() -> argparse.ArgumentParser:
     with_project(sub.add_parser("rebuild", help="sources, frame and checks, in order")).set_defaults(
         func=cmd_rebuild)
     with_project(sub.add_parser("status", help="what the project holds")).set_defaults(func=cmd_status)
+
+    d = sub.add_parser("data", help="add datasets and match them to the frame")
+    dsub = d.add_subparsers(dest="data_command", required=True, metavar="action")
+    a = with_project(dsub.add_parser("add", help="import a CSV or .dta table at one level"))
+    a.add_argument("file", help="the table (.csv in UTF-8, or .dta)")
+    a.add_argument("--level", type=int, required=True, help="the level the rows are units of")
+    a.add_argument("--key", required=True, help="the column holding each row's unit code or name")
+    a.add_argument("--by", choices=["code", "name"], default="name", help="the key column holds codes or names")
+    a.add_argument("--parent-col", default=None,
+                   help="a column naming each row's parent unit (tells apart units with the same name)")
+    a.add_argument("--columns", default=None,
+                   help="comma-separated value columns (default: every other column holding a number)")
+    a.add_argument("--name", default=None, help="the dataset's key (default: from the file name)")
+    a.set_defaults(func=cmd_data_add)
+    c = with_project(dsub.add_parser("confirm", help="match one source key to a unit"))
+    c.add_argument("dataset")
+    c.add_argument("source_key")
+    c.add_argument("unit_id")
+    c.add_argument("--parent", default=None, help="the parent column's text, when the key appears under several")
+    c.set_defaults(func=cmd_data_confirm)
+    rj = with_project(dsub.add_parser("reject", help="leave one source key out, explicitly"))
+    rj.add_argument("dataset")
+    rj.add_argument("source_key")
+    rj.add_argument("--parent", default=None, help="the parent column's text, when the key appears under several")
+    rj.set_defaults(func=cmd_data_reject)
+    with_project(dsub.add_parser("list", help="the datasets and their checks")).set_defaults(func=cmd_data_list)
     o = with_project(sub.add_parser("open", help="start the local server on the frame"))
     o.add_argument("--port", type=int, default=None)
     o.add_argument("--no-browser", action="store_true", help="do not open a browser")

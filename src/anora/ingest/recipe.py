@@ -1,0 +1,414 @@
+"""A dataset import, written down so it can be replayed, and its checks.
+
+    recipes/<key>.toml          the source file (name, SHA-256, format, rows), how its keys are matched
+                                (level, key column, by code or name, parent-name column) and each value
+                                column with its codebook fields, empty when not given
+    matches/<key>.tsv           source_key, source_parent, unit_id, unit_name, how, decided: one row per
+                                distinct key (and parent) in the file; `how` is exact_code, exact_name,
+                                confirmed, rejected, unmatched or ambiguous
+    checks/<key>.csv            the import's checks, in the frame checks' format
+    build/layers/<key>.parquet  unit_id and the value columns, one row per matched unit; written only
+                                when no check FAILs (and removed when one does)
+
+`add_dataset` reads a file, pins it, matches it (replaying saved verdicts) and writes all four.
+`replay` re-imports from a recipe and its saved matches; a key the matches file does not list is a
+FAIL ("new key"), so a rebuild never matches anything a person has not seen. `set_verdict` records a
+person's confirmation or rejection of one row. A rejected row is the explicit exclusion: its values
+are not used and it is listed in the checks. Two source rows landing on one unit is a FAIL; nothing is
+ever summed or averaged.
+"""
+from __future__ import annotations
+
+import csv
+import os
+import tomllib
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pandas as pd
+
+from anora import fetch
+from anora import project as proj
+from anora.frame.checks import FAIL, PASS, _listed, _n, _row, any_failed, read_checks, write_checks
+from anora.ingest import match as m
+from anora.ingest.table import (
+    IngestError,
+    check_key,
+    detect_format,
+    key_strings,
+    numeric_column,
+    read_table,
+    register_source,
+    safe_filename,
+)
+
+MATCH_COLUMNS = ["source_key", "source_parent", "unit_id", "unit_name", "how", "decided"]
+TEXT_FIELDS = ("label", "unit", "direction", "year", "caveat")
+CODEBOOK_FIELDS = ("label", "unit", "direction", "count", "population", "year", "native_level", "caveat")
+RESERVED_KEYS = ("frame",)          # checks/frame.csv belongs to the frame
+
+RECIPE_HEADER = (
+    "# Anora dataset recipe: how this dataset is read and matched to the frame. Tracked in git;\n"
+    "# `anora rebuild` replays it with the verdicts in matches/<key>.tsv. Codebook fields per column:\n"
+    "# label, unit (of measure), direction, year, caveat (text, empty when not stated); count,\n"
+    "# population (true or false) and native_level (the level the value was really measured at)\n"
+    "# are left out until stated. Nothing here is filled in by Anora.\n"
+)
+
+
+def _now() -> str:
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
+
+
+# --------------------------------------------------------------------------- the recipe
+
+@dataclass
+class Recipe:
+    key: str
+    file: str
+    sha256: str
+    format: str
+    rows: int
+    level: int
+    key_column: str
+    by: str
+    parent_column: str = ""
+    columns: list[dict] = field(default_factory=list)
+
+    @property
+    def column_names(self) -> list[str]:
+        return [c["name"] for c in self.columns]
+
+    def to_toml(self) -> dict:
+        return {"source": {"file": self.file, "sha256": self.sha256, "format": self.format, "rows": self.rows},
+                "match": {"level": self.level, "key_column": self.key_column, "by": self.by,
+                          "parent_column": self.parent_column},
+                "columns": [{"name": c["name"], **{k: c.get(k) for k in CODEBOOK_FIELDS}} for c in self.columns]}
+
+
+def codebook_entry(name: str, given: dict | None = None) -> dict:
+    """A column's codebook: the given fields, text fields "" and the others None when not given."""
+    given = given or {}
+    out = {"name": name}
+    for k in CODEBOOK_FIELDS:
+        v = given.get(k)
+        out[k] = ("" if v is None else str(v)) if k in TEXT_FIELDS else v
+    for k in ("count", "population"):
+        if out[k] is not None and not isinstance(out[k], bool):
+            raise IngestError(f"column {name!r}: {k} must be true or false, not {out[k]!r}")
+    if out["native_level"] is not None and (isinstance(out["native_level"], bool)
+                                            or not isinstance(out["native_level"], int)):
+        raise IngestError(f"column {name!r}: native_level must be a level number, not {out['native_level']!r}")
+    return out
+
+
+def recipe_path(project: proj.Project, key: str) -> Path:
+    return project.recipes_dir / f"{key}.toml"
+
+
+def matches_path(project: proj.Project, key: str) -> Path:
+    return project.matches_dir / f"{key}.tsv"
+
+
+def checks_path(project: proj.Project, key: str) -> Path:
+    return project.checks_path.parent / f"{key}.csv"
+
+
+def layer_path(project: proj.Project, key: str) -> Path:
+    return project.layers_dir / f"{key}.parquet"
+
+
+def source_path(project: proj.Project, recipe: Recipe) -> Path:
+    return project.datasets_dir / recipe.key / recipe.file
+
+
+def write_recipe(project: proj.Project, r: Recipe) -> Path:
+    return proj.write_text(recipe_path(project, r.key), RECIPE_HEADER + "\n" + proj.toml_dumps(r.to_toml()))
+
+
+def read_recipe(project: proj.Project, key: str) -> Recipe:
+    path = recipe_path(project, check_key(key))
+    if not path.is_file():
+        have = list_keys(project)
+        raise IngestError(f"no dataset {key!r} in this project (no {project.relative(path)}); "
+                          + (f"the datasets are {', '.join(have)}" if have else "there are no datasets yet"))
+    try:
+        with path.open("rb") as f:
+            d = tomllib.load(f)
+        s, mt = d["source"], d["match"]
+        return Recipe(key=key, file=safe_filename(s["file"]), sha256=str(s["sha256"]), format=str(s["format"]),
+                      rows=int(s.get("rows", 0)), level=int(mt["level"]), key_column=str(mt["key_column"]),
+                      by=str(mt["by"]), parent_column=str(mt.get("parent_column", "")),
+                      columns=[codebook_entry(str(c["name"]), c) for c in d.get("columns", [])])
+    except (tomllib.TOMLDecodeError, KeyError, TypeError, ValueError) as e:
+        raise IngestError(f"{path} is not a valid recipe: {e!r}") from e
+
+
+def list_keys(project: proj.Project) -> list[str]:
+    return sorted(p.stem for p in project.recipes_dir.glob("*.toml")) if project.recipes_dir.is_dir() else []
+
+
+# --------------------------------------------------------------------------- matches/<key>.tsv
+
+def read_matches(project: proj.Project, key: str) -> dict[tuple[str, str], dict]:
+    path = matches_path(project, key)
+    if not path.is_file():
+        return {}
+    with path.open("r", encoding="utf-8", newline="") as f:
+        rows = list(csv.reader(f, delimiter="\t"))
+    if not rows or rows[0] != MATCH_COLUMNS:
+        raise IngestError(f"{path}: the header must be {MATCH_COLUMNS}; it is {rows[0] if rows else []}")
+    out = {}
+    for i, r in enumerate(rows[1:], start=2):
+        if len(r) != len(MATCH_COLUMNS) or r[4] not in m.HOW:
+            raise IngestError(f"{path} line {i}: expected {len(MATCH_COLUMNS)} fields with `how` one of "
+                              f"{', '.join(m.HOW)}")
+        d = dict(zip(MATCH_COLUMNS, r, strict=True))
+        out[(d["source_key"], d["source_parent"])] = d
+    return out
+
+
+def write_matches(project: proj.Project, key: str, rows: list[dict]) -> Path:
+    path = matches_path(project, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f, delimiter="\t", lineterminator="\n")
+        w.writerow(MATCH_COLUMNS)
+        for r in sorted(rows, key=lambda r: (r["source_key"], r["source_parent"])):
+            w.writerow([r.get(c, "") for c in MATCH_COLUMNS])
+    return path
+
+
+# --------------------------------------------------------------------------- importing
+
+@dataclass
+class ImportResult:
+    recipe: Recipe
+    rows: list[dict]                 # one per distinct (key, parent): match_one's dict
+    checks: list[dict]
+    layer: Path | None               # written when no check FAILed
+    left_out: list[str] = field(default_factory=list)   # columns with no number, not imported
+    dropped: list[dict] = field(default_factory=list)   # saved verdicts whose key left the file
+
+    @property
+    def failed(self) -> bool:
+        return any_failed(self.checks)
+
+    @property
+    def unresolved(self) -> list[dict]:
+        return [r for r in self.rows if r["how"] in ("unmatched", "ambiguous")]
+
+
+def _pairs(df: pd.DataFrame, r: Recipe) -> list[tuple[str, str] | None]:
+    """Each row's (key, parent) as text; None for a row with a blank key."""
+    keys = key_strings(df[r.key_column])
+    parents = key_strings(df[r.parent_column]) if r.parent_column else [""] * len(keys)
+    return [None if k is None else (k, p or "") for k, p in zip(keys, parents, strict=True)]
+
+
+def _key_text(row: dict) -> str:
+    return repr(row["source_key"]) + (f" ({row['source_parent']})" if row["source_parent"] else "")
+
+
+def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, strict: bool,
+            left_out: list[str]) -> ImportResult:
+    lu = m.read_level_units(project, r.level)
+    pairs = _pairs(df, r)
+    present = [p for p in pairs if p is not None]
+    rows = m.match_keys(lu, present, r.by, saved)
+    level_name = project.level_names.get(r.level, f"level {r.level}")
+    checks = [_row("rows_read", f"{_n(len(df), 'row')} read from {r.file}", f"SHA-256 {r.sha256}", PASS)]
+
+    blank = [i + 1 for i, p in enumerate(pairs) if p is None]
+    checks.append(_row("keys", f"{_n(len(blank), 'row')} without a key in {r.key_column!r}"
+                       + (f": rows {_listed([str(i) for i in blank])}" if blank else ""),
+                       "every row has a key (rows numbered from 1, the header not counted)",
+                       FAIL if blank else PASS, " ".join(map(str, blank))))
+
+    values, bad = {}, []
+    for c in r.column_names:
+        values[c], cells = numeric_column(df[c])
+        bad += [f"{c!r} row {i} {t!r}" for i, t in cells]
+    checks.append(_row("values", f"{_n(len(bad), 'cell')} not a number" + (f": {_listed(bad)}" if bad else "")
+                       + (f"; left out, no number in them: {', '.join(left_out)}" if left_out else ""),
+                       f"columns {', '.join(r.column_names)}; empty, NA and . are missing values",
+                       FAIL if bad else PASS, "; ".join(bad)))
+
+    how = Counter(x["how"] for x in rows)
+    checks.append(_row("matched_exact", f"{_n(how['exact_code'] + how['exact_name'], 'key')} matched exactly "
+                       f"({how['exact_code']:,} by code, {how['exact_name']:,} by name)",
+                       f"{_n(len(rows), 'distinct key')}; by {r.by}, {level_name} (level {r.level})", PASS))
+    checks.append(_row("confirmed", f"{_n(how['confirmed'], 'key')} confirmed by a person",
+                       "each confirmed one by one; saved in " + project.relative(matches_path(project, r.key)), PASS))
+    rejected = [_key_text(x) for x in rows if x["how"] == "rejected"]
+    checks.append(_row("excluded", f"{_n(len(rejected), 'key')} rejected by a person and left out"
+                       + (f": {_listed(rejected)}" if rejected else ""), "rejected keys are not used", PASS,
+                       "; ".join(rejected)))
+    for name, kind, ref in (("unmatched", "unmatched", "confirm a unit or reject each key"),
+                            ("ambiguous", "ambiguous", ("a name several units carry: confirm one, or give a "
+                                                        "parent-name column"))):
+        bad_rows = [_key_text(x) for x in rows if x["how"] == kind]
+        checks.append(_row(name, f"{_n(len(bad_rows), 'key')} {kind}" + (f": {_listed(bad_rows)}" if bad_rows else ""),
+                           ref, FAIL if bad_rows else PASS, "; ".join(bad_rows)))
+    if strict:
+        new = [_key_text({"source_key": k, "source_parent": p}) for k, p in dict.fromkeys(present)
+               if (k, p) not in saved]
+        checks.append(_row("new_keys", f"{_n(len(new), 'key')} not in the saved matches"
+                           + (f": {_listed(new)}" if new else ""),
+                           "a rebuild only uses keys a person has seen; `anora data add` matches new ones",
+                           FAIL if new else PASS, "; ".join(new)))
+        rows = [x if (x["source_key"], x["source_parent"]) in saved else {**x, "how": "unmatched", "unit_id": ""}
+                for x in rows]
+
+    unit_of = {(x["source_key"], x["source_parent"]): x["unit_id"] for x in rows if x["how"] in m.MATCHED}
+    on_unit: dict[str, list[int]] = {}
+    for i, p in enumerate(pairs):
+        if p is not None and p in unit_of:
+            on_unit.setdefault(unit_of[p], []).append(i)
+    twice = {u: idx for u, idx in on_unit.items() if len(idx) > 1}
+    twice_text = [f"{lu.names.get(u, '')} ({u}): rows {', '.join(str(i + 1) for i in idx)}" for u, idx in twice.items()]
+    checks.append(_row("one_row_per_unit", f"{_n(len(twice), 'unit')} with two or more source rows"
+                       + (f": {_listed(twice_text)}" if twice else ""),
+                       "rows on one unit are never summed", FAIL if twice else PASS, "; ".join(twice_text)))
+    checks.append(_row("coverage", f"{len(on_unit):,} of {_n(len(lu.names), level_name)} have a row",
+                       "units without a row have no value (shown as no data)", PASS))
+
+    lp = layer_path(project, r.key)
+    if any_failed(checks):
+        lp.unlink(missing_ok=True)
+        layer = None
+    else:
+        order = sorted(on_unit, key=lambda u: on_unit[u][0])
+        idx = [on_unit[u][0] for u in order]
+        out = pd.DataFrame({"unit_id": pd.Series(order, dtype=object),
+                            **{c: values[c].iloc[idx].to_numpy() for c in r.column_names}})
+        lp.parent.mkdir(parents=True, exist_ok=True)
+        tmp = lp.with_name(lp.name + ".part")
+        out.to_parquet(tmp, index=False)
+        os.replace(tmp, lp)
+        layer = lp
+    write_checks(checks, checks_path(project, r.key))
+    return ImportResult(recipe=r, rows=rows, checks=checks, layer=layer, left_out=left_out)
+
+
+def _has_number(series: pd.Series) -> bool:
+    v, _ = numeric_column(series)
+    return bool(v.notna().any())
+
+
+def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column: str, by: str,
+                parent_column: str = "", columns: list | None = None, filename: str | None = None) -> ImportResult:
+    """Read `path`, pin it as dataset `key`, match it at `level` (replaying the saved verdicts) and
+    write the recipe, matches, checks and, when nothing FAILs, the layer.
+
+    `columns`: names, or dicts {"name": ..., codebook fields}; None takes every column other than the
+    key and parent columns that holds at least one number (the others are reported as left out).
+    Raises IngestError for a bad argument or an unreadable file; nothing is written then.
+    """
+    check_key(key)
+    if key in RESERVED_KEYS:
+        raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
+    if by not in ("code", "name"):
+        raise IngestError(f"by must be 'code' or 'name', not {by!r}")
+    name = safe_filename(filename or Path(path).name)
+    fmt = detect_format(name)
+    df = read_table(path, fmt, name)
+    have = [str(c) for c in df.columns]
+    for what, col in (("key", key_column), ("parent", parent_column)):
+        if col and col not in have:
+            raise IngestError(f"{name} has no {what} column {col!r}; its columns are {', '.join(have)}")
+    given = [c if isinstance(c, dict) else {"name": str(c)} for c in (columns or [])]
+    missing = [c["name"] for c in given if c["name"] not in have]
+    if missing:
+        raise IngestError(f"{name} has no column {', '.join(map(repr, missing))}; its columns are {', '.join(have)}")
+    left_out: list[str] = []
+    if not given:
+        rest = [c for c in have if c not in (key_column, parent_column)]
+        given = [{"name": c} for c in rest if _has_number(df[c])]
+        left_out = [c for c in rest if c not in {g["name"] for g in given}]
+    if not given:
+        raise IngestError(f"{name}: no column other than the key holds a number; name the value columns with --columns")
+    if any(c["name"] in (key_column, parent_column) for c in given):
+        raise IngestError("a value column cannot also be the key or parent column")
+    old = {c["name"]: c for c in read_recipe(project, key).columns} if recipe_path(project, key).is_file() else {}
+    cols = [codebook_entry(c["name"], {**old.get(c["name"], {}), **{k: v for k, v in c.items() if v is not None}})
+            for c in given]
+    m.read_level_units(project, int(level))          # the level exists, before anything is written
+    src = register_source(project, key, path, name)
+    r = Recipe(key=key, file=name, sha256=src.sha256, format=fmt, rows=len(df), level=int(level),
+               key_column=key_column, by=by, parent_column=parent_column or "", columns=cols)
+    write_recipe(project, r)
+    saved = read_matches(project, key)
+    res = _import(project, r, df, saved, strict=False, left_out=left_out)
+    now = _now()
+    out_rows = []
+    for x in res.rows:
+        prev = saved.get((x["source_key"], x["source_parent"]))
+        same = prev is not None and prev["how"] == x["how"] and prev["unit_id"] == x["unit_id"]
+        decided = prev["decided"] if same else (now if x["how"] in m.MATCHED or x["how"] == "rejected" else "")
+        x["decided"] = decided
+        out_rows.append(x)
+    write_matches(project, key, out_rows)
+    seen = {(x["source_key"], x["source_parent"]) for x in res.rows}
+    res.dropped = [v for k, v in saved.items() if k not in seen and v["how"] in m.VERDICTS]
+    return res
+
+
+def replay(project: proj.Project, key: str) -> ImportResult:
+    """Re-import dataset `key` from its recipe and saved matches (see the module's docstring).
+    Raises IngestError when the pinned file is missing or its SHA-256 differs from the recipe's."""
+    r = read_recipe(project, key)
+    path = source_path(project, r)
+    if not path.is_file():
+        raise IngestError(f"dataset {key}: {project.relative(path)} is missing; add the file again with "
+                          f"`anora data add` (its SHA-256 must be {r.sha256})")
+    digest = fetch.sha256_file(path)
+    if digest != r.sha256:
+        raise IngestError(f"dataset {key}: {project.relative(path)} has SHA-256 {digest}, the recipe records "
+                          f"{r.sha256}; the recipe is pinned to the recorded file")
+    df = read_table(path, r.format, r.file)
+    return _import(project, r, df, read_matches(project, key), strict=True, left_out=[])
+
+
+def set_verdict(project: proj.Project, key: str, source_key: str, unit_id: str | None,
+                parent: str | None = None) -> tuple[dict, int]:
+    """Record a person's verdict on one source row in matches/<key>.tsv: confirmed as `unit_id`, or
+    rejected when `unit_id` is None. Returns (the row, how many rows are still unresolved)."""
+    r = read_recipe(project, key)
+    saved = read_matches(project, key)
+    hits = [k for k in saved if k[0] == source_key and (parent is None or k[1] == parent)]
+    if not hits:
+        raise IngestError(f"dataset {key}: no source key {source_key!r}"
+                          + (f" with parent {parent!r}" if parent is not None else "")
+                          + f" in {project.relative(matches_path(project, key))}; `anora data add` lists the keys")
+    if len(hits) > 1:
+        raise IngestError(f"dataset {key}: {source_key!r} appears under {len(hits)} parents "
+                          f"({', '.join(repr(p) for _, p in hits)}); name one with --parent")
+    row = dict(saved[hits[0]])
+    if unit_id is None:
+        row.update(how="rejected", unit_id="", unit_name="")
+    else:
+        lu = m.read_level_units(project, r.level)
+        if unit_id not in lu.names:
+            raise IngestError(f"no unit {unit_id!r} at level {r.level} ({project.level_names.get(r.level, '')})")
+        row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
+    row["decided"] = _now()
+    saved[hits[0]] = row
+    write_matches(project, key, list(saved.values()))
+    return row, sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous"))
+
+
+def describe(project: proj.Project, key: str) -> dict:
+    """A recipe, its match counts, its checks (None before the first import) and whether its layer
+    exists: what `anora data list` and GET /api/datasets show."""
+    r = read_recipe(project, key)
+    saved = read_matches(project, key)
+    cp = checks_path(project, key)
+    checks = read_checks(cp) if cp.is_file() else None
+    return {**r.to_toml()["source"], "key": key, **r.to_toml()["match"], "columns": r.columns,
+            "matches": dict(Counter(v["how"] for v in saved.values())),
+            "unresolved": sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous")),
+            "checks": checks, "failed": any_failed(checks) if checks else None,
+            "layer": layer_path(project, key).is_file()}
