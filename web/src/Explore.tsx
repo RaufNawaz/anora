@@ -276,6 +276,7 @@ const rStep = (r: number) => (r <= -0.6 ? 1 : r <= -0.2 ? 2 : r < 0.2 ? 3 : r < 
 /** A correlation matrix of chosen variables (GET /api/explore/correlations), on request. */
 function Correlations(props: { unit: string; vars: { key: string; label: string }[] }) {
   const [keys, setKeys] = useState<string[]>([]);
+  const [how, setHow] = useState<"pearson" | "spearman">("pearson");
   const [d, setD] = useState<CorrMatrix | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { setD(null); setError(null); setKeys((k) => k.filter((x) => props.vars.some((v) => v.key === x))); },
@@ -283,7 +284,7 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
     [props.unit]);
   const run = () => {
     setError(null);
-    api.correlations(props.unit, keys).then(setD).catch((e) => setError(capitalise((e as Error).message)));
+    api.correlations(props.unit, keys, how).then(setD).catch((e) => setError(capitalise((e as Error).message)));
   };
   if (props.vars.length < 2) return null;
   return (
@@ -296,13 +297,19 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
             onChange={(e) => setKeys((k) => (e.target.checked ? [...k, v.key] : k.filter((x) => x !== v.key)))} /> {v.label}</label>
         ))}
       </fieldset>
-      <div className="ex-actions"><button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 30} onClick={run}>
+      <div className="ex-actions">
+        <label className="visually-hidden" htmlFor="ex-corr-how">Correlation</label>
+        <select id="ex-corr-how" value={how} onChange={(e) => setHow(e.target.value as typeof how)}>
+          <option value="pearson">Pearson’s r</option>
+          <option value="spearman">Spearman’s rho (ranks)</option>
+        </select>
+        <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 30} onClick={run}>
         Correlate {count(keys.length)} variables</button></div>
       {error && <Failure text={error} onRetry={run} />}
       {d && (
         <div className="cj-table-wrap">
           <table className="cj-table ex-corr-table">
-            <caption className="note">Pearson’s r over the {d.units} with both values (hover a cell for the count). {d.note}</caption>
+            <caption className="note">{d.method === "spearman" ? "Spearman’s rho" : "Pearson’s r"} over the {d.units} with both values (hover a cell for the count). {d.note}</caption>
             <thead><tr><th scope="col"><span className="visually-hidden">Variable</span></th>{d.labels.map((l) => <th key={l} scope="col">{l}</th>)}</tr></thead>
             <tbody>{d.labels.map((l, i) => (
               <tr key={l}><th scope="row">{l}</th>{d.r[i]!.map((r, j) => (

@@ -6,7 +6,8 @@
                                                            a binned scatter (adjusted for the controls c); no
                                                            p-value. 422 for an unknown unit, variable or
                                                            transform; 403 for a planned outcome while blinded.
-    GET /api/explore/correlations?unit=U&keys=K1,K2,...   Pearson's r of every pair (2 to 30 variables), each
+    GET /api/explore/correlations?unit=U&keys=K1,K2,...[&method=pearson|spearman]
+                                                           Pearson's r or Spearman's rho of every pair (2 to 30 variables), each
                                                            with its count of units; no p-value. keys is required,
                                                            so blinding can check each one.
     GET /api/explore/describe?unit=U&keys=K1,K2,...       each variable's n, missing, mean, sd, min, quartiles and
@@ -53,8 +54,8 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
         return answer(ex.explore, unit, x, tfx, y or None, tfy, cs)
 
     @app.get("/api/explore/correlations")
-    def correlations(unit: str, keys: str = ""):
-        return answer(ex.correlations, unit, [k for k in keys.split(",") if k])
+    def correlations(unit: str, keys: str = "", method: str = "pearson"):
+        return answer(ex.correlations, unit, [k for k in keys.split(",") if k], method)
 
     @app.get("/api/explore/describe")
     def describe(unit: str, keys: str = ""):

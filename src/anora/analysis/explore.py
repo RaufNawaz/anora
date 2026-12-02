@@ -177,9 +177,12 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
 MAX_CORR = 30
 
 
-def correlations(ctx: Context, unit: str, keys: list[str]) -> dict:
-    """Pearson's r of every pair of the variables at a unit (untransformed), each over the units with both values,
-    with that count. No p-value, as for explore(). 2 to MAX_CORR distinct variables."""
+def correlations(ctx: Context, unit: str, keys: list[str], method: str = "pearson") -> dict:
+    """Pearson's r (method "pearson") or Spearman's rho ("spearman") of every pair of the variables at a unit
+    (untransformed), each over the units with both values, with that count. No p-value, as for explore(). 2 to
+    MAX_CORR distinct variables."""
+    if method not in ("pearson", "spearman"):
+        raise ExploreError(f"no method {method!r}; the methods are pearson and spearman")
     keys = list(dict.fromkeys(keys))
     if not 2 <= len(keys) <= MAX_CORR:
         raise ExploreError(f"name 2 to {MAX_CORR} variables")
@@ -193,9 +196,9 @@ def correlations(ctx: Context, unit: str, keys: list[str]) -> dict:
             a, b = cols[i][ok], cols[j][ok]
             n[i][j] = n[j][i] = int(ok.sum())
             if len(a) > 2 and a.std() > 0 and b.std() > 0:
-                v = float(np.corrcoef(a, b)[0, 1])
-                r[i][j] = r[j][i] = v if math.isfinite(v) else None
-    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "keys": keys,
+                v = float(np.corrcoef(a, b)[0, 1]) if method == "pearson" else spearman(a.tolist(), b.tolist())
+                r[i][j] = r[j][i] = v if v is not None and math.isfinite(v) else None
+    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "method": method, "keys": keys,
             "labels": [ctx.variables[k].label for k in keys], "r": r, "n": n, "note": NOTE}
 
 

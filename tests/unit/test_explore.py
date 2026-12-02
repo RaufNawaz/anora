@@ -218,6 +218,14 @@ def test_correlation_matrix(built):
     assert m["r"][0][1] == m["r"][1][0] == pytest.approx(pair["r"]) and m["n"][0][1] == pair["n_pairs"]
     with pytest.raises(ex.ExploreError, match="name 2 to"):
         ex.correlations(ctx, sp.FINE_KEY, ["welfare"])
+    from scipy.stats import spearmanr
+    s = ex.correlations(ctx, sp.FINE_KEY, ["welfare", "lights"], method="spearman")
+    assert s["method"] == "spearman" and s["r"][0][1] == pytest.approx(pair["rho"])
+    a, b = (np.array(ex.column(ctx, sp.FINE_KEY, k, "none"), dtype=float) for k in ("welfare", "lights"))
+    ok = ~np.isnan(a) & ~np.isnan(b)
+    assert s["r"][0][1] == pytest.approx(spearmanr(a[ok], b[ok]).statistic, rel=1e-12)
+    with pytest.raises(ex.ExploreError, match="no method"):
+        ex.correlations(ctx, sp.FINE_KEY, ["welfare", "lights"], method="kendall")
 
 
 def test_minimum_detectable_effect(built, root, tmp_path):

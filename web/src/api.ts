@@ -346,7 +346,7 @@ export const api = {
     unit: s.unit, x: s.x.map((v) => `${v.key}:${v.tf}`).join(","), c: (s.c ?? []).map((v) => `${v.key}:${v.tf}`).join(","), fe: s.fe ?? "",
   })}`),
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
-  correlations: (unit: string, keys: string[]) => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
+  correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`),
   correlogram: (q: { unit: string; x: string; tf: string }) => get<Correlogram>(`/api/explore/correlogram?${new URLSearchParams(q)}`),
   lisa: (q: { unit: string; x: string; tf: string; stat: LisaStat; weights: "contig" | "knn"; k: string; y?: string; ty?: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
   // The co-author review sheet (src/anora/server/review_routes.py; Log.tsx).
@@ -485,7 +485,7 @@ export interface Described {
   unit: string; units: string; note: string;
   rows: { key: string; label: string; n: number; missing: number; mean?: number; sd?: number | null; min?: number; q25?: number; median?: number; q75?: number; max?: number }[];
 }
-export interface CorrMatrix { unit: string; units: string; keys: string[]; labels: string[]; r: (number | null)[][]; n: number[][]; note: string }
+export interface CorrMatrix { unit: string; units: string; method: "pearson" | "spearman"; keys: string[]; labels: string[]; r: (number | null)[][]; n: number[][]; note: string }
 export interface ExploreBin { lo: number; hi: number; x: number; y: number; n: number }
 export type LisaStat = "moran" | "gi" | "geary";
 export type LisaCluster = "HH" | "LL" | "HL" | "LH" | "OP" | "NEG" | "hot" | "cold" | "ns" | "isolate";
