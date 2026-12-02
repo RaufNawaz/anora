@@ -131,9 +131,12 @@ def nodes(p: proj.Project) -> dict[str, Node]:
 def read_record(p: proj.Project) -> dict:
     f = p.folder / GRAPH
     try:
-        return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+        rec = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
     except (OSError, ValueError):
         return {}                          # an unreadable record: everything is rebuilt
+    if not isinstance(rec, dict):
+        return {}
+    return {k: v for k, v in rec.items() if isinstance(v, dict)}
 
 
 def record(p: proj.Project, name: str, node: Node, outs: dict[str, str | None]) -> dict:
@@ -157,7 +160,7 @@ def note_built(p: proj.Project, name: str) -> dict | None:
             return None
         rec = read_record(p)
         return record(p, name, ns[name], {n: (rec.get(n) or {}).get("out") for n in ns})
-    except (OSError, ValueError, proj.ProjectError):
+    except Exception:  # noqa: BLE001 - recording is never worth failing an import that succeeded
         return None
 
 

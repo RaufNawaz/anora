@@ -21,7 +21,7 @@ TESTS = Path(__file__).resolve().parents[1]
 GOLDEN = TESTS / "parity" / "pakistan" / "golden"
 MANIFEST = TESTS / "parity" / "pakistan" / "GOLDEN.sha256"
 TOLS = TESTS / "parity" / "TOLERANCES.json"
-_TOL = re.compile(r"\b(rel|abs_?|REL|ABS|TOL|tol|atol|rtol)\s*=\s*([0-9][0-9_.]*(?:[eE][-+]?[0-9]+)?)")
+_TOL = re.compile(r"\b(rel_tol|abs_tol|rel|abs_?|REL|ABS|TOL|tol|atol|rtol)\s*=\s*([0-9][0-9_.]*(?:[eE][-+]?[0-9]+)?)")
 
 
 def golden_hashes() -> dict[str, str]:

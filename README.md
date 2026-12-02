@@ -32,5 +32,5 @@ To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). The Py
 | `anora log verify [--anchor HASH]` | the analysis log's hash chain |
 | `anora export FOLDER [--zip]` | the replication package (AEA/REStud README, data, code, results) |
 | `anora verify PACKAGE` | referee mode: check a package without its project, re-running every script |
-| `anora course new / task / grade` | teaching packs: tasks made from logged tests, graded from students' packages by referee mode |
+| `anora course new / task / grade` | teaching packs: tasks made from logged tests; students' packages checked (manifest, hash chain) and each answering test fitted again on the course data, no submitted code run |
 | `anora rebuild [--plan] [--all]` | rebuild what changed since the last build, and say why |

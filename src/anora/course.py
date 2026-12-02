@@ -1,17 +1,19 @@
 """Teaching packs (docs/VISION.md, phase 15): a course folder of tasks, each a test the students run in their own
-copy of the course project, graded from the replication packages they hand in, by referee mode.
+copy of the course project, graded from the replication packages they hand in.
 
     anora course new COURSE --title T              a course folder: course.toml and the students' README.md
     anora course task COURSE --from-test ID        a task from a test in the instructor's project log: its unit,
          --prompt TEXT [--points N] [--tol R]      outcome, the coefficient graded and its value
-    anora course grade COURSE SUBMISSION ...       each submission a package (`anora export DIR --zip`): verified
-         [--lang L ...] [--out GRADES.csv]         (anora.export.verify), then each task looked for in its log
+    anora course grade COURSE SUBMISSION ...       each submission a package (`anora export DIR --zip`), graded
+         [--project DIR] [--out GRADES.csv]        against the course project DIR (default: the current folder)
 
-A task is met by the latest visible test in the submission's log at the task's unit, with its outcome (and its
-transform), whose coefficient on the task's term is within a relative `tol` of the instructor's value; if the task
-names a sign, the test must have stated that sign before it ran. A submission that fails verification (a changed
-file, a broken hash chain, a script that does not reproduce its logged estimate) is not graded: 0 points, and the
-gradebook says which check failed. Nothing is uploaded; nothing is fetched.
+A submission is graded only when its files match its MANIFEST.sha256 and its log's hash chain is intact. A task is
+met by a visible test in its log at the task's unit, with its outcome (and transform), whose coefficient on the
+task's term is within a relative `tol` of the instructor's value AND whose specification, fitted again by Anora on
+the course project, gives that coefficient: a log's numbers are never taken on trust, and no code from the
+submission is run. A task that names a sign needs the first test of that term (hidden ones included) to have
+stated it. A hand-made log with a valid chain still has to name a specification that reproduces on the course
+data. Nothing is uploaded; nothing is fetched.
 """
 from __future__ import annotations
 
@@ -78,64 +80,112 @@ def task_from_test(course_dir, project_dir, test_id, prompt: str, points: float 
     return t
 
 
-def _candidates(log: list[dict], t: dict) -> list[tuple[dict, dict]]:
-    """(test, its term) for every visible test that ran at the task's unit, outcome and term, latest first."""
+def _term(e: dict, t: dict) -> dict | None:
+    return next((x for x in e.get("terms", []) if x.get("role") == "x" and x.get("key") == t["term"]
+                 and x.get("tf", "none") == t.get("tf_term", "none")), None)
+
+
+def _candidates(log: list[dict], t: dict, hidden: bool = False) -> list[tuple[dict, dict]]:
+    """(test, its term) for every test that ran at the task's unit, outcome and term, oldest first; hidden ones
+    only when asked."""
     out = []
     for e in log:
         s = e.get("spec") or {}
         y = s.get("y") or {}
-        if e.get("error") or e.get("cleared") or s.get("unit") != t["unit"]:
+        if e.get("error") or (e.get("cleared") and not hidden) or s.get("unit") != t["unit"]:
             continue
         if y.get("key") != t["y"] or y.get("tf", "none") != t.get("tf_y", "none"):
             continue
-        term = next((x for x in e.get("terms", []) if x.get("role") == "x" and x.get("key") == t["term"]
-                     and x.get("tf", "none") == t.get("tf_term", "none")), None)
+        term = _term(e, t)
         if term is not None:
             out.append((e, term))
-    return out[::-1]
+    return out
 
 
-def grade_log(c: dict, log: list[dict]) -> list[dict]:
-    """Each task: {task, points, got, test, result: met / wrong / missing, detail}."""
+def _close(b, want: float, tol: float) -> bool:
+    """Within a relative tol of want (a 1e-12 absolute floor, for an answer of exactly 0)."""
+    return (isinstance(b, (int, float)) and not isinstance(b, bool) and math.isfinite(b)
+            and abs(b - want) <= tol * abs(want) + 1e-12)
+
+
+def _g(b) -> str:
+    return f"{b:.6g}" if isinstance(b, (int, float)) else str(b)
+
+
+def grade_log(c: dict, log: list[dict], rerun=None) -> list[dict]:
+    """Each task: {task, max, got, test, result: met / wrong / missing, detail}. rerun(spec) is the course
+    project's own fit of a specification (anora.stats.run.run_spec); with it a test counts only when that fit
+    gives the answer and the logged estimate agrees with it, so a log's numbers are never taken on trust."""
     rows = []
     for t in c["task"]:
-        cands = _candidates(log, t)
         row = {"task": t["id"], "max": t.get("points", 1), "got": 0, "test": None}
+        cands = _candidates(log, t)
         if not cands:
             rows.append(row | {"result": "missing", "detail": "no test at this unit with this outcome and term"})
             continue
-        tol = t.get("tol", TOL)
-
-        def close(b, want=t["b"], tol=tol):
-            return isinstance(b, (int, float)) and math.isfinite(b) and abs(b - want) <= tol * max(1.0, abs(want))
-        hit = next(((e, x) for e, x in cands if close(x.get("b"))), None)
+        tol, want, why = t.get("tol", TOL), t["b"], None
+        first = _candidates(log, t, hidden=True)[0]
+        if t.get("sign") and first[1].get("sign") != t["sign"]:
+            rows.append(row | {"result": "wrong", "test": first[0]["id"],
+                               "detail": f"#{first[0]['id']}, the first test of this term, did not state the sign "
+                                         f"{t['sign']} before it ran"})
+            continue
+        hit = None
+        for e, x in reversed(cands):                       # the latest first
+            if t.get("sign") and x.get("sign") != t["sign"]:
+                why = why or f"#{e['id']}: the sign {t['sign']} is not stated"
+                continue
+            if not _close(x.get("b"), want, tol):
+                why = why or f"#{e['id']}: b = {_g(x.get('b'))}, not within a relative {tol:g} of the answer"
+                continue
+            if rerun is not None:
+                try:
+                    res = rerun(e["spec"])
+                except Exception as err:  # noqa: BLE001 - a submitted specification the course project cannot fit
+                    res = {"error": str(err)}
+                rb = None if res.get("error") else (_term(res, t) or {}).get("b")
+                if not _close(rb, x["b"], tol):
+                    got = _g(rb) if rb is not None else f"no estimate ({res.get('error') or 'no such term'})"
+                    why = why or f"#{e['id']}: the log says b = {_g(x['b'])}, but its specification gives {got} on " \
+                                 "the course data"
+                    continue
+            hit = (e, x)
+            break
         if hit is None:
-            e, x = cands[0]
-            rows.append(row | {"result": "wrong", "test": e["id"],
-                               "detail": f"#{e['id']}: b = {x.get('b'):.6g}, not within {tol:g} of the answer"})
-            continue
-        e, x = hit
-        if t.get("sign") and x.get("sign") != t["sign"]:
-            rows.append(row | {"result": "wrong", "test": e["id"],
-                               "detail": f"#{e['id']}: the estimate is right, but the sign {t['sign']} was not stated"
-                                         " before the test ran"})
-            continue
-        rows.append(row | {"result": "met", "got": row["max"], "test": e["id"], "detail": f"#{e['id']}: b = {x['b']:.6g}"})
+            rows.append(row | {"result": "wrong", "test": cands[-1][0]["id"], "detail": why or "no test qualifies"})
+        else:
+            rows.append(row | {"result": "met", "got": row["max"], "test": hit[0]["id"],
+                               "detail": f"#{hit[0]['id']}: b = {_g(hit[1]['b'])}"
+                                         + (", reproduced on the course data" if rerun is not None else "")})
     return rows
 
 
-def grade(course_dir, submission, langs=("python",), timeout: float = 300.0) -> dict:
-    """{submission, authors, verified, failed: [check rows], tasks: grade_log rows, points, max}."""
+def grade(course_dir, submission, project_dir=None, ctx=None) -> dict:
+    """{submission, authors, verified, failed: [check rows], tasks, points, max}. The package's files must match
+    its MANIFEST.sha256 and its log's hash chain must be intact; each candidate test's specification is then fitted
+    again on the course project (project_dir, or a Context already made from it). No code from the submission is
+    run."""
     c = load(course_dir)
+    if ctx is None and project_dir is not None:
+        from anora.analysis.context import project_context_for
+        ctx = project_context_for(project_dir)
+    rerun = None
+    if ctx is not None:
+        from anora.stats.run import run_spec
+
+        def rerun(spec):
+            return run_spec(ctx, spec, spec["unit"], False)
     try:
         with vf.opened(submission) as root:
-            rows = vf.checks(root, langs, None, timeout)
+            rows = [vf.check_files(root), vf.check_chain(root, None)]
             path = root / "results" / "log.jsonl"
             log = read_log_file(path) if path.is_file() else []
     except vf.VerifyError as e:
         raise CourseError(str(e)) from None
-    failed = [r for r in rows if r["result"] == "FAIL"]
-    tasks = grade_log(c, log)
+    except (OSError, ValueError) as e:
+        raise CourseError(f"{Path(submission).name}: its log cannot be read: {e}") from None
+    failed = [r for r in rows if r["result"] != "PASS"]     # no manifest (a WARN) fails here: grading needs one
+    tasks = grade_log(c, log, rerun)
     if failed:
         tasks = [t | {"got": 0} for t in tasks]
     return {"submission": Path(submission).name, "authors": sorted({str(e.get("by")) for e in log if e.get("by")}),
@@ -143,27 +193,43 @@ def grade(course_dir, submission, langs=("python",), timeout: float = 300.0) -> 
             "points": sum(t["got"] for t in tasks), "max": sum(t["max"] for t in tasks)}
 
 
+def not_graded(c: dict, submission, why: str) -> dict:
+    """The gradebook row of a submission that could not be opened or read."""
+    tasks = [{"task": t["id"], "max": t.get("points", 1), "got": 0, "test": None, "result": "missing",
+              "detail": "not graded"} for t in c["task"]]
+    return {"submission": Path(submission).name, "authors": [], "verified": False,
+            "failed": [{"check": "open", "result": "FAIL", "detail": why}], "tasks": tasks, "points": 0,
+            "max": sum(t["max"] for t in tasks)}
+
+
+def _cell(v) -> str:
+    """A CSV cell a spreadsheet will not read as a formula (a student's name or a check's text may start with =)."""
+    s = str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
 def gradebook(c: dict, results: list[dict]) -> str:
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
     w.writerow(["submission", "authors", "verified", "points", "max", *[t["id"] for t in c["task"]], "failed checks"])
     for r in results:
-        w.writerow([r["submission"], " ".join(r["authors"]), "yes" if r["verified"] else "no", f"{r['points']:g}", f"{r['max']:g}",
-                    *[f"{t['result']}: {t['detail']}" for t in r["tasks"]],
-                    "; ".join(f"{f['check']}: {f['detail']}" for f in r["failed"])])
+        w.writerow([_cell(x) for x in (r["submission"], " ".join(r["authors"]), "yes" if r["verified"] else "no",
+                                       f"{r['points']:g}", f"{r['max']:g}",
+                                       *[f"{t['result']}: {t['detail']}" for t in r["tasks"]],
+                                       "; ".join(f"{f['check']}: {f['detail']}" for f in r["failed"]))])
     return out.getvalue()
 
 
 def readme(c: dict) -> str:
     title = c["course"]["title"]
     L = [f"# {title}", "",
-         ("Each task is a conjecture to test in Anora, in your own copy of the course project. Write the statement and "
-         "the sign you expect before you run it: a task that names a sign is met only by a test that stated it."), "",
-         ("To hand in: `anora export SUBMISSION --zip`, and hand in the zip. It is graded by `anora course grade`, "
-         "which first checks the package as a referee would (`anora verify`): every file against its manifest, the "
-         "analysis log's hash chain, and each test's script re-run against its logged estimate. A package that fails "
-         "those checks is not graded. Every test you run stays in the log, hidden ones included; that is not "
-         "penalised."), ""]
+         ("Each task is a conjecture to test in Anora, in your own copy of the course project. Write the statement "
+          "and the sign you expect before you run it: a task that names a sign is met only if the first test you "
+          "ran of that variable stated it."), "",
+         ("To hand in: `anora export SUBMISSION --zip`, and hand in the zip. It is graded by `anora course grade`: "
+          "every file must match the package's manifest and the analysis log's hash chain must be intact, and each "
+          "test that answers a task is fitted again on the course data; a package that fails those checks is not "
+          "graded. Every test you run stays in the log, hidden ones included; that is not penalised."), ""]
     for t in c["task"]:
         pts = t.get("points", 1)
         L += [f"## Task {t['id']} ({pts:g} point{'s' if pts != 1 else ''})", "", t["prompt"], ""]

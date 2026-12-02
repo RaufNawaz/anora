@@ -759,7 +759,7 @@ def cmd_crosswalk_show(args) -> int:
     if not xw.checks:
         say("  not built yet (anora rebuild)")
         return EXIT_FAIL
-    return _noted(p, f"crosswalk:{xw.key}", _report_crosswalk(p, xw))
+    return _report_crosswalk(p, xw)
 
 
 # --------------------------------------------------------------------------- status
@@ -1127,10 +1127,15 @@ def cmd_course(args) -> int:
         say(f"Task {t['id']}: {t['term']} on {t['y']} at the {t['unit']} level, b = {t['b']:.6g} "
             f"(within a relative {t['tol']:g}){', sign ' + t['sign'] if t['sign'] else ''}. README.md rewritten.")
     else:
+        from anora.analysis.context import project_context_for
         c = cs.load(args.course)
+        ctx = project_context_for(_project(args).folder)      # every submission's tests are fitted again on it
         results = []
         for sub_ in args.submissions:
-            r = cs.grade(args.course, sub_, tuple(args.lang or ("python",)), args.timeout)
+            try:
+                r = cs.grade(args.course, sub_, ctx=ctx)
+            except proj.ProjectError as e:                      # one unreadable submission does not stop the rest
+                r = cs.not_graded(c, sub_, str(e))
             results.append(r)
             say(f"{r['submission']} ({', '.join(r['authors']) or 'no author recorded'}): {r['points']:g} of {r['max']:g}"
                 + ("" if r["verified"] else f"; NOT VERIFIED ({len(r['failed'])} check(s) failed), so not graded"))
@@ -1393,12 +1398,10 @@ def build_parser() -> argparse.ArgumentParser:
     cot.add_argument("--prompt", required=True, help="what the students are asked to do")
     cot.add_argument("--points", type=float, default=1.0)
     cot.add_argument("--tol", type=float, default=1e-6, help="relative tolerance on the coefficient (default 1e-6)")
-    cog = cosub.add_parser("grade", help="verify each submitted package, then check each task in its log")
+    cog = with_project(cosub.add_parser("grade", help="check each submitted package and fit its tests again on "
+                                                      "the course project (no submitted code is run)"))
     cog.add_argument("course", help="the course folder")
     cog.add_argument("submissions", nargs="+", help="packages: folders or .zip files")
-    cog.add_argument("--lang", action="append", choices=("stata", "r", "python"), default=None,
-                     help="re-run these languages' scripts (repeat it; default: python)")
-    cog.add_argument("--timeout", type=float, default=300.0, help="seconds each script may run (default 300)")
     cog.add_argument("--out", default=None, help="write the gradebook as CSV to this file")
     for sp_ in (con, cot, cog):
         sp_.set_defaults(func=cmd_course)

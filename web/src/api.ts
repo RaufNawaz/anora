@@ -478,7 +478,7 @@ export interface Exported { name: string; download: string; included: Manifest["
 export interface Analyses {
   entries: Entry[]; m: number; runs: number; hidden: number; n: number;
   /** The log's hash chain (anora.analysis.verify_log); null before the first test. */
-  chain?: { ok: boolean; report: string[]; last: string | null } | null;
+  chain?: { ok: boolean | null; report: string[]; last: string | null } | null;
 }
 export interface Job {
   id: string; kind: string; state: "queued" | "running" | "done" | "failed";

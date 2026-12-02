@@ -277,3 +277,13 @@ def test_chain_state_reports_an_edited_line(client, tmp_path):
     st = chain_state(f)
     assert st["ok"] is False and st["last"] is None and st["report"][0].startswith("broken at line 2")
     assert chain_state(tmp_path / "none.jsonl") is None
+
+
+def test_chain_state_of_a_v1_and_an_empty_log(tmp_path):
+    from anora.server.app import chain_state
+    v1 = tmp_path / "v1.jsonl"
+    v1.write_text('{"id": 1, "ts": "2026-11-30T00:00:00Z"}\n', encoding="utf-8")
+    assert chain_state(v1)["ok"] is None
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("", encoding="utf-8")
+    assert chain_state(empty) is None

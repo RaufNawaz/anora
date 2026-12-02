@@ -28,7 +28,8 @@
   "rel=1e-9",
   "rel=1e-9",
   "rel=0",
-  "abs_=1e-6"
+  "abs_=1e-6",
+  "rel_tol=1e-12"
  ],
  "test_project_context.py": [
   "rel=1e-9",

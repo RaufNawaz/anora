@@ -565,7 +565,8 @@ CODE_SUFFIX = {"stata": "do", "r": "R", "python": "py"}
 
 
 def chain_state(path: Path) -> dict | None:
-    """The analysis log's hash chain for the Log view: {ok, report, last}; None when there is no log yet."""
+    """The analysis log's hash chain for the Log view: {ok, report, last}; ok is None for a v1 log (no chain);
+    None when there is no log yet or it is empty."""
     from anora.analysis.verify_log import verify as verify_chain
     if not path.is_file():
         return None
@@ -573,6 +574,10 @@ def chain_state(path: Path) -> dict | None:
         ok, report = verify_chain(path)
     except (OSError, UnicodeDecodeError) as e:
         return {"ok": False, "report": [f"the log cannot be read: {e}"], "last": None}
+    if not ok and report[0] == "the log is empty":
+        return None
+    if not ok and report[0].startswith("this is not a v2 log"):        # no chain to break: written before it
+        return {"ok": None, "report": report, "last": None}
     m = re.search(r"last hash ([0-9a-f]{64})", report[0]) if ok else None
     return {"ok": ok, "report": report, "last": m.group(1) if m else None}
 

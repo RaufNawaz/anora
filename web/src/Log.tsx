@@ -177,6 +177,10 @@ export default function Log(props: {
 /** The hash chain's state, and what an intact chain does not prove (docs/VISION.md, "Tensions"). */
 function Chain({ chain, announce }: { chain: Analyses["chain"]; announce: (t: string) => void }) {
   if (!chain) return null;
+  if (chain.ok === null) {
+    return <p className="note cj-chain">This log has no hash chain: it was written before 3 December 2026 (format v1).
+      <code>anora log upgrade</code> adds one, keeping the original beside it.</p>;
+  }
   if (!chain.ok) {
     return <p className="cj-refused cj-chain" role="status"><span className="ref-label">The log's hash chain is broken:</span>{" "}
       {chain.report[0]}. Run <code>anora log verify</code> for the details.</p>;

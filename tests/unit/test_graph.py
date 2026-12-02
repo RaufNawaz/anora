@@ -91,3 +91,11 @@ def test_all_rebuilds_everything(bridged, capsys):
     assert all(r["stale"] for r in rows)
     code, out, _ = run(capsys, "rebuild", "--all", "--project", str(bridged))
     assert code == 0 and f"{len(rows)} steps rebuilt" in out
+
+
+def test_a_record_that_is_not_a_table_is_read_as_empty(bridged):
+    p = proj.load(bridged)
+    for junk in ("[]", "null", '{"frame": 3}'):
+        (bridged / "build" / "graph.json").write_text(junk, encoding="utf-8")
+        assert "frame" not in graph.read_record(p)
+        assert graph.note_built(p, "dataset:old") is not None          # an import is never failed by it

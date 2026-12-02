@@ -42,6 +42,7 @@ export default function ExploreView(props: {
   const [unit, setUnit] = useState(() => (v.units.find((u) => u.key !== "hex") ?? v.units[0])?.key ?? "");
   const here = v.variables.filter((z) => z.units.includes(unit));
   const [x, setX] = useState<Pick>(() => ({ key: here[0]?.key ?? "", tf: "none" }));
+  const [picked, setPicked] = useState(false);        // the reader chose x: a late blinded list does not move it
   const [y, setY] = useState<Pick>({ key: "", tf: "none" });
   const [blinded, setBlinded] = useState<string[]>([]);
   const [data, setData] = useState<Exploration | null>(null);
@@ -52,15 +53,21 @@ export default function ExploreView(props: {
   useEffect(() => {
     api.plan().then((p) => setBlinded(p.state.blinded)).catch(() => setBlinded([]));
   }, []);
-  // A unit without the chosen variables: the first that is there, and no second.
+  const firstOpen = () => here.find((z) => !blinded.includes(z.key))?.key ?? "";
+  // Start on a variable the plan does not blind, once the blinded list is known.
   useEffect(() => {
-    if (!here.some((z) => z.key === x.key)) setX({ key: here[0]?.key ?? "", tf: "none" });
+    if (!picked && blinded.includes(x.key)) setX({ key: firstOpen(), tf: "none" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blinded]);
+  // A unit without the chosen variables: the first open one that is there, and no second.
+  useEffect(() => {
+    if (!here.some((z) => z.key === x.key)) setX({ key: firstOpen(), tf: "none" });
     if (y.key && !here.some((z) => z.key === y.key)) setY({ key: "", tf: "none" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unit]);
 
   async function load() {
-    if (!x.key || !here.some((z) => z.key === x.key)) return;
+    if (!x.key || !here.some((z) => z.key === x.key) || blinded.includes(x.key)) return;
     const n = ++asked.current;
     setError(null);
     try {
@@ -77,7 +84,7 @@ export default function ExploreView(props: {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unit, x.key, x.tf, y.key, y.tf]);
+  }, [unit, x.key, x.tf, y.key, y.tf, blinded]);
 
   // The map draws dataset columns as imported (no transform); a variable without a layer cannot be drawn.
   const cols = data ? [data.x, data.y].filter((s): s is ExploreVar => !!s)
@@ -121,7 +128,7 @@ export default function ExploreView(props: {
         <div className="field">
           <label htmlFor="ex-x">{y.key ? "Across (x)" : "Variable"}</label>
           <div className="ex-pick">
-            <select id="ex-x" value={x.key} onChange={(e) => setX({ key: e.target.value, tf: x.tf })}>{options(y.key)}</select>
+            <select id="ex-x" value={x.key} onChange={(e) => { setPicked(true); setX({ key: e.target.value, tf: x.tf }); }}>{options(y.key)}</select>
             {tfSelect(x, setX, "ex-tfx")}
           </div>
         </div>
@@ -176,11 +183,19 @@ function Result({ d, onMap }: { d: Exploration; onMap?: () => void }) {
       <div className="ex-actions">
       {onMap && <button type="button" className="btn btn-small ex-map" onClick={onMap}>
         <MapIcon size={14} aria-hidden="true" /> {d.y ? "Compare the two on the map" : "Show on the map"}</button>}
-      {d.pairs && <a className="btn btn-small ex-csv" href={csvUrl(d)} download={`${d.x.key}-${d.y?.key}-${d.unit}.csv`}>
-        <Download size={14} aria-hidden="true" /> Every {d.units.replace(/s$/, "")}’s pair (CSV)</a>}
+      {d.pairs && <button type="button" className="btn btn-small ex-csv" onClick={() => saveCsv(d)}>
+        <Download size={14} aria-hidden="true" /> Every {d.units.replace(/s$/, "")}’s pair (CSV)</button>}
       </div>
     </div>
   );
+}
+
+function saveCsv(d: Exploration) {
+  const a = document.createElement("a");
+  a.href = csvUrl(d);
+  a.download = `${d.x.key}-${d.y?.key}-${d.unit}.csv`;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
 }
 
 function csvUrl(d: Exploration): string {
@@ -212,7 +227,7 @@ function Histogram({ s, units }: { s: ExploreVar; units: string }) {
   const bins = s.bins;
   if (!bins.length) return <p className="note">No {units} have a value.</p>;
   const x0 = bins[0]!.lo, x1 = bins[bins.length - 1]!.hi;
-  const top = Math.max(...bins.map((b) => b.n));
+  const top = bins.reduce((m, b) => Math.max(m, b.n), 0);
   const yt = ticks(0, top, 4).filter((t) => Number.isInteger(t));
   const y1 = Math.max(top, yt[yt.length - 1] ?? top);
   const sx = (v: number) => L + ((v - x0) / (x1 - x0 || 1)) * (W - L - R);
@@ -263,10 +278,12 @@ function Scatter({ d }: { d: Exploration }) {
   const pairs = d.pairs ?? [];
   const H = Math.min(420, Math.max(240, W * 0.62));
   if (!pairs.length) return <p className="note">No {d.units} have both values.</p>;
-  const xs = pairs.map((p) => p.x), ys = pairs.map((p) => p.y);
-  const pad = (lo: number, hi: number): [number, number] => { const m = (hi - lo || 1) * 0.04; return [lo - m, hi + m]; };
-  const [x0, x1] = pad(Math.min(...xs), Math.max(...xs));
-  const [y0, y1] = pad(Math.min(...ys), Math.max(...ys));
+  // A loop, not Math.min(...xs): a spread of tens of thousands of hexagons overflows the call stack.
+  const range = (f: (p: ExplorePair) => number): [number, number] =>
+    pairs.reduce<[number, number]>(([lo, hi], p) => [Math.min(lo, f(p)), Math.max(hi, f(p))], [Infinity, -Infinity]);
+  const pad = ([lo, hi]: [number, number]): [number, number] => { const m = (hi - lo || 1) * 0.04; return [lo - m, hi + m]; };
+  const [x0, x1] = pad(range((p) => p.x));
+  const [y0, y1] = pad(range((p) => p.y));
   const sx = (v: number) => L + ((v - x0) / (x1 - x0)) * (W - L - R);
   const sy = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
   const xt = ticks(x0, x1, W < 520 ? 4 : 6).filter((t) => t >= x0 && t <= x1);
