@@ -84,6 +84,12 @@ class Blind:
                 return msg.format("a composite (it may hold one)")
             hit = sorted(asked & blinded)
             return msg.format(", ".join(hit)) if hit else None
+        if method == "GET" and parts[1:] == ["explore", "correlations"]:
+            asked = set((query or {}).get("keys", "").split(","))
+            if "composite" in asked:
+                return msg.format("a composite (it may hold one)")
+            hit = sorted(asked & blinded)
+            return msg.format(", ".join(hit)) if hit else None
         if method == "GET" and parts[1:] == ["paper", "sumstats"]:          # the data's values, not logged ones
             keys = [parse_id(x.strip()) for x in (query or {}).get("ids", "").split(",") if x.strip()]
             hit = sorted({k for e in read_log(self.root) if e.get("id") in keys for k in _keys(e["spec"])} & blinded)

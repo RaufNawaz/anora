@@ -6,6 +6,9 @@
                                                            a binned scatter (adjusted for the controls c); no
                                                            p-value. 422 for an unknown unit, variable or
                                                            transform; 403 for a planned outcome while blinded.
+    GET /api/explore/correlations?unit=U&keys=K1,K2,...   Pearson's r of every pair (2 to 30 variables), each
+                                                           with its count of units; no p-value. keys is required,
+                                                           so blinding can check each one.
     GET /api/lisa?unit=U&x=K[&tf=TF][&weights=contig|knn][&k=6][&perms=999][&seed=1][&alpha=0.05][&adjust=fdr]
         [&stat=moran|gi]                                   local Moran's I clusters or Getis-Ord Gi* hot spots (anora.analysis.explore.lisa);
                                                            422 and 403 as above.
@@ -39,6 +42,10 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
     def explore(unit: str, x: str, tfx: str = "none", y: str | None = None, tfy: str = "none", c: str = ""):
         cs = [(k, tf or "none") for k, _, tf in (v.partition(":") for v in c.split(",") if v)]
         return answer(ex.explore, unit, x, tfx, y or None, tfy, cs)
+
+    @app.get("/api/explore/correlations")
+    def correlations(unit: str, keys: str = ""):
+        return answer(ex.correlations, unit, [k for k in keys.split(",") if k])
 
     @app.get("/api/lisa")
     def lisa(unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,

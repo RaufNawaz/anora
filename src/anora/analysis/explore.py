@@ -137,6 +137,31 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
                   "binned_n": len(full)}
 
 
+MAX_CORR = 30
+
+
+def correlations(ctx: Context, unit: str, keys: list[str]) -> dict:
+    """Pearson's r of every pair of the variables at a unit (untransformed), each over the units with both values,
+    with that count. No p-value, as for explore(). 2 to MAX_CORR distinct variables."""
+    keys = list(dict.fromkeys(keys))
+    if not 2 <= len(keys) <= MAX_CORR:
+        raise ExploreError(f"name 2 to {MAX_CORR} variables")
+    cols = [np.array([np.nan if v is None else v for v in column(ctx, unit, k, "none")]) for k in keys]
+    m = len(keys)
+    r = [[None] * m for _ in range(m)]
+    n = [[0] * m for _ in range(m)]
+    for i in range(m):
+        for j in range(i, m):
+            ok = ~np.isnan(cols[i]) & ~np.isnan(cols[j])
+            a, b = cols[i][ok], cols[j][ok]
+            n[i][j] = n[j][i] = int(ok.sum())
+            if len(a) > 2 and a.std() > 0 and b.std() > 0:
+                v = float(np.corrcoef(a, b)[0, 1])
+                r[i][j] = r[j][i] = v if math.isfinite(v) else None
+    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "keys": keys,
+            "labels": [ctx.variables[k].label for k in keys], "r": r, "n": n, "note": NOTE}
+
+
 def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,
          seed: int = 1, alpha: float = 0.05, adjust: str = "fdr", stat: str = "moran") -> dict:
     """Local Moran's I (stat "moran") of one variable at a unit, among the units with a value: per unit its value,
