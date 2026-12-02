@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Entry, type EveryUnit, type Job, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Entry, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -213,6 +213,41 @@ export function ResidualsSection(props: {
         </>
       )}
     </section>
+  );
+}
+
+const LM_ROWS = [["lm_lag", "LM lag"], ["rlm_lag", "Robust LM lag"], ["lm_error", "LM error"], ["rlm_error", "Robust LM error"],
+  ["sarma", "SARMA (lag and error)"]] as const;
+
+/** The Lagrange multiplier tests for a spatial lag or error process (GET /api/analyses/{id}/lm), on request. */
+export function LmTestsPart(props: { e: Entry }) {
+  const [d, setD] = useState<LmTests | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    api.lmTests(props.e.id).then(setD).catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Computing…" : "LM tests for a spatial lag or error"}</button></div>;
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Lagrange multiplier test</th><th scope="col">χ²</th><th scope="col">df</th><th scope="col">p</th></tr></thead>
+          <tbody>{LM_ROWS.map(([k, t]) => (
+            <tr key={k}><th scope="row">{t}</th><td className="num">{fn(d.tests[k].stat, 3)}</td><td className="num">{d.tests[k].df}</td><td className="num">{fp(d.tests[k].p)}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">Anselin et al. (1996), as GeoDa, spreg and spdep report them: {d.w}, row-standardised
+        {d.isolates ? `, ${count(d.isolates)} without a neighbour` : ""}. The robust forms hold when the other
+        process is also present; together they suggest a spatial lag or error model to try. They estimate none, and
+        they say nothing about cause.</p>
+    </>
   );
 }
 
