@@ -74,6 +74,10 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
         params={{ ids }} blocked={ids && !ids.includes(",") ? null : "Choose exactly one OLS test."}
         about="The test at the 10th, 25th, 50th, 75th and 90th percentiles of the outcome beside its OLS coefficients (Stata's sqreg, R's rq). Computed from the data, so refused if the data changed since the test ran."
         announce={props.announce} />
+      <Part what="checks" title="Specification checks" formats={["tex", "md", "docx", "csv"]} shows={["tex", "md"]}
+        params={{ ids }} blocked={ids ? null : "Choose at least one OLS test."}
+        about="Each test's largest VIF, condition number, and the p of Breusch–Pagan, White, RESET and Jarque–Bera, one column per test (an appendix table). Computed from the data, so refused if the data changed since a test ran."
+        announce={props.announce} />
       <Part what="appendix" title="Appendix: what was tried" formats={["tex", "md", "docx"]} shows={["md", "tex"]}
         params={{}} announce={props.announce}
         about="Every test in the log, hidden ones included and marked, with the disclosure sentence." />

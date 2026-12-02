@@ -28,7 +28,7 @@ To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teachi
 | `anora plan new / add / seal / run / report` | pre-registration, sealed into the log's hash chain |
 | `anora run ID --lang stata\|r\|python` | run a test's generated code here and compare it with the log |
 | `anora check ID CHECK [name=value ...]` | an on-demand check of a logged test as JSON, not logged: diagnostics, dispersion, lm, dominance, lincom w=1,-1, joint pick=0,1, interaction x=0 m=1, quantile q=0.25, wildboot, gwr and more (`anora check --help`); refused while the plan blinds it |
-| `anora paper table / coefplot / sumstats / quantiles / appendix / methods / numbers` | tables, a coefficient plot (SVG), a test's summary statistics or correlations (`--corr`), an OLS test as quantile regressions (q = 0.1 to 0.9, beside its OLS), the "what was tried" appendix, a methods paragraph, `numbers.tex` |
+| `anora paper table / coefplot / sumstats / quantiles / checks / appendix / methods / numbers` | tables, a coefficient plot (SVG), a test's summary statistics or correlations (`--corr`), an OLS test as quantile regressions (q = 0.1 to 0.9, beside its OLS), OLS tests' specification checks, the "what was tried" appendix, a methods paragraph, `numbers.tex` |
 | `anora round open / request / answer / close / report` | referee rounds and the response table |
 | `anora review --git REF` | what co-authors added since a commit, and whether the log was rewritten |
 | `anora log verify [--anchor HASH]` | the analysis log's hash chain |

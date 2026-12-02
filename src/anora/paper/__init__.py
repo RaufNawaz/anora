@@ -6,6 +6,7 @@ result is worded causally.
     coefplot   a coefficient plot of chosen tests (SVG, or its numbers as CSV)
     sumstats   summary statistics of one test's sample (recomputed from the data, refused if it changed)
     quantiles  one OLS test as quantile regressions at five quantiles (recomputed, likewise)
+    checks     the specification checks of OLS tests, one column each (recomputed, likewise)
     appendix   "what was tried": every test, the disclosure sentence, the specification curves
     methods    a methods paragraph from recorded choices, each sentence traced to its file
     numbers    numbers.tex (one macro per reported number, keyed to log ids) and numbers.csv
@@ -19,11 +20,36 @@ from pathlib import Path
 
 from anora import project as proj
 from anora.analysis.prereg import read_plan
-from anora.paper import appendix, coefplot, methods, numbers, prereg_report, quantiles, sumstats, tables
+from anora.paper import (
+    appendix,
+    checks,
+    coefplot,
+    methods,
+    numbers,
+    prereg_report,
+    quantiles,
+    sumstats,
+    tables,
+)
 from anora.paper.common import Paper, PaperError, load
 
-__all__ = ["FILES", "PLAN_FILES", "Paper", "PaperError", "appendix", "coefplot", "load", "methods", "numbers", "prereg_report", "quantiles", "sumstats", "tables",
-           "write_all"]
+__all__ = [
+    "FILES",
+    "PLAN_FILES",
+    "Paper",
+    "PaperError",
+    "appendix",
+    "checks",
+    "coefplot",
+    "load",
+    "methods",
+    "numbers",
+    "prereg_report",
+    "quantiles",
+    "sumstats",
+    "tables",
+    "write_all",
+]
 # What write_all writes, with what each holds (the export package's manifest lists them).
 FILES = {"appendix.md": "what was tried: every test, the disclosure sentence, the specification curves",
          "appendix.tex": "the same appendix in LaTeX (booktabs, longtable)",

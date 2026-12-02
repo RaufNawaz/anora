@@ -394,3 +394,24 @@ def test_quantile_table_puts_the_tests_quantile_fits_beside_its_ols(project, pp,
     with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
         assert cl.get(f"/api/paper/quantiles?ids={t1}&format=md").text == quantiles.render(pp, [t1], "md")
         assert cl.get("/api/paper/quantiles").status_code == 422
+
+
+def test_checks_table_has_each_ols_tests_diagnostics(project, pp, tmp_path, capsys):
+    from anora.analysis import more
+    from anora.paper import checks
+    root, (t1, t2, t3) = project
+    t = checks.build(pp, [t1, t3])
+    d1 = more.diagnostics_of(pp.ctx, entry(pp, t1))
+    assert t["head"] == ["", "(1)", "(2)"] and t["rows"][0] == ["Test", str(t1), str(t3)]
+    rows = {r[0]: r[1:] for r in t["rows"]}
+    assert rows["N"][0] == str(d1["n"]) and rows["Breusch-Pagan p"][0] == c.pnum(d1["bp"]["p"])
+    assert rows["White p"][0] == c.pnum(d1["white"]["p"]) and rows["Condition number"][0] == c.num(d1["cond"])
+    assert rows["Largest VIF"][0] == c.num(max(x["vif"] for x in d1["terms"]))
+    with pytest.raises(c.PaperError, match="Poisson"):
+        checks.build(pp, [t1, t2])
+    assert checks.render(pp, [t1], "tex").startswith("% Anora specification checks from the project's data")
+    assert cli.main(["paper", "checks", t1, t3, "--format", "md", "--project", str(root)]) == 0
+    assert capsys.readouterr().out.startswith("**Specification checks**")
+    with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        assert cl.get(f"/api/paper/checks?ids={t1},{t3}&format=md").text == checks.render(pp, [t1, t3], "md")
+        assert cl.get("/api/paper/checks").status_code == 422
