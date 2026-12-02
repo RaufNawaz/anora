@@ -32,6 +32,7 @@ from anora.stats.design import cj_data
 from anora.stats.diagnostics import diagnostics, dispersion
 from anora.stats.dominance import lmg
 from anora.stats.models import fit_ols, fit_poisson
+from anora.stats.quantreg import rq
 from anora.stats.regimes import chow
 from anora.stats.run import bh, head_p, hyp_key, valid_spec
 from anora.stats.sensitivity import bound, robustness
@@ -158,6 +159,32 @@ def dominance_of(ctx: Context, e: dict) -> dict:
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "r2_base": r["r2_base"],
             "r2_full": r["r2_full"],
             "terms": [{**t, "share": a, "standardized": b} for t, a, b in zip(terms, r["shares"], r["standardized"], strict=True)]}
+
+
+def quantile_of(ctx: Context, e: dict, q: float = 0.5) -> dict:
+    """An OLS test refitted as a quantile regression at q (anora.stats.quantreg; Stata's qreg, R's rq), the same
+    outcome, variables, fixed effects and units, beside its OLS coefficients: how the q-th quantile of the outcome,
+    rather than its mean, moves with each variable. Standard errors robust to heteroskedasticity (Powell's kernel
+    sandwich), not clustered. ValueError for a Poisson test or one that cannot be refitted."""
+    from scipy.stats import t as t_dist
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the quantile regression is of an OLS test; this test is Poisson")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    y = np.asarray(d["y"], dtype=np.float64)
+    r = rq(y, X, q)
+    ols = np.linalg.lstsq(X, y, rcond=None)[0]
+    c = float(t_dist.ppf(0.975, r["df"]))
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "q": q, "df": r["df"], "fe": bool(d.get("nFe")),
+            "clustered": s["se"].startswith("cl_"),
+            "terms": [{**t, "ols": float(ols[j]), "b": r["b"][j], "se": r["se"][j], "p": r["p"][j],
+                       "lo": r["b"][j] - c * r["se"][j], "hi": r["b"][j] + c * r["se"][j]}
+                      for j, t in enumerate(terms, start=1)]}
 
 
 def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict:

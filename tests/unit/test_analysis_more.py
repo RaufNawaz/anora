@@ -120,7 +120,7 @@ def test_lm_tests_for_spatial_dependence(client):
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
-                 "correlogram", "dominance", "regimes", "lincom"):
+                 "correlogram", "dominance", "regimes", "lincom", "quantile"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -280,6 +280,20 @@ def test_lincom_matches_statsmodels(built, se):
         more.lincom_of(ctx, {"id": "l", "spec": s}, [1.0])
     with pytest.raises(ValueError, match="every weight"):
         more.lincom_of(ctx, {"id": "l", "spec": s}, [0.0] * k)
+
+
+def test_quantile_of_a_test(built):
+    from anora.stats.quantreg import rq
+    ctx = project_context_for(built)
+    s = sp.spec(fe=sp.TOP_KEY)
+    d = more.quantile_of(ctx, {"id": "q", "spec": s}, 0.5)
+    cj = cj_data(ctx, s, s["unit"])
+    X = np.column_stack(cj["X"])
+    want = rq(cj["y"], X, 0.5)
+    assert [t["b"] for t in d["terms"]] == pytest.approx(want["b"][1:1 + len(d["terms"])])
+    assert d["fe"] and d["terms"][0]["lo"] < d["terms"][0]["b"] < d["terms"][0]["hi"]
+    with pytest.raises(ValueError, match="Poisson"):
+        more.quantile_of(ctx, {"id": "p", "spec": {**s, "model": "poisson", "fe": None}})
 
 
 def test_poisson_dispersion(built):

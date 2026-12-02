@@ -17,6 +17,10 @@
     GET  /api/analyses/{id}/dominance    {id, unit, n, fe, r2_base, r2_full, terms: [{key, tf, role, share,
                                          standardized}]}: each variable's Shapley share of an OLS test's R²
                                          (relaimpo's lmg); 409 for Poisson or more than 12 variables
+    GET  /api/analyses/{id}/quantile?q=0.5
+                                         {id, unit, n, q, df, fe, clustered, terms: [{key, tf, role, ols, b, se, p,
+                                         lo, hi}]}: an OLS test as a quantile regression at q (R's rq, se "ker");
+                                         422 for q outside 0.05 to 0.95, 409 for Poisson
     GET  /api/analyses/{id}/lincom?w=1,-1
                                          {id, unit, n, model, terms, w, est, se, stat, df, p, few, lo, hi}: a weighted
                                          sum of the coefficients (w over the explanatory variables then the
@@ -239,6 +243,16 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
                                 "variable(s), counting from 0, and points must be between 2 and 200")
         try:
             return _json(more.predictions_of(ctx, e, x, points))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/quantile")
+    def quantile(id_: str, q: float = 0.5):
+        if not 0.05 <= q <= 0.95:
+            raise HTTPException(422, detail="q: a quantile from 0.05 to 0.95")
+        e, ctx = current(id_)
+        try:
+            return _json(more.quantile_of(ctx, e, q))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

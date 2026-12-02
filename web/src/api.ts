@@ -326,6 +326,7 @@ export const api = {
   avplot: (id: TestId, x: number) => get<AvPlot>(`/api/analyses/${id}/avplot?x=${x}`),
   wildboot: (id: TestId, x: number) => get<WildBoot>(`/api/analyses/${id}/wildboot?x=${x}`),
   sensitivity: (id: TestId) => get<Sensitivity>(`/api/analyses/${id}/sensitivity`),
+  quantile: (id: TestId, q: number) => get<Quantile>(`/api/analyses/${id}/quantile?q=${q}`),
   lincom: (id: TestId, w: number[]) => get<Lincom>(`/api/analyses/${id}/lincom?w=${w.join(",")}`),
   predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
   diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
@@ -538,6 +539,11 @@ export interface Predictions {
 export interface Dominance {
   id: TestId; unit: string; n: number; fe: boolean; r2_base: number; r2_full: number;
   terms: { key: string; tf: string; role: "x" | "c"; share: number; standardized: number | null }[];
+}
+/** GET /api/analyses/{id}/quantile: an OLS test as a quantile regression at q (R's rq, se "ker"). */
+export interface Quantile {
+  id: TestId; unit: string; n: number; q: number; df: number; fe: boolean; clustered: boolean;
+  terms: { key: string; tf: string; role: "x" | "c"; ols: number; b: number; se: number; p: number; lo: number; hi: number }[];
 }
 /** GET /api/analyses/{id}/lincom: a weighted sum of a test's coefficients under its own covariance (Stata's lincom). */
 export interface Lincom {

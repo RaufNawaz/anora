@@ -606,6 +606,15 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def quantile(self, id_: int | str, q: float = 0.5) -> dict:
+        """An OLS test refitted as a quantile regression at q (Stata's qreg, R's rq; GET /api/analyses/{id}/quantile)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.quantile_of(ctx, e, q)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def lincom(self, id_: int | str, w) -> dict:
         """A weighted sum of a test's coefficients (w over its explanatory variables then its controls), its
         standard error under the test's own covariance and a test that it is 0 (Stata's lincom;

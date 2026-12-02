@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type InfoCriteria, type Lincom, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type InfoCriteria, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -667,6 +667,52 @@ export function SensitivityPart(props: { e: Entry; label: (key: string) => strin
 }
 
 /** The average prediction as one explanatory variable runs over its range (GET /api/analyses/{id}/predictions). */
+/** An OLS test refitted as a quantile regression (GET /api/analyses/{id}/quantile; Stata's qreg), on request. */
+export function QuantilePart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [q, setQ] = useState(0.5);
+  const [d, setD] = useState<Quantile | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.quantile(id, q).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  const at = (v: number) => (v === 0.5 ? "median" : `${Math.round(100 * v)}th percentile`);
+  return (
+    <>
+      <div className="cj-actions">
+        <label>At the <select className="cj-tf" value={q} onChange={(ev) => { setQ(Number(ev.target.value)); setD(null); }}>
+          {[0.1, 0.25, 0.5, 0.75, 0.9].map((v) => <option key={v} value={v}>{at(v)}</option>)}</select></label>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Computing…" : "Quantile regression"}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && (
+        <>
+          <div className="cj-table-wrap">
+            <table className="cj-table">
+              <thead><tr><th scope="col">Variable</th><th scope="col">OLS (mean)</th><th scope="col">At the {at(d.q)}</th><th scope="col">SE</th><th scope="col">95% CI</th><th scope="col">p</th></tr></thead>
+              <tbody>{d.terms.map((t) => (
+                <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+                  <td className="num">{fn(t.ols, 3)}</td><td className="num">{fn(t.b, 3)}</td><td className="num">{fn(t.se, 3)}</td>
+                  <td className="num">{fn(t.lo, 3)} to {fn(t.hi, 3)}</td><td className="num">{fp(t.p)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <p className="note">The {at(d.q)} of the outcome given the variables{d.fe ? " and the fixed effects" : ""}, on the test’s {count(d.n)} units
+            (Stata’s qreg, R’s rq): how that quantile, not the mean, moves with each variable in this sample. Standard errors robust to
+            heteroskedasticity (Powell’s kernel sandwich, R’s summary.rq se = “ker”), t({d.df}){d.clustered ? "; not clustered, unlike the test’s own, so they can be too small" : ""}.
+            Not logged and not counted in Benjamini–Hochberg.</p>
+        </>
+      )}
+    </>
+  );
+}
+
 /** Two of a test's coefficients compared, their difference or sum with its standard error under the test's own
  * covariance (GET /api/analyses/{id}/lincom; Stata's lincom), on request. */
 export function LincomPart(props: { e: Entry; label: (key: string) => string }) {
