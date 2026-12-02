@@ -17,6 +17,10 @@
     GET  /api/analyses/{id}/dominance    {id, unit, n, fe, r2_base, r2_full, terms: [{key, tf, role, share,
                                          standardized}]}: each variable's Shapley share of an OLS test's R²
                                          (relaimpo's lmg); 409 for Poisson or more than 12 variables
+    GET  /api/analyses/{id}/lincom?w=1,-1
+                                         {id, unit, n, model, terms, w, est, se, stat, df, p, few, lo, hi}: a weighted
+                                         sum of the coefficients (w over the explanatory variables then the
+                                         controls) under the test's own covariance (Stata's lincom); 422 for bad w
     GET  /api/analyses/{id}/regimes?group=province&vc=classical
                                          {id, unit, n, no_group, fe, group, plural, vc, terms: [{key, tf, role}],
                                          joint, cols: [{stat, df, p}], regimes: [{id, name, n, b}]}: the OLS test
@@ -237,6 +241,18 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             return _json(more.predictions_of(ctx, e, x, points))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/lincom")
+    def lincom(id_: str, w: str):
+        e, ctx = current(id_)
+        try:
+            ws = [float(a) for a in w.split(",")]
+        except ValueError:
+            raise HTTPException(422, detail="w: numbers separated by commas") from None
+        try:
+            return _json(more.lincom_of(ctx, e, ws))
+        except ValueError as err:
+            raise HTTPException(422 if "weight" in str(err) else 409, detail=f"test #{id_}: {err}") from None
 
     @app.post("/api/analyses/{id_}/every-unit")
     def every_unit(id_: str):

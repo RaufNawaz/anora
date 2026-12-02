@@ -8,7 +8,7 @@ import { Check, Copy, Download } from "lucide-react";
 import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type TestId, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
 import { Failure } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, DominancePart, RegimesPart, ResidualCorrelogramPart, EveryUnitSection, PredictionsPart, SensitivityPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
+import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, DominancePart, RegimesPart, ResidualCorrelogramPart, EveryUnitSection, LincomPart, PredictionsPart, SensitivityPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
 import { toast } from "./Toasts";
 
 const LANGS: { lang: Lang; name: string }[] = [
@@ -184,6 +184,7 @@ export default function ResultCard(props: {
             <section aria-labelledby="cj-pred-title-h">
               <h3 id="cj-pred-title-h">The fit, drawn</h3>
               <PredictionsPart e={e} label={label} />
+              <LincomPart e={e} label={label} />
               {e.spec.model === "ols" && <AvPlotPart e={e} label={label} />}
             </section>
           )}

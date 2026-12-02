@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type Lincom, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -231,7 +231,7 @@ export function LmTestsPart(props: { e: Entry }) {
     setBusy(true);
     setError(null);
     const id = props.e.id;
-    api.lmTests(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
+    api.lmTests(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
@@ -449,7 +449,7 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
     setBusy(true);
     setError(null);
     const id = props.e.id;
-    api.diagnostics(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
+    api.diagnostics(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
@@ -498,14 +498,14 @@ export function AvPlotPart(props: { e: Entry; label: (key: string) => string }) 
   const [d, setD] = useState<AvPlot | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setX(0); }, [props.e.id]);
+  useEffect(() => { setD(null); setError(null); setX(0); setBusy(false); }, [props.e.id]);
   const load = (i: number) => {
     setX(i);
     setBusy(true);
     setError(null);
     const id = props.e.id;
     api.avplot(id, i).then((r) => { if (r.id === shown.current) setD(r); })
-      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
+      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
   };
   if (error) return <Failure text={capitalise(error)} onRetry={() => load(x)} />;
   const pick = xs.length > 1 && (
@@ -574,7 +574,7 @@ export function WildBootPart(props: { e: Entry; label: (key: string) => string }
     const id = props.e.id;
     Promise.all(props.e.spec.x.map((_, i) => api.wildboot(id, i)))
       .then((r) => { if (id === shown.current) setD(r); })
-      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
+      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
@@ -614,7 +614,7 @@ export function SensitivityPart(props: { e: Entry; label: (key: string) => strin
     setError(null);
     const id = props.e.id;
     api.sensitivity(id).then((r) => { if (r.id === shown.current) setD(r); })
-      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
+      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
@@ -657,6 +657,54 @@ export function SensitivityPart(props: { e: Entry; label: (key: string) => strin
 }
 
 /** The average prediction as one explanatory variable runs over its range (GET /api/analyses/{id}/predictions). */
+/** Two of a test's coefficients compared, their difference or sum with its standard error under the test's own
+ * covariance (GET /api/analyses/{id}/lincom; Stata's lincom), on request. */
+export function LincomPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const terms = [...props.e.spec.x, ...props.e.spec.c];
+  const [a, setA] = useState(0);
+  const [b, setB] = useState(1);
+  const [sign, setSign] = useState<1 | -1>(-1);
+  const [d, setD] = useState<Lincom | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); setA(0); setB(1); setSign(-1); }, [props.e.id]);
+  if (terms.length < 2) return null;
+  const nameOf = (i: number) => termName(props.label(terms[i]?.key ?? ""), terms[i]?.tf ?? "none");
+  const load = () => {
+    if (a === b) { setError("choose two different variables"); return; }
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    const w = terms.map((_, i) => (i === a ? 1 : i === b ? sign : 0));
+    api.lincom(id, w).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  const pick = (v: number, set: (i: number) => void, label: string) => (
+    <select className="cj-tf" value={v} aria-label={label} onChange={(ev) => { set(Number(ev.target.value)); setD(null); setError(null); }}>
+      {terms.map((t, i) => <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
+    </select>);
+  const what = `${nameOf(a)} ${sign < 0 ? "−" : "+"} ${nameOf(b)}`;
+  return (
+    <>
+      <div className="cj-actions">
+        {pick(a, setA, "First coefficient")}
+        <select className="cj-tf" value={sign} aria-label="Difference or sum" onChange={(ev) => { setSign(Number(ev.target.value) as 1 | -1); setD(null); }}>
+          <option value={-1}>minus</option><option value={1}>plus</option></select>
+        {pick(b, setB, "Second coefficient")}
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Computing…" : "Compare the coefficients"}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && (
+        <p className="note">{what} = {fn(d.est, 3)} (SE {fn(d.se, 3)}{d.lo != null && d.hi != null ? `; 95% CI ${fn(d.lo, 3)} to ${fn(d.hi, 3)}` : ""}){d.p != null
+          ? `, ${d.model === "poisson" ? "z" : `t(${d.df})`} = ${fn(d.stat, 2)}, two-sided p ${fp(d.p)}` : d.few ? ": too few residual degrees of freedom for a p-value" : ""}.
+          Under the test’s own standard errors (Stata’s lincom); a small p says the two coefficients {sign < 0 ? "differ" : "do not cancel out"} in this
+          sample. It means something only when both are on the same scale. Not logged and not counted in Benjamini–Hochberg: a comparison chosen after seeing the results is exploratory.</p>
+      )}
+    </>
+  );
+}
+
 export function PredictionsPart(props: { e: Entry; label: (key: string) => string }) {
   const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
   shown.current = props.e.id;
@@ -665,13 +713,13 @@ export function PredictionsPart(props: { e: Entry; label: (key: string) => strin
   const [d, setD] = useState<Predictions | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setX(0); }, [props.e.id]);
+  useEffect(() => { setD(null); setError(null); setX(0); setBusy(false); }, [props.e.id]);
   const load = (i: number) => {
     setX(i);
     setBusy(true);
     setError(null);
     const id = props.e.id;
-    api.predictions(id, i).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
+    api.predictions(id, i).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
   };
   if (error) return <Failure text={capitalise(error)} onRetry={() => load(x)} />;
   const pick = xs.length > 1 && (

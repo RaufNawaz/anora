@@ -606,6 +606,17 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def lincom(self, id_: int | str, w) -> dict:
+        """A weighted sum of a test's coefficients (w over its explanatory variables then its controls), its
+        standard error under the test's own covariance and a test that it is 0 (Stata's lincom;
+        GET /api/analyses/{id}/lincom)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.lincom_of(ctx, e, w)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def flags(self, id_: int | str) -> list[dict]:
         """The warnings on each explanatory variable of a logged test (anora.analysis.flags), as the page
         shows them under the result."""

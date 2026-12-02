@@ -387,6 +387,44 @@ def predictions_of(ctx: Context, e: dict, x: int = 0, points: int = PRED_POINTS)
             "y": {"key": s["y"]["key"], "tf": s["y"]["tf"]}, "rows": rows, "few": few, "slope": slope}
 
 
+def lincom_of(ctx: Context, e: dict, w) -> dict:
+    """A weighted sum of test e's coefficients, w over its explanatory variables then its controls (1, -1: their
+    difference), with its standard error under the test's own covariance and a two-sided test that it is 0:
+    Stata's lincom and test, as the test was fitted (t on its df for OLS, normal for Poisson). Not logged.
+    ValueError for weights that do not match the terms or are all 0, or a test that cannot be refitted."""
+    from scipy.stats import norm
+    from scipy.stats import t as t_dist
+    s = e["spec"]
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    w = [float(a) for a in w]
+    if len(w) != len(terms) or not all(math.isfinite(a) for a in w):
+        raise ValueError(f"give {len(terms)} weights, one per explanatory variable and control")
+    if not any(w):
+        raise ValueError("every weight is 0: there is nothing to test")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    pois = s["model"] == "poisson"
+    F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"]) if pois else fit_ols(d["X"], d["y"], d["n"], d["cl"])
+    if "error" in F:
+        raise ValueError(f"the fit failed ({F['error']})")
+    b = np.asarray(F["beta"], dtype=np.float64)
+    V = np.asarray(F["Vc"] if not pois and s.get("se") == "classical" else F["Vr"], dtype=np.float64)
+    c = np.zeros(len(b))
+    c[1:1 + len(w)] = w
+    est = float(c @ b)
+    se = float(np.sqrt(max(c @ V @ c, 0.0)))
+    few = d["n"] - d["k"] < ctx.min_df
+    df = None if pois else F["dfP"]
+    stat = est / se if se > 0 and not few else None
+    p = None if stat is None else float(2 * (norm.sf(abs(stat)) if pois else t_dist.sf(abs(stat), df)))
+    q = None if stat is None else 1.959963984540054 if pois else float(t_dist.ppf(0.975, df))
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "model": s["model"], "terms": terms, "w": w,
+            "est": est, "se": se, "stat": stat, "df": df, "p": p, "few": few,
+            "lo": None if q is None else est - q * se, "hi": None if q is None else est + q * se}
+
+
 def std_resid(resid: list) -> list:
     """Each residual over their standard deviation, as the viewer's residual map colours them."""
     n = len(resid)

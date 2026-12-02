@@ -77,6 +77,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.lm(id)` | LM tests for a spatial lag or error after an OLS test | nothing |
 | `.diagnostics(id)` | VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET of an OLS test, and the normal Q-Q points of its standardised residuals | nothing |
 | `.residual_correlogram(id, perms=999)` | Moran's I of a test's residuals (Pearson residuals for Poisson) by distance band up to its own Conley cutoffs | nothing |
+| `.lincom(id, w)` | a weighted sum of a test's coefficients (w over its explanatory variables then its controls; 1, -1 is a difference) with its standard error under the test's own covariance and a two-sided test that it is 0 (Stata's lincom) | nothing |
 | `.regimes(id, group, vc="classical")` | an OLS test with the intercept and every variable free across the provinces or districts, and Chow's Wald tests that they do not differ (spreg's OLS_Regimes; classical or White errors; the test's fixed effects left out) | nothing |
 | `.dominance(id)` | each explanatory variable's and control's Shapley share of an OLS test's R² (relaimpo's lmg, Stata's domin), fixed effects always in | nothing |
 | `.dispersion(id)` | Pearson and deviance goodness of fit and Cameron-Trivedi overdispersion tests (NB1, NB2) of a Poisson test, as Stata's estat gof and AER::dispersiontest | nothing |

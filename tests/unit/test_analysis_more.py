@@ -120,7 +120,7 @@ def test_lm_tests_for_spatial_dependence(client):
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
-                 "correlogram", "dominance", "regimes"):
+                 "correlogram", "dominance", "regimes", "lincom"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -256,6 +256,30 @@ def test_regimes_of_a_test(built):
     assert d["joint"]["df"] == (len(d["regimes"]) - 1) * k and len(d["cols"]) == k and d["terms"][0]["role"] == "const"
     with pytest.raises(ValueError, match="no hex groups"):
         more.regimes_of(ctx, {"id": "g", "spec": s}, "hex")
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1", "cl_" + sp.TOP_KEY])
+def test_lincom_matches_statsmodels(built, se):
+    import statsmodels.api as sm
+    ctx = project_context_for(built)
+    s = sp.spec(se=se)
+    k = len(s["x"]) + len(s["c"])
+    w = [1.0, -1.0] + [0.0] * (k - 2) if k > 1 else [2.0]
+    r = more.lincom_of(ctx, {"id": "l", "spec": s}, w)
+    cj = cj_data(ctx, s, s["unit"])
+    X = np.column_stack(cj["X"])
+    kw = ({"cov_type": "HC1"} if se == "hc1" else
+          {"cov_type": "cluster", "cov_kwds": {"groups": cj["cl"]}} if se.startswith("cl_") else {})
+    fit = sm.OLS(np.asarray(cj["y"]), X).fit(use_t=True, **kw)        # t, as Stata after robust OLS
+    tt = fit.t_test(np.r_[0.0, w, np.zeros(X.shape[1] - 1 - k)])
+    assert r["est"] == pytest.approx(float(tt.effect[0]), rel=1e-9)
+    assert r["se"] == pytest.approx(float(tt.sd[0, 0]), rel=1e-6)
+    if not se.startswith("cl_"):              # clustered: Stata's G - 1 df, statsmodels' n - k
+        assert r["p"] == pytest.approx(float(tt.pvalue), rel=1e-6)
+    with pytest.raises(ValueError, match="weights"):
+        more.lincom_of(ctx, {"id": "l", "spec": s}, [1.0])
+    with pytest.raises(ValueError, match="every weight"):
+        more.lincom_of(ctx, {"id": "l", "spec": s}, [0.0] * k)
 
 
 def test_poisson_dispersion(built):
