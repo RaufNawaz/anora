@@ -99,7 +99,7 @@ class Blind:
             return msg.format("every variable at the unit, the planned outcomes among them,")
         if len(parts) == 4 and parts[1] == "analyses" and parts[3] in ("units", "every-unit", "curve", "curve.csv", "lm", "diagnostics",
                                                                    "predictions", "sensitivity", "wildboot", "avplot",
-                                                                   "dispersion", "correlogram"):
+                                                                   "dispersion", "correlogram", "dominance"):
             key = parse_id(parts[2])
             e = next((x for x in read_log(self.root) if x.get("id") == key), None)
             hit = None if e is None else sorted(_keys(e["spec"]) & blinded)

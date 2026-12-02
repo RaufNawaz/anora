@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -266,6 +266,43 @@ export function LmTestsPart(props: { e: Entry }) {
 }
 
 /** VIF, Breusch-Pagan, Jarque-Bera and RESET of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
+/** Each variable's Shapley share of an OLS test's R² (GET /api/analyses/{id}/dominance), on request. */
+export function DominancePart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<Dominance | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.dominance(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Computing…" : "Each variable’s share of R²"}</button></div>;
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Variable</th><th scope="col">Role</th><th scope="col">Share of R²</th><th scope="col">Of the variables’ part</th></tr></thead>
+          <tbody>{d.terms.map((t) => (
+            <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+              <td>{t.role === "x" ? "explanatory" : "control"}</td><td className="num">{fn(t.share, 3)}</td>
+              <td className="num">{t.standardized == null ? "—" : `${(100 * t.standardized).toFixed(0)}%`}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">R² is {fn(d.r2_full, 3)}{d.fe ? `, of which the fixed effects alone give ${fn(d.r2_base, 3)}` : ""}. Each
+        variable’s share is its gain in R² when it joins the others, averaged over every order they could enter (Shapley;
+        R’s relaimpo “lmg”, Stata’s domin), so the shares add up to what the variables give together. Correlated variables
+        split what they share. It describes the fit in this sample, not what any variable does.</p>
+    </>
+  );
+}
+
 /** Moran's I of the test's residuals by distance band up to its Conley cutoffs (GET /api/analyses/{id}/correlogram). */
 export function ResidualCorrelogramPart(props: { e: Entry }) {
   const shown = useRef(props.e.id);

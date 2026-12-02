@@ -523,6 +523,14 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def dominance(self, id_: int | str) -> dict:
+        """Each variable's Shapley share of an OLS test's R² (relaimpo's lmg; GET /api/analyses/{id}/dominance)."""
+        from anora.analysis import more
+        try:
+            return more.dominance_of(*reversed(self._open(id_)))
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def dispersion(self, id_: int | str) -> dict:
         """Pearson, deviance and Cameron-Trivedi overdispersion checks of a Poisson test
         (GET /api/analyses/{id}/dispersion)."""

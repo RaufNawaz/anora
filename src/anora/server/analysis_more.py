@@ -14,6 +14,9 @@
     GET  /api/analyses/{id}/correlogram?perms=999
                                          {id, unit, n, model, perms, seed, rows: [{lo, hi, pairs, I, p}]}: Moran's
                                          I of the test's residuals by distance band up to its Conley cutoffs
+    GET  /api/analyses/{id}/dominance    {id, unit, n, fe, r2_base, r2_full, terms: [{key, tf, role, share,
+                                         standardized}]}: each variable's Shapley share of an OLS test's R²
+                                         (relaimpo's lmg); 409 for Poisson or more than 12 variables
     GET  /api/analyses/{id}/dispersion   {id, unit, n, k, df, fe, se, pearson, deviance: {stat, df, ratio, p},
                                          nb1: {dispersion, z, p}, nb2: {alpha, z, p}}: overdispersion checks of
                                          a Poisson test (Stata's estat gof, AER::dispersiontest); 409 for OLS
@@ -162,6 +165,14 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         e, ctx = current(id_)
         try:
             return _json(more.correlogram_of(ctx, e, perms))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/dominance")
+    def dominance(id_: str):
+        e, ctx = current(id_)
+        try:
+            return _json(more.dominance_of(ctx, e))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

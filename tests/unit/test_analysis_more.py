@@ -119,7 +119,7 @@ def test_lm_tests_for_spatial_dependence(client):
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
-                 "correlogram"):
+                 "correlogram", "dominance"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -231,6 +231,17 @@ def test_residual_correlogram_is_moran_of_the_residuals(built):
     assert nanify(d["rows"]) == pytest.approx(nanify(want), rel=1e-9, nan_ok=True)
     pois = sp.spec(model="poisson", y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[])
     assert more.correlogram_of(ctx, {"id": "p", "spec": pois}, perms=99)["model"] == "poisson"
+
+
+def test_dominance_of_a_test(built):
+    ctx = project_context_for(built)
+    s = sp.spec()
+    d = more.dominance_of(ctx, {"id": "d", "spec": s})
+    assert [t["role"] for t in d["terms"]] == ["x"] * len(s["x"]) + ["c"] * len(s["c"])
+    assert sum(t["share"] for t in d["terms"]) == pytest.approx(d["r2_full"] - d["r2_base"])
+    with pytest.raises(ValueError, match="for OLS"):
+        more.dominance_of(ctx, {"id": "p", "spec": {**s, "model": "poisson", "y": {"key": "n_shrines", "tf": "none"},
+                                                     "x": [{"key": "lights", "tf": "none", "sign": "+"}], "c": []}})
 
 
 def test_poisson_dispersion(built):

@@ -30,6 +30,7 @@ from anora.stats.context import Context
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
 from anora.stats.design import cj_data
 from anora.stats.diagnostics import diagnostics, dispersion
+from anora.stats.dominance import lmg
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.run import bh, head_p, hyp_key, valid_spec
 from anora.stats.sensitivity import bound, robustness
@@ -136,6 +137,26 @@ def correlogram_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> di
         raise ValueError(str(err)) from None
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "model": s["model"], "perms": perms, "seed": seed,
             "rows": rows}
+
+
+def dominance_of(ctx: Context, e: dict) -> dict:
+    """Each explanatory variable's and control's Shapley share of an OLS test's R² (anora.stats.dominance; relaimpo's
+    lmg), refitted on its own units, the intercept and any fixed effects always in. ValueError for a Poisson test,
+    more than MAX_NAMED variables, or one that cannot be refitted."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the R² shares are for OLS; this test is Poisson")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    p = len(terms)
+    r = lmg(d["y"], X[:, 1:p + 1], np.delete(X, np.s_[1:p + 1], axis=1))
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "r2_base": r["r2_base"],
+            "r2_full": r["r2_full"],
+            "terms": [{**t, "share": a, "standardized": b} for t, a, b in zip(terms, r["shares"], r["standardized"], strict=True)]}
 
 
 def diagnostics_of(ctx: Context, e: dict) -> dict:

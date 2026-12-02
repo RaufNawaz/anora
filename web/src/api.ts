@@ -329,6 +329,7 @@ export const api = {
   predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
   diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
   dispersion: (id: TestId) => get<Dispersion>(`/api/analyses/${id}/dispersion`),
+  dominance: (id: TestId) => get<Dominance>(`/api/analyses/${id}/dominance`),
   residualCorrelogram: (id: TestId) => get<ResidualCorrelogram>(`/api/analyses/${id}/correlogram`),
   everyUnit: (id: TestId) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
   curve: (id: TestId, choices: CurveChoices) => send<{ job: string; n_specs: number }>("POST", `/api/analyses/${id}/curve`, choices),
@@ -522,6 +523,11 @@ export interface Predictions {
   rows: { x: number; y: number; lo: number | null; hi: number | null }[];
   /** Poisson only: the average derivative of the predicted count in x (Stata's margins, dydx()). */
   slope: { b: number; se: number; lo: number | null; hi: number | null } | null;
+}
+/** GET /api/analyses/{id}/dominance: each variable's Shapley share of an OLS test's R² (relaimpo's lmg). */
+export interface Dominance {
+  id: TestId; unit: string; n: number; fe: boolean; r2_base: number; r2_full: number;
+  terms: { key: string; tf: string; role: "x" | "c"; share: number; standardized: number | null }[];
 }
 /** GET /api/analyses/{id}/correlogram: Moran's I of the test's residuals by distance band. */
 export interface ResidualCorrelogram {
