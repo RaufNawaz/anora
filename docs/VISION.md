@@ -55,8 +55,8 @@ recorded goldens and with Stata and R is never loosened.
 | Phase | What | Size | Needs from Rauf |
 |---|---|---|---|
 | **1 Trust foundation** | Log v2: hash chain (`prev`, `hash`), author-namespaced ids, hiding as an appended line, full data id, a converter for existing logs, `anora verify-log`; `by` on match verdicts | M | — |
-| **2 Paper outputs** | "What was tried" appendix with the disclosure sentence; a methods paragraph from recorded choices only ("not recorded" where absent); regression tables in LaTeX (booktabs) and Markdown; `numbers.tex` macros keyed to log ids | M | Word tables need python-docx (or a hand-written .docx) |
-| **3 Maps for papers** | Figure export (PNG at 300 dpi with legend, scale bar, projection, source and licence line); compare-two (bivariate) and composite modes; links that keep the layer; copy link | M–L | Vector (SVG/PDF) export of GADM geometry: redistribution? |
+| **2 Paper outputs** | "What was tried" appendix with the disclosure sentence; a methods paragraph from recorded choices only ("not recorded" where absent); regression tables in LaTeX (booktabs) and Markdown; `numbers.tex` macros keyed to log ids | M | Rauf, 2 Dec: Word tables as a hand-written .docx (no new dependency) |
+| **3 Maps for papers** | Figure export (PNG at 300 dpi with legend, scale bar, projection, source and licence line); compare-two (bivariate) and composite modes; links that keep the layer; copy link | M–L | Rauf, 2 Dec: vector (SVG/PDF) or PNG export allowed |
 | **4 Lines and distances** | Road/river layers: length density, distance to nearest, population within a buffer, checked against totals | M | — |
 | **5 Crosswalk screens** | Build a crosswalk, see unchanged/split/merged/redrawn, bridge a table | M | — |
 | **6 Pre-registration** | `analyses/plan.toml` sealed into the chain; deviations report; BH for planned and for all; optional outcome blinding | L | — |
@@ -76,7 +76,7 @@ December 2026). The rest wait for the decisions in the last column.
 
 ## Tensions, named
 
-- A vector map exports geometry: for GADM projects, raster figures by default until Rauf rules.
+- A vector map exports geometry: Rauf ruled (2 December 2026) that vector or PNG export is allowed.
 - Event studies and spatial RD invite causal claims: labels stay neutral, caveats under results.
 - A catalog inside the app means a new release to update it (no Anora server).
 - No assistant: discovery is search over metadata; slower for novices, by design.
