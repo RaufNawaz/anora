@@ -87,6 +87,9 @@ def test_lisa(built):
     zi = row["value"] - np.mean(vals)
     assert row["I"] == pytest.approx(zi * row["lag"] / (z @ z / len(z)), rel=1e-12)
     assert ex.lisa(ctx, sp.FINE_KEY, "welfare", perms=199, seed=3) == r
+    zs = np.array([x["value"] for x in r["rows"] if x["lag"] is not None]) - np.mean(vals)
+    lags = np.array([x["lag"] for x in r["rows"] if x["lag"] is not None])
+    assert r["global_I"] == pytest.approx(len(vals) / len(zs) * (zs @ lags) / (z @ z), rel=1e-12)
     assert ex.lisa(ctx, sp.FINE_KEY, "welfare", weights="knn", k=4, perms=199)["w"] == "4 nearest centroids"
     for kw, msg in (({"adjust": "holm"}, "no adjustment"), ({"weights": "queen"}, "no weights"),
                     ({"perms": 5}, "perms"), ({"alpha": 2.0}, "alpha")):

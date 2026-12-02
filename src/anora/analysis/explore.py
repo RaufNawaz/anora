@@ -173,4 +173,6 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
              "p": num(r["p"][j]), "p_adj": num(r["p_adj"][j]), "quadrant": r["quadrant"][j], "cluster": r["cluster"][j]}
             for j, f in enumerate(idx)]
     counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("HH", "LL", "HL", "LH", "ns", "isolate")}
-    return head | {"perms": perms, "seed": seed, "counts": counts, "rows": rows, "note": LISA_NOTE}
+    s0 = sum(1 for x in rows if x["I"] is not None)
+    glob = float(np.nansum(r["I"])) / s0 if s0 else None            # (n / S0) sum z lag / sum z^2
+    return head | {"perms": perms, "seed": seed, "global_I": glob, "counts": counts, "rows": rows, "note": LISA_NOTE}

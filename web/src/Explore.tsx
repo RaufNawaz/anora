@@ -257,6 +257,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds
             ))}
             {(d.counts.isolate ?? 0) > 0 && <li>No neighbour with a value: <span className="num">{count(d.counts.isolate ?? 0)}</span></li>}
           </ul>
+          {d.stat === "moran" && <MoranPlot d={d} />}
           <p className="note">{`${capitalise(d.w)}; ${method(d)}. `}{d.note}</p>
           <div className="ex-actions">
             {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button>
@@ -265,6 +266,43 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds
         </>
       )}
     </section>
+  );
+}
+
+/** The Moran scatterplot: each unit's centred value against its neighbours' mean, coloured by its cluster; the
+ * line through the origin has the slope of the least-squares fit, which is the global Moran's I without isolates. */
+function MoranPlot({ d }: { d: Lisa }) {
+  const box = useRef<HTMLDivElement>(null);
+  const W = useWidth(box);
+  const H = Math.min(320, Math.max(200, W * 0.55));
+  const mean = d.rows.reduce((s, r) => s + r.value, 0) / (d.rows.length || 1);
+  const pts = d.rows.filter((r) => r.lag != null).map((r) => ({ id: r.id, x: r.value - mean, y: r.lag!, c: r.cluster }));
+  if (!pts.length) return null;
+  const m = pts.reduce((a, p) => Math.max(a, Math.abs(p.x), Math.abs(p.y)), 0) * 1.05 || 1;
+  const slope = pts.reduce((s, p) => s + p.x * p.y, 0) / (pts.reduce((s, p) => s + p.x * p.x, 0) || 1);
+  const sx = (v: number) => L + ((v + m) / (2 * m)) * (W - L - R);
+  const sy = (v: number) => T + (1 - (v + m) / (2 * m)) * (H - T - B);
+  const e = m / Math.max(1, Math.abs(slope));          // the line stays inside the square
+  const step = (c: LisaCluster) => LISA_ROWS.find((r) => r.c === c)?.step ?? 3;
+  const name = termName(d.label, d.tf);
+  return (
+    <div className="ex-plot" ref={box}>
+      {W > 0 && (
+        <svg width={W} height={H} role="img" aria-labelledby="ex-m-title ex-m-desc">
+          <title id="ex-m-title">{`Moran scatterplot of ${name}`}</title>
+          <desc id="ex-m-desc">{`${count(pts.length)} ${d.units}: each one's value minus the mean across, its neighbours' mean of that up. Global Moran's I is ${fn(d.global_I ?? null, 3)}.`}</desc>
+          <g className="ex-axis">
+            <line x1={sx(0)} x2={sx(0)} y1={T} y2={H - B} /><line x1={L} x2={W - R} y1={sy(0)} y2={sy(0)} />
+            <text className="ex-axis-name" x={L + (W - L - R) / 2} y={H - 4} textAnchor="middle">{name}, minus its mean</text>
+            <text className="ex-axis-name" x={12} y={T + 2} transform={`rotate(-90 12 ${T + 2})`} textAnchor="end">Neighbours’ mean</text>
+          </g>
+          <g className="ex-lisa-dots">{pts.map((p) => <circle key={p.id} cx={sx(p.x)} cy={sy(p.y)} r={pts.length > 2000 ? 2.5 : 4}
+            style={{ fill: `var(--div-${step(p.c)})` }} />)}</g>
+          <line className="ex-fit" x1={sx(-e)} x2={sx(e)} y1={sy(-e * slope)} y2={sy(e * slope)} />
+        </svg>
+      )}
+      <p className="note">Global Moran’s I = {fn(d.global_I ?? null, 3)}: the slope of the line. Upper right and lower left: like values together.</p>
+    </div>
   );
 }
 
