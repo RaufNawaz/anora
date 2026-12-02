@@ -16,6 +16,7 @@ no standard error (spreg reports none either).
 from __future__ import annotations
 
 import numpy as np
+import scipy.sparse as _sp
 from scipy.optimize import minimize_scalar
 from scipy.stats import norm
 
@@ -142,3 +143,77 @@ def mean_direct(nb: list[list[int]], rho: float) -> float | None:
     if abs(rho) >= 1 or n > ML_MAX:
         return None
     return float(np.trace(np.linalg.inv(np.eye(n) - rho * _dense(nb, n)))) / n
+
+
+def _het_parts(W, u):
+    """Kelejian and Prucha's (2010) two moments of residuals u under sparse W: (G (2 x 2), g (2)), with
+    A1 = W'W - diag(W'W) (spreg's get_A1_het and _moments2eqs)."""
+    n = len(u)
+    A1 = W.T @ W
+    A1 = A1 - _sp.diags(A1.diagonal())
+    wu = W @ u
+    g = np.array([u @ (A1 @ u), u @ wu]) / n
+    G = np.array([[u @ ((A1 + A1.T) @ wu), -wu @ (A1 @ wu)], [u @ ((W + W.T) @ wu), -wu @ (W @ wu)]]) / n
+    return A1, G, g
+
+
+def _het_psi(W, A1, e2):
+    """spreg's get_vc_het: Psi from the squared filtered residuals e2, tr(A E B E) summed over the nonzeros."""
+    n = len(e2)
+
+    def tr(A, B):                                      # tr(A E B E) = sum_ij A_ij B_ji e_i e_j
+        M = A.multiply(B.T).tocoo()
+        return float((M.data * e2[M.row] * e2[M.col]).sum())
+    a, s = 2 * A1, W + W.T
+    return np.array([[tr(a, a), tr(a, s)], [tr(a, s), tr(s, s)]]) / (2 * n)
+
+
+def _het_lambda(G, g, Pi=None) -> float:
+    """lambda minimising (g - G [lam, lam²])' Pi (g - G [lam, lam²]) on spreg's bounds (grid, then bounded search)."""
+    Pi = np.eye(2) if Pi is None else Pi
+
+    def f(lam):
+        r = g - G @ np.array([lam, lam * lam])
+        return float(r @ Pi @ r)
+    grid = np.linspace(-LAMBDA_BOUND, LAMBDA_BOUND, 199)
+    i = int(np.argmin([f(v) for v in grid]))
+    lo, hi = grid[max(i - 1, 0)], grid[min(i + 1, len(grid) - 1)]
+    return float(minimize_scalar(f, bounds=(lo, hi), method="bounded", options={"xatol": 1e-13}).x)
+
+
+def gm_error_het(y, X, nb: list[list[int]]) -> dict:
+    """The spatial error model robust to heteroskedasticity of unknown form, as spreg's GM_Error_Het with its
+    defaults (Arraiz, Drukker, Kelejian and Prucha 2010; one iteration, no step 1c): lambda from the OLS residuals'
+    two moments, b by OLS on y and X filtered by it, lambda again from those residuals' moments weighted by the
+    inverse of their heteroskedasticity-robust covariance, b's covariance a sandwich and lambda's from the moments
+    (z-tests). Returns {b (k), lam, V ((k + 1) x (k + 1), b then lambda), z, p, at_bound}."""
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    n, k = X.shape
+    if not any(nb):
+        raise ValueError("no unit in the sample has a neighbour, so there is no spatial error process")
+    r, c, w = _row_std(nb, n)
+    W = _sp.csr_matrix((w, (r, c)), shape=(n, n))
+    u = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+    A1, G, g = _het_parts(W, u)
+    lam1 = _het_lambda(G, g)
+    Xs, ys = X - lam1 * (W @ X), y - lam1 * (W @ y)
+    if np.linalg.matrix_rank(Xs) < k:
+        raise ValueError("the filtered regressors are collinear")
+    b = np.linalg.lstsq(Xs, ys, rcond=None)[0]
+    u = y - X @ b
+    _, G, g = _het_parts(W, u)
+    psi = _het_psi(W, A1, (u - lam1 * (W @ u)) ** 2)
+    lam = _het_lambda(G, g, np.linalg.inv(psi))
+    e2 = (u - lam * (W @ u)) ** 2
+    psi = _het_psi(W, A1, e2)
+    Zs = X - lam * (W @ X)
+    Zi = np.linalg.inv(Zs.T @ Zs)
+    V = np.zeros((k + 1, k + 1))
+    V[:k, :k] = Zi @ ((Zs * e2[:, None]).T @ Zs) @ Zi
+    J = G @ np.array([1.0, 2 * lam])
+    V[k, k] = 1 / float(J @ np.linalg.inv(psi) @ J) / n
+    d = np.r_[b, lam]
+    z = d / np.sqrt(np.maximum(np.diag(V), 1e-300))
+    return {"b": b.tolist(), "lam": lam, "V": V.tolist(), "z": z.tolist(), "p": [float(2 * norm.sf(abs(v))) for v in z],
+            "at_bound": abs(lam) >= LAMBDA_BOUND - 1e-9}

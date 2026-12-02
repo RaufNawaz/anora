@@ -24,7 +24,7 @@ from anora import __version__
 from anora.analysis.flags import fn
 from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_units
 from anora.codegen.jsnum import js_str, to_fixed
-from anora.spatial.lag import gm_error, gm_lag, mean_direct, resid_moran
+from anora.spatial.lag import gm_error, gm_error_het, gm_lag, mean_direct, resid_moran
 from anora.spatial.lmtests import _lag, _row_std, lm_tests
 from anora.spatial.ml import ml_error, ml_lag
 from anora.spatial.moran import neighbours
@@ -126,7 +126,8 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     standard error) beside the lag model's, and b / (1 - rho), the change with neighbours' feedback counted; and
     the spatial error model (spreg's GM_Error: lambda, b with homoskedastic standard errors), or why it failed; and
     SLX, the test with its variables' neighbour averages W X added (OLS, the test's own standard errors).
-    Classical tests get homoskedastic lag standard errors, the rest White's (HC0; clustering is not carried over).
+    Classical tests get homoskedastic lag standard errors, the rest White's (HC0; clustering is not carried over),
+    and the error model as spreg's GM_Error_Het (heteroskedasticity-robust, with a standard error for lambda).
     method "ml" fits the lag and error models by maximum likelihood instead (anora.spatial.ml; spreg's ML_Lag and
     ML_Error, GeoDa's), homoskedastic, with each model's log likelihood and AIC beside OLS's. moran: Moran's I of
     each model's residuals (the error model's after filtering by lambda) with a permutation p (anora.spatial.lag),
@@ -161,15 +162,18 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     for row in rows:
         row.update(direct=None if a is None else a * row["b"], indirect=None if a is None else row["total"] - a * row["b"])
     try:
-        er = ml_error(d["y"], X, nbw["nb"]) if ml else gm_error(d["y"], X, nbw["nb"])
+        er = (ml_error(d["y"], X, nbw["nb"]) if ml else gm_error_het(d["y"], X, nbw["nb"]) if robust
+              else gm_error(d["y"], X, nbw["nb"]))
         Ve = np.asarray(er["V"])
         for j, row in enumerate(rows, start=1):
             row.update(b_err=er["b"][j], se_err=float(np.sqrt(max(Ve[j, j], 0.0))), p_err=er["p"][j])
         err = {"lam": er["lam"], "at_bound": er.get("at_bound", abs(er["lam"]) >= 0.99)}
         u = yv - X @ np.asarray(er["b"])
         moran["error"] = resid_moran(u - er["lam"] * _lag(Wr, u), nbw["nb"])
+        if ml or robust:
+            err.update(se_lam=float(np.sqrt(max(Ve[k, k], 0.0))), p_lam=er["p"][k])
         if ml:
-            err.update(se_lam=float(np.sqrt(max(Ve[k, k], 0.0))), p_lam=er["p"][k], ll=er["ll"], aic=-2 * er["ll"] + 2 * (k + 1))
+            err.update(ll=er["ll"], aic=-2 * er["ll"] + 2 * (k + 1))
     except ValueError as x:
         err = {"error": str(x)}
     from scipy.stats import t as t_dist

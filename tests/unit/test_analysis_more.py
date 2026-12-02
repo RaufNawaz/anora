@@ -705,7 +705,9 @@ def test_spatial_lag_refit(built, se):
     t = r["terms"][0]
     assert t["b"] == ref["b"][1] and r["rho"] == ref["rho"] and r["robust"] == (se != "classical")
     assert t["total"] == pytest.approx(t["b"] / (1 - r["rho"])) and r["w"]
-    er = gm_error(cj["y"], np.column_stack(cj["X"]), neighbours(ctx, s, s["unit"], cj["idx"])["nb"])
+    from anora.spatial.lag import gm_error_het
+    er = (gm_error_het if se != "classical" else gm_error)(cj["y"], np.column_stack(cj["X"]), neighbours(ctx, s, s["unit"], cj["idx"])["nb"])
+    assert ("se_lam" in r["spatial_error"]) == (se != "classical")
     assert r["spatial_error"]["lam"] == er["lam"] and t["b_err"] == er["b"][1]
     # SLX: OLS with W x added, the test's own standard errors
     import statsmodels.api as sm

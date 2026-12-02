@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from anora.spatial.lag import gm_error, gm_lag
+from anora.spatial.lag import gm_error, gm_error_het, gm_lag
 from anora.spatial.ml import ML_MAX, ml_error, ml_lag
 
 REF = json.loads((Path(__file__).parent / "spreg_gm_lag.json").read_text())
@@ -76,6 +76,16 @@ def test_mean_direct_matches_spreg_full_impacts():
     a = mean_direct(REF["nb"], r["rho"])
     assert [a, 1 / (1 - r["rho"]) - a, 1 / (1 - r["rho"])] == pytest.approx(REF["impacts_full"], rel=1e-10)
     assert mean_direct(REF["nb"], 1.0) is None
+
+
+@pytest.mark.parametrize(("key", "y"), [("lag_y", REF["y"]), ("error_y", REF["error"]["y"])])
+def test_heteroskedastic_error_model_matches_spreg(key, y):
+    """spreg's GM_Error_Het stops its L-BFGS-B on lambda at about 1e-8; this searches to the end."""
+    n = len(REF["y"])
+    h = gm_error_het(y, np.column_stack([np.ones(n), np.array(REF["X"])]), REF["nb"])
+    ref = REF["het"][key]
+    assert [*h["b"], h["lam"]] == pytest.approx(ref["betas"], abs=1e-7)
+    assert np.sqrt(np.diag(h["V"])) == pytest.approx(np.sqrt(np.diag(ref["vm"])), abs=1e-8)
 
 
 def test_refusals():

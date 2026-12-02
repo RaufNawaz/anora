@@ -713,8 +713,10 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
         outcomes held fixed; b / (1 − ρ) averages it with the feedback through them counted (LeSage and Pace’s total), split
         into the part at the unit’s own outcome and the part through its neighbours’ (their direct and indirect, from the trace of
         (I − ρW)⁻¹ as spreg’s “full”; — over 3,000 units).
-        {err ? <> The spatial error model ({ml ? "by maximum likelihood, as spreg’s ML_Error" : "as spreg’s GM_Error"}) keeps y = Xb but lets the residuals follow their neighbours’,
-          {ml ? " with homoskedastic standard errors throughout." : " λ from Kelejian and Prucha’s moments (no standard error), b with homoskedastic standard errors."}
+        {err ? <> The spatial error model ({ml ? "by maximum likelihood, as spreg’s ML_Error" : d.robust ? "as spreg’s GM_Error_Het" : "as spreg’s GM_Error"}) keeps y = Xb but lets the residuals follow their neighbours’,
+          {ml ? " with homoskedastic standard errors throughout."
+            : d.robust ? " its standard errors robust to heteroskedasticity (Arraiz, Drukker, Kelejian and Prucha 2010), λ’s from its moments."
+            : " λ from Kelejian and Prucha’s moments (no standard error), b with homoskedastic standard errors."}
           {ml ? " Lower AIC is the better fit after a penalty for each parameter." : ""}
           {err.at_bound ? " λ sits at its bound of ±0.99, so the error model does not fit these data well." : ""}</>
           : ` The spatial error model could not be fitted: ${"error" in d.spatial_error ? d.spatial_error.error : ""}.`}

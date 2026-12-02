@@ -39,6 +39,8 @@ def build(pp: c.Paper, ids) -> dict:
     rows.append(["ρ (W y)", "", c.num(d["rho"]), "", ""])
     rows.append(["", "", _se(d["se_rho"]), "", ""])
     rows.append(["λ (W u)", "", "", c.num(d["spatial_error"]["lam"]) if err else "", ""])
+    if err and d["spatial_error"].get("se_lam") is not None:
+        rows.append(["", "", "", _se(d["spatial_error"]["se_lam"]), ""])
     if slx:
         for t in d["terms"]:
             rows.append([f"W · {c.name(pp, t['key'], t['tf'])}", "", "", "", c.num(t["theta"])])
@@ -51,7 +53,8 @@ def build(pp: c.Paper, ids) -> dict:
               + (f", {d['isolates']} with none" if d["isolates"] else "") + "."),
              ("OLS and SLX standard errors are the test's own; the spatial lag model's (S2SLS, as PySAL spreg's "
               f"GM_Lag) are {lag_se}" + (", not clustered" if d["clustered"] else "")
-              + "; the spatial error model's (GM, as GM_Error) homoskedastic, and its λ has none."),
+              + ("; the spatial error model's heteroskedasticity-robust (GM, as GM_Error_Het)." if d["robust"]
+                 else "; the spatial error model's (GM, as GM_Error) homoskedastic, and its λ has none.")),
              "In the lag model a coefficient holds the neighbours' outcomes fixed; b / (1 − ρ) counts the feedback.",
              "Computed from the project's data, which match the test's recorded data id."]
     if not err:
