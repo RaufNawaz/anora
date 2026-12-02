@@ -143,11 +143,13 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
     @app.get("/api/analyses/{id_}/predictions")
     def predictions(id_: str, x: int = 0, points: int = more.PRED_POINTS):
         e, ctx = current(id_)
+        if not 0 <= x < len(e["spec"]["x"]) or not 2 <= points <= 200:
+            raise HTTPException(422, detail=f"test #{id_}: x must name one of its {len(e['spec']['x'])} explanatory "
+                                "variable(s), counting from 0, and points must be between 2 and 200")
         try:
             return _json(more.predictions_of(ctx, e, x, points))
         except ValueError as err:
-            code = 422 if "no number" in str(err) or "points" in str(err) else 409
-            raise HTTPException(code, detail=f"test #{id_}: {err}") from None
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 
     @app.post("/api/analyses/{id_}/every-unit")
     def every_unit(id_: str):

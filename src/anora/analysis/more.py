@@ -148,10 +148,10 @@ def predictions_of(ctx: Context, e: dict, x: int = 0, points: int = PRED_POINTS)
     if "error" in F:
         raise ValueError(f"the fit failed ({F['error']})")
     n = d["n"]
-    X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     b = np.asarray(F["beta"], dtype=np.float64)
     V = np.asarray(F["Vc"] if not pois and s.get("se") == "classical" else F["Vr"], dtype=np.float64)
-    off = np.asarray(d["off"], dtype=np.float64)[:n] if pois and d["off"] is not None else np.zeros(n)
+    off = np.asarray(d["off"], dtype=np.float64) if pois and d["off"] is not None else np.zeros(n)
     few = n - d["k"] < ctx.min_df
     q = None if few else float(t_dist.ppf(0.975, F["dfP"])) if not pois else 1.959963984540054
     j = 1 + x

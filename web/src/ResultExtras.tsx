@@ -221,6 +221,8 @@ const LM_ROWS = [["lm_lag", "LM lag"], ["rlm_lag", "Robust LM lag"], ["lm_error"
 
 /** The Lagrange multiplier tests for a spatial lag or error process (GET /api/analyses/{id}/lm), on request. */
 export function LmTestsPart(props: { e: Entry }) {
+  const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
+  shown.current = props.e.id;
   const [d, setD] = useState<LmTests | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -228,7 +230,7 @@ export function LmTestsPart(props: { e: Entry }) {
   const load = () => {
     setBusy(true);
     setError(null);
-    api.lmTests(props.e.id).then(setD).catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
+    api.lmTests(props.e.id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
@@ -264,6 +266,8 @@ export function LmTestsPart(props: { e: Entry }) {
 
 /** VIF, Breusch-Pagan, Jarque-Bera and RESET of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
 export function DiagnosticsPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
+  shown.current = props.e.id;
   const [d, setD] = useState<Diagnostics | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -271,7 +275,7 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
   const load = () => {
     setBusy(true);
     setError(null);
-    api.diagnostics(props.e.id).then(setD).catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
+    api.diagnostics(props.e.id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
@@ -301,8 +305,8 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
           ))}</tbody>
         </table>
       </div>
-      <p className="note">As Stata's estat vif, hettest (rhs iid) and ovtest report them, on the test's {count(d.n)} units
-        {d.fe ? ", the fixed effects held fixed" : ""}. A VIF above 10 is a common flag for collinearity. A small p says
+      <p className="note">As Stata's estat vif, hettest (iid, on the variables above) and ovtest report them, on the
+        test's {count(d.n)} units{d.fe ? "; the fixed effects are in the fit and RESET but not in Breusch–Pagan" : ""}. A VIF above 10 is a common flag for collinearity. A small p says
         an assumption of plain OLS looks strained here; it does not say what to change, and none of these checks
         speaks to cause.</p>
     </>
@@ -311,6 +315,8 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
 
 /** The average prediction as one explanatory variable runs over its range (GET /api/analyses/{id}/predictions). */
 export function PredictionsPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
+  shown.current = props.e.id;
   const xs = props.e.spec.x;
   const [x, setX] = useState(0);
   const [d, setD] = useState<Predictions | null>(null);
@@ -321,7 +327,7 @@ export function PredictionsPart(props: { e: Entry; label: (key: string) => strin
     setX(i);
     setBusy(true);
     setError(null);
-    api.predictions(props.e.id, i).then(setD).catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
+    api.predictions(props.e.id, i).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
   };
   if (error) return <Failure text={capitalise(error)} onRetry={() => load(x)} />;
   const pick = xs.length > 1 && (
