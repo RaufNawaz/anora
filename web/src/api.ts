@@ -577,11 +577,13 @@ export interface Logit {
   terms: { key: string; tf: string; role: "x" | "c"; b_lpm: number; se_lpm: number; b: number; se: number; p: number | null;
     odds: number; ame: number; ame_se: number }[];
 }
-/** GET /api/analyses/{id}/lag: an OLS test refitted as a spatial lag model by S2SLS (spreg's GM_Lag). */
+/** GET /api/analyses/{id}/lag: an OLS test refitted as spatial lag (S2SLS, spreg's GM_Lag) and error (GM_Error) models. */
 export interface SpatialLag {
   id: TestId; unit: string; n: number; fe: boolean; w: string; isolates: number; robust: boolean; clustered: boolean;
   rho: number; se_rho: number; p_rho: number | null;
-  terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null; total: number | null }[];
+  terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null; total: number | null;
+    b_err?: number; se_err?: number; p_err?: number }[];
+  spatial_error: { lam: number; at_bound: boolean } | { error: string };
 }
 /** GET /api/analyses/{id}/huber: an OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm). */
 export interface Huber {

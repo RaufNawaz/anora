@@ -858,7 +858,7 @@ def _test_id(text: str):
 CHECKS = {
     "diagnostics": "VIF, Breusch-Pagan, White, Jarque-Bera, RESET, condition number, AIC/BIC of an OLS test",
     "dispersion": "overdispersion and zero counts of a Poisson test", "negbin": "a Poisson test refitted as NB2",
-    "huber": "an OLS test refitted by Huber's M-estimator", "lag": "an OLS test refitted as a spatial lag model (S2SLS)",
+    "huber": "an OLS test refitted by Huber's M-estimator", "lag": "an OLS test refitted as spatial lag (S2SLS) and error (GM) models",
     "logit": "an OLS test of a 0/1 outcome refitted as a logit", "lm": "LM tests for a spatial lag or error",
     "dominance": "Shapley shares of R² and beta coefficients", "sensitivity": "omitted-variable bounds",
     "residual-correlogram": "Moran's I of the residuals by distance band (perms=)",

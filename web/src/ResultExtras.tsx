@@ -621,21 +621,26 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
-    {busy ? "Fitting…" : "Refit as a spatial lag model"}</button></div>;
+    {busy ? "Fitting…" : "Refit as spatial lag and error models"}</button></div>;
+  const err = "lam" in d.spatial_error ? d.spatial_error : null;
   return (
     <>
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Spatial lag</th><th scope="col">p</th>
-            <th scope="col">With feedback, b / (1 − ρ)</th></tr></thead>
+            <th scope="col">With feedback, b / (1 − ρ)</th>{err && <><th scope="col">Spatial error</th><th scope="col">p</th></>}</tr></thead>
           <tbody>
             {d.terms.map((t) => (
               <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
                 <td className="num">{fn(t.b_ols, 3)} ({fn(t.se_ols, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
-                <td className="num">{fp(t.p)}</td><td className="num">{t.total === null ? "—" : fn(t.total, 3)}</td></tr>
+                <td className="num">{fp(t.p)}</td><td className="num">{t.total === null ? "—" : fn(t.total, 3)}</td>
+                {err && <><td className="num">{fn(t.b_err, 3)} ({fn(t.se_err, 3)})</td><td className="num">{fp(t.p_err)}</td></>}</tr>
             ))}
             <tr><th scope="row">ρ, the neighbours’ average outcome</th><td className="num">—</td>
-              <td className="num">{fn(d.rho, 3)} ({fn(d.se_rho, 3)})</td><td className="num">{fp(d.p_rho)}</td><td className="num">—</td></tr>
+              <td className="num">{fn(d.rho, 3)} ({fn(d.se_rho, 3)})</td><td className="num">{fp(d.p_rho)}</td><td className="num">—</td>
+              {err && <><td className="num">—</td><td className="num">—</td></>}</tr>
+            {err && <tr><th scope="row">λ, the neighbours’ average residual</th><td className="num">—</td><td className="num">—</td>
+              <td className="num">—</td><td className="num">—</td><td className="num">{fn(err.lam, 3)}</td><td className="num">—</td></tr>}
           </tbody>
         </table>
       </div>
@@ -644,7 +649,12 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
         neighbours, row-standardised: {d.w}{d.isolates > 0 ? `; ${count(d.isolates)} unit${d.isolates === 1 ? " has" : "s have"} none` : ""}.
         Lag-model standard errors in parentheses are {d.robust ? "White’s (heteroskedasticity-robust)" : "homoskedastic"}
         {d.clustered ? ", not clustered as the test’s are" : ""}. In a lag model b is the association with the neighbours’
-        outcomes held fixed; b / (1 − ρ) averages it with the feedback through them counted (LeSage and Pace’s total). Not logged.</p>
+        outcomes held fixed; b / (1 − ρ) averages it with the feedback through them counted (LeSage and Pace’s total).
+        {err ? <> The spatial error model (as spreg’s GM_Error) keeps y = Xb but lets the residuals follow their neighbours’,
+          λ from Kelejian and Prucha’s moments (no standard error), b with homoskedastic standard errors.
+          {err.at_bound ? " λ sits at its bound of ±0.99, so the error model does not fit these data well." : ""}</>
+          : ` The spatial error model could not be fitted: ${"error" in d.spatial_error ? d.spatial_error.error : ""}.`}
+        {" "}The LM tests above say which of the two the residuals point to. Not logged.</p>
     </>
   );
 }

@@ -1,12 +1,20 @@
-"""The spatial lag model y = rho W y + X b + e by spatial two-stage least squares (Kelejian and Prucha 1998), as
+"""Spatial regression models fitted by GMM, as PySAL spreg fits them.
+
+The spatial lag model y = rho W y + X b + e by spatial two-stage least squares (Kelejian and Prucha 1998), as
 PySAL spreg's GM_Lag fits it with its defaults: W row-standardised (an isolate keeps a zero row), W y instrumented
 by W X (the regressors' lags, the constant left out), the standard errors homoskedastic (sigma² = e'e / n) or
 White's (HC0, spreg's robust="white"), z-tests. With |rho| < 1, b / (1 - rho) is the average change in y per unit
 of x once the feedback through neighbours is counted (spreg's "simple" total, LeSage and Pace 2009).
+
+The spatial error model y = X b + u, u = lambda W u + e, as spreg's GM_Error: lambda from Kelejian and Prucha's
+(1999) three moments of the OLS residuals (minimised here to the end, spreg stops its L-BFGS-B earlier, so they
+agree to about 1e-6), then OLS on the filtered y - lambda W y and X - lambda W X, sigma² = e'e / n. lambda gets
+no standard error (spreg reports none either).
 """
 from __future__ import annotations
 
 import numpy as np
+from scipy.optimize import minimize_scalar
 from scipy.stats import norm
 
 from anora.spatial.lmtests import _lag, _row_std
@@ -42,3 +50,50 @@ def gm_lag(y, X, nb: list[list[int]], robust: bool = False) -> dict:
         z = np.where(se > 0, d / se, np.nan)
     return {"b": d[:k].tolist(), "rho": float(d[k]), "V": V.tolist(), "z": z.tolist(),
             "p": [float(2 * norm.sf(abs(v))) if np.isfinite(v) else None for v in z], "sig2": sig2}
+
+
+LAMBDA_BOUND = 0.99                                    # spreg's bounds on lambda
+
+
+def gm_error(y, X, nb: list[list[int]]) -> dict:
+    """y: n; X: n x k (the constant first); nb[i]: positions of unit i's neighbours. Returns {b (k), lam, V (k x k),
+    z, p, sig2, at_bound}. ValueError when no unit has a neighbour or the filtered regressors are collinear."""
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    n, k = X.shape
+    if not any(nb):
+        raise ValueError("no unit in the sample has a neighbour, so there is no spatial error process")
+    W = _row_std(nb, n)
+    u = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+    wu = _lag(W, u)
+    wwu = _lag(W, wu)
+    w = W[2]                                           # tr(W'W): the sum of squared weights
+    trWtW = float(w @ w)
+    G = np.array([[2 * u @ wu, -wu @ wu, n], [2 * wu @ wwu, -wwu @ wwu, trWtW],
+                  [u @ wwu + wu @ wu, -wu @ wwu, 0.0]]) / n
+    g = np.array([u @ u, wu @ wu, u @ wu]) / n
+
+    def ssr(lam):                                      # sigma² enters linearly: its best value, kept at 0 or more
+        a = g - G[:, 0] * lam - G[:, 1] * lam * lam
+        s2 = max(float(G[:, 2] @ a) / float(G[:, 2] @ G[:, 2]), 0.0)
+        res = a - G[:, 2] * s2
+        return float(res @ res)
+
+    grid = np.linspace(-LAMBDA_BOUND, LAMBDA_BOUND, 199)   # quartic in lambda: start from the best grid point
+    i = int(np.argmin([ssr(v) for v in grid]))
+    lo, hi = grid[max(i - 1, 0)], grid[min(i + 1, len(grid) - 1)]
+    lam = float(minimize_scalar(ssr, bounds=(lo, hi), method="bounded", options={"xatol": 1e-13}).x)
+    xs = X - lam * np.column_stack([_lag(W, X[:, j]) for j in range(k)])
+    ys = y - lam * _lag(W, y)
+    if np.linalg.matrix_rank(xs) < k:
+        raise ValueError("the filtered regressors are collinear")
+    xtxi = np.linalg.inv(xs.T @ xs)
+    b = xtxi @ xs.T @ ys
+    es = ys - xs @ b
+    sig2 = float(es @ es) / n
+    V = sig2 * xtxi
+    se = np.sqrt(np.maximum(np.diag(V), 0))
+    z = b / se
+    return {"b": b.tolist(), "lam": lam, "V": V.tolist(), "z": z.tolist(),
+            "p": [float(2 * norm.sf(abs(v))) for v in z], "sig2": sig2,
+            "at_bound": abs(lam) >= LAMBDA_BOUND - 1e-6}

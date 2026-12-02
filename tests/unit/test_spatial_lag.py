@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from anora.spatial.lag import gm_lag
+from anora.spatial.lag import gm_error, gm_lag
 
 REF = json.loads((Path(__file__).parent / "spreg_gm_lag.json").read_text())
 
@@ -20,6 +20,16 @@ def test_matches_spreg(robust, key):
     r = gm_lag(REF["y"], X, REF["nb"], robust=robust)
     assert [*r["b"], r["rho"]] == pytest.approx(REF[key]["betas"], rel=1e-10)
     assert np.array(r["V"]) == pytest.approx(np.array(REF[key]["vm"]), rel=1e-9)
+
+
+def test_error_model_matches_spreg():
+    """spreg stops its L-BFGS-B on lambda early; this minimises the same moments to the end."""
+    n = len(REF["y"])
+    X = np.column_stack([np.ones(n), np.array(REF["X"])])
+    e = REF["error"]
+    r = gm_error(e["y"], X, REF["nb"])
+    assert [*r["b"], r["lam"]] == pytest.approx(e["betas"], abs=1e-6)
+    assert np.array(r["V"]) == pytest.approx(np.array(e["vm"]), rel=1e-6) and not r["at_bound"]
 
 
 def test_refusals():
