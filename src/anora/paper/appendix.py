@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 
+from anora.analysis import prereg as pr
 from anora.analysis.log import _decode
 from anora.analysis.more import CURVE_NOTE, CURVE_P_NOTE, CURVES
 from anora.paper import common as c
@@ -19,6 +20,9 @@ TITLE = "What was tried"
 HEAD = ["Test", "Shown", "Statement", "Outcome variable", "Explanatory variable", "Expected sign", "Observed sign",
         "Headline p", "BH-adjusted p"]
 WIDTHS = (".08", ".06", ".19", ".11", ".13", ".08", ".08", ".07", ".07")
+# Once a plan is sealed (anora.analysis.prereg), a Plan column after Shown: planned, deviation, exploratory, pre-seal.
+PLAN_HEAD = [*HEAD[:2], "Plan", *HEAD[2:]]
+PLAN_WIDTHS = (".08", ".06", ".08", ".13", ".11", ".13", ".08", ".08", ".07", ".07")
 
 
 def disclosure(pp: c.Paper) -> str:
@@ -36,25 +40,44 @@ def _curves(pp: c.Paper) -> list[dict]:
     return sorted(out, key=lambda x: order.get(json.dumps(x.get("id")), len(order)))
 
 
+def _plan_text(pp: c.Paper, ev: list[dict], labs: dict) -> str:
+    n = {s: sum(1 for e in pp.log if pr.label_of(labs, e)["status"] == s) for s in pr.STATUSES}
+    fam = pr.families(pp.root, pp.log, labs)
+    return (f"A plan of {c.count(ev[0]['n_planned'], 'test')} was sealed on {ev[0]['ts']} (SHA-256 "
+            f"{ev[0]['plan_sha256']}" + (f", amended {c.count(len(ev) - 1, 'time')}" if len(ev) > 1 else "")
+            + f"). Of the tests above, {n['planned']} ran as planned, {n['deviation']} deviate from a planned test, "
+            f"{n['exploratory']} are exploratory and {n['pre-seal']} were run before the seal. Benjamini-Hochberg within "
+            f"the planned family covers {c.count(fam['planned']['m'], 'hypothesis', 'hypotheses')}; the adjusted p "
+            "above is across all tests. The plan report (plan_report.md) gives both, with each deviation's fields.")
+
+
 def build(pp: c.Paper) -> dict:
     rows = []
+    ev = pr.seal_events(pp.root)
+    labs = pr.labels(pp.root) if ev else None
     for e in pp.log:
         test = str(e["id"]) + (f" (re-run of {e['maupOf']})" if e.get("maupOf") is not None else "")
         base = [test, "hidden" if e.get("cleared") else "yes", e.get("statement") or "",
                 c.name(pp, e["spec"]["y"]["key"], e["spec"]["y"]["tf"])]
+        if labs is not None:
+            lab = pr.label_of(labs, e)
+            base.insert(2, lab["status"] + (f" ({lab['plan_id']})" if lab["plan_id"] else ""))
+        blank = [""] * len(base)
         if e.get("error"):
             rows.append([*base, f"did not run: {e['error']}", "", "", "", ""])
             continue
         for t in c.x_terms(e):
             rows.append([*base, c.name(pp, t["key"], t["tf"]), c.SIGN.get(t.get("sign"), c.NR), c.observed(t["b"]),
                          c.pnum(head_p(t)), c.pnum(c.bh_p(pp, e, t))])
-            base = ["", "", "", ""]
+            base = blank
     failed = sum(1 for e in pp.log if e.get("error"))
     text = [disclosure(pp),
             (f"Each distinct hypothesis (a specification at a unit and one of its explanatory variables) is counted "
              f"once, at its first run's headline p, and the Benjamini-Hochberg adjustment covers all {pp.bh['m']}. "
              "The headline p is the largest of the p from the test's own standard errors, the Conley p at each cutoff "
              "and the spatial-noise placebo p.")]
+    if ev:
+        text.append(_plan_text(pp, ev, labs))
     if failed:
         text.append(f"{failed} of the {c.count(len(pp.log), 'test')} did not run and "
                     f"{'adds' if failed == 1 else 'add'} no hypothesis; {'it is' if failed == 1 else 'they are'} "
@@ -64,13 +87,14 @@ def build(pp: c.Paper) -> dict:
         tm = cv.get("term") or {}
         curves.append(f"Test {cv.get('id')}, {c.name(pp, tm.get('key'), tm.get('tf', 'none'))}: "
                       f"{(cv.get('summary') or {}).get('text') or c.NR}")
-    return {"title": TITLE, "text": text, "rows": rows, "curves": curves,
+    return {"title": TITLE, "text": text, "rows": rows, "curves": curves, "head": PLAN_HEAD if ev else HEAD,
+            "widths": PLAN_WIDTHS if ev else WIDTHS,
             "curve_note": f"Exploratory. {CURVE_NOTE} {CURVE_P_NOTE}", "read_with": c.READ_WITH}
 
 
 def to_md(a: dict) -> str:
     L = [f"# {a['title']}", "", *[x for t in a["text"] for x in (c.md(t), "")],
-         "| " + " | ".join(HEAD) + " |", "|" + "---|" * len(HEAD)]
+         "| " + " | ".join(a["head"]) + " |", "|" + "---|" * len(a["head"])]
     L += ["| " + " | ".join(c.md(x) for x in r) + " |" for r in a["rows"]]
     L += ["", c.md(a["read_with"]), ""]
     if a["curves"]:
@@ -79,13 +103,13 @@ def to_md(a: dict) -> str:
 
 
 def to_tex(a: dict, standalone: bool = False) -> str:
-    spec = "".join(rf">{{\raggedright\arraybackslash}}p{{{w}\linewidth}}" for w in WIDTHS)
+    spec = "".join(rf">{{\raggedright\arraybackslash}}p{{{w}\linewidth}}" for w in a["widths"])
     L = [f"% Anora: {a['title']}, from analyses/log.jsonl."]
     if not standalone:
         L.append(r"% Needs \usepackage{booktabs}, \usepackage{longtable} and \usepackage{array} in the preamble.")
     L += [rf"\section*{{{c.tex(a['title'])}}}", *[c.tex(t) + "\n" for t in a["text"]],
           r"\begingroup\scriptsize\setlength{\tabcolsep}{3pt}", rf"\begin{{longtable}}{{{spec}}}", r"\toprule",
-          " & ".join(c.tex(h) for h in HEAD) + r" \\", r"\midrule", r"\endhead",
+          " & ".join(c.tex(h) for h in a["head"]) + r" \\", r"\midrule", r"\endhead",
           *[" & ".join(c.tex(x) for x in r) + r" \\" for r in a["rows"]], r"\bottomrule", r"\end{longtable}",
           r"\endgroup", "", c.tex(a["read_with"]), ""]
     if a["curves"]:
@@ -97,7 +121,7 @@ def to_tex(a: dict, standalone: bool = False) -> str:
 
 
 def to_docx(a: dict) -> bytes:
-    blocks = [("title", a["title"]), *[("para", t) for t in a["text"]], ("table", [HEAD, *a["rows"]], 1),
+    blocks = [("title", a["title"]), *[("para", t) for t in a["text"]], ("table", [a["head"], *a["rows"]], 1),
               ("note", a["read_with"])]
     if a["curves"]:
         blocks += [("heading", "Specification curves"), ("note", a["curve_note"]), *[("para", x) for x in a["curves"]]]

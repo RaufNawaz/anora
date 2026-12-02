@@ -18,7 +18,10 @@
       results/verify_log.py           its checker (anora.analysis.verify_log; Python standard library only)
       results/runs/<id>_<lang>.json   the runs made on the exporting machine (analyses/runs), if any
       paper/                          the "what was tried" appendix (.md, .tex, .docx), the methods
-                                      paragraph (.md, .tex), numbers.tex and numbers.csv (anora.paper)
+                                      paragraph (.md, .tex), numbers.tex and numbers.csv (anora.paper),
+                                      and plan_report.md/.tex when the project has a plan
+      results/plan.toml               analyses/plan.toml byte for byte, and results/plan_report.md, the
+                                      deviations report (anora.analysis.prereg), when there is a plan
 
 Nothing under build/sources/ is copied: a raw download is described (URL, SHA-256, licence) and,
 when its licence forbids redistribution, the README says how to fetch it and verify it. Nothing is
@@ -48,7 +51,7 @@ import pandas as pd
 from anora import __version__, paper
 from anora import project as proj
 from anora.analysis import jobs as jb
-from anora.analysis import verify_log
+from anora.analysis import prereg, verify_log
 from anora.analysis.context import _id
 from anora.analysis.log import LOG, _plain, read_log
 from anora.codegen.python import python_code
@@ -202,6 +205,13 @@ def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
             add(f"results/runs/{f.name}", "a run of the generated code on the exporting machine")
         for name, what in paper.FILES.items():
             add(f"paper/{name}", what)
+        if (p.folder / prereg.PLAN).is_file():
+            for name, what in paper.PLAN_FILES.items():
+                add(f"paper/{name}", what)
+    if "results" in pl.include and (p.folder / prereg.PLAN).is_file():
+        add("results/plan.toml", "the pre-registration plan as Anora keeps it, byte for byte")
+        add("results/plan_report.md", "the plan beside what was run: deviations, Benjamini-Hochberg within the "
+                                      "planned family and across all tests")
     for part in PARTS:
         if part not in pl.include:
             exc.append({"what": f"{part}/", "why": "not asked for in this export"})
@@ -643,6 +653,10 @@ def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False
     if "results" in pl.include and pl.log:
         _write_results(pl, out, b, views)
         paper.write_all(paper.load(pl.p.folder, pl.ctx, pl.codebook), out / "paper")
+    if "results" in pl.include and (pl.p.folder / prereg.PLAN).is_file():
+        (out / "results").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(pl.p.folder / prereg.PLAN, out / "results" / "plan.toml")
+        _text(out / "results" / "plan_report.md", paper.prereg_report.render(pl.p.folder, "md"))
     _text(out / "README.md", _readme(pl, out, man, b, views, code_ids))
     if make_zip:
         zp = out.with_name(out.name + ".zip")

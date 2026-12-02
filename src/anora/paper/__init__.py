@@ -15,10 +15,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from anora import project as proj
-from anora.paper import appendix, methods, numbers, tables
+from anora.analysis.prereg import read_plan
+from anora.paper import appendix, methods, numbers, prereg_report, tables
 from anora.paper.common import Paper, PaperError, load
 
-__all__ = ["FILES", "Paper", "PaperError", "appendix", "load", "methods", "numbers", "tables", "write_all"]
+__all__ = ["FILES", "PLAN_FILES", "Paper", "PaperError", "appendix", "load", "methods", "numbers", "prereg_report", "tables",
+           "write_all"]
 # What write_all writes, with what each holds (the export package's manifest lists them).
 FILES = {"appendix.md": "what was tried: every test, the disclosure sentence, the specification curves",
          "appendix.tex": "the same appendix in LaTeX (booktabs, longtable)",
@@ -27,15 +29,22 @@ FILES = {"appendix.md": "what was tried: every test, the disclosure sentence, th
          "methods.tex": "the same methods paragraph in LaTeX",
          "numbers.tex": "one LaTeX macro per reported number of the tests shown, keyed to log ids",
          "numbers.csv": "the same numbers in full, with each test's log line hash"}
+# Also written when the project has a plan (analyses/plan.toml, anora.analysis.prereg).
+PLAN_FILES = {"plan_report.md": "the pre-registration: each planned test beside what was run, deviations, and "
+                                "Benjamini-Hochberg within the planned family and across all tests",
+              "plan_report.tex": "the same report in LaTeX"}
 
 
 def write_all(pp: Paper, folder) -> list:
-    """The appendix (md, tex, docx), the methods paragraph (md, tex) and numbers.tex/.csv for every test
-    shown that ran, into folder (the export package's paper/). Returns the paths written."""
+    """The appendix (md, tex, docx), the methods paragraph (md, tex), numbers.tex/.csv for every test
+    shown that ran and, with a plan, plan_report.md/.tex, into folder (the export package's paper/). Returns the paths written."""
     out = Path(folder)
     texts = {"appendix.md": appendix.render(pp, "md"), "appendix.tex": appendix.render(pp, "tex"),
              "methods.md": methods.render(pp, "md"), "methods.tex": methods.render(pp, "tex"),
              "numbers.tex": numbers.render(pp, "tex"), "numbers.csv": numbers.render(pp, "csv")}
+    if read_plan(pp.root) is not None:
+        texts |= {"plan_report.md": prereg_report.render(pp.root, "md"),
+                  "plan_report.tex": prereg_report.render(pp.root, "tex")}
     paths = [proj.write_text(out / k, v) for k, v in texts.items()]
     d = out / "appendix.docx"
     d.write_bytes(appendix.render(pp, "docx"))

@@ -64,6 +64,15 @@
                                           paper outputs from the log (anora.paper): a regression table, the
                                           "what was tried" appendix, a methods paragraph from recorded
                                           choices, one LaTeX macro per reported number (and numbers.csv)
+    anora plan new [--title T] [--authors A] [--known TEXT] [--blind | --no-blind]
+    anora plan add SPEC.json | --from-test ID [--statement TEXT] [--id ID]
+    anora plan remove ID | show | seal | amend --reason TEXT | run
+    anora plan report [--format md|tex] [--out FILE]
+    anora plan export --format osf|json [--out FILE]
+                                          pre-registration (anora.analysis.prereg): draft analyses/plan.toml,
+                                          seal it into the log's hash chain, record amendments, run the
+                                          planned tests, report planned against run (BH within the plan and
+                                          across all tests), export for OSF or as JSON (nothing is uploaded)
 
 Exit codes: 0 done; 1 a frame check FAILed (the frame is still written, to be inspected), or a
 dataset check FAILed (an unresolved key, two rows on one unit, a cell that is not a number: its
@@ -82,6 +91,7 @@ and the files are copied into the project's build/sources/ (anora.project).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -883,6 +893,108 @@ def cmd_paper(args) -> int:
     return EXIT_OK
 
 
+def _plan_ctx(p):
+    from anora.analysis import jobs as jb
+    return jb.ContextCache(p.folder).get()[0]
+
+
+def _plan_spec(args, p) -> dict:
+    from anora.analysis.log import read_log
+    if args.from_test is not None:
+        e = next((x for x in read_log(p.folder) if x.get("id") == args.from_test), None)
+        if e is None:
+            raise UsageError(f"no test #{args.from_test} in the analysis log")
+        return e["spec"]
+    if args.spec is None:
+        raise UsageError("give a specification: SPEC.json, or --from-test ID")
+    try:
+        obj = json.loads(Path(args.spec).read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as e:
+        raise UsageError(f"{args.spec} is not JSON: {e}") from None
+    return obj.get("spec", obj) if isinstance(obj, dict) else obj      # a spec, or a logged entry holding one
+
+
+def _say_event(ev: dict) -> None:
+    from anora.analysis import prereg as pr
+    say(f"  plan SHA-256 {ev['plan_sha256']} ({_count(ev['n_planned'], 'planned test')})")
+    say(f"  log line {ev['hash']}: record it outside this machine (a commit, an e-mail, the registry); "
+        "`anora log verify --anchor HASH` checks it")
+    say("  datasets loaded: " + (", ".join(d["key"] for d in ev["datasets_loaded"]) or "none"))
+    say(f"  outcome blinding before the seal: {'on' if ev['blinding']['on'] else 'off'}")
+    for t in (pr.SEES, pr.CANNOT):
+        say(textwrap.fill(t, _width(), initial_indent="  ", subsequent_indent="  "))
+
+
+def cmd_plan(args) -> int:
+    from anora.analysis import prereg as pr
+    from anora.paper import prereg_report
+    p = _project(args)
+    what = args.plan_command
+    if what == "new":
+        plan = pr.draft(p.folder, args.title, args.authors, args.known, args.blind)
+        say(f"{pr.PLAN.as_posix()}: {plan['title'] or 'untitled'}, {_count(len(plan['tests']), 'planned test')}, "
+            f"blinding {'on' if plan['blind'] else 'off'} (a draft until `anora plan seal`).")
+    elif what == "add":
+        t = pr.add_test(p.folder, _plan_ctx(p), _plan_spec(args, p), args.statement, args.id)
+        say(f"Planned test {t['id']} added: {t['statement']}")
+        say(textwrap.fill(pr.spec_text(t), _width(), initial_indent="  ", subsequent_indent="  "))
+    elif what == "remove":
+        pr.remove_test(p.folder, args.plan_id)
+        say(f"Planned test {args.plan_id} removed.")
+    elif what == "show":
+        plan, st = pr.read_plan(p.folder), pr.state(p.folder)
+        if plan is None:
+            raise UsageError(f"no plan: {pr.PLAN.as_posix()} does not exist (`anora plan new`)")
+        say(f"{plan['title'] or 'Untitled plan'} ({plan['authors'] or 'authors not recorded'})")
+        say(f"  {'sealed ' + st['sealed_at'] if st['sealed'] else 'draft, not sealed'}; SHA-256 {st['sha256']}"
+            + (f"; {_count(st['amendments'], 'amendment')}" if st["amendments"] else ""))
+        if st["modified"]:
+            say(f"  {_result('FAIL')} plan.toml no longer matches the sealed plan ({st['sealed_sha256']}): it was "
+                "edited by hand; `anora plan amend --reason ...` records the change")
+        if st["blinded"]:
+            say(f"  outcome blinding on: {', '.join(st['blinded'])}")
+        for t in plan["tests"]:
+            say(f"  {t['id']}: {t['statement']}")
+            say(textwrap.fill(pr.spec_text(t), _width(), initial_indent="      ", subsequent_indent="      "))
+        return EXIT_FAIL if st["modified"] else EXIT_OK
+    elif what == "seal":
+        ev = pr.seal(p.folder, _plan_ctx(p))
+        tb = ev["tests_before_seal"]
+        say(f"Plan sealed {ev['ts']} by {ev['by']}.")
+        _say_event(ev)
+        say(f"  before the seal the log held {_count(tb['count'], 'test')}: {tb['with_planned_outcome']} with a "
+            f"planned outcome, {tb['identical_to_planned']} identical to a planned test")
+    elif what == "amend":
+        ev = pr.amend(p.folder, args.reason, _plan_ctx(p))
+        ch = ev["changes"]
+        say(f"Plan amended {ev['ts']} by {ev['by']}: was {ev['previous_sha256']}.")
+        _say_event(ev)
+        say(f"  changes: {len(ch['fields'])} field(s); added {', '.join(ch['added']) or 'none'}; removed "
+            f"{', '.join(ch['removed']) or 'none'}; changed {', '.join(x['id'] for x in ch['changed']) or 'none'}")
+    elif what == "run":
+        todo, done = pr.pending(p.folder)
+        if not todo:
+            say(f"Every planned test has run as planned ({', '.join(done)}).")
+            return EXIT_OK
+        ctx, bad = _plan_ctx(p), 0
+        for t in todo:
+            e = pr.run_one(p.folder, ctx, t)
+            why = e.get("refused") or e.get("error")
+            bad += why is not None
+            say(f"  {t['id']} -> " + (f"{_result('FAIL')} {why}" if why else f"test #{e['id']}"))
+        return EXIT_FAIL if bad else EXIT_OK
+    else:
+        if what == "report":
+            out = prereg_report.render(p.folder, args.format)
+        else:
+            out = pr.export_osf(p.folder) if args.format == "osf" else pr.export_json(p.folder)
+        if args.out is None:
+            sys.stdout.write(out)
+        else:
+            say(f"Written: {proj.write_text(Path(args.out), out)}")
+    return EXIT_OK
+
+
 def cmd_open(args) -> int:
     from anora.frame.io import META_FILE
     p = _project(args)
@@ -1068,6 +1180,36 @@ def build_parser() -> argparse.ArgumentParser:
             ps.add_argument("--stars", action="store_true", help="significance stars on the headline p (thresholds "
                                                                  "stated in the notes)")
         ps.set_defaults(func=cmd_paper)
+    pl = sub.add_parser("plan", help="pre-registration: draft, seal, amend, run and report a plan of tests")
+    plsub = pl.add_subparsers(dest="plan_command", required=True, metavar="action")
+    pn = with_project(plsub.add_parser("new", help="create the plan or change its fields (while unsealed)"))
+    pn.add_argument("--title", default=None)
+    pn.add_argument("--authors", default=None, help="as they should appear, free text")
+    pn.add_argument("--known", default=None, help="what you already know about the data (OSF asks)")
+    pn.add_argument("--blind", action=argparse.BooleanOptionalAction, default=None,
+                    help="withhold the planned outcomes' values in the app until the seal")
+    pad = with_project(plsub.add_parser("add", help="add a planned test (checked as a conjecture is)"))
+    pad.add_argument("spec", nargs="?", default=None, help="a JSON file: a specification, or a logged entry")
+    pad.add_argument("--from-test", type=_test_id, default=None, metavar="ID",
+                     help="the specification of logged test ID")
+    pad.add_argument("--statement", default=None, help="the conjecture in words (default: the specification's)")
+    pad.add_argument("--id", default=None, help="the planned test's id (default: p1, p2, ...)")
+    prm = with_project(plsub.add_parser("remove", help="remove a planned test (while unsealed)"))
+    prm.add_argument("plan_id", metavar="ID")
+    for name, help_ in (("show", "the plan, its state, and whether plan.toml still matches the seal"),
+                        ("seal", "seal the plan into the analysis log's hash chain"),
+                        ("run", "run every planned test not yet run as planned")):
+        with_project(plsub.add_parser(name, help=help_)).set_defaults(func=cmd_plan)
+    pam = with_project(plsub.add_parser("amend", help="record plan.toml as edited since the seal, with a reason"))
+    pam.add_argument("--reason", required=True)
+    prp = with_project(plsub.add_parser("report", help="planned against run, deviations, BH within the plan and all"))
+    prp.add_argument("--format", choices=("md", "tex"), default="md")
+    pex = with_project(plsub.add_parser("export", help="the plan for a registry (nothing is uploaded)"))
+    pex.add_argument("--format", choices=("osf", "json"), required=True)
+    for sp_ in (prp, pex):
+        sp_.add_argument("--out", default=None, help="the file to write (default: print the text)")
+    for sp_ in (pn, pad, prm, pam, prp, pex):
+        sp_.set_defaults(func=cmd_plan)
     o = with_project(sub.add_parser("open", help="start the local server on the frame"))
     o.add_argument("--port", type=int, default=None)
     o.add_argument("--no-browser", action="store_true", help="do not open a browser")

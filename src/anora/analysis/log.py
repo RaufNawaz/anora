@@ -222,6 +222,16 @@ def set_hidden(project_dir, id_, hidden: bool = True) -> dict:
     return hit
 
 
+def append_event(project_dir, event: dict) -> dict:
+    """Chain one event line ({"event": name, ...}, with ts and by added) onto the log and return it as
+    written, its line hash included. read_log ignores events other than "hide"."""
+    with _WRITE:
+        _writable(project_dir)
+        obj = {"type": "event", **event, "ts": _now(), "by": author(project_dir)}
+        path = _append_lines(project_dir, [obj])
+        return _raw(path)[-1]
+
+
 def read_log(project_dir) -> list[dict]:
     """Every test in the log, oldest first, with its events folded in ("cleared": true while hidden);
     [] when there is none. A v1 log is read as it is (log_format says which)."""
