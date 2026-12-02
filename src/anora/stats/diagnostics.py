@@ -55,6 +55,18 @@ def ic(ll: float, k: int, n: int) -> dict:
     return {"ll": ll, "k": k, "n": n, "aic": -2 * ll + 2 * k, "bic": -2 * ll + k * math.log(n)}
 
 
+def condition_number(X) -> float | None:
+    """Belsley, Kuh and Welsch's (1980) condition number of X (the intercept and the named columns): each column
+    scaled to unit length, not centred, the largest singular value over the smallest (Stata's collin, R's
+    perturb::colldiag). Above about 30 flags near-collinearity. None for a column of zeros or an exact collinearity."""
+    X = np.asarray(X, dtype=np.float64)
+    norms = np.sqrt((X * X).sum(axis=0))
+    if (norms == 0).any():
+        return None
+    s = np.linalg.svd(X / norms, compute_uv=False)
+    return float(s[0] / s[-1]) if s[-1] > 1e-12 * s[0] else None
+
+
 def diagnostics(y, X, named: int) -> dict:
     """y: n values; X: n x k, column 0 the intercept, columns 1..named the variables to report (the rest, such as
     fixed-effect dummies, only conditioned on). Returns {vif: [float | None], bp, jb, reset: {stat, df, p}};
@@ -83,7 +95,7 @@ def diagnostics(y, X, named: int) -> dict:
     out = {"vif": vif, "bp": {"stat": bp, "df": named, "p": float(chi2.sf(bp, named))},
            "jb": {"stat": jb, "df": 2, "p": float(chi2.sf(jb, 2))}, "reset": None,
            "qq": qq_points(X, e) if n > int(np.linalg.matrix_rank(X)) else None,
-           "ic": ic(ll, int(np.linalg.matrix_rank(X)), n)}
+           "ic": ic(ll, int(np.linalg.matrix_rank(X)), n), "cond": condition_number(X[:, : named + 1])}
     if sd > 0:
         z = (fit - fit.mean()) / sd                     # same span as ŷ powers with the intercept; better scaled
         Xu = np.column_stack([X, z**2, z**3, z**4])

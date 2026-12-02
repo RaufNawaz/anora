@@ -606,7 +606,8 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
       </div>
       {d.qq && d.qq.resid.length > 2 && <QQPlot qq={d.qq} />}
       <p className="note">As Stata's estat vif, hettest (iid, on the variables above) and ovtest report them, on the
-        test's {count(d.n)} units{d.fe ? "; the fixed effects are in the fit and RESET but not in Breusch–Pagan" : ""}. A VIF above 10 is a common flag for collinearity. A small p says
+        test's {count(d.n)} units{d.fe ? "; the fixed effects are in the fit and RESET but not in Breusch–Pagan" : ""}. A VIF above 10 is a common flag for collinearity;
+        so is a condition number above 30 (Belsley’s, of the intercept and the variables, as Stata’s collin): here {d.cond == null ? "undefined (exactly collinear)" : fn(d.cond, 1)}. A small p says
         an assumption of plain OLS looks strained here; it does not say what to change, and none of these checks
         says why.</p>
       <IcNote ic={d.ic} />

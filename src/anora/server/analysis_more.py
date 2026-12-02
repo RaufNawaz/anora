@@ -8,7 +8,7 @@
                                          rlm_lag, sarma: {stat, df, p}}, others: [{w, isolates, tests}]}: the
                                          LM tests for a spatial lag or error process (anora.spatial.lmtests),
                                          and at a polygon level under other neighbours; 409 for Poisson
-    GET  /api/analyses/{id}/diagnostics  {id, unit, n, k, fe, terms: [{key, tf, role, vif}], bp, jb, qq: {theory, resid, n}, ic: {ll, k, n, aic, bic}, reset:
+    GET  /api/analyses/{id}/diagnostics  {id, unit, n, k, fe, terms: [{key, tf, role, vif}], bp, jb, qq: {theory, resid, n}, ic: {ll, k, n, aic, bic}, cond, reset:
                                          {stat, df, p}}: VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET
                                          of an OLS test (anora.stats.diagnostics); 409 for Poisson
     GET  /api/analyses/{id}/correlogram?perms=999

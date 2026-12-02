@@ -592,6 +592,8 @@ export interface Diagnostics {
   /** Sorted standardised residuals against normal quantiles (at most 1,000, evenly spaced in rank). */
   qq: { theory: number[]; resid: number[]; n: number } | null;
   ic: InfoCriteria;
+  /** Belsley's condition number of the intercept and the variables (Stata's collin); null when collinear. */
+  cond: number | null;
 }
 export type LmSet = Record<"lm_error" | "lm_lag" | "rlm_error" | "rlm_lag" | "sarma", LmTest>
 export interface Residuals { unit: string; level: number | null; n: number; ids: string[]; y: Num[]; fitted: Num[]; resid: Num[]; std: Num[] }

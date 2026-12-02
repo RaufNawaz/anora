@@ -27,6 +27,9 @@ def test_matches_statsmodels():
     assert r["bp"]["df"] == 2 and r["jb"]["stat"] == pytest.approx(jarque_bera(fit.resid)[0], rel=1e-10)
     ref = linear_reset(fit, power=4, test_type="fitted", use_f=True)
     assert r["reset"]["stat"] == pytest.approx(float(ref.fvalue), rel=1e-8) and r["reset"]["df"] == [3, n - 9]
+    Xs = X[:, :3] / np.linalg.norm(X[:, :3], axis=0)          # Belsley: unit-length columns, intercept in
+    ev = np.linalg.eigvalsh(Xs.T @ Xs)
+    assert r["cond"] == pytest.approx(np.sqrt(ev.max() / ev.min()), rel=1e-9)
     assert [r["ic"][k] for k in ("ll", "aic", "bic")] == pytest.approx([fit.llf, fit.aic, fit.bic], rel=1e-10)
 
 
