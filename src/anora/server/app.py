@@ -564,6 +564,19 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
 CODE_SUFFIX = {"stata": "do", "r": "R", "python": "py"}
 
 
+def chain_state(path: Path) -> dict | None:
+    """The analysis log's hash chain for the Log view: {ok, report, last}; None when there is no log yet."""
+    from anora.analysis.verify_log import verify as verify_chain
+    if not path.is_file():
+        return None
+    try:
+        ok, report = verify_chain(path)
+    except (OSError, UnicodeDecodeError) as e:
+        return {"ok": False, "report": [f"the log cannot be read: {e}"], "last": None}
+    m = re.search(r"last hash ([0-9a-f]{64})", report[0]) if ok else None
+    return {"ok": ok, "report": report, "last": m.group(1) if m else None}
+
+
 def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> list[Callable[[], None]]:
     """The conjecture endpoints (see the module's docstring). Returns what stops their job queues."""
     import importlib.util
@@ -571,7 +584,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
     from anora.analysis import jobs as jb
     from anora.analysis import prereg, rounds
     from anora.analysis.context import resolve_level_keys
-    from anora.analysis.log import parse_id, read_log, run_and_log, set_hidden
+    from anora.analysis.log import LOG, parse_id, read_log, run_and_log, set_hidden
     from anora.codegen.python import python_code
     from anora.codegen.r import r_code
     from anora.codegen.stata import stata_code
@@ -676,7 +689,8 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         views = [jb.entry_view(proj.folder, ctx, codebook, e, b["adjusted"]) for e in log]
         prereg.annotate(proj.folder, views)          # plan_status: planned, deviation, exploratory, pre-seal
         rounds.annotate(proj.folder, views)          # round: the referee round a test was run in, or None
-        body = {"entries": views, "m": b["m"], "runs": b["runs"], "hidden": b["hidden"], "n": len(log)}
+        body = {"entries": views, "m": b["m"], "runs": b["runs"], "hidden": b["hidden"], "n": len(log),
+                "chain": chain_state(proj.folder / LOG)}
         return tagged_response(request, _tagged(_json_bytes(jb._plain(body))), "application/json")
 
     @app.post("/api/analyses/{id_}/hide")

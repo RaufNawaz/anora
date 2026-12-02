@@ -104,7 +104,7 @@ def test_a_refused_spec_gives_the_viewers_message(client):
 
 def test_a_run_is_logged_and_bh_counts_two_runs_and_a_hidden_one(client):
     root, c = client
-    assert c.get("/api/analyses").json() == {"entries": [], "m": 0, "runs": 0, "hidden": 0, "n": 0}
+    assert c.get("/api/analyses").json() == {"entries": [], "m": 0, "runs": 0, "hidden": 0, "n": 0, "chain": None}
     i1 = run(c)
     i2 = run(c, se="classical")
     assert (i1, i2) == (sp.tid(root, 1), sp.tid(root, 2))
@@ -117,6 +117,8 @@ def test_a_run_is_logged_and_bh_counts_two_runs_and_a_hidden_one(client):
     a = c.get("/api/analyses").json()
     b = bh(log)
     assert a["m"] == 2 and a["runs"] == 2 and a["hidden"] == 0 and a["n"] == 2
+    lines = (root / "analyses" / "log.jsonl").read_text(encoding="utf-8").splitlines()
+    assert a["chain"]["ok"] and a["chain"]["last"] == lines[-1][-66:-2] and "proves nothing" in a["chain"]["report"][-1]
     e1 = a["entries"][0]
     assert e1["names"] == ["(intercept)", "log(1 + Shrines (count))", "Night lights"]
     assert e1["y_name"] == "Welfare index" and e1["stale"] is False and e1["runs"] == {}
@@ -263,3 +265,15 @@ def test_the_codebook_states_rate_only_when_given():
     assert codebook_entry("x", {"rate": True})["rate"] is True
     with pytest.raises(Exception, match="rate must be true or false"):
         codebook_entry("x", {"rate": "yes"})
+
+
+def test_chain_state_reports_an_edited_line(client, tmp_path):
+    from anora.server.app import chain_state
+    root, c = client
+    run(c)
+    f = tmp_path / "log.jsonl"
+    f.write_text((root / "analyses" / "log.jsonl").read_text(encoding="utf-8").replace('"n":36', '"n":37', 1),
+                 encoding="utf-8")
+    st = chain_state(f)
+    assert st["ok"] is False and st["last"] is None and st["report"][0].startswith("broken at line 2")
+    assert chain_state(tmp_path / "none.jsonl") is None

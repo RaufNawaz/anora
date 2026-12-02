@@ -83,6 +83,7 @@ export default function Log(props: {
       <p className="note cj-log-sum">{plural(log.n, "test")} in the log{log.hidden ? ` (${count(log.hidden)} hidden, still counted)` : ""};{" "}
         <span className="cj-m">{plural(log.m, "distinct hypothesis", "distinct hypotheses")}</span> in the Benjamini–Hochberg family, which every
         adjusted p below is computed over. The log is the project's analyses/log.jsonl.</p>
+      <Chain chain={log.chain} announce={props.announce} />
       <div className="cj-actions cj-log-export" role="group" aria-label="Export and re-run">
         {FORMATS.map(({ f, name }) => (
           <a key={f} className="btn btn-small" href={logExportUrl(f)} download><Download size={14} aria-hidden="true" /> {name}</a>
@@ -170,5 +171,28 @@ export default function Log(props: {
         </div>
       )}
     </section>
+  );
+}
+
+/** The hash chain's state, and what an intact chain does not prove (docs/VISION.md, "Tensions"). */
+function Chain({ chain, announce }: { chain: Analyses["chain"]; announce: (t: string) => void }) {
+  if (!chain) return null;
+  if (!chain.ok) {
+    return <p className="cj-refused cj-chain" role="status"><span className="ref-label">The log's hash chain is broken:</span>{" "}
+      {chain.report[0]}. Run <code>anora log verify</code> for the details.</p>;
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(chain!.last ?? "");
+      announce("The last hash is copied.");
+      toast("Last hash copied", true);
+    } catch {
+      toast("The clipboard is not available here: select the hash and copy it", false);
+    }
+  }
+  return (
+    <p className="note cj-chain">Hash chain intact. Its last hash, <code className="cj-hash" title={chain.last ?? ""}>{chain.last?.slice(0, 16)}…</code>{" "}
+      <button type="button" className="link" onClick={() => void copy()}>copy</button>, proves nothing until it is recorded
+      outside this computer (a commit, an e-mail, a registry); <code>anora log verify --anchor</code> then checks the log against it.</p>
   );
 }

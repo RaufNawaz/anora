@@ -475,7 +475,11 @@ export interface Manifest {
   excluded: { what: string; why: string }[];
 }
 export interface Exported { name: string; download: string; included: Manifest["included"]; excluded: Manifest["excluded"] }
-export interface Analyses { entries: Entry[]; m: number; runs: number; hidden: number; n: number }
+export interface Analyses {
+  entries: Entry[]; m: number; runs: number; hidden: number; n: number;
+  /** The log's hash chain (anora.analysis.verify_log); null before the first test. */
+  chain?: { ok: boolean; report: string[]; last: string | null } | null;
+}
 export interface Job {
   id: string; kind: string; state: "queued" | "running" | "done" | "failed";
   result: unknown; error: string | null; seconds: number | null; ahead: number;
