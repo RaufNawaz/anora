@@ -4,7 +4,7 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
+import { api, type CjUnit, type ByGroup, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count } from "./format";
@@ -172,6 +172,8 @@ export default function ExploreView(props: {
                 : []}
               onKinds={props.onKinds} announce={props.announce} />}
             {!data.y && u && <CorrelogramPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }} />}
+            {!data.y && u && <ByGroupPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }}
+              groups={Object.entries(v.groups).filter(([, us]) => us.includes(u.key)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />}
           </>}
       <Correlations unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} />
       <Describe unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} blinded={here.filter((z) => blinded.includes(z.key)).length} />
@@ -274,6 +276,100 @@ function CorrelogramPart(props: { unit: string; x: Pick }) {
         </div>
       )}
     </section>
+  );
+}
+
+/** One variable within each province or district (GET /api/explore/bygroup): box plots with the mean, and a table. */
+function ByGroupPart(props: { unit: string; x: Pick; groups: { key: string; plural: string }[] }) {
+  const [group, setGroup] = useState(props.groups[0]?.key ?? "");
+  const [d, setD] = useState<ByGroup | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const g = props.groups.some((z) => z.key === group) ? group : props.groups[0]?.key ?? "";
+  const want = `${props.unit}|${props.x.key}|${props.x.tf}|${g}`;
+  const shown = useRef(want);
+  shown.current = want;
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [want]);
+  if (!props.groups.length) return null;
+  const run = () => {
+    const at = want;
+    setBusy(true);
+    setError(null);
+    api.byGroup({ unit: props.unit, x: props.x.key, tf: props.x.tf, group: g })
+      .then((r) => { if (at === shown.current) setD(r); })
+      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
+      .finally(() => { if (at === shown.current) setBusy(false); });
+  };
+  return (
+    <section className="ex-corr" aria-labelledby="ex-bg-title">
+      <h4 id="ex-bg-title">Within each group</h4>
+      <div className="ex-actions">
+        {props.groups.length > 1 && <>
+          <label className="visually-hidden" htmlFor="ex-bg-g">Group by</label>
+          <select id="ex-bg-g" value={g} onChange={(e) => setGroup(e.target.value)}>
+            {props.groups.map((z) => <option key={z.key} value={z.key}>{capitalise(z.plural)}</option>)}
+          </select></>}
+        <button type="button" className="btn btn-small" disabled={busy} onClick={run}>
+          {busy ? "Summarising…" : `Summarise by ${props.groups.find((z) => z.key === g)?.plural ?? g}`}</button>
+      </div>
+      {error && <Failure text={error} onRetry={run} />}
+      {d && <>
+        <BoxPlots d={d} />
+        <div className="cj-table-wrap">
+          <table className="cj-table">
+            <caption className="note">{termName(d.label, d.tf)} over the {d.units} in each of {count(d.rows.length)} {d.plural}
+              {d.no_group ? `; ${count(d.no_group)} outside any` : ""}. Standard deviation with n − 1.</caption>
+            <thead><tr><th scope="col">{capitalise(d.name)}</th>{(["n", "Mean", "SD", "Min", "25%", "Median", "75%", "Max"]).map((t) => <th key={t} scope="col">{t}</th>)}</tr></thead>
+            <tbody>{d.rows.map((r) => (
+              <tr key={r.id}><th scope="row">{r.name}</th><td className="num">{count(r.n)}</td>
+                {[r.mean, r.sd, r.min, r.q25, r.median, r.q75, r.max].map((v, i) => <td key={i} className="num">{v == null ? "—" : minus(fn(v, 3))}</td>)}</tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </>}
+    </section>
+  );
+}
+
+/** Horizontal box plots, one per group: whiskers to min and max, the box the quartiles, a line at the median and a
+ * dot at the mean (the mean Statalist asks for on box plots). */
+function BoxPlots({ d }: { d: ByGroup }) {
+  const box = useRef<HTMLDivElement>(null);
+  const W = useWidth(box);
+  const rows = d.rows.slice(0, 40);
+  const row = 22, left = 140;
+  const H = T + rows.length * row + B;
+  const lo = Math.min(...rows.map((r) => r.min)), hi = Math.max(...rows.map((r) => r.max));
+  const sx = (v: number) => left + ((v - lo) / (hi - lo || 1)) * (W - left - R);
+  const name = termName(d.label, d.tf);
+  return (
+    <div className="ex-plot" ref={box}>
+      {W > 0 && rows.length > 0 && (
+        <svg width={W} height={H} role="img" aria-labelledby="ex-bp-title ex-bp-desc">
+          <title id="ex-bp-title">{`${name} within each ${d.name}`}</title>
+          <desc id="ex-bp-desc">{rows.map((r) => `${r.name}: median ${fn(r.median, 3)}, mean ${fn(r.mean, 3)}, ${count(r.n)} ${d.units}`).join("; ")}</desc>
+          <g className="ex-axis">
+            {ticks(lo, hi).map((t) => <text key={t} x={sx(t)} y={H - B + 14} textAnchor="middle">{minus(fn(t, 3))}</text>)}
+            <text className="ex-axis-name" x={left + (W - left - R) / 2} y={H - 4} textAnchor="middle">{name}</text>
+          </g>
+          {rows.map((r, i) => {
+            const y = T + i * row + row / 2;
+            return (
+              <g key={r.id}>
+                <text className="plot-tick" x={left - 8} y={y + 4} textAnchor="end">{r.name.length > 20 ? `${r.name.slice(0, 19)}…` : r.name}</text>
+                <line className="plot-axis" x1={sx(r.min)} x2={sx(r.max)} y1={y} y2={y} />
+                <rect className="plot-band" x={sx(r.q25)} y={y - 7} width={Math.max(1, sx(r.q75) - sx(r.q25))} height={14} />
+                <line className="plot-line" x1={sx(r.median)} x2={sx(r.median)} y1={y - 7} y2={y + 7} />
+                <circle className="ex-mean" cx={sx(r.mean)} cy={y} r={3}><title>{`Mean ${fn(r.mean, 3)}`}</title></circle>
+              </g>
+            );
+          })}
+        </svg>
+      )}
+      {d.rows.length > 40 && <p className="note">The first 40 of {count(d.rows.length)} {d.plural} are drawn; the table has them all.</p>}
+      <p className="note">Each box spans the middle half of the {d.units} in the group, the line its median, the dot its mean,
+        the whiskers its minimum and maximum.</p>
+    </div>
   );
 }
 

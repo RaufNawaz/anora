@@ -126,6 +126,7 @@
 .ex-plot svg { display: block; }
 .ex-axis line { stroke: var(--border); stroke-width: 1; }
 .ex-axis text { fill: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ex-mean { fill: var(--surface, #fff); stroke: var(--text); stroke-width: 1.5; }
 .ex-axis .ex-axis-name { fill: var(--text); font-size: 12px; font-weight: 500; }
 .ex-base { stroke: var(--text-muted); stroke-width: 1; }
 .ex-bar { fill: var(--ex-mark); }

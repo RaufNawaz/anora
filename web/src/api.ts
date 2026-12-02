@@ -349,6 +349,7 @@ export const api = {
   })}`),
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`),
+  byGroup: (q: { unit: string; x: string; tf: string; group: string }) => get<ByGroup>(`/api/explore/bygroup?${new URLSearchParams(q)}`),
   correlogram: (q: { unit: string; x: string; tf: string }) => get<Correlogram>(`/api/explore/correlogram?${new URLSearchParams(q)}`),
   lisa: (q: { unit: string; x: string; tf: string; stat: LisaStat; weights: "contig" | "knn"; k: string; y?: string; ty?: string; per?: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
   // The co-author review sheet (src/anora/server/review_routes.py; Log.tsx).
@@ -478,6 +479,12 @@ export interface Exploration {
 export interface Power {
   unit: string; units: string; n: number; k: number; df: number; alpha: number; power: number; note: string;
   rows: { key: string; tf: string; r2: number; mde: number | null }[];
+}
+/** GET /api/explore/bygroup: one variable summarised within each province or district. */
+export interface ByGroup {
+  unit: string; units: string; key: string; tf: string; label: string; group: string; name: string; plural: string;
+  n: number; missing: number; no_group: number;
+  rows: { id: string; name: string; n: number; mean: number; sd: number | null; min: number; q25: number; median: number; q75: number; max: number }[];
 }
 /** GET /api/explore/correlogram: Moran's I among pairs of units in each distance band up to each Conley cutoff. */
 export interface Correlogram {

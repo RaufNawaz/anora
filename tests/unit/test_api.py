@@ -268,6 +268,9 @@ def test_explore_hide_and_blinding(analysed, tmp_path):
     with pytest.raises(Refused, match="welfare is blinded"):
         p.power(["lights", "welfare"])
     assert p.lisa("lights", ("n_shrines", "log1p"), perms=99)["y"]["tf"] == "log1p"
+    assert p.by_group("lights", sp.TOP_KEY)["rows"]
+    with pytest.raises(Refused, match="welfare is blinded"):
+        p.by_group("welfare", sp.TOP_KEY)
     li = p.lisa(("n_shrines", "log1p"), perms=99)
     assert li["unit"] == sp.FINE_KEY and li["perms"] == 99 and sum(li["counts"].values()) == li["n"]
 

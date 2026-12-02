@@ -390,6 +390,23 @@ class Project:
         is blinded)."""
         return self._open_keys("correlations", keys, unit, method)
 
+    def by_group(self, x, group: str, *, unit: str | None = None) -> dict:
+        """x (a key or (key, transform)) summarised within each group (a province or district level): n, mean, sd,
+        quartiles (anora.analysis.bygroup). Refused for a blinded variable or a composite while anything is."""
+        from anora.analysis import bygroup as bg
+        from anora.analysis import explore as ex
+        from anora.analysis import prereg as pr
+        ctx, _ = self._cache().get()
+        kx, tx = (x, "none") if isinstance(x, str) else tuple(x)
+        blind = set(pr.state(self.folder)["blinded"])
+        if kx in blind or (blind and kx == "composite"):
+            raise Refused(f"{'a composite' if kx == 'composite' else kx} is blinded by the plan until it is sealed")
+        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        try:
+            return bg.by_group(ctx, unit, kx, tx, group)
+        except ex.ExploreError as e:
+            raise Refused(str(e)) from None
+
     def describe(self, keys, *, unit: str | None = None) -> dict:
         """Each of the variables keys at a unit: n, missing, mean, sd, min, quartiles, max (Stata's summarize).
         Refused as correlations() is for a blinded variable."""

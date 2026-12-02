@@ -19,6 +19,8 @@
     GET /api/explore/correlogram?unit=U&x=K[&tf=TF][&perms=999][&seed=1]
                                                            Moran's I by distance band up to each Conley cutoff;
                                                            blinded like x in /api/explore.
+    GET /api/explore/bygroup?unit=U&x=K&group=G[&tf=TF]   x summarised within each group G (a province or
+                                                           district level): n, mean, sd, quartiles; blinded like x.
     GET /api/lisa?unit=U&x=K[&tf=TF][&weights=contig|knn][&k=6][&perms=999][&seed=1][&alpha=0.05][&adjust=fdr]
         [&stat=moran|gi|geary][&y=K2&ty=TF][&per=POP]         local Moran's I (bivariate with y; of an EB rate with per) or Gi* hot spots (anora.analysis.explore.lisa);
                                                            422 and 403 as above.
@@ -29,6 +31,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
+from anora.analysis import bygroup as bg
 from anora.analysis import explore as ex
 from anora.analysis import jobs as jb
 
@@ -66,6 +69,10 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
         from anora.analysis.power import mde
         terms = lambda s: [{"key": k, "tf": tf or "none"} for k, _, tf in (v.partition(":") for v in s.split(",") if v)]
         return answer(mde, unit, terms(x), terms(c), fe or None, alpha, power)
+
+    @app.get("/api/explore/bygroup")
+    def by_group(unit: str, x: str, group: str, tf: str = "none"):
+        return answer(bg.by_group, unit, x, tf, group)
 
     @app.get("/api/explore/correlogram")
     def correlogram(unit: str, x: str, tf: str = "none", perms: int = 999, seed: int = 1):
