@@ -458,12 +458,16 @@ const MATCH_ROWS: { c: LisaCluster; step: number; text: string }[] = [
   { c: "match", step: 5, text: "Neighbours alike (match)" }, { c: "ns", step: 4, text: "Some alike, not significant" },
   { c: "none", step: 3, text: "No nearest neighbour alike" },
 ];
-const rowsOf = (d: Lisa) => (d.stat === "match" ? MATCH_ROWS : d.y && d.stat === "geary" ? GEARY_MV_ROWS : d.stat === "gi" ? GI_ROWS : d.stat === "geary" ? GEARY_ROWS : d.stat === "join" ? JOIN_ROWS : LISA_ROWS);
-const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*", geary: "Local Geary c", join: "Local join counts", match: "Local neighbour match" };
+const LOSH_ROWS: { c: LisaCluster; step: number; text: string }[] = [
+  { c: "volatile", step: 5, text: "More uneven than the map (volatile)" }, { c: "ns", step: 3, text: "Not significant" },
+];
+const rowsOf = (d: Lisa) => (d.stat === "losh" ? LOSH_ROWS : d.stat === "match" ? MATCH_ROWS : d.y && d.stat === "geary" ? GEARY_MV_ROWS : d.stat === "gi" ? GI_ROWS : d.stat === "geary" ? GEARY_ROWS : d.stat === "join" ? JOIN_ROWS : LISA_ROWS);
+const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*", geary: "Local Geary c", join: "Local join counts", match: "Local neighbour match", losh: "Local spatial heteroskedasticity" };
 const method = (d: Lisa) => d.stat === "gi"
   ? `${STAT_TEXT.gi} z-scores, ${ADJUST_TEXT[d.adjust]} normal p ≤ ${d.alpha}`
   : d.stat === "join" ? `${STAT_TEXT.join} (binary weights), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
   : d.stat === "match" ? `${STAT_TEXT.match} (${d.k} nearest), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
+  : d.stat === "losh" ? `${STAT_TEXT.losh} (each unit with its neighbours), ${ADJUST_TEXT[d.adjust]} chi-square p ≤ ${d.alpha}`
   : `${d.y ? (d.stat === "geary" ? "Multivariate local Geary c" : "Bivariate local Moran’s I") : STAT_TEXT[d.stat]}, ${count(d.perms ?? 0)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`;
 const ADJUST_TEXT = { fdr: "Benjamini–Hochberg adjusted", bonferroni: "Bonferroni adjusted", none: "unadjusted" };
 
@@ -512,6 +516,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
       props.announce(r.stat === "gi" ? `${count(r.counts.hot ?? 0)} hot spots, ${count(r.counts.cold ?? 0)} cold spots.`
         : r.stat === "join" ? `${count(r.counts.join ?? 0)} units in join clusters.`
         : r.stat === "match" ? `${count(r.counts.match ?? 0)} units whose nearest neighbours are alike.`
+        : r.stat === "losh" ? `${count(r.counts.volatile ?? 0)} volatile units.`
         : r.y && r.stat === "geary" ? `${count(r.counts.POS ?? 0)} like their neighbours on both, ${count(r.counts.NEG ?? 0)} unlike.`
         : `Clusters found: ${count(r.counts.HH ?? 0)} high among high, ${count(r.counts.LL ?? 0)} low among low`
           + (r.stat === "geary" ? `, ${count(r.counts.NEG ?? 0)} unlike their neighbours.` : "."));
@@ -543,6 +548,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
           <option value="geary">Local Geary c: like and unlike neighbours</option>
           <option value="join">Local join counts: 1s beside 1s (a 0/1 variable)</option>
           <option value="match">Neighbour match: nearest on the map also nearest in value</option>
+          <option value="losh">Local spatial heteroskedasticity: where values are uneven</option>
         </select>
       </div>}
       {props.rates.length > 0 && (
@@ -698,7 +704,7 @@ function binsText(d: Exploration): string {
 
 function saveLisa(d: Lisa) {
   const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const cols = d.stat === "match" ? ["matches", "prob", "p", "p_adj", "cluster"] as const : d.stat === "gi" || (d.stat === "geary" && d.y) ? [d.stat === "gi" ? "z" : "c", "p", "p_adj", "cluster"] as const : d.stat === "join" ? ["joins", "p", "p_adj", "cluster"] as const
+  const cols = d.stat === "losh" ? ["lag", "H", "p", "p_adj", "cluster"] as const : d.stat === "match" ? ["matches", "prob", "p", "p_adj", "cluster"] as const : d.stat === "gi" || (d.stat === "geary" && d.y) ? [d.stat === "gi" ? "z" : "c", "p", "p_adj", "cluster"] as const : d.stat === "join" ? ["joins", "p", "p_adj", "cluster"] as const
     : d.stat === "geary" ? ["lag", "c", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
   const head = ["id", "name", d.per ? `${d.label} per ${d.per.label} (EB standardised)` : termName(d.label, d.tf), ...(d.y ? [termName(d.y.label, d.y.tf)] : []), ...cols].map(q).join(",");
   const rows = d.rows.map((r) => [r.id, r.name, r.value, ...(d.y ? [r.y ?? ""] : []), ...cols.map((c) => r[c] ?? "")].map((v) => q(String(v))).join(","));

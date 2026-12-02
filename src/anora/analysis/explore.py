@@ -27,6 +27,7 @@ from anora.spatial.lisa import (
     local_join_count,
     local_moran,
     local_moran_bv,
+    losh,
     neighbor_match,
 )
 from anora.spatial.moran import neighbours
@@ -59,6 +60,12 @@ JC_NOTE = ("Local join count (Anselin and Li 2019): for each unit with a 1, how 
            "with the exact chance of that many or more if the 1s were scattered at random, adjusted for testing every "
            "unit. A join cluster shows where the 1s sit together, not why; it is not a finding until a conjecture, its "
            "sign stated first, is tested.")
+
+
+LOSH_NOTE = ("Local spatial heteroskedasticity (Ord and Getis 2012, esda's LOSH): around each unit, how far it and its "
+             "neighbours spread from their own local mean, against the map's average spread (1). p from the chi-square "
+             "approximation, adjusted for testing every unit; volatile marks a patch more uneven than the map. It shows "
+             "where, not why.")
 
 
 MATCH_NOTE = ("Local neighbour match (Anselin and Li 2020, GeoDa's Local Neighbor Match Test): how many of each unit's "
@@ -337,8 +344,8 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     only): the bivariate local Moran's I, each unit's x against its neighbours' y, over the units with both. With per
     (a population column, x a count, untransformed): each statistic of x's Empirical Bayes standardised rate per per
     (Assuncao and Reis 1999, GeoDa's EB Moran), over the units with a positive population."""
-    if stat not in ("moran", "gi", "geary", "join", "match"):
-        raise ExploreError(f"no statistic {stat!r}; the statistics are moran, gi, geary, join and match")
+    if stat not in ("moran", "gi", "geary", "join", "match", "losh"):
+        raise ExploreError(f"no statistic {stat!r}; the statistics are moran, gi, geary, join, match and losh")
     if stat == "match":
         weights = "knn"                   # nearest neighbours on the map against nearest in the variables
     if weights not in ("contig", "knn"):
@@ -372,7 +379,7 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     idx = [i for i, v in enumerate(vals) if v is not None and (ys is None or ys[i] is not None)]
     if len(idx) < 3:
         raise ExploreError(f"{len(idx)} units have a value; local Moran's I needs at least 3")
-    if stat not in ("gi", "join", "match") and perms * len(idx) > MAX_DRAWS:
+    if stat not in ("gi", "join", "match", "losh") and perms * len(idx) > MAX_DRAWS:
         raise ExploreError(f"{perms:,} permutations of {len(idx):,} units would take minutes: at most "
                            f"{MAX_DRAWS // len(idx):,} permutations at this unit")
     nbw = neighbours(ctx, {"weights": weights, "k": k}, unit, idx)
@@ -382,6 +389,15 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     head = {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
             "stat": stat, "n": len(idx), "missing": len(vals) - len(idx), "w": nbw["w"], "alpha": alpha, "adjust": adjust,
             "per": None if per is None else {"key": per, "label": ctx.label(per)}}
+    if stat == "losh":
+        try:
+            g = losh([vals[i] for i in idx], nbw["nb"], alpha, adjust)
+        except ValueError as err:
+            raise ExploreError(str(err)) from None
+        rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "lag": num(g["lag"][j]), "H": num(g["H"][j]),
+                 "p": num(g["p"][j]), "p_adj": num(g["p_adj"][j]), "cluster": g["cluster"][j]} for j, f in enumerate(idx)]
+        counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("volatile", "ns", "isolate")}
+        return head | {"counts": counts, "rows": rows, "note": LOSH_NOTE}
     if stat == "match":
         cols = [[vals[i] for i in idx]] + ([[ys[i] for i in idx]] if ys is not None else [])
         try:

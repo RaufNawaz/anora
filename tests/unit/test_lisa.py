@@ -201,3 +201,13 @@ def test_neighbor_match_matches_geoda():
     want = [np.nan if p is None else p for p in ref["probability"]]
     assert np.allclose(r["prob"], want, rtol=1e-9, equal_nan=True)
     assert (r["p"][r["matches"] > 0] >= r["prob"][r["matches"] > 0]).all()
+
+
+def test_losh_matches_esda():
+    # esda 2.10's LOSH (chi-square inference) on a rook 9 x 9 lattice with each unit its own neighbour (binary), a
+    # variable three times as spread in the first three columns.
+    from anora.spatial.lisa import losh
+    ref = json.loads((Path(__file__).parent / "esda_losh.json").read_text())
+    r = losh(ref["x"], ref["nb"], adjust="none")
+    assert r["H"] == pytest.approx(ref["Hi"], rel=1e-10) and r["var"] == pytest.approx(ref["VarHi"], rel=1e-10)
+    assert r["p"] == pytest.approx(ref["pval"], rel=1e-8, abs=1e-14)

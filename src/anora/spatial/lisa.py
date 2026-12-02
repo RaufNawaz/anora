@@ -202,6 +202,34 @@ def neighbor_match(X, nb: list[list[int]], alpha: float = 0.05, adjust: str = "f
     return {"matches": v, "k": k, "prob": prob, "p": p, "p_adj": p_adj, "cluster": cluster}
 
 
+def losh(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr") -> dict:
+    """Ord and Getis's (2012) local spatial heteroskedasticity H_i (esda's LOSH, spdep's LOSH with include.self), a = 2,
+    binary weights with the unit itself: around each unit, its and its neighbours' squared deviations from their own
+    local mean, over the map's average squared deviation (1 on average). p from the chi-square approximation (upper
+    tail: more variable than the map), adjusted. cluster: "volatile" (p_adj <= alpha), "ns" or "isolate"."""
+    from scipy.stats import chi2 as chi2_
+    if adjust not in ADJUST:
+        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    x = np.asarray(x, dtype=np.float64)
+    n = len(x)
+    if n < 3 or x.std() == 0:
+        raise ValueError("the variable has the same value in every unit")
+    sets = [np.array([i, *a], dtype=np.int64) for i, a in enumerate(nb)]
+    k = np.array([len(s) for s in sets], dtype=np.float64)            # row sums = sums of squared weights (binary)
+    lag = np.array([x[s].mean() for s in sets])
+    r = np.abs(x - lag) ** 2
+    rbar = r.mean()
+    H = np.array([r[s].sum() for s in sets]) / (rbar * k)
+    var = 1 / (n - 1) / (rbar * k) ** 2 * ((r * r).sum() / n - rbar * rbar) * (n * k - k * k)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        p = np.where(var > 0, chi2_.sf(2 * H / var, 2 / var), np.nan)
+    has = np.array([len(a) > 0 for a in nb])
+    p = np.where(has, p, np.nan)
+    p_adj, ok = _adjusted(p, adjust)
+    cluster = np.where(~has, "isolate", np.where(ok & (p_adj <= alpha), "volatile", "ns"))
+    return {"H": H, "lag": lag, "var": var, "p": p, "p_adj": p_adj, "cluster": cluster}
+
+
 def _adjusted(p, adjust: str):
     ok = ~np.isnan(p)
     p_adj = p.copy()

@@ -151,6 +151,8 @@ def test_lisa_of_an_eb_rate(built):
     assert [x["value"] for x in r["rows"]] == pytest.approx(eb_rate([e[i] for i in at], [b[i] for i in at]).tolist())
     mv = ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="geary", y="lights", perms=99)
     assert mv["y"]["key"] == "lights" and set(mv["counts"]) == {"POS", "NEG", "ns", "isolate"} and mv["rows"][0]["c"] >= 0
+    lo = ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="losh")
+    assert set(lo["counts"]) == {"volatile", "ns", "isolate"} and np.mean([r["H"] for r in lo["rows"]]) > 0
     nm = ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="match", y="lights", k=4)
     assert nm["k"] == 4 and all(0 <= r["matches"] <= 4 for r in nm["rows"]) and nm["w"].lower().startswith("4")
     with pytest.raises(ex.ExploreError, match="0 or 1"):
