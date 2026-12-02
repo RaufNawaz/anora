@@ -433,7 +433,7 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
 }
 
 // The clusters' rows on the map's diverging palette: brown for high, teal for low, the middle step neutral.
-const LISA_ROWS: { c: LisaCluster; step: number; text: string }[] = [
+export const LISA_ROWS: { c: LisaCluster; step: number; text: string }[] = [
   { c: "HH", step: 5, text: "High among high (HH)" }, { c: "HL", step: 4, text: "High among low (HL)" },
   { c: "ns", step: 3, text: "Not significant" }, { c: "LH", step: 2, text: "Low among high (LH)" },
   { c: "LL", step: 1, text: "Low among low (LL)" },
@@ -606,7 +606,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
 
 /** The Moran scatterplot: each unit's centred value against its neighbours' mean, coloured by its cluster; the
  * line through the origin has the slope of the least-squares fit, which is the global Moran's I without isolates. */
-function MoranPlot({ d }: { d: Lisa }) {
+export function MoranPlot({ d }: { d: Lisa }) {
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const H = Math.min(320, Math.max(200, W * 0.55));

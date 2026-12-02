@@ -334,6 +334,7 @@ export const api = {
   dominance: (id: TestId) => get<Dominance>(`/api/analyses/${id}/dominance`),
   regimes: (id: TestId, group: string, vc: "classical" | "white") =>
     get<Regimes>(`/api/analyses/${id}/regimes?group=${encodeURIComponent(group)}&vc=${vc}`),
+  residualLisa: (id: TestId) => get<Lisa & { id: TestId; model: "ols" | "poisson" }>(`/api/analyses/${id}/residual-lisa`),
   residualCorrelogram: (id: TestId) => get<ResidualCorrelogram>(`/api/analyses/${id}/correlogram`),
   everyUnit: (id: TestId) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
   curve: (id: TestId, choices: CurveChoices) => send<{ job: string; n_specs: number }>("POST", `/api/analyses/${id}/curve`, choices),

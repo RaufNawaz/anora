@@ -5,9 +5,10 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type InfoCriteria, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type InfoCriteria, type Lisa, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
+import { LISA_ROWS, MoranPlot } from "./Explore";
 import { Failure } from "./Panels";
 import { fn, fp, num, termName } from "./ResultCard";
 import { toast } from "./Toasts";
@@ -357,6 +358,42 @@ export function RegimesPart(props: { e: Entry; label: (key: string) => string; g
             {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
         </>
       )}
+    </>
+  );
+}
+
+/** Local Moran's I of the test's residuals under its own neighbours (GET /api/analyses/{id}/residual-lisa), on request. */
+export function ResidualLisaPart(props: { e: Entry; unitPlural: string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<(Lisa & { id: TestId; model: string }) | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.residualLisa(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Computing…" : "Where the residuals cluster (local Moran’s I)"}</button></div>;
+  const sig = d.rows.filter((r) => r.cluster !== "ns" && r.cluster !== "isolate");
+  return (
+    <>
+      <ul className="ex-lisa-counts">
+        {LISA_ROWS.map((r) => (
+          <li key={r.c}><span className="swatch" style={{ background: `var(--div-${r.step})` }} aria-hidden="true" />
+            {r.text}: <span className="num">{count(d.counts[r.c] ?? 0)}</span></li>
+        ))}
+      </ul>
+      <MoranPlot d={d} />
+      {sig.length > 0 && <p className="note">In a cluster: {sig.slice(0, 20).map((r) => `${r.name} (${r.cluster})`).join(", ")}{sig.length > 20 ? `, and ${count(sig.length - 20)} more` : ""}.</p>}
+      <p className="note">Each unit’s {d.model === "poisson" ? "Pearson " : ""}residual against its neighbours’ ({d.w}; {count(d.perms ?? 0)} permutations,
+        Benjamini–Hochberg adjusted pseudo p ≤ 0.05): HH marks {props.unitPlural} the fit underpredicts beside others it underpredicts, LL the
+        reverse. Clusters suggest something spatial the variables leave out. The permutations treat the residuals as data, ignoring that they
+        come from a fit, so read the p-values as rough.</p>
     </>
   );
 }

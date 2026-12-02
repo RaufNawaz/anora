@@ -123,7 +123,7 @@ def test_lm_tests_for_spatial_dependence(client):
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
-                 "correlogram", "dominance", "regimes", "lincom", "quantile"):
+                 "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -283,6 +283,20 @@ def test_lincom_matches_statsmodels(built, se):
         more.lincom_of(ctx, {"id": "l", "spec": s}, [1.0])
     with pytest.raises(ValueError, match="every weight"):
         more.lincom_of(ctx, {"id": "l", "spec": s}, [0.0] * k)
+
+
+def test_residual_lisa_of_a_test(built):
+    from anora.spatial.lisa import local_moran
+    from anora.spatial.moran import neighbours
+    ctx = project_context_for(built)
+    s = sp.spec()
+    d = more.residual_lisa_of(ctx, {"id": "r", "spec": s}, perms=99)
+    cj = cj_data(ctx, s, s["unit"])
+    X = np.column_stack(cj["X"])
+    resid = np.asarray(cj["y"]) - X @ np.linalg.lstsq(X, np.asarray(cj["y"]), rcond=None)[0]
+    want = local_moran(resid.tolist(), neighbours(ctx, s, s["unit"], cj["idx"])["nb"], 99, 1, 0.05, "fdr")
+    assert [r["value"] for r in d["rows"]] == pytest.approx(resid.tolist(), abs=1e-9)
+    assert [r["cluster"] for r in d["rows"]] == list(want["cluster"]) and sum(d["counts"].values()) == d["n"]
 
 
 def test_quantile_of_a_test(built):

@@ -14,6 +14,9 @@
     GET  /api/analyses/{id}/correlogram?perms=999
                                          {id, unit, n, model, perms, seed, rows: [{lo, hi, pairs, I, p}]}: Moran's
                                          I of the test's residuals by distance band up to its Conley cutoffs
+    GET  /api/analyses/{id}/residual-lisa?perms=999
+                                         a /api/lisa answer (stat moran) of the test's residuals under its own
+                                         neighbours, plus {id, model}: where the fit runs high or low in clusters
     GET  /api/analyses/{id}/dominance    {id, unit, n, fe, r2_base, r2_full, terms: [{key, tf, role, share,
                                          standardized}]}: each variable's Shapley share of an OLS test's R²
                                          (relaimpo's lmg); 409 for Poisson or more than 12 variables
@@ -179,6 +182,16 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         e, ctx = current(id_)
         try:
             return _json(more.correlogram_of(ctx, e, perms))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/residual-lisa")
+    def residual_lisa(id_: str, perms: int = 999):
+        if not 99 <= perms <= 9999:
+            raise HTTPException(422, detail="perms: a whole number from 99 to 9999")
+        e, ctx = current(id_)
+        try:
+            return _json(more.residual_lisa_of(ctx, e, perms))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

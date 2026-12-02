@@ -119,6 +119,18 @@ def correlogram_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> di
     s = e["spec"]
     if not isinstance(perms, int) or not 99 <= perms <= 9999:
         raise ValueError("perms: a whole number from 99 to 9999")
+    d, resid = _residuals(ctx, s)
+    cuts = list(e.get("cuts") or ctx.cuts_for(s["unit"]))
+    try:
+        rows = band_moran(ctx, s["unit"], [int(i) for i in d["idx"]], resid.tolist(), cuts, perms, seed)
+    except ExploreError as err:
+        raise ValueError(str(err)) from None
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "model": s["model"], "perms": perms, "seed": seed,
+            "rows": rows}
+
+
+def _residuals(ctx: Context, s: dict):
+    """(cj_data, residuals) of a test refitted on its own units: OLS's, or Poisson's Pearson residuals."""
     valid_spec(ctx, s)
     d = cj_data(ctx, s, s["unit"])
     if "error" in d:
@@ -131,14 +143,36 @@ def correlogram_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> di
     y = np.asarray(d["y"], dtype=np.float64)
     off = np.asarray(d["off"], dtype=np.float64) if pois and d["off"] is not None else 0.0
     fit = X @ np.asarray(F["beta"], dtype=np.float64) + off
-    resid = (y - np.exp(fit)) / np.sqrt(np.exp(fit)) if pois else y - fit
-    cuts = list(e.get("cuts") or ctx.cuts_for(s["unit"]))
-    try:
-        rows = band_moran(ctx, s["unit"], [int(i) for i in d["idx"]], resid.tolist(), cuts, perms, seed)
-    except ExploreError as err:
-        raise ValueError(str(err)) from None
-    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "model": s["model"], "perms": perms, "seed": seed,
-            "rows": rows}
+    return d, (y - np.exp(fit)) / np.sqrt(np.exp(fit)) if pois else y - fit
+
+
+def residual_lisa_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> dict:
+    """Local Moran's I of a test's residuals (OLS; Pearson residuals for Poisson) under its own neighbours: where
+    the fit runs high or low in clusters (anora.spatial.lisa.local_moran, BH-adjusted pseudo p <= 0.05). The
+    permutations treat the residuals as data, ignoring that they come from a fit. ValueError when it cannot be
+    refitted or would take minutes."""
+    from anora.analysis.explore import LISA_NOTE, MAX_DRAWS
+    from anora.spatial.lisa import local_moran
+    s = e["spec"]
+    if not isinstance(perms, int) or not 99 <= perms <= 9999:
+        raise ValueError("perms: a whole number from 99 to 9999")
+    d, resid = _residuals(ctx, s)
+    if perms * d["n"] > MAX_DRAWS:
+        raise ValueError(f"{perms:,} permutations of {d['n']:,} units would take minutes")
+    nbw = neighbours(ctx, s, s["unit"], d["idx"])
+    r = local_moran(resid.tolist(), nbw["nb"], perms, seed, 0.05, "fdr")
+    t = ctx.tables[s["unit"]]
+    num = (lambda v: float(v) if math.isfinite(v) else None)
+    rows = [{"id": t.ids[int(f)], "name": t.names[int(f)], "value": float(resid[j]), "lag": num(r["lag"][j]),
+             "I": num(r["I"][j]), "p": num(r["p"][j]), "p_adj": num(r["p_adj"][j]), "quadrant": r["quadrant"][j],
+             "cluster": r["cluster"][j]} for j, f in enumerate(d["idx"])]
+    counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("HH", "LL", "HL", "LH", "ns", "isolate")}
+    s0 = sum(1 for x in rows if x["I"] is not None)
+    return {"id": e["id"], "unit": s["unit"], "units": ctx.unitn.get(s["unit"], s["unit"]), "key": "residual",
+            "tf": "none", "label": "Residual", "stat": "moran", "n": d["n"], "missing": 0, "w": nbw["w"],
+            "alpha": 0.05, "adjust": "fdr", "perms": perms, "seed": seed, "model": s["model"],
+            "global_I": float(np.nansum(r["I"])) / s0 if s0 else None, "counts": counts, "rows": rows,
+            "note": LISA_NOTE}
 
 
 def dominance_of(ctx: Context, e: dict) -> dict:

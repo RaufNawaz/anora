@@ -606,6 +606,15 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def residual_lisa(self, id_: int | str, perms: int = 999) -> dict:
+        """Local Moran's I of a test's residuals under its own neighbours (GET /api/analyses/{id}/residual-lisa)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.residual_lisa_of(ctx, e, perms)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def quantile(self, id_: int | str, q: float = 0.5) -> dict:
         """An OLS test refitted as a quantile regression at q (Stata's qreg, R's rq; GET /api/analyses/{id}/quantile)."""
         from anora.analysis import more
