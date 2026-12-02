@@ -348,6 +348,7 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
           ))}</tbody>
         </table>
       </div>
+      {d.qq && d.qq.resid.length > 2 && <QQPlot qq={d.qq} />}
       <p className="note">As Stata's estat vif, hettest (iid, on the variables above) and ovtest report them, on the
         test's {count(d.n)} units{d.fe ? "; the fixed effects are in the fit and RESET but not in Breusch–Pagan" : ""}. A VIF above 10 is a common flag for collinearity. A small p says
         an assumption of plain OLS looks strained here; it does not say what to change, and none of these checks
@@ -635,6 +636,39 @@ function ResidualPlot(props: { r: Residuals }) {
           <path className="plot-dots" d={d} />
         </svg>
       )}
+    </div>
+  );
+}
+
+/** Normal Q-Q plot of the standardised residuals (R's plot.lm, second panel): on the line when they are normal. */
+function QQPlot(props: { qq: { theory: number[]; resid: number[]; n: number } }) {
+  const box = useRef<HTMLDivElement>(null);
+  const W = useWidth(box);
+  const H = 200;
+  const { theory: q, resid: r } = props.qq;
+  const pad = { l: 48, r: 10, t: 10, b: 28 };
+  const m = Math.max(1e-12, ...q.map(Math.abs), ...r.map(Math.abs)) * 1.05;
+  const sx = (v: number) => pad.l + ((v + m) / (2 * m)) * (W - pad.l - pad.r);
+  const sy = (v: number) => pad.t + ((m - v) / (2 * m)) * (H - pad.t - pad.b);
+  const d = q.map((x, i) => `M${sx(x).toFixed(1)} ${sy(r[i] ?? 0).toFixed(1)}h0`).join("");
+  const out = r.filter((v, i) => Math.abs(v - (q[i] ?? 0)) > 1).length;
+  return (
+    <div className="cj-plot" ref={box}>
+      {W > 0 && (
+        <svg width={W} height={H} role="img" aria-labelledby="cj-qq-title cj-qq-desc">
+          <title id="cj-qq-title">Normal Q-Q plot of the standardised residuals</title>
+          <desc id="cj-qq-desc">{`${count(q.length)} of ${count(props.qq.n)} residuals, sorted, against the quantiles of a normal distribution; ${count(out)} lie more than 1 from the line, where normal residuals would sit.`}</desc>
+          <line className="plot-zero" x1={sx(-m)} x2={sx(m)} y1={sy(-m)} y2={sy(m)} />
+          <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
+          <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />
+          {[m, 0, -m].map((v) => <text key={v} className="plot-tick" x={pad.l - 6} y={sy(v) + 4} textAnchor="end">{fn(v, 2)}</text>)}
+          <text className="plot-label" x={(pad.l + W - pad.r) / 2} y={H - 10} textAnchor="middle">Normal quantile</text>
+          <text className="plot-label" x={12} y={(pad.t + H - pad.b) / 2} textAnchor="middle" transform={`rotate(-90 12 ${(pad.t + H - pad.b) / 2})`}>Standardised residual</text>
+          <path className="plot-dots" d={d} />
+        </svg>
+      )}
+      <p className="note">Each residual over its own standard error, sorted, against where a normal sample of {count(props.qq.n)} would put it
+        (R's plot of an lm, second panel). Points off the diagonal at the ends mean heavier or lighter tails than normal.</p>
     </div>
   );
 }

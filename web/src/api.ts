@@ -531,6 +531,8 @@ export interface Diagnostics {
   id: TestId; unit: string; n: number; k: number; fe: boolean;
   terms: { key: string; tf: string; role: "x" | "c"; vif: number | null }[];
   bp: LmTest; jb: LmTest; reset: { stat: number; df: [number, number]; p: number } | null;
+  /** Sorted standardised residuals against normal quantiles (at most 1,000, evenly spaced in rank). */
+  qq: { theory: number[]; resid: number[]; n: number } | null;
 }
 export type LmSet = Record<"lm_error" | "lm_lag" | "rlm_error" | "rlm_lag" | "sarma", LmTest>
 export interface Residuals { unit: string; level: number | null; n: number; ids: string[]; y: Num[]; fitted: Num[]; resid: Num[]; std: Num[] }

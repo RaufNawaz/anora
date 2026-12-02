@@ -5,6 +5,8 @@ With X the design (the intercept first), e the OLS residuals and n the units:
     Breusch-Pagan (Koenker's studentised form) n R² of e² on the named columns     chi2(number named)
     Jarque-Bera  n/6 (S² + (K - 3)² / 4), S and K the residuals' skewness, kurtosis chi2(2)
     RESET        F for adding ŷ², ŷ³, ŷ⁴ to X (Ramsey 1969, as Stata's ovtest)  F(3, n - rank - 3)
+    Q-Q          the standardised residuals e_i / (s sqrt(1 - h_i)), sorted, against the normal quantiles of
+                 R's ppoints (R's plot.lm, second panel); at most QQ_MAX points, evenly spaced in rank
 The checks describe the fit; a small p says the model's assumptions look strained here, not what to change.
 """
 from __future__ import annotations
@@ -12,7 +14,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from scipy.stats import chi2, f
+from scipy.stats import chi2, f, norm
 
 
 def _resid(X, v):
@@ -26,6 +28,26 @@ def _r2(X, v) -> float:
         return 0.0
     r = _resid(X, v)
     return 1.0 - float(r @ r) / tss
+
+
+QQ_MAX = 1000
+
+
+def qq_points(X, e) -> dict:
+    """{theory, resid}: the sorted standardised residuals (rstandard: e_i / (s sqrt(1 - h_i)), s² = RSS / (n - rank))
+    against the normal quantiles of ppoints(n), units with leverage 1 left out; at most QQ_MAX, evenly spaced."""
+    U, sv, _ = np.linalg.svd(X, full_matrices=False)
+    keep = sv > sv.max() * max(X.shape) * np.finfo(float).eps
+    h = (U[:, keep] ** 2).sum(axis=1)
+    n = len(e)
+    s = math.sqrt(float(e @ e) / (n - int(keep.sum())))
+    ok = h < 1 - 1e-10
+    r = np.sort(e[ok] / (s * np.sqrt(1 - h[ok])))
+    m = len(r)
+    a = 3 / 8 if m <= 10 else 1 / 2
+    q = norm.ppf((np.arange(1, m + 1) - a) / (m + 1 - 2 * a))
+    pick = np.unique(np.linspace(0, m - 1, min(m, QQ_MAX)).round().astype(int))
+    return {"theory": q[pick].tolist(), "resid": r[pick].tolist(), "n": m}
 
 
 def diagnostics(y, X, named: int) -> dict:
@@ -53,7 +75,8 @@ def diagnostics(y, X, named: int) -> dict:
     fit = y - e
     sd = fit.std()
     out = {"vif": vif, "bp": {"stat": bp, "df": named, "p": float(chi2.sf(bp, named))},
-           "jb": {"stat": jb, "df": 2, "p": float(chi2.sf(jb, 2))}, "reset": None}
+           "jb": {"stat": jb, "df": 2, "p": float(chi2.sf(jb, 2))}, "reset": None,
+           "qq": qq_points(X, e) if n > int(np.linalg.matrix_rank(X)) else None}
     if sd > 0:
         z = (fit - fit.mean()) / sd                     # same span as ŷ powers with the intercept; better scaled
         Xu = np.column_stack([X, z**2, z**3, z**4])

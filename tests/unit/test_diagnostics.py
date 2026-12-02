@@ -56,3 +56,21 @@ def test_dispersion_matches_statsmodels_and_aer_formulas():
         o = sm.OLS(aux, g.mu).fit()
         assert d["nb2"]["alpha"] == pytest.approx(o.params[0]) and d["nb2"]["z"] == pytest.approx(o.tvalues[0])
         assert (d["nb2"]["p"] < 0.001) == over and (d["pearson"]["ratio"] > 1.5) == over
+
+
+def test_qq_points_match_r_rstandard_and_ppoints():
+    from scipy.stats import norm
+    from statsmodels.stats.outliers_influence import OLSInfluence
+
+    from anora.stats.diagnostics import qq_points
+    rng = np.random.default_rng(4)
+    for n in (8, 60):
+        X = np.column_stack([np.ones(n), rng.normal(size=n), rng.normal(size=n)])
+        y = X @ [1, 2, -1] + rng.standard_t(4, size=n)
+        fit = sm.OLS(y, X).fit()
+        q = qq_points(X, fit.resid)
+        a = 3 / 8 if n <= 10 else 1 / 2
+        assert np.allclose(q["resid"], np.sort(OLSInfluence(fit).resid_studentized_internal), rtol=1e-10)
+        assert np.allclose(q["theory"], norm.ppf((np.arange(1, n + 1) - a) / (n + 1 - 2 * a)), rtol=1e-12)
+    big = qq_points(np.ones((5000, 1)), rng.normal(size=5000))
+    assert len(big["resid"]) == 1000 and big["n"] == 5000 and big["resid"] == sorted(big["resid"])
