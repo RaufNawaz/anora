@@ -95,7 +95,7 @@ def _tk(k) -> str:
 
 def _order(t: dict):
     """p2 before p10."""
-    return [int(s) if s.isdigit() else s for s in re.split(r"(\d+)", t["id"])]
+    return [int(s) if s.isdigit() else s for s in re.split(r"(\d+)", t["id"] or "")]
 
 
 def to_toml(plan: dict) -> str:
@@ -216,10 +216,11 @@ def _unsealed(project_dir) -> None:
                         "which records the change in the analysis log")
 
 
-def _complete(ctx, plan: dict) -> dict:
+def _complete(ctx, plan: dict, used=()) -> dict:
     """Ids for new tests, each test's Conley cutoffs from the project, and every test checked (valid_spec, a
-    statement, no two alike). ctx None skips the data checks."""
-    n = max((int(t["id"][1:]) for t in plan["tests"] if t["id"] and re.fullmatch(r"p\d+", t["id"])), default=0)
+    statement, no two alike). ctx None skips the data checks. used: ids of earlier sealed plans, never reissued."""
+    ids = [t["id"] for t in plan["tests"]] + list(used)
+    n = max((int(i[1:]) for i in ids if i and re.fullmatch(r"p\d+", i)), default=0)
     seen: dict[str, str] = {}
     for t in plan["tests"]:
         if t["id"] is None:
@@ -340,7 +341,8 @@ def amend(project_dir, reason: str, ctx=None, plan=None) -> dict:
         raise PlanState("the plan is not sealed: edit it freely, then `anora plan seal`")
     if not isinstance(reason, str) or not reason.strip():
         raise PlanError("say why the plan changes (--reason): it is kept in the log with the change")
-    new = _complete(ctx, _normal(plan) if plan is not None else read_plan(project_dir) or _normal({}))
+    new = _complete(ctx, _normal(plan) if plan is not None else read_plan(project_dir) or _normal({}),
+                    used=[t["id"] for e in ev for t in e["plan"]["tests"]])
     if not new["tests"]:
         raise PlanError("an amended plan still needs a planned test")
     old = ev[-1]["plan"]
@@ -471,7 +473,7 @@ def pending(project_dir) -> tuple[list[dict], list[str]]:
     plan = sealed_plan(project_dir)
     labs = labels(project_dir)
     done = {(lab["plan_id"], spec_hash(e["spec"])) for e in read_log(project_dir)
-            if (lab := label_of(labs, e))["status"] == "planned"}
+            if (lab := label_of(labs, e))["status"] == "planned" and not e.get("error")}
     todo = [t for t in plan["tests"] if (t["id"], spec_hash(t["spec"])) not in done]
     return todo, [t["id"] for t in plan["tests"] if t not in todo]
 
@@ -555,7 +557,7 @@ def export_osf(project_dir) -> str:
         "### Research questions", "", *[f"- {t['id']}: {t['statement']}" for t in tests], "",
         "### Hypotheses and/or estimates", "",
         *[f"- {t['id']}: " + "; ".join(f"the association of {_var(v)} with {_var(t['spec'].get('y') or {})} is "
-                                       + {"+": "positive", "-": "negative", "0": "zero"}.get(v.get("sign"), NR)
+                                       + {"+": "positive", "-": "negative", "0": "not predicted (exploratory)"}.get(v.get("sign"), NR)
                                        for v in t["spec"].get("x") or []) for t in tests], "",
         "Results are associations among areal units; none is stated as causal.", "",
         "## Data description", "",

@@ -149,6 +149,8 @@ def _append_lines(project_dir, objs: list[dict]) -> Path:
     if len(prev) != len(ZERO):
         raise ValueError(f"the last line of {path} has no hash; `anora log verify` shows where the chain breaks")
     text = _sealed(objs, prev)
+    if raw and not path.read_bytes().endswith(b"\n"):
+        text = "\n" + text               # a last line saved without its newline would swallow the next one
     with path.open("a", encoding="utf-8", newline="\n") as f:
         f.write(text)
     return path

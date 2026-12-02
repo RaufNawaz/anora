@@ -184,3 +184,52 @@ def test_package_and_appendix_carry_the_plan(root, tmp_path):
     app = (out / "paper" / "appendix.md").read_text(encoding="utf-8")
     assert "planned (p1)" in app and "A plan of 1 test was sealed" in app
     assert set(paper.PLAN_FILES) <= {f.name for f in (out / "paper").iterdir()}
+
+
+def test_a_planned_run_that_failed_is_still_pending(root, monkeypatch):
+    ctx = project_context_for(root)
+    planned(root, ctx)
+    pr.seal(root, ctx)
+    (t,), _ = pr.pending(root)
+    monkeypatch.setattr(lg, "run_spec", lambda ctx, spec, u, full: {"unit": u, "error": "singular"})
+    assert pr.run_one(root, ctx, t)["error"] == "singular"
+    assert pr.pending(root) == ([t], [])                 # failed: not done, run it again
+    monkeypatch.undo()
+    pr.run_one(root, ctx, t)
+    assert pr.pending(root) == ([], ["p1"])
+
+
+def test_a_test_without_an_id_does_not_break_the_state(root):
+    ctx = project_context_for(root)
+    planned(root, ctx)
+    path = root / pr.PLAN
+    path.write_text(path.read_text(encoding="utf-8").replace('id = "p1"\n', ""), encoding="utf-8")
+    pr.state(root)                                      # was a TypeError, so every /api request a 500
+
+
+def test_an_amendment_never_reissues_a_removed_id(root):
+    ctx = project_context_for(root)
+    planned(root, ctx)
+    pr.add_test(root, ctx, sp.spec(se="classical"), statement="The same, classical errors.")
+    pr.seal(root, ctx)
+    p1, p2 = sorted(pr.read_plan(root)["tests"], key=pr._order)
+    pr.amend(root, "p2 dropped", ctx, {**pr.read_plan(root), "tests": [p1]})
+    pr.amend(root, "back again", ctx, {**pr.read_plan(root), "tests": [p1, {**p2, "id": None}]})
+    assert sorted(t["id"] for t in pr.read_plan(root)["tests"]) == ["p1", "p3"]     # p2 meant the dropped test
+
+
+def test_osf_export_says_a_zero_sign_is_no_prediction(root):
+    ctx = project_context_for(root)
+    pr.draft(root, title="t")
+    pr.add_test(root, ctx, sp.spec(x=[{"key": "lights", "tf": "none", "sign": "0"}], c=[], statement="Explore."))
+    osf = pr.export_osf(root)
+    assert "is not predicted (exploratory)" in osf and "is zero" not in osf
+
+
+def test_appending_after_a_last_line_without_newline(root):
+    ctx = project_context_for(root)
+    lg.run_and_log(root, ctx, sp.spec(se="classical"))
+    path = root / lg.LOG
+    path.write_bytes(path.read_bytes().rstrip(b"\n"))
+    lg.run_and_log(root, ctx, sp.spec())
+    assert len(lg.read_log(root)) == 2 and verify(path)[0]
