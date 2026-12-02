@@ -150,7 +150,8 @@ def test_lisa_of_an_eb_rate(built):
     assert r["per"] == {"key": "population", "label": "Population"} and r["n"] == len(at)
     assert [x["value"] for x in r["rows"]] == pytest.approx(eb_rate([e[i] for i in at], [b[i] for i in at]).tolist())
     for kw, msg in (({"x": "welfare"}, "not a count"), ({"per": "lights"}, "not a population"),
-                    ({"tf": "log1p"}, "untransformed count")):
+                    ({"tf": "log1p"}, "untransformed count"),
+                    ({"x": "population"}, "per itself")):
         with pytest.raises(ex.ExploreError, match=msg):
             ex.lisa(ctx, sp.FINE_KEY, kw.get("x", "n_shrines"), kw.get("tf", "none"), per=kw.get("per", "population"))
 
@@ -204,6 +205,9 @@ def test_explore_carries_the_binned_scatter(built):
     t = fit.tvalues[1]
     assert r["partial_r"] == pytest.approx(t / np.sqrt(t * t + fit.df_resid), rel=1e-9)
     assert ex.explore(ctx, sp.FINE_KEY, "n_shrines", "log1p", "welfare")["partial_r"] is None
+    w = np.arange(20.0) * 1e6                      # x is the control, scaled large: nothing left of it
+    assert ex._partial_r(w + 3e6, np.sin(np.arange(20.0)), w) is None
+    assert ex._partial_r(np.cos(np.arange(20.0)), np.sin(np.arange(20.0)), w * 1e-9) is not None
 
 
 def test_correlogram(built):

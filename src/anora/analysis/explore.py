@@ -182,8 +182,11 @@ def _partial_r(x, y, W) -> float | None:
     if n - np.linalg.matrix_rank(Z) < 3:
         return None
     ex_, ey = (v - Z @ np.linalg.lstsq(Z, v, rcond=None)[0] for v in (np.asarray(x, float), np.asarray(y, float)))
-    d = math.sqrt(float(ex_ @ ex_) * float(ey @ ey))
-    return float(ex_ @ ey) / d if d > 1e-12 * max(1.0, float(x @ x), float(y @ y)) else None
+    sx, sy = float(ex_ @ ex_), float(ey @ ey)
+    cx, cy = (np.asarray(v, float) - np.mean(v) for v in (x, y))
+    if sx <= 1e-12 * float(cx @ cx) or sy <= 1e-12 * float(cy @ cy):     # nothing left once W is taken out
+        return None
+    return float(ex_ @ ey) / math.sqrt(sx * sy)
 
 
 MAX_CORR = 30
@@ -231,8 +234,6 @@ def correlogram(ctx: Context, unit: str, x: str, tf: str = "none", perms: int = 
     n = len(idx)
     if n < 4:
         raise ExploreError(f"{n} units have a value; a correlogram needs at least 4")
-    if n > MAX_CORRELOGRAM:
-        raise ExploreError(f"{n:,} units: a correlogram here is limited to {MAX_CORRELOGRAM:,}")
     rows = band_moran(ctx, unit, idx, [vals[i] for i in idx], ctx.cuts_for(unit), perms, seed)
     return {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
             "n": n, "perms": perms, "seed": seed, "rows": rows, "note": CORRELOGRAM_NOTE}
@@ -240,8 +241,11 @@ def correlogram(ctx: Context, unit: str, x: str, tf: str = "none", perms: int = 
 
 def band_moran(ctx: Context, unit: str, idx, values, cuts, perms: int = 999, seed: int = 1) -> list[dict]:
     """Moran's I of values (one per table row in idx) in each distance band (0, c1], (c1, c2], ... between the
-    rows' centroids, with a folded permutation p: the rows of correlogram(). ExploreError past MAX_CG_WORK."""
+    rows' centroids, with a folded permutation p: the rows of correlogram(). ExploreError past MAX_CORRELOGRAM
+    units or MAX_CG_WORK."""
     n = len(idx)
+    if n > MAX_CORRELOGRAM:
+        raise ExploreError(f"{n:,} units: a correlogram here is limited to {MAX_CORRELOGRAM:,}")
     if perms * n * n * max(1, len(cuts)) > MAX_CG_WORK:
         raise ExploreError(f"{perms:,} permutations of {n:,} units in {len(cuts)} bands would take minutes: at most "
                            f"{MAX_CG_WORK // (n * n * max(1, len(cuts))):,} permutations at this unit")
@@ -320,6 +324,8 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     if per is not None:
         if y is not None or tf != "none":
             raise ExploreError("a rate per population is of one untransformed count")
+        if per == x:
+            raise ExploreError("a count per itself is 1 everywhere: choose another population")
         if per not in ctx.expo:
             raise ExploreError(f"{per} is not a population column (they are {', '.join(ctx.expo) or 'none'})")
         if not ctx.variables[x].is_count():

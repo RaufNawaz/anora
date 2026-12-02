@@ -559,7 +559,8 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
           {d.stat === "gi" && (d.global_G ? <p className="note">Global General G = {fn(d.global_G.G, 4)} against {fn(d.global_G.EG, 4)} expected
             without clustering (z = {minus(fn(d.global_G.z, 2))}, two-sided normal p = {fn(d.global_G.p, 3)}; binary weights, Getis and Ord 1992):
             above it, high values sit near each other; below, low ones do.</p>
-            : <p className="note">No global General G: it is defined for variables with no negative value.</p>)}
+            : <p className="note">No global General G: it needs no negative value, at least 4 {d.units} and some neighbouring pairs
+              with a positive sum.</p>)}
           {d.stat === "geary" && <p className="note">Global Geary’s C = {fn(d.global_C ?? null, 3)} (1 when neighbours are no
             more alike than any two {d.units}; below 1 when they are).</p>}
           {d.per && <p className="note">Each unit’s rate per {d.per.label}, Empirical Bayes standardised (Assunção and Reis 1999, GeoDa’s EB
