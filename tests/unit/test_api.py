@@ -241,7 +241,10 @@ def test_explore_hide_and_blinding(analysed, tmp_path):
     assert p.explore("n_shrines")["x"]["n"] > 0
     with pytest.raises(Refused, match="welfare is blinded"):
         p.lisa("welfare")
-    for per_test in (p.lm, p.diagnostics, p.predictions, p.sensitivity, p.wildboot, p.avplot, p.every_unit, p.curve):
+    with pytest.raises(Refused, match="welfare is blinded"):
+        p.lisa("lights", "welfare")
+    for per_test in (p.lm, p.diagnostics, p.predictions, p.sensitivity, p.wildboot, p.avplot, p.dispersion, p.every_unit,
+                     p.curve):
         with pytest.raises(Refused, match="welfare is blinded"):
             per_test(e["id"])
     with pytest.raises(Refused, match="welfare is blinded"):
@@ -260,6 +263,7 @@ def test_explore_hide_and_blinding(analysed, tmp_path):
     assert pw["rows"][0]["tf"] == "log1p" and 0 < pw["rows"][0]["mde"] < 5 and pw["df"] == pw["n"] - 3
     with pytest.raises(Refused, match="welfare is blinded"):
         p.power(["lights", "welfare"])
+    assert p.lisa("lights", ("n_shrines", "log1p"), perms=99)["y"]["tf"] == "log1p"
     li = p.lisa(("n_shrines", "log1p"), perms=99)
     assert li["unit"] == sp.FINE_KEY and li["perms"] == 99 and sum(li["counts"].values()) == li["n"]
 

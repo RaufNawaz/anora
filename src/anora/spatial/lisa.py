@@ -62,6 +62,37 @@ def local_moran(x, nb: list[list[int]], perms: int = 999, seed: int = 1, alpha: 
     return {"I": I, "lag": lag, "p": p, "p_adj": p_adj, "quadrant": quad, "cluster": cluster}
 
 
+def local_moran_bv(x, y, nb: list[list[int]], perms: int = 999, seed: int = 1, alpha: float = 0.05,
+                   adjust: str = "fdr") -> dict:
+    """Bivariate local Moran's I (Anselin, Syabri and Smirnov 2002; esda's Moran_Local_BV): each unit's standardised
+    x times its neighbours' mean standardised y, with the same conditional-permutation p (the neighbours' y redrawn,
+    x_i held). esda scales I by (n - 1) / n; the clusters and p are the same. Returns the arrays of local_moran, with
+    lag the neighbours' mean standardised y, and the global I (sum x_i lag_i over the units with neighbours, divided
+    by their number: esda's Moran_BV with row-standardised weights)."""
+    if adjust not in ADJUST:
+        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    if not isinstance(perms, int) or not 99 <= perms <= 99999:
+        raise ValueError("perms: a whole number from 99 to 99999")
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    n = len(x)
+    sx, sy = x.std(), y.std()
+    ok_sd = sx > 0 and sy > 0
+    zx = (x - x.mean()) / sx if sx > 0 else np.zeros(n)
+    zy = (y - y.mean()) / sy if sy > 0 else np.zeros(n)
+    deg = np.array([len(a) for a in nb])
+    has = deg > 0
+    lag = np.array([zy[a].mean() if len(a) else np.nan for a in nb])
+    I = zx * lag if ok_sd else np.full(n, np.nan)
+    quad = np.where(~has, None, np.where(zx >= 0, np.where(lag >= 0, "HH", "HL"), np.where(lag < 0, "LL", "LH")))
+    p = _pseudo_p(I, deg, perms, seed, lambda i, j: zx[i] * zy[j].mean(axis=1)) if ok_sd else np.full(n, np.nan)
+    p_adj, ok = _adjusted(p, adjust)
+    cluster = np.where(~has, "isolate", np.where(ok & (p_adj <= alpha), quad, "ns"))
+    s0 = int(has.sum())
+    glob = float(np.nansum(I)) / s0 if s0 and ok_sd else float("nan")
+    return {"I": I, "lag": lag, "p": p, "p_adj": p_adj, "quadrant": quad, "cluster": cluster, "global_I": glob}
+
+
 def _pseudo_p(stat, deg, perms: int, seed: int, sim_of):
     """Folded conditional-permutation pseudo p of each unit's stat: unit i's neighbours redrawn from the other
     n - 1 units, one shared table of draws; sim_of(i, j) gives the perms simulated values from drawn positions j."""

@@ -81,6 +81,7 @@ def test_server_and_blinding(root, tmp_path):
         assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines&y=welfare").status_code == 403
         assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines").status_code == 200
         assert c.get(f"/api/lisa?unit={sp.FINE_KEY}&x=welfare").status_code == 403
+        assert c.get(f"/api/lisa?unit={sp.FINE_KEY}&x=lights&y=welfare").status_code == 403
         assert c.get(f"/api/explore/correlations?unit={sp.FINE_KEY}&keys=lights,welfare").status_code == 403
         ok = c.get(f"/api/explore/correlations?unit={sp.FINE_KEY}&keys=lights,n_shrines")
         assert ok.status_code == 200 and ok.json()["r"][0][0] == pytest.approx(1.0), ok.text
@@ -136,6 +137,21 @@ def test_hot_spots(built):
     gc = ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="geary", perms=199)
     assert set(gc["counts"]) == {"HH", "LL", "OP", "NEG", "ns", "isolate"} and sum(gc["counts"].values()) == gc["n"]
     assert all("c" in r for r in gc["rows"]) and "not why" in gc["note"]
+
+
+def test_bivariate_lisa(built):
+    from anora.spatial.lisa import local_moran_bv
+    ctx = project_context_for(built)
+    b = ex.lisa(ctx, sp.FINE_KEY, "lights", y="n_shrines", tf_y="log1p", perms=199)
+    assert b["y"] == {"key": "n_shrines", "tf": "log1p", "label": ctx.variables["n_shrines"].label}
+    assert sum(b["counts"].values()) == b["n"] and "Bivariate" in b["note"] and all("y" in r for r in b["rows"])
+    from anora.spatial.moran import neighbours
+    ids = ctx.tables[sp.FINE_KEY].ids
+    nb = neighbours(ctx, {"weights": "contig", "k": 6}, sp.FINE_KEY, [ids.index(x["id"]) for x in b["rows"]])["nb"]
+    r = local_moran_bv([x["value"] for x in b["rows"]], [x["y"] for x in b["rows"]], nb, 199, 1)
+    assert b["global_I"] == pytest.approx(r["global_I"], rel=1e-12)
+    with pytest.raises(ex.ExploreError, match="Moran's I only"):
+        ex.lisa(ctx, sp.FINE_KEY, "lights", stat="gi", y="welfare")
 
 
 def test_binned_scatter_and_its_covariate_adjustment():

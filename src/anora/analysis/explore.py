@@ -17,7 +17,7 @@ import math
 
 import numpy as np
 
-from anora.spatial.lisa import ADJUST, getis_ord, local_geary, local_moran
+from anora.spatial.lisa import ADJUST, getis_ord, local_geary, local_moran, local_moran_bv
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.corr import spearman
@@ -42,6 +42,12 @@ GEARY_NOTE = ("Local Geary c with pseudo p-values from conditional permutations,
               "small where a unit is like its neighbours. HH, LL and other positive mark like values together, "
               "negative marks a unit unlike its neighbours. It shows where, not why; a cluster is not a finding "
               "until a conjecture, its sign stated first, is tested.")
+
+
+BV_NOTE = ("Bivariate local Moran's I: each unit's value of the first variable against its neighbours' mean of the "
+           "second, both standardised, with pseudo p-values from conditional permutations, adjusted for testing every "
+           "unit. It mixes how the two go together within a unit with how they spread over space, and shows where, "
+           "not why; a cluster is not a finding until a conjecture, its sign stated first, is tested.")
 
 
 class ExploreError(ValueError):
@@ -263,10 +269,12 @@ def describe(ctx: Context, unit: str, keys: list[str]) -> dict:
 
 
 def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,
-         seed: int = 1, alpha: float = 0.05, adjust: str = "fdr", stat: str = "moran") -> dict:
+         seed: int = 1, alpha: float = 0.05, adjust: str = "fdr", stat: str = "moran", y: str | None = None,
+         tf_y: str = "none") -> dict:
     """Local Moran's I (stat "moran") of one variable at a unit, among the units with a value: per unit its value,
     spatial lag, I, pseudo p, adjusted p, quadrant and cluster, and how many units fall in each cluster. stat "gi":
-    Getis-Ord Gi* instead, per unit its z, normal p, adjusted p and cluster (hot, cold, ns, isolate)."""
+    Getis-Ord Gi* instead, per unit its z, normal p, adjusted p and cluster (hot, cold, ns, isolate). With y (Moran
+    only): the bivariate local Moran's I, each unit's x against its neighbours' y, over the units with both."""
     if stat not in ("moran", "gi", "geary"):
         raise ExploreError(f"no statistic {stat!r}; the statistics are moran, gi and geary")
     if weights not in ("contig", "knn"):
@@ -277,9 +285,12 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
         raise ExploreError("perms: a whole number from 99 to 99999")
     if not 0 < alpha < 1:
         raise ExploreError("alpha: a number between 0 and 1")
+    if y is not None and stat != "moran":
+        raise ExploreError("a second variable is for local Moran's I only")
     vals = column(ctx, unit, x, tf)
+    ys = column(ctx, unit, y, tf_y) if y is not None else None
     t = ctx.tables[unit]
-    idx = [i for i, v in enumerate(vals) if v is not None]
+    idx = [i for i, v in enumerate(vals) if v is not None and (ys is None or ys[i] is not None)]
     if len(idx) < 3:
         raise ExploreError(f"{len(idx)} units have a value; local Moran's I needs at least 3")
     if stat != "gi" and perms * len(idx) > MAX_DRAWS:
@@ -291,6 +302,15 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
 
     head = {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
             "stat": stat, "n": len(idx), "missing": len(vals) - len(idx), "w": nbw["w"], "alpha": alpha, "adjust": adjust}
+    if ys is not None:
+        r = local_moran_bv([vals[i] for i in idx], [ys[i] for i in idx], nbw["nb"], perms, seed, alpha, adjust)
+        rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "y": ys[f], "lag": num(r["lag"][j]),
+                 "I": num(r["I"][j]), "p": num(r["p"][j]), "p_adj": num(r["p_adj"][j]), "quadrant": r["quadrant"][j],
+                 "cluster": r["cluster"][j]} for j, f in enumerate(idx)]
+        counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("HH", "LL", "HL", "LH", "ns", "isolate")}
+        return head | {"missing": len(vals) - len(idx), "y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label},
+                       "perms": perms, "seed": seed, "global_I": num(r["global_I"]), "counts": counts, "rows": rows,
+                       "note": BV_NOTE}
     if stat == "gi":
         g = getis_ord([vals[i] for i in idx], nbw["nb"], alpha, adjust)
         rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "z": num(g["z"][j]), "p": num(g["p"][j]),

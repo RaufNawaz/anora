@@ -94,6 +94,20 @@ def test_ties_are_counted_in_both_tails():
     assert low["p"][0] > 0.1 and (low["cluster"] == "ns").all()
 
 
+def test_bivariate_local_moran_matches_esda():
+    """esda 2.10 Moran_Local_BV and Moran_BV (9,999 permutations, seed 3) on the Geary lattice (esda_moran_bv.json)."""
+    import json
+    from pathlib import Path
+
+    from anora.spatial.lisa import local_moran_bv
+    d = json.loads((Path(__file__).parent / "esda_moran_bv.json").read_text(encoding="utf-8"))
+    n = len(d["x"])
+    r = local_moran_bv(d["x"], d["y"], d["nb"], perms=9999, seed=3, adjust="none")
+    assert np.allclose(r["I"] * (n - 1) / n, d["Is"], rtol=1e-12) and r["global_I"] == pytest.approx(d["I_global"])
+    assert [{1: "HH", 2: "LH", 3: "LL", 4: "HL"}[q] for q in d["q"]] == r["quadrant"].tolist()
+    assert np.abs(r["p"] - np.array(d["p_sim"])).max() < 0.03                      # different draws, same test
+
+
 def test_local_geary_matches_esda():
     """esda 2.10 Geary_Local on a 7 x 6 queen lattice (esda_geary.json); then the labels as GeoDa's."""
     import json

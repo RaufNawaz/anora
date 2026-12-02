@@ -348,7 +348,7 @@ export const api = {
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlations: (unit: string, keys: string[]) => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlogram: (q: { unit: string; x: string; tf: string }) => get<Correlogram>(`/api/explore/correlogram?${new URLSearchParams(q)}`),
-  lisa: (q: { unit: string; x: string; tf: string; stat: LisaStat; weights: "contig" | "knn"; k: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
+  lisa: (q: { unit: string; x: string; tf: string; stat: LisaStat; weights: "contig" | "knn"; k: string; y?: string; ty?: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
   // The co-author review sheet (src/anora/server/review_routes.py; Log.tsx).
   review: (ref: string) => get<{ md: string; diverged: number | null; chain_ok: boolean; added: number; verdicts: number }>(
     `/api/review?git=${encodeURIComponent(ref)}`),
@@ -489,9 +489,11 @@ export interface CorrMatrix { unit: string; units: string; keys: string[]; label
 export interface ExploreBin { lo: number; hi: number; x: number; y: number; n: number }
 export type LisaStat = "moran" | "gi" | "geary";
 export type LisaCluster = "HH" | "LL" | "HL" | "LH" | "OP" | "NEG" | "hot" | "cold" | "ns" | "isolate";
-export interface LisaRow { id: string; name: string; value: number; p: number | null; p_adj: number | null; cluster: LisaCluster; lag?: number | null; I?: number | null; quadrant?: string | null; z?: number | null; c?: number | null }
+export interface LisaRow { id: string; name: string; value: number; p: number | null; p_adj: number | null; cluster: LisaCluster; lag?: number | null; I?: number | null; quadrant?: string | null; z?: number | null; c?: number | null; y?: number }
 export interface Lisa {
   unit: string; units: string; key: string; tf: string; label: string; stat: LisaStat; n: number; missing: number; w: string;
+  /** Bivariate local Moran: the neighbours' variable. */
+  y?: { key: string; tf: string; label: string };
   perms?: number; seed?: number; global_I?: number | null; global_C?: number | null; alpha: number; adjust: "fdr" | "bonferroni" | "none"; counts: Partial<Record<LisaCluster, number>>; rows: LisaRow[]; note: string;
 }
 export interface PlanView { plan: Plan | null; state: PlanState; pending: string[]; done: string[] }

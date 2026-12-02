@@ -443,19 +443,23 @@ class Project:
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
 
-    def lisa(self, x, *, unit: str | None = None, **kw) -> dict:
+    def lisa(self, x, y=None, *, unit: str | None = None, **kw) -> dict:
         """Local Moran's I clusters of one variable (anora.analysis.explore.lisa): per unit its quadrant (HH, LL,
-        HL, LH), pseudo p and adjusted p. x is a key or (key, transform); kw: weights, k, perms, seed, alpha,
-        adjust. Descriptive, not a test. Refused for an outcome the plan blinds."""
+        HL, LH), pseudo p and adjusted p. x (and y) a key or (key, transform); with y the bivariate local Moran's I,
+        x at a unit against y among its neighbours. kw: stat, weights, k, perms, seed, alpha, adjust. Descriptive,
+        not a test. Refused for an outcome the plan blinds."""
         from anora.analysis import explore as ex
         from anora.analysis import prereg as pr
         ctx, _ = self._cache().get()
         kx, tx = (x, "none") if isinstance(x, str) else tuple(x)
-        if kx in pr.state(self.folder)["blinded"]:
-            raise Refused(f"{kx} is blinded by the plan until it is sealed")
+        ky, ty = (None, "none") if y is None else (y, "none") if isinstance(y, str) else tuple(y)
+        blind = pr.state(self.folder)["blinded"]
+        for k in (kx, ky):
+            if k in blind:
+                raise Refused(f"{k} is blinded by the plan until it is sealed")
         unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
         try:
-            return ex.lisa(ctx, unit, kx, tx, **kw)
+            return ex.lisa(ctx, unit, kx, tx, y=ky, tf_y=ty, **kw)
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
 
