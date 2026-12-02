@@ -994,7 +994,7 @@ def cmd_paper(args) -> int:
         out = paper.tables.render(pp, ids, fmt, ci=args.ci, stars=args.stars, standalone=tex, eform=args.eform)
     elif what == "coefplot":
         out = paper.coefplot.render(pp, ids, fmt)
-    elif what in ("sumstats", "quantiles", "checks"):
+    elif what in ("sumstats", "quantiles", "spatial", "checks"):
         from anora.analysis import prereg as pr
         from anora.server.plan_routes import _keys
         hit = sorted({k for e in pp.log if e.get("id") in (ids or []) for k in _keys(e["spec"])}
@@ -1004,6 +1004,7 @@ def cmd_paper(args) -> int:
                              "then")
         out = (paper.sumstats.render(pp, ids, fmt, standalone=tex, corr=args.corr) if what == "sumstats"
                else paper.quantiles.render(pp, ids, fmt, standalone=tex) if what == "quantiles"
+               else paper.spatial.render(pp, ids, fmt, standalone=tex) if what == "spatial"
                else paper.checks.render(pp, ids, fmt, standalone=tex))
     elif what == "appendix":
         out = paper.appendix.render(pp, fmt, standalone=tex)
@@ -1405,6 +1406,7 @@ def build_parser() -> argparse.ArgumentParser:
             ("table", "a regression table, one column per test", ("tex", "md", "docx", "csv"), "+"),
             ("sumstats", "summary statistics of one test's sample", ("tex", "md", "docx", "csv"), 1),
             ("quantiles", "one OLS test as quantile regressions at five quantiles", ("tex", "md", "docx", "csv"), 1),
+            ("spatial", "one OLS test beside its spatial lag, spatial error and SLX refits", ("tex", "md", "docx", "csv"), 1),
             ("checks", "the specification checks of OLS tests, one column each", ("tex", "md", "docx", "csv"), "+"),
             ("coefplot", "a coefficient plot of the tests: SVG, or its numbers as CSV", ("svg", "csv"), "+"),
             ("appendix", "every test in the log, the disclosure sentence, the specification curves",

@@ -4,6 +4,7 @@
     GET /api/paper/coefplot?ids=rauf-1,rauf-2&format=svg|csv               estimates with 95% intervals
     GET /api/paper/sumstats?ids=rauf-1&format=tex|md|docx|csv[&standalone=1]   one test's sample, described
     GET /api/paper/quantiles?ids=rauf-1&format=tex|md|docx|csv[&standalone=1]  one OLS test at five quantiles
+    GET /api/paper/spatial?ids=rauf-1&format=tex|md|docx|csv[&standalone=1]    one OLS test beside lag, error, SLX
     GET /api/paper/checks?ids=rauf-1,rauf-2&format=tex|md|docx|csv[&standalone=1]  OLS tests' specification checks
     GET /api/paper/appendix?format=tex|md|docx[&standalone=1]
     GET /api/paper/methods?format=md|tex[&ids=...][&standalone=1]
@@ -27,7 +28,7 @@ from anora.analysis.log import parse_id
 
 MEDIA = {"svg": "image/svg+xml; charset=utf-8", "md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "csv": "text/csv; charset=utf-8",
          "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
-FORMATS = {"table": ("tex", "md", "docx", "csv"), "coefplot": ("svg", "csv"), "sumstats": ("tex", "md", "docx", "csv"), "quantiles": ("tex", "md", "docx", "csv"), "checks": ("tex", "md", "docx", "csv"), "appendix": ("tex", "md", "docx"), "methods": ("md", "tex"),
+FORMATS = {"table": ("tex", "md", "docx", "csv"), "coefplot": ("svg", "csv"), "sumstats": ("tex", "md", "docx", "csv"), "quantiles": ("tex", "md", "docx", "csv"), "spatial": ("tex", "md", "docx", "csv"), "checks": ("tex", "md", "docx", "csv"), "appendix": ("tex", "md", "docx"), "methods": ("md", "tex"),
            "numbers": ("tex", "csv")}
 
 
@@ -83,6 +84,13 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
             raise HTTPException(422, detail="name the test: ?ids=rauf-1")
         return answer("quantiles", format, ids, download,
                       lambda pp, k: paper.quantiles.render(pp, k, format, standalone=standalone))
+
+    @app.get("/api/paper/spatial")
+    def spatial(ids: str | None = None, format: str = "tex", standalone: bool = False, download: bool = False):
+        if not ids:
+            raise HTTPException(422, detail="name the test: ?ids=rauf-1")
+        return answer("spatial", format, ids, download,
+                      lambda pp, k: paper.spatial.render(pp, k, format, standalone=standalone))
 
     @app.get("/api/paper/checks")
     def checks(ids: str | None = None, format: str = "tex", standalone: bool = False, download: bool = False):

@@ -372,7 +372,10 @@ def test_summary_statistics_are_blinded_with_the_outcome(project, tmp_path, caps
         r = cl.get(f"/api/paper/sumstats?ids={t1}&format=md")
         assert r.status_code == 403 and "welfare" in r.json()["detail"], r.text
         assert cl.get(f"/api/paper/sumstats?ids={t1}&format=md&corr=true").status_code == 403
+        for part in ("quantiles", "spatial", "checks"):
+            assert cl.get(f"/api/paper/{part}?ids={t1}&format=md").status_code == 403, part
         assert cl.get(f"/api/lisa?unit={sp.FINE_KEY}&x=composite").status_code == 403
+    assert cli.main(["paper", "spatial", t1, "--format", "md", "--project", str(copy)]) == 2
 
 
 def test_quantile_table_puts_the_tests_quantile_fits_beside_its_ols(project, pp, tmp_path, capsys):
@@ -394,6 +397,26 @@ def test_quantile_table_puts_the_tests_quantile_fits_beside_its_ols(project, pp,
     with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
         assert cl.get(f"/api/paper/quantiles?ids={t1}&format=md").text == quantiles.render(pp, [t1], "md")
         assert cl.get("/api/paper/quantiles").status_code == 422
+
+
+def test_spatial_models_table(project, pp, tmp_path, capsys):
+    from anora.analysis import more
+    from anora.paper import spatial
+    root, (t1, t2, _) = project
+    e = entry(pp, t1)
+    t = spatial.build(pp, [t1])
+    d = more.lag_of(pp.ctx, e)
+    assert t["head"] == ["", "OLS", "Spatial lag", "Spatial error", "SLX"]
+    assert t["rows"][0][1] == c.num(d["terms"][0]["b_ols"]) and t["rows"][0][2] == c.num(d["terms"][0]["b"])
+    assert any(r[0] == "ρ (W y)" and r[2] == c.num(d["rho"]) for r in t["rows"])
+    assert spatial.render(pp, [t1], "tex").startswith("% Anora spatial models from the project's data")
+    with pytest.raises(c.PaperError, match="name one test"):
+        spatial.build(pp, [t1, t2])
+    assert cli.main(["paper", "spatial", t1, "--format", "md", "--project", str(root)]) == 0
+    assert capsys.readouterr().out.startswith(f"**Spatial models, test {t1}**")
+    with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        assert cl.get(f"/api/paper/spatial?ids={t1}&format=md").text == spatial.render(pp, [t1], "md")
+        assert cl.get("/api/paper/spatial").status_code == 422
 
 
 def test_checks_table_has_each_ols_tests_diagnostics(project, pp, tmp_path, capsys):
