@@ -128,7 +128,12 @@ export default function Log(props: {
                 <>
                   <span className="cj-log-statement">{e.statement || "(no statement)"}</span>
                   <span className="cj-log-meta"><span className="tag">{unitName(e.unit)}</span>
-                    <span className="tag">{e.spec.model === "poisson" ? "Poisson" : "OLS"}</span><span className="tag">{e.ts.slice(0, 10)}</span></span>
+                    <span className="tag">{e.spec.model === "poisson" ? "Poisson" : "OLS"}</span><span className="tag">{e.ts.slice(0, 10)}</span>
+                    {e.plan_status && e.plan_status !== "pre-seal" && (
+                      <span className={`tag cj-plan-status${e.plan_status === "planned" ? " tag-accent" : ""}`}
+                        title={e.plan?.differs.length ? `differs from ${e.plan.plan_id} in ${e.plan.differs.map((d) => d.field).join(", ")}` : undefined}>
+                        {e.plan_status}{e.plan?.plan_id ? ` ${e.plan.plan_id}` : ""}</span>
+                    )}</span>
                 </>
               );
               const actions = (rowSpan?: number) => (

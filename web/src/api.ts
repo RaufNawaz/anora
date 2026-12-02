@@ -325,6 +325,13 @@ export const api = {
   everyUnit: (id: TestId) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
   curve: (id: TestId, choices: CurveChoices) => send<{ job: string; n_specs: number }>("POST", `/api/analyses/${id}/curve`, choices),
   rerun: (file: Blob) => send<{ job: string }>("POST", "/api/analyses/rerun", undefined, file),
+  // Pre-registration (src/anora/server/plan_routes.py; Plan.tsx).
+  plan: () => get<PlanView>("/api/plan"),
+  putPlan: (body: PlanBody) => send<{ plan: Plan; state: PlanState }>("PUT", "/api/plan", body),
+  sealPlan: () => send<{ event: PlanEvent; state: PlanState }>("POST", "/api/plan/seal"),
+  amendPlan: (reason: string, plan?: PlanBody) => send<{ event: PlanEvent; state: PlanState }>("POST", "/api/plan/amend", { reason, plan }),
+  runPlan: () => send<{ jobs: { plan_id: string; job: string }[]; done: string[] }>("POST", "/api/plan/run"),
+  planText: (what: "report" | "export", format: string) => request<string>("GET", planUrl(what, format), {}, REQUEST_LIMIT_MS, true),
   // The replication package (src/anora/server/export_routes.py; Export.tsx).
   manifest: () => get<Manifest>("/api/export/manifest"),
   exportPackage: () => send<Exported>("POST", "/api/export"),
@@ -335,6 +342,10 @@ export const logExportUrl = (f: LogFormat) => `/api/analyses/export.${f}`;
 
 export function codeUrl(id: TestId, lang: Lang, download = false): string {
   return `/api/analyses/${id}/code/${lang}${download ? "?download=1" : ""}`;
+}
+
+export function planUrl(what: "report" | "export", format: string): string {
+  return `/api/plan/${what}?format=${format}`;
 }
 
 /** Ask after a job until it is done or failed (or `stop()` says the page no longer waits). */
@@ -403,7 +414,20 @@ export interface Entry {
   /** The outcome with each regressor: Pearson r with its permutation p, Spearman rho with its p. */
   corr?: { key: string; tf: string; name: string; r: Num; pr: Num; rho: Num; ps: Num }[];
   corr_note?: string;
+  /** Against the plan in force when it was logged (anora.analysis.prereg). */
+  plan_status?: PlanStatus;
+  plan?: { plan_id: string | null; differs: { field: string; planned: unknown; run: unknown }[] };
 }
+export type PlanStatus = "planned" | "deviation" | "exploratory" | "pre-seal";
+export interface PlannedTest { id: string; statement: string; cuts: number[] | null; spec: Partial<Spec> }
+export interface Plan { title: string; authors: string; known: string; blind: boolean; bh_families: string[]; tests: PlannedTest[] }
+export interface PlanBody { title: string; authors: string; known: string; blind: boolean; tests: { id?: string | null; statement: string; spec: Partial<Spec> }[] }
+export interface PlanState {
+  exists: boolean; sealed: boolean; sha256: string | null; sealed_sha256: string | null; modified: boolean;
+  sealed_at: string | null; sealed_by: string | null; seal_hash: string | null; amendments: number; blinded: string[];
+}
+export interface PlanView { plan: Plan | null; state: PlanState; pending: string[]; done: string[] }
+export interface PlanEvent { event: string; ts: string; by: string; hash: string; plan_sha256: string; n_planned: number }
 export interface Flag { key: string; severity: "warning" | "note"; term: string; text: string }
 export interface Residuals { unit: string; level: number | null; n: number; ids: string[]; y: Num[]; fitted: Num[]; resid: Num[]; std: Num[] }
 export interface EveryRow {

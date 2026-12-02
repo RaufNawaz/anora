@@ -13,12 +13,13 @@ import { CurveView } from "./Curve";
 import { capitalise, count } from "./format";
 import Log from "./Log";
 import PaperView from "./Paper";
+import PlanView, { addToPlan } from "./Plan";
 import type { ResidualMap } from "./ResultExtras";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";
 import "./conjecture.css";
 
-export type View = "test" | "result" | "curve" | "log" | "paper";
+export type View = "test" | "result" | "curve" | "log" | "paper" | "plan";
 
 /** What the command palette asks of the sheet: a view, and an action there; `n` makes each new. */
 export interface CjStart { view: View; action?: "every" | "residual" | "rerun"; n: number }
@@ -118,7 +119,7 @@ export function ConjectureSheet(props: {
   const entry = log?.entries.find((e) => e.id === shown) ?? null;
   const ran = entry && !entry.error ? entry : null;
   const title = view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : view === "curve" ? "Specification curve"
-    : view === "paper" ? "Paper outputs"
+    : view === "paper" ? "Paper outputs" : view === "plan" ? "Pre-registration"
     : entry ? `Test #${entry.id}` : "Result";
   const kicker = log ? `Conjectures: ${count(log.n)} in the log` : "Conjectures";
 
@@ -144,6 +145,7 @@ export function ConjectureSheet(props: {
             <button type="button" className="cj-view" aria-pressed={view === "log"} onClick={() => go("log")}>
               Log <span className="num">{log ? count(log.n) : ""}</span></button>
             <button type="button" className="cj-view" aria-pressed={view === "paper"} onClick={() => go("paper")}>Paper</button>
+            <button type="button" className="cj-view" aria-pressed={view === "plan"} onClick={() => go("plan")}>Plan</button>
           </div>
         } />}>
       <div ref={body}>
@@ -171,6 +173,9 @@ export function ConjectureSheet(props: {
           {view === "paper" && (logError
             ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
             : !log ? <Skeleton rows={4} /> : <PaperView log={log} announce={props.announce} />)}
+          {view === "plan" && (logError
+            ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
+            : !log ? <Skeleton rows={4} /> : <PlanView log={log} vars={vars} announce={props.announce} onChanged={() => void loadLog()} />)}
         </div>
       </div>
     </Sheet>
@@ -253,6 +258,22 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
   ].filter(Boolean) as string[];
   const busy = job !== null && (job.state === "queued" || job.state === "running");
   const ready = !todo.length && !refused && !checking && !busy;
+
+  // A planned test is written down, not run: the plan's own seal and run do that.
+  const [planning, setPlanning] = useState(false);
+  async function plan() {
+    setPlanning(true);
+    setError(null);
+    try {
+      const id = await addToPlan(sent);
+      props.announce(`Added to the plan as ${id}. Seal it under Plan.`);
+    } catch (err) {
+      setError(message(err));
+      props.announce(`Not added: ${message(err)}`);
+    } finally {
+      if (alive.current) setPlanning(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -451,6 +472,8 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
       <div className="cj-actions">
         <button type="submit" className="btn btn-primary" disabled={!ready} aria-describedby="cj-validity">
           {busy ? "Running…" : "Record and test"}</button>
+        <button type="button" className="btn cj-add-plan" disabled={!ready || planning} onClick={() => void plan()}>
+          {planning ? "Adding…" : "Add to plan"}</button>
       </div>
       <div id="cj-validity" className="cj-validity" role="status" aria-live="polite">
         {busy && <div className="progress" aria-hidden="true" />}
