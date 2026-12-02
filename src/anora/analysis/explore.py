@@ -17,7 +17,16 @@ import math
 
 import numpy as np
 
-from anora.spatial.lisa import ADJUST, eb_rate, general_g, getis_ord, local_geary, local_moran, local_moran_bv
+from anora.spatial.lisa import (
+    ADJUST,
+    eb_rate,
+    general_g,
+    getis_ord,
+    local_geary,
+    local_join_count,
+    local_moran,
+    local_moran_bv,
+)
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.corr import spearman
@@ -42,6 +51,12 @@ GEARY_NOTE = ("Local Geary c with pseudo p-values from conditional permutations,
               "small where a unit is like its neighbours. HH, LL and other positive mark like values together, "
               "negative marks a unit unlike its neighbours. It shows where, not why; a cluster is not a finding "
               "until a conjecture, its sign stated first, is tested.")
+
+
+JC_NOTE = ("Local join count (Anselin and Li 2019): for each unit with a 1, how many of its neighbours also have a 1, "
+           "with the exact chance of that many or more if the 1s were scattered at random, adjusted for testing every "
+           "unit. A join cluster shows where the 1s sit together, not why; it is not a finding until a conjecture, its "
+           "sign stated first, is tested.")
 
 
 BV_NOTE = ("Bivariate local Moran's I: each unit's value of the first variable against its neighbours' mean of the "
@@ -308,8 +323,8 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     only): the bivariate local Moran's I, each unit's x against its neighbours' y, over the units with both. With per
     (a population column, x a count, untransformed): each statistic of x's Empirical Bayes standardised rate per per
     (Assuncao and Reis 1999, GeoDa's EB Moran), over the units with a positive population."""
-    if stat not in ("moran", "gi", "geary"):
-        raise ExploreError(f"no statistic {stat!r}; the statistics are moran, gi and geary")
+    if stat not in ("moran", "gi", "geary", "join"):
+        raise ExploreError(f"no statistic {stat!r}; the statistics are moran, gi, geary and join")
     if weights not in ("contig", "knn"):
         raise ExploreError(f"no weights {weights!r}; the weights are contig and knn")
     if adjust not in ADJUST:
@@ -341,7 +356,7 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     idx = [i for i, v in enumerate(vals) if v is not None and (ys is None or ys[i] is not None)]
     if len(idx) < 3:
         raise ExploreError(f"{len(idx)} units have a value; local Moran's I needs at least 3")
-    if stat != "gi" and perms * len(idx) > MAX_DRAWS:
+    if stat not in ("gi", "join") and perms * len(idx) > MAX_DRAWS:
         raise ExploreError(f"{perms:,} permutations of {len(idx):,} units would take minutes: at most "
                            f"{MAX_DRAWS // len(idx):,} permutations at this unit")
     nbw = neighbours(ctx, {"weights": weights, "k": k}, unit, idx)
@@ -368,6 +383,15 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
         gg = general_g([vals[i] for i in idx], nbw["nb"])
         return head | {"counts": counts, "rows": rows, "note": GI_NOTE,
                        "global_G": None if gg is None else {k: num(v) if v is not None else None for k, v in gg.items()}}
+    if stat == "join":
+        try:
+            g = local_join_count([vals[i] for i in idx], nbw["nb"], alpha, adjust)
+        except ValueError as err:
+            raise ExploreError(f"{ctx.variables[x].label}: {err}") from None
+        rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "joins": num(g["joins"][j]), "p": num(g["p"][j]),
+                 "p_adj": num(g["p_adj"][j]), "cluster": g["cluster"][j]} for j, f in enumerate(idx)]
+        counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("join", "ns", "zero", "isolate")}
+        return head | {"counts": counts, "rows": rows, "note": JC_NOTE}
     if stat == "geary":
         g = local_geary([vals[i] for i in idx], nbw["nb"], perms, seed, alpha, adjust)
         rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "lag": num(g["lag"][j]), "c": num(g["c"][j]),

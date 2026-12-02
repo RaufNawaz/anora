@@ -1,6 +1,9 @@
 """anora.spatial.lisa: local Moran's I on rook grids, against its definition."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -160,3 +163,17 @@ def test_local_geary_matches_esda():
             assert r["c"][i] > np.mean(r["c"])
     assert {"HH", "LL"} & set(r["cluster"])                          # the trend makes like neighbours
     assert local_geary(d["x"], d["nb"], perms=199, seed=1, adjust="none")["p"].tolist() == r["p"].tolist()
+
+
+def test_local_join_count_matches_esda():
+    # esda 2.10's Join_Counts_Local (alternative "greater", 99,999 permutations) on a queen 8 x 8 lattice: the same
+    # joins, and the exact hypergeometric p its permutation p estimates.
+    from anora.spatial.lisa import local_join_count
+    ref = json.loads((Path(__file__).parent / "esda_join_count.json").read_text())
+    r = local_join_count(ref["y"], ref["nb"], adjust="none")
+    assert r["joins"].tolist() == ref["LJC"]
+    for p, q in zip(r["p"], ref["p_sim"], strict=True):
+        assert (q is None) == bool(np.isnan(p)) and (q is None or abs(p - q) < 0.006)
+    assert set(r["cluster"]) <= {"join", "ns", "zero"}
+    with pytest.raises(ValueError, match="0 or 1"):
+        local_join_count([0, 2, 1], [[1], [0, 2], [1]])

@@ -501,9 +501,9 @@ export interface Described {
 }
 export interface CorrMatrix { unit: string; units: string; method: "pearson" | "spearman"; keys: string[]; labels: string[]; r: (number | null)[][]; n: number[][]; note: string }
 export interface ExploreBin { lo: number; hi: number; x: number; y: number; n: number }
-export type LisaStat = "moran" | "gi" | "geary";
-export type LisaCluster = "HH" | "LL" | "HL" | "LH" | "OP" | "NEG" | "hot" | "cold" | "ns" | "isolate";
-export interface LisaRow { id: string; name: string; value: number; p: number | null; p_adj: number | null; cluster: LisaCluster; lag?: number | null; I?: number | null; quadrant?: string | null; z?: number | null; c?: number | null; y?: number }
+export type LisaStat = "moran" | "gi" | "geary" | "join";
+export type LisaCluster = "HH" | "LL" | "HL" | "LH" | "OP" | "NEG" | "hot" | "cold" | "join" | "zero" | "ns" | "isolate";
+export interface LisaRow { id: string; name: string; value: number; p: number | null; p_adj: number | null; cluster: LisaCluster; lag?: number | null; I?: number | null; quadrant?: string | null; z?: number | null; c?: number | null; joins?: number | null; y?: number }
 export interface Lisa {
   unit: string; units: string; key: string; tf: string; label: string; stat: LisaStat; n: number; missing: number; w: string;
   /** Bivariate local Moran: the neighbours' variable. */

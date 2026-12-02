@@ -446,10 +446,15 @@ const GEARY_ROWS: { c: LisaCluster; step: number; text: string }[] = [
   { c: "ns", step: 3, text: "Not significant" }, { c: "NEG", step: 2, text: "Unlike its neighbours" },
   { c: "LL", step: 1, text: "Low among low (LL)" },
 ];
-const rowsOf = (d: Lisa) => (d.stat === "gi" ? GI_ROWS : d.stat === "geary" ? GEARY_ROWS : LISA_ROWS);
-const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*", geary: "Local Geary c" };
+const JOIN_ROWS: { c: LisaCluster; step: number; text: string }[] = [
+  { c: "join", step: 5, text: "1s together (join cluster)" }, { c: "ns", step: 4, text: "A 1 beside 1s, not significant" },
+  { c: "zero", step: 3, text: "A 0, or a 1 with no 1 beside it" },
+];
+const rowsOf = (d: Lisa) => (d.stat === "gi" ? GI_ROWS : d.stat === "geary" ? GEARY_ROWS : d.stat === "join" ? JOIN_ROWS : LISA_ROWS);
+const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*", geary: "Local Geary c", join: "Local join counts" };
 const method = (d: Lisa) => d.stat === "gi"
   ? `${STAT_TEXT.gi} z-scores, ${ADJUST_TEXT[d.adjust]} normal p ≤ ${d.alpha}`
+  : d.stat === "join" ? `${STAT_TEXT.join} (binary weights), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
   : `${d.y ? "Bivariate local Moran’s I" : STAT_TEXT[d.stat]}, ${count(d.perms ?? 0)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`;
 const ADJUST_TEXT = { fdr: "Benjamini–Hochberg adjusted", bonferroni: "Bonferroni adjusted", none: "unadjusted" };
 
@@ -496,6 +501,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
       if (n !== asked.current) return;
       setD(r);
       props.announce(r.stat === "gi" ? `${count(r.counts.hot ?? 0)} hot spots, ${count(r.counts.cold ?? 0)} cold spots.`
+        : r.stat === "join" ? `${count(r.counts.join ?? 0)} units in join clusters.`
         : `Clusters found: ${count(r.counts.HH ?? 0)} high among high, ${count(r.counts.LL ?? 0)} low among low`
           + (r.stat === "geary" ? `, ${count(r.counts.NEG ?? 0)} unlike their neighbours.` : "."));
     } catch (e) {
@@ -517,6 +523,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
           <option value="moran">Local Moran’s I: clusters and outliers</option>
           <option value="gi">Getis-Ord Gi*: hot and cold spots</option>
           <option value="geary">Local Geary c: like and unlike neighbours</option>
+          <option value="join">Local join counts: 1s beside 1s (a 0/1 variable)</option>
         </select>
       </div>}
       {props.rates.length > 0 && (
@@ -672,13 +679,13 @@ function binsText(d: Exploration): string {
 
 function saveLisa(d: Lisa) {
   const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const cols = d.stat === "gi" ? ["z", "p", "p_adj", "cluster"] as const
+  const cols = d.stat === "gi" ? ["z", "p", "p_adj", "cluster"] as const : d.stat === "join" ? ["joins", "p", "p_adj", "cluster"] as const
     : d.stat === "geary" ? ["lag", "c", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
   const head = ["id", "name", d.per ? `${d.label} per ${d.per.label} (EB standardised)` : termName(d.label, d.tf), ...(d.y ? [termName(d.y.label, d.y.tf)] : []), ...cols].map(q).join(",");
   const rows = d.rows.map((r) => [r.id, r.name, r.value, ...(d.y ? [r.y ?? ""] : []), ...cols.map((c) => r[c] ?? "")].map((v) => q(String(v))).join(","));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([[head, ...rows].join("\n") + "\n"], { type: "text/csv" }));
-  a.download = `${d.stat === "gi" ? "hotspots" : d.stat === "geary" ? "geary" : "lisa"}-${d.key}${d.y ? `-${d.y.key}` : ""}-${d.unit}.csv`;
+  a.download = `${d.stat === "gi" ? "hotspots" : d.stat === "geary" ? "geary" : d.stat === "join" ? "joins" : "lisa"}-${d.key}${d.y ? `-${d.y.key}` : ""}-${d.unit}.csv`;
   a.click();
   window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
 }

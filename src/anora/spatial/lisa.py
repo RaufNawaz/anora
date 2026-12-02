@@ -209,6 +209,31 @@ def general_g(x, nb: list[list[int]]) -> dict | None:
     return {"G": G, "EG": EG, "VG": VG, "z": z, "p": None if z is None else float(2 * norm.sf(abs(z)))}
 
 
+def local_join_count(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr") -> dict:
+    """Anselin and Li's (2019) local join count of a 0/1 variable (esda's Join_Counts_Local, GeoDa's Local Join
+    Count): for each unit with a 1, how many of its neighbours also have a 1 (binary weights), and the exact
+    one-sided p of that many or more when the other units' values are shuffled with its own held fixed: a
+    hypergeometric tail, the limit esda's conditional-permutation p tends to. Units with a 0 or no joins get no p.
+    cluster: "join" (p_adj <= alpha), "ns", "zero" (a 0 or no joins) or "isolate". ValueError for values other than 0
+    and 1, or fewer than 2 ones."""
+    from scipy.stats import hypergeom
+    if adjust not in ADJUST:
+        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    x = np.asarray(x, dtype=np.float64)
+    if not np.isin(x, (0.0, 1.0)).all():
+        raise ValueError("a join count is of a variable that is 0 or 1 in every unit")
+    n, n1 = len(x), int(x.sum())
+    if n1 < 2:
+        raise ValueError(f"{n1} units have a 1: a join needs at least 2")
+    has = np.array([len(a) > 0 for a in nb])
+    joins = np.array([x[i] * x[a].sum() if len(a) else 0.0 for i, a in enumerate(nb)])
+    k = np.array([len(a) for a in nb])
+    p = np.where(joins > 0, hypergeom.sf(joins - 1, n - 1, n1 - 1, k), np.nan)
+    p_adj, ok = _adjusted(p, adjust)
+    cluster = np.where(~has, "isolate", np.where(~ok, "zero", np.where(p_adj <= alpha, "join", "ns")))
+    return {"joins": joins, "p": p, "p_adj": p_adj, "cluster": cluster}
+
+
 def getis_ord(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr") -> dict:
     """Gi* of each unit (NaN for isolates, which have only themselves): z (the statistic), p (two-sided normal),
     p_adj, and cluster: "hot", "cold", "ns" or "isolate"."""
