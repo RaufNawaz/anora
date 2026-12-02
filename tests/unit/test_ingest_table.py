@@ -95,3 +95,10 @@ def test_register_source_copies_and_pins(tmp_path):
     write(src, b"code,v\n1,3\n")
     again = register_source(p, "pop", src)                          # a new version replaces the row
     assert [s.sha256 for s in proj.read_sources(p)] == [again.sha256] != [row.sha256]
+
+
+def test_a_trailing_comma_on_the_rows_shifts_nothing(tmp_path):
+    df = read_table(write(tmp_path / "t.csv", b"id,val\n007,5,\n008,6,\n"))
+    assert list(df["id"]) == ["007", "008"] and list(df["val"]) == ["5", "6"]
+    with pytest.raises(IngestError, match="row 2 has 3 fields, the header 2"):
+        read_table(write(tmp_path / "u.csv", b"id,val\n007,5,9\n"))

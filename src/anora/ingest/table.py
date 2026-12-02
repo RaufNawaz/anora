@@ -29,6 +29,7 @@ import os
 import re
 import shutil
 import struct
+import warnings
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -130,8 +131,17 @@ def read_table(path, fmt: str | None = None, name: str | None = None, sheet: str
             raise IngestError(f"{name} is empty: no header row")
         names = [h.strip() for h in header]
         _check_names(names, name)
+        # A row longer than the header: pandas would make the first column the index and shift every value one
+        # column left. Empty extra fields (a trailing comma) are dropped; a value in one is refused.
+        for i, row in enumerate(csv.reader(io.StringIO(text))):
+            if len(row) > len(names) and any(c.strip() for c in row[len(names):]):
+                raise IngestError(f"{name}: row {i + 1} has {len(row)} fields, the header {len(names)}; "
+                                  "a value beyond the last named column has no column")
         try:
-            df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False, na_filter=False)
+            with warnings.catch_warnings():                 # pandas warns of the empty extra fields dropped
+                warnings.simplefilter("ignore", pd.errors.ParserWarning)
+                df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False, na_filter=False,
+                                 index_col=False)
         except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
             raise IngestError(f"{name} could not be read as CSV: {e}") from None
         df.columns = names
