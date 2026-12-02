@@ -1,0 +1,79 @@
+# Anora from Python (`anora.api`)
+
+The scripting API does what `anora` on the command line and the page do, from a notebook or a
+script, and writes the same files: the same recipes, matches, checks, layers and log lines. A project
+can be moved between the three at any step. Nothing in the API computes a number of its own; every
+method calls the function the CLI command or the server endpoint calls (`src/anora/api.py` names
+which). `import anora` loads no data library; `anora.open` imports the API on first use.
+
+## A worked example
+
+The synthetic country of the tests (`tests/synthetic_project.py`: 36 one-degree squares D00-D55 in
+three provinces) as a project with no datasets (`tests/unit/test_ingest_points.py: synthetic`):
+
+```python
+import anora
+
+p = anora.open("testland")                 # a folder holding anora.toml
+p.levels                                   # {0: 'country', 1: 'province or territory', 2: 'first-level ...'}
+p.units(2).head()                          # GeoDataFrame: unit_id, name, parent_id, geometry
+
+# A table matched at level 2 by name: exact matches only, as `anora data add`.
+res = p.add_table("welfare.csv", level=2, key="district")
+res.failed                                 # True: one key is unresolved, so no layer was written
+[(x["source_key"], [s["unit_id"] for s in x["suggestions"]]) for x in res.unresolved]
+                                           # [('Distrct 02', ['D02', 'D00', 'D01'])]
+v = p.confirm("welfare", "Distrct 02", "D02")   # matches/welfare.tsv; none left, so re-imported
+v.unresolved, v.result.failed              # (0, False)
+
+p.add_points("shrines.csv", lat="lat", lon="lon")   # counted into every unit and hexagon
+p.layer("shrines", "n_shrines", 2)         # Series by unit id, NaN where a unit has no value
+
+e = p.test("Districts with more shrines have higher welfare", "welfare", ("n_shrines", "log1p"), "+")
+i = e["id"]                                # "<author>-1": appended to analyses/log.jsonl
+p.flags(i)                                 # the warnings the page shows under the result
+p.code(i, "r")                             # the generated R; p.run_local(i, "r") runs and compares it
+p.curve(i)["summary"]["text"]              # the specification curve (exploratory, not logged)
+p.export("package", zip=True)              # the replication package, as `anora export`
+```
+
+A specification the page would refuse raises `anora.api.Refused` with the page's message, and
+nothing is logged:
+
+```python
+p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
+# Refused: Poisson needs an untransformed count outcome
+```
+
+## What there is
+
+| Method | Does what | Writes |
+|---|---|---|
+| `anora.new(path, country, provider=None, h3=, cap=, level0=, ..., levels=)` | `anora new` (the network is used here only) | anora.toml, sources.tsv, .gitignore, build/sources/ |
+| `anora.open(path)` | reads anora.toml | nothing |
+| `.frame_build()` | `anora frame build`; returns the checks | build/frame/, checks/frame.csv |
+| `.rebuild()` | `anora rebuild`; True when no check FAILed | build/, checks/, crosswalk and dataset outputs |
+| `.status()`, `.checks()`, `.levels`, `.units(level)`, `.datasets()` | what `anora status` and `anora data list` show | nothing |
+| `.add_table(path, level=, key=, by="name", parent_col=, columns=, name=, sheet=)` | `anora data add` for a table | recipes/, matches/, checks/, build/layers/ (no FAIL), build/sources/datasets/, sources.tsv |
+| `.confirm(key, source_key, unit_id, parent=None)`, `.reject(key, source_key, parent=None)` | `anora data confirm` / `reject`; re-imports once nothing is unresolved | matches/ (then as add_table) |
+| `.add_points(...)`, `.add_raster(...)`, `.add_polygons(...)` | `anora data add` for points, a raster, other polygons | as add_table, without matches/ |
+| `.layer(key, column, level)` | one layer column at a level (or `"hex"`), as the map reads it | nothing |
+| `.variables()` | what a test can use (GET /api/variables) | nothing |
+| `.test(statement, outcome, x, signs, ...)` or `.test(spec)` | POST /api/conjectures, run at once | analyses/log.jsonl, analyses/units/ |
+| `.log()`, `.bh()`, `.flags(id)` (an id is "author-n", or a number in a log from before v2) | the log, Benjamini-Hochberg over it, a test's warnings | nothing |
+| `.code(id, lang)`, `.run_local(id, lang)` | the generated Stata, R or Python; `anora run` | analyses/runs/ (run_local) |
+| `.curve(id, x=0, c=, u=, tf=, fe=)` | the specification curve | analyses/curves/ |
+| `.every_unit(id)` | the test at every unit, each logged as a re-run | analyses/log.jsonl |
+| `.export(out_dir, zip=False)` | `anora export` | out_dir (and out_dir.zip) |
+
+`test` with keywords fills in the page's blank form (OLS, HC1, contiguity weights, 2,000
+permutations, 999 for Moran's I, seed 20261030, the finest unit that is not hexagons). Each variable
+is a key or `(key, transform)`; `signs` gives one of `+`, `-`, `0` per explanatory variable.
+`test(spec)` takes the dict the page sends, as it is.
+
+`frame_build`, `rebuild`, `new` and `export` run the CLI command in-process and print its report.
+Errors are the CLI's: `anora.project.ProjectError` (an `IngestError` for a dataset), `FileNotFoundError`
+for a missing file.
+
+Not in the API yet: crosswalks and bridged tables (`anora crosswalk`, `--old-boundaries`), hiding a
+test, re-running an exported log.

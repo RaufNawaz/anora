@@ -1,0 +1,409 @@
+"""Anora from Python: the CLI's and the server's actions as methods, for a notebook or a script.
+
+    import anora
+    p = anora.open("projects/pakistan")
+    res = p.add_table("pop.csv", level=2, key="district")     # recipes/, matches/, checks/, build/layers/
+    for row in res.unresolved:
+        print(row["source_key"], row["suggestions"])
+    p.confirm("pop", "East Lowr", "D2b")                        # matches/pop.tsv; replayed when none is left
+    e = p.test("More shrines go with more welfare", "welfare", "n_shrines", "+")   # analyses/log.jsonl
+
+Every write goes through the function the CLI or the server calls for the same action, so a project
+changed here and one changed with `anora` or the page are the same files: frame_build, rebuild, new and
+export run the CLI command itself (and print its report); add_*, confirm and reject call the ingest
+functions `anora data` calls; test, every_unit and curve call what the conjecture endpoints call. Nothing
+here computes a number of its own. See docs/API.md.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+from anora import cli
+from anora import project as proj
+from anora.ingest import recipe as rc
+
+__all__ = ["Project", "Refused", "Verdict", "new_project", "open_project"]
+
+
+class Refused(ValueError):
+    """A test the page would refuse (with the page's message), or a logged test whose code, run,
+    curve or every-unit table cannot be made (it did not run, or its data changed since)."""
+
+
+@dataclass
+class Verdict:
+    """confirm/reject: the matches/<key>.tsv row as saved, how many keys are still unresolved and,
+    when none is, the re-import (anora.ingest.recipe.replay), as `anora data confirm` does."""
+    row: dict
+    unresolved: int
+    result: rc.ImportResult | None
+
+
+def _cli(argv: list[str]) -> int:
+    """Run one `anora` command in this process; its exceptions propagate (cli.main would turn them
+    into exit code 2). Returns the command's exit code."""
+    try:
+        args = cli.build_parser().parse_args(argv)
+    except SystemExit as e:
+        raise ValueError(f"anora {' '.join(argv)}: bad arguments (see the message above)") from e
+    return int(args.func(args))
+
+
+def open_project(path) -> Project:
+    """The project in `path` (a folder holding anora.toml). Nothing is read beyond anora.toml."""
+    proj.load(path)                     # ProjectError now, not at the first call
+    return Project(Path(path))
+
+
+def new_project(path, country: str, provider: str | None = None, *, h3: int | None = None, cap: int | None = None,
+                level0: list[str] | None = None, study_area_note: str | None = None,
+                study_area_label: str | None = None, levels: list[str] | None = None,
+                level_names: list[str] | None = None, add_country_level: bool = False,
+                country_name: str | None = None, licence: str | None = None,
+                publisher: str | None = None) -> Project:
+    """`anora new path --country ISO3 ...`: fetch the boundaries (the network is used here, and only
+    here) and write anora.toml, sources.tsv and .gitignore. `levels`: provider "local" only, the CLI's
+    `path:id_column:name_column[:parent_column]` mappings, coarsest first."""
+    argv = ["new", str(path), "--country", country]
+    for flag, v in (("--provider", provider), ("--h3", h3), ("--cap", cap), ("--study-area-note", study_area_note),
+                    ("--study-area-label", study_area_label), ("--country-name", country_name),
+                    ("--licence", licence), ("--publisher", publisher)):
+        if v is not None:
+            argv += [flag, str(v)]
+    if level0:
+        argv += ["--level0", *level0]
+    for spec in levels or []:
+        argv += ["--level", spec]
+    if level_names:
+        argv += ["--level-names", ",".join(level_names)]
+    if add_country_level:
+        argv.append("--add-country-level")
+    _cli(argv)
+    return open_project(path)
+
+
+class Project:
+    """One project folder. anora.toml is read again by every call, as each `anora` command does."""
+
+    def __init__(self, folder: Path):
+        self.folder = Path(folder)
+
+    def __repr__(self) -> str:
+        return f"anora.Project({str(self.folder)!r})"
+
+    @property
+    def p(self) -> proj.Project:
+        """anora.project.Project, read from anora.toml now."""
+        return proj.load(self.folder)
+
+    def _cache(self):
+        from anora.analysis import jobs as jb
+        return jb.ContextCache(self.folder)      # shared per folder; rebuilt when a layer or recipe changes
+
+    # ---- the frame ---------------------------------------------------------------------------------
+
+    def frame_build(self) -> list[dict]:
+        """`anora frame build`: fetch what is missing, write build/frame/ (with the display geometry)
+        and checks/frame.csv. Returns the checks; with a FAIL the frame is still written, to inspect."""
+        _cli(["frame", "build", "--project", str(self.folder)])
+        return self.checks()
+
+    def rebuild(self) -> bool:
+        """`anora rebuild`: sources, frame, checks, every crosswalk and every dataset replayed from its
+        recipe and saved verdicts. True when no check FAILed."""
+        return _cli(["rebuild", "--project", str(self.folder)]) == cli.EXIT_OK
+
+    def checks(self) -> list[dict]:
+        """checks/frame.csv: {check, measured, reference, result, detail}; [] before the first build."""
+        from anora.frame.checks import read_checks
+        p = self.p
+        return read_checks(p.checks_path) if p.checks_path.is_file() else []
+
+    def status(self) -> dict:
+        """What `anora status` shows: anora.toml as tables, each source's state, the frame's
+        frame.json (None before a build) and its checks."""
+        from anora.frame.io import META_FILE
+        p = self.p
+        meta = p.frame_dir / META_FILE
+        sources = [{"key": s.source.key, "path": p.relative(s.source.path), "present": s.present, "sha256_ok": s.ok}
+                   for s in (proj.source_states(p) if p.sources_path.is_file() else [])]
+        return {"folder": str(p.folder), **p.to_toml(), "sources": sources,
+                "frame": json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else None,
+                "checks": self.checks()}
+
+    @property
+    def levels(self) -> dict[int, str]:
+        """{level: name}, 0 the country (or the study area's level-0 rows)."""
+        return dict(self.p.level_names)
+
+    def units(self, level: int):
+        """The frame's units at `level` (build/frame/units.parquet): a GeoDataFrame with unit_id, name,
+        name_alt, parent_id and the geometry."""
+        import geopandas as gpd
+
+        from anora.frame.io import FILES
+        p = self.p
+        path = p.frame_dir / FILES["units"]
+        if not path.is_file():
+            raise proj.ProjectError(f"no frame has been built in {p.frame_dir}; run frame_build() first")
+        u = gpd.read_parquet(path)
+        if level not in set(u["level"]):
+            raise proj.ProjectError(f"the frame has no level {level}; its levels are "
+                                    f"{', '.join(map(str, sorted(set(u['level']))))}")
+        return u[u["level"] == level].reset_index(drop=True)
+
+    # ---- data --------------------------------------------------------------------------------------
+
+    def datasets(self) -> list[dict]:
+        """Each dataset as `anora data list` and GET /api/datasets describe it (anora.ingest.recipe.describe)."""
+        p = self.p
+        return [rc.describe(p, k) for k in rc.list_keys(p)]
+
+    @staticmethod
+    def _file(path) -> Path:
+        path = Path(path)
+        if not path.is_file():
+            raise FileNotFoundError(f"{path} does not exist")
+        return path
+
+    def _key(self, name: str | None, path: Path) -> str:
+        from anora.ingest.table import dataset_key
+        return name or dataset_key(path.name)
+
+    def add_table(self, path, *, level: int, key: str, by: str = "name", parent_col: str | None = None,
+                  columns: list | None = None, name: str | None = None, sheet: str | None = None) -> rc.ImportResult:
+        """`anora data add FILE --level N --key COL`: pin the file in build/sources/datasets/<name>/, write
+        recipes/<name>.toml, matches/<name>.tsv, checks/<name>.csv and, when no check FAILs,
+        build/layers/<name>.parquet. Exact matches only: .unresolved lists every other key with its
+        suggestions (confirm or reject each). `columns`: names, or dicts with codebook fields."""
+        path = self._file(path)
+        return rc.add_dataset(self.p, path, key=self._key(name, path), level=level, key_column=key, by=by,
+                              parent_column=parent_col or "", columns=columns or None, sheet=sheet)
+
+    def _verdict(self, key: str, source_key: str, unit_id: str | None, parent: str | None) -> Verdict:
+        p = self.p
+        row, left = rc.set_verdict(p, key, source_key, unit_id, parent)
+        return Verdict(row, left, None if left else rc.replay(p, key))
+
+    def confirm(self, key: str, source_key: str, unit_id: str, parent: str | None = None) -> Verdict:
+        """`anora data confirm`: match one source key to a unit in matches/<key>.tsv; once no key is
+        unresolved the dataset is imported again (its checks and layer written)."""
+        return self._verdict(key, source_key, unit_id, parent)
+
+    def reject(self, key: str, source_key: str, parent: str | None = None) -> Verdict:
+        """`anora data reject`: leave one source key out, explicitly, in matches/<key>.tsv (then as confirm)."""
+        return self._verdict(key, source_key, None, parent)
+
+    def add_points(self, path, *, lat: str, lon: str, urban_col: str | None = None, displacement: str = "none",
+                   max_outside: int = 0, value: str | None = None, stat: str = "sum", name: str | None = None,
+                   sheet: str | None = None) -> rc.ImportResult:
+        """`anora data add FILE --lat COL --lon COL`: points counted into every unit and hexagon
+        (anora.ingest.points); writes the recipe, checks and layer as add_table does, no matches."""
+        from anora.ingest import points
+        path = self._file(path)
+        return points.add_points(self.p, path, key=self._key(name, path), lat=lat, lon=lon, sheet=sheet,
+                                 urban_column=urban_col or "", displacement=displacement, max_outside=max_outside,
+                                 value_column=value or "", value_stat=stat)
+
+    def add_raster(self, path, *, stat: str = "mean", weights=None, band: int = 1, negatives_valid: bool = False,
+                   name: str | None = None) -> rc.ImportResult:
+        """`anora data add FILE.tif`: a raster's zonal statistic for every unit and hexagon
+        (anora.ingest.raster); `weights` a second raster on the same grid, pinned beside it."""
+        from anora.ingest import raster
+        path = self._file(path)
+        if weights is not None:
+            self._file(weights)
+        return raster.add_raster(self.p, path, key=self._key(name, path), stat=stat, band=band, weights=weights,
+                                 negatives_valid=negatives_valid)
+
+    def add_polygons(self, path, *, id: str, extensive=(), intensive=(), polygons=None, layer: str | None = None,
+                     name: str | None = None, sheet: str | None = None) -> rc.ImportResult:
+        """`anora data add FILE --id COL --extensive a,b --intensive c` (with `polygons` when the values
+        are in a table keyed to them): values moved onto every unit and hexagon by area
+        (anora.ingest.interpolate), flagged as modelled."""
+        from anora.ingest import interpolate
+        path = self._file(path)
+        if polygons is not None:
+            self._file(polygons)
+        return interpolate.add_polygons(self.p, path, key=self._key(name, path), id_column=id,
+                                        extensive=list(extensive), intensive=list(intensive), polygons=polygons,
+                                        layer=layer, sheet=sheet)
+
+    def layer(self, key: str, column: str, level):
+        """One column of a dataset's layer at `level` (a level number, or "hex"), as the map reads it
+        (GET /api/datasets/{key}/layer/{column}): a Series indexed by unit id over every unit of the
+        level, NaN where a unit has no value."""
+        import pandas as pd
+        p = self.p
+        r = rc.read_recipe(p, key)
+        if column not in r.column_names:
+            raise KeyError(f"dataset {key} has no column {column!r}; it has {', '.join(r.column_names)}")
+        if level == "hex":
+            from anora.frame.io import FILES
+            ids = [str(c) for c in pd.read_parquet(p.frame_dir / FILES["crosswalk"], columns=["h3_id"])["h3_id"]]
+        else:
+            if r.kind == "table" and level != r.level:
+                raise ValueError(f"dataset {key} is at level {r.level}, not {level}")
+            ids = [str(u) for u in self.units(level)["unit_id"]]
+        path = rc.layer_path(p, key)
+        if not path.is_file():
+            raise FileNotFoundError(f"dataset {key} has no layer: it is not imported or a check FAILed")
+        df = pd.read_parquet(path, columns=["unit_id", column])
+        s = pd.Series(df[column].to_numpy(), index=df["unit_id"].astype(str), name=column)
+        return s.reindex(pd.Index(ids, name="unit_id"))
+
+    # ---- tests -------------------------------------------------------------------------------------
+
+    def variables(self) -> list[dict]:
+        """The variables a test can use, as GET /api/variables lists them: key, label, group, count, rate,
+        good, layer, units (where it has values), caveat."""
+        ctx, codebook = self._cache().get()
+        vs = sorted(ctx.variables.values(), key=lambda v: (v.label.lower(), v.key))
+        return [{"key": v.key, "label": v.label, "group": v.group, "count": v.is_count(), "rate": v.rate,
+                 "good": v.good, "layer": v.layer, "units": v.units,
+                 "caveat": str((codebook.get(v.key) or {}).get("caveat") or "")} for v in vs]
+
+    def test(self, statement: str | dict, outcome=None, x=None, signs=None, *, controls=(), unit: str | None = None,
+             model: str = "ols", se: str | None = None, fe: str | None = None, exposure: str | None = None,
+             weights: str = "contig", k: int = 6, perms: int = 2000, mperms: int = 999,
+             seed: int = 20261030) -> dict:
+        """Run a conjecture and append it to analyses/log.jsonl (its per-unit values to
+        analyses/units/<id>.json), as POST /api/conjectures does. Returns the logged entry, which holds
+        "error" when the run itself failed (logged, as the page logs it). Raises Refused, with the
+        page's message, for a specification the page refuses; nothing is logged then.
+
+        test(spec) takes a specification dict as the page sends it. Otherwise: outcome, each of x and
+        each control is a variable key or (key, transform); x and signs may be lists ("+", "-", or "0"
+        for no prediction; a string such as "+-" gives one sign per variable). The defaults are the
+        page's blank form (perms 2000, mperms 999, seed 20261030; the finest unit that is not hexagons);
+        se defaults to hc1 for OLS, robust for Poisson."""
+        from anora.analysis.log import run_and_log
+        from anora.stats.run import valid_spec
+        cache = self._cache()
+        ctx, _ = cache.get()
+        spec = statement if isinstance(statement, dict) else self._spec(
+            ctx, statement, outcome, x, signs, controls, unit, model, se, fe, exposure, weights, k, perms, mperms, seed)
+        msg = valid_spec(ctx, spec)
+        if msg is None and not (isinstance(spec.get("statement"), str) and spec["statement"].strip()):
+            msg = "Write the conjecture in words first: it is saved with the test."
+        if msg is not None:
+            raise Refused(msg)
+        e = run_and_log(self.folder, ctx, spec)
+        if "refused" in e:
+            raise Refused(e["refused"])
+        return e
+
+    @staticmethod
+    def _spec(ctx, statement, outcome, x, signs, controls, unit, model, se, fe, exposure, weights, k, perms, mperms,
+              seed) -> dict:
+        """The page's blankSpec filled in, then its specOf (web/src/Conjecture.tsx), keys in its order."""
+        def term(v):
+            key, tf = (v, "none") if isinstance(v, str) else v
+            return {"key": key, "tf": tf}
+
+        xs = [x] if isinstance(x, (str, tuple)) else list(x or [])
+        sg = list(signs or [])
+        if len(sg) != len(xs):
+            raise Refused(f"{len(xs)} explanatory variables but {len(sg)} expected signs (+, - or 0 each)")
+        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        cl = se.startswith("cl_") if se else False
+        return {
+            "statement": str(statement or "").strip(), "unit": unit, "y": None if outcome is None else term(outcome),
+            "x": [{**term(v), "sign": s} for v, s in zip(xs, sg)], "c": [term(v) for v in controls], "model": model,
+            "se": (se or "hc1") if model == "ols" else se if cl else "robust", "fe": fe,
+            "exposure": (exposure or None) if model == "poisson" else None,
+            "weights": "h3" if unit == "hex" else "knn" if weights == "knn" else "contig",
+            "k": k, "perms": perms, "mperms": mperms, "seed": seed, "places": None, "composite": None,
+        }
+
+    def log(self) -> list[dict]:
+        """analyses/log.jsonl, oldest first."""
+        from anora.analysis.log import read_log
+        return read_log(self.folder)
+
+    def bh(self) -> dict:
+        """Benjamini-Hochberg across every explanatory-variable hypothesis in the log: {m, runs, hidden,
+        adjusted: {hypothesis: adjusted p}}."""
+        from anora.analysis.log import log_bh
+        return log_bh(self.folder)
+
+    def _entry(self, id_: int | str) -> dict:
+        from anora.analysis.log import parse_id
+        key = parse_id(id_)            # "12" is the v1 id 12; "rauf-3" an author's
+        e = None if key is None else next((x for x in self.log() if x.get("id") == key), None)
+        if e is None:
+            raise KeyError(f"no test #{id_} in the log")
+        return e
+
+    def _current(self, id_: int | str):
+        """The entry and a fresh Context, refused as the per-test endpoints refuse (409)."""
+        from anora.analysis import jobs as jb
+        e = self._entry(id_)
+        ctx, _ = self._cache().get()
+        if e.get("error"):
+            raise Refused(f"test #{id_} did not run ({e['error']}), so it has no code")
+        if jb.current_data_id(self.folder, ctx, e["spec"]) != e.get("dataId"):
+            raise Refused(f"the data changed since test #{id_} was run; run it again first")
+        return e, ctx
+
+    def flags(self, id_: int | str) -> list[dict]:
+        """The warnings on each explanatory variable of a logged test (anora.analysis.flags), as the page
+        shows them under the result."""
+        from anora.analysis.flags import flags
+        ctx, codebook = self._cache().get()
+        return flags(self._entry(id_), ctx, codebook)
+
+    def code(self, id_: int | str, lang: str) -> str:
+        """The test's generated code in "stata", "r" or "python" (GET /api/analyses/{id}/code/{lang})."""
+        from anora.codegen.python import python_code
+        from anora.codegen.r import r_code
+        from anora.codegen.stata import stata_code
+        from anora.stats.design import ensure_composite
+        gen = {"stata": stata_code, "r": r_code, "python": python_code}.get(lang)
+        if gen is None:
+            raise ValueError(f"no code in {lang!r}; the languages are stata, r and python")
+        e, ctx = self._current(id_)
+        if e["spec"].get("composite"):
+            ensure_composite(ctx, e["spec"]["composite"], e["spec"]["unit"])
+        return gen(ctx, e)
+
+    def run_local(self, id_: int | str, lang: str) -> dict:
+        """`anora run ID --lang`: run the generated code in Stata, R or Python on this machine (300 s
+        limit), compare it with the test to 1e-6 and save the result as analyses/runs/<id>_<lang>.json."""
+        from anora.analysis import jobs as jb
+        e, ctx = self._current(id_)
+        return jb.run_local(self.folder, ctx, e, lang)
+
+    def every_unit(self, id_: int | str) -> dict:
+        """The test at every unit where it can run, each appended to the log as a re-run of it (counted
+        in Benjamini-Hochberg). Returns {of, ids, rows, note}."""
+        from anora.analysis import more
+        e, ctx = self._current(id_)
+        return more.every_unit(self.folder, ctx, e)
+
+    def curve(self, id_: int | str, x: int = 0, **choices: bool) -> dict:
+        """The specification curve of the test's explanatory variable x (an index), saved as
+        analyses/curves/<id>.json; exploratory, nothing is logged. choices: c, u, tf, fe (True or
+        False), defaulting to the page's first ticks."""
+        from anora.analysis import more
+        e, ctx = self._current(id_)
+        dims = more.default_dims(e)
+        for name, v in choices.items():
+            if name not in dims or not isinstance(v, bool):
+                raise ValueError(f"{name}={v!r}: the choices are {', '.join(dims)}, each True or False")
+            dims[name] = v
+        if isinstance(x, bool) or not isinstance(x, int) or not 0 <= x < len(e["spec"]["x"]):
+            raise ValueError(f"x must be the index of an explanatory variable, 0 to {len(e['spec']['x']) - 1}")
+        c = more.curve(ctx, e, dims, x)
+        more.save_curve(self.folder, c)
+        return c
+
+    # ---- the package -------------------------------------------------------------------------------
+
+    def export(self, out_dir, zip: bool = False) -> Path:
+        """`anora export OUT_DIR [--zip]`: the replication package (README, data, code, results) in
+        out_dir, new or empty, and out_dir.zip with zip=True. Returns out_dir."""
+        _cli(["export", "--project", str(self.folder), str(out_dir), *(["--zip"] if zip else [])])
+        return Path(out_dir)
