@@ -155,7 +155,7 @@ def lag_of(ctx: Context, e: dict) -> dict:
         Wr = _row_std(nbw["nb"], dd["n"])
         return [_lag(Wr, np.asarray(dd["X"][j], dtype=np.float64)[:dd["n"]]) for j in range(1, 1 + len(terms))]
     try:
-        ds, _, Fs, bs, Vs = _refit(ctx, s, wx)
+        _, _, Fs, bs, Vs = _refit(ctx, s, wx)
         nt, ks = len(terms), len(bs)
         for j, row in enumerate(rows, start=1):
             jw = ks - nt + j - 1                       # W x_j's column: after the fixed effects
@@ -432,7 +432,10 @@ def sensitivity_of(ctx: Context, e: dict) -> dict:
                 bench.append({"key": cv["key"], "tf": cv["tf"], "r2dxj_x": r2d, "r2yxj_dx": r2y,
                               "bounds": [{"k": k, **bound(float(b[col]), float(se[col]), df, r2d, r2y, k)} for k in BENCH_K]})
         others = [i for i in range(1, 1 + nx + nc) if i != col]
-        ost = oster(y, X[:, col], X[:, others], X[:, 1 + nx + nc:]) if others else None
+        try:
+            ost = oster(y, X[:, col], X[:, others], X[:, 1 + nx + nc:]) if others else None
+        except ValueError:
+            ost = None                                 # undefined here: the rest of the sensitivity stands
         rows.append({"key": v["key"], "tf": v["tf"], "b": float(b[col]), "se": float(se[col]), "t": t,
                      **robustness(t, df), "benchmarks": bench, "oster": ost})
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "df": df, "fe": bool(d.get("nFe")), "rows": rows}
@@ -631,27 +634,35 @@ def huber_of(ctx: Context, e: dict) -> dict:
     """An OLS test refitted by Huber's M-estimator (anora.stats.huber; statsmodels' RLM, R's MASS::rlm with Huber's
     psi) with its variables and fixed effects: each term's OLS coefficient and the test's own standard error beside
     the robust coefficient with Huber's H1 standard error (independent errors), how many units got a weight under
-    1, and the most downweighted. Not logged. ValueError for a Poisson test or a fit that fails."""
+    1, and the most downweighted; units alone in their fixed-effect group are left out (reghdfe's singletons). Not logged. ValueError for a Poisson test or a fit that fails."""
     from scipy.stats import norm
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the robust (Huber) refit is of an OLS test; this test is Poisson")
     d, _, _, b, V = _refit(ctx, s)
-    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
-    r = fit_huber(X, d["y"])
-    bh, Vh, w = np.asarray(r["b"]), np.asarray(r["V"]), np.asarray(r["weights"])
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    nt, n = len(terms), d["n"]
+    X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"][:1 + nt]])
+    groups = None
+    if len(d["X"]) > 1 + nt:                           # fixed-effect dummies: swept out by group, the base group 0
+        groups = np.zeros(n, dtype=np.int64)
+        for j, c in enumerate(d["X"][1 + nt:], start=1):
+            groups[np.asarray(c)[:n] == 1] = j
+    r = fit_huber(X, np.asarray(d["y"], dtype=np.float64)[:n], groups=groups)
+    bh = np.array([np.nan if v is None else v for v in r["b"]])
+    Vh = np.array([[np.nan if v is None else v for v in row] for row in r["V"]])
+    w = np.asarray(r["weights"])
     rows = []
     for j, t in enumerate(terms, start=1):
         se = float(np.sqrt(max(Vh[j, j], 0.0)))
         rows.append({**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": float(bh[j]), "se": se,
                      "p": float(2 * norm.sf(abs(bh[j] / se))) if se > 0 else None})
     tab = ctx.tables[s["unit"]]
-    idx = [int(i) for i in d["idx"]]
+    idx = [int(i) for i, k in zip(d["idx"], r["keep"], strict=True) if k]
     low = [{"id": tab.ids[idx[i]], "name": tab.names[idx[i]], "w": float(w[i])}
            for i in np.argsort(w, kind="stable")[:HUBER_LOW] if w[i] < 1]
-    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "se": s.get("se"), "terms": rows,
-            "scale": r["scale"], "down": int((w < 1).sum()), "low": low}
+    return {"id": e["id"], "unit": s["unit"], "n": len(idx), "singletons": n - len(idx), "fe": bool(d.get("nFe")),
+            "se": s.get("se"), "terms": rows, "scale": r["scale"], "down": int((w < 1).sum()), "low": low}
 
 
 def negbin_of(ctx: Context, e: dict) -> dict:

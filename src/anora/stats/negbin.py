@@ -73,10 +73,15 @@ def fit_nb2(X, y, b_poisson, off=None, cl=None) -> dict:
         else:
             break
         t = tn
-        if np.abs(lam * step).max() < 1e-10 * (1 + np.abs(t).max()):
+        if lam == 1.0 and np.abs(step).max() < 1e-10 * (1 + np.abs(t).max()):   # a full step, not a halved one
             converged = True
             break
-    if not converged:
+
+    def scores_ok(u):
+        v, s = _ll_scores(u, X, y, off)
+        return np.isfinite(v) and np.abs(s.sum(axis=0)).max() <= 1e-4 * max(1.0, np.abs(s).sum() / n)
+
+    if not converged or not scores_ok(t):
         def f(u):
             v, s = _ll_scores(u, X, y, off)
             return -v, -s.sum(axis=0)

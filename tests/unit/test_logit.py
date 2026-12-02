@@ -38,6 +38,20 @@ def test_matches_statsmodels(data):
     assert np.array(rc["V"]) == pytest.approx(Hi @ Sg.T @ Sg @ Hi * 20 / 19, rel=1e-8)
 
 
+def test_units_and_skew_are_not_separation():
+    """A variable in large units (b near 800) or a skewed one (p(1 - p) near 1e-13 at one unit) still fits."""
+    rng = np.random.default_rng(12)
+    n = 2000
+    x = rng.lognormal(0, 1.2, n)
+    X = np.column_stack([np.ones(n), x])
+    y = (rng.random(n) < 1 / (1 + np.exp(-(-1 + 0.8 * x)))).astype(float)
+    assert fit_logit(X, y)["b"] == pytest.approx(sm.Logit(y, X).fit(disp=0).params, rel=1e-8)
+    z = rng.normal(size=400)
+    yz = (rng.random(400) < 1 / (1 + np.exp(-z))).astype(float)
+    Xz = np.column_stack([np.ones(400), z / 1000])
+    assert fit_logit(Xz, yz)["b"] == pytest.approx(sm.Logit(yz, Xz).fit(disp=0).params, rel=1e-8)
+
+
 def test_refusals():
     X = np.column_stack([np.ones(6), [1.0, 2, 3, 4, 5, 6]])
     with pytest.raises(ValueError, match="0 or 1"):

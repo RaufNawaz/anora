@@ -25,7 +25,9 @@ def oster(y, x, W, M=None, rmax: float | None = None) -> dict:
     """y, x: n; W: n x m, the observed controls (other variables of the long regression); M: n x p, columns in
     both regressions besides the intercept (fixed-effect dummies) or None. rmax: R_max, default
     min(1.3 R²_long, 1). Returns {b_short, b_long, r2_short, r2_long, rmax, delta, beta_star}; delta or beta_star
-    is None where the formula divides by 0. ValueError with no controls or y or x constant after M."""
+    is None where the formula divides by 0, and with the controls leaving the coefficient where it was (b_short =
+    b_long to rounding) delta is None and beta_star b_long. ValueError with no controls that vary once M is taken
+    out, or y or x constant after M."""
     y = np.asarray(y, dtype=np.float64)
     x = np.asarray(x, dtype=np.float64)
     W = np.asarray(W, dtype=np.float64).reshape(len(y), -1)
@@ -34,10 +36,14 @@ def oster(y, x, W, M=None, rmax: float | None = None) -> dict:
         raise ValueError("no controls: coefficient stability compares the coefficient with and without them")
     base = np.ones((n, 1)) if M is None or np.size(M) == 0 else np.column_stack([np.ones(n), M])
     Z = np.column_stack([y, x, W])
+    before = ((Z - Z.mean(axis=0)) ** 2).sum(axis=0)
     Z = Z - base @ np.linalg.lstsq(base, Z, rcond=None)[0]
-    y, x, W = Z[:, 0], Z[:, 1], Z[:, 2:]
-    if float(y @ y) <= 1e-12 * n or float(x @ x) <= 1e-12 * n:
+    left = (Z ** 2).sum(axis=0) > 1e-12 * np.maximum(before, 1e-300)   # relative: any scale of units
+    if not (left[0] and left[1]):
         raise ValueError("the outcome or the variable does not vary once the fixed effects are taken out")
+    if not left[2:].any():
+        raise ValueError("no control varies once the fixed effects are taken out")
+    y, x, W = Z[:, 0], Z[:, 1], Z[:, 2:][:, left[2:]]
     one = np.ones((n, 1))
     S = np.column_stack([one, x])
     L = np.column_stack([one, x, W])
@@ -56,6 +62,8 @@ def oster(y, x, W, M=None, rmax: float | None = None) -> dict:
     bt = b1                                            # beta = 0
     num = bt * rt * tx + bt * sxx * tx * d01 ** 2 + 2 * bt ** 2 * tx * d01 * sxx + bt ** 3 * (tx * sxx - tx ** 2)
     den = rm_t * d01 * sxx + bt * rm_t * (sxx - tx) + bt ** 2 * tx * d01 * sxx + bt ** 3 * (tx * sxx - tx ** 2)
+    if abs(d01) <= 1e-10 * max(abs(b1), abs(b0), 1e-300):
+        return {"b_short": b0, "b_long": b1, "r2_short": r0, "r2_long": r1, "rmax": rm, "delta": None, "beta_star": b1}
     delta = num / den if den != 0 else None
     # beta* at delta = 1: the root of a quadratic nearer b1, on the side b1 moved to from b0 (as psacalc and o_beta)
     theta = rm_t * (sxx - tx) - rt * tx - sxx * tx * d01 ** 2

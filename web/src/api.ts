@@ -589,7 +589,7 @@ export interface SpatialLag {
 }
 /** GET /api/analyses/{id}/huber: an OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm). */
 export interface Huber {
-  id: TestId; unit: string; n: number; fe: boolean; se: string; scale: number; down: number;
+  id: TestId; unit: string; n: number; singletons: number; fe: boolean; se: string; scale: number; down: number;
   terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null }[];
   low: { id: string; name: string; w: number }[];
 }

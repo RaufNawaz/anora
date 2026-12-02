@@ -690,7 +690,9 @@ def test_spatial_lag_refit(built, se):
     assert t["total"] == pytest.approx(t["b"] / (1 - r["rho"])) and r["w"]
     er = gm_error(cj["y"], np.column_stack(cj["X"]), neighbours(ctx, s, s["unit"], cj["idx"])["nb"])
     assert r["spatial_error"]["lam"] == er["lam"] and t["b_err"] == er["b"][1]
-    import statsmodels.api as sm                       # SLX: OLS with W x added, the test's own standard errors
+    # SLX: OLS with W x added, the test's own standard errors
+    import statsmodels.api as sm
+
     from anora.spatial.lmtests import _lag, _row_std
     Xs = np.column_stack([*cj["X"], _lag(_row_std(neighbours(ctx, s, s["unit"], cj["idx"])["nb"], cj["n"]), np.asarray(cj["X"][1]))])
     m = sm.OLS(np.asarray(cj["y"]), Xs).fit(**({"cov_type": "HC1"} if se == "hc1" else {}), use_t=True)
@@ -700,10 +702,11 @@ def test_spatial_lag_refit(built, se):
         more.lag_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
 
 
-def test_huber_refit_matches_statsmodels(built):
+@pytest.mark.parametrize("fe", [None, sp.TOP_KEY])
+def test_huber_refit_matches_statsmodels(built, fe):
     import statsmodels.api as sm
     ctx = project_context_for(built)
-    s = sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[])
+    s = sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], fe=fe)
     r = more.huber_of(ctx, {"id": "h", "spec": s})
     cj = cj_data(ctx, s, s["unit"])
     X, y = np.column_stack(cj["X"]), np.asarray(cj["y"])

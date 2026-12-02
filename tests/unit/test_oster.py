@@ -35,6 +35,26 @@ def test_matches_robomit(data):
     assert f["delta"] == pytest.approx(2.082088, abs=1e-6) and f["beta_star"] == pytest.approx(0.616438, abs=1e-6)
 
 
+def test_scale_and_degenerate_cases(data):
+    y, x, W, _ = data
+    r = oster(y, x, W)
+    small = oster(y * 1e-7, x, W)                       # an outcome in tiny units: the same delta
+    assert small["delta"] == pytest.approx(r["delta"], rel=1e-8)
+    rng = np.random.default_rng(1)
+    n = 200
+    xo = rng.normal(size=n)
+    xo -= xo.mean()
+    wo = rng.normal(size=n)
+    wo -= wo.mean()
+    wo -= xo * (wo @ xo) / (xo @ xo)                    # a control exactly uncorrelated with x
+    yo = xo + wo + rng.normal(size=n)
+    u = oster(yo, xo, wo[:, None])
+    assert u["delta"] is None and u["beta_star"] == u["b_long"]
+    g = np.repeat(np.arange(10), 20)
+    with pytest.raises(ValueError, match="no control varies"):
+        oster(yo, xo, g[:, None].astype(float), np.eye(10)[g][:, 1:])   # constant within each group
+
+
 def test_refusals(data):
     y, x, W, D = data
     with pytest.raises(ValueError, match="no controls"):

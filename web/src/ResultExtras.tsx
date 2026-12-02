@@ -702,7 +702,8 @@ export function HuberPart(props: { e: Entry; label: (key: string) => string }) {
         </table>
       </div>
       <p className="note">The test refitted by Huber’s M-estimator (as statsmodels’ RLM and R’s MASS::rlm: tuning 1.345, the
-        scale the MAD of the residuals){d.fe ? " with its fixed effects" : ""}. {count(d.down)} of {count(d.n)} units got a weight
+        scale the MAD of the residuals){d.fe ? " with its fixed effects" : ""}{d.singletons > 0
+          ? `, leaving out ${count(d.singletons)} unit${d.singletons === 1 ? "" : "s"} alone in ${d.singletons === 1 ? "its" : "their"} group (as reghdfe does)` : ""}. {count(d.down)} of {count(d.n)} units got a weight
         under 1{d.low.length > 0 ? `; the lowest: ${d.low.map((u) => `${u.name} (${fn(u.w, 2)})`).join(", ")}` : ""}.
         OLS standard errors in parentheses are the test’s own ({d.se === "classical" ? "classical" : d.se?.startsWith("cl_") ? "clustered" : "robust"});
         the Huber ones are Huber’s H1, which assume independent errors. A coefficient that moves a lot rests on a few units. Not logged.</p>
