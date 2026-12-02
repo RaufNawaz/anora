@@ -71,6 +71,11 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.code(id, lang)`, `.run_local(id, lang)` | the generated Stata, R or Python; `anora run` | analyses/runs/ (run_local) |
 | `.curve(id, x=0, c=, u=, tf=, fe=)` | the specification curve | analyses/curves/ |
 | `.every_unit(id)` | the test at every unit, each logged as a re-run | analyses/log.jsonl |
+| `.lm(id)` | LM tests for a spatial lag or error after an OLS test | nothing |
+| `.diagnostics(id)` | VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET of an OLS test | nothing |
+| `.predictions(id, x=0, points=25)` | the average prediction across explanatory variable x with a 95% band (margins, at()) | nothing |
+
+`curve`, `every_unit`, `lm`, `diagnostics` and `predictions` are refused while the plan blinds a variable of the test, as the page's are.
 | `.export(out_dir, zip=False)` | `anora export` | out_dir (and out_dir.zip) |
 
 `test` with keywords fills in the page's blank form (OLS, HC1, contiguity weights, 2,000

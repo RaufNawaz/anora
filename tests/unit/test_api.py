@@ -224,6 +224,10 @@ def test_explore_hide_and_blinding(analysed, tmp_path):
     with pytest.raises(Refused, match="no variable"):
         p.explore("nope")
     e = p.test(sp.spec())
+    assert set(p.lm(e["id"])["tests"]) >= {"lm_lag", "lm_error"} and p.diagnostics(e["id"])["reset"]["df"][0] == 3
+    assert len(p.predictions(e["id"], points=3)["rows"]) == 3
+    with pytest.raises(Refused, match="no number 2"):
+        p.predictions(e["id"], x=1)
     assert p.hide(e["id"])["cleared"] is True and p.log()[0]["cleared"] is True
     assert "cleared" not in p.hide(e["id"], False)
     pr.draft(b, title="T", blind=True)
@@ -233,6 +237,9 @@ def test_explore_hide_and_blinding(analysed, tmp_path):
     assert p.explore("n_shrines")["x"]["n"] > 0
     with pytest.raises(Refused, match="welfare is blinded"):
         p.lisa("welfare")
+    for per_test in (p.lm, p.diagnostics, p.predictions, p.every_unit, p.curve):
+        with pytest.raises(Refused, match="welfare is blinded"):
+            per_test(e["id"])
     with pytest.raises(Refused, match="welfare is blinded"):
         p.explore("n_shrines", "lights", controls=["welfare"])
     assert p.explore("n_shrines", "lights", controls=[("population", "log1p")])["binned_controls"][0]["tf"] == "log1p"

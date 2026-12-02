@@ -441,6 +441,43 @@ class Project:
             raise Refused(f"the data changed since test #{id_} was run; run it again first")
         return e, ctx
 
+    def _open(self, id_: int | str):
+        """_current, also refused while the plan blinds a variable of the test (as the server's per-test
+        units, every-unit, curve, lm, diagnostics and predictions are)."""
+        from anora.analysis import prereg as pr
+        from anora.server.plan_routes import _keys
+        e, ctx = self._current(id_)
+        hit = sorted(_keys(e["spec"]) & set(pr.state(self.folder)["blinded"]))
+        if hit:
+            raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
+        return e, ctx
+
+    def lm(self, id_: int | str) -> dict:
+        """The LM tests for a spatial lag or error process after an OLS test (GET /api/analyses/{id}/lm)."""
+        from anora.analysis import more
+        try:
+            return more.lm_of(*reversed(self._open(id_)))
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
+    def diagnostics(self, id_: int | str) -> dict:
+        """VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET of an OLS test (GET /api/analyses/{id}/diagnostics)."""
+        from anora.analysis import more
+        try:
+            return more.diagnostics_of(*reversed(self._open(id_)))
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
+    def predictions(self, id_: int | str, x: int = 0, points: int = 25) -> dict:
+        """The average prediction as explanatory variable x (an index) runs over its range, with a 95% band
+        (GET /api/analyses/{id}/predictions; Stata's margins, at())."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.predictions_of(ctx, e, x, points)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def flags(self, id_: int | str) -> list[dict]:
         """The warnings on each explanatory variable of a logged test (anora.analysis.flags), as the page
         shows them under the result."""
@@ -473,7 +510,7 @@ class Project:
         """The test at every unit where it can run, each appended to the log as a re-run of it (counted
         in Benjamini-Hochberg). Returns {of, ids, rows, note}."""
         from anora.analysis import more
-        e, ctx = self._current(id_)
+        e, ctx = self._open(id_)
         return more.every_unit(self.folder, ctx, e)
 
     def curve(self, id_: int | str, x: int = 0, **choices: bool) -> dict:
@@ -481,7 +518,7 @@ class Project:
         analyses/curves/<id>.json; exploratory, nothing is logged. choices: c, u, tf, fe (True or
         False), defaulting to the page's first ticks."""
         from anora.analysis import more
-        e, ctx = self._current(id_)
+        e, ctx = self._open(id_)
         dims = more.default_dims(e)
         for name, v in choices.items():
             if name not in dims or not isinstance(v, bool):
