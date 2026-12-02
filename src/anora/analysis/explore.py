@@ -117,6 +117,31 @@ def binned(x, y, W=None, J: int | None = None) -> list[dict]:
              "n": int((b == k).sum())} for k, v in zip(used, point, strict=True)]
 
 
+def between(ctx: Context, unit: str, vals: list[float | None]) -> list[dict]:
+    """For each grouping the unit's tests may cluster by (a province, a district): the share of the variable's
+    variance between the groups (eta squared, the R² of the variable on group dummies), over the units with a
+    value and a group, with the number of groups. A high share means fixed effects by that group would absorb
+    much of it, and clustering by it matters."""
+    out = []
+    for g, units in ctx.groups.items():
+        if unit not in units:
+            continue
+        ids = ctx.group_of(g, unit)
+        keep = [i for i, v in enumerate(vals) if v is not None and ids[i]]
+        if len(keep) < 3:
+            continue
+        v = np.array([vals[i] for i in keep])
+        _, inv = np.unique([ids[i] for i in keep], return_inverse=True)
+        G = int(inv.max()) + 1
+        tss = float(((v - v.mean()) ** 2).sum())
+        if G < 2 or tss == 0:
+            continue
+        means = np.bincount(inv, weights=v) / np.bincount(inv)
+        out.append({"group": g, "name": ctx.group_label(g), "plural": ctx.group_label(g, True), "G": G,
+                    "n": len(keep), "share": float(((means[inv] - v.mean()) ** 2).sum()) / tss})
+    return out
+
+
 def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None = None, tf_y: str = "none",
             c: list[tuple[str, str]] | None = None) -> dict:
     """c: controls (key, transform) for the binned scatter only; the pairs, r and rho stay unadjusted."""
@@ -125,7 +150,7 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
     out = {"unit": unit, "units": ctx.unitn.get(unit, unit), "n_units": len(t.ids), "note": NOTE,
            "x": {"key": x, "tf": tf_x, "label": ctx.variables[x].label, **summary(xs)}}
     if y is None:
-        return out
+        return out | {"between": between(ctx, unit, xs)}
     ys = column(ctx, unit, y, tf_y)
     both = [i for i in range(len(xs)) if xs[i] is not None and ys[i] is not None]
     px, py = np.array([xs[i] for i in both]), np.array([ys[i] for i in both])

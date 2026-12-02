@@ -451,6 +451,10 @@ function Result({ d, onMap }: { d: Exploration; onMap?: () => void }) {
           {d.binned && d.binned.length > 0 && <p className="note">{binsText(d)}</p>}
         </>
         : <Histogram s={d.x} units={d.units} />}
+      {d.between && d.between.length > 0 && (
+        <p className="note">{d.between.map((b) => `${(100 * b.share).toFixed(0)}% of the variance lies between the ${count(b.G)} ${b.plural}`).join("; ")}
+          {" "}(the rest within them): fixed effects by a group would absorb its share, and clustering by it matters more the larger the share.</p>
+      )}
       <p className="note">{d.note}</p>
       <div className="cj-table-wrap">
         <table className="cj-table ex-stats">

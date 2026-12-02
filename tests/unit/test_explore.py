@@ -38,6 +38,19 @@ def test_one_variable(built):
     assert "pairs" not in r and "no p-value" in r["note"]
 
 
+def test_variance_between_groups(built):
+    ctx = project_context_for(built)
+    r = ex.explore(ctx, sp.FINE_KEY, "welfare")
+    b = next(g for g in r["between"] if g["group"] == sp.TOP_KEY)
+    vals = np.array(ex.column(ctx, sp.FINE_KEY, "welfare", "none"), dtype=float)
+    grp = np.array(ctx.group_of(sp.TOP_KEY, sp.FINE_KEY))
+    fit = np.zeros_like(vals)
+    for g in set(grp):
+        fit[grp == g] = vals[grp == g].mean()
+    assert b["G"] == 3 and b["share"] == pytest.approx(((fit - vals.mean()) ** 2).sum() / ((vals - vals.mean()) ** 2).sum())
+    assert "between" not in ex.explore(ctx, sp.FINE_KEY, "welfare", "none", "lights")
+
+
 def test_two_variables_and_transforms(built):
     ctx = project_context_for(built)
     r = ex.explore(ctx, sp.FINE_KEY, "n_shrines", "log1p", "welfare")
