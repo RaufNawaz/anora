@@ -133,6 +133,9 @@ def test_server_blinding_and_plan_routes(root, tmp_path):
         assert r.json()["state"]["blinded"] == ["welfare"]
         r = c.post("/api/conjectures", headers=W, json=sp.spec(se="classical"))
         assert r.status_code == 403 and "blinding" in r.json()["detail"]
+        big = {"specs": [sp.spec(se="classical")], "pad": "x" * 1_100_000}        # too large to read: refused
+        r = c.post("/api/analyses/rerun", headers=W, json=big)
+        assert r.status_code == 403 and "cannot be checked" in r.json()["detail"]
         assert c.post("/api/plan/run", headers=W).status_code == 409             # not sealed
         bad = {**body, "tests": [{"statement": "s", "spec": sp.spec(unit="nowhere")}]}
         assert c.put("/api/plan", headers=W, json=bad).status_code == 422
@@ -149,6 +152,7 @@ def test_server_blinding_and_plan_routes(root, tmp_path):
         r = c.get("/api/plan/export?format=osf")
         assert r.status_code == 200 and "preregistration_osf.md" in r.headers["content-disposition"]
         assert c.get("/api/plan/export?format=pdf").status_code == 422
+        assert c.post("/api/analyses/rerun", headers=W, json=big).status_code != 403   # sealed: read as usual
 
 
 def test_cli(root, tmp_path, capsys):

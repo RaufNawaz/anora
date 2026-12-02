@@ -39,7 +39,7 @@ from anora.paper import prereg_report
 
 MEDIA = {"md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "osf": "text/markdown; charset=utf-8",
          "json": "application/json"}
-BLIND_LIMIT = 1_000_000          # a test's body is a few kB; a larger one is left to the write guard
+BLIND_LIMIT = 1_000_000          # a test's body is a few kB; while blinding is on, a larger one is refused
 
 
 def _keys(obj) -> set:
@@ -109,9 +109,14 @@ class Blind:
                 body = json.loads(b"".join(m.get("body", b"") for m in chunks).decode("utf-8-sig"))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 body = None              # the route says what is wrong with it
+        unread = posted and not chunks           # too large (or no length) to read: cannot be checked
         try:
             query = dict(parse_qsl(scope.get("query_string", b"").decode("latin-1")))
-            why = await run_in_threadpool(self.why, scope["method"], parts, body, query)
+            if unread and await run_in_threadpool(lambda: bool(pr.state(self.root)["blinded"])):
+                why = (f"outcome blinding is on until the plan is sealed, and a body over {BLIND_LIMIT:,} bytes "
+                       "cannot be checked for a planned outcome; send fewer specifications at a time")
+            else:
+                why = await run_in_threadpool(self.why, scope["method"], parts, body, query)
         except anora_project.ProjectError as e:
             why = f"outcome blinding cannot be checked: {e}"           # fail closed
         if why is not None:
