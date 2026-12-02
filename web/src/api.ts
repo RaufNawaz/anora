@@ -569,9 +569,9 @@ export interface NegBin {
   terms: { key: string; tf: string; role: "x" | "c"; b_poisson: number; se_poisson: number; b: number; se: number; p: number | null }[];
   alpha: number; se_alpha: number; lr: { stat: number; p: number }; aic_poisson: number; aic: number;
 }
-/** GET /api/analyses/{id}/logit: an OLS test of a 0/1 outcome refitted as a logit (Stata's logit and margins, dydx(*)). */
+/** GET /api/analyses/{id}/logit: an OLS test of a 0/1 outcome (or a share: fracreg logit) refitted as a logit (Stata's logit and margins, dydx(*)). */
 export interface Logit {
-  id: TestId; unit: string; n: number; fe: boolean; se: string; clustered: boolean; share: number; pseudo_r2: number;
+  id: TestId; unit: string; n: number; fe: boolean; se: string; clustered: boolean; share: number; frac: boolean; pseudo_r2: number | null;
   terms: { key: string; tf: string; role: "x" | "c"; b_lpm: number; se_lpm: number; b: number; se: number; p: number | null;
     odds: number; ame: number; ame_se: number }[];
 }

@@ -542,14 +542,20 @@ def logit_of(ctx: Context, e: dict) -> dict:
     """An OLS test of a 0/1 outcome (a linear probability model) refitted as a logit (anora.stats.logit, Stata's
     logit and margins, dydx(*)) with the same variables, fixed effects and kind of standard errors (classical: the
     inverse information): each term's LPM coefficient beside the logit's coefficient, odds ratio and average
-    slope of the probability (AME). Not logged. ValueError for a Poisson test, an outcome that is not 0/1, or separation."""
+    slope of the probability (AME). An outcome of shares from 0 to 1 (not all 0 or 1) is refitted as a fractional
+    logit (Papke and Wooldridge 1996, Stata's fracreg logit; always the sandwich) and has no pseudo R². Not logged.
+    ValueError for a Poisson test, an outcome outside 0 to 1, or separation."""
     from scipy.stats import norm
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the logit refit is of an OLS test of a 0/1 outcome; this test is Poisson")
     d, _, _, b, V = _refit(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
-    r = fit_logit(X, d["y"], d["cl"], robust=s.get("se") != "classical")
+    yv = np.asarray(d["y"], dtype=np.float64)
+    if not ((yv >= 0) & (yv <= 1)).all():
+        raise ValueError("a logit is of an outcome that is 0 or 1, or a share from 0 to 1, in every unit")
+    frac = not np.isin(yv, (0.0, 1.0)).all()
+    r = fit_logit(X, yv, d["cl"], robust=s.get("se") != "classical", frac=frac)
     bl, Vl = np.asarray(r["b"]), np.asarray(r["V"])
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     rows = []
@@ -559,8 +565,8 @@ def logit_of(ctx: Context, e: dict) -> dict:
                      "p": float(2 * norm.sf(abs(bl[j] / se))) if se > 0 else None, "odds": float(np.exp(bl[j])),
                      "ame": r["ame"][j], "ame_se": r["ame_se"][j]})
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "se": s.get("se"),
-            "clustered": d["cl"] is not None, "share": float(np.mean(d["y"])), "terms": rows,
-            "pseudo_r2": 1 - r["ll"] / r["ll0"]}
+            "clustered": d["cl"] is not None, "share": float(np.mean(yv)), "terms": rows, "frac": frac,
+            "pseudo_r2": None if frac else 1 - r["ll"] / r["ll0"]}
 
 
 def negbin_of(ctx: Context, e: dict) -> dict:

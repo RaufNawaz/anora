@@ -46,3 +46,23 @@ def test_refusals():
         fit_logit(X, [1, 1, 1, 1, 1, 1])
     with pytest.raises(ValueError, match="perfectly"):
         fit_logit(X, [0, 0, 0, 1, 1, 1])                 # x separates the outcome
+
+
+def test_fractional_matches_a_binomial_glm():
+    """Papke-Wooldridge's fractional logit: statsmodels' binomial GLM on shares, robust (HC0 times n / (n - 1),
+    as fracreg) and clustered; classical is not offered, the sandwich is always used."""
+    rng = np.random.default_rng(3)
+    n = 300
+    X = np.column_stack([np.ones(n), rng.normal(size=n), rng.uniform(size=n)])
+    y = np.clip(1 / (1 + np.exp(-(X @ [-0.5, 0.6, 1.0]))) + rng.normal(scale=0.1, size=n), 0, 1)
+    cl = rng.integers(0, 25, n)
+    m = sm.GLM(y, X, family=sm.families.Binomial()).fit(cov_type="HC0")
+    r = fit_logit(X, y, robust=False, frac=True)
+    assert r["b"] == pytest.approx(m.params, rel=1e-9)
+    assert np.array(r["V"]) == pytest.approx(m.cov_params() * n / (n - 1), rel=1e-8)
+    mu = m.predict()
+    assert r["ll"] == pytest.approx(float((y * np.log(mu) + (1 - y) * np.log(1 - mu)).sum()), rel=1e-12)
+    mc = sm.GLM(y, X, family=sm.families.Binomial()).fit(cov_type="cluster", cov_kwds={"groups": cl, "use_correction": False})
+    assert np.array(fit_logit(X, y, cl, frac=True)["V"]) == pytest.approx(mc.cov_params() * 25 / 24, rel=1e-8)
+    with pytest.raises(ValueError, match="share from 0 to 1"):
+        fit_logit(X, y * 100, frac=True)

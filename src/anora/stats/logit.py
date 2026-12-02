@@ -2,6 +2,10 @@
 (Stata's default), a robust sandwich (times n / (n - 1), vce(robust)) or clustered (times G / (G - 1),
 vce(cluster)), and each variable's average slope of the probability, mean of p(1 - p) b_j over the units, with its
 delta-method standard error (margins, dydx(*), every variable treated as continuous).
+
+With frac=True the outcome may be any share from 0 to 1: Papke and Wooldridge's (1996) fractional logit, the same
+quasi-likelihood (Stata's fracreg logit, a binomial GLM with a logit link), whose standard errors are always the
+sandwich since the binomial variance need not hold.
 """
 from __future__ import annotations
 
@@ -10,16 +14,19 @@ import numpy as np
 MAX_ITER = 100
 
 
-def fit_logit(X, y, cl=None, robust: bool = True) -> dict:
-    """X: n x k (the intercept included), y: 0/1, cl: cluster labels or None, robust: the sandwich (else the inverse
-    information, when cl is None). Returns {b, V (k x k), ame, ame_se,
-    ll, ll0, iter}. ValueError for an outcome that is not 0/1, one that never varies, or separation (a variable
-    that predicts the outcome perfectly, so the coefficients run off)."""
+def fit_logit(X, y, cl=None, robust: bool = True, frac: bool = False) -> dict:
+    """X: n x k (the intercept included), y: 0/1 (frac: shares from 0 to 1), cl: cluster labels or None, robust: the
+    sandwich (else the inverse information, when cl is None and not frac). Returns {b, V (k x k), ame, ame_se,
+    ll, ll0, iter} (for frac the quasi-log likelihoods). ValueError for an outcome that is not 0/1 (or a share), one
+    that never varies, or separation (a variable that predicts the outcome perfectly, so the coefficients run off)."""
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     n, k = X.shape
-    if not np.isin(y, (0.0, 1.0)).all():
+    if frac and not ((y >= 0) & (y <= 1)).all():
+        raise ValueError("a fractional logit is of a share from 0 to 1 in every unit")
+    if not frac and not np.isin(y, (0.0, 1.0)).all():
         raise ValueError("a logit is of an outcome that is 0 or 1 in every unit")
+    robust = robust or frac
     ybar = float(y.mean())
     if ybar in (0.0, 1.0):
         raise ValueError("the outcome never varies")

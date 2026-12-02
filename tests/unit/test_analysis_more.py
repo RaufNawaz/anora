@@ -41,7 +41,8 @@ def built(tmp_path_factory):
     ids = [f"D{c}{r}" for c in range(6) for r in range(6)] + ["P0", "P1", "P2"] + cells
     b = rng.normal(size=len(ids))
     pd.DataFrame({"unit_id": ids, "a": 1 + 2 * b + rng.normal(size=len(ids)), "b": b,
-                  "d": (b + rng.normal(size=len(ids)) > 0).astype(float)}).to_parquet(
+                  "d": (b + rng.normal(size=len(ids)) > 0).astype(float),
+                  "f": 1 / (1 + np.exp(-(b + rng.normal(size=len(ids)))))}).to_parquet(
         root / "build" / "layers" / "both.parquet", index=False)
     return root
 
@@ -684,5 +685,13 @@ def test_logit_refit_of_a_binary_outcome(built, se):
     assert t["b_lpm"] == pytest.approx(sm.OLS(y, X).fit().params[1], rel=1e-9)
     assert t["ame"] == pytest.approx(m.get_margeff().margeff[0], rel=1e-8)
     assert r["pseudo_r2"] == pytest.approx(m.prsquared, rel=1e-9) and 0 < r["share"] < 1
+    assert r["frac"] is False
     with pytest.raises(ValueError, match="0 or 1"):
         more.logit_of(ctx, {"id": "o", "spec": sp.spec()})
+    sf = sp.spec(y={"key": "f", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se=se)
+    rf = more.logit_of(ctx, {"id": "f", "spec": sf})           # a share: Papke-Wooldridge, always the sandwich
+    cf = cj_data(ctx, sf, sf["unit"])
+    mf = sm.GLM(np.asarray(cf["y"]), np.column_stack(cf["X"]), family=sm.families.Binomial()).fit(cov_type="HC0")
+    nf = cf["n"]
+    assert rf["frac"] and rf["pseudo_r2"] is None and rf["terms"][0]["b"] == pytest.approx(mf.params[1], rel=1e-8)
+    assert rf["terms"][0]["se"] == pytest.approx(mf.bse[1] * np.sqrt(nf / (nf - 1)), rel=1e-7)

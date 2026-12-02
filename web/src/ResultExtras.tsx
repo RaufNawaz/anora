@@ -621,7 +621,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
-    {busy ? "Fitting…" : "Refit as logit (0/1 outcome)"}</button></div>;
+    {busy ? "Fitting…" : "Refit as logit (a 0/1 outcome or a share)"}</button></div>;
   return (
     <>
       <div className="cj-table-wrap">
@@ -636,11 +636,17 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
           ))}</tbody>
         </table>
       </div>
-      <p className="note">The test refitted as a logit (as Stata’s logit) with its variables{d.fe ? " and fixed effects" : ""},
-        standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are.
-        {" "}{fn(100 * d.share, 1)}% of the {d.n} units have the outcome 1; McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
-        The average slope is the change in the probability per unit of the variable, averaged over the units (margins, dydx(*)),
-        comparable to the linear probability column; the odds ratio is exp(b).{d.fe ? " A logit with fixed effects estimates one intercept per group, which biases its coefficients when groups are small." : ""} Not logged.</p>
+      <p className="note">{d.frac
+        ? <>The outcome is a share, so the test is refitted as a fractional logit (Papke and Wooldridge 1996, as Stata’s fracreg logit)
+          with its variables{d.fe ? " and fixed effects" : ""}, standard errors in parentheses {d.clustered ? "clustered" : "robust"}
+          (always the sandwich: the binomial variance need not hold). The mean share over the {d.n} units is {fn(d.share, 3)}.
+          The average slope is the change in the expected share per unit of the variable, averaged over the units (margins, dydx(*)),
+          comparable to the linear column; exp(b) is a ratio of the odds of the share.</>
+        : <>The test refitted as a logit (as Stata’s logit) with its variables{d.fe ? " and fixed effects" : ""},
+          standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are.
+          {" "}{fn(100 * d.share, 1)}% of the {d.n} units have the outcome 1; McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
+          The average slope is the change in the probability per unit of the variable, averaged over the units (margins, dydx(*)),
+          comparable to the linear probability column; the odds ratio is exp(b).</>}{d.fe ? " A logit with fixed effects estimates one intercept per group, which biases its coefficients when groups are small." : ""} Not logged.</p>
     </>
   );
 }

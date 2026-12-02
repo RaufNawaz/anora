@@ -656,7 +656,7 @@ class Project:
 
     def logit(self, id_: int | str) -> dict:
         """An OLS test of a 0/1 outcome refitted as a logit (Stata's logit and margins, dydx(*)): coefficients, odds
-        ratios and average slopes of the probability beside the linear probability model's (GET /api/analyses/{id}/logit)."""
+        ratios and average slopes of the probability beside the linear probability model's (GET /api/analyses/{id}/logit); a share from 0 to 1 as a fractional logit (fracreg logit)."""
         from anora.analysis import more
         e, ctx = self._open(id_)
         try:
