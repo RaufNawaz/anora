@@ -112,3 +112,10 @@ the outcome blinded), 10 (`anora review`), 11 (referee rounds). The rest wait fo
   largest-leverage row picks among tied units by rounding. Stata's `cooksd` gives such a unit no value.
   Fixing it (no D at leverage 1 - 1e-9) changes those four goldens' `frag.top` and `frag.lev` rows, so it
   waits for a decision; Anora reproduces the viewer until then.
+- Open (for Rauf, 2 December 2026): the default cell cap (60,000, `grid.DEFAULT_CELL_CAP`, provisional until the
+  front end was measured on India). Measured on an India-sized synthetic country (`tools/perf/measure.cjs`, real
+  GPU, 1400 x 900): at the default, resolution 5, 17,877 cells; at resolution 6, 125,120 cells. Both pan and hover
+  at 60 frames a second; 125,120 cells cost one 2.2 s pause the first time the hexagons are shown (0.7 s at
+  17,877). Without a GPU (software rendering) 17,877 cells already pan at about 2 s a frame. Raising the cap to
+  about 130,000 would give India resolution 6; the analysis then runs on 7 times the units (a test with district
+  fixed effects at 80,000 hexagons: about a minute without the heavy checks).
