@@ -292,9 +292,17 @@ def predictions_of(ctx: Context, e: dict, x: int = 0, points: int = PRED_POINTS)
         se = float(np.sqrt(max(grad @ V @ grad, 0.0)))
         rows.append({"x": float(g), "y": yhat, "lo": None if q is None else yhat - q * se,
                      "hi": None if q is None else yhat + q * se})
+    slope = None
+    if pois:                       # the average derivative of the predicted count in x_j (Stata's margins, dydx())
+        mu = np.exp(X @ b + off)
+        a = float(b[j] * mu.mean())
+        grad = b[j] * (mu[:, None] * X).mean(axis=0)
+        grad[j] += mu.mean()
+        se = float(np.sqrt(max(grad @ V @ grad, 0.0)))
+        slope = {"b": a, "se": se, "lo": None if q is None else a - q * se, "hi": None if q is None else a + q * se}
     v = s["x"][x]
     return {"id": e["id"], "unit": s["unit"], "n": n, "model": s["model"], "x": {"key": v["key"], "tf": v["tf"]},
-            "y": {"key": s["y"]["key"], "tf": s["y"]["tf"]}, "rows": rows, "few": few}
+            "y": {"key": s["y"]["key"], "tf": s["y"]["tf"]}, "rows": rows, "few": few, "slope": slope}
 
 
 def std_resid(resid: list) -> list:

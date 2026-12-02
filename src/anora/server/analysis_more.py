@@ -23,7 +23,8 @@
     GET  /api/analyses/{id}/wildboot?x=0 {id, unit, n, key, tf, t, p, B, G, enumerated, seed}: the wild cluster
                                          bootstrap p (WCR, Rademacher) of a clustered OLS test; 409 otherwise
     GET  /api/analyses/{id}/predictions?x=0&points=25
-                                         {id, unit, n, model, x, y: {key, tf}, few, rows: [{x, y, lo, hi}]}: the
+                                         {id, unit, n, model, x, y: {key, tf}, few, rows: [{x, y, lo, hi}], slope:
+                                         {b, se, lo, hi} (Poisson's average derivative, margins dydx()) or null}: the
                                          average prediction as the x-th explanatory variable runs over its
                                          range, the rest as observed (Stata's margins, at()), 95% band by the
                                          delta method under the test's own covariance; 422 for a bad x

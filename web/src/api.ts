@@ -511,6 +511,8 @@ export interface Predictions {
   id: TestId; unit: string; n: number; model: "ols" | "poisson"; few: boolean;
   x: { key: string; tf: string }; y: { key: string; tf: string };
   rows: { x: number; y: number; lo: number | null; hi: number | null }[];
+  /** Poisson only: the average derivative of the predicted count in x (Stata's margins, dydx()). */
+  slope: { b: number; se: number; lo: number | null; hi: number | null } | null;
 }
 /** GET /api/analyses/{id}/dispersion: overdispersion checks of a Poisson test. */
 export interface Dispersion {

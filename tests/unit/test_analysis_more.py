@@ -206,6 +206,10 @@ def test_poisson_predictions_by_the_delta_method(built):
         grad = np.array([(avg(fit.params + h) - avg(fit.params - h)) / 2e-6 for h in np.eye(2) * 1e-6])
         assert row["y"] == pytest.approx(avg(fit.params), rel=1e-7)
         assert row["hi"] - row["y"] == pytest.approx(1.959963984540054 * np.sqrt(grad @ V @ grad), rel=1e-5)
+    m = sm.Poisson(np.asarray(cj["y"][:n]), X).fit(disp=0, cov_type="HC0")
+    me = m.get_margeff(at="overall", method="dydx")
+    assert d["slope"]["b"] == pytest.approx(me.margeff[0], rel=1e-6)
+    assert d["slope"]["se"] == pytest.approx(me.margeff_se[0] * np.sqrt(n / (n - 1)), rel=1e-4)
 
 
 def test_poisson_dispersion(built):

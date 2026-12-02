@@ -558,6 +558,8 @@ export function PredictionsPart(props: { e: Entry; label: (key: string) => strin
       <p className="note">The average over the test's {count(d.n)} units of the {d.model === "poisson" ? "predicted count" : "fitted outcome"} when
         every unit takes the value on the axis, the other variables as observed (Stata's margins, at()).
         {d.few ? " Too few residual degrees of freedom for a band." : " The band is 95% under the test's own standard errors (delta method)."}
+        {d.slope && <>{" "}Averaged over the units, the predicted count changes by {fn(d.slope.b, 3)} per unit of {xName}
+          {d.slope.lo != null && d.slope.hi != null ? ` (95%: ${fn(d.slope.lo, 3)} to ${fn(d.slope.hi, 3)})` : ""}, the average slope (Stata's margins, dydx()).</>}
         {" "}It is what the fit predicts, not what changing {xName} would do.</p>
     </>
   );
