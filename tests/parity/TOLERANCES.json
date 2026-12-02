@@ -1,0 +1,49 @@
+{
+ "goldens.py": [
+  "rel=1e-9",
+  "abs_=1e-12",
+  "rel=1e-9",
+  "abs_=1e-12"
+ ],
+ "test_codegen_run.py": [
+  "REL=1e-6"
+ ],
+ "test_conley.py": [
+  "rel=0",
+  "abs_=0"
+ ],
+ "test_curve.py": [
+  "rel=1e-9",
+  "rel=1e-6",
+  "abs_=1e-6",
+  "rel=1e-15"
+ ],
+ "test_dist.py": [
+  "ABS=1e-6"
+ ],
+ "test_linalg.py": [
+  "rel=1e-12"
+ ],
+ "test_moran.py": [
+  "rel=1e-9",
+  "rel=1e-9",
+  "rel=0",
+  "abs_=1e-6"
+ ],
+ "test_project_context.py": [
+  "rel=1e-9",
+  "rel=1e-6",
+  "abs_=1e-6"
+ ],
+ "test_robust.py": [
+  "rel=0.0",
+  "abs_=1e-6",
+  "rel=1e-9"
+ ],
+ "test_run.py": [
+  "rel=1e-6",
+  "abs_=1e-6",
+  "rel=1e-9",
+  "rel=1e-9"
+ ]
+}
