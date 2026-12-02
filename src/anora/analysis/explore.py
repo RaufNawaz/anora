@@ -6,6 +6,10 @@ transform cannot take, e.g. log1p of a number below -1), mean, standard deviatio
 histogram bins (numpy's "auto" rule); with y, every unit's pair and Pearson's r and Spearman's rho. No p-value is
 given: neighbouring units are not independent, and an exploration is not a test; a conjecture is tested with its
 sign stated first. Outcome blinding (anora.server.plan_routes) withholds a planned outcome here as everywhere.
+
+lisa(ctx, unit, x, tf, ...) maps one variable's local Moran's I (anora.spatial.lisa): each unit's quadrant (HH, LL,
+HL, LH) and its permutation pseudo p-value, adjusted across the units. It describes where like values sit
+together; it is not a test of a conjecture.
 """
 from __future__ import annotations
 
@@ -13,6 +17,8 @@ import math
 
 import numpy as np
 
+from anora.spatial.lisa import ADJUST, local_moran
+from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.corr import spearman
 from anora.stats.design import tf_fn
@@ -20,6 +26,11 @@ from anora.stats.run import TF
 
 NOTE = ("Descriptive only: no p-value is given, because neighbouring units are not independent. To test an "
         "association, state its sign first and run it as a conjecture.")
+
+
+LISA_NOTE = ("Local Moran's I with pseudo p-values from conditional permutations, adjusted for testing every unit. "
+             "It shows where similar values are near each other, not why; a cluster is not a finding until a "
+             "conjecture, its sign stated first, is tested.")
 
 
 class ExploreError(ValueError):
@@ -87,3 +98,35 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
     return out | {"y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label, **summary(ys)},
                   "pairs": [{"id": t.ids[i], "name": t.names[i], "x": xs[i], "y": ys[i]} for i in both],
                   "n_pairs": len(both), "r": r, "rho": rho}
+
+
+def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,
+         seed: int = 1, alpha: float = 0.05, adjust: str = "fdr") -> dict:
+    """Local Moran's I of one variable at a unit, among the units with a value: per unit its value, spatial lag,
+    I, pseudo p, adjusted p, quadrant and cluster, and how many units fall in each cluster."""
+    if weights not in ("contig", "knn"):
+        raise ExploreError(f"no weights {weights!r}; the weights are contig and knn")
+    if adjust not in ADJUST:
+        raise ExploreError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    if not isinstance(perms, int) or not 99 <= perms <= 99999:
+        raise ExploreError("perms: a whole number from 99 to 99999")
+    if not 0 < alpha < 1:
+        raise ExploreError("alpha: a number between 0 and 1")
+    vals = column(ctx, unit, x, tf)
+    t = ctx.tables[unit]
+    idx = [i for i, v in enumerate(vals) if v is not None]
+    if len(idx) < 3:
+        raise ExploreError(f"{len(idx)} units have a value; local Moran's I needs at least 3")
+    nbw = neighbours(ctx, {"weights": weights, "k": k}, unit, idx)
+    r = local_moran([vals[i] for i in idx], nbw["nb"], perms, seed, alpha, adjust)
+
+    def num(v):
+        return float(v) if math.isfinite(v) else None
+
+    rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "lag": num(r["lag"][j]), "I": num(r["I"][j]),
+             "p": num(r["p"][j]), "p_adj": num(r["p_adj"][j]), "quadrant": r["quadrant"][j], "cluster": r["cluster"][j]}
+            for j, f in enumerate(idx)]
+    counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("HH", "LL", "HL", "LH", "ns", "isolate")}
+    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
+            "n": len(idx), "missing": len(vals) - len(idx), "w": nbw["w"], "perms": perms, "seed": seed,
+            "alpha": alpha, "adjust": adjust, "counts": counts, "rows": rows, "note": LISA_NOTE}

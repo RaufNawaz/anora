@@ -380,6 +380,22 @@ class Project:
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
 
+    def lisa(self, x, *, unit: str | None = None, **kw) -> dict:
+        """Local Moran's I clusters of one variable (anora.analysis.explore.lisa): per unit its quadrant (HH, LL,
+        HL, LH), pseudo p and adjusted p. x is a key or (key, transform); kw: weights, k, perms, seed, alpha,
+        adjust. Descriptive, not a test. Refused for an outcome the plan blinds."""
+        from anora.analysis import explore as ex
+        from anora.analysis import prereg as pr
+        ctx, _ = self._cache().get()
+        kx, tx = (x, "none") if isinstance(x, str) else tuple(x)
+        if kx in pr.state(self.folder)["blinded"]:
+            raise Refused(f"{kx} is blinded by the plan until it is sealed")
+        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        try:
+            return ex.lisa(ctx, unit, kx, tx, **kw)
+        except ex.ExploreError as e:
+            raise Refused(str(e)) from None
+
     def _entry(self, id_: int | str) -> dict:
         from anora.analysis.log import parse_id
         key = parse_id(id_)            # "12" is the v1 id 12; "rauf-3" an author's

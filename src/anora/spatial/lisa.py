@@ -1,0 +1,61 @@
+"""Local Moran's I (Anselin 1995): where a variable's high or low values sit beside each other.
+
+Row-standardised weights among the units with a value. With z the centred values and m2 = sum(z^2) / n,
+    I_i = z_i * mean_{j in N(i)} z_j / m2              (spdep::localmoran; esda.Moran_Local)
+and each unit's quadrant from the signs of z_i and its spatial lag: HH and LL are clusters of like values,
+HL and LH are units unlike their neighbours. A unit with no neighbour in the sample is an isolate (no I).
+
+Significance by conditional permutation, as GeoDa and PySAL compute it: z_i held fixed, its neighbours'
+values redrawn from the other n - 1 units, the same draws for every unit (one table of perms rows). The
+pseudo p-value is folded: (min(#{I* >= I}, #{I* <= I}) + 1) / (perms + 1). Every unit is a test, so the
+p-values are adjusted for multiplicity (Benjamini-Hochberg by default; Anselin 2019 discusses why the raw
+0.05 overstates clusters). The smallest pseudo p-value is 1 / (perms + 1).
+
+Descriptive: a cluster says where similar values are near each other, not why.
+"""
+from __future__ import annotations
+
+import numpy as np
+from scipy.stats import false_discovery_control
+
+ADJUST = ("fdr", "bonferroni", "none")
+QUADRANTS = ("HH", "LL", "HL", "LH")
+
+
+def local_moran(x, nb: list[list[int]], perms: int = 999, seed: int = 1, alpha: float = 0.05,
+                adjust: str = "fdr") -> dict:
+    """x: n values (no missing); nb[i]: positions of unit i's neighbours. Returns arrays of length n:
+    I, lag (the mean of the neighbours' centred values), p, p_adj (NaN for isolates), quadrant and
+    cluster (the quadrant where p_adj <= alpha, "ns" where not, "isolate" without neighbours)."""
+    if adjust not in ADJUST:
+        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    if not isinstance(perms, int) or not 99 <= perms <= 99999:
+        raise ValueError("perms: a whole number from 99 to 99999")
+    x = np.asarray(x, dtype=np.float64)
+    n = len(x)
+    z = x - x.mean()
+    m2 = float(z @ z) / n
+    deg = np.array([len(a) for a in nb])
+    has = deg > 0
+    lag = np.array([z[a].mean() if len(a) else np.nan for a in nb])
+    I = z * lag / m2 if m2 > 0 else np.full(n, np.nan)
+    quad = np.where(~has, None, np.where(z >= 0, np.where(lag >= 0, "HH", "HL"), np.where(lag < 0, "LL", "LH")))
+    p = np.full(n, np.nan)
+    kmax = int(deg.max()) if n else 0
+    if m2 > 0 and kmax and kmax < n:
+        rng = np.random.default_rng(seed)
+        draws = np.stack([rng.choice(n - 1, kmax, replace=False) for _ in range(perms)])       # perms x kmax
+        for i in np.nonzero(has)[0]:
+            j = draws[:, : deg[i]]
+            j = j + (j >= i)                                         # skip unit i itself
+            sim = z[i] * z[j].mean(axis=1) / m2
+            above = int((sim >= I[i]).sum())
+            p[i] = (min(above, perms - above) + 1) / (perms + 1)
+    ok = ~np.isnan(p)
+    p_adj = p.copy()
+    if ok.any() and adjust == "fdr":
+        p_adj[ok] = false_discovery_control(p[ok])
+    elif adjust == "bonferroni":
+        p_adj[ok] = np.minimum(p[ok] * ok.sum(), 1.0)
+    cluster = np.where(~has, "isolate", np.where(ok & (p_adj <= alpha), quad, "ns"))
+    return {"I": I, "lag": lag, "p": p, "p_adj": p_adj, "quadrant": quad, "cluster": cluster}

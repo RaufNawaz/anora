@@ -67,4 +67,25 @@ def test_server_and_blinding(root, tmp_path):
         assert c.put("/api/plan", headers=W, json=body).status_code == 200
         assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines&y=welfare").status_code == 403
         assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines").status_code == 200
+        assert c.get(f"/api/lisa?unit={sp.FINE_KEY}&x=welfare").status_code == 403
+        r = c.get(f"/api/lisa?unit={sp.FINE_KEY}&x=n_shrines&tf=log1p&perms=199")
+        assert r.status_code == 200 and sum(r.json()["counts"].values()) == r.json()["n"]
+        assert c.get(f"/api/lisa?unit={sp.FINE_KEY}&x=n_shrines&adjust=holm").status_code == 422
         assert pr.state(root)["blinded"] == ["welfare"]
+
+
+def test_lisa(built):
+    ctx = project_context_for(built)
+    r = ex.lisa(ctx, sp.FINE_KEY, "welfare", perms=199, seed=3)
+    vals = [v for v in ctx.tables[sp.FINE_KEY].columns["welfare"] if v is not None]
+    assert r["n"] == len(vals) and len(r["rows"]) == len(vals) and "not why" in r["note"]
+    z = np.array(vals) - np.mean(vals)
+    row = next(x for x in r["rows"] if x["cluster"] != "isolate")
+    zi = row["value"] - np.mean(vals)
+    assert row["I"] == pytest.approx(zi * row["lag"] / (z @ z / len(z)), rel=1e-12)
+    assert ex.lisa(ctx, sp.FINE_KEY, "welfare", perms=199, seed=3) == r
+    assert ex.lisa(ctx, sp.FINE_KEY, "welfare", weights="knn", k=4, perms=199)["w"] == "4 nearest centroids"
+    for kw, msg in (({"adjust": "holm"}, "no adjustment"), ({"weights": "queen"}, "no weights"),
+                    ({"perms": 5}, "perms"), ({"alpha": 2.0}, "alpha")):
+        with pytest.raises(ex.ExploreError, match=msg):
+            ex.lisa(ctx, sp.FINE_KEY, "welfare", **kw)

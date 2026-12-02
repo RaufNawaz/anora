@@ -1,0 +1,57 @@
+"""anora.spatial.lisa: local Moran's I on rook grids, against its definition."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from anora.spatial.lisa import local_moran
+
+
+def rook(w: int, h: int) -> list[list[int]]:
+    return [[(r + dr) * w + c + dc for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
+             if 0 <= r + dr < h and 0 <= c + dc < w] for r in range(h) for c in range(w)]
+
+
+def test_the_statistic_is_its_definition():
+    rng = np.random.default_rng(3)
+    x, nb = rng.normal(size=30), rook(6, 5)
+    out = local_moran(x, nb, perms=99)
+    z = x - x.mean()
+    m2 = (z ** 2).sum() / 30
+    for i in range(30):
+        assert out["I"][i] == pytest.approx(z[i] * np.mean(z[nb[i]]) / m2, rel=1e-12)
+    S0 = 30                                                  # every unit has a neighbour
+    glob = 30 / S0 * sum(z[i] * np.mean(z[nb[i]]) for i in range(30)) / (z ** 2).sum()
+    assert out["I"].sum() / S0 == pytest.approx(glob, rel=1e-12)
+    assert ((out["p"] >= 1 / 100) & (out["p"] <= 0.5 + 1 / 100)).all()
+
+
+def test_a_trend_has_a_low_and_a_high_corner():
+    w = h = 20
+    rng = np.random.default_rng(1)
+    x = np.array([r + c + rng.normal() for r in range(h) for c in range(w)])
+    out = local_moran(x, rook(w, h), perms=999, seed=4)
+    low = [r * w + c for r in range(h) for c in range(w) if r + c <= 4]
+    high = [r * w + c for r in range(h) for c in range(w) if r + c >= 34]
+    assert (out["cluster"][low] == "LL").all() and (out["cluster"][high] == "HH").all()
+    assert not np.isin(out["cluster"], ["HL", "LH"]).any()
+    noise = local_moran(rng.normal(size=w * h), rook(w, h), perms=999, seed=4)
+    assert (noise["cluster"] != "ns").sum() <= 3                # FDR keeps chance clusters rare
+
+
+def test_seeded_isolates_and_adjustments():
+    rng = np.random.default_rng(2)
+    x, nb = rng.normal(size=20), rook(5, 4)
+    a, b = local_moran(x, nb, seed=9), local_moran(x, nb, seed=9)
+    assert np.array_equal(a["p"], b["p"]) and not np.array_equal(a["p"], local_moran(x, nb, seed=10)["p"])
+    nb[0] = []
+    nb[1].remove(0)
+    nb[5].remove(0)
+    out = local_moran(x, nb, adjust="bonferroni")
+    assert out["cluster"][0] == "isolate" and out["quadrant"][0] is None and np.isnan(out["p"][0])
+    assert np.allclose(out["p_adj"][1:], np.minimum(out["p"][1:] * 19, 1))
+    raw = local_moran(x, nb, adjust="none")
+    assert np.array_equal(raw["p_adj"][1:], raw["p"][1:])
+    for bad in ({"adjust": "holm"}, {"perms": 10}):
+        with pytest.raises(ValueError):
+            local_moran(x, nb, **bad)

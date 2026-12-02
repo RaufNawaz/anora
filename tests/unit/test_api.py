@@ -231,6 +231,10 @@ def test_explore_hide_and_blinding(analysed, tmp_path):
     with pytest.raises(Refused, match="welfare is blinded"):
         p.explore("n_shrines", "welfare")
     assert p.explore("n_shrines")["x"]["n"] > 0
+    with pytest.raises(Refused, match="welfare is blinded"):
+        p.lisa("welfare")
+    li = p.lisa(("n_shrines", "log1p"), perms=99)
+    assert li["unit"] == sp.FINE_KEY and li["perms"] == 99 and sum(li["counts"].values()) == li["n"]
 
 
 def test_import_anora_loads_no_data_library():
