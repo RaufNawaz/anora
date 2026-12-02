@@ -2,7 +2,7 @@
 // a wide screen, to the bottom on a narrow one, where they rest at three heights (sheet.ts): a
 // drag on the handle moves between them, and a button steps through them for the keyboard and
 // screen readers.
-import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
+import { useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
 import { ChevronDown, ChevronUp, CircleCheck, OctagonX, TriangleExclamationPoint, X } from "lucide-react";
 import type { Boundaries, CheckResult, CheckRow, StudyArea, UnitCard } from "./api";
 import { altNames, area, capitalise, checkName, count, levelLabel, measureClauses, plural, sortChecks, withArticle } from "./format";
@@ -76,24 +76,91 @@ function useSheetDrag(size: SheetSize | undefined) {
   });
 }
 
-/** A sheet: the drag handle (narrow screens only), the head, and a body that scrolls. */
+/** Every rule of the page's own stylesheets, as one sheet a shadow root can adopt (made once). */
+let ghostSheet: CSSStyleSheet | null = null;
+function pageRules(): CSSStyleSheet {
+  if (ghostSheet) return ghostSheet;
+  ghostSheet = new CSSStyleSheet();
+  const text: string[] = [];
+  for (const s of document.styleSheets) {
+    try {
+      for (const r of s.cssRules) text.push(r.cssText);
+    } catch {
+      /* another origin's sheet: not ours */
+    }
+  }
+  ghostSheet.replaceSync(text.join("\n"));
+  return ghostSheet;
+}
+
+/** A closing sheet slides out from a copy of its dock: React has already let go of the dock, and
+ * the copy lives in a closed shadow root (so no query of the page, the checks' included, finds a
+ * sheet that is gone), inert and hidden from assistive technology. */
+function ghostOut(sheet: HTMLElement | null) {
+  const dock = sheet?.closest<HTMLElement>(".dock");
+  const stage = dock?.parentElement;
+  if (!dock || !stage || !dock.isConnected) return;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || getComputedStyle(dock).position === "static") return;
+  const host = document.createElement("div");
+  host.className = "ghost-host";
+  host.setAttribute("aria-hidden", "true");
+  host.inert = true;
+  const root = host.attachShadow({ mode: "closed" });
+  root.adoptedStyleSheets = [pageRules()];
+  const copy = dock.cloneNode(true) as HTMLElement;
+  for (const el of [copy, ...copy.querySelectorAll("[id]")]) el.removeAttribute("id");
+  copy.classList.add("dock-leaving");
+  // Where the dock was: the page's rules that placed it name ancestors the shadow root has not.
+  const cs = getComputedStyle(dock);
+  for (const k of ["top", "right", "bottom", "left", "width", "maxHeight"] as const) copy.style[k] = cs[k];
+  root.append(copy);
+  stage.append(host);
+  const from = dock.querySelector(".sheet-body");
+  const to = copy.querySelector(".sheet-body");
+  if (from && to) to.scrollTop = from.scrollTop;
+  const done = () => host.remove();
+  copy.addEventListener("animationend", done, { once: true });
+  window.setTimeout(done, 400);
+}
+
+/** A sheet: the drag handle (narrow screens only), the head, and a body that scrolls. A change of
+ * `swap` (a new selection) brings the body in afresh. */
 export function Sheet(props: {
   className: string;
   labelledBy: string;
   busy?: boolean;
   head: ReactNode;
   size?: SheetSize;
+  swap?: string;
   children?: ReactNode;
 }) {
   const drag = useSheetDrag(props.size);
+  const ref = useRef<HTMLElement>(null);
+  // Before React removes the dock (layout cleanups run while it is still in the page).
+  useLayoutEffect(() => {
+    const el = ref.current;
+    return () => ghostOut(el);
+  }, []);
   return (
-    <aside className={`sheet ${props.className}`} aria-labelledby={props.labelledBy} aria-busy={props.busy}>
+    <aside ref={ref} className={`sheet ${props.className}`} aria-labelledby={props.labelledBy} aria-busy={props.busy}>
+      {props.busy && <div className="progress" aria-hidden="true" />}
       {props.size && (
         <div className="sheet-handle" aria-hidden="true" {...drag(true)}><span className="sheet-grip" /></div>
       )}
       <div className="sheet-top" {...(props.size ? drag(false) : {})}>{props.head}</div>
-      {props.children ? <div className="sheet-body">{props.children}</div> : null}
+      {props.children ? <div key={props.swap} className={`sheet-body${props.swap ? " sheet-swap" : ""}`}>{props.children}</div> : null}
     </aside>
+  );
+}
+
+/** Grey shapes where a card's content is coming (its words are said by the title and aria-busy). */
+export function Skeleton(props: { rows?: number }) {
+  return (
+    <div className="skeleton" aria-hidden="true">
+      <span className="sk sk-mid" />
+      <span className="sk sk-short" />
+      {Array.from({ length: props.rows ?? 4 }, (_, i) => <span key={i} className="sk sk-row" />)}
+    </div>
   );
 }
 
@@ -107,6 +174,8 @@ export function SheetHead(props: {
   size?: SheetSize;
   what: string;
   extra?: ReactNode;
+  /** The title still reads "Loading": drawn as a bar. */
+  loading?: boolean;
 }) {
   const next = props.size ? nextSnap(props.size.snap) : null;
   const shrink = next === "peek";
@@ -115,7 +184,7 @@ export function SheetHead(props: {
     <div className="sheet-head">
       <div className="sheet-title">
         <p className="kicker">{props.kicker}</p>
-        <h2 id={props.titleId} tabIndex={-1} ref={props.titleRef}>{props.title}</h2>
+        <h2 id={props.titleId} tabIndex={-1} ref={props.titleRef} className={props.loading ? "is-loading" : undefined}>{props.title}</h2>
         {props.extra}
       </div>
       <div className="sheet-buttons">
@@ -198,7 +267,6 @@ function AltNames(props: { raw: string | null }) {
       <span className="alt-label">Also recorded as </span>
       {names.map((n, i) => (
         <span key={n}>
-          {i > 0 && <span aria-hidden="true">{" · "}</span>}
           <bdi dir="auto">{n}</bdi>
           {i < names.length - 1 && <span className="visually-hidden">,</span>}
         </span>
@@ -236,9 +304,9 @@ export function UnitCardView(props: {
   if (!card) {
     return (
       <Sheet className="card" labelledBy="card-title" busy={props.loading} size={props.size}
-        head={<SheetHead kicker="Unit" title={props.error ? "Not loaded" : "Loading"} titleId="card-title"
+        head={<SheetHead kicker="Unit" title={props.error ? "Not loaded" : "Loading"} titleId="card-title" loading={!props.error}
           titleRef={props.titleRef} closeLabel="Close the card" onClose={props.onClose} size={props.size} what="card" />}>
-        {props.error && <Failure text={`The card could not be loaded: ${props.error}`} onRetry={props.onRetry} />}
+        {props.error ? <Failure text={`The card could not be loaded: ${props.error}`} onRetry={props.onRetry} /> : <Skeleton rows={5} />}
       </Sheet>
     );
   }
@@ -248,7 +316,7 @@ export function UnitCardView(props: {
   const childLabel = ch.level !== null ? levelLabel(ch.level_name, ch.level_name_plural, 2) : null;
   const sharedWith = card.levels_with_this_id.filter((l) => l !== u.level);
   return (
-    <Sheet className="card" labelledBy="card-title" busy={props.loading} size={props.size}
+    <Sheet className="card" labelledBy="card-title" busy={props.loading} size={props.size} swap={`${u.level}:${u.unit_id}`}
       head={<SheetHead kicker={levelName} title={u.name ?? u.unit_id} titleId="card-title" titleRef={props.titleRef}
         closeLabel="Close the card" onClose={props.onClose} size={props.size} what="card"
         extra={<AltNames raw={u.name_alt} />} />}>
@@ -313,11 +381,11 @@ export function CellCardView(props: {
   onClose: () => void;
 }) {
   return (
-    <Sheet className="card" labelledBy="card-title" busy={props.loading} size={props.size}
+    <Sheet className="card" labelledBy="card-title" busy={props.loading} size={props.size} swap={props.id}
       head={<SheetHead kicker={`Hexagon, H3 resolution ${props.res}`} title={props.id} titleId="card-title"
         titleRef={props.titleRef} closeLabel="Close the card" onClose={props.onClose} size={props.size} what="card" />}>
       {props.loading ? (
-        <p className="note">Loading the grid.</p>
+        <><p className="visually-hidden">Loading the grid.</p><Skeleton rows={2} /></>
       ) : props.nearest === null ? (
         <p className="note">This hexagon is not in the frame's grid.</p>
       ) : (
@@ -515,7 +583,7 @@ export function ChecksPanel(props: {
         size={props.size} what="checks" />}>
       <AboutFrame facts={props.facts} />
       {props.error && <Failure text={`The checks could not be loaded: ${props.error}`} onRetry={props.onRetry} />}
-      {!rows && !props.error && <p className="note">Running the checks.</p>}
+      {!rows && !props.error && <><p className="visually-hidden">Running the checks.</p><Skeleton rows={6} /></>}
       {rows && <CheckList rows={rows} />}
       {rows && <p className="note checks-scope">Each check compares the boundary file with itself; no figure
         from outside it is compared.</p>}

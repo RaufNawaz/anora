@@ -625,13 +625,21 @@ async function runOne(browser, size, theme) {
     const off = edges.filter(([, c]) => c !== want);
     if (off.length) fail(ctx, `controls without the control edge ${want}: ${JSON.stringify(off)}`);
     else ok(`controls take the control edge (${want}): ${edges.map(([s]) => s).join(", ")}`);
-    // Design B (Rauf, 1 December 2026): the level tabs have no box; their edge is the title
-    // block's rule under them, in ink (well above 3:1), at least 1 px.
+    // The modern design (1 December 2026): the level tabs are a segmented control; their edge is
+    // the track's own border, at least 1 px, at 3:1 or more against the track's (opaque) fill.
     {
-      const ink = await tokenColour(page, "--rule-heavy");
-      const rule = await page.evaluate(() => { const c = getComputedStyle(document.querySelector(".toolbar")); return { w: parseFloat(c.borderBottomWidth), c: c.borderBottomColor }; });
-      if (!(rule.w >= 1) || rule.c !== ink) fail(ctx, `the level tabs' edge (the toolbar's rule) is ${rule.w}px ${rule.c}; want at least 1px ${ink}`);
-      else ok(`the level tabs stand on the toolbar's ${rule.w}px rule in ${ink}`);
+      const edge = await page.evaluate(() => {
+        const c = getComputedStyle(document.querySelector(".levels"));
+        const g = new OffscreenCanvas(1, 1).getContext("2d");
+        const rgba = (s) => { g.clearRect(0, 0, 1, 1); g.fillStyle = "#000"; g.fillStyle = s; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data]; };
+        const lum = ([r, gg, b]) => { const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(b); };
+        const alpha = (s) => { const m = s.match(/rgba?\(([^)]+)\)/); const p = m ? m[1].split(/[ ,/]+/).filter(Boolean) : []; return p.length === 4 ? parseFloat(p[3]) : 1; };
+        const b = rgba(c.borderTopColor), f = rgba(c.backgroundColor);
+        const [hi, lo] = [lum(b), lum(f)].sort((x, y) => y - x);
+        return { w: parseFloat(c.borderTopWidth), style: c.borderTopStyle, c: c.borderTopColor, bg: c.backgroundColor, opaque: alpha(c.backgroundColor) === 1 && alpha(c.borderTopColor) === 1, ratio: (hi + 0.05) / (lo + 0.05) };
+      });
+      if (!(edge.w >= 1) || edge.style === "none" || !edge.opaque || !(edge.ratio >= 3)) fail(ctx, `the level tabs' edge (the switcher's border) is ${edge.w}px ${edge.style} ${edge.c} on ${edge.bg}, ${edge.ratio.toFixed(2)}:1; want at least 1px, opaque, 3:1`);
+      else ok(`the level tabs' edge: the switcher's ${edge.w}px border ${edge.c} on its fill ${edge.bg}, ${edge.ratio.toFixed(2)}:1`);
     }
     if (basemap === "loaded") {
       const surface = await tokenColour(page, "--surface");

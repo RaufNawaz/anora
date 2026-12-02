@@ -3,11 +3,12 @@
 // generated Stata, R and Python, and running that code on this machine (src/anora/analysis/jobs.py)
 // with its agreement with the result to 1e-6. Every figure is the server's; nothing is computed here
 // but the largest of numbers already shown. Results are worded as associations.
-import { useEffect, useRef, useState } from "react";
-import { Copy, Download } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Check, Copy, Download } from "lucide-react";
 import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
 import { Failure } from "./Panels";
+import { toast } from "./Toasts";
 
 const LANGS: { lang: Lang; name: string }[] = [
   { lang: "stata", name: "Stata" },
@@ -76,6 +77,8 @@ export default function ResultCard(props: {
   /** Distinct hypotheses in the Benjamini-Hochberg family (the whole log, hidden entries too). */
   m: number;
   tools: Tools | null;
+  /** Just run: its rows arrive in order. */
+  fresh?: boolean;
   announce: (t: string) => void;
   onChanged: () => void;
 }) {
@@ -94,8 +97,11 @@ export default function ResultCard(props: {
   const when = String(e.ts).replace("T", " ").slice(0, 19);
 
   return (
-    <article className="offprint" aria-labelledby="cj-result-title">
-      <p className="kicker">Test #{e.id} · {capitalise(unit?.plural ?? e.unit)} · {pois ? "Poisson" : "OLS"} · recorded {when} UTC</p>
+    <article className={`offprint${props.fresh ? " cj-fresh" : ""}`} aria-labelledby="cj-result-title">
+      <p className="kicker">
+        <span className="tag">Test #{e.id}</span><span className="tag">{capitalise(unit?.plural ?? e.unit)}</span>
+        <span className="tag">{pois ? "Poisson" : "OLS"}</span><span className="tag">recorded {when} UTC</span>
+      </p>
       {e.cleared && <p className="note cj-hidden-note">Hidden in the log; still counted in the Benjamini–Hochberg family.</p>}
 
       <section className="cj-hypothesis" aria-labelledby="cj-hyp-title">
@@ -202,7 +208,7 @@ function ResultTable(props: { e: Entry; names: string[]; cls: boolean; pois: boo
               const x = t.role === "x";
               const pk = largest(t.pK ?? []);
               return (
-                <tr key={j} className={x ? "cj-x" : undefined}>
+                <tr key={j} className={x ? "cj-x" : undefined} style={{ "--i": j } as CSSProperties}>
                   <th scope="row">{names[j]}{t.role === "c" ? <span className="muted"> control</span> : null}</th>
                   <td className="num">{fn(t.b, 4)}</td>
                   <td className="num">{fn(cls ? t.seC : t.seR, 4)}</td>
@@ -357,16 +363,19 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
               ))}
             </div>
             {codeError ? <Failure text={codeError} /> : (
-              <pre className="cj-codeblock" tabIndex={0} aria-label={`${name} code`}><code>{code[lang] ?? `Writing the ${name} code…`}</code></pre>
+              <pre className="cj-codeblock" tabIndex={0} aria-label={`${name} code`} aria-busy={code[lang] === undefined}><code>{code[lang] ?? `Writing the ${name} code…`}</code></pre>
             )}
             <div className="cj-actions">
               <button type="button" className="btn btn-small" disabled={code[lang] === undefined}
                 onClick={() => {
                   navigator.clipboard?.writeText(code[lang] ?? "").then(() => {
                     setCopied(true);
+                    window.setTimeout(() => setCopied(false), 1800);
                     props.announce(`The ${name} code is copied.`);
                   }, () => props.announce("The browser did not allow copying; select the code instead."));
-                }}><Copy size={14} aria-hidden="true" /> {copied ? "Copied" : `Copy ${name}`}</button>
+                }}>{copied
+                  ? <span key="done" className="cj-copied"><Check size={14} aria-hidden="true" /> Copied</span>
+                  : <><Copy size={14} aria-hidden="true" /> Copy {name}</>}</button>
               <a className="btn btn-small" href={codeUrl(e.id, lang, true)} download>
                 <Download size={14} aria-hidden="true" /> Download {name}</a>
             </div>
@@ -406,6 +415,7 @@ function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => v
       if (done.state === "failed") setErrors((x) => ({ ...x, [lang]: done.error ?? "the run failed" }));
       const r = done.result as RunResult | null;
       props.announce(r?.ok ? `${name} agrees to 1e-6.` : `${name}: ${r?.error ?? "the estimates differ"}.`);
+      toast(r?.ok ? `Test #${e.id}: ${name} agrees to 1e-6` : `Test #${e.id}: ${name} ${r?.error ? "did not finish" : "differs"}`, !!r?.ok);
       setJobs((x) => ({ ...x, [lang]: undefined }));
       props.onChanged();
     } catch (err) {
@@ -432,6 +442,7 @@ function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => v
                 {busy ? (j!.state === "queued" ? `queued${j!.ahead ? `, ${j!.ahead} ahead` : ""}` : `${j!.seconds ?? 0} s`) : ""}
               </span>
             </div>
+            {busy && <div className="progress" aria-hidden="true" />}
             {why && <p className="note">{why}</p>}
             {errors[lang] && <Failure text={capitalise(errors[lang]!)} />}
             {res && !busy && <RunTable r={res} name={name} />}
@@ -456,6 +467,7 @@ function RunTable(props: { r: RunResult; name: string }) {
   return (
     <div className="cj-run-result">
       <p className={r.ok ? "cj-agrees" : "error"}>
+        {r.ok && <Check size={15} aria-hidden="true" style={{ alignSelf: "center", flex: "none" }} />}
         {r.ok
           ? `${props.name} agrees to ${r.tolerance.toExponential(0)} (largest relative difference ${rel(r.worst ?? null)}; N = ${r.n}; ${r.seconds} s).`
           : `${props.name} differs: ${(r.problems ?? []).join("; ")}.`}

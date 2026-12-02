@@ -12,7 +12,8 @@ import { Download, Upload } from "lucide-react";
 import { api, type Codebook, type Dataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
-import { CheckList, Failure, Sheet, SheetHead, type SheetSize } from "./Panels";
+import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
+import { toast } from "./Toasts";
 import "./data.css";
 
 /** The number of quantile classes the map draws. */
@@ -390,6 +391,7 @@ export function DataSheet(props: {
     props.onDatasets();
     setStep({ kind: "imported", key, table });
     props.announce(table.failed ? "Not imported: a check failed." : "Imported. The checks are listed.");
+    toast(table.failed ? `${key}: not imported, a check failed` : `${key} imported: ${plural(table.rows.length, "key")}`, !table.failed);
   }
 
   /** Review a dataset already in the project: match its own pinned file again (saved verdicts
@@ -506,7 +508,7 @@ function DatasetList(props: {
   onRetry: () => void;
 }) {
   if (props.error) return <Failure text={`The datasets could not be listed: ${props.error}`} onRetry={props.onRetry} />;
-  if (!props.datasets) return <p className="note">Listing the datasets.</p>;
+  if (!props.datasets) return <><p className="visually-hidden">Listing the datasets.</p><Skeleton rows={2} /></>;
   if (!props.datasets.length) return <p className="note">No dataset has been added to this project yet.</p>;
   return (
     <section className="datasets" aria-labelledby="datasets-title">
@@ -516,7 +518,7 @@ function DatasetList(props: {
         const state = d.layer ? "imported" : d.unresolved ? `${plural(d.unresolved, "key")} to decide` : d.failed ? "a check FAILed" : "not imported";
         return (
           <article key={d.key} className="dataset">
-            <h4>{d.key} <span className="muted">· {d.file}</span></h4>
+            <h4>{d.key} <span className="muted">{d.file}</span></h4>
             <p className="note">{capitalise(props.levelText(d.level, true))} by {d.by} ({d.key_column}); {plural(d.rows, "row")};
               {" "}{count(exact)} exact, {count(d.matches.confirmed ?? 0)} confirmed, {count(d.matches.rejected ?? 0)} left out; {state}.</p>
             {d.layer ? (

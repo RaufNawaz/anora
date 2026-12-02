@@ -241,8 +241,9 @@ async function runOne(browser, size, theme) {
       const missing = [COLUMN, "Quantile classes", "No data", `${want.noData}`, "pak_districts_test_values.csv", ...want.text].filter((t) => !legend.includes(t));
       if (missing.length) fail(ctx, `${when}: legend "${legend}" lacks ${JSON.stringify(missing)}`);
       else ok(`${when}: legend "${legend}"`);
-      const font = await page.evaluate(() => getComputedStyle(document.querySelector(".legend")).fontFamily);
-      if (!/Source Serif 4/.test(font)) fail(ctx, `legend set in ${font}`);
+      // The legend is set in the app's own face (the modern design: one family throughout).
+      const font = await page.evaluate(() => [getComputedStyle(document.querySelector(".legend")).fontFamily, getComputedStyle(document.body).fontFamily]);
+      if (font[0] !== font[1]) fail(ctx, `legend set in ${font[0]}; the page in ${font[1]}`);
       const swatch = await page.evaluate(() => getComputedStyle(document.querySelector(".legend .swatch-none")).backgroundImage);
       if (!/repeating-linear-gradient/.test(swatch)) fail(ctx, `the legend's no-data swatch is not hatched: ${swatch}`);
     };

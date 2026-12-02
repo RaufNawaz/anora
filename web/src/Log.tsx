@@ -63,7 +63,8 @@ export default function Log(props: {
               const head = (
                 <>
                   <span className="cj-log-statement">{e.statement || "(no statement)"}</span>
-                  <br /><span className="muted">{unitName(e.unit)} · {e.spec.model === "poisson" ? "Poisson" : "OLS"} · {e.ts.slice(0, 10)}</span>
+                  <span className="cj-log-meta"><span className="tag">{unitName(e.unit)}</span>
+                    <span className="tag">{e.spec.model === "poisson" ? "Poisson" : "OLS"}</span><span className="tag">{e.ts.slice(0, 10)}</span></span>
                 </>
               );
               const actions = (rowSpan?: number) => (
@@ -76,13 +77,13 @@ export default function Log(props: {
               return (
                 <tbody key={e.id} className={e.cleared ? "cj-cleared" : undefined}>
                   {e.error ? (
-                    <tr><th scope="row" className="num">{e.id}</th><td colSpan={6}>{head}<br /><span className="muted">not estimated: {e.error}</span></td>{actions()}</tr>
+                    <tr><th scope="row" className="num">{e.id}</th><td colSpan={6}>{head}<span className="muted">not estimated: {e.error}</span></td>{actions()}</tr>
                   ) : xs.map(({ t, j }, i) => {
                     const g = signVerdict(t);
                     return (
                       <tr key={j}>
                         {i === 0 && <th scope="row" className="num" rowSpan={xs.length}>{e.id}{e.cleared ? <><br /><span className="muted">hidden</span></> : null}</th>}
-                        <td>{i === 0 ? <>{head}<br /></> : null}<span className="cj-term">{e.names?.[j]}</span></td>
+                        <td>{i === 0 ? head : null}<span className="cj-term">{e.names?.[j]}</span></td>
                         <td className="num">{t.sign === "0" ? "none" : t.sign === "+" ? "+" : "−"}</td>
                         <td className="num">{fn(t.b)}</td>
                         <td className="num">{fp(t.pH)}</td>

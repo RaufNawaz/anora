@@ -1,137 +1,171 @@
 /*
- * Anora's colours and type, in one place.
+ * Anora's colours, type, shape and motion, in one place.
  *
- * Direction B, "Working paper" (chosen 1 December 2026): neutral greys, one blue-black ink for
- * links, selection, focus and the pressed tab; Source Serif 4 for the text (the frame's title, the
- * sheets, the source line) and Source Sans 3 for the controls. Change them here and nowhere else:
- * the components and the map read only these custom properties.
+ * "Modern" (1 December 2026, replacing direction B): cool neutrals, one azure accent for
+ * selection, focus and the active control (the level switcher's pill is the one bold element);
+ * Geist for everything, with tabular figures where figures are compared. Change them
+ * here and nowhere else: the components and the map read only these custom properties.
  *
  * The dark theme is one block, keyed on data-theme="dark" on the root element: theme.ts (and a
  * script in index.html, before the first paint) always sets data-theme to the resolved theme,
  * the system's until the reader picks one.
  *
  * Contrast (WCAG 2.x, measured for the pairs used; AA needs 4.5 for text, 3 for non-text marks):
- *   light  text on surface 16.60, on bg 15.20, on sunk 14.66; muted 6.62 / 6.07 / 5.85;
- *          link (blue-black) 8.67 / 7.95 / 7.66; warn 6.28 / 5.75 / 5.54; the FAIL badge 16.60;
- *          control edge 3.70 / 3.39 / 3.27; map labels 6.82 on their halo, 5.45 on the water
- *   dark   text on surface 13.24, on bg 14.38, on sunk 14.78; muted 6.91 / 7.51 / 7.72;
- *          link 9.01 / 9.79 / 10.06; warn 7.34 / 7.98 / 8.19; the FAIL badge 14.38;
- *          control edge 3.87 / 4.21 / 4.32; map labels 6.57 on their halo, 7.37 on the water
+ *   light  text on surface 18.78, on sunk 17.2; muted 6.05 / 5.54; accent (links) 5.63 / 5.16;
+ *          white on the accent pill 5.63; pass 4.69 and warn 5.67 on their tints; FAIL 5.66;
+ *          control edge 3.10 on the control's own fill; map labels 6.23 on the land, 5.01 on water.
+ *          Over the map, before the blur averages it, on the darkest map pixel: the chrome's glass
+ *          (86 % surface) keeps muted text at 4.62, text at 14.36; the sheets' and the legend's (94 %)
+ *          muted 5.42, the accent 5.04.
+ *   dark   text on surface 14.89; muted 6.99 on surface, 7.43 on sunk; accent 6.99; dark text on
+ *          the accent pill 7.64; pass 7.46, warn 7.58 on their tints; FAIL 6.95; control edge 3.77;
+ *          map labels 6.91 on the land, 7.58 on water; on the glass over the brightest map pixel
+ *          muted text 4.84 (chrome) and 6.04 (sheets), the accent 6.04.
  */
 
 :root {
-  /* the palette: paper, margin, ink, graphite, rule, blue-black */
-  --paper: #fdfdfc;
-  --margin: #f3f3f1;
-  --ink: #1b1d20;
-  --graphite: #575c63;
-  --rule: #d9dbdd;
-  --blueblack: #1e4a86;
+  /* neutrals, cool */
+  --bg: #e9ecf0;
+  --surface: #ffffff;
+  --surface-sunk: #f4f5f7;
+  --surface-hover: #eef0f3;
+  --glass: rgb(255 255 255 / 0.86);
+  --glass-sheet: rgb(255 255 255 / 0.94);
+  --text: #0f1216;
+  --text-muted: #5b6372;
+  --border: #e3e6eb;               /* hairlines and dividers */
+  --border-strong: #c9ced6;
+  --border-control: #8a93a2;       /* a control's edge (input, button, the level track): 3.10 on its fill */
+  --border-raised: rgb(15 18 22 / 0.08); /* the edge of a panel floating over the map */
+  --rule-heavy: var(--text);
 
-  /* derived, light theme */
-  --bg: var(--margin);
-  --surface: var(--paper);
-  --surface-sunk: #efefec;
-  --text: var(--ink);
-  --text-muted: var(--graphite);
-  --border: var(--rule);           /* dividers */
-  --border-strong: #9a9fa5;
-  --border-control: #7f848b;       /* a control's edge (input, button) */
-  --border-raised: #c9ccd0;        /* the edge of a panel floating over the map */
-  --rule-heavy: var(--ink);        /* booktabs: the rules above and below a table, the title block's rule */
-  --link: var(--blueblack);
-  --focus: var(--blueblack);
-  --pass: var(--ink);
-  --warn: #8a5200;
-  --fail-bg: var(--ink);
-  --fail-text: var(--paper);
-  --shadow: 0 1px 1px rgb(20 22 25 / 0.05), 0 3px 12px rgb(20 22 25 / 0.07);
-  --shadow-sheet: 0 1px 1px rgb(20 22 25 / 0.05), 0 8px 24px -6px rgb(20 22 25 / 0.16);
+  /* the one accent: azure */
+  --accent: #0b62d6;
+  --accent-text: #ffffff;          /* words on the accent */
+  --accent-soft: rgb(11 98 214 / 0.1);
+  --link: var(--accent);
+  --focus: var(--accent);
 
-  /* the map (read by MapView and basemap.ts through getComputedStyle) */
-  --map-plain: #f4f4f2;            /* the basemap's land, and the background when it is unavailable */
-  --map-water: #d8dcdf;            /* darker than the land, so the coast shows */
-  --map-ice: #fbfbfa;              /* glaciers and ice shelves: a shade whiter than the land */
-  --map-label: #50555c;            /* place and sea names */
-  --map-label-halo: #f4f4f2;       /* their halo: the land colour */
-  --map-fill: var(--blueblack);
+  /* status: never by colour alone (each has its icon and its word) */
+  --pass: #13795b;
+  --pass-bg: #e7f2ef;
+  --warn: #8f4b00;
+  --warn-bg: #f6ece0;
+  --fail-bg: #c42b1c;
+  --fail-text: #ffffff;
+
+  /* shadows: a ring for the edge, then two soft layers; deeper for sheets than for controls */
+  --shadow-1: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 1px rgb(16 24 40 / 0.03);
+  --shadow: 0 0 0 1px rgb(16 24 40 / 0.05), 0 2px 4px rgb(16 24 40 / 0.05), 0 8px 24px -6px rgb(16 24 40 / 0.14);
+  --shadow-sheet: 0 0 0 1px rgb(16 24 40 / 0.05), 0 4px 10px rgb(16 24 40 / 0.05), 0 24px 56px -12px rgb(16 24 40 / 0.24);
+  --blur: saturate(1.6) blur(16px);
+
+  /* the map (read by MapView and basemap.ts through getComputedStyle: hex only) */
+  --map-plain: #f3f4f6;            /* the basemap's land, and the background when it is unavailable */
+  --map-water: #d6dde6;            /* darker than the land, so the coast shows */
+  --map-ice: #fafbfc;              /* glaciers and ice shelves: a shade whiter than the land */
+  --map-label: #535b68;            /* place and sea names */
+  --map-label-halo: #f3f4f6;       /* their halo: the land colour */
+  --map-fill: #0b62d6;
   --map-fill-opacity: 0.05;
   --map-fill-hover-opacity: 0.16;
-  --map-line: #2a2d31;
+  --map-line: #2a2f37;
   --map-line-opacity: 0.6;         /* the peak: admin lines fade to half of it at zoom 4 */
-  --map-select: var(--blueblack);
-  /* White, so the blue-black selection is parted from the grey outlines around it at country zoom. */
+  --map-select: #0b62d6;
+  /* White, so the azure selection is parted from the grey outlines around it at country zoom. */
   --map-select-casing: #ffffff;
 
-  /* The data palette: one hue (ochre to umber, away from the blue-black selection), five classes,
-     lowest first. Checked with the dataviz validator (--ordinal) on --map-plain: lightness
-     monotone, adjacent steps 1.50-1.60:1 apart, the lowest class 2.09:1 on the land and the
-     highest 12.23:1, the two ends 5.84:1 apart. Dark: its own steps, the lowest nearest the paper
-     (2.82:1 to 12.55:1 on the dark land; ends 4.45:1; adjacent 1.36-1.58:1). Units with no value
-     are hatched in --data-none (6.12:1 light, 6.99:1 dark), never filled. */
+  /* The data palette: one warm hue (amber to umber, away from the azure selection), five
+     classes, lowest first. Lightness monotone, adjacent steps 1.50-1.60:1 apart, the two ends
+     5.84:1 apart (dark: ends 4.45:1, adjacent 1.36-1.58:1). Units with no value are hatched in
+     --data-none (5.50:1 on the land, 6.93:1 dark), never filled. */
   --data-1: #dc9f4c;
   --data-2: #c07a2c;
   --data-3: #9c5819;
   --data-4: #743c10;
   --data-5: #4a2507;
-  --data-none: #575c63;            /* the hatch's lines: graphite */
+  --data-none: #5b6372;
   --data-opacity: 0.88;
 
-  /* type: Source Sans 3 for controls, Source Serif 4 for reading (both bundled: main.tsx) */
-  --font: "Source Sans 3 Variable", system-ui, "Segoe UI", sans-serif;
-  --font-text: "Source Serif 4 Variable", Georgia, "Times New Roman", serif;
-  --fs-xs: 0.75rem;     /* 12  captions, counts */
+  /* type (bundled: main.tsx) */
+  --font: "Geist Variable", system-ui, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --fs-xs: 0.75rem;     /* 12  counts, captions */
   --fs-sm: 0.8125rem;   /* 13  controls, notes */
   --fs-md: 0.875rem;    /* 14  UI body */
-  --fs-text: 0.9375rem; /* 15  reading text in the sheets */
-  --fs-lg: 1.1875rem;   /* 19  the frame's title */
-  --fs-xl: 1.5rem;      /* 24  a unit's name */
-  --lh: 1.45;
+  --fs-text: 0.875rem;  /* 14  reading text in the sheets */
+  --fs-lg: 0.9375rem;   /* 15  the frame's title */
+  --fs-xl: 1.25rem;     /* 20  a sheet's title */
+  --lh: 1.5;
 
-  --radius-sm: 2px;
-  --radius: 4px;
-  --radius-lg: 4px;
+  /* shape: one radius family */
+  --radius-sm: 6px;     /* inner pieces: the level pill, tags */
+  --radius: 8px;        /* controls */
+  --radius-lg: 14px;    /* panels and sheets */
+  --radius-pill: 999px; /* the checks chip, status badges */
   --gap: 12px;
   --control-h: 32px;
   --header-h: 52px;
+  --inset: 16px;        /* panels floating over the map, from its edge */
+
+  /* motion: answers an action and shows what changed; app.css turns it all off under
+     prefers-reduced-motion */
+  --dur-1: 120ms;       /* hover, press, small swaps */
+  --dur-2: 180ms;       /* panels in and out, cross-fades */
+  --dur-3: 260ms;       /* travel: the level pill, the phone sheet */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
 
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  /* the same paper at night: neutral, not navy */
-  --paper: #1d1f22;
-  --margin: #161719;
-  --ink: #e8e6e1;
-  --graphite: #a4a8ae;
-  --rule: #34373b;
-  --blueblack: #a9c1e6;
+  --bg: #0b0d10;
+  --surface: #15181d;
+  --surface-sunk: #0f1115;
+  --surface-hover: #1d2128;
+  --glass: rgb(21 24 29 / 0.86);
+  --glass-sheet: rgb(21 24 29 / 0.94);
+  --text: #e8ebf0;
+  --text-muted: #9aa3b2;
+  --border: #262b33;
+  --border-strong: #353c47;
+  --border-control: #6b7482;
+  --border-raised: rgb(255 255 255 / 0.07);
 
-  --surface-sunk: #131416;
-  --border-strong: #6b7077;
-  --border-control: #767b82;
-  --border-raised: #3d4045;
-  --rule-heavy: #9a9ea4;
-  --warn: #d9a35a;
-  --fail-text: var(--margin);
-  --shadow: 0 0 0 1px rgb(0 0 0 / 0.4), 0 6px 18px rgb(0 0 0 / 0.45);
-  --shadow-sheet: 0 0 0 1px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.5);
+  --accent: #66a3ff;
+  --accent-text: #0b0d10;
+  --accent-soft: rgb(102 163 255 / 0.14);
 
-  --map-plain: #1c1e21;
-  --map-water: #111214;
-  --map-ice: #26292d;              /* the dark style drew glaciers near-black, darker than its water */
-  --map-label: #9ea3a8;
-  --map-label-halo: #1c1e21;
-  --map-fill-opacity: 0.1;
-  --map-fill-hover-opacity: 0.24;
-  --map-line: #e8e6e1;
+  --pass: #5fd39b;
+  --pass-bg: #1d302c;
+  --warn: #f0b660;
+  --warn-bg: #332c23;
+  --fail-bg: #ff6b5e;
+  --fail-text: #1a0805;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 2px 6px rgb(0 0 0 / 0.35), 0 10px 28px -6px rgb(0 0 0 / 0.55);
+  --shadow-sheet: 0 0 0 1px rgb(255 255 255 / 0.06), 0 6px 14px rgb(0 0 0 / 0.35), 0 28px 60px -12px rgb(0 0 0 / 0.7);
+
+  --map-plain: #16191e;
+  --map-water: #0c0e12;
+  --map-ice: #23272e;              /* the dark style drew glaciers near-black, darker than its water */
+  --map-label: #9aa3b0;
+  --map-label-halo: #16191e;
+  --map-fill: #66a3ff;
+  --map-fill-opacity: 0.08;
+  --map-fill-hover-opacity: 0.22;
+  --map-line: #e6e9ee;
   --map-line-opacity: 0.42;
-  --map-select-casing: #0b0c0d;
+  --map-select: #66a3ff;
+  --map-select-casing: #0b0d10;
   --data-1: #8f5719;
   --data-2: #b5762b;
   --data-3: #d4963f;
   --data-4: #ebb86c;
   --data-5: #f8dca6;
-  --data-none: #a4a8ae;
+  --data-none: #9aa3b2;
   color-scheme: dark;
 }

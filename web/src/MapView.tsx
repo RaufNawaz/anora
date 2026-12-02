@@ -405,6 +405,9 @@ export default function MapView(p: Props) {
   const cancelLater = useRef<(() => void) | null>(null);
   /** MapLibre frames rendered, for the test hook. */
   const renders = useRef(0);
+  /** The choropleth's share of its opacity (0 to 1): a column just drawn fades in. */
+  const dataFade = useRef(1);
+  const fadeFrame = useRef(0);
   const latest = useRef(p);
   latest.current = p;
   /** Bumped after every basemap change, so deck.gl layers are rebuilt with the theme's colours. */
@@ -491,7 +494,7 @@ export default function MapView(p: Props) {
       });
       expr.push(TRANSPARENT);
       map.setPaintProperty(fillOf(n), "fill-color", (expr.length > 3 ? expr : TRANSPARENT) as ExpressionSpecification);
-      map.setPaintProperty(fillOf(n), "fill-opacity", ["case", HOVER, 1, cssNum("--data-opacity", 0.88)]);
+      map.setPaintProperty(fillOf(n), "fill-opacity", ["case", HOVER, 1, cssNum("--data-opacity", 0.88) * dataFade.current]);
       return;
     }
     map.setPaintProperty(fillOf(n), "fill-color", cssVar("--map-fill"));
@@ -1167,10 +1170,28 @@ export default function MapView(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.allGeometry, p.geometry, p.context, p.level]);
 
-  // A dataset chosen, changed or cleared.
+  // A dataset chosen, changed or cleared. A column just drawn fades in over about 300 ms (its
+  // fill colours are a data expression, which MapLibre does not transition, so the opacity is
+  // stepped here, a frame at a time, and then the map is still again).
   useEffect(() => {
     const map = mapRef.current;
+    cancelAnimationFrame(fadeFrame.current);
+    const ch = p.choropleth;
+    dataFade.current = ch && !prefersReducedMotion() ? 0 : 1;
     if (map) syncChoropleth(map);
+    if (!map || dataFade.current === 1 || !ch) return;
+    const t0 = performance.now();
+    const step = () => {
+      const k = Math.min(1, (performance.now() - t0) / 300);
+      dataFade.current = 1 - (1 - k) ** 3;
+      if (mapRef.current === map && styleReady.current && map.getLayer(fillOf(ch.level))) paintFill(map, ch.level);
+      if (k < 1) fadeFrame.current = requestAnimationFrame(step);
+    };
+    fadeFrame.current = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(fadeFrame.current);
+      dataFade.current = 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.choropleth]);
 

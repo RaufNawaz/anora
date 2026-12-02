@@ -11,7 +11,7 @@ import { X } from "lucide-react";
 import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type Spec, type SpecVar, type Tools, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import Log from "./Log";
-import { Failure, Sheet, SheetHead, type SheetSize } from "./Panels";
+import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";
 import "./conjecture.css";
 
@@ -69,6 +69,8 @@ export function ConjectureSheet(props: {
   const [logError, setLogError] = useState<string | null>(null);
   const [tools, setTools] = useState<Tools | null>(null);
   const [shown, setShown] = useState<number | null>(null);
+  /** The test just run: its result's rows arrive in order, once. */
+  const [fresh, setFresh] = useState<number | null>(null);
   const body = useRef<HTMLDivElement>(null);
 
   const loadVars = () => {
@@ -90,11 +92,15 @@ export function ConjectureSheet(props: {
 
   const entry = log?.entries.find((e) => e.id === shown) ?? null;
   const title = view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : entry ? `Test #${entry.id}` : "Result";
-  const kicker = log ? `Conjectures · ${log.n} in the log` : "Conjectures";
+  const kicker = log ? `Conjectures: ${count(log.n)} in the log` : "Conjectures";
 
   function open(id: number) {
     setShown(id);
     setView("result");
+  }
+  function go(v: View) {
+    setFresh(null);
+    setView(v);
   }
 
   return (
@@ -103,28 +109,32 @@ export function ConjectureSheet(props: {
         closeLabel="Close the conjectures sheet" onClose={props.onClose} size={props.size} what="conjectures sheet"
         extra={
           <div className="cj-views" role="group" aria-label="Show">
-            <button type="button" className="cj-view" aria-pressed={view === "test"} onClick={() => setView("test")}>Test</button>
-            <button type="button" className="cj-view" aria-pressed={view === "result"} disabled={!entry} onClick={() => setView("result")}>
+            <button type="button" className="cj-view" aria-pressed={view === "test"} onClick={() => go("test")}>Test</button>
+            <button type="button" className="cj-view" aria-pressed={view === "result"} disabled={!entry} onClick={() => go("result")}>
               Result{entry ? ` #${entry.id}` : ""}</button>
-            <button type="button" className="cj-view" aria-pressed={view === "log"} onClick={() => setView("log")}>
+            <button type="button" className="cj-view" aria-pressed={view === "log"} onClick={() => go("log")}>
               Log <span className="num">{log ? count(log.n) : ""}</span></button>
           </div>
         } />}>
       <div ref={body}>
-        {view === "test" && (varsError
-          ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
-          : !vars ? <p className="note">Reading the project's variables.</p>
-            : <ConjectureForm vars={vars} announce={props.announce}
-              onRan={(id) => {
-                void loadLog().then(() => open(id));
-              }} />)}
-        {view === "result" && entry && vars && log && (
-          <ResultCard entry={entry} vars={vars} m={log.m} tools={tools} announce={props.announce} onChanged={() => void loadLog()} />
-        )}
-        {view === "log" && (logError
-          ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
-          : !log ? <p className="note">Reading the log.</p>
-            : <Log log={log} vars={vars} announce={props.announce} onOpen={open} onChanged={() => void loadLog()} />)}
+        <div key={view === "result" ? `result-${shown}` : view} className="cj-pane">
+          {view === "test" && (varsError
+            ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
+            : !vars ? <><p className="visually-hidden">Reading the project's variables.</p><Skeleton rows={5} /></>
+              : <ConjectureForm vars={vars} announce={props.announce}
+                onRan={(id) => {
+                  setFresh(id);
+                  void loadLog().then(() => open(id));
+                }} />)}
+          {view === "result" && entry && vars && log && (
+            <ResultCard entry={entry} vars={vars} m={log.m} tools={tools} fresh={fresh === entry.id}
+              announce={props.announce} onChanged={() => void loadLog()} />
+          )}
+          {view === "log" && (logError
+            ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
+            : !log ? <><p className="visually-hidden">Reading the log.</p><Skeleton rows={4} /></>
+              : <Log log={log} vars={vars} announce={props.announce} onOpen={(id) => { setFresh(null); open(id); }} onChanged={() => void loadLog()} />)}
+        </div>
       </div>
     </Sheet>
   );
@@ -406,6 +416,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
           {busy ? "Running…" : "Record and test"}</button>
       </div>
       <div id="cj-validity" className="cj-validity" role="status" aria-live="polite">
+        {busy && <div className="progress" aria-hidden="true" />}
         {busy && job && <p className="note">{job.state === "queued" ? `Queued${job.ahead ? ` (${job.ahead} ahead)` : ""}.` : `Running: ${job.seconds ?? 0} s.`}
           {spec.unit === "hex" ? " Hexagon-level tests take minutes." : ""}</p>}
         {!busy && todo.length > 0 && <p className="note">Still to do: {todo.join("; ")}.</p>}

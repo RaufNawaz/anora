@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Moon, Sigma, Sun } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Hexagon, Layers, ListChecks, MapPin, Moon, Plus, Search, Sigma, Sun, TableProperties } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, SERVER_DID_NOT_ANSWER, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { ConjectureSheet } from "./Conjecture";
@@ -8,7 +8,9 @@ import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, 
 import { readHash, writeHash, type LevelKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
 import { CellCardView, ChecksPanel, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
+import Palette, { MAC, type PaletteItem } from "./Palette";
 import { SNAPS, snapHeights, type Snap } from "./sheet";
+import Toasts from "./Toasts";
 import Tooltip, { type TooltipHandle } from "./Tooltip";
 import { useTheme } from "./theme";
 import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
@@ -59,6 +61,11 @@ function isNarrow(): boolean {
 
 function isSingle(): boolean {
   return window.matchMedia?.(SINGLE).matches ?? false;
+}
+
+/** How long the phone's sheet takes to glide to a new height (app.css: --dur-3), else 0. */
+function glideMs(): number {
+  return isNarrow() && !(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false) ? 280 : 0;
 }
 
 /** Run `fn` when the browser is idle (or after a short wait where it cannot say); returns a cancel. */
@@ -148,6 +155,7 @@ export default function App() {
   const [said, setSaid] = useState("");
   const [dataOpen, setDataOpen] = useState(false);
   const [cjOpen, setCjOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   /** A render with nothing else changed, so the effect that fits to the selection runs. */
   const [, nudge] = useState(0);
 
@@ -162,6 +170,7 @@ export default function App() {
   const cjButton = useRef<HTMLButtonElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLElement>(null);
+  const levelsEl = useRef<HTMLDivElement>(null);
   const view = useRef<{ center?: [number, number]; zoom?: number }>({ center: initial.center, zoom: initial.zoom });
   /** Fit the map to the selection once its card is ready; move focus to the card's title then. */
   const pendingFit = useRef(false);
@@ -439,7 +448,8 @@ export default function App() {
     const pad = { top: 32, right: 32, bottom: 32, left: 32 };
     if (isNarrow()) {
       Object.assign(pad, { top: 24, right: 24, left: 24, bottom: 24 });
-      const sheet = s.querySelector(".dock .sheet");
+      // The dock, not the sheet: the sheet may still be sliding in (a transform).
+      const sheet = s.querySelector(".dock");
       if (sheet) pad.bottom = Math.round(r.bottom - sheet.getBoundingClientRect().top) + 24;
     } else {
       const right = s.querySelector(".dock-right");
@@ -550,7 +560,15 @@ export default function App() {
     sheetsBefore.current = { checksOpen, snap, selection };
     if (!selection || !sameSelection(prev.selection, selection) || pendingFit.current) return;
     const grew = isNarrow() && SNAPS.indexOf(snap) > SNAPS.indexOf(prev.snap);
-    if (grew || prev.checksOpen !== checksOpen) centreSelection();
+    if (!grew && prev.checksOpen === checksOpen) return;
+    // Measured once the phone's sheet has glided to its new height.
+    const wait = grew ? glideMs() : 0;
+    if (!wait) {
+      centreSelection();
+      return;
+    }
+    const t = window.setTimeout(centreSelection, wait);
+    return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checksOpen, snap, selection]);
 
@@ -742,6 +760,13 @@ export default function App() {
   onKey.current = (e) => {
     if (e.defaultPrevented) return;
     const t = e.target instanceof Element ? e.target : null;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      setPaletteOpen((o) => !o);
+      return;
+    }
+    // The palette is a modal dialog: its keys are its own.
+    if (t?.closest("dialog")) return;
     if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const typing = t?.closest("input, textarea, select, [contenteditable='true']");
       if (!typing && findInput.current) {
@@ -788,6 +813,30 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.basemap = basemap;
   }, [basemap]);
+
+  // Where the pressed level is, which CSS cannot measure: the switcher's pill slides there.
+  const shell = project !== null && level !== null;
+  useLayoutEffect(() => {
+    const box = levelsEl.current;
+    if (!box) return;
+    const place = () => {
+      const b = box.querySelector<HTMLElement>('.level-btn[aria-pressed="true"]');
+      if (!b) return;
+      box.style.setProperty("--pill-x", `${b.offsetLeft}px`);
+      box.style.setProperty("--pill-y", `${b.offsetTop}px`);
+      box.style.setProperty("--pill-w", `${b.offsetWidth}px`);
+      box.style.setProperty("--pill-h", `${b.offsetHeight}px`);
+      // Placed at once the first time; it slides from then on.
+      if (box.dataset.pill === undefined) {
+        box.dataset.pill = "";
+        requestAnimationFrame(() => requestAnimationFrame(() => { box.dataset.slide = ""; }));
+      }
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [shell, level, project]);
 
   // --- hexagon helpers ------------------------------------------------------------------------
   const cellIndex = useMemo(() => {
@@ -975,7 +1024,14 @@ export default function App() {
     );
   }
   if (!project || level === null || drawLevel === null) {
-    return <div className="fatal" aria-busy="true"><p>Loading the frame.</p></div>;
+    return (
+      <div className="fatal fatal-loading" aria-busy="true">
+        <p className="visually-hidden">Loading the frame.</p>
+        <span className="sk sk-title" aria-hidden="true" />
+        <span className="sk sk-mid" aria-hidden="true" />
+        <span className="sk sk-short" aria-hidden="true" />
+      </div>
+    );
   }
 
   const summary = summariseChecks(checks);
@@ -1013,6 +1069,26 @@ export default function App() {
     ...(studyArea ? [studyArea] : []),
   ];
   const recordedLevelName = (n: number) => project.levels.find((l) => l.level === n)?.name ?? null;
+  // What the palette offers (built only while it is open: a unit at every level is thousands).
+  const paletteItems: PaletteItem[] = !paletteOpen ? [] : [
+    ...project.levels.map((l) => ({
+      id: `level:${l.level}`, group: "Levels", label: tabText(l.level), hint: l.level ? `${count(l.n_units)}` : undefined,
+      icon: <Layers size={15} />, run: () => switchLevel(l.level),
+    })),
+    { id: "level:hexagons", group: "Levels", label: "Hexagons", hint: count(project.grid.n_cells), icon: <Hexagon size={15} />, run: () => switchLevel("hexagons") },
+    { id: "do:data", group: "Actions", label: dataOpen ? "Close the data sheet" : "Add data", icon: <Plus size={15} />, run: toggleData },
+    { id: "do:cj", group: "Actions", label: cjOpen ? "Close the conjectures" : "Test a conjecture", icon: <Sigma size={15} />, run: toggleCj },
+    { id: "do:checks", group: "Actions", label: checksOpen ? "Close the frame checks" : "Frame checks", hint: summary.text, icon: <ListChecks size={15} />, run: toggleChecks },
+    { id: "do:theme", group: "Actions", label: theme === "dark" ? "Use the light theme" : "Use the dark theme", icon: theme === "dark" ? <Sun size={15} /> : <Moon size={15} />, run: toggleTheme },
+    ...(data.datasets ?? []).filter((d) => d.layer).flatMap((d) => d.columns.map((c) => ({
+      id: `col:${d.key}:${c.name}`, group: "Data on the map", label: columnTitle(c, c.name), hint: d.file,
+      icon: <TableProperties size={15} />, run: () => showLayer(d.key, c.name),
+    }))),
+    ...project.levels.flatMap((l) => [...(names[l.level]?.values() ?? [])].map((r) => ({
+      id: `unit:${l.level}:${r.unit_id}`, group: "Places", label: r.name ?? r.unit_id, hint: levelName(l.level), searchOnly: true,
+      icon: <MapPin size={15} />, run: () => goToUnit(r.unit_id, l.level),
+    }))),
+  ];
 
   return (
     <div className="app">
@@ -1028,7 +1104,7 @@ export default function App() {
         </div>
         <div className="actions">
           <button ref={dataButton} type="button" className="data-open" aria-expanded={dataOpen} aria-controls="data-panel"
-            onClick={toggleData}>Add data</button>
+            onClick={toggleData}><Plus size={16} aria-hidden="true" /><span className="data-open-text">Add data</span></button>
           <button ref={cjButton} type="button" className="cj-open" aria-expanded={cjOpen} aria-controls="cj-panel"
             aria-label="Conjectures" title="Test a conjecture, and the analysis log" onClick={toggleCj}>
             <Sigma size={18} aria-hidden="true" /><span className="cj-open-text">Conjectures</span></button>
@@ -1042,6 +1118,11 @@ export default function App() {
               </span>
             ) : <span>{summary.worst === null ? (checksError ? "Checks unavailable" : "Checks: running") : summary.text}</span>}
           </button>
+          <button type="button" className="palette-open" onClick={() => setPaletteOpen(true)}
+            aria-keyshortcuts={MAC ? "Meta+K" : "Control+K"} aria-label={`Go to a level, a place, a column or an action (${MAC ? "Cmd" : "Ctrl"}+K)`}
+            title={`Go to anything (${MAC ? "⌘K" : "Ctrl+K"})`}>
+            <Search size={15} aria-hidden="true" /><kbd>{MAC ? "⌘K" : "Ctrl K"}</kbd>
+          </button>
           <button type="button" className="icon-btn" onClick={toggleTheme}
             aria-label={theme === "dark" ? "Use the light theme" : "Use the dark theme"}
             title={theme === "dark" ? "Use the light theme" : "Use the dark theme"}>
@@ -1051,7 +1132,7 @@ export default function App() {
       </header>
 
       <div className="toolbar">
-        <div className="levels" role="group" aria-label="Show the map at">
+        <div className="levels" role="group" aria-label="Show the map at" ref={levelsEl}>
           {project.levels.map((l) => {
             const n = l.level === 0
               ? (!label && nLevel0 > 1 ? plural(nLevel0, "part") : null)
@@ -1234,6 +1315,8 @@ export default function App() {
       </main>
 
       <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{said}</p>
+      <Toasts />
+      <Palette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={paletteItems} />
     </div>
   );
 }
