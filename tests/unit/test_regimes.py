@@ -32,5 +32,12 @@ def test_refusals():
         chow(np.arange(6.0), X, ["a"] * 6)
     with pytest.raises(ValueError, match="too few"):
         chow(np.arange(6.0), X, ["a"] * 4 + ["b"] * 2)
+    Xc = np.column_stack([np.ones(8), np.arange(8.0), [1, 1, 1, 1, 0, 1, 0, 1]])        # constant in regime a
+    rng = np.random.default_rng(1)
+    with pytest.raises(ValueError, match="does not vary"):
+        chow(rng.normal(size=8), Xc, ["a"] * 4 + ["b"] * 4)
+    y = np.r_[1 + 2 * np.arange(4.0), rng.normal(size=4)]                                 # exact in regime a
+    with pytest.raises(ValueError, match="exact"):
+        chow(y, np.column_stack([np.ones(8), np.arange(8.0)]), ["a"] * 4 + ["b"] * 4, "white")
     with pytest.raises(ValueError, match="covariance"):
         chow(np.arange(6.0), X, ["a"] * 3 + ["b"] * 3, "hc3")

@@ -11,7 +11,7 @@ from scipy import sparse
 from scipy.optimize import linprog
 from scipy.stats import norm, t
 
-MAX_N = 50_000
+MAX_WORK = 1_000_000              # n x k: about 10 s at the limit
 
 
 def bandwidth(q: float, n: int, alpha: float = 0.05) -> float:
@@ -30,8 +30,9 @@ def rq(y, X, q: float = 0.5) -> dict:
     n, k = X.shape
     if n <= k:
         raise ValueError(f"{n} units for {k} coefficients")
-    if n > MAX_N:
-        raise ValueError(f"{n:,} units: a quantile regression here is limited to {MAX_N:,}")
+    if n * k > MAX_WORK:
+        raise ValueError(f"{n:,} units and {k} coefficients (fixed effects included): a quantile regression here is "
+                         f"limited to {MAX_WORK:,} units times coefficients")
     c = np.concatenate([np.zeros(k), np.full(n, q), np.full(n, 1 - q)])
     eye = sparse.identity(n, format="csc")
     A = sparse.hstack([sparse.csc_matrix(X), eye, -eye], format="csc")
@@ -45,6 +46,8 @@ def rq(y, X, q: float = 0.5) -> dict:
         h /= 2
     iqr = float(np.quantile(e, 0.75) - np.quantile(e, 0.25))
     h = (norm.ppf(q + h) - norm.ppf(q - h)) * min(float(e.std(ddof=1)), iqr / 1.34)
+    if not h > 0:                     # half the residuals or more tied at 0 (a zero-heavy or 0/1 outcome)
+        raise ValueError("most residuals are tied at zero, so the kernel standard errors are undefined")
     f = norm.pdf(e / h) / h
     Hi = np.linalg.inv((X * f[:, None]).T @ X)
     V = q * (1 - q) * Hi @ (X.T @ X) @ Hi

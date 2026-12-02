@@ -28,5 +28,8 @@ def test_refusals():
     X = np.column_stack([np.ones(3), np.arange(3.0)])
     with pytest.raises(ValueError, match="between 0 and 1"):
         rq(np.arange(3.0), X, 1.0)
+    rng = np.random.default_rng(0)
+    with pytest.raises(ValueError, match="tied at zero"):         # a zero-heavy outcome at the median
+        rq(rng.poisson(0.1, 200).astype(float), np.column_stack([np.ones(200), rng.normal(size=200)]), 0.5)
     with pytest.raises(ValueError, match="units for"):
         rq(np.arange(2.0), X[:2], 0.5)

@@ -25,14 +25,21 @@ def chow(y, X, regimes, vc: str = "classical") -> dict:
         raise ValueError("one regime: there is nothing to compare")
     n_by = np.bincount(g, minlength=R)
     for r in range(R):
-        if n_by[r] <= k or np.linalg.matrix_rank(X[g == r]) < k:
+        if n_by[r] <= k:
             raise ValueError(f"regime {labels[r]} has {n_by[r]} units: too few to fit its own {k} coefficients")
+        if np.linalg.matrix_rank(X[g == r]) < k:
+            raise ValueError(f"in regime {labels[r]} a variable does not vary, or is a combination of the others, so "
+                             "its own coefficients cannot all be fitted")
     Z = np.zeros((n, R * k))
     for r in range(R):
         Z[g == r, r * k:(r + 1) * k] = X[g == r]
     ZtZi = np.linalg.inv(Z.T @ Z)
     b = ZtZi @ (Z.T @ y)
     e = y - Z @ b
+    for r in range(R):
+        yr = y[g == r] - y[g == r].mean()
+        if float(e[g == r] @ e[g == r]) <= 1e-20 * max(float(yr @ yr), 1e-300):
+            raise ValueError(f"the fit in regime {labels[r]} is exact, so the tests are undefined")
     if vc == "classical":
         V = ZtZi * float(e @ e) / (n - R * k)
     else:

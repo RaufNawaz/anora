@@ -740,7 +740,11 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
     <select className="cj-tf" value={v} aria-label={label} onChange={(ev) => { set(Number(ev.target.value)); setD(null); setError(null); }}>
       {terms.map((t, i) => <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
     </select>);
-  const what = `${nameOf(a)} ${sign < 0 ? "−" : "+"} ${nameOf(b)}`;
+  // the label from the answer's own weights, so a late answer never shows under newer choices
+  const first = d ? d.w.findIndex((v) => v === 1) : a;
+  const second = d ? d.w.findIndex((v, i) => v !== 0 && i !== first) : b;
+  const minus = (d ? d.w[second] : sign) === -1;
+  const what = `${nameOf(first)} ${minus ? "−" : "+"} ${nameOf(second)}`;
   return (
     <>
       <div className="cj-actions">
@@ -754,7 +758,7 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
       {d && !error && (
         <p className="note">{what} = {fn(d.est, 3)} (SE {fn(d.se, 3)}{d.lo != null && d.hi != null ? `; 95% CI ${fn(d.lo, 3)} to ${fn(d.hi, 3)}` : ""}){d.p != null
           ? `, ${d.model === "poisson" ? "z" : `t(${d.df})`} = ${fn(d.stat, 2)}, two-sided p ${fp(d.p)}` : d.few ? ": too few residual degrees of freedom for a p-value" : ""}.
-          Under the test’s own standard errors (Stata’s lincom); a small p says the two coefficients {sign < 0 ? "differ" : "do not cancel out"} in this
+          Under the test’s own standard errors (Stata’s lincom); a small p says the two coefficients {minus ? "differ" : "do not cancel out"} in this
           sample. It means something only when both are on the same scale. Not logged and not counted in Benjamini–Hochberg: a comparison chosen after seeing the results is exploratory.</p>
       )}
     </>

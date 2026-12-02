@@ -68,6 +68,7 @@ Jobs run one at a time on their own queue; GET /api/jobs/{id} reports them.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable
 from typing import Annotated, Any
 
@@ -263,10 +264,13 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             ws = [float(a) for a in w.split(",")]
         except ValueError:
             raise HTTPException(422, detail="w: numbers separated by commas") from None
+        k = len(e["spec"]["x"]) + len(e["spec"]["c"])
+        if len(ws) != k or not all(math.isfinite(a) for a in ws) or not any(ws):
+            raise HTTPException(422, detail=f"w: {k} numbers, not all 0, one per explanatory variable and control")
         try:
             return _json(more.lincom_of(ctx, e, ws))
         except ValueError as err:
-            raise HTTPException(422 if "weight" in str(err) else 409, detail=f"test #{id_}: {err}") from None
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 
     @app.post("/api/analyses/{id_}/every-unit")
     def every_unit(id_: str):

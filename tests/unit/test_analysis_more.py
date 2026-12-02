@@ -117,6 +117,9 @@ def test_lm_tests_for_spatial_dependence(client):
     ex_ = next(x for x in read_log(root) if x["id"] == i)
     assert [b["hi"] for b in cg["rows"]] == ex_["cuts"] and cg["n"] == 36
     assert c.get(f"/api/analyses/{i}/correlogram?perms=5").status_code == 422
+    assert c.get(f"/api/analyses/{i}/lincom?w=1").status_code == 422
+    assert c.get(f"/api/analyses/{i}/lincom?w=0,0").status_code == 422
+    assert c.get(f"/api/analyses/{i}/lincom?w=1,-1").status_code == 200
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
