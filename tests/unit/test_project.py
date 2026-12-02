@@ -139,6 +139,7 @@ def test_create_writes_the_layout(tmp_path):
     p = proj.create(tmp_path / "p", bset(), cap=100)
     f = tmp_path / "p"
     assert (f / ".gitignore").read_bytes() == b"build/\n"
+    assert (f / ".gitattributes").read_bytes() == b"* text=auto eol=lf\n"
     for d in ("build/sources", "build/frame", "checks"):
         assert (f / d).is_dir()
     assert p.crs == "+proj=laea +lat_0=1 +lon_0=11 +datum=WGS84 +units=m +no_defs"

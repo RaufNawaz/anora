@@ -10,6 +10,7 @@
       recipes/<key>.toml  each dataset import, replayable (tracked; anora.ingest)
       matches/<key>.tsv   each dataset's source keys and how each was matched (tracked)
       .gitignore          "build/"
+      .gitattributes      "* text=auto eol=lf": LF in every checkout, Windows too
       build/sources/      the downloads themselves, and datasets/<key>/ and uploads/ (not tracked)
       build/layers/       one Parquet table per dataset: unit_id and its value columns (not tracked)
       build/frame/        units, grid, crosswalk, neighbours, frame.json, study_area.json (not tracked)
@@ -59,6 +60,9 @@ TOML_NAME = "anora.toml"
 SOURCES_NAME = "sources.tsv"
 CHECKS_REL = Path("checks") / "frame.csv"
 GITIGNORE_TEXT = "build/\n"
+# The project's text files keep LF in every checkout, so co-authors on Windows and macOS hold the same bytes (the
+# log's hash chain, the manifests and the data ids are computed on them).
+GITATTRIBUTES_TEXT = "* text=auto eol=lf\n"
 SOURCE_COLUMNS = ["key", "url", "path", "sha256", "fetched", "publisher", "licence", "licence_url", "note"]
 CACHE_ENV = "ANORA_CACHE_DIR"
 # sources.tsv rows for datasets (anora.ingest) carry this prefix; every other row is a boundary file.
@@ -735,6 +739,7 @@ def create(folder, boundaries: BoundarySet, *, h3_res: int | None = None, cap: i
     for d in (proj.sources_dir, proj.frame_dir, proj.checks_path.parent):
         d.mkdir(parents=True, exist_ok=True)
     write_text(folder / ".gitignore", GITIGNORE_TEXT)
+    write_text(folder / ".gitattributes", GITATTRIBUTES_TEXT)
     write_sources(proj, boundaries.sources)
     proj.save()
     return proj
