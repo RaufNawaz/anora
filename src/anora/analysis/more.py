@@ -35,6 +35,7 @@ from anora.stats.gwr import gwr
 from anora.stats.logit import fit_logit
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
+from anora.stats.oster import oster
 from anora.stats.permtest import PERM_B, freedman_lane
 from anora.stats.quantreg import rq
 from anora.stats.regimes import chow
@@ -344,7 +345,9 @@ BENCH_K = (1, 2, 3)
 def sensitivity_of(ctx: Context, e: dict) -> dict:
     """Sensitivity of each explanatory variable's coefficient in an OLS test to an omitted variable (Cinelli and
     Hazlett 2020; anora.stats.sensitivity), from the test refitted with classical standard errors: the partial R²,
-    the robustness values, and the bound on an omitted variable 1, 2 and 3 times as strong as each control.
+    the robustness values, and the bound on an omitted variable 1, 2 and 3 times as strong as each control; and
+    Oster's (2019) delta and beta* (anora.stats.oster, psacalc), the regression on the variable alone (with any
+    fixed effects) against the test's, the other explanatory variables counted as controls (None with no others).
     ValueError for a Poisson test or one that cannot be refitted."""
     s = e["spec"]
     if s["model"] != "ols":
@@ -373,8 +376,10 @@ def sensitivity_of(ctx: Context, e: dict) -> dict:
                 r2d, r2y = td * td / (td * td + dfd), ty * ty / (ty * ty + df)
                 bench.append({"key": cv["key"], "tf": cv["tf"], "r2dxj_x": r2d, "r2yxj_dx": r2y,
                               "bounds": [{"k": k, **bound(float(b[col]), float(se[col]), df, r2d, r2y, k)} for k in BENCH_K]})
+        others = [i for i in range(1, 1 + nx + nc) if i != col]
+        ost = oster(y, X[:, col], X[:, others], X[:, 1 + nx + nc:]) if others else None
         rows.append({"key": v["key"], "tf": v["tf"], "b": float(b[col]), "se": float(se[col]), "t": t,
-                     **robustness(t, df), "benchmarks": bench})
+                     **robustness(t, df), "benchmarks": bench, "oster": ost})
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "df": df, "fe": bool(d.get("nFe")), "rows": rows}
 
 

@@ -537,7 +537,8 @@ export interface SensBound { k: number; r2dz_x: number | null; r2yz_dx: number |
 export interface Sensitivity {
   id: TestId; unit: string; n: number; df: number; fe: boolean;
   rows: { key: string; tf: string; b: number; se: number; t: number; r2yd_x: number; rv_q: number; rv_qa: number;
-    benchmarks: { key: string; tf: string; r2dxj_x: number; r2yxj_dx: number; bounds: SensBound[] }[] }[];
+    benchmarks: { key: string; tf: string; r2dxj_x: number; r2yxj_dx: number; bounds: SensBound[] }[];
+    oster: { b_short: number; b_long: number; r2_short: number; r2_long: number; rmax: number; delta: number | null; beta_star: number | null } | null }[];
 }
 export interface Predictions {
   id: TestId; unit: string; n: number; model: "ols" | "poisson"; few: boolean;

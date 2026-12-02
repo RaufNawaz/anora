@@ -180,6 +180,9 @@ def test_sensitivity_from_the_refit(client):
     bm = row["benchmarks"][0]
     assert bm["key"] == "lights" and [x["k"] for x in bm["bounds"]] == [1, 2, 3]
     assert bm["bounds"][0]["b"] == pytest.approx(bound(row["b"], row["se"], d["df"], bm["r2dxj_x"], bm["r2yxj_dx"])["b"])
+    o = row["oster"]                                   # the long regression is the test itself
+    assert o["b_long"] == pytest.approx(row["b"], rel=1e-9) and o["rmax"] == pytest.approx(min(1.3 * o["r2_long"], 1))
+    assert o["delta"] is not None and o["r2_short"] <= o["r2_long"]
 
 
 def test_added_variable_plot_has_the_coefficient_as_its_slope(client):

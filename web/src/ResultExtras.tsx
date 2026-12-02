@@ -877,7 +877,7 @@ export function SensitivityPart(props: { e: Entry; label: (key: string) => strin
   const [d, setD] = useState<Sensitivity | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); }, [props.e.id]);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
   const load = () => {
     setBusy(true);
     setError(null);
@@ -897,6 +897,13 @@ export function SensitivityPart(props: { e: Entry; label: (key: string) => strin
             <p className="cj-text">{name}: it accounts for {pct(r.r2yd_x)} of the outcome's variance left by the
               controls. An omitted variable would have to account for {pct(r.rv_q)} of the residual variance of both the
               outcome and {name} to bring the estimate to zero, and {pct(r.rv_qa)} to make it not significant at 5%.</p>
+            {r.oster && <p className="cj-text">Coefficient stability (Oster 2019, as psacalc): {fn(r.oster.b_short, 3)} with {name}
+              {" "}alone{d.fe ? " and the fixed effects" : ""} (R² {fn(r.oster.r2_short, 3)}), {fn(r.oster.b_long, 3)} with the other
+              variables (R² {fn(r.oster.r2_long, 3)}). If a regression with every unobserved variable reached an R² of {fn(r.oster.rmax, 3)}
+              {" "}({r.oster.rmax >= 1 ? "1.3 times this one would pass 1" : "1.3 times this one"}), the unobserved variables would have to be {r.oster.delta === null ? "(undefined)" : `${fn(r.oster.delta, 2)} times`}
+              {" "}as strongly related to {name} as the observed ones for the coefficient to be zero{r.oster.delta !== null && r.oster.delta < 0
+                ? " (negative: they would have to be related the other way)" : ""}; as strongly related, it would be
+              {" "}{r.oster.beta_star === null ? "undefined" : fn(r.oster.beta_star, 3)}. Oster suggests |δ| above 1 as a sign of a stable coefficient.</p>}
             {r.benchmarks.length > 0 && (
               <div className="cj-table-wrap">
                 <table className="cj-table">
