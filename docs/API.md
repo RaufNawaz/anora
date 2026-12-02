@@ -57,9 +57,13 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.add_table(path, level=, key=, by="name", parent_col=, columns=, name=, sheet=)` | `anora data add` for a table | recipes/, matches/, checks/, build/layers/ (no FAIL), build/sources/datasets/, sources.tsv |
 | `.confirm(key, source_key, unit_id, parent=None)`, `.reject(key, source_key, parent=None)` | `anora data confirm` / `reject`; re-imports once nothing is unresolved | matches/ (then as add_table) |
 | `.add_points(...)`, `.add_raster(...)`, `.add_polygons(...)` | `anora data add` for points, a raster, other polygons | as add_table, without matches/ |
+| `.add_crosswalk(path, id=, name_col=, level=, tolerance=, name=)` | `anora crosswalk add` | crosswalks/, build/sources/ |
+| `.add_bridged(path, crosswalk=, key=, by=, extensive=, intensive=, weights=)` | `anora data add --old-boundaries` | as add_table, flagged as modelled |
 | `.layer(key, column, level)` | one layer column at a level (or `"hex"`), as the map reads it | nothing |
 | `.variables()` | what a test can use (GET /api/variables) | nothing |
 | `.test(statement, outcome, x, signs, ...)` or `.test(spec)` | POST /api/conjectures, run at once | analyses/log.jsonl, analyses/units/ |
+| `.explore(x, y=None, unit=)` | the Explore view: a distribution, or two variables with r and rho; no p-value; refused for an outcome the plan blinds | nothing |
+| `.hide(id, hidden=True)` | hide a test or show it again (an appended event; still counted) | analyses/log.jsonl |
 | `.log()`, `.bh()`, `.flags(id)` (an id is "author-n", or a number in a log from before v2) | the log, Benjamini-Hochberg over it, a test's warnings | nothing |
 | `.code(id, lang)`, `.run_local(id, lang)` | the generated Stata, R or Python; `anora run` | analyses/runs/ (run_local) |
 | `.curve(id, x=0, c=, u=, tf=, fe=)` | the specification curve | analyses/curves/ |
@@ -75,5 +79,8 @@ is a key or `(key, transform)`; `signs` gives one of `+`, `-`, `0` per explanato
 Errors are the CLI's: `anora.project.ProjectError` (an `IngestError` for a dataset), `FileNotFoundError`
 for a missing file.
 
-Not in the API yet: crosswalks and bridged tables (`anora crosswalk`, `--old-boundaries`), hiding a
-test, re-running an exported log.
+Every import is recorded in build/graph.json, as from the command line and the app, so `.rebuild()`
+knows it is up to date.
+
+Not in the API yet: re-running an exported log; plans, rounds, the review sheet and courses (use
+`anora plan`, `anora round`, `anora review`, `anora course`).

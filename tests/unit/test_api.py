@@ -8,6 +8,7 @@ with POST /api/conjectures.
 """
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -17,7 +18,7 @@ import pytest
 import synthetic_project as sp
 from fastapi.testclient import TestClient
 from test_cli import new_args, write_country
-from test_cli_data import pop_csv
+from test_cli_data import built_template, folder, pop_csv  # noqa: F401 - fixtures
 from test_ingest_interpolate import strips
 from test_ingest_points import csv as points_csv
 from test_ingest_points import synthetic
@@ -82,6 +83,7 @@ def test_new_frame_build_tables_verdicts_and_rebuild_match_the_cli(tmp_path):
     assert x["source_key"] == "East Lowr" and x["suggestions"][0]["unit_id"] == "D2b"
     v = p.confirm("pop", "East Lowr", "D2b")
     assert v.unresolved == 0 and v.row["how"] == "confirmed" and v.result.layer is not None
+    assert "dataset:pop" in json.loads((b / "build" / "graph.json").read_text(encoding="utf-8"))   # recorded at import
     assert p.rebuild() is True
 
     assert assert_same_files(a, b) >= 8
@@ -184,6 +186,51 @@ def test_a_test_through_the_api_equals_the_server_endpoint(analysed, tmp_path):
     assert eu["of"] == first and len(p.log()) == 2 + len(eu["ids"])      # the layers are at one level: all skipped
     assert [r["unit"] for r in eu["rows"] if r["as_tested"]] == [sp.FINE_KEY]
     assert {x["key"] for x in p.variables()} >= {"welfare", "n_shrines", "lights", "population", "cases"}
+
+
+def test_a_crosswalk_and_a_bridged_table_match_the_cli(folder, tmp_path):  # noqa: F811
+    import geopandas as gpd
+    from shapely.geometry import box
+    gpd.GeoDataFrame({"code": ["W", "E1", "E2", "I"], "dname": ["West", "East Lower", "East Upper", "Island"]},
+                     geometry=[box(10, 0, 11, 2), box(11, 0, 12, 1), box(11, 1, 12, 2), box(13, 0, 13.5, 0.5)],
+                     crs=4326).to_file(tmp_path / "dist1991.gpkg", driver="GPKG")
+    (tmp_path / "old.csv").write_text("code,people\nW,100\nE1,30\nE2,40\nI,5\n", encoding="utf-8", newline="\n")
+    b = tmp_path / "api"
+    shutil.copytree(folder, b)
+    assert cli.main(["crosswalk", "add", str(tmp_path / "dist1991.gpkg"), "--project", str(folder), "--id", "code",
+                     "--name", "dname"]) == 0
+    assert cli.main(["data", "add", str(tmp_path / "old.csv"), "--project", str(folder), "--old-boundaries",
+                     "dist1991", "--key", "code", "--by", "code", "--extensive", "people"]) == 0
+    p = anora.open(b)
+    xw = p.add_crosswalk(tmp_path / "dist1991.gpkg", id="code", name_col="dname")
+    res = p.add_bridged(tmp_path / "old.csv", crosswalk=xw.key, key="code", by="code", extensive=["people"])
+    assert res.layer is not None
+    assert assert_same_files(folder, b) >= 6
+    for rel in ("crosswalks/dist1991.toml", "crosswalks/dist1991.tsv"):
+        assert (folder / rel).read_bytes() == (b / rel).read_bytes(), rel
+    rec = json.loads((b / "build" / "graph.json").read_text(encoding="utf-8"))
+    assert {"crosswalk:dist1991", "dataset:old"} <= rec.keys()
+
+
+def test_explore_hide_and_blinding(analysed, tmp_path):
+    from anora.analysis import prereg as pr
+    from anora.analysis.context import project_context_for
+    b = tmp_path / "p"
+    shutil.copytree(analysed, b)
+    p = anora.open(b)
+    one = p.explore("welfare")
+    two = p.explore(("n_shrines", "log1p"), "welfare")
+    assert one["unit"] == sp.FINE_KEY and "pairs" not in one and two["n_pairs"] > 2 and -1 <= two["r"] <= 1
+    with pytest.raises(Refused, match="no variable"):
+        p.explore("nope")
+    e = p.test(sp.spec())
+    assert p.hide(e["id"])["cleared"] is True and p.log()[0]["cleared"] is True
+    assert "cleared" not in p.hide(e["id"], False)
+    pr.draft(b, title="T", blind=True)
+    pr.add_test(b, project_context_for(b), sp.spec())
+    with pytest.raises(Refused, match="welfare is blinded"):
+        p.explore("n_shrines", "welfare")
+    assert p.explore("n_shrines")["x"]["n"] > 0
 
 
 def test_import_anora_loads_no_data_library():

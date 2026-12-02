@@ -179,13 +179,13 @@ class Project:
         build/layers/<name>.parquet. Exact matches only: .unresolved lists every other key with its
         suggestions (confirm or reject each). `columns`: names, or dicts with codebook fields."""
         path = self._file(path)
-        return rc.add_dataset(self.p, path, key=self._key(name, path), level=level, key_column=key, by=by,
-                              parent_column=parent_col or "", columns=columns or None, sheet=sheet)
+        return self._noted(rc.add_dataset(self.p, path, key=self._key(name, path), level=level, key_column=key, by=by,
+                                          parent_column=parent_col or "", columns=columns or None, sheet=sheet))
 
     def _verdict(self, key: str, source_key: str, unit_id: str | None, parent: str | None) -> Verdict:
         p = self.p
         row, left = rc.set_verdict(p, key, source_key, unit_id, parent)
-        return Verdict(row, left, None if left else rc.replay(p, key))
+        return Verdict(row, left, None if left else self._noted(rc.replay(p, key)))
 
     def confirm(self, key: str, source_key: str, unit_id: str, parent: str | None = None) -> Verdict:
         """`anora data confirm`: match one source key to a unit in matches/<key>.tsv; once no key is
@@ -203,9 +203,9 @@ class Project:
         (anora.ingest.points); writes the recipe, checks and layer as add_table does, no matches."""
         from anora.ingest import points
         path = self._file(path)
-        return points.add_points(self.p, path, key=self._key(name, path), lat=lat, lon=lon, sheet=sheet,
-                                 urban_column=urban_col or "", displacement=displacement, max_outside=max_outside,
-                                 value_column=value or "", value_stat=stat)
+        return self._noted(points.add_points(self.p, path, key=self._key(name, path), lat=lat, lon=lon, sheet=sheet,
+                                             urban_column=urban_col or "", displacement=displacement,
+                                             max_outside=max_outside, value_column=value or "", value_stat=stat))
 
     def add_raster(self, path, *, stat: str = "mean", weights=None, band: int = 1, negatives_valid: bool = False,
                    name: str | None = None) -> rc.ImportResult:
@@ -215,8 +215,8 @@ class Project:
         path = self._file(path)
         if weights is not None:
             self._file(weights)
-        return raster.add_raster(self.p, path, key=self._key(name, path), stat=stat, band=band, weights=weights,
-                                 negatives_valid=negatives_valid)
+        return self._noted(raster.add_raster(self.p, path, key=self._key(name, path), stat=stat, band=band,
+                                             weights=weights, negatives_valid=negatives_valid))
 
     def add_polygons(self, path, *, id: str, extensive=(), intensive=(), polygons=None, layer: str | None = None,
                      name: str | None = None, sheet: str | None = None) -> rc.ImportResult:
@@ -227,9 +227,38 @@ class Project:
         path = self._file(path)
         if polygons is not None:
             self._file(polygons)
-        return interpolate.add_polygons(self.p, path, key=self._key(name, path), id_column=id,
-                                        extensive=list(extensive), intensive=list(intensive), polygons=polygons,
-                                        layer=layer, sheet=sheet)
+        return self._noted(interpolate.add_polygons(self.p, path, key=self._key(name, path), id_column=id,
+                                                    extensive=list(extensive), intensive=list(intensive),
+                                                    polygons=polygons, layer=layer, sheet=sheet))
+
+    def add_crosswalk(self, path, *, id: str, name_col: str | None = None, level: int | None = None,
+                      tolerance: float | None = None, name: str | None = None):
+        """`anora crosswalk add FILE --id COL`: old boundaries compared with the frame's units at `level` (default:
+        the level whose unit count is closest), written to crosswalks/<name>.tsv (anora.ingest.crosswalk)."""
+        from anora import graph
+        from anora.ingest import crosswalk as cw
+        path = self._file(path)
+        xw = cw.build_crosswalk(self.p, path, id, name_col, level, key=name,
+                                tolerance=cw.SLIVER_TOLERANCE if tolerance is None else tolerance)
+        graph.note_built(self.p, f"crosswalk:{xw.key}")
+        return xw
+
+    def add_bridged(self, path, *, crosswalk: str, key: str, by: str = "name", extensive=(), intensive=(),
+                    weights: str = "area", name: str | None = None, sheet: str | None = None) -> rc.ImportResult:
+        """`anora data add FILE --old-boundaries XW --key COL`: a table keyed to old boundaries, matched to the
+        crosswalk's old units and moved onto the frame through it; flagged as modelled."""
+        from anora.ingest import crosswalk as cw
+        path = self._file(path)
+        return self._noted(cw.add_bridged(self.p, path, key=self._key(name, path), crosswalk=crosswalk,
+                                          key_column=key, by=by, extensive=list(extensive),
+                                          intensive=list(intensive), weights=weights, sheet=sheet))
+
+    def _noted(self, res: rc.ImportResult) -> rc.ImportResult:
+        """The import, recorded in build/graph.json when its layer was written (anora.graph.note_built)."""
+        if res.layer is not None:
+            from anora import graph
+            graph.note_built(self.p, f"dataset:{res.recipe.key}")
+        return res
 
     def layer(self, key: str, column: str, level):
         """One column of a dataset's layer at `level` (a level number, or "hex"), as the map reads it
@@ -328,6 +357,28 @@ class Project:
         adjusted: {hypothesis: adjusted p}}."""
         from anora.analysis.log import log_bh
         return log_bh(self.folder)
+
+    def hide(self, id_: int | str, hidden: bool = True) -> dict:
+        """Hide a test (or show it again) by appending an event; it stays in the log and in the BH family."""
+        from anora.analysis.log import parse_id, set_hidden
+        return set_hidden(self.folder, parse_id(id_), hidden)
+
+    def explore(self, x, y=None, *, unit: str | None = None) -> dict:
+        """One variable's distribution at a unit, or two against each other (anora.analysis.explore): n, missing,
+        mean, sd, quartiles, histogram bins; with y, every unit's pair, Pearson's r and Spearman's rho. No p-value.
+        Each variable is a key or (key, transform). Refused for an outcome the plan blinds, as the app refuses it."""
+        from anora.analysis import explore as ex
+        from anora.analysis import prereg as pr
+        ctx, _ = self._cache().get()
+        (kx, tx), (ky, ty) = [((v, "none") if isinstance(v, str) or v is None else tuple(v)) for v in (x, y)]
+        hit = sorted({kx, ky} & set(pr.state(self.folder)["blinded"]))
+        if hit:
+            raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
+        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        try:
+            return ex.explore(ctx, unit, kx, tx, ky, ty)
+        except ex.ExploreError as e:
+            raise Refused(str(e)) from None
 
     def _entry(self, id_: int | str) -> dict:
         from anora.analysis.log import parse_id
