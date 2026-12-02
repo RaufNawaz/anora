@@ -583,6 +583,7 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
     ["Breusch–Pagan (Koenker), constant variance", fn(d.bp.stat, 3), `χ²(${d.bp.df})`, d.bp.p],
     ["Jarque–Bera, normal residuals", fn(d.jb.stat, 3), "χ²(2)", d.jb.p],
   ];
+  if (d.white) rows.splice(1, 0, ["White (squares and cross-products), constant variance", fn(d.white.stat, 3), `χ²(${d.white.df})`, d.white.p]);
   if (d.reset) rows.push(["RESET (ŷ², ŷ³, ŷ⁴), functional form", fn(d.reset.stat, 3), `F(${d.reset.df[0]}, ${d.reset.df[1]})`, d.reset.p]);
   return (
     <>
@@ -605,8 +606,8 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
         </table>
       </div>
       {d.qq && d.qq.resid.length > 2 && <QQPlot qq={d.qq} />}
-      <p className="note">As Stata's estat vif, hettest (iid, on the variables above) and ovtest report them, on the
-        test's {count(d.n)} units{d.fe ? "; the fixed effects are in the fit and RESET but not in Breusch–Pagan" : ""}. A VIF above 10 is a common flag for collinearity;
+      <p className="note">As Stata's estat vif, hettest (iid, on the variables above), imtest, white and ovtest report them, on the
+        test's {count(d.n)} units{d.fe ? "; the fixed effects are in the fit and RESET but not in Breusch–Pagan or White" : ""}. A VIF above 10 is a common flag for collinearity;
         so is a condition number above 30 (Belsley’s, of the intercept and the variables, as Stata’s collin): here {d.cond == null ? "undefined (exactly collinear)" : fn(d.cond, 1)}. A small p says
         an assumption of plain OLS looks strained here; it does not say what to change, and none of these checks
         says why.</p>

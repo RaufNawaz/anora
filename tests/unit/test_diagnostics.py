@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import statsmodels.api as sm
-from statsmodels.stats.diagnostic import het_breuschpagan, linear_reset
+from statsmodels.stats.diagnostic import het_breuschpagan, het_white, linear_reset
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 from statsmodels.stats.stattools import jarque_bera
 
@@ -24,6 +24,11 @@ def test_matches_statsmodels():
     fit = sm.OLS(y, X).fit()
     assert r["vif"] == pytest.approx([variance_inflation_factor(X, j) for j in (1, 2)], rel=1e-10)
     assert r["bp"]["stat"] == pytest.approx(het_breuschpagan(fit.resid, X[:, :3], robust=True)[0], rel=1e-10)
+    lm, lmp = het_white(fit.resid, X[:, :3])[:2]
+    assert r["white"]["stat"] == pytest.approx(lm, rel=1e-10) and r["white"]["p"] == pytest.approx(lmp, rel=1e-8)
+    assert r["white"]["df"] == 5
+    d = (x1 > 0).astype(float)                                    # a dummy's square is itself: dropped, not counted
+    assert diagnostics(y, np.column_stack([np.ones(n), x1, d]), 2)["white"]["df"] == 4
     assert r["bp"]["df"] == 2 and r["jb"]["stat"] == pytest.approx(jarque_bera(fit.resid)[0], rel=1e-10)
     ref = linear_reset(fit, power=4, test_type="fitted", use_f=True)
     assert r["reset"]["stat"] == pytest.approx(float(ref.fvalue), rel=1e-8) and r["reset"]["df"] == [3, n - 9]

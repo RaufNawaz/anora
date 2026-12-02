@@ -588,7 +588,7 @@ export interface InfoCriteria { ll: number; k: number; n: number; aic: number; b
 export interface Diagnostics {
   id: TestId; unit: string; n: number; k: number; fe: boolean;
   terms: { key: string; tf: string; role: "x" | "c"; vif: number | null }[];
-  bp: LmTest; jb: LmTest; reset: { stat: number; df: [number, number]; p: number } | null;
+  bp: LmTest; white: LmTest | null; jb: LmTest; reset: { stat: number; df: [number, number]; p: number } | null;
   /** Sorted standardised residuals against normal quantiles (at most 1,000, evenly spaced in rank). */
   qq: { theory: number[]; resid: number[]; n: number } | null;
   ic: InfoCriteria;
