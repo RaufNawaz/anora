@@ -484,19 +484,68 @@ def predictions_of(ctx: Context, e: dict, x: int = 0, points: int = PRED_POINTS)
             "y": {"key": s["y"]["key"], "tf": s["y"]["tf"]}, "rows": rows, "few": few, "slope": slope}
 
 
-def _refit(ctx: Context, s: dict):
-    """Test spec s refitted: (its data, Poisson or not, the fit, b, V under the test's own standard errors)."""
+def _refit(ctx: Context, s: dict, extra=None):
+    """Test spec s refitted: (its data, Poisson or not, the fit, b, V under the test's own standard errors).
+    extra(d): columns to append to the design (after any fixed-effect dummies)."""
     valid_spec(ctx, s)
     d = cj_data(ctx, s, s["unit"])
     if "error" in d:
         raise ValueError(d["error"])
     pois = s["model"] == "poisson"
-    F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"]) if pois else fit_ols(d["X"], d["y"], d["n"], d["cl"])
+    X = list(d["X"]) + (extra(d) if extra else [])
+    F = fit_poisson(X, d["y"], d["off"], d["n"], d["cl"]) if pois else fit_ols(X, d["y"], d["n"], d["cl"])
     if "error" in F:
         raise ValueError(f"the fit failed ({F['error']})")
     b = np.asarray(F["beta"], dtype=np.float64)
     V = np.asarray(F["Vc"] if not pois and s.get("se") == "classical" else F["Vr"], dtype=np.float64)
     return d, pois, F, b, V
+
+
+INTERACTION_AT = (0.1, 0.25, 0.5, 0.75, 0.9)
+
+
+def interaction_of(ctx: Context, e: dict, x: int, m: int) -> dict:
+    """Test e refitted with the product of two of its terms (x and m, indices over its explanatory variables then
+    its controls), as Stata's c.x##c.m: the product's coefficient with its test, and x's slope where m is at its
+    10th to 90th percentiles in the sample (margins, dydx(x) at(m = ...)), under the test's own standard errors;
+    for Poisson the slope is of the log mean. Not logged. ValueError for a bad pair or a fit that fails."""
+    from scipy.stats import norm
+    from scipy.stats import t as t_dist
+    s = e["spec"]
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    if not (0 <= x < len(terms) and 0 <= m < len(terms)) or x == m:
+        raise ValueError(f"choose two different terms, numbered 0 to {len(terms) - 1}")
+
+    def product(d):
+        n = d["n"]
+        return [np.asarray(d["X"][1 + x], dtype=np.float64)[:n] * np.asarray(d["X"][1 + m], dtype=np.float64)[:n]]
+
+    d, pois, F, b, V = _refit(ctx, s, product)
+    n = d["n"]
+    k = len(b)
+    few = n - k < ctx.min_df
+    df = None if pois else F["dfP"]
+
+    def test(c):
+        est = float(c @ b)
+        se = float(np.sqrt(max(c @ V @ c, 0.0)))
+        if few or se == 0:
+            return {"est": est, "se": se, "stat": None, "p": None, "lo": None, "hi": None}
+        st = est / se
+        q = 1.959963984540054 if pois else float(t_dist.ppf(0.975, df))
+        p = float(2 * (norm.sf(abs(st)) if pois else t_dist.sf(abs(st), df)))
+        return {"est": est, "se": se, "stat": st, "p": p, "lo": est - q * se, "hi": est + q * se}
+
+    last = np.zeros(k)
+    last[-1] = 1.0
+    mv = np.asarray(d["X"][1 + m], dtype=np.float64)[:n]
+    at = []
+    for q, v in zip(INTERACTION_AT, np.quantile(mv, INTERACTION_AT), strict=True):
+        c = np.zeros(k)
+        c[1 + x], c[-1] = 1.0, float(v)
+        at.append({"q": q, "m": float(v), **test(c)})
+    return {"id": e["id"], "unit": s["unit"], "n": n, "model": s["model"], "df": df, "few": few,
+            "x": {**terms[x], "i": x}, "m": {**terms[m], "i": m}, "product": test(last), "at": at}
 
 
 def joint_of(ctx: Context, e: dict, pick) -> dict:

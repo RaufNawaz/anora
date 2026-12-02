@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type InfoCriteria, type Joint, type Lisa, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type InfoCriteria, type Interaction, type Joint, type Lisa, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -889,6 +889,60 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
           ? `, ${d.model === "poisson" ? "z" : `t(${d.df})`} = ${fn(d.stat, 2)}, two-sided p ${fp(d.p)}` : d.few ? ": too few residual degrees of freedom for a p-value" : ""}.
           Under the test’s own standard errors (Stata’s lincom); a small p says the two coefficients {minus ? "differ" : "do not cancel out"} in this
           sample. It means something only when both are on the same scale. Not logged and not counted in Benjamini–Hochberg: a comparison chosen after seeing the results is exploratory.</p>
+      )}
+    </>
+  );
+}
+
+/** The test refitted with x times m: x's slope across m's range (GET /api/analyses/{id}/interaction). */
+export function InteractionPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const terms = [...props.e.spec.x, ...props.e.spec.c];
+  const [x, setX] = useState(0);
+  const [m, setM] = useState(1);
+  const [d, setD] = useState<Interaction | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); setX(0); setM(1); }, [props.e.id]);
+  if (terms.length < 2) return null;
+  const nameOf = (i: number) => termName(props.label(terms[i]?.key ?? ""), terms[i]?.tf ?? "none");
+  const load = () => {
+    if (x === m) { setError("choose two different variables"); return; }
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.interaction(id, x, m).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  const pick = (v: number, set: (i: number) => void, label: string, only?: number) => (
+    <select className="cj-tf" value={v} aria-label={label} onChange={(ev) => { set(Number(ev.target.value)); setD(null); setError(null); }}>
+      {terms.map((t, i) => (only === undefined || i < only) && <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
+    </select>);
+  const stat = (t: Interaction["product"]) => (d?.model === "poisson" ? "z" : `t(${d?.df})`) + ` = ${fn(t.stat, 2)}`;
+  return (
+    <>
+      <div className="cj-actions">
+        <span>Slope of</span>{pick(x, setX, "Slope of", props.e.spec.x.length)}<span>across</span>{pick(m, setM, "Across")}
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Computing…" : "Fit with their product"}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && (
+        <>
+          <div className="cj-table-wrap">
+            <table className="cj-table">
+              <caption>Slope of {nameOf(d.x.i)}{d.model === "poisson" ? " (on the log mean)" : ""} where {nameOf(d.m.i)} is at</caption>
+              <thead><tr><th scope="col">Percentile</th><th scope="col">Value</th><th scope="col">Slope</th><th scope="col">SE</th><th scope="col">95% CI</th><th scope="col">p</th></tr></thead>
+              <tbody>{d.at.map((a) => (
+                <tr key={a.q}><th scope="row">{Math.round(a.q * 100)}th</th><td className="num">{fn(a.m, 3)}</td><td className="num">{fn(a.est, 3)}</td>
+                  <td className="num">{fn(a.se, 3)}</td><td className="num">{a.lo != null && a.hi != null ? `${fn(a.lo, 3)} to ${fn(a.hi, 3)}` : "—"}</td><td className="num">{fp(a.p)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <p className="note">The product’s coefficient is {fn(d.product.est, 4)} (SE {fn(d.product.se, 4)}{d.product.p != null ? `; ${stat(d.product)}, p ${fp(d.product.p)}` : d.few ? "; too few residual degrees of freedom for a p-value" : ""}).
+            The test refitted with {nameOf(d.x.i)} × {nameOf(d.m.i)} added (Stata’s c.x##c.m, then margins, dydx() at()), under the
+            test’s own standard errors. A small p for the product says the slope differs across {nameOf(d.m.i)} in this sample. Not logged
+            and not counted in Benjamini–Hochberg: exploratory.</p>
+        </>
       )}
     </>
   );

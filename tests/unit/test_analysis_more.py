@@ -123,6 +123,8 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.get(f"/api/analyses/{i}/joint?pick=0").status_code == 422
     assert c.get(f"/api/analyses/{i}/joint?pick=0,x").status_code == 422
     assert c.get(f"/api/analyses/{i}/joint?pick=0,1").status_code == 200
+    assert c.get(f"/api/analyses/{i}/interaction?x=0&m=0").status_code == 422
+    assert c.get(f"/api/analyses/{i}/interaction?x=0&m=1").status_code == 200
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
@@ -606,3 +608,28 @@ def test_no_causal_words_in_the_new_files():
 def test_csv_cell_defuses_formulas():
     assert more.csv_cell("=SUM(A1)") == "'=SUM(A1)" and more.csv_cell("-3") == "-3"
     assert more.csv_cell('a,"b"') == '"a,""b"""' and more.csv_cell(None) == "" and more.csv_cell(0.1) == "0.1"
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_interaction_matches_statsmodels(built, se):
+    import statsmodels.api as sm
+    ctx = project_context_for(built)
+    s = sp.spec(se=se)
+    k = len(s["x"]) + len(s["c"])
+    if k < 2:
+        pytest.skip("one term")
+    r = more.interaction_of(ctx, {"id": "i", "spec": s}, 0, 1)
+    cj = cj_data(ctx, s, s["unit"])
+    X = np.column_stack(cj["X"])
+    Xi = np.column_stack([X, X[:, 1] * X[:, 2]])
+    fit = sm.OLS(np.asarray(cj["y"]), Xi).fit(use_t=True, **({"cov_type": "HC1"} if se == "hc1" else {}))
+    assert r["product"]["est"] == pytest.approx(fit.params[-1], rel=1e-8)
+    assert r["product"]["p"] == pytest.approx(fit.pvalues[-1], rel=1e-6)
+    a = r["at"][2]
+    assert a["m"] == pytest.approx(np.quantile(X[:, 2], 0.5))
+    c = np.zeros(Xi.shape[1])
+    c[1], c[-1] = 1.0, a["m"]
+    tt = fit.t_test(c)
+    assert a["est"] == pytest.approx(float(tt.effect[0]), rel=1e-8) and a["se"] == pytest.approx(float(tt.sd[0, 0]), rel=1e-6)
+    with pytest.raises(ValueError, match="two different"):
+        more.interaction_of(ctx, {"id": "i", "spec": s}, 0, 0)

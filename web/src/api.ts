@@ -328,6 +328,7 @@ export const api = {
   sensitivity: (id: TestId) => get<Sensitivity>(`/api/analyses/${id}/sensitivity`),
   quantile: (id: TestId, q: number) => get<Quantile>(`/api/analyses/${id}/quantile?q=${q}`),
   lincom: (id: TestId, w: number[]) => get<Lincom>(`/api/analyses/${id}/lincom?w=${w.join(",")}`),
+  interaction: (id: TestId, x: number, m: number) => get<Interaction>(`/api/analyses/${id}/interaction?x=${x}&m=${m}`),
   joint: (id: TestId, pick: number[]) => get<Joint>(`/api/analyses/${id}/joint?pick=${pick.join(",")}`),
   predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
   diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
@@ -555,6 +556,13 @@ export interface Gwr {
 export interface Quantile {
   id: TestId; unit: string; n: number; q: number; df: number; fe: boolean; clustered: boolean;
   terms: { key: string; tf: string; role: "x" | "c"; ols: number; b: number; se: number; p: number; lo: number; hi: number }[];
+}
+/** GET /api/analyses/{id}/interaction: the test refitted with x times m (Stata's c.x##c.m and margins). */
+export interface InteractionTest { est: number; se: number; stat: number | null; p: number | null; lo: number | null; hi: number | null }
+export interface Interaction {
+  id: TestId; unit: string; n: number; model: "ols" | "poisson"; df: number | null; few: boolean;
+  x: { key: string; tf: string; role: "x" | "c"; i: number }; m: { key: string; tf: string; role: "x" | "c"; i: number };
+  product: InteractionTest; at: ({ q: number; m: number } & InteractionTest)[];
 }
 /** GET /api/analyses/{id}/joint: a joint Wald test that some of a test's coefficients are all 0 (Stata's test). */
 export interface Joint {

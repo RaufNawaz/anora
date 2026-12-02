@@ -644,6 +644,17 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def interaction(self, id_: int | str, x: int, m: int) -> dict:
+        """A test refitted with the product of two of its terms (indices over its explanatory variables then its
+        controls): the product's coefficient and x's slope at m's 10th to 90th percentiles (Stata's c.x##c.m and
+        margins; GET /api/analyses/{id}/interaction)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.interaction_of(ctx, e, x, m)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def joint(self, id_: int | str, pick) -> dict:
         """A joint Wald test that a test's coefficients at pick (indices over its explanatory variables then its
         controls) are all 0, under its own covariance (Stata's test; GET /api/analyses/{id}/joint)."""

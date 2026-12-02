@@ -28,6 +28,8 @@
                                          {id, unit, n, q, df, fe, clustered, terms: [{key, tf, role, ols, b, se, p,
                                          lo, hi}]}: an OLS test as a quantile regression at q (R's rq, se "ker");
                                          422 for q outside 0.05 to 0.95, 409 for Poisson
+    GET  /api/analyses/{id}/interaction?x=0&m=1   the test refitted with x times m: the product's coefficient
+                                         and x's slope at m's 10th to 90th percentiles (Stata's c.x##c.m, margins)
     GET  /api/analyses/{id}/joint?pick=0,1    a joint Wald test that those terms' coefficients are all 0 (Stata's
                                          test: F after OLS, chi2 after Poisson); 422 for a bad pick
     GET  /api/analyses/{id}/lincom?w=1,-1
@@ -296,6 +298,17 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail=f"w: {k} numbers, not all 0, one per explanatory variable and control")
         try:
             return _json(more.lincom_of(ctx, e, ws))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/interaction")
+    def interaction(id_: str, x: int, m: int):
+        e, ctx = current(id_)
+        k = len(e["spec"]["x"]) + len(e["spec"]["c"])
+        if not (0 <= x < k and 0 <= m < k) or x == m:
+            raise HTTPException(422, detail=f"x, m: two different terms, numbered 0 to {k - 1}")
+        try:
+            return _json(more.interaction_of(ctx, e, x, m))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 
