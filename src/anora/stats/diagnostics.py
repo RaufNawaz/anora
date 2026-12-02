@@ -133,6 +133,8 @@ def dispersion(y, mu, k: int) -> dict:
             NB1  dispersion 1 + mean(aux), z = sqrt(n) mean(aux) / sd(aux)           (Var = (1 + a) mu)
             NB2  alpha from aux on mu without a constant, z its t-statistic          (Var = mu + alpha mu²)
         each p one-sided (overdispersion), against the normal.
+        zeros       the counts of zero against the fit's predicted number, sum exp(-mu) (R's
+                    performance::check_zeroinflation); many more observed than predicted may point to zero inflation
     Overdispersion leaves Poisson's coefficients consistent but makes classical standard errors too small."""
     from scipy.stats import norm
     y = np.asarray(y, dtype=np.float64)
@@ -154,6 +156,7 @@ def dispersion(y, mu, k: int) -> dict:
     from scipy.special import gammaln
     ll = float((y * np.log(mu) - mu - gammaln(y + 1)).sum())
     return {"n": n, "df": df, "ic": ic(ll, k, n),
+            "zeros": {"observed": int((y == 0).sum()), "predicted": float(np.exp(-mu).sum())},
             "pearson": {"stat": pearson, "df": df, "ratio": pearson / df if df > 0 else None,
                         "p": float(chi2.sf(pearson, df)) if df > 0 else None},
             "deviance": {"stat": dev, "df": df, "ratio": dev / df if df > 0 else None,

@@ -558,6 +558,9 @@ export function DispersionPart(props: { e: Entry }) {
         {d.fe ? " (the fixed effects in the fit)" : ""}. A ratio well above 1 or a small p says the counts vary more than
         Poisson allows: the coefficients stay consistent, but classical standard errors are too small.
         {d.se === "classical" ? " This test uses classical ones; robust or clustered standard errors allow for it." : " This test's own standard errors already allow for it."}</p>
+      <p className="note">Zeros: {d.zeros.observed === 1 ? "1 unit has" : `${count(d.zeros.observed)} units have`} a count
+        of 0; the fit predicts {fn(d.zeros.predicted, 1)} (the sum of each unit's Poisson chance of 0, as R's performance::check_zeroinflation). Many more observed than
+        predicted may point to zero inflation: more zeros than one Poisson process gives.</p>
       <IcNote ic={d.ic} />
     </>
   );

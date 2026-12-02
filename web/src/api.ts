@@ -578,6 +578,7 @@ export interface Dispersion {
   id: TestId; unit: string; n: number; k: number; df: number; fe: boolean; se: string;
   pearson: { stat: number; df: number; ratio: number | null; p: number | null };
   deviance: { stat: number; df: number; ratio: number | null; p: number | null };
+  zeros: { observed: number; predicted: number };
   nb1: { dispersion: number; z: number | null; p: number | null };
   nb2: { alpha: number; z: number | null; p: number | null };
   ic: InfoCriteria;

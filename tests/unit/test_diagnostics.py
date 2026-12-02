@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import statsmodels.api as sm
+from scipy.stats import poisson
 from statsmodels.stats.diagnostic import het_breuschpagan, het_white, linear_reset
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 from statsmodels.stats.stattools import jarque_bera
@@ -66,6 +67,8 @@ def test_dispersion_matches_statsmodels_and_aer_formulas():
         assert d["nb1"]["z"] == pytest.approx(np.sqrt(n) * aux.mean() / aux.std(ddof=1))
         o = sm.OLS(aux, g.mu).fit()
         assert d["nb2"]["alpha"] == pytest.approx(o.params[0]) and d["nb2"]["z"] == pytest.approx(o.tvalues[0])
+        assert d["zeros"]["observed"] == int((y == 0).sum())
+        assert d["zeros"]["predicted"] == pytest.approx(poisson.pmf(0, g.mu).sum(), rel=1e-12)   # sum of dpois(0, mu)
         assert (d["nb2"]["p"] < 0.001) == over and (d["pearson"]["ratio"] > 1.5) == over
 
 
