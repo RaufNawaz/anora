@@ -18,6 +18,7 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
   const [picked, setPicked] = useState<TestId[]>(() => ran.filter((e) => !e.cleared).map((e) => e.id));
   const [ci, setCi] = useState(false);
   const [stars, setStars] = useState(false);
+  const [eform, setEform] = useState(false);
   // In the log's order, whatever order they were ticked in.
   const ids = ran.filter((e) => picked.includes(e.id)).map((e) => String(e.id)).join(",");
 
@@ -52,13 +53,14 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
           <label className="choice"><input type="radio" name="paper-se" checked={!ci} onChange={() => setCi(false)} /> Standard errors in parentheses</label>
           <label className="choice"><input type="radio" name="paper-se" checked={ci} onChange={() => setCi(true)} /> 95% confidence intervals</label>
           <label className="choice"><input type="checkbox" name="paper-stars" checked={stars} onChange={(e) => setStars(e.target.checked)} /> Significance stars</label>
+          <label className="choice"><input type="checkbox" name="paper-eform" checked={eform} onChange={(e) => setEform(e.target.checked)} /> Poisson as rate ratios, exp(b)</label>
           <p className="note">Stars are off by default: the table gives each headline p and its Benjamini–Hochberg-adjusted p,
             which a star would only round.</p>
         </fieldset>
       </section>
 
       <Part what="table" title="Results table" formats={["tex", "md", "docx", "csv"]} shows={["tex", "md"]}
-        params={{ ids, ci, stars }} blocked={ids ? null : "Choose at least one test."} announce={props.announce} />
+        params={{ ids, ci, stars, eform }} blocked={ids ? null : "Choose at least one test."} announce={props.announce} />
       <Part what="coefplot" title="Coefficient plot" formats={["svg", "csv"]} shows={[]}
         params={{ ids }} blocked={ids ? null : "Choose at least one test."} announce={props.announce}
         about="Each explanatory variable's logged estimate with its 95% interval under the test's own standard errors; rows from different outcomes or models are on different scales." />

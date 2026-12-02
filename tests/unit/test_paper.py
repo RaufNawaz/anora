@@ -415,3 +415,23 @@ def test_checks_table_has_each_ols_tests_diagnostics(project, pp, tmp_path, caps
     with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
         assert cl.get(f"/api/paper/checks?ids={t1},{t3}&format=md").text == checks.render(pp, [t1, t3], "md")
         assert cl.get("/api/paper/checks").status_code == 422
+
+
+def test_eform_shows_poisson_columns_as_rate_ratios(project, pp, tmp_path):
+    import math
+
+    from anora.paper import tables
+    root, (t1, t2, _) = project
+    plain, ef = tables.build(pp, [t1, t2]), tables.build(pp, [t1, t2], eform=True)
+    e2 = entry(pp, t2)
+    t = next(x for x in e2["terms"] if x["role"] == "x")
+    name = c.name(pp, t["key"], t["tf"])
+    i = next(j for j, r in enumerate(ef["rows"]) if r and r[0] == name)
+    assert ef["rows"][i][2] == c.num(math.exp(t["b"])) and ef["rows"][i + 1][2] == f"({c.num(math.exp(t['b']) * t['seR'])})"
+    assert ef["rows"][i][1] == plain["rows"][i][1]                    # the OLS column is unchanged
+    assert any("rate ratios" in n for n in ef["notes"]) and not any("rate ratios" in n for n in plain["notes"])
+    ci = tables.build(pp, [t2], ci=True, eform=True)
+    j = next(k for k, r in enumerate(ci["rows"]) if r and r[0] == name)
+    assert ci["rows"][j + 1][1] == f"[{c.num(math.exp(t['loR']))}, {c.num(math.exp(t['hiR']))}]"
+    with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        assert cl.get(f"/api/paper/table?ids={t1},{t2}&format=md&eform=1").text == tables.render(pp, [t1, t2], "md", eform=True)

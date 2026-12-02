@@ -60,7 +60,7 @@
                                           hash is in the chain and how many lines came after it
     anora log upgrade [--project DIR]     convert a v1 log (written before the hash chain) to v2 in place,
                                           keeping it as analyses/log.v1.jsonl
-    anora paper table ID [ID ...] [--format tex|md|docx|csv] [--out FILE] [--ci] [--stars] [--standalone]
+    anora paper table ID [ID ...] [--format tex|md|docx|csv] [--out FILE] [--ci] [--stars] [--eform] [--standalone]
     anora paper appendix [--format tex|md|docx] [--out FILE] [--standalone]
     anora paper methods [ID ...] [--format md|tex] [--out FILE] [--standalone]
     anora paper numbers [ID ...] [--out numbers.tex]
@@ -989,7 +989,7 @@ def cmd_paper(args) -> int:
     pp = paper.load(p.folder)
     what, fmt, ids, tex = args.paper_command, getattr(args, "format", "tex"), args.ids or None, getattr(args, "standalone", False)
     if what == "table":
-        out = paper.tables.render(pp, ids, fmt, ci=args.ci, stars=args.stars, standalone=tex)
+        out = paper.tables.render(pp, ids, fmt, ci=args.ci, stars=args.stars, standalone=tex, eform=args.eform)
     elif what == "coefplot":
         out = paper.coefplot.render(pp, ids, fmt)
     elif what in ("sumstats", "quantiles", "checks"):
@@ -1424,6 +1424,7 @@ def build_parser() -> argparse.ArgumentParser:
             ps.add_argument("--ci", action="store_true", help="95%% confidence intervals in place of standard errors")
             ps.add_argument("--stars", action="store_true", help="significance stars on the headline p (thresholds "
                                                                  "stated in the notes)")
+            ps.add_argument("--eform", action="store_true", help="Poisson columns as rate ratios, exp(b) (esttab's eform)")
         if name == "sumstats":
             ps.add_argument("--corr", action="store_true", help="the Pearson correlations among the test's variables "
                                                                 "over its sample, in place of the summary statistics")

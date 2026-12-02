@@ -7,12 +7,15 @@ brackets) under the test's own standard errors; for each explanatory variable th
 headline p and the Benjamini-Hochberg-adjusted p; then n, R² or pseudo-R², the model, the unit, the
 fixed effects, the standard errors and the Conley cutoffs. Notes state the standard errors, the
 cutoffs, the number of units and the BH family's size. No significance stars unless asked for, and
-then with their thresholds stated. Every number is the logged one, formatted.
+then with their thresholds stated. Every number is the logged one, formatted. With eform, a Poisson column's
+coefficients are rate ratios exp(b), their standard errors exp(b) SE (the delta method) and their intervals
+exponentiated, as Stata's esttab, eform shows them; OLS columns are unchanged.
 """
 from __future__ import annotations
 
 import csv
 import io
+import math
 
 from anora.paper import common as c
 from anora.paper.docx import docx
@@ -26,7 +29,7 @@ def _find(e: dict, role: str, key, tf: str) -> dict | None:
     return next((t for t in e["terms"] if t["role"] == role and t["key"] == key and t["tf"] == tf), None)
 
 
-def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False) -> dict:
+def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False, eform: bool = False) -> dict:
     """{title, head, rows (None: a rule), notes} for the tests ids (PaperError for a bad one)."""
     E = c.chosen(pp, ids)
     if not E:
@@ -45,8 +48,12 @@ def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False) -> dict:
                 under.append("")
                 continue
             o = c.own(e, t)
-            top.append(c.num(t["b"]) + (c.stars(head_p(t)) if stars else ""))
-            under.append(f"[{c.num(o['lo'])}, {c.num(o['hi'])}]" if ci else f"({c.num(o['se'])})")
+            if eform and e["spec"]["model"] == "poisson":
+                b, se, lo, hi = (_exp(t["b"]), _times(_exp(t["b"]), o["se"]), _exp(o["lo"]), _exp(o["hi"]))
+            else:
+                b, se, lo, hi = t["b"], o["se"], o["lo"], o["hi"]
+            top.append(c.num(b) + (c.stars(head_p(t)) if stars else ""))
+            under.append(f"[{c.num(lo)}, {c.num(hi)}]" if ci else f"({c.num(se)})")
         rows += [top, under]
     rows.append(None)
     xs = [(key, tf) for role, key, tf in terms if role == "x"]
@@ -90,6 +97,10 @@ def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False) -> dict:
     ]
     if stars:
         notes.append(c.STARS_NOTE)
+    if eform and any(pois):
+        notes.append("Poisson columns show rate ratios, exp(b): their standard errors are exp(b) times the "
+                     "coefficient's (the delta method) and their intervals the coefficient's exponentiated; the "
+                     "p-values are the coefficient's.")
     hidden = [str(e["id"]) for e in E if e.get("cleared")]
     if hidden:
         notes.append(f"Hidden in the analysis log's table: {', '.join(hidden)}.")
@@ -106,6 +117,14 @@ def to_md(t: dict) -> str:
     L += ["| " + " | ".join(c.md(x) for x in r) + " |" for r in t["rows"] if r is not None]
     notes = [("Notes: " if i == 0 else "") + c.md(n) for i, n in enumerate(t["notes"])]
     return "\n".join(L) + "\n\n" + "\n\n".join(notes) + "\n"
+
+
+def _exp(v):
+    return None if v is None or isinstance(v, str) or not math.isfinite(v) else math.exp(v)
+
+
+def _times(a, b):
+    return None if a is None or b is None or isinstance(b, str) else a * b
 
 
 def tabular(t: dict) -> list[str]:
@@ -153,6 +172,7 @@ def to(t: dict, fmt: str, standalone: bool = False):
     return {"md": to_md, "csv": to_csv, "docx": to_docx}[fmt](t) if fmt != "tex" else to_tex(t, standalone)
 
 
-def render(pp: c.Paper, ids, fmt: str, ci: bool = False, stars: bool = False, standalone: bool = False):
+def render(pp: c.Paper, ids, fmt: str, ci: bool = False, stars: bool = False, standalone: bool = False,
+           eform: bool = False):
     """The table as text (md, tex, csv) or bytes (docx)."""
-    return to(build(pp, ids, ci, stars), fmt, standalone)
+    return to(build(pp, ids, ci, stars, eform), fmt, standalone)
