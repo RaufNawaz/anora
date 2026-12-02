@@ -392,6 +392,28 @@ class Project:
         Refused as correlations() is for a blinded variable."""
         return self._open_keys("describe", keys, unit)
 
+    def power(self, x, controls=(), *, unit: str | None = None, fe: str | None = None, alpha: float = 0.05,
+              power: float = 0.8) -> dict:
+        """The minimum detectable effect of each explanatory variable of a planned OLS test (anora.analysis.power),
+        from x and controls alone (each a key or (key, transform)); no outcome is read. Refused for a blinded
+        regressor."""
+        from anora.analysis import explore as ex
+        from anora.analysis import prereg as pr
+        from anora.analysis.power import mde
+        ctx, _ = self._cache().get()
+        as_terms = lambda vs: [{"key": v, "tf": "none"} if isinstance(v, str) else {"key": v[0], "tf": v[1]} for v in vs]
+        xs, cs = as_terms([x] if isinstance(x, (str, tuple)) else x), as_terms(controls)
+        blinded = set(pr.state(self.folder)["blinded"])
+        keys = {t["key"] for t in xs + cs}
+        hit = sorted(keys & blinded) or (["a composite"] if blinded and "composite" in keys else [])
+        if hit:
+            raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
+        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        try:
+            return mde(ctx, unit, xs, cs, fe, alpha, power)
+        except ex.ExploreError as e:
+            raise Refused(str(e)) from None
+
     def _open_keys(self, what: str, keys, unit: str | None) -> dict:
         from anora.analysis import explore as ex
         from anora.analysis import prereg as pr
