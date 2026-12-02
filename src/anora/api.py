@@ -684,6 +684,16 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def zip(self, id_: int | str) -> dict:
+        """A Poisson test refitted as zero-inflated Poisson with a constant inflation (Stata's zip): the share of
+        excess zeros, the coefficients beside Poisson's, zeros observed and predicted (GET /api/analyses/{id}/zip)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.zip_of(ctx, e)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def negbin(self, id_: int | str) -> dict:
         """A Poisson test refitted as negative binomial (NB2; Stata's nbreg), its own kind of standard errors, with
         alpha and the LR test of alpha = 0 (GET /api/analyses/{id}/negbin)."""

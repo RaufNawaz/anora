@@ -331,6 +331,7 @@ export const api = {
   quantile: (id: TestId, q: number) => get<Quantile>(`/api/analyses/${id}/quantile?q=${q}`),
   lincom: (id: TestId, w: number[]) => get<Lincom>(`/api/analyses/${id}/lincom?w=${w.join(",")}`),
   negbin: (id: TestId) => get<NegBin>(`/api/analyses/${id}/negbin`),
+  zip: (id: TestId) => get<ZeroInflated>(`/api/analyses/${id}/zip`),
   logit: (id: TestId) => get<Logit>(`/api/analyses/${id}/logit`),
   huber: (id: TestId) => get<Huber>(`/api/analyses/${id}/huber`),
   lag: (id: TestId) => get<SpatialLag>(`/api/analyses/${id}/lag`),
@@ -564,6 +565,13 @@ export interface Gwr {
 export interface Quantile {
   id: TestId; unit: string; n: number; q: number; df: number; fe: boolean; clustered: boolean;
   terms: { key: string; tf: string; role: "x" | "c"; ols: number; b: number; se: number; p: number; lo: number; hi: number }[];
+}
+/** GET /api/analyses/{id}/zip: a Poisson test refitted as zero-inflated Poisson (Stata's zip, inflate(_cons)). */
+export interface ZeroInflated {
+  id: TestId; unit: string; n: number; fe: boolean; clustered: boolean;
+  terms: { key: string; tf: string; role: "x" | "c"; b_poisson: number; se_poisson: number; b: number; se: number; p: number | null }[];
+  pi: number; pi_lo: number; pi_hi: number; zeros: { observed: number; predicted: number; predicted_poisson: number };
+  aic_poisson: number; aic: number;
 }
 /** GET /api/analyses/{id}/negbin: a Poisson test refitted as negative binomial (NB2, Stata's nbreg). */
 export interface NegBin {

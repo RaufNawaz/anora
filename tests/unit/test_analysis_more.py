@@ -142,7 +142,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr", "joint",
-                 "interaction", "permutation", "negbin", "logit", "huber", "lag"):
+                 "interaction", "permutation", "negbin", "zip", "logit", "huber", "lag"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -400,6 +400,21 @@ def test_poisson_dispersion(built):
     assert nb["aic_poisson"] == pytest.approx(d["ic"]["aic"], rel=1e-9) and 0 <= nb["lr"]["p"] <= 0.5
     with pytest.raises(ValueError, match="OLS"):
         more.negbin_of(ctx, {"id": "o", "spec": sp.spec()})
+    real = more.cj_data                                # a quarter of the counts set to 0: excess zeros to fit
+    def inflated(*a, **k):
+        d = real(*a, **k)
+        y = np.asarray(d["y"], dtype=np.float64).copy()
+        y[::4] = 0.0
+        return {**d, "y": y}
+    more.cj_data = inflated
+    try:
+        zp = more.zip_of(ctx, {"id": "p", "spec": s})
+    finally:
+        more.cj_data = real
+    assert 0.05 < zp["pi"] < 0.6 and zp["pi_lo"] < zp["pi"] < zp["pi_hi"] and zp["aic"] < zp["aic_poisson"]
+    assert zp["zeros"]["predicted_poisson"] < zp["zeros"]["predicted"] <= zp["zeros"]["observed"] + 1
+    with pytest.raises(ValueError, match="OLS"):
+        more.zip_of(ctx, {"id": "o", "spec": sp.spec()})
 
 
 # ---- the flags ------------------------------------------------------------------------------------

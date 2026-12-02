@@ -44,6 +44,7 @@ from anora.stats.regimes import chow
 from anora.stats.run import bh, head_p, hyp_key, valid_spec
 from anora.stats.sensitivity import bound, robustness
 from anora.stats.wildboot import wild_cluster_p
+from anora.stats.zeroinfl import fit_zip
 
 CURVES = Path("analyses") / "curves"     # <id>.json: the last curve drawn for a test
 SIGNL = {"+": "positive", "-": "negative", "0": "no prediction"}
@@ -681,6 +682,34 @@ def huber_of(ctx: Context, e: dict) -> dict:
            for i in np.argsort(w, kind="stable")[:HUBER_LOW] if w[i] < 1]
     return {"id": e["id"], "unit": s["unit"], "n": len(idx), "singletons": n - len(idx), "fe": bool(d.get("nFe")),
             "se": s.get("se"), "terms": rows, "scale": r["scale"], "down": int((w < 1).sum()), "low": low}
+
+
+def zip_of(ctx: Context, e: dict) -> dict:
+    """A Poisson test refitted as zero-inflated Poisson with a constant inflation (anora.stats.zeroinfl; Stata's
+    zip ... inflate(_cons)) with the same variables, exposure, fixed effects and kind of standard errors: each term's
+    Poisson and ZIP coefficient, the share of excess zeros pi with its 95% interval, the zeros observed and predicted
+    by each model, and both AICs. Not logged. ValueError for an OLS test or a fit that fails."""
+    from scipy.stats import norm
+    s = e["spec"]
+    if s["model"] != "poisson":
+        raise ValueError("the zero-inflated refit is of a Poisson test; this test is OLS")
+    d, _, _, b, V = _refit(ctx, s)
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    off = None if d["off"] is None else np.asarray(d["off"], dtype=np.float64)
+    r = fit_zip(X, d["y"], b, off, d["cl"])
+    bz, Vz = np.asarray(r["b"]), np.asarray(r["V"])
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    rows = []
+    for j, t in enumerate(terms, start=1):
+        se_z = float(np.sqrt(max(Vz[j, j], 0.0)))
+        rows.append({**t, "b_poisson": float(b[j]), "se_poisson": float(np.sqrt(max(V[j, j], 0.0))),
+                     "b": float(bz[j]), "se": se_z, "p": float(2 * norm.sf(abs(bz[j] / se_z))) if se_z > 0 else None})
+    k = X.shape[1]
+    sg = r["se_pi"] / (r["pi"] * (1 - r["pi"]))         # the interval on the logit scale, mapped back
+    lo, hi = (float(1 / (1 + np.exp(-(r["g"] + z * 1.959963984540054 * sg)))) for z in (-1, 1))
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "clustered": d["cl"] is not None,
+            "terms": rows, "pi": r["pi"], "pi_lo": lo, "pi_hi": hi, "zeros": r["zeros"],
+            "aic_poisson": -2 * r["ll_poisson"] + 2 * k, "aic": -2 * r["ll"] + 2 * (k + 1)}
 
 
 def negbin_of(ctx: Context, e: dict) -> dict:
