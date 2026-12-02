@@ -159,3 +159,18 @@ def test_population_weighted_mean_and_replay(project, tmp_path):
     (tmp_path / "bad.tif").write_bytes(b"not a tiff")
     with pytest.raises(IngestError, match="could not be read as a GeoTIFF"):
         ra.add_raster(project, tmp_path / "bad.tif", key="bad")
+
+
+def test_read_in_bands_equals_one_read(project, tmp_path, monkeypatch):
+    """A window larger than MAX_CELLS is read in bands of rows; every sum adds up to the one-read result,
+    with weights, nodata and negatives (the level-0 checks) included."""
+    data, pop = values(4), values(5)
+    data[7, 9], data[20, 30] = -9999, -3                        # a nodata cell and a negative one
+    a, w = tif(tmp_path / "x.tif", data, nodata=-9999), tif(tmp_path / "w.tif", pop)
+    one = ra.add_raster(project, a, key="one", weights=w, negatives_valid=True)
+    monkeypatch.setattr(ra, "MAX_CELLS", NX * 3)                # 3 rows a band: edges cut every unit
+    banded = ra.add_raster(project, a, key="banded", weights=w, negatives_valid=True)
+    assert [(c["check"], c["measured"], c["result"]) for c in one.checks] == [
+        (c["check"], c["measured"], c["result"]) for c in banded.checks]
+    x, y = layer(project, "one")["one_mean"], layer(project, "banded")["banded_mean"]
+    assert np.allclose(x, y, rtol=1e-12, atol=0, equal_nan=True) and x.notna().sum() > 40

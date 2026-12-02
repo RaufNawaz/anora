@@ -80,7 +80,8 @@ the deviations report, OSF export), 7 (referee mode: `anora verify` on a package
 `MANIFEST.sha256`; Stata, R and Python re-runs compared to 1e-6), 8 (scripting API), 9 (build graph:
 `build/graph.json`, `anora rebuild --plan`; a dataset or crosswalk is recorded when it is added, from
 the command line or the app; rebuild names the logged tests whose data changed since they ran), 15 (teaching packs: `anora course new / task / grade`, graded from
-students' packages: the manifest and chain checked, each answering test fitted again on the course data). From "A day in 2029": 5 (the Explore view: distributions and scatters,
+students' packages: the manifest and chain checked, each answering test fitted again on the course data). Of 10 (scale):
+rasters are read in bands of rows (`raster.MAX_CELLS`), so a raster larger than memory imports. From "A day in 2029": 5 (the Explore view: distributions and scatters,
 the outcome blinded), 10 (`anora review`), 11 (referee rounds). The rest wait for the decisions above.
 
 ## Tensions, named

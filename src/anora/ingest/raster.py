@@ -56,6 +56,9 @@ STATS = ("mean", "sum")
 # Floating noise when a raster's edge is the study area's own edge, reprojected; anything above is
 # a part of the study area the raster does not cover.
 UNCOVERED_FAIL_SHARE = 1e-9
+# Cells read at once (2**26 float64 cells: 512 MB, twice that with weights); a larger window is read in bands of
+# rows, each band's sums added (every statistic here is a sum over cells, so the bands add up exactly).
+MAX_CELLS = 2**26
 
 
 def value_column(key: str, stat: str) -> str:
@@ -304,6 +307,33 @@ def _read(src, band: int, win):
     return a, valid
 
 
+def _zonal_bands(src, wsrc, band: int, win, sets: list[np.ndarray]) -> list[dict[str, np.ndarray]]:
+    """zonal() of every target set over the window, read MAX_CELLS at a time in bands of rows; a polygon is
+    computed only in the bands its bounds reach. One band (the usual case) is exactly one zonal() call."""
+    from rasterio.windows import Window
+    from rasterio.windows import bounds as win_bounds
+    stats = [{k: np.zeros(len(g)) for k in ("fx", "f", "touched", "neg", "wneg", "fwx", "fw")} for g in sets]
+    boxes = [shapely.bounds(g) if len(g) else np.zeros((0, 4)) for g in sets]
+    rows = max(1, MAX_CELLS // max(1, int(win.width)))
+    for r0 in range(0, int(win.height), rows):
+        sub = Window(win.col_off, win.row_off + r0, win.width, min(rows, int(win.height) - r0))
+        x, valid = _read(src, band, sub)
+        weights = None
+        if wsrc is not None:
+            weights, wvalid = _read(wsrc, 1, sub)
+            valid &= wvalid
+        xa, ya, xb, yb = win_bounds(sub, src.transform)
+        left, right, bottom, top = min(xa, xb), max(xa, xb), min(ya, yb), max(ya, yb)
+        for k, (g, bx) in enumerate(zip(sets, boxes, strict=True)):
+            idx = np.flatnonzero((bx[:, 0] <= right) & (bx[:, 2] >= left) & (bx[:, 1] <= top) & (bx[:, 3] >= bottom))
+            if not len(idx):
+                continue
+            z = zonal(g[idx], x, valid, src.window_transform(sub), weights, negatives=k == 0)
+            for key, a in z.items():
+                stats[k][key][idx] += a
+    return stats
+
+
 def compute(project: proj.Project, r: rc.Recipe, targets: Targets) -> rc.ImportResult:
     import rasterio
     o = r.options
@@ -332,19 +362,22 @@ def compute(project: proj.Project, r: rc.Recipe, targets: Targets) -> rc.ImportR
         if win is None or any_failed(checks):
             return finish(project, r, checks, [])
         t = src.window_transform(win)
-        x, valid = _read(src, band, win)
         nodata = "not stated, so only NaN cells" if src.nodata is None else repr(src.nodata)
-        weights = None
+        wsrc = None
         if o.get("weights_file"):
-            with rasterio.open(rc.role_path(project, r, "weights")) as wsrc:
-                why = _same_grid(src, wsrc)
-                if why:
-                    checks.append(_row("weights_grid", f"the weights raster {o['weights_file']}: {why}",
-                                       "the same grid (never resampled)", FAIL))
-                    return finish(project, r, checks, [])
-                weights, wvalid = _read(wsrc, 1, win)
-            valid &= wvalid
-    stats = [zonal(g, x, valid, t, weights, negatives=k == 0) for k, g in enumerate(sets)]
+            wsrc = rasterio.open(rc.role_path(project, r, "weights"))
+            why = _same_grid(src, wsrc)
+            if why:
+                wsrc.close()
+                checks.append(_row("weights_grid", f"the weights raster {o['weights_file']}: {why}",
+                                   "the same grid (never resampled)", FAIL))
+                return finish(project, r, checks, [])
+        try:
+            stats = _zonal_bands(src, wsrc, band, win, sets)
+        finally:
+            if wsrc is not None:
+                wsrc.close()
+        weighted = wsrc is not None
     # Cells touching the study area: those any level-0 unit covers in part.
     zero = stats[0]
     n_cells = float(zero["touched"].sum())
@@ -360,7 +393,7 @@ def compute(project: proj.Project, r: rc.Recipe, targets: Targets) -> rc.ImportR
                        "negative values are valid (the codebook says so)" if allowed
                        else "FAIL on any: give --negatives-valid when they are valid values",
                        FAIL if neg and not allowed else WARN if neg else PASS))
-    if weights is not None:
+    if weighted:
         wneg = float(zero["wneg"].sum())
         checks.append(_row("weights", f"{wneg:,.6g} of the study area's cells below 0 in {o['weights_file']}",
                            "weights are populations or areas: never negative", FAIL if wneg else PASS))
@@ -370,7 +403,7 @@ def compute(project: proj.Project, r: rc.Recipe, targets: Targets) -> rc.ImportR
     for ts, g, s in zip(targets.sets, sets, stats, strict=True):
         # a hexagon along the edge can reach past the raster even when the study area does not
         partial = int((s["touched"] < shapely.area(g) / cell_area * (1 - 1e-9)).sum())
-        num, den = (s["fwx"], s["fw"]) if weights is not None else (s["fx"], s["f"])
+        num, den = (s["fwx"], s["fw"]) if weighted else (s["fx"], s["f"])
         with np.errstate(invalid="ignore", divide="ignore"):
             v = num / den if o["stat"] == "mean" else np.where(s["f"] > 0, s["fx"], np.nan)
         v = np.where(den > 0, v, np.nan)
