@@ -47,6 +47,8 @@ export default function ExploreView(props: {
   const [x, setX] = useState<Pick>(() => ({ key: here[0]?.key ?? "", tf: "none" }));
   const [picked, setPicked] = useState(false);        // the reader chose x: a late blinded list does not move it
   const [y, setY] = useState<Pick>({ key: "", tf: "none" });
+  /** One control for the binned scatter (the API takes several). */
+  const [ctl, setCtl] = useState<Pick>({ key: "", tf: "none" });
   const [blinded, setBlinded] = useState<string[]>([]);
   const [data, setData] = useState<Exploration | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +68,7 @@ export default function ExploreView(props: {
   useEffect(() => {
     if (!here.some((z) => z.key === x.key)) setX({ key: firstOpen(), tf: "none" });
     if (y.key && !here.some((z) => z.key === y.key)) setY({ key: "", tf: "none" });
+    if (ctl.key && !here.some((z) => z.key === ctl.key)) setCtl({ key: "", tf: "none" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unit]);
 
@@ -74,7 +77,8 @@ export default function ExploreView(props: {
     const n = ++asked.current;
     setError(null);
     try {
-      const d = await api.explore({ unit, x: x.key, tfx: x.tf, ...(y.key ? { y: y.key, tfy: y.tf } : {}) });
+      const d = await api.explore({ unit, x: x.key, tfx: x.tf, ...(y.key ? { y: y.key, tfy: y.tf } : {}),
+        ...(y.key && ctl.key ? { c: `${ctl.key}:${ctl.tf}` } : {}) });
       if (n !== asked.current) return;
       setData(d);
       props.announce(d.y ? `${count(d.n_pairs ?? 0)} ${d.units} with both values.` : `${count(d.x.n)} ${d.units} with a value.`);
@@ -87,7 +91,7 @@ export default function ExploreView(props: {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unit, x.key, x.tf, y.key, y.tf, blinded]);
+  }, [unit, x.key, x.tf, y.key, y.tf, ctl.key, ctl.tf, blinded]);
 
   // The map draws dataset columns as imported (no transform); a variable without a layer cannot be drawn.
   const cols = data ? [data.x, data.y].filter((s): s is ExploreVar => !!s)
@@ -100,7 +104,7 @@ export default function ExploreView(props: {
     }
     : undefined;
 
-  const options = (skip: string) => groupBy(here.filter((z) => z.key !== skip)).map(([g, xs]) => (
+  const options = (...skip: string[]) => groupBy(here.filter((z) => !skip.includes(z.key))).map(([g, xs]) => (
     <optgroup key={g} label={g}>
       {xs.map((z) => (
         <option key={z.key} value={z.key} disabled={blinded.includes(z.key)}>
@@ -145,6 +149,18 @@ export default function ExploreView(props: {
             {tfSelect(y, setY, "ex-tfy")}
           </div>
         </div>
+        {y.key && (
+          <div className="field">
+            <label htmlFor="ex-c">Bins adjusted for</label>
+            <div className="ex-pick">
+              <select id="ex-c" value={ctl.key} onChange={(e) => setCtl({ key: e.target.value, tf: ctl.tf })}>
+                <option value="">nothing</option>
+                {options(x.key, y.key)}
+              </select>
+              {tfSelect(ctl, setCtl, "ex-tfc")}
+            </div>
+          </div>
+        )}
       </div>
       {error ? <Failure text={error} onRetry={() => void load()} />
         : !data ? <Skeleton rows={4} />
@@ -263,6 +279,7 @@ function Result({ d, onMap }: { d: Exploration; onMap?: () => void }) {
               : <>Pearson’s r = {fn(d.r, 2)}, Spearman’s ρ = {fn(d.rho, 2)}, over {count(d.n_pairs ?? 0)} {d.units} with both values.</>}
           </p>
           <Scatter d={d} />
+          {d.binned && d.binned.length > 0 && <p className="note">{binsText(d)}</p>}
         </>
         : <Histogram s={d.x} units={d.units} />}
       <p className="note">{d.note}</p>
@@ -290,6 +307,13 @@ function Result({ d, onMap }: { d: Exploration; onMap?: () => void }) {
       </div>
     </div>
   );
+}
+
+function binsText(d: Exploration): string {
+  const ctl = d.binned_controls ?? [];
+  const yn = termName(d.y!.label, d.y!.tf);
+  return `Diamonds: the mean of ${yn} in each of ${d.binned!.length} bins of equal count along the x axis`
+    + (ctl.length ? `, adjusted for ${ctl.map((c) => termName(c.label, c.tf)).join(", ")} as Cattaneo et al. (2024) do: one regression of y on the bins and the controls, the controls at their mean (${count(d.binned_n ?? 0)} ${d.units} with every value).` : ".");
 }
 
 function saveCsv(d: Exploration) {
@@ -385,7 +409,8 @@ function Scatter({ d }: { d: Exploration }) {
     pairs.reduce<[number, number]>(([lo, hi], p) => [Math.min(lo, f(p)), Math.max(hi, f(p))], [Infinity, -Infinity]);
   const pad = ([lo, hi]: [number, number]): [number, number] => { const m = (hi - lo || 1) * 0.04; return [lo - m, hi + m]; };
   const [x0, x1] = pad(range((p) => p.x));
-  const [y0, y1] = pad(range((p) => p.y));
+  const bins = d.binned ?? [];
+  const [y0, y1] = pad(bins.reduce<[number, number]>(([lo, hi], b) => [Math.min(lo, b.y), Math.max(hi, b.y)], range((p) => p.y)));
   const sx = (v: number) => L + ((v - x0) / (x1 - x0)) * (W - L - R);
   const sy = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
   const xt = ticks(x0, x1, W < 520 ? 4 : 6).filter((t) => t >= x0 && t <= x1);
@@ -415,9 +440,11 @@ function Scatter({ d }: { d: Exploration }) {
             <text className="ex-axis-name" x={L + (W - L - R) / 2} y={H - 4} textAnchor="middle">{xn}</text>
             <text className="ex-axis-name" x={12} y={T + 2} transform={`rotate(-90 12 ${T + 2})`} textAnchor="end">{yn}</text>
           </g>
-          <g className="ex-dots">
+          <g className={`ex-dots${bins.length ? " ex-faint" : ""}`}>
             {pairs.map((p) => <circle key={p.id} cx={sx(p.x)} cy={sy(p.y)} r={r} />)}
           </g>
+          <g>{bins.map((b) => <rect key={b.lo} className="ex-bin" x={sx(b.x) - 5} y={sy(b.y) - 5} width={10} height={10}
+            transform={`rotate(45 ${sx(b.x)} ${sy(b.y)})`} />)}</g>
           {on && <circle className="ex-on-dot" cx={sx(on.x)} cy={sy(on.y)} r={r + 2} />}
         </svg>
       )}

@@ -132,6 +132,8 @@
 .ex-bar.ex-on { fill: color-mix(in srgb, var(--ex-mark) 70%, var(--surface)); }
 .ex-hit { fill: transparent; }
 .ex-dots circle { fill: var(--ex-mark); fill-opacity: 0.8; stroke: var(--surface); stroke-width: 1; }
+.ex-dots.ex-faint circle { fill-opacity: 0.35; }
+.ex-bin { fill: var(--text); stroke: var(--surface); stroke-width: 2; }
 .ex-on-dot { fill: none; stroke: var(--text); stroke-width: 2; }
 .ex-tip {
   position: absolute; transform: translate(-50%, -100%); pointer-events: none; z-index: 2; white-space: nowrap;

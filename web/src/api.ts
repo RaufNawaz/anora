@@ -333,7 +333,7 @@ export const api = {
   runPlan: () => send<{ jobs: { plan_id: string; job: string }[]; done: string[] }>("POST", "/api/plan/run"),
   planText: (what: "report" | "export", format: string) => request<string>("GET", planUrl(what, format), {}, REQUEST_LIMIT_MS, true),
   // Exploration (src/anora/server/explore_routes.py; Explore.tsx).
-  explore: (q: { unit: string; x: string; tfx: string; y?: string; tfy?: string }) =>
+  explore: (q: { unit: string; x: string; tfx: string; y?: string; tfy?: string; c?: string }) =>
     get<Exploration>(`/api/explore?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`),
   lisa: (q: { unit: string; x: string; tf: string; stat: "moran" | "gi" }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
   // The co-author review sheet (src/anora/server/review_routes.py; Log.tsx).
@@ -455,7 +455,9 @@ export interface ExplorePair { id: string; name: string; x: number; y: number }
 export interface Exploration {
   unit: string; units: string; n_units: number; note: string; x: ExploreVar; y?: ExploreVar; pairs?: ExplorePair[];
   n_pairs?: number; r?: number | null; rho?: number | null;
+  binned?: ExploreBin[]; binned_controls?: { key: string; tf: string; label: string }[]; binned_n?: number;
 }
+export interface ExploreBin { lo: number; hi: number; x: number; y: number; n: number }
 export type LisaCluster = "HH" | "LL" | "HL" | "LH" | "hot" | "cold" | "ns" | "isolate";
 export interface LisaRow { id: string; name: string; value: number; p: number | null; p_adj: number | null; cluster: LisaCluster; lag?: number | null; I?: number | null; quadrant?: string | null; z?: number | null }
 export interface Lisa {
