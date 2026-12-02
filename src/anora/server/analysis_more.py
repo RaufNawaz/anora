@@ -11,6 +11,10 @@
     GET  /api/analyses/{id}/diagnostics  {id, unit, n, k, fe, terms: [{key, tf, role, vif}], bp, jb, reset:
                                          {stat, df, p}}: VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET
                                          of an OLS test (anora.stats.diagnostics); 409 for Poisson
+    GET  /api/analyses/{id}/sensitivity  {id, unit, n, df, fe, rows: [{key, tf, b, se, t, r2yd_x, rv_q, rv_qa,
+                                         benchmarks: [{key, tf, r2dxj_x, r2yxj_dx, bounds: [{k, r2dz_x, r2yz_dx,
+                                         b, se, t, lo, hi}]}]}]}: omitted-variable sensitivity of an OLS test
+                                         (Cinelli and Hazlett 2020), classical standard errors; 409 for Poisson
     GET  /api/analyses/{id}/predictions?x=0&points=25
                                          {id, unit, n, model, x, y: {key, tf}, few, rows: [{x, y, lo, hi}]}: the
                                          average prediction as the x-th explanatory variable runs over its
@@ -137,6 +141,14 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         e, ctx = current(id_)
         try:
             return _json(more.diagnostics_of(ctx, e))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/sensitivity")
+    def sensitivity(id_: str):
+        e, ctx = current(id_)
+        try:
+            return _json(more.sensitivity_of(ctx, e))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

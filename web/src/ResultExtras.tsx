@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Entry, type Predictions, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Entry, type Predictions, type Sensitivity, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -309,6 +309,62 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
         test's {count(d.n)} units{d.fe ? "; the fixed effects are in the fit and RESET but not in Breusch–Pagan" : ""}. A VIF above 10 is a common flag for collinearity. A small p says
         an assumption of plain OLS looks strained here; it does not say what to change, and none of these checks
         speaks to cause.</p>
+    </>
+  );
+}
+
+const pct = (v: number | null) => (v === null ? "—" : `${(100 * v).toFixed(1)}%`);
+
+/** How strong an omitted variable would have to be (GET /api/analyses/{id}/sensitivity; Cinelli and Hazlett 2020). */
+export function SensitivityPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<Sensitivity | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    api.sensitivity(props.e.id).then((r) => { if (r.id === shown.current) setD(r); })
+      .catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Computing…" : "How strong would an omitted variable have to be?"}</button></div>;
+  return (
+    <>
+      {d.rows.map((r) => {
+        const name = termName(props.label(r.key), r.tf);
+        return (
+          <div key={`${r.key}-${r.tf}`}>
+            <p className="cj-text">{name}: it accounts for {pct(r.r2yd_x)} of the outcome's variance left by the
+              controls. An omitted variable would have to account for {pct(r.rv_q)} of the residual variance of both the
+              outcome and {name} to bring the estimate to zero, and {pct(r.rv_qa)} to make it not significant at 5%.</p>
+            {r.benchmarks.length > 0 && (
+              <div className="cj-table-wrap">
+                <table className="cj-table">
+                  <caption className="note">An omitted variable as strong as a control, or 2 or 3 times as strong (sensemakr's bounds)</caption>
+                  <thead><tr><th scope="col">As strong as</th><th scope="col">Estimate</th><th scope="col">t</th><th scope="col">95% interval</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">None (as fitted, classical SE)</th><td className="num">{fn(r.b, 3)}</td><td className="num">{fn(r.t, 2)}</td><td className="num">—</td></tr>
+                    {r.benchmarks.flatMap((bm) => bm.bounds.map((x) => (
+                      <tr key={`${bm.key}-${x.k}`}><th scope="row">{x.k === 1 ? "" : `${x.k} × `}{termName(props.label(bm.key), bm.tf)}</th>
+                        {x.b === null ? <td colSpan={3} className="note">too strong to bound</td> : <>
+                          <td className="num">{fn(x.b, 3)}</td><td className="num">{fn(x.t, 2)}</td>
+                          <td className="num">{x.lo === null ? "none (it would explain all the rest)" : `${fn(x.lo, 3)} to ${fn(x.hi, 3)}`}</td></>}</tr>
+                    )))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <p className="note">Cinelli and Hazlett (2020), as the sensemakr package computes it, from the test refitted on its
+        {" "}{count(d.n)} units with classical standard errors{d.fe ? " (the fixed effects included)" : ""}; the test's own
+        standard errors may be wider. It says how strong a confounder would have to be, not whether one exists, and a
+        robust association is still not a cause.</p>
     </>
   );
 }

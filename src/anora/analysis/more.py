@@ -32,6 +32,7 @@ from anora.stats.design import cj_data
 from anora.stats.diagnostics import diagnostics
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.run import bh, head_p, hyp_key, valid_spec
+from anora.stats.sensitivity import bound, robustness
 
 CURVES = Path("analyses") / "curves"     # <id>.json: the last curve drawn for a test
 SIGNL = {"+": "positive", "-": "negative", "0": "no prediction"}
@@ -122,6 +123,55 @@ def diagnostics_of(ctx: Context, e: dict) -> dict:
     r = diagnostics(d["y"], X, len(terms))
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "k": d["k"], "fe": bool(d.get("nFe")),
             "terms": [{**t, "vif": v} for t, v in zip(terms, r.pop("vif"), strict=True)], **r}
+
+
+def _classical(X, y):
+    """OLS coefficients, classical standard errors and residual df."""
+    n, k = X.shape
+    b, *_ = np.linalg.lstsq(X, y, rcond=None)
+    e = y - X @ b
+    XtXi = np.linalg.pinv(X.T @ X)
+    return b, np.sqrt(np.diag(XtXi) * float(e @ e) / (n - k)), n - k
+
+
+BENCH_K = (1, 2, 3)
+
+
+def sensitivity_of(ctx: Context, e: dict) -> dict:
+    """Sensitivity of each explanatory variable's coefficient in an OLS test to an omitted variable (Cinelli and
+    Hazlett 2020; anora.stats.sensitivity), from the test refitted with classical standard errors: the partial R²,
+    the robustness values, and the bound on an omitted variable 1, 2 and 3 times as strong as each control.
+    ValueError for a Poisson test or one that cannot be refitted."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the omitted-variable sensitivity is for OLS; this test is Poisson")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    y = np.asarray(d["y"], dtype=np.float64)
+    b, se, df = _classical(X, y)
+    if df < 2:
+        raise ValueError("too few residual degrees of freedom")
+    nx, nc = len(s["x"]), len(s["c"])
+    rows = []
+    for j, v in enumerate(s["x"]):
+        col = 1 + j
+        t = float(b[col] / se[col])
+        bench = []
+        if nc:
+            Xd = np.delete(X, col, axis=1)
+            bd, sed, dfd = _classical(Xd, X[:, col])
+            for ci, cv in enumerate(s["c"]):
+                cy, cd = 1 + nx + ci, nx + ci                      # the control's column with and without x_j
+                ty, td = float(b[cy] / se[cy]), float(bd[cd] / sed[cd])
+                r2d, r2y = td * td / (td * td + dfd), ty * ty / (ty * ty + df)
+                bench.append({"key": cv["key"], "tf": cv["tf"], "r2dxj_x": r2d, "r2yxj_dx": r2y,
+                              "bounds": [{"k": k, **bound(float(b[col]), float(se[col]), df, r2d, r2y, k)} for k in BENCH_K]})
+        rows.append({"key": v["key"], "tf": v["tf"], "b": float(b[col]), "se": float(se[col]), "t": t,
+                     **robustness(t, df), "benchmarks": bench})
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "df": df, "fe": bool(d.get("nFe")), "rows": rows}
 
 
 PRED_POINTS = 25

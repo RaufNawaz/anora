@@ -323,6 +323,7 @@ export const api = {
   // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
   residuals: (id: TestId) => get<Residuals>(`/api/analyses/${id}/units`),
   lmTests: (id: TestId) => get<LmTests>(`/api/analyses/${id}/lm`),
+  sensitivity: (id: TestId) => get<Sensitivity>(`/api/analyses/${id}/sensitivity`),
   predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
   diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
   everyUnit: (id: TestId) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
@@ -486,6 +487,12 @@ export interface PlanEvent { event: string; ts: string; by: string; hash: string
 export interface Flag { key: string; severity: "warning" | "note"; term: string; text: string }
 export interface LmTest { stat: Num; df: number; p: Num }
 export interface LmTests { id: TestId; unit: string; n: number; k: number; w: string; isolates: number; tests: LmSet; others: { w: string; isolates: number; tests: LmSet }[] }
+export interface SensBound { k: number; r2dz_x: number | null; r2yz_dx: number | null; b: number | null; se: number | null; t: number | null; lo: number | null; hi: number | null }
+export interface Sensitivity {
+  id: TestId; unit: string; n: number; df: number; fe: boolean;
+  rows: { key: string; tf: string; b: number; se: number; t: number; r2yd_x: number; rv_q: number; rv_qa: number;
+    benchmarks: { key: string; tf: string; r2dxj_x: number; r2yxj_dx: number; bounds: SensBound[] }[] }[];
+}
 export interface Predictions {
   id: TestId; unit: string; n: number; model: "ols" | "poisson"; few: boolean;
   x: { key: string; tf: string }; y: { key: string; tf: string };

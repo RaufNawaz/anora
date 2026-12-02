@@ -113,7 +113,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert 0 <= dg["bp"]["p"] <= 1 and dg["reset"]["df"][0] == 3
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
-    for part in ("lm", "units", "diagnostics", "predictions"):         # the outcome is blinded now
+    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity"):    # the outcome is blinded now
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -142,6 +142,22 @@ def test_predictions_match_statsmodels(client):
     assert half == pytest.approx(list((ref["mean_ci_upper"] - ref["mean"]) * tq), rel=1e-6)
     assert c.get(f"/api/analyses/{i}/predictions?x=3").status_code == 422
     assert c.get(f"/api/analyses/{i}/predictions?points=1").status_code == 422
+
+
+def test_sensitivity_from_the_refit(client):
+    from anora.stats.sensitivity import bound
+    root, c = client
+    i = run(c)
+    r = c.get(f"/api/analyses/{i}/sensitivity")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    e = next(x for x in read_log(root) if x["id"] == i)
+    row, logged = d["rows"][0], next(t for t in e["terms"] if t["role"] == "x")
+    assert row["b"] == pytest.approx(logged["b"], rel=1e-9) and row["se"] == pytest.approx(logged["seC"], rel=1e-9)
+    assert d["df"] == e["n"] - e["k"] and row["r2yd_x"] == pytest.approx(row["t"] ** 2 / (row["t"] ** 2 + d["df"]))
+    bm = row["benchmarks"][0]
+    assert bm["key"] == "lights" and [x["k"] for x in bm["bounds"]] == [1, 2, 3]
+    assert bm["bounds"][0]["b"] == pytest.approx(bound(row["b"], row["se"], d["df"], bm["r2dxj_x"], bm["r2yxj_dx"])["b"])
 
 
 def test_poisson_predictions_by_the_delta_method(built):
