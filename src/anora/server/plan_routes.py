@@ -84,7 +84,7 @@ class Blind:
                 return msg.format("a composite (it may hold one)")
             hit = sorted(asked & blinded)
             return msg.format(", ".join(hit)) if hit else None
-        if method == "GET" and parts[1:] == ["explore", "correlations"]:
+        if method == "GET" and parts[1:] in (["explore", "correlations"], ["explore", "describe"]):
             asked = set((query or {}).get("keys", "").split(","))
             if "composite" in asked:
                 return msg.format("a composite (it may hold one)")

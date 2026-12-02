@@ -385,6 +385,14 @@ class Project:
     def correlations(self, keys, *, unit: str | None = None) -> dict:
         """Pearson's r of every pair of the variables keys at a unit, with each pair's count; no p-value. Refused
         when the plan blinds one of them (or for a composite while anything is blinded)."""
+        return self._open_keys("correlations", keys, unit)
+
+    def describe(self, keys, *, unit: str | None = None) -> dict:
+        """Each of the variables keys at a unit: n, missing, mean, sd, min, quartiles, max (Stata's summarize).
+        Refused as correlations() is for a blinded variable."""
+        return self._open_keys("describe", keys, unit)
+
+    def _open_keys(self, what: str, keys, unit: str | None) -> dict:
         from anora.analysis import explore as ex
         from anora.analysis import prereg as pr
         ctx, _ = self._cache().get()
@@ -394,7 +402,7 @@ class Project:
             raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
         unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
         try:
-            return ex.correlations(ctx, unit, list(keys))
+            return getattr(ex, what)(ctx, unit, list(keys))
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
 

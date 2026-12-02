@@ -71,6 +71,10 @@ def test_server_and_blinding(root, tmp_path):
         assert c.get(f"/api/explore/correlations?unit={sp.FINE_KEY}&keys=lights,welfare").status_code == 403
         ok = c.get(f"/api/explore/correlations?unit={sp.FINE_KEY}&keys=lights,n_shrines")
         assert ok.status_code == 200 and ok.json()["r"][0][0] == pytest.approx(1.0), ok.text
+        assert c.get(f"/api/explore/describe?unit={sp.FINE_KEY}&keys=lights,welfare").status_code == 403
+        assert c.get(f"/api/explore/describe?unit={sp.FINE_KEY}&keys=composite").status_code == 403
+        d = c.get(f"/api/explore/describe?unit={sp.FINE_KEY}&keys=lights,n_shrines").json()
+        assert [r["key"] for r in d["rows"]] == ["lights", "n_shrines"] and "bins" not in d["rows"][0]
         assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines&y=lights&c=welfare:z").status_code == 403
         r = c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines&tfx=log1p&y=lights&c=population")
         assert r.status_code == 200 and r.json()["binned_controls"][0]["key"] == "population", r.text
@@ -142,6 +146,16 @@ def test_explore_carries_the_binned_scatter(built):
     r = ex.explore(ctx, sp.FINE_KEY, "n_shrines", "log1p", "welfare", c=[("lights", "none")])
     assert r["binned"] and r["binned_controls"][0]["key"] == "lights" and r["binned_n"] <= r["n_pairs"]
     assert "binned" not in ex.explore(ctx, sp.FINE_KEY, "welfare")
+
+
+def test_describe_matches_one_variable(built):
+    ctx = project_context_for(built)
+    d = ex.describe(ctx, sp.FINE_KEY, ["welfare", "lights", "welfare"])
+    one = ex.explore(ctx, sp.FINE_KEY, "welfare")["x"]
+    assert len(d["rows"]) == 2 and d["rows"][0] == {"key": "welfare", "label": d["rows"][0]["label"],
+                                                    **{k: v for k, v in one.items() if k not in ("bins", "tf")}}
+    with pytest.raises(ex.ExploreError, match="name 1 to"):
+        ex.describe(ctx, sp.FINE_KEY, [])
 
 
 def test_correlation_matrix(built):

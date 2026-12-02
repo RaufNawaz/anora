@@ -162,6 +162,23 @@ def correlations(ctx: Context, unit: str, keys: list[str]) -> dict:
             "labels": [ctx.variables[k].label for k in keys], "r": r, "n": n, "note": NOTE}
 
 
+MAX_DESCRIBE = 500
+
+
+def describe(ctx: Context, unit: str, keys: list[str]) -> dict:
+    """Every named variable's summary at a unit, untransformed (Stata's summarize, detail-lite): n, missing, mean,
+    sd, min, quartiles, max. No histogram and no p-value. 1 to MAX_DESCRIBE distinct variables."""
+    keys = list(dict.fromkeys(keys))
+    if not 1 <= len(keys) <= MAX_DESCRIBE:
+        raise ExploreError(f"name 1 to {MAX_DESCRIBE} variables")
+    rows = []
+    for k in keys:
+        s = summary(column(ctx, unit, k, "none"))
+        s.pop("bins")
+        rows.append({"key": k, "label": ctx.variables[k].label, **s})
+    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "rows": rows, "note": NOTE}
+
+
 def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,
          seed: int = 1, alpha: float = 0.05, adjust: str = "fdr", stat: str = "moran") -> dict:
     """Local Moran's I (stat "moran") of one variable at a unit, among the units with a value: per unit its value,

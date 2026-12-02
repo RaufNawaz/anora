@@ -239,6 +239,9 @@ def test_explore_hide_and_blinding(analysed, tmp_path):
     with pytest.raises(Refused, match="welfare is blinded"):
         p.correlations(["lights", "welfare"])
     assert p.correlations(["lights", "n_shrines"])["n"][0][1] > 0
+    assert p.describe(["lights"])["rows"][0]["n"] > 0
+    with pytest.raises(Refused, match="welfare is blinded"):
+        p.describe(["welfare"])
     li = p.lisa(("n_shrines", "log1p"), perms=99)
     assert li["unit"] == sp.FINE_KEY and li["perms"] == 99 and sum(li["counts"].values()) == li["n"]
 

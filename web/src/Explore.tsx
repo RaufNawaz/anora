@@ -4,7 +4,7 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type CorrMatrix, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type Variables } from "./api";
+import { api, type CjUnit, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count } from "./format";
@@ -169,6 +169,60 @@ export default function ExploreView(props: {
             {!data.y && u && <Clusters unit={u} x={{ key: data.x.key, tf: data.x.tf }} onKinds={props.onKinds} announce={props.announce} />}
           </>}
       <Correlations unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} />
+      <Describe unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} blinded={here.filter((z) => blinded.includes(z.key)).length} />
+    </section>
+  );
+}
+
+const DESC_COLS = [["n", "n"], ["missing", "Missing"], ["mean", "Mean"], ["sd", "SD"], ["min", "Min"], ["q25", "25%"],
+  ["median", "Median"], ["q75", "75%"], ["max", "Max"]] as const;
+
+/** Every variable at the unit summarised in one table (Stata's summarize), on request, with a CSV. */
+function Describe(props: { unit: string; vars: { key: string; label: string }[]; blinded: number }) {
+  const [d, setD] = useState<Described | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); }, [props.unit]);
+  const run = () => {
+    const unit = props.unit;
+    setBusy(true);
+    setError(null);
+    api.describe(unit, props.vars.map((v) => v.key)).then((r) => { if (r.unit === unit) setD(r); })
+      .catch((e) => setError(capitalise((e as Error).message))).finally(() => setBusy(false));
+  };
+  const save = (r: Described) => {
+    const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+    const lines = [["key", "label", ...DESC_COLS.map(([k]) => k)].join(","),
+      ...r.rows.map((x) => [q(x.key), q(x.label), ...DESC_COLS.map(([k]) => (x[k] ?? "") + "")].join(","))];
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
+    a.download = `summary-${r.unit}.csv`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  };
+  if (!props.vars.length) return null;
+  const shown = d && d.unit === props.unit ? d : null;
+  return (
+    <section className="ex-corr" aria-labelledby="ex-desc-title">
+      <h4 id="ex-desc-title">Every variable</h4>
+      <div className="ex-actions">
+        <button type="button" className="btn btn-small" disabled={busy} onClick={run}>{busy ? "Summarising…" : `Summarise ${count(props.vars.length)} variables`}</button>
+        {shown && <button type="button" className="btn btn-small" onClick={() => save(shown)}><Download size={14} aria-hidden="true" /> CSV</button>}
+      </div>
+      {error && <Failure text={error} onRetry={run} />}
+      {shown && (
+        <div className="cj-table-wrap">
+          <table className="cj-table">
+            <caption className="note">Untransformed, over the {shown.units}{props.blinded ? `; ${count(props.blinded)} blinded by the plan not shown` : ""}. {shown.note}</caption>
+            <thead><tr><th scope="col">Variable</th>{DESC_COLS.map(([k, t]) => <th key={k} scope="col">{t}</th>)}</tr></thead>
+            <tbody>{shown.rows.map((x) => (
+              <tr key={x.key}><th scope="row">{x.label}</th>{DESC_COLS.map(([k]) => (
+                <td key={k} className="num">{k === "n" || k === "missing" ? count(x[k]) : x[k] == null ? "—" : fn(x[k] as number, 3)}</td>
+              ))}</tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }

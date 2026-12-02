@@ -63,6 +63,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.variables()` | what a test can use (GET /api/variables) | nothing |
 | `.test(statement, outcome, x, signs, ...)` or `.test(spec)` | POST /api/conjectures, run at once | analyses/log.jsonl, analyses/units/ |
 | `.explore(x, y=None, unit=, controls=())` | the Explore view: a distribution, or two variables with r, rho and a binned scatter (adjusted for controls as Cattaneo et al. 2024); no p-value; refused for an outcome the plan blinds | nothing |
+| `.describe(keys, unit=)` | each variable's n, missing, mean, sd, min, quartiles and max (Stata's summarize); refused for a blinded outcome | nothing |
 | `.correlations(keys, unit=)` | Pearson's r of every pair of 2 to 30 variables, with each pair's count; no p-value; refused for a blinded outcome | nothing |
 | `.lisa(x, unit=, stat="moran" or "gi", weights=, k=, perms=, seed=, alpha=, adjust=)` | local Moran's I clusters (conditional-permutation pseudo p) or Getis-Ord Gi* hot spots, adjusted across units (BH by default); descriptive | nothing |
 | `.hide(id, hidden=True)` | hide a test or show it again (an appended event; still counted) | analyses/log.jsonl |
