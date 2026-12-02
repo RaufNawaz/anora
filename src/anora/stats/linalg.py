@@ -28,6 +28,11 @@ def _seqsum(v) -> float:
     return float(np.add.accumulate(v)[-1])
 
 
+def _view(c) -> np.ndarray:
+    """c as float64 without a copy when it already is (for reading only; _f64 copies, for writing)."""
+    return np.asarray(c, dtype=np.float64)
+
+
 def _f64(c) -> np.ndarray:
     return np.array(c, dtype=np.float64)
 
@@ -101,17 +106,23 @@ def qr_factor(cols, n):
     return {"R": R, "sc": sc, "k": k, "qty": qty}
 
 
-def _qr_lapack(cols, n):
+def _qr_lapack(cols, n, y=None):
     """qr_factor by LAPACK (the viewer's sign convention; a row of R that differs in sign changes neither
-    beta, (X'X)^-1, kappa nor |R_jj|). qty(y) is Q'y: the k entries lsq reads."""
+    beta, (X'X)^-1, kappa nor |R_jj|). qty(y) is Q'y: the k entries lsq reads. Given y, the QR is of [X y]
+    without forming Q (half the work): the top of y's column of R is Q'y, "qy"."""
     k = len(cols)
-    A = np.array([_f64(c)[:n] for c in cols], dtype=np.float64).reshape(k, n)
+    A = np.array([_view(c)[:n] for c in cols], dtype=np.float64).reshape(k, n)
     sc = [0.0] * k
     for j in range(k):
         s = _seqsum(A[j] * A[j])
         r = math.sqrt(s) if s >= 0 else math.nan
         sc[j] = r if (r and not math.isnan(r)) else 1.0
         A[j] /= sc[j]
+    if y is not None:
+        B = np.empty((n, k + 1))
+        B[:, :k], B[:, k] = A.T, _f64(y)[:n]
+        R1 = np.linalg.qr(B, mode="r")
+        return {"R": R1[:k, :k].tolist(), "sc": sc, "k": k, "qy": R1[:k, k]}
     Q, R = np.linalg.qr(A.T)
     return {"R": R.tolist(), "sc": sc, "k": k, "qty": lambda y: Q.T @ _f64(y)[:n]}
 
@@ -170,7 +181,7 @@ def lsq(cols, y, n):
 
     Refuses a rank-deficient or near-collinear design (kappa >= 1e12) and names the offending column.
     """
-    F = qr_factor(cols, n)
+    F = _qr_lapack(cols, n, y) if len(cols) > EXACT_K else qr_factor(cols, n)
     k = F["k"]
     R = F["R"]
     d = [abs(R[j][j]) for j in range(k)]
@@ -184,7 +195,7 @@ def lsq(cols, y, n):
         col = d.index(dm) if dm in d else -1
         return {"error": "collinear", "col": col, "kappa": kappa}
     if k > EXACT_K:
-        qy, sc, Ra = F["qty"](y)[:k], np.array(F["sc"]), np.array(Ri)
+        qy, sc, Ra = F["qy"], np.array(F["sc"]), np.array(Ri)
         XtXi = (Ra @ Ra.T) / np.outer(sc, sc)
         XtXi = np.triu(XtXi) + np.triu(XtXi, 1).T              # exactly symmetric
         return {"beta": ((Ra @ qy) / sc).tolist(), "XtXi": XtXi.tolist(), "kappa": kappa}
@@ -211,10 +222,14 @@ def sandwich(B, X, u2, n):
     k = len(X)
     u2 = _f64(u2)[:n]
     if k > EXACT_K:
-        Xa = np.array([_f64(c)[:n] for c in X])
-        M = (Xa * u2) @ Xa.T
+        Xa = np.array([_view(c)[:n] for c in X])
+        if bool((u2 >= 0).all()):
+            Y = Xa * np.sqrt(u2)
+            M = Y @ Y.T                                         # a @ a.T: numpy's symmetric product (syrk)
+        else:
+            M = (Xa * u2) @ Xa.T
         return mm(mm(B, np.triu(M) + np.triu(M, 1).T), B)
-    cols = [_f64(c)[:n] for c in X]
+    cols = [_view(c)[:n] for c in X]
     M = [[0.0] * k for _ in range(k)]
     for a in range(k):
         ua = u2 * cols[a]
@@ -233,13 +248,13 @@ def cluster_sandwich(B, X, score, cl, n):
     k = len(X)
     score = _f64(score)[:n]
     if k > EXACT_K:
-        Xa = np.array([_f64(c)[:n] for c in X])
+        Xa = np.array([_view(c)[:n] for c in X])
         _, g = np.unique(np.asarray(cl[:n]), return_inverse=True)
         S = np.zeros((int(g.max()) + 1 if n else 0, k))
         np.add.at(S, g, (Xa * score).T)                         # s_g = sum of score_i x_i over the cluster
         M = S.T @ S
         return {"V": mm(mm(B, np.triu(M) + np.triu(M, 1).T), B), "G": len(S)}
-    cols = [_f64(c)[:n] for c in X]
+    cols = [_view(c)[:n] for c in X]
     codes = list(cl[:n]) if not isinstance(cl, np.ndarray) else cl[:n].tolist()
     members: dict = {}
     for i, c in enumerate(codes):

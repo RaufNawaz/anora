@@ -37,7 +37,7 @@ def fit_ols(X, y, n, cl=None):
     L = lsq(X, y, n)
     if "error" in L:
         return L
-    Xc = [_f64(c) for c in X]
+    Xc = [np.asarray(c, dtype=np.float64) for c in X]     # read only: no copy
     yv = _f64(y)[:n]
     fit = _lin(Xc, L["beta"], np.zeros(n), n)
     e = yv - fit

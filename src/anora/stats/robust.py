@@ -19,7 +19,7 @@ import numpy as np
 
 from anora.stats.context import Context
 from anora.stats.dist import pval
-from anora.stats.linalg import _seqsum
+from anora.stats.linalg import EXACT_K, _seqsum
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.rng import mulberry32
 
@@ -187,7 +187,10 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
     # Leverage h_i = x_i' G x_i, each unit's sums in the JavaScript's order (b inner, a outer).
     X = [_f64(c)[:n] for c in d["X"]]
     h = np.zeros(n)
-    for a in range(k):
+    if k > EXACT_K:                                             # numpy's order above the viewer's sizes
+        Xa = np.array(X)
+        h = np.einsum("ij,ij->j", np.asarray(G) @ Xa, Xa)
+    for a in range(k if k <= EXACT_K else 0):
         r = np.zeros(n)
         for b in range(k):
             r = r + G[a][b] * X[b]
