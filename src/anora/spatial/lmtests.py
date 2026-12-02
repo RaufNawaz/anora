@@ -34,7 +34,8 @@ def _lag(W, v):
 
 def lm_tests(y, X, nb: list[list[int]]) -> dict:
     """y: n values; X: n x k regressors (the constant included); nb[i]: positions of unit i's neighbours.
-    Returns {name: {"stat", "df", "p"}} for lm_error, lm_lag, rlm_error, rlm_lag and sarma."""
+    Returns {name: {"stat", "df", "p"}} for lm_error, lm_lag, rlm_error, rlm_lag and sarma. ValueError when no
+    unit has a neighbour or the fit is exact (the tests are then undefined)."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     n = len(y)
@@ -42,6 +43,11 @@ def lm_tests(y, X, nb: list[list[int]]) -> dict:
     b, *_ = np.linalg.lstsq(X, y, rcond=None)
     e = y - X @ b
     s2 = float(e @ e) / n
+    if not any(nb):
+        raise ValueError("no unit in the sample has a neighbour, so there is no spatial process to test")
+    yc = y - y.mean()
+    if s2 * n <= 1e-20 * float(yc @ yc):                    # R² = 1 to rounding
+        raise ValueError("the fit is exact (every residual is zero), so the LM tests are undefined")
     r, c, w = W
     # tr(W'W) = sum of squared weights; tr(WW) = sum over i -> j of w_ij w_ji
     back = dict(zip(zip(r.tolist(), c.tolist()), w.tolist(), strict=True))
@@ -49,6 +55,8 @@ def lm_tests(y, X, nb: list[list[int]]) -> dict:
     WXb = _lag(W, X @ b)
     MWXb = WXb - X @ np.linalg.lstsq(X, WXb, rcond=None)[0]
     D = float(WXb @ MWXb) / s2 + T
+    if D - T <= 1e-12 * D:
+        raise ValueError("the spatial lag of the fitted values lies in the regressors' span, so the lag tests are undefined")
     le = float(e @ _lag(W, e)) / s2
     ll = float(e @ _lag(W, y)) / s2
     stats = {

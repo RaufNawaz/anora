@@ -95,9 +95,12 @@ def lm_of(ctx: Context, e: dict) -> dict:
     if s["unit"] != "hex":
         for alt in ALT_WEIGHTS:
             o = neighbours(ctx, {**s, **alt}, s["unit"], d["idx"])
-            if o["w"] != nbw["w"]:
-                others.append({"w": o["w"], "isolates": sum(1 for a in o["nb"] if not a),
-                               "tests": lm_tests(d["y"], X, o["nb"])})
+            if o["w"] != nbw["w"] and all(x["w"] != o["w"] for x in others):     # knn k clipped to n - 1 repeats
+                try:
+                    others.append({"w": o["w"], "isolates": sum(1 for a in o["nb"] if not a),
+                                   "tests": lm_tests(d["y"], X, o["nb"])})
+                except ValueError:
+                    pass                    # undefined under those neighbours: left out
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "k": d["k"], "w": nbw["w"],
             "isolates": sum(1 for a in nbw["nb"] if not a), "tests": lm_tests(d["y"], X, nbw["nb"]), "others": others}
 

@@ -318,7 +318,9 @@ function MoranPlot({ d }: { d: Lisa }) {
           <line className="ex-fit" x1={sx(-e)} x2={sx(e)} y1={sy(-e * slope)} y2={sy(e * slope)} />
         </svg>
       )}
-      <p className="note">Global Moran’s I = {fn(d.global_I ?? null, 3)}: the slope of the line. Upper right and lower left: like values together.</p>
+      <p className="note">Global Moran’s I = {fn(d.global_I ?? null, 3)}{(d.counts.isolate ?? 0) > 0
+        ? "; the line is the least-squares slope over the units with a neighbour, which differs from it when some have none"
+        : ": the slope of the line"}. Upper right and lower left: like values together.</p>
     </div>
   );
 }
