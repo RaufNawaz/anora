@@ -11,6 +11,11 @@
                                 when no check FAILs (and removed when one does)
 
 `add_dataset` reads a file, pins it, matches it (replaying saved verdicts) and writes all four.
+
+The other kinds (anora.ingest.points, .raster, .interpolate) have no matching step: their recipe
+has `kind` in [source] and its options in a table named after the kind ([points], [raster],
+[polygons]) in place of [match], no matches file, and a layer with a row for every unit of every
+level and every hexagon (anora.ingest.layers). `replay` dispatches on the kind.
 `replay` re-imports from a recipe and its saved matches; a key the matches file does not list is a
 FAIL ("new key"), so a rebuild never matches anything a person has not seen. `set_verdict` records a
 person's confirmation or rejection of one row. A rejected row is the explicit exclusion: its values
@@ -42,10 +47,15 @@ from anora.ingest.table import (
     read_table,
     register_source,
     safe_filename,
+    sheet_names,
 )
 
 MATCH_COLUMNS = ["source_key", "source_parent", "unit_id", "unit_name", "how", "decided"]
 TEXT_FIELDS = ("label", "unit", "direction", "year", "caveat")
+# Written only once stated (as rate is), so a recipe written before they existed reads back unchanged:
+# modelled (true: the value is estimated, not measured on the unit) and method (how it was made).
+OPTIONAL_FIELDS = ("rate", "modelled", "method")
+KINDS = ("table", "points", "raster", "polygons")
 CODEBOOK_FIELDS = ("label", "unit", "direction", "count", "population", "year", "native_level", "caveat")
 RESERVED_KEYS = ("frame",)          # checks/frame.csv belongs to the frame
 
@@ -72,22 +82,27 @@ class Recipe:
     sha256: str
     format: str
     rows: int
-    level: int
+    level: int | None
     key_column: str
     by: str
     parent_column: str = ""
     columns: list[dict] = field(default_factory=list)
+    kind: str = "table"
+    sheet: str = ""                     # an Excel sheet's name ("" for other formats)
+    options: dict = field(default_factory=dict)     # the kind's own table ([points], [raster], [polygons])
 
     @property
     def column_names(self) -> list[str]:
         return [c["name"] for c in self.columns]
 
     def to_toml(self) -> dict:
-        return {"source": {"file": self.file, "sha256": self.sha256, "format": self.format, "rows": self.rows},
-                "match": {"level": self.level, "key_column": self.key_column, "by": self.by,
-                          "parent_column": self.parent_column},
-                "columns": [{"name": c["name"], **{k: c.get(k) for k in CODEBOOK_FIELDS}, "rate": c.get("rate")}
-                            for c in self.columns]}
+        source = {"file": self.file, "sha256": self.sha256, "format": self.format, "rows": self.rows,
+                  "sheet": self.sheet or None, "kind": None if self.kind == "table" else self.kind}
+        how = ({"match": {"level": self.level, "key_column": self.key_column, "by": self.by,
+                          "parent_column": self.parent_column}} if self.kind == "table" else {self.kind: self.options})
+        return {"source": source, **how,
+                "columns": [{"name": c["name"], **{k: c.get(k) for k in CODEBOOK_FIELDS},
+                             **{k: c.get(k) for k in OPTIONAL_FIELDS}} for c in self.columns]}
 
 
 def codebook_entry(name: str, given: dict | None = None) -> dict:
@@ -100,11 +115,15 @@ def codebook_entry(name: str, given: dict | None = None) -> dict:
     for k in ("count", "population"):
         if out[k] is not None and not isinstance(out[k], bool):
             raise IngestError(f"column {name!r}: {k} must be true or false, not {out[k]!r}")
-    # rate is a key only once stated, so a recipe written before it existed reads back unchanged.
-    if given.get("rate") is not None:
-        if not isinstance(given["rate"], bool):
-            raise IngestError(f"column {name!r}: rate must be true or false, not {given['rate']!r}")
-        out["rate"] = given["rate"]
+    # rate, modelled and method are keys only once stated, so a recipe written before they existed
+    # reads back unchanged.
+    for k in ("rate", "modelled"):
+        if given.get(k) is not None:
+            if not isinstance(given[k], bool):
+                raise IngestError(f"column {name!r}: {k} must be true or false, not {given[k]!r}")
+            out[k] = given[k]
+    if given.get("method") is not None:
+        out["method"] = str(given["method"])
     if out["native_level"] is not None and (isinstance(out["native_level"], bool)
                                             or not isinstance(out["native_level"], int)):
         raise IngestError(f"column {name!r}: native_level must be a level number, not {out['native_level']!r}")
@@ -131,6 +150,23 @@ def source_path(project: proj.Project, recipe: Recipe) -> Path:
     return project.datasets_dir / recipe.key / recipe.file
 
 
+def role_path(project: proj.Project, recipe: Recipe, role: str) -> Path:
+    """A dataset's second file (polygons, weights), as register_source(role=...) keeps it."""
+    return project.datasets_dir / recipe.key / role / recipe.options[f"{role}_file"]
+
+
+def pinned(project: proj.Project, path: Path, sha256: str, what: str) -> Path:
+    """`path`, checked to be present with the recorded SHA-256 (IngestError otherwise)."""
+    if not path.is_file():
+        raise IngestError(f"{what}: {project.relative(path)} is missing; add the file again with "
+                          f"`anora data add` (its SHA-256 must be {sha256})")
+    digest = fetch.sha256_file(path)
+    if digest != sha256:
+        raise IngestError(f"{what}: {project.relative(path)} has SHA-256 {digest}, the recipe records "
+                          f"{sha256}; the recipe is pinned to the recorded file")
+    return path
+
+
 def write_recipe(project: proj.Project, r: Recipe) -> Path:
     return proj.write_text(recipe_path(project, r.key), RECIPE_HEADER + "\n" + proj.toml_dumps(r.to_toml()))
 
@@ -144,11 +180,18 @@ def read_recipe(project: proj.Project, key: str) -> Recipe:
     try:
         with path.open("rb") as f:
             d = tomllib.load(f)
-        s, mt = d["source"], d["match"]
-        return Recipe(key=key, file=safe_filename(s["file"]), sha256=str(s["sha256"]), format=str(s["format"]),
-                      rows=int(s.get("rows", 0)), level=int(mt["level"]), key_column=str(mt["key_column"]),
-                      by=str(mt["by"]), parent_column=str(mt.get("parent_column", "")),
-                      columns=[codebook_entry(str(c["name"]), c) for c in d.get("columns", [])])
+        s = d["source"]
+        kind = str(s.get("kind", "table"))
+        if kind not in KINDS:
+            raise ValueError(f"kind {kind!r} is not one of {', '.join(KINDS)}")
+        common = {"key": key, "file": safe_filename(s["file"]), "sha256": str(s["sha256"]),
+                  "format": str(s["format"]), "rows": int(s.get("rows", 0)), "sheet": str(s.get("sheet", "")),
+                  "kind": kind, "columns": [codebook_entry(str(c["name"]), c) for c in d.get("columns", [])]}
+        if kind != "table":
+            return Recipe(level=None, key_column="", by="", options=dict(d[kind]), **common)
+        mt = d["match"]
+        return Recipe(level=int(mt["level"]), key_column=str(mt["key_column"]), by=str(mt["by"]),
+                      parent_column=str(mt.get("parent_column", "")), **common)
     except (tomllib.TOMLDecodeError, KeyError, TypeError, ValueError) as e:
         raise IngestError(f"{path} is not a valid recipe: {e!r}") from e
 
@@ -306,9 +349,11 @@ def _has_number(series: pd.Series) -> bool:
 
 
 def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column: str, by: str,
-                parent_column: str = "", columns: list | None = None, filename: str | None = None) -> ImportResult:
+                parent_column: str = "", columns: list | None = None, filename: str | None = None,
+                sheet: str | None = None) -> ImportResult:
     """Read `path`, pin it as dataset `key`, match it at `level` (replaying the saved verdicts) and
-    write the recipe, matches, checks and, when nothing FAILs, the layer.
+    write the recipe, matches, checks and, when nothing FAILs, the layer. `sheet`: an Excel sheet
+    (None: the first).
 
     `columns`: names, or dicts {"name": ..., codebook fields}; None takes every column other than the
     key and parent columns that holds at least one number (the others are reported as left out).
@@ -321,7 +366,7 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
         raise IngestError(f"by must be 'code' or 'name', not {by!r}")
     name = safe_filename(filename or Path(path).name)
     fmt = detect_format(name)
-    df = read_table(path, fmt, name)
+    df = read_table(path, fmt, name, sheet)
     have = [str(c) for c in df.columns]
     for what, col in (("key", key_column), ("parent", parent_column)):
         if col and col not in have:
@@ -345,7 +390,8 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
     m.read_level_units(project, int(level))          # the level exists, before anything is written
     src = register_source(project, key, path, name)
     r = Recipe(key=key, file=name, sha256=src.sha256, format=fmt, rows=len(df), level=int(level),
-               key_column=key_column, by=by, parent_column=parent_column or "", columns=cols)
+               key_column=key_column, by=by, parent_column=parent_column or "", columns=cols,
+               sheet=(sheet or sheet_names(path, name)[0]) if fmt == "xlsx" else "")
     write_recipe(project, r)
     saved = read_matches(project, key)
     res = _import(project, r, df, saved, strict=False, left_out=left_out)
@@ -367,15 +413,12 @@ def replay(project: proj.Project, key: str) -> ImportResult:
     """Re-import dataset `key` from its recipe and saved matches (see the module's docstring).
     Raises IngestError when the pinned file is missing or its SHA-256 differs from the recipe's."""
     r = read_recipe(project, key)
-    path = source_path(project, r)
-    if not path.is_file():
-        raise IngestError(f"dataset {key}: {project.relative(path)} is missing; add the file again with "
-                          f"`anora data add` (its SHA-256 must be {r.sha256})")
-    digest = fetch.sha256_file(path)
-    if digest != r.sha256:
-        raise IngestError(f"dataset {key}: {project.relative(path)} has SHA-256 {digest}, the recipe records "
-                          f"{r.sha256}; the recipe is pinned to the recorded file")
-    df = read_table(path, r.format, r.file)
+    if r.kind != "table":
+        import importlib
+        module = {"points": "points", "raster": "raster", "polygons": "interpolate"}[r.kind]
+        return importlib.import_module(f"anora.ingest.{module}").replay(project, r)
+    path = pinned(project, source_path(project, r), r.sha256, f"dataset {key}")
+    df = read_table(path, r.format, r.file, r.sheet or None)
     return _import(project, r, df, read_matches(project, key), strict=True, left_out=[])
 
 
@@ -414,7 +457,9 @@ def describe(project: proj.Project, key: str) -> dict:
     saved = read_matches(project, key)
     cp = checks_path(project, key)
     checks = read_checks(cp) if cp.is_file() else None
-    return {**r.to_toml()["source"], "key": key, **r.to_toml()["match"], "columns": r.columns,
+    t = r.to_toml()
+    how = t["match"] if r.kind == "table" else {"level": None, "options": r.options}
+    return {**t["source"], "kind": r.kind, "key": key, **how, "columns": r.columns,
             "matches": dict(Counter(v["how"] for v in saved.values())),
             "unresolved": sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous")),
             "checks": checks, "failed": any_failed(checks) if checks else None,

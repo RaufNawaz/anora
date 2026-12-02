@@ -88,9 +88,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import re
-import tempfile
 import threading
 import webbrowser
 from collections.abc import Callable
@@ -104,7 +102,6 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from starlette.concurrency import run_in_threadpool
 
 from anora import project as anora_project
 from anora.frame.checks import read_checks, run_checks
@@ -125,6 +122,7 @@ from anora.frame.io import FILES, META_FILE, frame_meta, read_frame
 from anora.frame.model import Frame
 from anora.server.analysis_more import add_more_analysis_routes
 from anora.server.export_routes import add_export_routes
+from anora.server.ingest_routes import add_ingest_routes
 
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 DEFAULT_PORT = 8750
@@ -453,7 +451,7 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
     """The /api/datasets and /api/layers endpoints (see the module's docstring). Writes are made one
     at a time; errors in what was asked are 400 or 404 with the reason, never a traceback."""
     from anora.ingest import recipe as rc
-    from anora.ingest.table import IngestError, dataset_key, detect_format, preview, read_table, safe_filename
+    from anora.ingest.table import IngestError, safe_filename
 
     write_lock = threading.Lock()
 
@@ -501,37 +499,6 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
         have = {str(u): _f(v) for u, v in zip(df["unit_id"], df[column], strict=True)}
         return tagged_response(request, json_tagged({u["unit_id"]: have.get(u["unit_id"])
                                                      for u in index.by_level.get(level, [])}), "application/json")
-
-    @app.post("/api/datasets")
-    async def upload(request: Request, filename: str):
-        p = need_project()
-        try:
-            name = safe_filename(filename)
-            fmt = detect_format(name)
-        except IngestError as e:
-            raise HTTPException(400, detail=str(e)) from None
-        p.uploads_dir.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=p.uploads_dir, suffix=".part")
-        h, size = hashlib.sha256(), 0
-        try:
-            with os.fdopen(fd, "wb") as f:
-                async for chunk in request.stream():
-                    h.update(chunk)
-                    f.write(chunk)
-                    size += len(chunk)
-            if size == 0:
-                raise HTTPException(400, detail="the upload is empty")
-            dest = p.uploads_dir / f"{h.hexdigest()}{Path(name).suffix.lower()}"
-            os.replace(tmp, dest)
-        finally:
-            Path(tmp).unlink(missing_ok=True)
-        try:
-            df = await run_in_threadpool(read_table, dest, fmt, name)
-        except IngestError as e:
-            raise HTTPException(422, detail=str(e)) from None
-        return JSONResponse(jsonable_encoder({
-            "filename": name, "sha256": h.hexdigest(), "format": fmt, "size": size, "key": dataset_key(name),
-            "columns": [str(c) for c in df.columns], "rows": preview(df), "n_rows": len(df)}))
 
     @app.post("/api/datasets/{key}/match")
     def match(key: str, body: Annotated[dict, Body()]):
@@ -887,6 +854,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
                                "application/json")
 
     add_dataset_routes(app, proj, index, json_tagged)
+    add_ingest_routes(app, proj, index)
     stops.extend(add_analysis_routes(app, proj, index, json_tagged))
     stops.extend(add_more_analysis_routes(app, proj.folder if proj is not None else None))
     add_export_routes(app, path)

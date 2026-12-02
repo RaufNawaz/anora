@@ -9,8 +9,20 @@
     anora rebuild     [--project DIR]     sources (fetched if missing, hashes verified), frame, checks,
                                           then every dataset replayed from its recipe and saved verdicts
     anora data add FILE --level N --key COL [--by code|name] [--parent-col COL] [--columns a,b]
-                   [--name KEY]           import a CSV or .dta table: exact matches only; every other key
-                                          is listed with its suggestions and the layer is not written
+                   [--name KEY] [--sheet NAME]
+                                          import a CSV, .xlsx or .dta table: exact matches only; every
+                                          other key is listed with its suggestions and the layer is not
+                                          written
+    anora data add FILE --lat COL --lon COL [--urban-col COL --displacement dhs] [--max-outside N]
+                   [--value COL --stat sum|mean]
+                                          points (a CSV, .xlsx or .dta table) counted into every unit and
+                                          hexagon (anora.ingest.points)
+    anora data add FILE.tif [--raster-stat mean|sum] [--weights RASTER] [--band N] [--negatives-valid]
+                                          a raster's zonal statistic for every unit and hexagon
+    anora data add FILE --polygons POLYGONS --id COL --extensive a,b --intensive c,d [--layer NAME]
+    anora data add POLYGONS --id COL --extensive a,b --intensive c,d
+                                          values on other polygons moved onto every unit and hexagon by
+                                          area (anora.ingest.interpolate); flagged as modelled
     anora data confirm KEY SOURCE_KEY UNIT_ID [--parent TEXT]   a person's match for one key
     anora data reject KEY SOURCE_KEY [--parent TEXT]            one key left out, explicitly
     anora data list                       the datasets, their matches and checks
@@ -391,9 +403,19 @@ def cmd_rebuild(args) -> int:
 
 # --------------------------------------------------------------------------- data
 
+KIND_TEXT = {"points": "points counted into every unit and hexagon",
+             "raster": "raster summarised over every unit and hexagon",
+             "polygons": "other polygons' values interpolated onto every unit and hexagon by area"}
+
+
 def _report_import(p: proj.Project, res, max_shown: int = 50) -> int:
     from anora.ingest import recipe as rc
     r = res.recipe
+    if r.kind != "table":
+        say(f"  {KIND_TEXT[r.kind]} (no matching step)")
+        for c in r.columns:
+            say(f"  {c['name']}: " + ("modelled; " if c.get("modelled") else "") + str(c.get("method", "")))
+        return _report_checks_and_layer(p, res)
     level = f"{p.level_names.get(r.level, '')} (level {r.level})".strip()
     say(f"  matched at {level} by {r.by}, key column {r.key_column!r}"
         + (f", parent column {r.parent_column!r}" if r.parent_column else "") + ":")
@@ -417,6 +439,12 @@ def _report_import(p: proj.Project, res, max_shown: int = 50) -> int:
             f'anora data reject {r.key} "{x["source_key"]}"{par}')
     for v in res.dropped:
         say(f"  note: {v['source_key']!r} is no longer in the file; its verdict ({v['how']}) was dropped")
+    return _report_checks_and_layer(p, res)
+
+
+def _report_checks_and_layer(p: proj.Project, res) -> int:
+    from anora.ingest import recipe as rc
+    r = res.recipe
     say(f"Checks (written to {p.relative(rc.checks_path(p, r.key))}):")
     say(checks_table(res.checks))
     if res.failed:
@@ -428,20 +456,80 @@ def _report_import(p: proj.Project, res, max_shown: int = 50) -> int:
     return EXIT_OK
 
 
+# Which kind of import each `data add` option belongs to (the file's extension and --lat or --polygons
+# decide the kind; an option of another kind is refused rather than ignored).
+KIND_OPTIONS = {
+    "table": ("level", "key", "by", "parent_col", "columns"),
+    "points": ("lat", "lon", "urban_col", "displacement", "max_outside", "value", "stat"),
+    "raster": ("raster_stat", "weights", "band", "negatives_valid"),
+    "polygons": ("polygons", "id", "extensive", "intensive", "layer"),
+}
+OPTION_DEFAULTS = {"by": "name", "displacement": "none", "max_outside": 0, "stat": "sum", "raster_stat": "mean",
+                   "band": 1, "negatives_valid": False}
+
+
+def _names(text: str | None) -> list[str]:
+    return [c.strip() for c in text.split(",") if c.strip()] if text else []
+
+
+def _data_kind(args) -> str:
+    from anora.ingest.table import detect_kind
+    kind = detect_kind(Path(args.file).name)[0]
+    if args.polygons or kind == "polygons":
+        kind = "polygons"
+    elif kind == "table" and (args.lat or args.lon):
+        kind = "points"
+    given = [o for k, opts in KIND_OPTIONS.items() if k != kind for o in opts
+             if getattr(args, o) not in (None, OPTION_DEFAULTS.get(o))]
+    if given:
+        raise UsageError(f"{Path(args.file).name} is read as {kind}; "
+                         + ", ".join("--" + o.replace("_", "-") for o in given) + " belong to another kind of import")
+    need = {"table": ("level", "key"), "points": ("lat", "lon"), "polygons": ("id",), "raster": ()}[kind]
+    missing = ["--" + o for o in need if getattr(args, o) is None]
+    if missing:
+        raise UsageError(f"{Path(args.file).name} is read as {kind}: give {' and '.join(missing)}")
+    return kind
+
+
 def cmd_data_add(args) -> int:
+    from anora.ingest import interpolate, points, raster
     from anora.ingest import recipe as rc
     from anora.ingest.table import dataset_key
     p = _project(args)
     path = Path(args.file)
     if not path.is_file():
         raise UsageError(f"{path} does not exist")
+    for extra in (args.weights, args.polygons):
+        if extra and not Path(extra).is_file():
+            raise UsageError(f"{extra} does not exist")
+    kind = _data_kind(args)
     key = args.name or dataset_key(path.name)
-    cols = [c.strip() for c in args.columns.split(",") if c.strip()] if args.columns else None
-    res = rc.add_dataset(p, path, key=key, level=args.level, key_column=args.key, by=args.by,
-                         parent_column=args.parent_col or "", columns=cols)
+    if kind == "points":
+        res = points.add_points(p, path, key=key, lat=args.lat, lon=args.lon, sheet=args.sheet,
+                                urban_column=args.urban_col or "", displacement=args.displacement,
+                                max_outside=args.max_outside, value_column=args.value or "", value_stat=args.stat)
+    elif kind == "raster":
+        res = raster.add_raster(p, path, key=key, stat=args.raster_stat, band=args.band, weights=args.weights,
+                                negatives_valid=args.negatives_valid)
+    elif kind == "polygons":
+        res = interpolate.add_polygons(p, path, key=key, id_column=args.id, extensive=_names(args.extensive),
+                                       intensive=_names(args.intensive), polygons=args.polygons, layer=args.layer,
+                                       sheet=args.sheet)
+    else:
+        res = rc.add_dataset(p, path, key=key, level=args.level, key_column=args.key, by=args.by,
+                             parent_column=args.parent_col or "", columns=_names(args.columns) or None, sheet=args.sheet)
     r = res.recipe
-    say(f"Dataset {key}: {r.file} ({r.format}, {_count(r.rows, 'row')}, sha256 {r.sha256[:12]}...), "
+    sheet = f", sheet {r.sheet!r}" if r.sheet else ""
+    rows = f", {_count(r.rows, 'row')}" if kind != "raster" else ""
+    say(f"Dataset {key}: {r.file} ({r.format}{sheet}{rows}, sha256 {r.sha256[:12]}...), "
         f"copied to {p.relative(rc.source_path(p, r))}")
+    for role in ("weights", "polygons"):
+        if r.options.get(f"{role}_file"):
+            say(f"  {role}: {r.options[f'{role}_file']} (sha256 {r.options[f'{role}_sha256'][:12]}...), copied to "
+                f"{p.relative(rc.role_path(p, r, role))}")
+    if kind != "table":
+        say(f"  recipe: {p.relative(rc.recipe_path(p, key))}")
+        return _report_import(p, res)
     say(f"  recipe: {p.relative(rc.recipe_path(p, key))}; matches: {p.relative(rc.matches_path(p, key))}")
     if res.left_out:
         say(f"  columns left out (no number in them): {', '.join(res.left_out)}")
@@ -481,8 +569,10 @@ def cmd_data_list(args) -> int:
         d = rc.describe(p, key)
         counts = ", ".join(f"{n:,} {h}" for h, n in sorted(d["matches"].items())) or "not matched"
         state = "not imported" if d["checks"] is None else "FAIL" if d["failed"] else "checks pass"
-        say(f"{key}: {d['file']} ({d['format']}, {_count(d['rows'], 'row')}), level {d['level']} by {d['by']}; "
-            f"{counts}; {state}; layer {'written' if d['layer'] else 'not written'}")
+        how = f"level {d['level']} by {d['by']}; {counts}" if d["kind"] == "table" else KIND_TEXT[d["kind"]]
+        rows = f", {_count(d['rows'], 'row')}" if d["kind"] != "raster" else ""
+        say(f"{key}: {d['file']} ({d['format']}{rows}), {how}; {state}; "
+            f"layer {'written' if d['layer'] else 'not written'}")
         say(f"  columns: {', '.join(c['name'] for c in d['columns'])}")
     return EXIT_OK
 
@@ -675,16 +765,40 @@ def build_parser() -> argparse.ArgumentParser:
 
     d = sub.add_parser("data", help="add datasets and match them to the frame")
     dsub = d.add_subparsers(dest="data_command", required=True, metavar="action")
-    a = with_project(dsub.add_parser("add", help="import a CSV or .dta table at one level"))
-    a.add_argument("file", help="the table (.csv in UTF-8, or .dta)")
-    a.add_argument("--level", type=int, required=True, help="the level the rows are units of")
-    a.add_argument("--key", required=True, help="the column holding each row's unit code or name")
+    a = with_project(dsub.add_parser(
+        "add", help="import a table (matched at one level), points, a raster, or values on other polygons",
+        description="The kind of import follows from the file and the options: a .tif is a raster; a .gpkg, "
+                    ".geojson or .zip (shapefile), or --polygons, is areal interpolation; a table (.csv, .xlsx, "
+                    ".dta) with --lat and --lon is points; any other table is matched to units at --level by --key."))
+    a.add_argument("file", help="the file: .csv (UTF-8), .xlsx, .dta, .tif, .gpkg, .geojson or .zip (a shapefile)")
+    a.add_argument("--level", type=int, default=None, help="table: the level the rows are units of")
+    a.add_argument("--key", default=None, help="table: the column holding each row's unit code or name")
     a.add_argument("--by", choices=["code", "name"], default="name", help="the key column holds codes or names")
     a.add_argument("--parent-col", default=None,
                    help="a column naming each row's parent unit (tells apart units with the same name)")
     a.add_argument("--columns", default=None,
                    help="comma-separated value columns (default: every other column holding a number)")
     a.add_argument("--name", default=None, help="the dataset's key (default: from the file name)")
+    a.add_argument("--sheet", default=None, help="Excel only: the sheet to read (default: the first)")
+    a.add_argument("--lat", default=None, help="points: the latitude column (degrees)")
+    a.add_argument("--lon", default=None, help="points: the longitude column (degrees)")
+    a.add_argument("--urban-col", default=None, help="points: the urban/rural column (U, R, urban or rural)")
+    a.add_argument("--displacement", choices=["none", "dhs"], default="none",
+                   help="points: dhs spreads each point over a 2 km (urban) or 5 km (rural; 1%% 10 km) disc")
+    a.add_argument("--max-outside", type=int, default=0,
+                   help="points: how many points may lie outside the study area before the import FAILs (default 0)")
+    a.add_argument("--value", default=None, help="points: a value column to sum or average per unit")
+    a.add_argument("--stat", choices=["sum", "mean"], default="sum", help="points: what --value gives per unit")
+    a.add_argument("--raster-stat", choices=["mean", "sum"], default="mean", help="raster: the zonal statistic")
+    a.add_argument("--weights", default=None, help="raster: a second raster on the same grid weighting the mean")
+    a.add_argument("--band", type=int, default=1, help="raster: the band (default 1)")
+    a.add_argument("--negatives-valid", action="store_true",
+                   help="raster: negative values are valid values (otherwise they FAIL)")
+    a.add_argument("--polygons", default=None, help="interpolation: the polygons (.gpkg, .geojson, .zip) FILE's ids key")
+    a.add_argument("--id", default=None, help="interpolation: the polygons' id column")
+    a.add_argument("--extensive", default=None, help="interpolation: totals, split by area share (a,b)")
+    a.add_argument("--intensive", default=None, help="interpolation: rates or means, averaged by area (c,d)")
+    a.add_argument("--layer", default=None, help="interpolation: the GeoPackage layer (default: the only one)")
     a.set_defaults(func=cmd_data_add)
     c = with_project(dsub.add_parser("confirm", help="match one source key to a unit"))
     c.add_argument("dataset")

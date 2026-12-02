@@ -1,0 +1,247 @@
+"""The dataset endpoints for every kind of file (anora.ingest): Excel sheets, points, rasters and
+values on other polygons, beside the table matching of app.py's add_dataset_routes.
+
+    POST /api/datasets?filename=NAME[&sheet=S]
+            the raw file as the body (a shapefile as one .zip holding its .shp, .shx, .dbf, .prj):
+            stored as build/sources/uploads/<sha256>.<ext>, and a preview:
+            {filename, sha256, size, format, kind ("table" | "raster" | "polygons"), key (proposed),
+             columns, rows (first 20), n_rows, sheets and sheet (Excel), layers and crs (polygons),
+             raster ({width, height, bands, dtype, crs, cell, bounds, nodata, resolution})}.
+            A table with latitude and longitude columns is imported as points: the preview cannot know.
+            400 when the file is not what its name says (a CSV named .xlsx), 422 when it is but cannot
+            be used (a CSV that is not UTF-8, duplicate column names).
+            This route is registered ahead of app.py's own POST /api/datasets (which reads CSV and
+            .dta only), so it serves that URL; the response is a superset of the old one.
+    POST /api/datasets/{key}/add
+            {kind, sha256 + filename of an upload (omitted: the dataset's own file), sheet, and the
+             kind's options}; points, rasters and polygons have no matching step, so this returns the
+             import's checks directly:
+               table     level, key_column, by ("code" | "name"), parent_column, columns
+                         (returns what /match returns: rows, unresolved, ...)
+               points    lat, lon, urban_column, displacement ("none" | "dhs"), max_outside,
+                         value_column, value_stat ("sum" | "mean")
+               raster    stat ("mean" | "sum"), band, negatives_valid, weights_sha256 + weights_filename
+               polygons  id_column, extensive [..], intensive [..], layer,
+                         polygons_sha256 + polygons_filename (when the values are a separate table)
+            -> {key, kind, rows ([] but for tables), unresolved, checks, failed, layer, left_out,
+                dropped, columns (the codebook rows: name, modelled, method, ...)}
+    GET  /api/datasets/{key}/layer/{column}?level=N | ?level=hex
+            {id: value or null} for every unit at level N, or every hexagon; any kind of dataset
+            (a table only at its own level).
+
+POST /api/datasets/{key}/import (app.py) replays any kind's recipe. Every write passes app.py's
+WriteGuard; errors in what was asked are 400 or 404 with the reason, never a traceback.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import tempfile
+import threading
+from pathlib import Path
+from typing import Annotated
+
+import pandas as pd
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+from starlette.routing import Route
+
+from anora import project as anora_project
+
+SHA256_LEN = 64
+
+
+def add_ingest_routes(app: FastAPI, proj, index) -> None:
+    """Register the endpoints above. `proj`: the project (None when serving a bare frame folder);
+    `index`: app.py's FrameIndex (the units of each level)."""
+    from anora.ingest import interpolate, points, raster
+    from anora.ingest import recipe as rc
+    from anora.ingest.layers import HEX
+    from anora.ingest.table import (
+        FormatError,
+        IngestError,
+        dataset_key,
+        detect_kind,
+        preview,
+        read_table,
+        safe_filename,
+        sheet_names,
+    )
+    from anora.server.app import _f, _json_bytes, etag_of, tagged_response
+
+    write_lock = threading.Lock()
+
+    def need_project():
+        if proj is None:
+            raise HTTPException(404, detail="datasets belong to a project; this server is serving a frame folder")
+        return proj
+
+    def guarded(fn, *args, **kwargs):
+        with write_lock:
+            try:
+                return fn(*args, **kwargs)
+            except FormatError as e:
+                raise HTTPException(400, detail=str(e)) from None
+            except anora_project.ProjectError as e:          # IngestError is one
+                raise HTTPException(400, detail=str(e)) from None
+
+    def upload_path(sha, filename, what="") -> tuple[str, Path]:
+        if not isinstance(sha, str) or len(sha) != SHA256_LEN or any(c not in "0123456789abcdef" for c in sha) \
+                or not filename:
+            raise HTTPException(400, detail=f"{what}sha256 must be an upload's 64-character hash, with its filename")
+        try:
+            name = safe_filename(str(filename))
+        except IngestError as e:
+            raise HTTPException(400, detail=str(e)) from None
+        path = need_project().uploads_dir / f"{sha}{Path(name).suffix.lower()}"
+        if not path.is_file():
+            raise HTTPException(404, detail=f"no upload {sha} with the extension of {name!r}")
+        return name, path
+
+    def describe_file(path: Path, name: str, sheet: str | None) -> dict:
+        kind, fmt = detect_kind(name)
+        out = {"format": fmt, "kind": kind, "columns": [], "rows": [], "n_rows": 0, "sheets": None, "sheet": None,
+               "layers": None, "crs": None, "raster": None}
+        if kind == "raster":
+            out["raster"] = raster.describe_raster(path, name)
+            return out
+        if kind == "polygons":
+            gdf = interpolate.read_polygons(path, name)
+            df = pd.DataFrame(gdf.drop(columns="geometry"))
+            out.update(layers=interpolate.layers_of(path), crs=gdf.crs.to_string() if gdf.crs is not None else None)
+        else:
+            if fmt == "xlsx":
+                out["sheets"] = sheet_names(path, name)
+                out["sheet"] = sheet or out["sheets"][0]
+            df = read_table(path, fmt, name, sheet)
+        out.update(columns=[str(c) for c in df.columns], rows=preview(df), n_rows=len(df))
+        return out
+
+    async def upload(request: Request):
+        p = need_project()
+        filename = request.query_params.get("filename")
+        if not filename:
+            raise HTTPException(400, detail="give the file's name: ?filename=NAME")
+        try:
+            name = safe_filename(filename)
+            detect_kind(name)
+        except IngestError as e:
+            raise HTTPException(400, detail=str(e)) from None
+        p.uploads_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=p.uploads_dir, suffix=".part")
+        h, size = hashlib.sha256(), 0
+        try:
+            with os.fdopen(fd, "wb") as f:
+                async for chunk in request.stream():
+                    h.update(chunk)
+                    f.write(chunk)
+                    size += len(chunk)
+            if size == 0:
+                raise HTTPException(400, detail="the upload is empty")
+            dest = p.uploads_dir / f"{h.hexdigest()}{Path(name).suffix.lower()}"
+            os.replace(tmp, dest)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+        try:
+            body = await run_in_threadpool(describe_file, dest, name, request.query_params.get("sheet"))
+        except FormatError as e:
+            raise HTTPException(400, detail=str(e)) from None
+        except IngestError as e:
+            raise HTTPException(422, detail=str(e)) from None
+        return JSONResponse(jsonable_encoder({"filename": name, "sha256": h.hexdigest(), "size": size,
+                                              "key": dataset_key(name), **body}))
+
+    app.router.routes.append(Route("/api/datasets", upload, methods=["POST"]))
+
+    def result(res) -> dict:
+        r = res.recipe
+        return {"key": r.key, "kind": r.kind, "rows": res.rows, "unresolved": len(res.unresolved),
+                "checks": res.checks, "failed": res.failed, "layer": res.layer is not None,
+                "left_out": res.left_out, "dropped": res.dropped, "columns": r.columns}
+
+    def second_file(body: dict, role: str, r) -> tuple[str | None, Path | None]:
+        if body.get(f"{role}_sha256") is not None:
+            return upload_path(body[f"{role}_sha256"], body.get(f"{role}_filename"), f"{role}_")
+        if r is not None and r.options.get(f"{role}_file"):
+            return r.options[f"{role}_file"], rc.role_path(proj, r, role)
+        return None, None
+
+    def as_list(v, what: str) -> list[str]:
+        if v is None:
+            return []
+        if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+            raise HTTPException(400, detail=f"{what} must be a list of column names")
+        return v
+
+    @app.post("/api/datasets/{key}/add")
+    def add(key: str, body: Annotated[dict, Body()]):
+        p = need_project()
+        kind = body.get("kind")
+        if kind not in rc.KINDS:
+            raise HTTPException(400, detail=f"kind must be one of {', '.join(rc.KINDS)}")
+        old = rc.read_recipe(p, key) if rc.recipe_path(p, key).is_file() else None
+        if body.get("sha256") is not None:
+            name, path = upload_path(body["sha256"], body.get("filename"))
+        elif old is not None:
+            name, path = old.file, rc.source_path(p, old)
+        else:
+            raise HTTPException(404, detail=f"no dataset {key!r}: give sha256 and filename of an upload")
+        sheet = body.get("sheet")
+        try:
+            if kind == "table":
+                res = guarded(rc.add_dataset, p, path, key=key, level=int(body["level"]),
+                              key_column=str(body["key_column"]), by=str(body.get("by", "name")),
+                              parent_column=str(body.get("parent_column") or ""), columns=body.get("columns"),
+                              filename=name, sheet=sheet)
+            elif kind == "points":
+                res = guarded(points.add_points, p, path, key=key, lat=str(body["lat"]), lon=str(body["lon"]),
+                              filename=name, sheet=sheet, urban_column=str(body.get("urban_column") or ""),
+                              displacement=str(body.get("displacement") or "none"),
+                              max_outside=int(body.get("max_outside") or 0),
+                              value_column=str(body.get("value_column") or ""),
+                              value_stat=str(body.get("value_stat") or "sum"))
+            elif kind == "raster":
+                wname, wpath = second_file(body, "weights", old)
+                res = guarded(raster.add_raster, p, path, key=key, stat=str(body.get("stat") or "mean"),
+                              band=int(body.get("band") or 1), weights=wpath, weights_filename=wname,
+                              negatives_valid=bool(body.get("negatives_valid", False)), filename=name)
+            else:
+                pname, ppath = second_file(body, "polygons", old)
+                res = guarded(interpolate.add_polygons, p, path, key=key, id_column=str(body["id_column"]),
+                              extensive=as_list(body.get("extensive"), "extensive"),
+                              intensive=as_list(body.get("intensive"), "intensive"), polygons=ppath,
+                              polygons_filename=pname, layer=body.get("layer") or None, filename=name, sheet=sheet)
+        except (KeyError, TypeError, ValueError) as e:
+            raise HTTPException(400, detail=f"a {kind} import needs {e}: see the request's fields") from None
+        return JSONResponse(jsonable_encoder(result(res)))
+
+    @app.get("/api/datasets/{key}/layer/{column}")
+    def layer(key: str, column: str, level: str, request: Request):
+        p = need_project()
+        try:
+            r = rc.read_recipe(p, key)
+        except IngestError as e:
+            raise HTTPException(404, detail=str(e)) from None
+        if column not in r.column_names:
+            raise HTTPException(404, detail=f"dataset {key} has no column {column!r}; it has {', '.join(r.column_names)}")
+        if level == HEX:
+            ids = [str(c) for c in index.frame.crosswalk["h3_id"]]
+        else:
+            try:
+                lv = int(level)
+            except ValueError:
+                raise HTTPException(400, detail=f"level must be a level number or {HEX!r}, not {level!r}") from None
+            if lv not in index.levels:
+                raise HTTPException(404, detail=f"no level {lv}; the levels are {', '.join(map(str, index.levels))}")
+            if r.kind == "table" and lv != r.level:
+                raise HTTPException(404, detail=f"dataset {key} is at level {r.level}, not {lv}")
+            ids = [u["unit_id"] for u in index.by_level.get(lv, [])]
+        path = rc.layer_path(p, key)
+        if not path.is_file():
+            raise HTTPException(404, detail=f"dataset {key} has no layer: it is not imported or a check FAILed")
+        df = pd.read_parquet(path, columns=["unit_id", column])
+        have = {str(u): _f(v) for u, v in zip(df["unit_id"], df[column], strict=True)}
+        body = _json_bytes(jsonable_encoder({u: have.get(u) for u in ids}))
+        return tagged_response(request, (body, etag_of(body)), "application/json")

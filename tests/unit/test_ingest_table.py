@@ -70,8 +70,8 @@ def test_duplicate_and_empty_column_names(tmp_path):
 
 
 def test_formats_and_names():
-    with pytest.raises(IngestError, match="'.xlsx' is not read yet"):
-        read_table("x.xlsx")
+    with pytest.raises(IngestError, match="'.sav' is not read yet"):     # .xlsx is read since 2 December 2026
+        read_table("x.sav")
     assert safe_filename("../../etc/pop.csv") == "pop.csv"
     assert safe_filename("C:\\Users\\x\\pop.csv") == "pop.csv"
     for bad in ("..", "", "C:"):
