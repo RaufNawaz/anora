@@ -939,6 +939,8 @@ def cmd_paper(args) -> int:
     what, fmt, ids, tex = args.paper_command, getattr(args, "format", "tex"), args.ids or None, getattr(args, "standalone", False)
     if what == "table":
         out = paper.tables.render(pp, ids, fmt, ci=args.ci, stars=args.stars, standalone=tex)
+    elif what == "sumstats":
+        out = paper.sumstats.render(pp, ids, fmt, standalone=tex)
     elif what == "appendix":
         out = paper.appendix.render(pp, fmt, standalone=tex)
     elif what == "methods":
@@ -1330,13 +1332,15 @@ def build_parser() -> argparse.ArgumentParser:
     shown = "the tests (default: every test shown that ran)"
     for name, help_, fmts, ids in (
             ("table", "a regression table, one column per test", ("tex", "md", "docx"), "+"),
+            ("sumstats", "summary statistics of one test's sample", ("tex", "md", "docx"), 1),
             ("appendix", "every test in the log, the disclosure sentence, the specification curves",
              ("tex", "md", "docx"), None),
             ("methods", "a methods paragraph from recorded choices only", ("md", "tex"), "*"),
             ("numbers", "numbers.tex: one macro per reported number (and numbers.csv beside --out)", None, "*")):
         ps = with_project(psub.add_parser(name, help=help_))
         if ids:
-            ps.add_argument("ids", nargs=ids, type=_test_id, metavar="ID", help="the tests" if ids == "+" else shown)
+            ps.add_argument("ids", nargs=ids, type=_test_id, metavar="ID",
+                            help={"+": "the tests", 1: "the test"}.get(ids, shown))
         else:
             ps.set_defaults(ids=None)
         if fmts:

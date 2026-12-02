@@ -3,6 +3,7 @@ phase 2): nothing is invented, a field the project does not record is written "n
 result is worded causally.
 
     tables     a regression table from chosen tests: Markdown, LaTeX (booktabs), Word (.docx by hand)
+    sumstats   summary statistics of one test's sample (recomputed from the data, refused if it changed)
     appendix   "what was tried": every test, the disclosure sentence, the specification curves
     methods    a methods paragraph from recorded choices, each sentence traced to its file
     numbers    numbers.tex (one macro per reported number, keyed to log ids) and numbers.csv
@@ -16,10 +17,10 @@ from pathlib import Path
 
 from anora import project as proj
 from anora.analysis.prereg import read_plan
-from anora.paper import appendix, methods, numbers, prereg_report, tables
+from anora.paper import appendix, methods, numbers, prereg_report, sumstats, tables
 from anora.paper.common import Paper, PaperError, load
 
-__all__ = ["FILES", "PLAN_FILES", "Paper", "PaperError", "appendix", "load", "methods", "numbers", "prereg_report", "tables",
+__all__ = ["FILES", "PLAN_FILES", "Paper", "PaperError", "appendix", "load", "methods", "numbers", "prereg_report", "sumstats", "tables",
            "write_all"]
 # What write_all writes, with what each holds (the export package's manifest lists them).
 FILES = {"appendix.md": "what was tried: every test, the disclosure sentence, the specification curves",

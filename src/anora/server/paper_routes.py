@@ -1,6 +1,7 @@
 """The paper endpoints (anora.paper), for a project only. GET only: nothing is written.
 
     GET /api/paper/table?ids=rauf-1,rauf-2&format=tex|md|docx[&ci=1][&stars=1][&standalone=1]
+    GET /api/paper/sumstats?ids=rauf-1&format=tex|md|docx[&standalone=1]   one test's sample, described
     GET /api/paper/appendix?format=tex|md|docx[&standalone=1]
     GET /api/paper/methods?format=md|tex[&ids=...][&standalone=1]
     GET /api/paper/numbers?format=tex|csv[&ids=...]
@@ -23,7 +24,7 @@ from anora.analysis.log import parse_id
 
 MEDIA = {"md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "csv": "text/csv; charset=utf-8",
          "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
-FORMATS = {"table": ("tex", "md", "docx"), "appendix": ("tex", "md", "docx"), "methods": ("md", "tex"),
+FORMATS = {"table": ("tex", "md", "docx"), "sumstats": ("tex", "md", "docx"), "appendix": ("tex", "md", "docx"), "methods": ("md", "tex"),
            "numbers": ("tex", "csv")}
 
 
@@ -57,6 +58,13 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
             raise HTTPException(422, detail="name the tests: ?ids=rauf-1,rauf-2")
         return answer("table", format, ids, download,
                       lambda pp, k: paper.tables.render(pp, k, format, ci=ci, stars=stars, standalone=standalone))
+
+    @app.get("/api/paper/sumstats")
+    def sumstats(ids: str | None = None, format: str = "tex", standalone: bool = False, download: bool = False):
+        if not ids:
+            raise HTTPException(422, detail="name the test: ?ids=rauf-1")
+        return answer("sumstats", format, ids, download,
+                      lambda pp, k: paper.sumstats.render(pp, k, format, standalone=standalone))
 
     @app.get("/api/paper/appendix")
     def appendix(format: str = "tex", standalone: bool = False, download: bool = False):
