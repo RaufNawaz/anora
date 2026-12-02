@@ -484,6 +484,47 @@ def predictions_of(ctx: Context, e: dict, x: int = 0, points: int = PRED_POINTS)
             "y": {"key": s["y"]["key"], "tf": s["y"]["tf"]}, "rows": rows, "few": few, "slope": slope}
 
 
+def _refit(ctx: Context, s: dict):
+    """Test spec s refitted: (its data, Poisson or not, the fit, b, V under the test's own standard errors)."""
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    pois = s["model"] == "poisson"
+    F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"]) if pois else fit_ols(d["X"], d["y"], d["n"], d["cl"])
+    if "error" in F:
+        raise ValueError(f"the fit failed ({F['error']})")
+    b = np.asarray(F["beta"], dtype=np.float64)
+    V = np.asarray(F["Vc"] if not pois and s.get("se") == "classical" else F["Vr"], dtype=np.float64)
+    return d, pois, F, b, V
+
+
+def joint_of(ctx: Context, e: dict, pick) -> dict:
+    """A joint Wald test that test e's coefficients at pick (indices over its explanatory variables then its
+    controls) are all 0, under the test's own covariance: Stata's test (F(q, df) after OLS, chi2(q) after Poisson).
+    Not logged. ValueError for fewer than two or repeated or unknown indices, or a test that cannot be refitted."""
+    from scipy.stats import chi2
+    from scipy.stats import f as f_dist
+    s = e["spec"]
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    pick = [int(i) for i in pick]
+    if len(pick) < 2 or len(set(pick)) != len(pick) or not all(0 <= i < len(terms) for i in pick):
+        raise ValueError(f"choose two or more different terms, numbered 0 to {len(terms) - 1}")
+    d, pois, F, b, V = _refit(ctx, s)
+    j = [1 + i for i in pick]
+    q = len(j)
+    few = d["n"] - d["k"] < ctx.min_df
+    Vs = V[np.ix_(j, j)]
+    if few or np.linalg.matrix_rank(Vs) < q:
+        stat = p = None
+    else:
+        w = float(b[j] @ np.linalg.solve(Vs, b[j]))
+        stat = w if pois else w / q
+        p = float(chi2.sf(stat, q) if pois else f_dist.sf(stat, q, F["dfP"]))
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "model": s["model"], "terms": [terms[i] for i in pick],
+            "pick": pick, "stat": stat, "df": [q] if pois else [q, F["dfP"]], "p": p, "few": few}
+
+
 def lincom_of(ctx: Context, e: dict, w) -> dict:
     """A weighted sum of test e's coefficients, w over its explanatory variables then its controls (1, -1: their
     difference), with its standard error under the test's own covariance and a two-sided test that it is 0:
@@ -498,16 +539,7 @@ def lincom_of(ctx: Context, e: dict, w) -> dict:
         raise ValueError(f"give {len(terms)} weights, one per explanatory variable and control")
     if not any(w):
         raise ValueError("every weight is 0: there is nothing to test")
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
-    pois = s["model"] == "poisson"
-    F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"]) if pois else fit_ols(d["X"], d["y"], d["n"], d["cl"])
-    if "error" in F:
-        raise ValueError(f"the fit failed ({F['error']})")
-    b = np.asarray(F["beta"], dtype=np.float64)
-    V = np.asarray(F["Vc"] if not pois and s.get("se") == "classical" else F["Vr"], dtype=np.float64)
+    d, pois, F, b, V = _refit(ctx, s)
     c = np.zeros(len(b))
     c[1:1 + len(w)] = w
     est = float(c @ b)

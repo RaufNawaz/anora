@@ -120,6 +120,9 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.get(f"/api/analyses/{i}/lincom?w=1").status_code == 422
     assert c.get(f"/api/analyses/{i}/lincom?w=0,0").status_code == 422
     assert c.get(f"/api/analyses/{i}/lincom?w=1,-1").status_code == 200
+    assert c.get(f"/api/analyses/{i}/joint?pick=0").status_code == 422
+    assert c.get(f"/api/analyses/{i}/joint?pick=0,x").status_code == 422
+    assert c.get(f"/api/analyses/{i}/joint?pick=0,1").status_code == 200
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
@@ -287,6 +290,28 @@ def test_lincom_matches_statsmodels(built, se):
         more.lincom_of(ctx, {"id": "l", "spec": s}, [1.0])
     with pytest.raises(ValueError, match="every weight"):
         more.lincom_of(ctx, {"id": "l", "spec": s}, [0.0] * k)
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_joint_wald_matches_statsmodels(built, se):
+    import statsmodels.api as sm
+    ctx = project_context_for(built)
+    s = sp.spec(se=se)
+    k = len(s["x"]) + len(s["c"])
+    if k < 2:
+        pytest.skip("one term")
+    r = more.joint_of(ctx, {"id": "j", "spec": s}, [0, 1])
+    cj = cj_data(ctx, s, s["unit"])
+    X = np.column_stack(cj["X"])
+    fit = sm.OLS(np.asarray(cj["y"]), X).fit(use_t=True, **({"cov_type": "HC1"} if se == "hc1" else {}))
+    R = np.zeros((2, X.shape[1]))
+    R[0, 1] = R[1, 2] = 1
+    ft = fit.f_test(R)
+    assert r["stat"] == pytest.approx(float(ft.fvalue), rel=1e-6) and r["df"] == [2, int(ft.df_denom)]
+    assert r["p"] == pytest.approx(float(ft.pvalue), rel=1e-6)
+    for bad in ([0], [0, 0], [0, k]):
+        with pytest.raises(ValueError, match="two or more"):
+            more.joint_of(ctx, {"id": "j", "spec": s}, bad)
 
 
 def test_residual_lisa_of_a_test(built):

@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type InfoCriteria, type Lisa, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type InfoCriteria, type Joint, type Lisa, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -889,6 +889,49 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
           ? `, ${d.model === "poisson" ? "z" : `t(${d.df})`} = ${fn(d.stat, 2)}, two-sided p ${fp(d.p)}` : d.few ? ": too few residual degrees of freedom for a p-value" : ""}.
           Under the test’s own standard errors (Stata’s lincom); a small p says the two coefficients {minus ? "differ" : "do not cancel out"} in this
           sample. It means something only when both are on the same scale. Not logged and not counted in Benjamini–Hochberg: a comparison chosen after seeing the results is exploratory.</p>
+      )}
+    </>
+  );
+}
+
+/** A joint Wald test that the chosen coefficients are all 0 (GET /api/analyses/{id}/joint; Stata's test). */
+export function JointPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const terms = [...props.e.spec.x, ...props.e.spec.c];
+  const nx = props.e.spec.x.length;
+  const [on, setOn] = useState<boolean[]>(() => terms.map((_, i) => i < nx || nx < 2));
+  const [d, setD] = useState<Joint | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setD(null); setError(null); setBusy(false); setOn(terms.map((_, i) => i < nx || nx < 2));
+  }, [props.e.id]);
+  if (terms.length < 2) return null;
+  const nameOf = (i: number) => termName(props.label(terms[i]?.key ?? ""), terms[i]?.tf ?? "none");
+  const pick = on.flatMap((v, i) => (v ? [i] : []));
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.joint(id, pick).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  return (
+    <>
+      <div className="cj-actions" role="group" aria-label="Coefficients to test jointly">
+        {terms.map((t, i) => (
+          <label className="choice" key={`${t.key}-${t.tf}-${i}`}><input type="checkbox" checked={on[i] ?? false}
+            onChange={(ev) => { const v = ev.target.checked; setOn((o) => o.map((x, j) => (j === i ? v : x))); setD(null); setError(null); }} /> {nameOf(i)}</label>
+        ))}
+        <button type="button" className="btn btn-small" disabled={busy || pick.length < 2} onClick={load}>{busy ? "Computing…" : "Test them jointly"}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && (
+        <p className="note">{d.pick.map(nameOf).join(", ")} all 0: {d.p != null
+          ? `${d.model === "poisson" ? `χ²(${d.df[0]})` : `F(${d.df[0]}, ${d.df[1]})`} = ${fn(d.stat, 3)}, p ${fp(d.p)}`
+          : d.few ? "too few residual degrees of freedom for a p-value" : "undefined (their covariance is singular)"}.
+          A joint Wald test under the test’s own standard errors (Stata’s test); a small p says at least one of them is
+          not 0 in this sample, not which. Not logged and not counted in Benjamini–Hochberg: exploratory.</p>
       )}
     </>
   );

@@ -28,6 +28,8 @@
                                          {id, unit, n, q, df, fe, clustered, terms: [{key, tf, role, ols, b, se, p,
                                          lo, hi}]}: an OLS test as a quantile regression at q (R's rq, se "ker");
                                          422 for q outside 0.05 to 0.95, 409 for Poisson
+    GET  /api/analyses/{id}/joint?pick=0,1    a joint Wald test that those terms' coefficients are all 0 (Stata's
+                                         test: F after OLS, chi2 after Poisson); 422 for a bad pick
     GET  /api/analyses/{id}/lincom?w=1,-1
                                          {id, unit, n, model, terms, w, est, se, stat, df, p, few, lo, hi}: a weighted
                                          sum of the coefficients (w over the explanatory variables then the
@@ -294,6 +296,21 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail=f"w: {k} numbers, not all 0, one per explanatory variable and control")
         try:
             return _json(more.lincom_of(ctx, e, ws))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/joint")
+    def joint(id_: str, pick: str):
+        e, ctx = current(id_)
+        k = len(e["spec"]["x"]) + len(e["spec"]["c"])
+        try:
+            ps = [int(a) for a in pick.split(",")]
+        except ValueError:
+            raise HTTPException(422, detail="pick: whole numbers separated by commas") from None
+        if len(ps) < 2 or len(set(ps)) != len(ps) or not all(0 <= i < k for i in ps):
+            raise HTTPException(422, detail=f"pick: two or more different terms, numbered 0 to {k - 1}")
+        try:
+            return _json(more.joint_of(ctx, e, ps))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

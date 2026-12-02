@@ -644,6 +644,16 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def joint(self, id_: int | str, pick) -> dict:
+        """A joint Wald test that a test's coefficients at pick (indices over its explanatory variables then its
+        controls) are all 0, under its own covariance (Stata's test; GET /api/analyses/{id}/joint)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.joint_of(ctx, e, pick)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def flags(self, id_: int | str) -> list[dict]:
         """The warnings on each explanatory variable of a logged test (anora.analysis.flags), as the page
         shows them under the result."""
