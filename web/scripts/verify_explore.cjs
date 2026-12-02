@@ -6,7 +6,7 @@
 //
 // At 1400x900, light: opens Conjectures, then Explore; districts, test_value: a histogram with bars, a hover
 // tip, the stats table; against test_outcome: a scatter with a dot per district, r and rho, a hover tip and the
-// CSV link. Then a blinded plan is saved through the API: after a reload test_outcome is disabled in the lists.
+// CSV link; Compare the two on the map draws the compare-two map at districts. Then a blinded plan is saved through the API: after a reload test_outcome is disabled in the lists.
 // Then at 390x844 (touch), dark: the scatter of test_value against literacy_0 renders. No console error, no
 // sideways scroll.
 const { chromium } = require("playwright");
@@ -113,6 +113,13 @@ async function flow(browser) {
   else ok("CSV link");
   await sideways(page, ctx);
   await shot(page, `${ctx}-scatter`);
+  await ex.locator(".ex-map").click();
+  await page.locator(".biv-grid").first().waitFor({ timeout: 30000 })
+    .then(() => ok("compare-two map drawn"), () => fail(ctx, "no compare-two legend after Compare the two on the map"));
+  const lv = await page.locator('.level-btn[aria-pressed="true"]').innerText();
+  if (!/District/.test(lv)) fail(ctx, `the map is at ${lv}, not districts`);
+  else ok("the map switched to districts");
+  await page.screenshot({ path: path.join(outDir, `explore-${ctx}-map.png`) });
 
   const v = await must("GET", "/api/variables");
   const spec = {

@@ -140,4 +140,5 @@
 }
 .ex-tip-head { font-weight: 600; }
 .ex-stats td.num { font-variant-numeric: tabular-nums; }
-.ex-csv { margin-top: 8px; display: inline-flex; gap: 6px; align-items: center; }
+.ex-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ex-actions .btn { display: inline-flex; gap: 6px; align-items: center; }

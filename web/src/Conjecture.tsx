@@ -16,6 +16,7 @@ import PaperView from "./Paper";
 import PlanView, { addToPlan } from "./Plan";
 import RoundsView from "./Rounds";
 import ExploreView from "./Explore";
+import type { Col, LevelKey } from "./hash";
 import type { ResidualMap } from "./ResultExtras";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";
@@ -75,6 +76,8 @@ export function ConjectureSheet(props: {
   onMap: (r: ResidualMap | null) => void;
   onExport: () => void;
   start?: CjStart | null;
+  /** Draw the Explore view's variables on the map (App). */
+  onExplored?: (cols: Col[], level: LevelKey) => void;
 }) {
   const [view, setView] = useState<View>(props.start?.view ?? "test");
   const [vars, setVars] = useState<Variables | null>(null);
@@ -160,7 +163,7 @@ export function ConjectureSheet(props: {
         <div key={view === "result" || view === "curve" ? `${view}-${shown}` : view} className="cj-pane">
           {view === "explore" && (varsError
             ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
-            : !vars ? <Skeleton rows={5} /> : <ExploreView vars={vars} announce={props.announce} />)}
+            : !vars ? <Skeleton rows={5} /> : <ExploreView vars={vars} announce={props.announce} onMap={props.onExplored} />)}
           {view === "test" && (varsError
             ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
             : !vars ? <><p className="visually-hidden">Reading the project's variables.</p><Skeleton rows={5} /></>

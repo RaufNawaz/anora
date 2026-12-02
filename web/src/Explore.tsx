@@ -3,13 +3,14 @@
 // (the server's note says why), and a planned outcome is withheld while the plan is blinded (the server refuses it;
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { Download } from "lucide-react";
+import { Download, Map as MapIcon } from "lucide-react";
 import { api, type Exploration, type ExplorePair, type ExploreVar, type Variables } from "./api";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import { fn, termName } from "./ResultCard";
 import { useWidth } from "./ResultExtras";
+import type { Col, LevelKey } from "./hash";
 import "./outputs.css";
 
 interface Pick { key: string; tf: string }
@@ -32,7 +33,11 @@ function tick(t: number, top: number): string {
   return minus((Math.abs(top) >= 1e4 ? tickFmtBig : tickFmt).format(t));
 }
 
-export default function ExploreView(props: { vars: Variables; announce: (t: string) => void }) {
+export default function ExploreView(props: {
+  vars: Variables; announce: (t: string) => void;
+  /** Draw the variables on the map at the unit's level (App): one as a layer, two compared. */
+  onMap?: (cols: Col[], level: LevelKey) => void;
+}) {
   const v = props.vars;
   const [unit, setUnit] = useState(() => (v.units.find((u) => u.key !== "hex") ?? v.units[0])?.key ?? "");
   const here = v.variables.filter((z) => z.units.includes(unit));
@@ -73,6 +78,17 @@ export default function ExploreView(props: { vars: Variables; announce: (t: stri
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unit, x.key, x.tf, y.key, y.tf]);
+
+  // The map draws dataset columns as imported (no transform); a variable without a layer cannot be drawn.
+  const cols = data ? [data.x, data.y].filter((s): s is ExploreVar => !!s)
+    .map((s) => ({ key: v.variables.find((z) => z.key === s.key)?.layer ?? "", column: s.key })) : [];
+  const u = v.units.find((z) => z.key === data?.unit);
+  const mapIt = props.onMap && u && cols.length && cols.every((c) => c.key)
+    ? () => {
+      props.onMap!(cols, u.key === "hex" ? "hexagons" : (u.level ?? "hexagons"));
+      props.announce(cols.length === 2 ? "The two variables compared on the map, untransformed." : "The variable drawn on the map, untransformed.");
+    }
+    : undefined;
 
   const options = (skip: string) => groupBy(here.filter((z) => z.key !== skip)).map(([g, xs]) => (
     <optgroup key={g} label={g}>
@@ -122,12 +138,12 @@ export default function ExploreView(props: { vars: Variables; announce: (t: stri
       </div>
       {error ? <Failure text={error} onRetry={() => void load()} />
         : !data ? <Skeleton rows={4} />
-          : <Result d={data} />}
+          : <Result d={data} onMap={mapIt} />}
     </section>
   );
 }
 
-function Result({ d }: { d: Exploration }) {
+function Result({ d, onMap }: { d: Exploration; onMap?: () => void }) {
   const name = (s: ExploreVar) => termName(s.label, s.tf);
   return (
     <div className="ex-result">
@@ -157,8 +173,12 @@ function Result({ d }: { d: Exploration }) {
           </tbody>
         </table>
       </div>
+      <div className="ex-actions">
+      {onMap && <button type="button" className="btn btn-small ex-map" onClick={onMap}>
+        <MapIcon size={14} aria-hidden="true" /> {d.y ? "Compare the two on the map" : "Show on the map"}</button>}
       {d.pairs && <a className="btn btn-small ex-csv" href={csvUrl(d)} download={`${d.x.key}-${d.y?.key}-${d.unit}.csv`}>
         <Download size={14} aria-hidden="true" /> Every {d.units.replace(/s$/, "")}’s pair (CSV)</a>}
+      </div>
     </div>
   );
 }

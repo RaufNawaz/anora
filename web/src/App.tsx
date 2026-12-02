@@ -11,7 +11,7 @@ import { FigureSheet, type FigureSource } from "./FigureSheet";
 import { defaultKey, multiFigureKey, multiHover, MultiLegend, MultiValue, singleFigureKey, useMulti, type FigureKey } from "./Maps";
 import { CLASS_TEXT, ResidualLegend, residualChoropleth, type ResidualMap } from "./ResultExtras";
 import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, plural, withArticle } from "./format";
-import { readHash, sameMap, writeHash, type LevelKey, type MapKey } from "./hash";
+import { readHash, sameMap, writeHash, type Col, type LevelKey, type MapKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
 import { CellCardView, ChecksPanel, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
 import Palette, { MAC, type PaletteItem } from "./Palette";
@@ -892,6 +892,13 @@ export default function App() {
     }
   }
 
+  /** The Explore view's variables on the map at its unit's level: one as a layer, two compared. */
+  function showExplored(cols: Col[], lv: LevelKey) {
+    if (cols.length === 2) showMode("compare", { mode: "compare", cols: [cols[0]!, cols[1]!] });
+    else if (cols[0]) showLayer(cols[0].key, cols[0].column);
+    switchLevel(lv);
+  }
+
   /** Draw two columns compared, or a composite, choosing its first columns; the level follows. */
   function showMode(mode: "compare" | "composite", key: MapKey | null = null) {
     const k = key ?? defaultKey(data.datasets, mode, data.drawn?.shown ?? null);
@@ -1589,7 +1596,7 @@ export default function App() {
         {cjOpen && (
           <div id="cj-panel" className={`dock dock-left dock-cj${snapClass}`}>
             <ConjectureSheet titleRef={cjTitle} size={sheetSize} onClose={closeCj} announce={announce}
-              mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} start={cjStart} />
+              mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} start={cjStart} onExplored={showExplored} />
           </div>
         )}
 
