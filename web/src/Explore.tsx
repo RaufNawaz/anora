@@ -205,6 +205,8 @@ function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
 function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds?: (k: KindsMap) => void; announce: (t: string) => void }) {
   const [d, setD] = useState<Lisa | null>(null);
   const [stat, setStat] = useState<"moran" | "gi">("moran");
+  /** Contiguity, or the k nearest centroids (a polygon level only; hexagons are always ring-1 neighbours). */
+  const [weights, setWeights] = useState<"contig" | "knn4" | "knn6" | "knn8">("contig");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const asked = useRef(0);
@@ -213,13 +215,14 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds
     setD(null);
     setError(null);
     setBusy(false);
-  }, [props.unit.key, props.x.key, props.x.tf, stat]);
+  }, [props.unit.key, props.x.key, props.x.tf, stat, weights]);
   async function run() {
     const n = ++asked.current;
     setBusy(true);
     setError(null);
     try {
-      const r = await api.lisa({ unit: props.unit.key, x: props.x.key, tf: props.x.tf, stat });
+      const r = await api.lisa({ unit: props.unit.key, x: props.x.key, tf: props.x.tf, stat,
+        weights: weights === "contig" ? "contig" : "knn", k: weights === "contig" ? "6" : weights.slice(3) });
       if (n !== asked.current) return;
       setD(r);
       props.announce(r.stat === "gi" ? `${count(r.counts.hot ?? 0)} hot spots, ${count(r.counts.cold ?? 0)} cold spots.`
@@ -244,6 +247,18 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds
           <option value="gi">Getis-Ord Gi*: hot and cold spots</option>
         </select>
       </div>
+      {props.unit.level !== null && (
+        <div className="field">
+          <label htmlFor="ex-lisa-w">Neighbours</label>
+          <select id="ex-lisa-w" value={weights} onChange={(e) => setWeights(e.target.value as typeof weights)}>
+            <option value="contig">Sharing a boundary</option>
+            <option value="knn4">4 nearest centroids</option>
+            <option value="knn6">6 nearest centroids</option>
+            <option value="knn8">8 nearest centroids</option>
+          </select>
+          <p className="note">Clusters can move with the neighbours chosen: try more than one before reading much into them.</p>
+        </div>
+      )}
       {error && <Failure text={error} onRetry={() => void run()} />}
       {!d ? (
         <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run()}>

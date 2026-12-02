@@ -336,7 +336,7 @@ export const api = {
   // Exploration (src/anora/server/explore_routes.py; Explore.tsx).
   explore: (q: { unit: string; x: string; tfx: string; y?: string; tfy?: string; c?: string }) =>
     get<Exploration>(`/api/explore?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`),
-  lisa: (q: { unit: string; x: string; tf: string; stat: "moran" | "gi" }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
+  lisa: (q: { unit: string; x: string; tf: string; stat: "moran" | "gi"; weights: "contig" | "knn"; k: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
   // The co-author review sheet (src/anora/server/review_routes.py; Log.tsx).
   review: (ref: string) => get<{ md: string; diverged: number | null; chain_ok: boolean; added: number; verdicts: number }>(
     `/api/review?git=${encodeURIComponent(ref)}`),
