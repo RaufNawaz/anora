@@ -76,7 +76,7 @@ class Blind:
         if method == "GET" and len(parts) == 5 and parts[1] == "datasets" and parts[3] == "layer":
             hit = parts[4] if parts[4] in blinded else parts[2] if parts[4] == "value" and parts[2] in blinded else None
             return None if hit is None else msg.format(hit)
-        if method == "GET" and parts[1:] in (["explore"], ["lisa"], ["power"]):
+        if method == "GET" and parts[1:] in (["explore"], ["lisa"], ["power"], ["explore", "correlogram"]):
             q = query or {}
             cs = {v.partition(":")[0] for v in q.get("c", "").split(",")}
             xs = {v.partition(":")[0] for v in q.get("x", "").split(",")} if parts[1] == "power" else {q.get("x")}

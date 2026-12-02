@@ -428,6 +428,21 @@ class Project:
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
 
+    def correlogram(self, x, *, unit: str | None = None, perms: int = 999, seed: int = 1) -> dict:
+        """Moran's I of one variable by distance band up to each Conley cutoff (anora.analysis.explore.correlogram).
+        x is a key or (key, transform). Descriptive. Refused for a variable the plan blinds."""
+        from anora.analysis import explore as ex
+        from anora.analysis import prereg as pr
+        ctx, _ = self._cache().get()
+        kx, tx = (x, "none") if isinstance(x, str) else tuple(x)
+        if kx in pr.state(self.folder)["blinded"]:
+            raise Refused(f"{kx} is blinded by the plan until it is sealed")
+        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        try:
+            return ex.correlogram(ctx, unit, kx, tx, perms, seed)
+        except ex.ExploreError as e:
+            raise Refused(str(e)) from None
+
     def lisa(self, x, *, unit: str | None = None, **kw) -> dict:
         """Local Moran's I clusters of one variable (anora.analysis.explore.lisa): per unit its quadrant (HH, LL,
         HL, LH), pseudo p and adjusted p. x is a key or (key, transform); kw: weights, k, perms, seed, alpha,

@@ -85,6 +85,8 @@ def test_server_and_blinding(root, tmp_path):
         ok = c.get(f"/api/explore/correlations?unit={sp.FINE_KEY}&keys=lights,n_shrines")
         assert ok.status_code == 200 and ok.json()["r"][0][0] == pytest.approx(1.0), ok.text
         assert c.get(f"/api/explore/describe?unit={sp.FINE_KEY}&keys=lights,welfare").status_code == 403
+        assert c.get(f"/api/explore/correlogram?unit={sp.FINE_KEY}&x=welfare").status_code == 403
+        assert c.get(f"/api/explore/correlogram?unit={sp.FINE_KEY}&x=lights&perms=99").status_code == 200
         assert c.get(f"/api/explore/describe?unit={sp.FINE_KEY}&keys=composite").status_code == 403
         d = c.get(f"/api/explore/describe?unit={sp.FINE_KEY}&keys=lights,n_shrines").json()
         assert [r["key"] for r in d["rows"]] == ["lights", "n_shrines"] and "bins" not in d["rows"][0]
@@ -162,6 +164,24 @@ def test_explore_carries_the_binned_scatter(built):
     r = ex.explore(ctx, sp.FINE_KEY, "n_shrines", "log1p", "welfare", c=[("lights", "none")])
     assert r["binned"] and r["binned_controls"][0]["key"] == "lights" and r["binned_n"] <= r["n_pairs"]
     assert "binned" not in ex.explore(ctx, sp.FINE_KEY, "welfare")
+
+
+def test_correlogram(built):
+    ctx = project_context_for(built)
+    r = ex.correlogram(ctx, sp.FINE_KEY, "welfare", perms=199)
+    assert [b["hi"] for b in r["rows"]] == ctx.cuts_for(sp.FINE_KEY) and r["rows"][0]["lo"] == 0
+    first = next(b for b in r["rows"] if b["I"] is not None)
+    vals = np.array(ex.column(ctx, sp.FINE_KEY, "welfare", "none"), dtype=float)
+    cen = ctx.geometry[sp.FINE_KEY].centroids
+    lon, lat = np.array([c[0] for c in cen]), np.array([c[1] for c in cen])
+    n = len(vals)
+    D = np.hypot((lon[:, None] - lon[None, :]) * ctx.km * np.cos(np.radians((lat[:, None] + lat[None, :]) / 2)),
+                 (lat[:, None] - lat[None, :]) * ctx.km)
+    W = ((D > first["lo"]) & (D <= first["hi"])).astype(float)
+    np.fill_diagonal(W, 0)
+    z = vals - vals.mean()
+    assert first["I"] == pytest.approx(n / W.sum() * (z @ W @ z) / (z @ z), rel=1e-10)
+    assert first["pairs"] == W.sum() // 2 and 0 < first["p"] <= 1 and ex.correlogram(ctx, sp.FINE_KEY, "welfare", perms=199) == r
 
 
 def test_describe_matches_one_variable(built):

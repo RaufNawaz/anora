@@ -346,6 +346,7 @@ export const api = {
   })}`),
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlations: (unit: string, keys: string[]) => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
+  correlogram: (q: { unit: string; x: string; tf: string }) => get<Correlogram>(`/api/explore/correlogram?${new URLSearchParams(q)}`),
   lisa: (q: { unit: string; x: string; tf: string; stat: LisaStat; weights: "contig" | "knn"; k: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
   // The co-author review sheet (src/anora/server/review_routes.py; Log.tsx).
   review: (ref: string) => get<{ md: string; diverged: number | null; chain_ok: boolean; added: number; verdicts: number }>(
@@ -473,6 +474,12 @@ export interface Power {
   unit: string; units: string; n: number; k: number; df: number; alpha: number; power: number; note: string;
   rows: { key: string; tf: string; r2: number; mde: number | null }[];
 }
+/** GET /api/explore/correlogram: Moran's I among pairs of units in each distance band up to each Conley cutoff. */
+export interface Correlogram {
+  unit: string; units: string; key: string; tf: string; label: string; n: number; perms: number; seed: number; note: string;
+  rows: { lo: number; hi: number; pairs: number; I: number | null; p: number | null; expected?: number }[];
+}
+
 export interface Described {
   unit: string; units: string; note: string;
   rows: { key: string; label: string; n: number; missing: number; mean?: number; sd?: number | null; min?: number; q25?: number; median?: number; q75?: number; max?: number }[];

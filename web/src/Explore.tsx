@@ -4,7 +4,7 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
+import { api, type CjUnit, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count } from "./format";
@@ -167,6 +167,7 @@ export default function ExploreView(props: {
           : <>
             <Result d={data} onMap={mapIt} />
             {!data.y && u && <Clusters unit={u} x={{ key: data.x.key, tf: data.x.tf }} onKinds={props.onKinds} announce={props.announce} />}
+            {!data.y && u && <CorrelogramPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }} />}
           </>}
       <Correlations unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} />
       <Describe unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} blinded={here.filter((z) => blinded.includes(z.key)).length} />
@@ -187,7 +188,8 @@ function Describe(props: { unit: string; vars: { key: string; label: string }[];
     const unit = props.unit;
     setBusy(true);
     setError(null);
-    api.describe(unit, props.vars.slice(0, 500).map((v) => v.key))          // the server's limit.then((r) => { if (r.unit === unit) setD(r); })
+    api.describe(unit, props.vars.slice(0, 500).map((v) => v.key))          // the server's limit
+      .then((r) => { if (r.unit === unit) setD(r); })
       .catch((e) => setError(capitalise((e as Error).message))).finally(() => setBusy(false));
   };
   const save = (r: Described) => {
@@ -219,6 +221,47 @@ function Describe(props: { unit: string; vars: { key: string; label: string }[];
               <tr key={x.key}><th scope="row">{x.label}</th>{DESC_COLS.map(([k]) => (
                 <td key={k} className="num">{k === "n" || k === "missing" ? count(x[k]) : x[k] == null ? "—" : fn(x[k] as number, 3)}</td>
               ))}</tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Moran's I by distance band (GET /api/explore/correlogram), on request: how far the spatial dependence reaches,
+ * for choosing the Conley cutoffs. */
+function CorrelogramPart(props: { unit: string; x: Pick }) {
+  const [d, setD] = useState<Correlogram | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const want = `${props.unit}|${props.x.key}|${props.x.tf}`;
+  const shown = useRef(want);
+  shown.current = want;
+  useEffect(() => { setD(null); setError(null); }, [want]);
+  const run = () => {
+    const at = want;
+    setBusy(true);
+    setError(null);
+    api.correlogram({ unit: props.unit, x: props.x.key, tf: props.x.tf })
+      .then((r) => { if (at === shown.current) setD(r); })
+      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
+      .finally(() => setBusy(false));
+  };
+  return (
+    <section className="ex-corr" aria-labelledby="ex-cg-title">
+      <h4 id="ex-cg-title">Moran’s I by distance</h4>
+      <div className="ex-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={run}>
+        {busy ? "Computing…" : "Compute up to each Conley cutoff"}</button></div>
+      {error && <Failure text={error} onRetry={run} />}
+      {d && (
+        <div className="cj-table-wrap">
+          <table className="cj-table">
+            <caption className="note">{count(d.n)} {d.units}, {count(d.perms)} permutations. {d.note}</caption>
+            <thead><tr><th scope="col">Distance (km)</th><th scope="col">Pairs</th><th scope="col">Moran’s I</th><th scope="col">Pseudo p</th></tr></thead>
+            <tbody>{d.rows.map((b) => (
+              <tr key={b.hi}><th scope="row">{b.lo.toLocaleString()}–{b.hi.toLocaleString()}</th><td className="num">{count(b.pairs)}</td>
+                <td className="num">{b.I == null ? "—" : minus(fn(b.I, 3))}</td><td className="num">{b.p == null ? "—" : fn(b.p, 3)}</td></tr>
             ))}</tbody>
           </table>
         </div>

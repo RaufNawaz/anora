@@ -253,6 +253,9 @@ def test_explore_hide_and_blinding(analysed, tmp_path):
     assert p.describe(["lights"])["rows"][0]["n"] > 0
     with pytest.raises(Refused, match="welfare is blinded"):
         p.describe(["welfare"])
+    assert p.correlogram("lights", perms=99)["rows"]
+    with pytest.raises(Refused, match="welfare is blinded"):
+        p.correlogram("welfare")
     pw = p.power(("n_shrines", "log1p"), ["lights"])
     assert pw["rows"][0]["tf"] == "log1p" and 0 < pw["rows"][0]["mde"] < 5 and pw["df"] == pw["n"] - 3
     with pytest.raises(Refused, match="welfare is blinded"):

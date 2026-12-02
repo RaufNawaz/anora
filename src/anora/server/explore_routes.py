@@ -15,6 +15,9 @@
                                                            the minimum detectable effect of each explanatory variable
                                                            in a planned OLS test (anora.analysis.power); reads no
                                                            outcome, so it answers while the plan blinds one.
+    GET /api/explore/correlogram?unit=U&x=K[&tf=TF][&perms=999][&seed=1]
+                                                           Moran's I by distance band up to each Conley cutoff;
+                                                           blinded like x in /api/explore.
     GET /api/lisa?unit=U&x=K[&tf=TF][&weights=contig|knn][&k=6][&perms=999][&seed=1][&alpha=0.05][&adjust=fdr]
         [&stat=moran|gi|geary]                                   local Moran's I clusters or Getis-Ord Gi* hot spots (anora.analysis.explore.lisa);
                                                            422 and 403 as above.
@@ -62,6 +65,10 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
         from anora.analysis.power import mde
         terms = lambda s: [{"key": k, "tf": tf or "none"} for k, _, tf in (v.partition(":") for v in s.split(",") if v)]
         return answer(mde, unit, terms(x), terms(c), fe or None, alpha, power)
+
+    @app.get("/api/explore/correlogram")
+    def correlogram(unit: str, x: str, tf: str = "none", perms: int = 999, seed: int = 1):
+        return answer(ex.correlogram, unit, x, tf, perms, seed)
 
     @app.get("/api/lisa")
     def lisa(unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,

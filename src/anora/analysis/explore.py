@@ -193,6 +193,58 @@ def correlations(ctx: Context, unit: str, keys: list[str]) -> dict:
             "labels": [ctx.variables[k].label for k in keys], "r": r, "n": n, "note": NOTE}
 
 
+MAX_CORRELOGRAM = 5000           # units: the pairwise distance matrix is n x n
+
+
+def correlogram(ctx: Context, unit: str, x: str, tf: str = "none", perms: int = 999, seed: int = 1) -> dict:
+    """Moran's I of one variable among pairs of units whose centroids lie in each distance band, the bands ending at
+    the project's Conley cutoffs ((0, c1], (c1, c2], ...): binary weights, I = (n / S0) sum_ij w_ij z_i z_j / sum z^2,
+    with a folded pseudo p from permuting the values (seed fixed). Distances in km between centroids as the Conley
+    kernel measures them. Where I falls to about 0 suggests how far the dependence reaches, and so which Conley
+    cutoffs matter. Descriptive, no test of a conjecture."""
+    if not isinstance(perms, int) or not 99 <= perms <= 9999:
+        raise ExploreError("perms: a whole number from 99 to 9999")
+    vals = column(ctx, unit, x, tf)
+    idx = [i for i, v in enumerate(vals) if v is not None]
+    n = len(idx)
+    if n < 4:
+        raise ExploreError(f"{n} units have a value; a correlogram needs at least 4")
+    if n > MAX_CORRELOGRAM:
+        raise ExploreError(f"{n:,} units: a correlogram here is limited to {MAX_CORRELOGRAM:,}")
+    cen = ctx.geometry[unit].centroids
+    lon = np.array([cen[i][0] for i in idx], dtype=np.float64)
+    lat = np.array([cen[i][1] for i in idx], dtype=np.float64)
+    DY = (lat[:, None] - lat[None, :]) * ctx.km
+    DX = (lon[:, None] - lon[None, :]) * ctx.km * np.cos((lat[:, None] + lat[None, :]) * (math.pi / 360))
+    D = np.sqrt(DX * DX + DY * DY)
+    np.fill_diagonal(D, np.inf)
+    z = np.array([vals[i] for i in idx], dtype=np.float64)
+    z = z - z.mean()
+    zz = float(z @ z)
+    rng = np.random.default_rng(seed)
+    Z = np.stack([rng.permutation(z) for _ in range(perms)], axis=1)              # n x perms
+    rows, lo = [], 0.0
+    for hi in ctx.cuts_for(unit):
+        W = (D > lo) & (D <= hi)
+        S0 = float(W.sum())
+        row = {"lo": lo, "hi": hi, "pairs": int(S0 // 2), "I": None, "p": None}
+        if S0 and zz > 0:
+            I = n / S0 * float(z @ (W @ z)) / zz
+            sims = n / S0 * np.einsum("ip,ip->p", Z, W @ Z) / zz
+            tol = 1e-12 * max(1.0, abs(I))
+            ge, le = int((sims >= I - tol).sum()), int((sims <= I + tol).sum())
+            row |= {"I": I, "p": (min(ge, le) + 1) / (perms + 1), "expected": -1 / (n - 1)}
+        rows.append(row)
+        lo = hi
+    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
+            "n": n, "perms": perms, "seed": seed, "rows": rows, "note": CORRELOGRAM_NOTE}
+
+
+CORRELOGRAM_NOTE = ("Moran's I among pairs of units in each distance band (binary weights), with a pseudo p from "
+                    "permuting the values; its expectation without dependence is -1/(n - 1). Where it falls to about "
+                    "that, the dependence has run out, which bears on the Conley cutoffs. Descriptive only.")
+
+
 MAX_DESCRIBE = 500
 
 
