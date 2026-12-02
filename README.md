@@ -10,7 +10,7 @@ tested with Stata, R and Python code that reproduces each estimate to 1e-6; a ta
 analysis log; paper outputs; map figures; pre-registration; referee rounds; a co-author review
 sheet; replication packages that a referee can check with one command; an Explore view (distributions,
 scatters with a binned scatter adjusted for controls, local Moran's I clusters and Getis-Ord Gi* hot spots
-on the map, the outcome blinded); LM tests for a spatial lag or error after OLS; VIF, Breusch-Pagan, Jarque-Bera and RESET checks of an OLS test; a summary of every variable at a unit; the predicted outcome across an explanatory variable with a 95% band (as margins); summary statistics of a test's sample; teaching packs graded by referee mode.
+on the map, the outcome blinded); LM tests for a spatial lag or error after OLS; VIF, Breusch-Pagan, Jarque-Bera and RESET checks of an OLS test; a summary of every variable at a unit; the smallest effect a planned test could detect (no outcome read, so it works while blinded); the predicted outcome across an explanatory variable with a 95% band (as margins); summary statistics of a test's sample; teaching packs graded by referee mode.
 
 To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teaching a course: [docs/TEACHING.md](docs/TEACHING.md). The Python scripting API:
 [docs/API.md](docs/API.md). The plan and its decisions: [PLAN.md](PLAN.md).

@@ -166,3 +166,30 @@ def test_correlation_matrix(built):
     assert m["r"][0][1] == m["r"][1][0] == pytest.approx(pair["r"]) and m["n"][0][1] == pair["n_pairs"]
     with pytest.raises(ex.ExploreError, match="name 2 to"):
         ex.correlations(ctx, sp.FINE_KEY, ["welfare"])
+
+
+def test_minimum_detectable_effect(built, root, tmp_path):
+    from scipy.stats import t
+
+    from anora.analysis.power import mde
+    ctx = project_context_for(built)
+    r = mde(ctx, sp.FINE_KEY, [{"key": "n_shrines", "tf": "log1p"}], [{"key": "lights", "tf": "none"}])
+    x = np.log1p(ex.column(ctx, sp.FINE_KEY, "n_shrines", "none"))
+    w = np.array(ex.column(ctx, sp.FINE_KEY, "lights", "none"))
+    n = len(x)
+    r2 = np.corrcoef(x, w)[0, 1] ** 2                                  # one control: R² is the squared correlation
+    row = r["rows"][0]
+    assert r["n"] == n and r["df"] == n - 3 and row["r2"] == pytest.approx(r2, rel=1e-9)
+    want = (t.ppf(0.975, n - 3) + t.ppf(0.8, n - 3)) / np.sqrt((n - 1) * (1 - r2))
+    assert row["mde"] == pytest.approx(want, rel=1e-12) and "independent" in r["note"]
+    same = mde(ctx, sp.FINE_KEY, [{"key": "lights"}, {"key": "lights", "tf": "z"}], [])
+    assert [x["mde"] for x in same["rows"]] == [None, None]           # each a rescaling of the other
+    with pytest.raises(ex.ExploreError, match="at least one"):
+        mde(ctx, sp.FINE_KEY, [], [])
+    with TestClient(create_app(root, web_dist=tmp_path), base_url=BASE) as c:
+        q = f"/api/power?unit={sp.FINE_KEY}&x=n_shrines:log1p&c=lights"
+        assert c.get(q).json()["rows"][0]["mde"] == pytest.approx(want, rel=1e-12)
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        assert c.put("/api/plan", headers=W, json=body).status_code == 200
+        assert c.get(q).status_code == 200                              # the outcome is not read
+        assert c.get(f"/api/power?unit={sp.FINE_KEY}&x=lights,welfare").status_code == 403

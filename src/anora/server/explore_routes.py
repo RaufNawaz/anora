@@ -11,6 +11,10 @@
                                                            so blinding can check each one.
     GET /api/explore/describe?unit=U&keys=K1,K2,...       each variable's n, missing, mean, sd, min, quartiles and
                                                            max (Stata's summarize); keys required, as above.
+    GET /api/power?unit=U&x=K[:TF],...[&c=K[:TF],...][&fe=G][&alpha=0.05][&power=0.8]
+                                                           the minimum detectable effect of each explanatory variable
+                                                           in a planned OLS test (anora.analysis.power); reads no
+                                                           outcome, so it answers while the plan blinds one.
     GET /api/lisa?unit=U&x=K[&tf=TF][&weights=contig|knn][&k=6][&perms=999][&seed=1][&alpha=0.05][&adjust=fdr]
         [&stat=moran|gi]                                   local Moran's I clusters or Getis-Ord Gi* hot spots (anora.analysis.explore.lisa);
                                                            422 and 403 as above.
@@ -52,6 +56,12 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
     @app.get("/api/explore/describe")
     def describe(unit: str, keys: str = ""):
         return answer(ex.describe, unit, [k for k in keys.split(",") if k])
+
+    @app.get("/api/power")
+    def power(unit: str, x: str, c: str = "", fe: str = "", alpha: float = 0.05, power: float = 0.8):
+        from anora.analysis.power import mde
+        terms = lambda s: [{"key": k, "tf": tf or "none"} for k, _, tf in (v.partition(":") for v in s.split(",") if v)]
+        return answer(mde, unit, terms(x), terms(c), fe or None, alpha, power)
 
     @app.get("/api/lisa")
     def lisa(unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,

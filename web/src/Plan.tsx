@@ -5,11 +5,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Download, Eye, Lock, Play } from "lucide-react";
 import {
-  api, planUrl, pollJob, type Analyses, type PlanBody, type PlanView as PlanData, type Spec, type Variables,
+  api, planUrl, pollJob, type Analyses, type PlanBody, type PlanView as PlanData, type Power, type Spec, type Variables,
 } from "./api";
 import { capitalise, plural } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import { Markdown } from "./Paper";
+import { termName } from "./ResultCard";
 import "./outputs.css";
 
 const SIGN: Record<string, string> = { "+": "+", "-": "−", "0": "no prediction" };
@@ -161,7 +162,8 @@ export default function PlanView(props: { log: Analyses; vars: Variables | null;
                 <span className="paper-test-text">{t.statement}
                   <span className="note"> {label(s.y?.key)} on {(s.x ?? []).map((x) => `${label(x.key)} (${SIGN[x.sign ?? ""] ?? "?"})`).join(", ")}
                     {s.c?.length ? `, ${plural(s.c.length, "control")}` : ""}; {unitName(s.unit)}; {s.model === "poisson" ? "Poisson" : "OLS"}, {s.se}
-                    {s.fe ? `, ${s.fe} fixed effects` : ""}</span></span>
+                    {s.fe ? `, ${s.fe} fixed effects` : ""}</span>
+                  {s.model === "ols" && !s.composite && s.unit && s.x?.length ? <PlanPower spec={{ ...s, unit: s.unit, x: s.x }} label={label} /> : null}</span>
                 {done && <span className="tag tag-accent">ran as planned</span>}
                 {pending && <span className="tag">not run yet</span>}
                 <button type="button" className="link" onClick={() => edit((d) => ({ ...d, tests: d.tests.filter((_, j) => j !== i) }))}>
@@ -214,6 +216,30 @@ export default function PlanView(props: { log: Analyses; vars: Variables | null;
 
       {st.exists && <Report sealed={st.sealed} announce={props.announce} version={`${st.sha256}-${props.log.n}`} />}
     </div>
+  );
+}
+
+/** The smallest effect each explanatory variable of a planned OLS test could detect (GET /api/power; no outcome read). */
+function PlanPower(props: { spec: Partial<Spec> & Pick<Spec, "unit" | "x">; label: (key: string | undefined) => string }) {
+  const [d, setD] = useState<Power | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const key = JSON.stringify([props.spec.unit, props.spec.x, props.spec.c, props.spec.fe]);
+  useEffect(() => {
+    let live = true;
+    setD(null);
+    setError(null);
+    api.power(props.spec).then((r) => { if (live) setD(r); }).catch((e) => { if (live) setError((e as Error).message); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  if (error) return <span className="note plan-power"> Detectable effect: {error}</span>;
+  if (!d) return null;
+  return (
+    <span className="note plan-power" title={d.note}>
+      {" "}Smallest effect detectable (80% power, 5% two-sided, {d.n} {d.units}):{" "}
+      {d.rows.map((r) => `${termName(props.label(r.key), r.tf)} ${r.mde === null ? "not identified" : `${r.mde.toFixed(2)} SD`}`).join("; ")}.
+      {" "}Assumes independent units, so the real floor is higher.
+    </span>
   );
 }
 

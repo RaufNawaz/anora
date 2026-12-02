@@ -338,6 +338,9 @@ export const api = {
   // Exploration (src/anora/server/explore_routes.py; Explore.tsx).
   explore: (q: { unit: string; x: string; tfx: string; y?: string; tfy?: string; c?: string }) =>
     get<Exploration>(`/api/explore?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`),
+  power: (s: Pick<Spec, "unit" | "x"> & Partial<Pick<Spec, "c" | "fe">>) => get<Power>(`/api/power?${new URLSearchParams({
+    unit: s.unit, x: s.x.map((v) => `${v.key}:${v.tf}`).join(","), c: (s.c ?? []).map((v) => `${v.key}:${v.tf}`).join(","), fe: s.fe ?? "",
+  })}`),
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlations: (unit: string, keys: string[]) => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   lisa: (q: { unit: string; x: string; tf: string; stat: "moran" | "gi"; weights: "contig" | "knn"; k: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
@@ -461,6 +464,10 @@ export interface Exploration {
   unit: string; units: string; n_units: number; note: string; x: ExploreVar; y?: ExploreVar; pairs?: ExplorePair[];
   n_pairs?: number; r?: number | null; rho?: number | null;
   binned?: ExploreBin[]; binned_controls?: { key: string; tf: string; label: string }[]; binned_n?: number;
+}
+export interface Power {
+  unit: string; units: string; n: number; k: number; df: number; alpha: number; power: number; note: string;
+  rows: { key: string; tf: string; r2: number; mde: number | null }[];
 }
 export interface Described {
   unit: string; units: string; note: string;
