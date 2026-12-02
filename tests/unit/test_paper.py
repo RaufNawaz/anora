@@ -373,3 +373,24 @@ def test_summary_statistics_are_blinded_with_the_outcome(project, tmp_path, caps
         assert r.status_code == 403 and "welfare" in r.json()["detail"], r.text
         assert cl.get(f"/api/paper/sumstats?ids={t1}&format=md&corr=true").status_code == 403
         assert cl.get(f"/api/lisa?unit={sp.FINE_KEY}&x=composite").status_code == 403
+
+
+def test_quantile_table_puts_the_tests_quantile_fits_beside_its_ols(project, pp, tmp_path, capsys):
+    from anora.analysis import more
+    from anora.paper import quantiles
+    root, (t1, t2, _) = project
+    e = entry(pp, t1)
+    t = quantiles.build(pp, [t1])
+    assert t["head"] == ["", "OLS", "q = 0.1", "q = 0.25", "q = 0.5", "q = 0.75", "q = 0.9"]
+    med = more.quantile_of(pp.ctx, e, 0.5)["terms"]
+    assert len(t["rows"]) == 2 * len(med)
+    assert t["rows"][0][1] == c.num(med[0]["ols"]) and t["rows"][0][4] == c.num(med[0]["b"])
+    assert t["rows"][1][4] == f"({c.num(med[0]['se'])})"
+    assert quantiles.render(pp, [t1], "tex").startswith("% Anora quantile regressions from the project's data")
+    with pytest.raises(c.PaperError, match="name one test"):
+        quantiles.build(pp, [t1, t2])
+    assert cli.main(["paper", "quantiles", t1, "--format", "md", "--project", str(root)]) == 0
+    assert capsys.readouterr().out.startswith(f"**Quantile regressions, test {t1}**")
+    with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        assert cl.get(f"/api/paper/quantiles?ids={t1}&format=md").text == quantiles.render(pp, [t1], "md")
+        assert cl.get("/api/paper/quantiles").status_code == 422

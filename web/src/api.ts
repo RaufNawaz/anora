@@ -179,7 +179,7 @@ export interface Crosswalk {
     share_of_old: number | null; share_of_new: number | null; kind: CrosswalkKind }[];
 }
 
-export type PaperPart = "table" | "coefplot" | "sumstats" | "appendix" | "methods" | "numbers";
+export type PaperPart = "table" | "coefplot" | "sumstats" | "quantiles" | "appendix" | "methods" | "numbers";
 
 /** A paper output's address (src/anora/server/paper_routes.py); empty params are left out. */
 export function paperUrl(what: PaperPart, params: Record<string, string | boolean | undefined>): string {

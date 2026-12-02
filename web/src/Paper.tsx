@@ -70,6 +70,10 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
         params={{ ids, corr: true }} blocked={ids && !ids.includes(",") ? null : "Choose exactly one test: the table describes its sample."}
         about="Pearson correlations among the same variables over the same units (Stata's pwcorr), the lower triangle, without p-values."
         announce={props.announce} />
+      <Part what="quantiles" title="Quantile regressions" formats={["tex", "md", "docx", "csv"]} shows={["tex", "md"]}
+        params={{ ids }} blocked={ids && !ids.includes(",") ? null : "Choose exactly one OLS test."}
+        about="The test at the 10th, 25th, 50th, 75th and 90th percentiles of the outcome beside its OLS coefficients (Stata's sqreg, R's rq). Computed from the data, so refused if the data changed since the test ran."
+        announce={props.announce} />
       <Part what="appendix" title="Appendix: what was tried" formats={["tex", "md", "docx"]} shows={["md", "tex"]}
         params={{}} announce={props.announce}
         about="Every test in the log, hidden ones included and marked, with the disclosure sentence." />
