@@ -7,7 +7,9 @@ HL and LH are units unlike their neighbours. A unit with no neighbour in the sam
 
 Significance by conditional permutation, as GeoDa and PySAL compute it: z_i held fixed, its neighbours'
 values redrawn from the other n - 1 units, the same draws for every unit (one table of perms rows). The
-pseudo p-value is folded: (min(#{I* >= I}, #{I* <= I}) + 1) / (perms + 1). Every unit is a test, so the
+pseudo p-value is folded: (min(#{I* >= I}, #{I* <= I}) + 1) / (perms + 1), a draw equal to I counted in
+both tails (esda's p_sim counts it in one only, which gives p = 1/(perms + 1) to a unit at the mean or one
+whose neighbours are all the other units, and too small a p to discrete data). Every unit is a test, so the
 p-values are adjusted for multiplicity (Benjamini-Hochberg by default; Anselin 2019 discusses why the raw
 0.05 overstates clusters). The smallest pseudo p-value is 1 / (perms + 1).
 
@@ -55,8 +57,9 @@ def local_moran(x, nb: list[list[int]], perms: int = 999, seed: int = 1, alpha: 
             j = draws[:, : deg[i]]
             j = j + (j >= i)                                         # skip unit i itself
             sim = z[i] * z[j].mean(axis=1) / m2
-            above = int((sim >= I[i]).sum())
-            p[i] = (min(above, perms - above) + 1) / (perms + 1)
+            tol = 1e-12 * max(1.0, abs(I[i]))            # a draw equal to what is seen counts in both tails
+            ge, le = int((sim >= I[i] - tol).sum()), int((sim <= I[i] + tol).sum())
+            p[i] = (min(ge, le) + 1) / (perms + 1)
     p_adj, ok = _adjusted(p, adjust)
     cluster = np.where(~has, "isolate", np.where(ok & (p_adj <= alpha), quad, "ns"))
     return {"I": I, "lag": lag, "p": p, "p_adj": p_adj, "quadrant": quad, "cluster": cluster}

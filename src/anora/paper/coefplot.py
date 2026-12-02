@@ -53,9 +53,9 @@ def to_svg(R: list[dict]) -> str:
     labels = [f"#{r['test']} {r['outcome']}: {r['term']}" + (" (Poisson)" if r["model"] == "Poisson" else "") for r in R]
     LEFT = 24 + round(6.6 * max(len(x) for x in labels))            # about 6.6 px a character at 12 px
     WIDTH = LEFT + PLOT + RIGHT
-    sx = lambda v: LEFT + (v - lo) / (hi - lo) * (WIDTH - LEFT - RIGHT)            # noqa: E731
-    L = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{H}" viewBox="0 0 {WIDTH} {H}" '
-         'font-family="Helvetica, Arial, sans-serif" font-size="12">',
+    sx = lambda v: LEFT + (v - lo) / (hi - lo) * (WIDTH - LEFT - RIGHT)
+    L = [(f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{H}" viewBox="0 0 {WIDTH} {H}" '
+          'font-family="Helvetica, Arial, sans-serif" font-size="12">'),
          "<title>Coefficients with 95% confidence intervals, each test's own standard errors</title>",
          '<rect width="100%" height="100%" fill="#ffffff"/>']
     for t in _ticks(lo, hi):

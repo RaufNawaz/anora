@@ -74,3 +74,21 @@ def test_gi_star_is_its_definition_and_finds_the_corners():
     nb[0], nb[1], nb[20] = [], [j for j in nb[1] if j], [j for j in nb[20] if j]
     iso = getis_ord(x, nb, adjust="none")
     assert iso["cluster"][0] == "isolate" and np.isnan(iso["z"][0]) and np.array_equal(iso["p_adj"][1:], iso["p"][1:])
+
+
+def ring(n: int) -> list[list[int]]:
+    return [[(i - 1) % n, (i + 1) % n] for i in range(n)]
+
+
+def test_ties_are_counted_in_both_tails():
+    # A unit at the mean: every simulated I is 0, as is its own; nothing to see, p = 1.
+    out = local_moran(np.array([1, 2, 3, 4, 5] * 6, dtype=float), ring(30))
+    assert (out["p"][2::5] == 1.0).all() and (out["cluster"][2::5] == "ns").all()
+    # Every other unit a neighbour: the draws cannot differ from what is seen.
+    full = local_moran(np.arange(6.0), [[j for j in range(6) if j != i] for i in range(6)], perms=99)
+    assert (full["p"] == 1.0).all() and (full["cluster"] == "ns").all()
+    # 0/1 data: a 1 between two 0s is not a rare draw when most units are 0.
+    x = np.zeros(30)
+    x[::3] = 1.0
+    low = local_moran(x, ring(30))
+    assert low["p"][0] > 0.1 and (low["cluster"] == "ns").all()
