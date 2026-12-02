@@ -9,13 +9,18 @@
 import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { X } from "lucide-react";
 import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type Spec, type SpecVar, type Tools, type Variables } from "./api";
+import { CurveView } from "./Curve";
 import { capitalise, count } from "./format";
 import Log from "./Log";
+import type { ResidualMap } from "./ResultExtras";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";
 import "./conjecture.css";
 
-type View = "test" | "result" | "log";
+export type View = "test" | "result" | "curve" | "log";
+
+/** What the command palette asks of the sheet: a view, and an action there; `n` makes each new. */
+export interface CjStart { view: View; action?: "every" | "residual" | "rerun"; n: number }
 
 const SIGNS: { value: Sign; text: string }[] = [
   { value: "+", text: "+ positive" },
@@ -61,8 +66,13 @@ export function ConjectureSheet(props: {
   size?: SheetSize;
   onClose: () => void;
   announce: (text: string) => void;
+  /** The test whose residuals are on the map, and drawing or removing them (App). */
+  mapped: number | null;
+  onMap: (r: ResidualMap | null) => void;
+  onExport: () => void;
+  start?: CjStart | null;
 }) {
-  const [view, setView] = useState<View>("test");
+  const [view, setView] = useState<View>(props.start?.view ?? "test");
   const [vars, setVars] = useState<Variables | null>(null);
   const [varsError, setVarsError] = useState<string | null>(null);
   const [log, setLog] = useState<Analyses | null>(null);
@@ -90,8 +100,24 @@ export function ConjectureSheet(props: {
     body.current?.closest(".sheet-body")?.scrollTo?.({ top: 0 });
   }, [view, shown]);
 
+  // A request from the palette: its view, on the test shown (else the latest that ran), and its action.
+  const start = props.start;
+  useEffect(() => {
+    if (!start || !log) return;
+    if ((start.view === "result" || start.view === "curve") && !log.entries.some((e) => e.id === shown && !e.error)) {
+      const last = [...log.entries].reverse().find((e) => !e.error);
+      if (last) setShown(last.id);
+    }
+    setFresh(null);
+    setView(start.view);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start?.n, !log]);
+  const action = start?.action === "every" || start?.action === "residual" ? { kind: start.action, n: start.n } : undefined;
+
   const entry = log?.entries.find((e) => e.id === shown) ?? null;
-  const title = view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : entry ? `Test #${entry.id}` : "Result";
+  const ran = entry && !entry.error ? entry : null;
+  const title = view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : view === "curve" ? "Specification curve"
+    : entry ? `Test #${entry.id}` : "Result";
   const kicker = log ? `Conjectures: ${count(log.n)} in the log` : "Conjectures";
 
   function open(id: number) {
@@ -112,12 +138,13 @@ export function ConjectureSheet(props: {
             <button type="button" className="cj-view" aria-pressed={view === "test"} onClick={() => go("test")}>Test</button>
             <button type="button" className="cj-view" aria-pressed={view === "result"} disabled={!entry} onClick={() => go("result")}>
               Result{entry ? ` #${entry.id}` : ""}</button>
+            <button type="button" className="cj-view" aria-pressed={view === "curve"} disabled={!ran} onClick={() => go("curve")}>Curve</button>
             <button type="button" className="cj-view" aria-pressed={view === "log"} onClick={() => go("log")}>
               Log <span className="num">{log ? count(log.n) : ""}</span></button>
           </div>
         } />}>
       <div ref={body}>
-        <div key={view === "result" ? `result-${shown}` : view} className="cj-pane">
+        <div key={view === "result" || view === "curve" ? `${view}-${shown}` : view} className="cj-pane">
           {view === "test" && (varsError
             ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
             : !vars ? <><p className="visually-hidden">Reading the project's variables.</p><Skeleton rows={5} /></>
@@ -128,12 +155,16 @@ export function ConjectureSheet(props: {
                 }} />)}
           {view === "result" && entry && vars && log && (
             <ResultCard entry={entry} vars={vars} m={log.m} tools={tools} fresh={fresh === entry.id}
-              announce={props.announce} onChanged={() => void loadLog()} />
+              announce={props.announce} onChanged={() => void loadLog()} onOpen={(id) => { setFresh(null); open(id); }}
+              mapped={props.mapped} onMap={props.onMap} action={action} />
           )}
+          {view === "curve" && (ran && vars ? <CurveView entry={ran} vars={vars} announce={props.announce} />
+            : log ? <p className="note">Run a test first: the curve re-estimates a test that ran.</p> : <Skeleton rows={4} />)}
           {view === "log" && (logError
             ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
             : !log ? <><p className="visually-hidden">Reading the log.</p><Skeleton rows={4} /></>
-              : <Log log={log} vars={vars} announce={props.announce} onOpen={(id) => { setFresh(null); open(id); }} onChanged={() => void loadLog()} />)}
+              : <Log log={log} vars={vars} announce={props.announce} onOpen={(id) => { setFresh(null); open(id); }} onChanged={() => void loadLog()}
+                onExport={props.onExport} rerun={start?.action === "rerun" ? start.n : undefined} />)}
         </div>
       </div>
     </Sheet>

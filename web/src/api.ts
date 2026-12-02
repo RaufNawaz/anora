@@ -266,7 +266,18 @@ export const api = {
   code: (id: number, lang: Lang) => request<string>("GET", codeUrl(id, lang), {}, REQUEST_LIMIT_MS, true),
   tools: () => get<Tools>("/api/tools"),
   runCode: (id: number, lang: Lang) => send<{ job: string }>("POST", `/api/analyses/${id}/run/${lang}`),
+  // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
+  residuals: (id: number) => get<Residuals>(`/api/analyses/${id}/units`),
+  everyUnit: (id: number) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
+  curve: (id: number, choices: CurveChoices) => send<{ job: string; n_specs: number }>("POST", `/api/analyses/${id}/curve`, choices),
+  rerun: (file: Blob) => send<{ job: string }>("POST", "/api/analyses/rerun", undefined, file),
+  // The replication package (src/anora/server/export_routes.py; Export.tsx).
+  manifest: () => get<Manifest>("/api/export/manifest"),
+  exportPackage: () => send<Exported>("POST", "/api/export"),
 };
+
+export type LogFormat = "csv" | "md" | "json";
+export const logExportUrl = (f: LogFormat) => `/api/analyses/export.${f}`;
 
 export function codeUrl(id: number, lang: Lang, download = false): string {
   return `/api/analyses/${id}/code/${lang}${download ? "?download=1" : ""}`;
@@ -333,7 +344,33 @@ export interface Entry {
   moran: Moran | null; frag: Frag | null;
   names?: string[]; bh?: Num[]; y_name: string; caveats: { key: string; label: string; caveat: string }[];
   stale: boolean; runs: Partial<Record<Lang, RunResult>>;
+  /** The verdict's warnings (anora.analysis.flags), worded by the server. */
+  flags?: Flag[];
+  /** The outcome with each regressor: Pearson r with its permutation p, Spearman rho with its p. */
+  corr?: { key: string; tf: string; name: string; r: Num; pr: Num; rho: Num; ps: Num }[];
+  corr_note?: string;
 }
+export interface Flag { key: string; severity: "warning" | "note"; term: string; text: string }
+export interface Residuals { unit: string; level: number | null; n: number; ids: string[]; y: Num[]; fitted: Num[]; resid: Num[]; std: Num[] }
+export interface EveryRow {
+  unit: string; name: string; level: number | null; id: number | null; as_tested: boolean; skipped: string | null;
+  error?: string; n?: number; dropped?: number; few?: boolean; terms?: { key: string; tf: string; b: Num; p: Num }[];
+  fit?: Num; moran?: { I: Num; p: Num } | null;
+}
+export interface EveryUnit { of: number; ids: number[]; rows: EveryRow[]; note: string }
+export interface CurveChoices { c?: boolean; u?: boolean; tf?: boolean; fe?: boolean; x?: number }
+export interface CurveItem { rank: number; spec: Spec; b: Num; se: Num; p: Num; n: number; std: Num; lo: Num; hi: Num; as_tested: boolean }
+export interface Curve {
+  id: number; x: number; term: { key: string; tf: string; sign?: string }; dims: Required<Omit<CurveChoices, "x">>;
+  n_specs: number; items: CurveItem[]; failed: { i: number; spec: Spec; error: string }[];
+  summary: { text: string; n: number; failed: number }; note: string; p_note: string; exploratory: true;
+}
+export interface Manifest {
+  project: { country: string; country_name: string | null; provider: string; redistributable: boolean };
+  included: { path: string; what: string }[];
+  excluded: { what: string; why: string }[];
+}
+export interface Exported { name: string; download: string; included: Manifest["included"]; excluded: Manifest["excluded"] }
 export interface Analyses { entries: Entry[]; m: number; runs: number; hidden: number; n: number }
 export interface Job {
   id: string; kind: string; state: "queued" | "running" | "done" | "failed";

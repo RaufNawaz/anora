@@ -164,7 +164,7 @@
 }
 .cj-codeblock[aria-busy="true"] code { opacity: 0.6; }
 .cj-codeblock:focus-visible { outline-offset: -2px; }
-.cj-actions .btn { text-decoration: none; color: var(--text); }
+.cj-actions .btn:not(.btn-primary) { text-decoration: none; color: var(--text); }
 .cj-copied { color: var(--pass); animation: pop-in var(--dur-2) var(--ease-out); }
 .cj-run { padding: 10px 0; border-top: 1px solid var(--border); }
 .cj-run-head { display: flex; align-items: center; gap: 10px; }
@@ -185,6 +185,96 @@
 .cj-log-actions { white-space: nowrap; }
 .cj-log-actions .link + .link { margin-left: 12px; }
 .cj-show-hidden { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: var(--fs-sm); }
+
+/* --- read with care, the correlations, the residuals, every unit (ResultExtras.tsx) ----------------- */
+
+.tag-accent { background: var(--accent-soft); color: var(--accent); }
+.cj-care { margin: 12px 0 4px; }
+.cj-care h4 { margin: 0 0 6px; font-size: var(--fs-sm); font-weight: 600; }
+.cj-flags { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cj-flag {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  animation: row-in var(--dur-3) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+.cj-flag-warning { background: var(--warn-bg); }
+.cj-flag-warning .cj-flag-icon { color: var(--warn); }
+.cj-flag-note { background: var(--surface-sunk); border: 1px solid var(--border); }
+.cj-flag-note .cj-flag-icon { color: var(--text-muted); }
+.cj-flag-icon { flex: none; margin-top: 3px; }
+.cj-flag-kind { font-weight: 600; }
+.cj-resid .cj-actions { margin: 0 0 8px; }
+.cj-resid-toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.cj-every .cj-run-head { margin-bottom: 8px; }
+.cj-every .progress { margin: 4px 0 8px; }
+.cj-every-result { animation: fade-in var(--dur-2) var(--ease-out); }
+.cj-every-table tbody tr { animation: row-in var(--dur-3) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.cj-every-table tr.cj-as-tested > * { background: var(--accent-soft); }
+.cj-every-table thead th { white-space: normal; }
+
+/* Plots: hairline axes, the zero line dashed, marks in the text colour, the one accent for the test. */
+.cj-plot, .sc-plot { width: 100%; margin: 4px 0 6px; }
+.cj-plot svg, .sc-plot svg { display: block; overflow: visible; font-family: var(--font); }
+.plot-axis { stroke: var(--border-strong); stroke-width: 1; }
+.plot-zero { stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.plot-tick, .plot-label { fill: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.plot-label { font-weight: 550; }
+.plot-dots { stroke: var(--text); stroke-opacity: 0.55; stroke-width: 5; stroke-linecap: round; fill: none; }
+
+/* --- the specification curve (Curve.tsx) ------------------------------------------------------------ */
+
+.sc > .kicker { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-bottom: 10px; }
+.sc-statement { font-size: 0.9375rem; margin-bottom: 4px; }
+.sc-form .field:first-child { margin-top: 8px; }
+.sc-result { margin-top: 16px; animation: fade-in var(--dur-2) var(--ease-out); }
+.sc-summary { font-weight: 500; margin-bottom: 6px; }
+.sc-note { margin-top: 12px; }
+.sc-ci { stroke: var(--text-muted); stroke-opacity: 0.55; stroke-width: 1.5; }
+.sc-dot { fill: var(--surface); stroke: var(--text); stroke-width: 1.4; }
+.sc-sig .sc-dot { fill: var(--text); }
+.sc-tested .sc-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
+.sc-tested .sc-ci { stroke: var(--accent); stroke-opacity: 1; }
+.sc-tested-label { fill: var(--accent); font-size: 11px; font-weight: 600; }
+.sc-row-label { fill: var(--text-muted); font-size: 11px; }
+.sc-group-rule { stroke: var(--border); }
+.sc-mark { fill: var(--text); fill-opacity: 0.7; }
+.sc-mark.sc-tested { fill: var(--accent); fill-opacity: 1; }
+/* The points rise into place once, one after another (off under reduced motion, app.css). */
+.sc-pt { transform-box: view-box; animation: sc-rise var(--dur-3) var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 80) * 9ms); }
+@keyframes sc-rise { from { opacity: 0; transform: translateY(14px); } }
+.sc-row { animation: fade-in var(--dur-3) var(--ease-out) both; animation-delay: 200ms; }
+
+/* --- the replication package (Export.tsx) ------------------------------------------------------------ */
+
+.export-done { font-weight: 600; color: var(--pass); margin: 8px 0 0; animation: pop-in var(--dur-2) var(--ease-out); }
+.export-sheet .cj-actions { margin: 0 0 8px; }
+.export-download { animation: pop-in var(--dur-2) var(--ease-out); }
+.export-part { margin-top: 18px; }
+.export-part h3 { display: flex; gap: 6px; align-items: baseline; margin-bottom: 6px; }
+.export-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+.export-list li { display: grid; gap: 2px; padding: 7px 12px; animation: row-in var(--dur-3) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 25ms); }
+.export-list li + li { border-top: 1px solid var(--border); }
+.export-list code { color: var(--text); overflow-wrap: anywhere; word-break: normal; }
+.export-list span { color: var(--text-muted); overflow-wrap: anywhere; }
+.export-out .export-what { color: var(--text); font-weight: 550; }
+
+@media (max-width: 719px) {
+  .cj-log-export .btn { min-height: 44px; }
+}
 
 @media (max-width: 719px) {
   /* The bottom sheet, full width like the others (app.css), not the desktop's wide column. */

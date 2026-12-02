@@ -99,6 +99,7 @@ export function installMapDebug(src: DebugSource): () => void {
     const hatch = src.noDataOf(ch.level);
     return {
       level: ch.level,
+      palette: ch.palette ?? "data",
       steps: ch.steps,
       counts: ch.units.map((u) => u.length),
       noData: ch.noData.length,

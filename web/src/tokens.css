@@ -87,6 +87,16 @@
   --data-none: #5b6372;
   --data-opacity: 0.88;
 
+  /* The diverging palette (a test's standardised residuals, five classes symmetric around 0):
+     teal below the fit, brown above it, a pale neutral at 0; neither violet nor the azure
+     selection. Lightness rises from each end to the middle, so it reads in greyscale too. Dark:
+     the same hues, the middle sinking into the land and the ends brightest. */
+  --div-1: #01665e;
+  --div-2: #5ab4ac;
+  --div-3: #e7e2d8;
+  --div-4: #d8a64f;
+  --div-5: #8c510a;
+
   /* type (bundled: main.tsx) */
   --font: "Geist Variable", system-ui, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -167,5 +177,10 @@
   --data-4: #ebb86c;
   --data-5: #f8dca6;
   --data-none: #9aa3b2;
+  --div-1: #7dd8cb;
+  --div-2: #2f8a80;
+  --div-3: #3a3d42;
+  --div-4: #a8732f;
+  --div-5: #f2c27c;
   color-scheme: dark;
 }

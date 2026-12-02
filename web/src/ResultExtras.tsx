@@ -1,0 +1,378 @@
+// The rest of a result card (the Shrines viewer's verdict warnings, correlations, residual map,
+// residuals-vs-fitted and MAUP table; viewer_index.html 4971-5136, 5895-6000): the server's
+// warnings as it words them, the correlations, the data at the test's unit as CSV, the standardised
+// residuals as a diverging map and against the fitted values, and the same test at every unit.
+// Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
+import { api, pollJob, type Entry, type EveryUnit, type Job, type Num, type Residuals, type Variables } from "./api";
+import { capitalise, count } from "./format";
+import type { Choropleth } from "./MapView";
+import { Failure } from "./Panels";
+import { fn, fp, num, termName } from "./ResultCard";
+import { toast } from "./Toasts";
+
+/** A request from elsewhere (the command palette) to act on the card shown; `n` makes each new. */
+export type CardAction = { kind: "every" | "residual"; n: number };
+
+/** The last request of each kind acted on: a card mounted later must not act on it again. */
+const acted: Record<CardAction["kind"], number> = { every: 0, residual: 0 };
+function fresh(a: CardAction | undefined, kind: CardAction["kind"]): boolean {
+  if (!a || a.kind !== kind || a.n <= acted[kind]) return false;
+  acted[kind] = a.n;
+  return true;
+}
+
+/** The residual map the app draws: a test's standardised residuals at its level. */
+export interface ResidualMap { id: number; level: number; ids: string[]; std: Num[] }
+
+/** The class bounds in residual SDs, symmetric around 0: five classes, the middle one neutral. */
+const BOUNDS = [-1.5, -0.5, 0.5, 1.5];
+const CLASS_TEXT = ["below −1.5", "−1.5 to −0.5", "−0.5 to 0.5", "0.5 to 1.5", "above 1.5"];
+
+/** The class (0-4) of a standardised residual: symmetric, so -v falls in 4 - class(v). */
+export function residualClass(v: number): number {
+  if (v < BOUNDS[0]!) return 0;
+  if (v < BOUNDS[1]!) return 1;
+  if (v <= BOUNDS[2]!) return 2;
+  return v <= BOUNDS[3]! ? 3 : 4;
+}
+
+/** The choropleth of a residual map; units of the level outside the fit are hatched. */
+export function residualChoropleth(r: ResidualMap, allIds: Iterable<string>): Choropleth {
+  const units: string[][] = [[], [], [], [], []];
+  const fitted = new Set<string>();
+  r.ids.forEach((id, i) => {
+    const v = num(r.std[i]);
+    if (v === null) return;
+    units[residualClass(v)]!.push(id);
+    fitted.add(id);
+  });
+  return { level: r.level, steps: [1, 2, 3, 4, 5], units, noData: [...allIds].filter((id) => !fitted.has(id)), palette: "div" };
+}
+
+/** The map's key for the residual map, in the data legend's place and look. */
+export function ResidualLegend(props: { id: number; choropleth: Choropleth; elsewhere: { levelName: string; onShow: () => void } | null; onClear: () => void }) {
+  const ch = props.choropleth;
+  return (
+    <section className="legend legend-resid" aria-labelledby="legend-title">
+      <div className="legend-head">
+        <h2 id="legend-title">Residual (SD)</h2>
+        <button type="button" className="link legend-clear" onClick={props.onClear}>Remove from the map</button>
+      </div>
+      {props.elsewhere && (
+        <p className="legend-note">Drawn at the {props.elsewhere.levelName} level.{" "}
+          <button type="button" className="link" onClick={props.elsewhere.onShow}>Show it</button></p>
+      )}
+      <p className="legend-kind">Test #{props.id}: observed minus fitted, over the residuals' standard deviation</p>
+      <ul className="legend-rows">
+        {CLASS_TEXT.map((t, k) => (
+          <li key={k}>
+            <span className="swatch" style={{ background: `var(--div-${k + 1})` }} aria-hidden="true" />
+            <span className="legend-bounds">{t}</span>
+            <span className="legend-n num">{count(ch.units[k]!.length)}</span>
+          </li>
+        ))}
+        <li>
+          <span className="swatch swatch-none" aria-hidden="true" />
+          <span className="legend-bounds">Not in the test</span>
+          <span className="legend-n num">{count(ch.noData.length)}</span>
+        </li>
+      </ul>
+      <p className="legend-source">Teal: below the fit; brown: above it.</p>
+    </section>
+  );
+}
+
+/** The element's width in CSS pixels, kept current. */
+export function useWidth(ref: RefObject<HTMLElement | null>): number {
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(Math.floor(el.clientWidth)));
+    ro.observe(el);
+    setW(Math.floor(el.clientWidth));
+    return () => ro.disconnect();
+  }, [ref]);
+  return w;
+}
+
+// --- read with care, and the correlations -------------------------------------------------------
+
+/** The server's warnings on the test, warnings before notes, each with the term it concerns. */
+export function ReadWithCare(props: { e: Entry }) {
+  const { e } = props;
+  if (!e.flags) return null;
+  const nameOf = (key: string) => {
+    const j = e.terms.findIndex((t) => t.role === "x" && t.key === key);
+    return j >= 0 ? e.names?.[j] ?? key : key;
+  };
+  const flags = [...e.flags.filter((f) => f.severity === "warning"), ...e.flags.filter((f) => f.severity !== "warning")];
+  return (
+    <div className="cj-care" role="group" aria-labelledby="cj-care-title">
+      <h4 id="cj-care-title">Read with care</h4>
+      {flags.length ? (
+        <ul className="cj-flags">
+          {flags.map((f, i) => (
+            <li key={`${f.term}-${f.key}-${i}`} className={`cj-flag cj-flag-${f.severity}`} style={{ "--i": i } as CSSProperties}>
+              {f.severity === "warning"
+                ? <TriangleExclamationPoint size={15} aria-hidden="true" className="cj-flag-icon" />
+                : <Info size={15} aria-hidden="true" className="cj-flag-icon" />}
+              <span><span className="cj-flag-kind">{f.severity === "warning" ? "Warning" : "Note"}, {nameOf(f.term)}:</span> {f.text}</span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="note">No warning on this test from the checks Anora makes; the caveats below still apply.</p>}
+    </div>
+  );
+}
+
+export function Correlations(props: { e: Entry }) {
+  const { e } = props;
+  if (!e.corr?.length) return null;
+  return (
+    <section aria-labelledby="cj-corr-title">
+      <h3 id="cj-corr-title">Correlations with the outcome</h3>
+      <div className="cj-table-wrap" tabIndex={0} role="region" aria-label="Correlations with the outcome">
+        <table className="cj-table cj-corr">
+          <thead>
+            <tr><th scope="col">Term</th><th scope="col" className="num">Pearson r</th><th scope="col" className="num">p</th>
+              <th scope="col" className="num">Spearman ρ</th><th scope="col" className="num">p</th></tr>
+          </thead>
+          <tbody>
+            {e.corr.map((c) => (
+              <tr key={`${c.key}-${c.tf}`}><th scope="row">{c.name}</th><td className="num">{fn(c.r)}</td><td className="num">{fp(c.pr)}</td>
+                <td className="num">{fn(c.rho)}</td><td className="num">{fp(c.ps)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {e.corr_note && <p className="note cj-table-note">{e.corr_note}</p>}
+    </section>
+  );
+}
+
+// --- the residuals --------------------------------------------------------------------------------
+
+export function ResidualsSection(props: {
+  e: Entry;
+  unitPlural: string;
+  /** The test whose residuals are on the map now, or null. */
+  mapped: number | null;
+  onMap: (r: ResidualMap | null) => void;
+  action?: CardAction;
+  announce: (t: string) => void;
+}) {
+  const { e } = props;
+  const [res, setRes] = useState<Residuals | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let stop = false;
+    setRes(null);
+    setError(null);
+    api.residuals(e.id).then((r) => !stop && setRes(r)).catch((err) => !stop && setError((err as Error).message));
+    return () => {
+      stop = true;
+    };
+  }, [e.id]);
+
+  const on = props.mapped === e.id;
+  const canMap = res !== null && res.level !== null;
+  const toggle = () => {
+    if (!res || res.level === null) return;
+    if (on) {
+      props.onMap(null);
+      props.announce("The residual map is off; the map shows what it showed before.");
+    } else {
+      props.onMap({ id: e.id, level: res.level, ids: res.ids, std: res.std });
+      props.announce(`The residuals of test #${e.id} are drawn on the map, in standard deviations.`);
+    }
+  };
+  useEffect(() => {
+    if (!canMap || !fresh(props.action, "residual")) return;
+    toggle();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.action, canMap]);
+
+  return (
+    <section className="cj-resid" aria-labelledby="cj-resid-title">
+      <h3 id="cj-resid-title">Residuals</h3>
+      {error ? <Failure text={capitalise(error)} /> : !res ? (
+        <><p className="visually-hidden">Reading the residuals.</p><div className="skeleton" aria-hidden="true"><span className="sk sk-row" /></div></>
+      ) : (
+        <>
+          <div className="cj-actions">
+            <button type="button" className="btn btn-small cj-resid-toggle" aria-pressed={on} disabled={!canMap} onClick={toggle}>
+              <MapIcon size={14} aria-hidden="true" /> Residual map{on ? ": on" : ""}</button>
+          </div>
+          {!canMap && <p className="note">Hexagon residuals are not drawn as a map here; the plot below shows them.</p>}
+          <p className="note">Each of the {count(res.n)} {props.unitPlural} in the fit, coloured by its residual over the residuals'
+            standard deviation, symmetric around 0. A pattern on the map is what Moran's I above measures.</p>
+          <ResidualPlot r={res} />
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Residuals against fitted values: one path of round dots (thousands of hexagons stay one element). */
+function ResidualPlot(props: { r: Residuals }) {
+  const box = useRef<HTMLDivElement>(null);
+  const W = useWidth(box);
+  const H = 180;
+  const pts = props.r.fitted.map((f, i) => [num(f), num(props.r.resid[i] ?? null)] as const)
+    .filter((p): p is readonly [number, number] => p[0] !== null && p[1] !== null);
+  const pad = { l: 48, r: 10, t: 10, b: 28 };
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const yM = Math.max(1e-12, ...ys.map(Math.abs));
+  const sx = (v: number) => pad.l + ((v - x0) / (x1 - x0 || 1)) * (W - pad.l - pad.r);
+  const sy = (v: number) => pad.t + ((yM - v) / (2 * yM)) * (H - pad.t - pad.b);
+  const d = pts.map(([x, y]) => `M${sx(x).toFixed(1)} ${sy(y).toFixed(1)}h0`).join("");
+  return (
+    <div className="cj-plot" ref={box}>
+      {W > 0 && pts.length > 0 && (
+        <svg width={W} height={H} role="img" aria-labelledby="cj-rvf-title cj-rvf-desc">
+          <title id="cj-rvf-title">Residuals against fitted values</title>
+          <desc id="cj-rvf-desc">{`${pts.length} points; fitted values from ${fn(x0)} to ${fn(x1)}, residuals between ${fn(Math.min(...ys))} and ${fn(Math.max(...ys))}. A residual is the observed outcome minus the fitted one.`}</desc>
+          <line className="plot-zero" x1={pad.l} x2={W - pad.r} y1={sy(0)} y2={sy(0)} />
+          <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
+          <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />
+          {[yM, 0, -yM].map((v) => <text key={v} className="plot-tick" x={pad.l - 6} y={sy(v) + 4} textAnchor="end">{fn(v, 2)}</text>)}
+          <text className="plot-tick" x={pad.l} y={H - 10} textAnchor="start">{fn(x0, 2)}</text>
+          <text className="plot-tick" x={W - pad.r} y={H - 10} textAnchor="end">{fn(x1, 2)}</text>
+          <text className="plot-label" x={(pad.l + W - pad.r) / 2} y={H - 10} textAnchor="middle">Fitted</text>
+          <text className="plot-label" x={12} y={(pad.t + H - pad.b) / 2} textAnchor="middle" transform={`rotate(-90 12 ${(pad.t + H - pad.b) / 2})`}>Residual</text>
+          <path className="plot-dots" d={d} />
+        </svg>
+      )}
+    </div>
+  );
+}
+
+// --- the data at the test's unit ------------------------------------------------------------------
+
+export function DataDownload(props: { e: Entry }) {
+  if (props.e.stale) return null;
+  return (
+    <a className="btn btn-small cj-data-csv" href={`/api/analyses/${props.e.id}/data.csv`} download>
+      <Download size={14} aria-hidden="true" /> Download the data (CSV)</a>
+  );
+}
+
+// --- the same test at every unit ------------------------------------------------------------------
+
+/** Kept while the page is open: a result card unmounts when another test is opened. */
+const everyDone = new Map<number, EveryUnit>();
+
+export function EveryUnitSection(props: {
+  e: Entry;
+  vars: Variables;
+  action?: CardAction;
+  announce: (t: string) => void;
+  onChanged: () => void;
+  onOpen: (id: number) => void;
+}) {
+  const { e, vars } = props;
+  const [result, setResult] = useState<EveryUnit | null>(everyDone.get(e.id) ?? null);
+  const [job, setJob] = useState<Job | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const alive = useRef(true);
+  useEffect(() => () => {
+    alive.current = false;
+  }, []);
+  const busy = job !== null;
+  const label = (k: string) => vars.variables.find((x) => x.key === k)?.label ?? k;
+  const pois = e.spec.model === "poisson";
+
+  async function run() {
+    setError(null);
+    try {
+      const { job: id } = await api.everyUnit(e.id);
+      props.announce(`Running test #${e.id} at every unit.`);
+      const done = await pollJob(id, (j) => alive.current && setJob(j), () => !alive.current);
+      if (!done) return;
+      setJob(null);
+      if (done.state === "failed") {
+        setError(done.error ?? "the runs failed");
+        return;
+      }
+      const r = done.result as EveryUnit;
+      everyDone.set(e.id, r);
+      setResult(r);
+      const said = `Test #${e.id} at every unit: ${r.ids.length} re-run${r.ids.length === 1 ? "" : "s"} logged`;
+      props.announce(`${said}.`);
+      toast(said);
+      props.onChanged();
+    } catch (err) {
+      setJob(null);
+      setError((err as Error).message);
+    }
+  }
+  useEffect(() => {
+    if (fresh(props.action, "every") && !busy) void run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.action]);
+
+  const xs = e.terms.filter((t) => t.role === "x");
+  return (
+    <section className="cj-every" aria-labelledby="cj-every-title">
+      <h3 id="cj-every-title">The same test at every unit</h3>
+      <p className="note">Runs this specification at each unit where its variables exist; each run is logged as a re-run of
+        test #{e.id} and counted in the Benjamini–Hochberg family.</p>
+      <div className="cj-run-head">
+        <button type="button" className="btn btn-small cj-every-run" disabled={busy} onClick={() => void run()}>
+          {busy ? "Running at every unit…" : result ? "Run at every unit again" : "Run at every unit"}</button>
+        <span className="cj-run-state" role="status" aria-live="polite">
+          {busy ? (job!.state === "queued" ? `queued${job!.ahead ? `, ${job!.ahead} ahead` : ""}` : `${job!.seconds ?? 0} s`) : ""}
+        </span>
+      </div>
+      {busy && <div className="progress" aria-hidden="true" />}
+      {error && <Failure text={capitalise(error)} />}
+      {result && !busy && (
+        <div className="cj-every-result">
+          <div className="cj-table-wrap" tabIndex={0} role="region" aria-label="The test at every unit">
+            <table className="cj-table cj-every-table">
+              <thead>
+                <tr>
+                  <th scope="col">Unit</th><th scope="col" className="num">n</th>
+                  {xs.map((t) => <th key={`${t.key}-${t.tf}`} scope="col" className="num">{termName(label(t.key ?? ""), t.tf)}<br /><span className="muted">coef., headline p</span></th>)}
+                  <th scope="col" className="num">{pois ? "Pseudo-R²" : "R²"}</th>
+                  <th scope="col" className="num">Moran's I</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.rows.map((r, i) => (
+                  <tr key={r.unit} className={r.as_tested ? "cj-as-tested" : undefined} style={{ "--i": i } as CSSProperties}>
+                    <th scope="row">
+                      {capitalise(r.name)}
+                      {r.as_tested
+                        ? <> <span className="tag tag-accent">as tested</span></>
+                        : r.id !== null && <><br /><button type="button" className="link" onClick={() => props.onOpen(r.id!)}>
+                          Open test #{r.id}</button></>}
+                    </th>
+                    {r.skipped || r.error ? (
+                      <td colSpan={xs.length + 3} className="cj-skipped">{r.skipped ? `Skipped: ${r.skipped}` : `Not estimated: ${r.error}`}</td>
+                    ) : (
+                      <>
+                        <td className="num">{count(r.n ?? 0)}</td>
+                        {xs.map((t, j) => {
+                          const tr = r.terms?.find((x) => x.key === t.key) ?? r.terms?.[j];
+                          return <td key={j} className="num">{fn(tr?.b ?? null)}<br /><span className="muted">{r.few ? "no p" : `p ${fp(tr?.p ?? null)}`}</span></td>;
+                        })}
+                        <td className="num">{fn(r.fit ?? null)}</td>
+                        <td className="num">{r.moran ? <>{fn(r.moran.I)}<br /><span className="muted">p {fp(r.moran.p)}</span></> : "—"}</td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="note cj-table-note">{result.note}</p>
+        </div>
+      )}
+    </section>
+  );
+}

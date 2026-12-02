@@ -116,6 +116,8 @@ export interface Choropleth {
   steps: number[];
   units: string[][];
   noData: string[];
+  /** The tokens the steps index: --data-<n> (absent) or --div-<n>, the diverging palette. */
+  palette?: "data" | "div";
 }
 
 /** A parent level drawn as context over a finer level or over the hexagons. */
@@ -490,7 +492,7 @@ export default function MapView(p: Props) {
     if (ch && ch.level === n) {
       const expr: unknown[] = ["match", ["get", "unit_id"]];
       ch.units.forEach((ids, i) => {
-        if (ids.length) expr.push(ids, cssVar(`--data-${ch.steps[i]}`));
+        if (ids.length) expr.push(ids, cssVar(`--${ch.palette ?? "data"}-${ch.steps[i]}`));
       });
       expr.push(TRANSPARENT);
       map.setPaintProperty(fillOf(n), "fill-color", (expr.length > 3 ? expr : TRANSPARENT) as ExpressionSpecification);

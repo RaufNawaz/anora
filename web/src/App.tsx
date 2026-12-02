@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Hexagon, Layers, ListChecks, MapPin, Moon, Plus, Search, Sigma, Sun, TableProperties } from "lucide-react";
+import { ChartSpline, Download, FileUp, Grid3x3, Hexagon, Layers, ListChecks, Map as MapIcon, MapPin, Moon, Package, Plus, Search, Sigma, Sun, TableProperties } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
-import { api, SERVER_DID_NOT_ANSWER, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
-import { ConjectureSheet } from "./Conjecture";
+import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
+import { ConjectureSheet, type CjStart } from "./Conjecture";
 import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer } from "./Data";
+import { ExportSheet } from "./Export";
+import { ResidualLegend, residualChoropleth, type ResidualMap } from "./ResultExtras";
 import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, plural, withArticle } from "./format";
 import { readHash, writeHash, type LevelKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
@@ -155,6 +157,11 @@ export default function App() {
   const [said, setSaid] = useState("");
   const [dataOpen, setDataOpen] = useState(false);
   const [cjOpen, setCjOpen] = useState(false);
+  /** What the palette asked the conjectures sheet to show or do. */
+  const [cjStart, setCjStart] = useState<CjStart | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  /** A test's residuals on the map, drawn in place of the dataset column until removed. */
+  const [residual, setResidual] = useState<ResidualMap | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** A render with nothing else changed, so the effect that fits to the selection runs. */
   const [, nudge] = useState(0);
@@ -168,6 +175,7 @@ export default function App() {
   const dataButton = useRef<HTMLButtonElement>(null);
   const cjTitle = useRef<HTMLHeadingElement>(null);
   const cjButton = useRef<HTMLButtonElement>(null);
+  const exportTitle = useRef<HTMLHeadingElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLElement>(null);
   const levelsEl = useRef<HTMLDivElement>(null);
@@ -232,6 +240,9 @@ export default function App() {
 
   // Datasets (Data.tsx): the list, the column on the map, its values and classes.
   const data = useDataLayer(project !== null);
+  const residualLevelIds = residual ? names[residual.level] : undefined;
+  const residualMap = useMemo(() => (residual ? residualChoropleth(residual, residualLevelIds?.keys() ?? []) : null),
+    [residual, residualLevelIds]);
 
   useEffect(() => {
     if (!project) return;
@@ -683,6 +694,7 @@ export default function App() {
     if (isSingle()) setSelection(null);
     setDataOpen(false);
     setCjOpen(false);
+    setExportOpen(false);
     setChecksOpen(true);
   }
 
@@ -699,6 +711,7 @@ export default function App() {
     if (hasSelection && isSingle()) {
       setDataOpen(false);
       setCjOpen(false);
+      setExportOpen(false);
     }
   }, [hasSelection]);
 
@@ -715,6 +728,7 @@ export default function App() {
     }
     setChecksOpen(false);
     setCjOpen(false);
+    setExportOpen(false);
     if (isSingle()) setSelection(null);
     if (isNarrow()) setSnap("full");
     setDataOpen(true);
@@ -726,6 +740,7 @@ export default function App() {
 
   function closeCj() {
     setCjOpen(false);
+    setCjStart(null);
     setSnap("half");
     cjButton.current?.focus();
   }
@@ -737,6 +752,7 @@ export default function App() {
     }
     setChecksOpen(false);
     setDataOpen(false);
+    setExportOpen(false);
     if (isSingle()) setSelection(null);
     if (isNarrow()) setSnap("full");
     setCjOpen(true);
@@ -746,8 +762,63 @@ export default function App() {
     if (cjOpen) cjTitle.current?.focus();
   }, [cjOpen]);
 
+  /** The conjectures sheet at a view, with an action there (from the palette). */
+  function openCj(start: Omit<CjStart, "n">) {
+    setCjStart({ ...start, n: Date.now() });
+    if (!cjOpen) toggleCj();
+  }
+
+  function closeExport() {
+    setExportOpen(false);
+    setSnap("half");
+    cjButton.current?.focus();
+  }
+
+  function openExport() {
+    setChecksOpen(false);
+    setDataOpen(false);
+    setCjOpen(false);
+    if (isSingle()) setSelection(null);
+    if (isNarrow()) setSnap("full");
+    setExportOpen(true);
+  }
+
+  useEffect(() => {
+    if (exportOpen) exportTitle.current?.focus();
+  }, [exportOpen]);
+
+  /** Draw a test's residuals (null: remove them; the dataset column, if any, shows again). */
+  function mapResidual(r: ResidualMap | null) {
+    setResidual(r);
+    if (!r) return;
+    if (r.level !== level) switchLevel(r.level);
+    // On a phone the sheet covers the map: lowered, so the map shows.
+    if (isNarrow()) setSnap("peek");
+    // The test's units fitted in the map left clear of the sheets, once the phone's sheet has lowered.
+    const fc = geometry[r.level];
+    if (!fc) return;
+    const want = new Set(r.ids);
+    const b: BBox = [180, 90, -180, -90];
+    const walk = (c: unknown): void => {
+      if (typeof (c as number[])[0] === "number") {
+        const [x, y] = c as number[];
+        b[0] = Math.min(b[0], x!); b[1] = Math.min(b[1], y!); b[2] = Math.max(b[2], x!); b[3] = Math.max(b[3], y!);
+      } else (c as unknown[]).forEach(walk);
+    };
+    for (const f of fc.features) if (want.has(f.properties.unit_id)) walk(f.geometry.coordinates);
+    if (b[0] <= b[2]) window.setTimeout(() => fit(b), glideMs() + 20);
+  }
+
+  function download(href: string) {
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = "";
+    a.click();
+  }
+
   /** Draw a dataset's column (null: none), switching to its level. */
   function showLayer(key: string | null, column = "") {
+    setResidual(null);
     const d = data.choose(key, column);
     if (d && d.level !== level) switchLevel(d.level);
     if (d) announce(`${columnTitle(d.columns.find((c) => c.name === column), column)} drawn on the map.`);
@@ -788,6 +859,11 @@ export default function App() {
     if (t?.closest("#cj-panel") || (cjOpen && !selection && !checksOpen)) {
       e.preventDefault();
       closeCj();
+      return;
+    }
+    if (t?.closest("#export-panel") || (exportOpen && !selection && !checksOpen)) {
+      e.preventDefault();
+      closeExport();
       return;
     }
     let target: "card" | "checks" | null = null;
@@ -1078,8 +1154,18 @@ export default function App() {
     { id: "level:hexagons", group: "Levels", label: "Hexagons", hint: count(project.grid.n_cells), icon: <Hexagon size={15} />, run: () => switchLevel("hexagons") },
     { id: "do:data", group: "Actions", label: dataOpen ? "Close the data sheet" : "Add data", icon: <Plus size={15} />, run: toggleData },
     { id: "do:cj", group: "Actions", label: cjOpen ? "Close the conjectures" : "Test a conjecture", icon: <Sigma size={15} />, run: toggleCj },
+    { id: "do:export", group: "Actions", label: exportOpen ? "Close the export sheet" : "Export a replication package", icon: <Package size={15} />, run: () => (exportOpen ? closeExport() : openExport()) },
     { id: "do:checks", group: "Actions", label: checksOpen ? "Close the frame checks" : "Frame checks", hint: summary.text, icon: <ListChecks size={15} />, run: toggleChecks },
     { id: "do:theme", group: "Actions", label: theme === "dark" ? "Use the light theme" : "Use the dark theme", icon: theme === "dark" ? <Sun size={15} /> : <Moon size={15} />, run: toggleTheme },
+    { id: "do:curve", group: "Conjectures", label: "Specification curve", hint: "of the test shown, or the latest", icon: <ChartSpline size={15} />, run: () => openCj({ view: "curve" }) },
+    { id: "do:every", group: "Conjectures", label: "Run the test at every unit", hint: "the test shown, or the latest", icon: <Grid3x3 size={15} />, run: () => openCj({ view: "result", action: "every" }) },
+    residual
+      ? { id: "do:resid", group: "Conjectures", label: "Remove the residual map", hint: `test #${residual.id}`, icon: <MapIcon size={15} />, run: () => mapResidual(null) }
+      : { id: "do:resid", group: "Conjectures", label: "Residual map", hint: "of the test shown, or the latest", icon: <MapIcon size={15} />, run: () => openCj({ view: "result", action: "residual" }) },
+    { id: "do:log-csv", group: "Conjectures", label: "Export the log as CSV", icon: <Download size={15} />, run: () => download(logExportUrl("csv")) },
+    { id: "do:log-md", group: "Conjectures", label: "Export the log as Markdown", icon: <Download size={15} />, run: () => download(logExportUrl("md")) },
+    { id: "do:log-json", group: "Conjectures", label: "Export the log as JSON", icon: <Download size={15} />, run: () => download(logExportUrl("json")) },
+    { id: "do:rerun", group: "Conjectures", label: "Re-run a JSON file", hint: "a specification, a list or an export", icon: <FileUp size={15} />, run: () => openCj({ view: "log", action: "rerun" }) },
     ...(data.datasets ?? []).filter((d) => d.layer).flatMap((d) => d.columns.map((c) => ({
       id: `col:${d.key}:${c.name}`, group: "Data on the map", label: columnTitle(c, c.name), hint: d.file,
       icon: <TableProperties size={15} />, run: () => showLayer(d.key, c.name),
@@ -1230,10 +1316,14 @@ export default function App() {
           onFatal={setMapFatal}
           prebuildHexagons={wantHexagons}
           onTapZoom={() => announce("Zoomed in: several areas were under your finger. Tap again to choose one.")}
-          choropleth={data.choropleth}
+          choropleth={residualMap ?? data.choropleth}
         />
 
-        {data.drawn?.classes && (
+        {residual && residualMap ? (
+          <ResidualLegend id={residual.id} choropleth={residualMap} onClear={() => mapResidual(null)}
+            elsewhere={drawLevel !== residual.level
+              ? { levelName: levelName(residual.level).toLowerCase(), onShow: () => switchLevel(residual.level) } : null} />
+        ) : data.drawn?.classes && (
           <Legend dataset={data.drawn.dataset} column={data.drawn.shown.column} classes={data.drawn.classes} onClear={() => showLayer(null)}
             elsewhere={drawLevel !== data.drawn.dataset.level
               ? { levelName: levelName(data.drawn.dataset.level).toLowerCase(), onShow: () => switchLevel(data.drawn!.dataset.level) } : null} />
@@ -1292,7 +1382,14 @@ export default function App() {
 
         {cjOpen && (
           <div id="cj-panel" className={`dock dock-left dock-cj${snapClass}`}>
-            <ConjectureSheet titleRef={cjTitle} size={sheetSize} onClose={closeCj} announce={announce} />
+            <ConjectureSheet titleRef={cjTitle} size={sheetSize} onClose={closeCj} announce={announce}
+              mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} start={cjStart} />
+          </div>
+        )}
+
+        {exportOpen && (
+          <div id="export-panel" className={`dock dock-left${snapClass}`}>
+            <ExportSheet titleRef={exportTitle} size={sheetSize} onClose={closeExport} announce={announce} />
           </div>
         )}
 

@@ -3,11 +3,12 @@
 // generated Stata, R and Python, and running that code on this machine (src/anora/analysis/jobs.py)
 // with its agreement with the result to 1e-6. Every figure is the server's; nothing is computed here
 // but the largest of numbers already shown. Results are worded as associations.
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, Copy, Download } from "lucide-react";
 import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
 import { Failure } from "./Panels";
+import { Correlations, DataDownload, EveryUnitSection, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
 import { toast } from "./Toasts";
 
 const LANGS: { lang: Lang; name: string }[] = [
@@ -81,6 +82,12 @@ export default function ResultCard(props: {
   fresh?: boolean;
   announce: (t: string) => void;
   onChanged: () => void;
+  /** Open another logged test (a re-run at another unit). */
+  onOpen: (id: number) => void;
+  /** The test whose residuals are on the map, and drawing or removing them. */
+  mapped: number | null;
+  onMap: (r: ResidualMap | null) => void;
+  action?: CardAction;
 }) {
   const e = props.entry;
   const s = e.spec;
@@ -144,7 +151,7 @@ export default function ResultCard(props: {
                 );
               })}
             </ul>
-            <ResultTable e={e} names={names} cls={cls} pois={pois} seLabel={seLabel} />
+            <ResultTable e={e} names={names} cls={cls} pois={pois} seLabel={seLabel}><ReadWithCare e={e} /></ResultTable>
             <dl className="facts cj-sample">
               <div><dt>n</dt><dd className="num">{count(e.n)} {e.n === 1 ? unit?.name : unit?.plural}</dd></div>
               <div><dt>Missing a value, left out</dt><dd className="num">{count(e.nMiss)}</dd></div>
@@ -159,7 +166,10 @@ export default function ResultCard(props: {
                 {e.wald.kind === "F" ? `F(${e.wald.df1}, ${fn(e.wald.df2, 0)})` : `χ²(${e.wald.df1})`} = {fn(e.wald.stat, 2)}, p = {fp(e.wald.p)}</dd></div>}
             </dl>
             {num(e.kappa) !== null && num(e.kappa)! > 1e7 && <p className="note"><b>Close to collinear</b> (condition number {fn(e.kappa)}): the coefficients are unstable.</p>}
+            <div className="cj-actions"><DataDownload e={e} /></div>
           </section>
+
+          <Correlations e={e} />
 
           <Caveats e={e} unitPlural={unit?.plural ?? "units"} m={props.m} />
 
@@ -169,6 +179,12 @@ export default function ResultCard(props: {
           </section>
 
           <Fragility e={e} names={names} cls={cls} unitName={unit?.name ?? "unit"} groupName={groupName} />
+
+          {!e.stale && <>
+            <ResidualsSection e={e} unitPlural={unit?.plural ?? "units"} mapped={props.mapped} onMap={props.onMap}
+              action={props.action} announce={props.announce} />
+            <EveryUnitSection e={e} vars={v} action={props.action} announce={props.announce} onChanged={props.onChanged} onOpen={props.onOpen} />
+          </>}
         </>
       )}
 
@@ -177,7 +193,7 @@ export default function ResultCard(props: {
   );
 }
 
-function ResultTable(props: { e: Entry; names: string[]; cls: boolean; pois: boolean; seLabel: string }) {
+function ResultTable(props: { e: Entry; names: string[]; cls: boolean; pois: boolean; seLabel: string; children?: ReactNode }) {
   const { e, names, cls } = props;
   const cuts = e.cuts ?? [];
   const largest = (ps: Num[]) => {
@@ -224,6 +240,7 @@ function ResultTable(props: { e: Entry; names: string[]; cls: boolean; pois: boo
           </tbody>
         </table>
       </div>
+      {props.children}
       <p className="note cj-table-note">SE and the 95% interval: {props.seLabel}. Conley p: the largest across the cutoffs
         ({cuts.map((c) => `${c} km`).join(", ")}; each below). Placebo p: {e.terms.find((t) => t.placebo)?.placebo?.R ?? "the"} draws
         per family of spatial noise as smooth as the variable. Headline p: the largest of the {props.seLabel} p, every Conley

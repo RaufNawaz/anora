@@ -200,6 +200,12 @@
   .data-pick select { border-color: transparent; background-color: transparent; box-shadow: none; padding-left: 8px; min-height: calc(var(--control-h) - 2px); }
 }
 
+/* A sheet on the left covers the key's corner: the key moves to the sheet's right. */
+@media (min-width: 720px) {
+  .stage:has(> .dock-left) .legend { left: calc(2 * var(--inset) + min(420px, 50% - 30px)); }
+  .stage:has(> .dock-cj) .legend { left: calc(2 * var(--inset) + min(720px, 60% - 30px)); }
+}
+
 @media (max-width: 719px) {
   /* The bottom sheet covers the lower corners: the key goes to the upper left, narrower. */
   .legend { top: 8px; bottom: auto; left: 8px; width: min(220px, calc(100% - 16px)); max-height: 45%; padding: 8px 10px 8px; font-size: var(--fs-xs); border-radius: var(--radius); }

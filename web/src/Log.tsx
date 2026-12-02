@@ -2,11 +2,17 @@
 // order it was run, one row per explanatory variable, with its expected sign, its headline p and its
 // Benjamini-Hochberg-adjusted p. Hiding a test takes it off this list only: it stays in the log and
 // in the adjustment's family, and the list says how many are hidden.
-import { useState } from "react";
-import { api, type Analyses, type Variables } from "./api";
-import { count, plural } from "./format";
+import { useEffect, useRef, useState } from "react";
+import { Download, FileUp, Package } from "lucide-react";
+import { api, logExportUrl, pollJob, type Analyses, type Job, type Variables } from "./api";
+import { capitalise, count, plural } from "./format";
 import { Failure } from "./Panels";
 import { fn, fp, signVerdict } from "./ResultCard";
+import { toast } from "./Toasts";
+
+const FORMATS = [{ f: "csv", name: "CSV" }, { f: "md", name: "Markdown" }, { f: "json", name: "JSON" }] as const;
+/** The last palette request to re-run a file that was acted on. */
+let rerunActed = 0;
 
 export default function Log(props: {
   log: Analyses;
@@ -14,10 +20,49 @@ export default function Log(props: {
   announce: (t: string) => void;
   onOpen: (id: number) => void;
   onChanged: () => void;
+  onExport: () => void;
+  /** A palette request to choose a JSON file to re-run. */
+  rerun?: number;
 }) {
   const { log } = props;
   const [showHidden, setShowHidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [job, setJob] = useState<Job | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const alive = useRef(true);
+  useEffect(() => () => {
+    alive.current = false;
+  }, []);
+  useEffect(() => {
+    if (props.rerun && props.rerun > rerunActed) {
+      rerunActed = props.rerun;
+      file.current?.click();
+    }
+  }, [props.rerun]);
+
+  async function rerun(f: File) {
+    setError(null);
+    try {
+      const { job: id } = await api.rerun(f);
+      props.announce(`Re-running the specifications in ${f.name}.`);
+      const done = await pollJob(id, (j) => alive.current && setJob(j), () => !alive.current);
+      setJob(null);
+      if (!done) return;
+      if (done.state === "failed") {
+        setError(capitalise(done.error ?? "the re-run failed"));
+        toast(`${f.name}: not re-run`, false);
+        return;
+      }
+      const r = done.result as { ran: number; message: string };
+      props.announce(r.message);
+      toast(r.message, r.ran > 0);
+      props.onChanged();
+    } catch (e) {
+      setJob(null);
+      setError(capitalise((e as Error).message));
+      toast(`${f.name}: not re-run`, false);
+    }
+  }
   const unitName = (k: string) => props.vars?.units.find((u) => u.key === k)?.name ?? k;
   const rows = log.entries.filter((e) => showHidden || !e.cleared);
 
@@ -38,6 +83,25 @@ export default function Log(props: {
       <p className="note cj-log-sum">{plural(log.n, "test")} in the log{log.hidden ? ` (${count(log.hidden)} hidden, still counted)` : ""};{" "}
         <span className="cj-m">{plural(log.m, "distinct hypothesis", "distinct hypotheses")}</span> in the Benjamini–Hochberg family, which every
         adjusted p below is computed over. The log is the project's analyses/log.jsonl.</p>
+      <div className="cj-actions cj-log-export" role="group" aria-label="Export and re-run">
+        {FORMATS.map(({ f, name }) => (
+          <a key={f} className="btn btn-small" href={logExportUrl(f)} download><Download size={14} aria-hidden="true" /> {name}</a>
+        ))}
+        <button type="button" className="btn btn-small cj-rerun" disabled={job !== null} onClick={() => file.current?.click()}>
+          <FileUp size={14} aria-hidden="true" /> {job ? "Re-running…" : "Re-run a JSON file"}</button>
+        <input ref={file} type="file" accept=".json,application/json" className="visually-hidden" tabIndex={-1} aria-hidden="true"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void rerun(f);
+          }} />
+        <button type="button" className="btn btn-small cj-export-open" onClick={props.onExport}>
+          <Package size={14} aria-hidden="true" /> Replication package</button>
+      </div>
+      {job && <><div className="progress" aria-hidden="true" /><p className="note" role="status">{job.state === "queued" ? "Queued." : `Re-running: ${job.seconds ?? 0} s.`}</p></>}
+      <p className="note">The whole log exports as CSV, Markdown or JSON, with each hypothesis' Benjamini–Hochberg-adjusted
+        p. A JSON file (one specification, a list, or an export) can be run again here: each specification is run and
+        logged as a new test.</p>
       {error && <Failure text={error} />}
       {log.hidden > 0 && (
         <label className="choice cj-show-hidden"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> Show
