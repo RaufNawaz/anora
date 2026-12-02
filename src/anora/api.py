@@ -654,6 +654,16 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def logit(self, id_: int | str) -> dict:
+        """An OLS test of a 0/1 outcome refitted as a logit (Stata's logit and margins, dydx(*)): coefficients, odds
+        ratios and average slopes of the probability beside the linear probability model's (GET /api/analyses/{id}/logit)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.logit_of(ctx, e)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def negbin(self, id_: int | str) -> dict:
         """A Poisson test refitted as negative binomial (NB2; Stata's nbreg), its own kind of standard errors, with
         alpha and the LR test of alpha = 0 (GET /api/analyses/{id}/negbin)."""

@@ -1,0 +1,48 @@
+"""Logit (anora.stats.logit) against statsmodels: coefficients, log likelihoods, the robust and clustered
+sandwiches (statsmodels' HC0 and cluster pieces with Stata's factors), and the average slopes of the probability (margins, dydx)."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+import statsmodels.api as sm
+
+from anora.stats.logit import fit_logit
+
+
+@pytest.fixture(scope="module")
+def data():
+    rng = np.random.default_rng(6)
+    n = 400
+    X = np.column_stack([np.ones(n), rng.normal(size=n), rng.integers(0, 2, n)])
+    y = (rng.random(n) < 1 / (1 + np.exp(-(X @ [-0.3, 0.8, -0.6])))).astype(float)
+    return X, y, rng.integers(0, 20, n)
+
+
+def test_matches_statsmodels(data):
+    X, y, cl = data
+    n = len(y)
+    r = fit_logit(X, y)
+    m = sm.Logit(y, X).fit(disp=0, cov_type="HC0")
+    assert r["b"] == pytest.approx(m.params, rel=1e-9)
+    assert r["ll"] == pytest.approx(m.llf, rel=1e-12) and r["ll0"] == pytest.approx(m.llnull, rel=1e-12)
+    assert np.array(r["V"]) == pytest.approx(m.cov_params() * n / (n - 1), rel=1e-8)
+    me = m.get_margeff(at="overall", method="dydx")
+    assert r["ame"][1:] == pytest.approx(me.margeff, rel=1e-9)
+    assert r["ame_se"][1:] == pytest.approx(me.margeff_se * np.sqrt(n / (n - 1)), rel=1e-6)
+    assert np.array(fit_logit(X, y, robust=False)["V"]) == pytest.approx(sm.Logit(y, X).fit(disp=0).cov_params(), rel=1e-8)
+    rc = fit_logit(X, y, cl)
+    S = X * (y - m.predict())[:, None]
+    Sg = np.zeros((20, 3))
+    np.add.at(Sg, cl, S)
+    Hi = np.linalg.inv(-m.model.hessian(m.params))
+    assert np.array(rc["V"]) == pytest.approx(Hi @ Sg.T @ Sg @ Hi * 20 / 19, rel=1e-8)
+
+
+def test_refusals():
+    X = np.column_stack([np.ones(6), [1.0, 2, 3, 4, 5, 6]])
+    with pytest.raises(ValueError, match="0 or 1"):
+        fit_logit(X, [0, 1, 2, 0, 1, 0])
+    with pytest.raises(ValueError, match="never varies"):
+        fit_logit(X, [1, 1, 1, 1, 1, 1])
+    with pytest.raises(ValueError, match="perfectly"):
+        fit_logit(X, [0, 0, 0, 1, 1, 1])                 # x separates the outcome

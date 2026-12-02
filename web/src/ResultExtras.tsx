@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type InfoCriteria, type Interaction, type NegBin, type Permutation, type Joint, type Lisa, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type InfoCriteria, type Interaction, type NegBin, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -601,6 +601,46 @@ export function NegBinPart(props: { e: Entry; label: (key: string) => string }) 
         AIC {fn(d.aic_poisson, 1)} for Poisson, {fn(d.aic, 1)} for the negative binomial (lower is better, after a penalty for its extra parameter).
         Poisson’s coefficients stay consistent under overdispersion; the negative binomial is another model of the
         same counts, not a correction. Not logged.</p>
+    </>
+  );
+}
+
+/** An OLS test of a 0/1 outcome refitted as a logit (GET /api/analyses/{id}/logit; Stata's logit and margins). */
+export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<Logit | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.logit(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Fitting…" : "Refit as logit (0/1 outcome)"}</button></div>;
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Variable</th><th scope="col">Linear probability</th><th scope="col">Logit</th><th scope="col">p</th>
+            <th scope="col">Odds ratio</th><th scope="col">Average slope</th></tr></thead>
+          <tbody>{d.terms.map((t) => (
+            <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+              <td className="num">{fn(t.b_lpm, 3)} ({fn(t.se_lpm, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
+              <td className="num">{fp(t.p)}</td><td className="num">{fn(t.odds, 3)}</td>
+              <td className="num">{fn(t.ame, 3)} ({fn(t.ame_se, 3)})</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">The test refitted as a logit (as Stata’s logit) with its variables{d.fe ? " and fixed effects" : ""},
+        standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are.
+        {" "}{fn(100 * d.share, 1)}% of the {d.n} units have the outcome 1; McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
+        The average slope is the change in the probability per unit of the variable, averaged over the units (margins, dydx(*)),
+        comparable to the linear probability column; the odds ratio is exp(b).{d.fe ? " A logit with fixed effects estimates one intercept per group, which biases its coefficients when groups are small." : ""} Not logged.</p>
     </>
   );
 }

@@ -40,7 +40,8 @@ def built(tmp_path_factory):
     cells = pd.read_parquet(root / "build" / "frame" / "crosswalk.parquet")["h3_id"].astype(str).tolist()
     ids = [f"D{c}{r}" for c in range(6) for r in range(6)] + ["P0", "P1", "P2"] + cells
     b = rng.normal(size=len(ids))
-    pd.DataFrame({"unit_id": ids, "a": 1 + 2 * b + rng.normal(size=len(ids)), "b": b}).to_parquet(
+    pd.DataFrame({"unit_id": ids, "a": 1 + 2 * b + rng.normal(size=len(ids)), "b": b,
+                  "d": (b + rng.normal(size=len(ids)) > 0).astype(float)}).to_parquet(
         root / "build" / "layers" / "both.parquet", index=False)
     return root
 
@@ -135,7 +136,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr", "joint",
-                 "interaction", "permutation", "negbin"):
+                 "interaction", "permutation", "negbin", "logit"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -664,3 +665,21 @@ def test_the_cli_prints_a_check_as_json(client, capsys):
     assert cli.main(["check", str(i), "joint", "pick", "--project", str(root)]) == 2
     assert cli.main(["check", str(i), "joint", "pick=0", "--project", str(root)]) == 2
     assert "two or more" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_logit_refit_of_a_binary_outcome(built, se):
+    import statsmodels.api as sm
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "d", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se=se)
+    r = more.logit_of(ctx, {"id": "g", "spec": s})
+    cj = cj_data(ctx, s, s["unit"])
+    X, y = np.column_stack(cj["X"]), np.asarray(cj["y"])
+    m = sm.Logit(y, X).fit(disp=0, **({"cov_type": "HC0"} if se == "hc1" else {}))
+    t = r["terms"][0]
+    assert t["b"] == pytest.approx(m.params[1], rel=1e-8) and t["odds"] == pytest.approx(np.exp(m.params[1]), rel=1e-8)
+    assert t["b_lpm"] == pytest.approx(sm.OLS(y, X).fit().params[1], rel=1e-9)
+    assert t["ame"] == pytest.approx(m.get_margeff().margeff[0], rel=1e-8)
+    assert r["pseudo_r2"] == pytest.approx(m.prsquared, rel=1e-9) and 0 < r["share"] < 1
+    with pytest.raises(ValueError, match="0 or 1"):
+        more.logit_of(ctx, {"id": "o", "spec": sp.spec()})

@@ -32,6 +32,7 @@ from anora.stats.design import cj_data
 from anora.stats.diagnostics import diagnostics, dispersion
 from anora.stats.dominance import lmg
 from anora.stats.gwr import gwr
+from anora.stats.logit import fit_logit
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
 from anora.stats.permtest import PERM_B, freedman_lane
@@ -530,6 +531,31 @@ def _refit(ctx: Context, s: dict, extra=None):
     b = np.asarray(F["beta"], dtype=np.float64)
     V = np.asarray(F["Vc"] if not pois and s.get("se") == "classical" else F["Vr"], dtype=np.float64)
     return d, pois, F, b, V
+
+
+def logit_of(ctx: Context, e: dict) -> dict:
+    """An OLS test of a 0/1 outcome (a linear probability model) refitted as a logit (anora.stats.logit, Stata's
+    logit and margins, dydx(*)) with the same variables, fixed effects and kind of standard errors (classical: the
+    inverse information): each term's LPM coefficient beside the logit's coefficient, odds ratio and average
+    slope of the probability (AME). Not logged. ValueError for a Poisson test, an outcome that is not 0/1, or separation."""
+    from scipy.stats import norm
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the logit refit is of an OLS test of a 0/1 outcome; this test is Poisson")
+    d, _, _, b, V = _refit(ctx, s)
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    r = fit_logit(X, d["y"], d["cl"], robust=s.get("se") != "classical")
+    bl, Vl = np.asarray(r["b"]), np.asarray(r["V"])
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    rows = []
+    for j, t in enumerate(terms, start=1):
+        se = float(np.sqrt(max(Vl[j, j], 0.0)))
+        rows.append({**t, "b_lpm": float(b[j]), "se_lpm": float(np.sqrt(max(V[j, j], 0.0))), "b": float(bl[j]), "se": se,
+                     "p": float(2 * norm.sf(abs(bl[j] / se))) if se > 0 else None, "odds": float(np.exp(bl[j])),
+                     "ame": r["ame"][j], "ame_se": r["ame_se"][j]})
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "se": s.get("se"),
+            "clustered": d["cl"] is not None, "share": float(np.mean(d["y"])), "terms": rows,
+            "pseudo_r2": 1 - r["ll"] / r["ll0"]}
 
 
 def negbin_of(ctx: Context, e: dict) -> dict:

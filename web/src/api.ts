@@ -331,6 +331,7 @@ export const api = {
   quantile: (id: TestId, q: number) => get<Quantile>(`/api/analyses/${id}/quantile?q=${q}`),
   lincom: (id: TestId, w: number[]) => get<Lincom>(`/api/analyses/${id}/lincom?w=${w.join(",")}`),
   negbin: (id: TestId) => get<NegBin>(`/api/analyses/${id}/negbin`),
+  logit: (id: TestId) => get<Logit>(`/api/analyses/${id}/logit`),
   interaction: (id: TestId, x: number, m: number) => get<Interaction>(`/api/analyses/${id}/interaction?x=${x}&m=${m}`),
   joint: (id: TestId, pick: number[]) => get<Joint>(`/api/analyses/${id}/joint?pick=${pick.join(",")}`),
   predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
@@ -566,6 +567,12 @@ export interface NegBin {
   id: TestId; unit: string; n: number; fe: boolean; clustered: boolean;
   terms: { key: string; tf: string; role: "x" | "c"; b_poisson: number; se_poisson: number; b: number; se: number; p: number | null }[];
   alpha: number; se_alpha: number; lr: { stat: number; p: number }; aic_poisson: number; aic: number;
+}
+/** GET /api/analyses/{id}/logit: an OLS test of a 0/1 outcome refitted as a logit (Stata's logit and margins, dydx(*)). */
+export interface Logit {
+  id: TestId; unit: string; n: number; fe: boolean; se: string; clustered: boolean; share: number; pseudo_r2: number;
+  terms: { key: string; tf: string; role: "x" | "c"; b_lpm: number; se_lpm: number; b: number; se: number; p: number | null;
+    odds: number; ame: number; ame_se: number }[];
 }
 /** GET /api/analyses/{id}/interaction: the test refitted with x times m (Stata's c.x##c.m and margins). */
 export interface InteractionTest { est: number; se: number; stat: number | null; p: number | null; lo: number | null; hi: number | null }
