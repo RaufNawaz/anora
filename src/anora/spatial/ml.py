@@ -1,0 +1,124 @@
+"""The spatial lag and spatial error models by maximum likelihood, as PySAL spreg's ML_Lag and ML_Error (method
+"full", GeoDa's defaults) fit them: W row-standardised (an isolate keeps a zero row), the parameter found on (-1, 1)
+by maximising the concentrated log likelihood, log|I - rho W| from W's eigenvalues, and the standard errors from
+the information matrix (spreg's; homoskedastic). Dense n x n algebra, so at most ML_MAX units.
+
+Where spreg stops its search at xatol 1e-7 and approximates (I - rho W)^-1 X b by a power series, this searches
+to the end and solves exactly, so the two agree to about 1e-6.
+"""
+from __future__ import annotations
+
+import numpy as np
+from scipy.optimize import minimize_scalar
+from scipy.stats import norm
+
+from anora.spatial.lmtests import _lag, _row_std
+
+ML_MAX = 3000
+
+
+def _dense(nb, n):
+    r, c, w = _row_std(nb, n)
+    W = np.zeros((n, n))
+    W[r, c] = w
+    return W
+
+
+def _setup(y, X, nb):
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    n = len(y)
+    if n > ML_MAX:
+        raise ValueError(f"{n:,} units: maximum likelihood here is for at most {ML_MAX:,} (it inverts an n x n matrix)")
+    if not any(nb):
+        raise ValueError("no unit in the sample has a neighbour, so there is no spatial process")
+    if np.linalg.matrix_rank(X) < X.shape[1]:
+        raise ValueError("the columns are collinear")
+    W = _dense(nb, n)
+    ev = np.linalg.eigvals(W)
+    return y, X, n, W, ev
+
+
+def _logdet(rho, ev) -> float:
+    return float(np.sum(np.log(1 - rho * ev)).real)
+
+
+def _search(f):
+    grid = np.linspace(-0.99, 0.99, 199)              # the concentrated likelihood can have more than one peak
+    i = int(np.argmin([f(v) for v in grid]))
+    lo, hi = (-1 + 1e-9 if i == 0 else grid[i - 1]), (1 - 1e-9 if i == len(grid) - 1 else grid[i + 1])
+    return float(minimize_scalar(f, bounds=(lo, hi), method="bounded", options={"xatol": 1e-12}).x)
+
+
+def _traces(rho, W):
+    n = len(W)
+    WAi = W @ np.linalg.inv(np.eye(n) - rho * W)
+    return float(np.trace(WAi)), float(np.sum(WAi * WAi.T)), float(np.sum(WAi * WAi)), WAi
+
+
+def ml_lag(y, X, nb) -> dict:
+    """y: n; X: n x k (the constant first); nb[i]: positions of unit i's neighbours. Returns {b (k), rho, V ((k + 1)
+    x (k + 1), b then rho), z, p, sig2, ll}. ValueError over ML_MAX units, with no neighbours, or collinear X."""
+    y, X, n, W, ev = _setup(y, X, nb)
+    k = X.shape[1]
+    Wy = _lag(_row_std(nb, n), y)
+    b0 = np.linalg.lstsq(X, y, rcond=None)[0]
+    b1 = np.linalg.lstsq(X, Wy, rcond=None)[0]
+    e0, e1 = y - X @ b0, Wy - X @ b1
+
+    def nll(rho):
+        er = e0 - rho * e1
+        return n / 2 * np.log(float(er @ er) / n) - _logdet(rho, ev)
+
+    rho = _search(nll)
+    b = b0 - rho * b1
+    u = e0 - rho * e1
+    sig2 = float(u @ u) / n
+    tr1, tr2, tr3, WAi = _traces(rho, W)
+    wpy = WAi @ (X @ b)                                # W (I - rho W)^-1 X b
+    info = np.zeros((k + 2, k + 2))
+    info[:k, :k] = X.T @ X / sig2
+    info[:k, k] = info[k, :k] = X.T @ wpy / sig2
+    info[k, k] = tr2 + tr3 + float(wpy @ wpy) / sig2
+    info[k, k + 1] = info[k + 1, k] = tr1 / sig2
+    info[k + 1, k + 1] = n / (2 * sig2 ** 2)
+    V = np.linalg.inv(info)[:k + 1, :k + 1]
+    d = np.r_[b, rho]
+    z = d / np.sqrt(np.diag(V))
+    ll = -nll(rho) - n / 2 * np.log(2 * np.pi) - n / 2
+    return {"b": b.tolist(), "rho": rho, "V": V.tolist(), "z": z.tolist(), "p": [float(2 * norm.sf(abs(v))) for v in z],
+            "sig2": sig2, "ll": float(ll)}
+
+
+def ml_error(y, X, nb) -> dict:
+    """As ml_lag for y = X b + u, u = lambda W u + e. Returns {b (k), lam, V ((k + 1) x (k + 1), b then lambda; the
+    two blocks independent, as spreg's), z, p, sig2, ll}."""
+    y, X, n, W, ev = _setup(y, X, nb)
+    k = X.shape[1]
+    Wr = _row_std(nb, n)
+    Wy = _lag(Wr, y)
+    WX = np.column_stack([_lag(Wr, X[:, j]) for j in range(k)])
+
+    def filtered(lam):
+        ys, xs = y - lam * Wy, X - lam * WX
+        b = np.linalg.lstsq(xs, ys, rcond=None)[0]
+        e = ys - xs @ b
+        return b, e, xs
+
+    def nll(lam):
+        _, e, _ = filtered(lam)
+        return n / 2 * np.log(float(e @ e) / n) - _logdet(lam, ev)
+
+    lam = _search(nll)
+    b, e, xs = filtered(lam)
+    sig2 = float(e @ e) / n
+    tr1, tr2, tr3, _ = _traces(lam, W)
+    vl = np.linalg.inv(np.array([[tr2 + tr3, tr1 / sig2], [tr1 / sig2, n / (2 * sig2 ** 2)]]))
+    V = np.zeros((k + 1, k + 1))
+    V[:k, :k] = sig2 * np.linalg.inv(xs.T @ xs)
+    V[k, k] = vl[0, 0]
+    d = np.r_[b, lam]
+    z = d / np.sqrt(np.diag(V))
+    ll = -nll(lam) - n / 2 * np.log(2 * np.pi) - n / 2
+    return {"b": b.tolist(), "lam": lam, "V": V.tolist(), "z": z.tolist(), "p": [float(2 * norm.sf(abs(v))) for v in z],
+            "sig2": sig2, "ll": float(ll)}

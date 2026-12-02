@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from anora.spatial.lag import gm_error, gm_lag
+from anora.spatial.ml import ML_MAX, ml_error, ml_lag
 
 REF = json.loads((Path(__file__).parent / "spreg_gm_lag.json").read_text())
 
@@ -30,6 +31,24 @@ def test_error_model_matches_spreg():
     r = gm_error(e["y"], X, REF["nb"])
     assert [*r["b"], r["lam"]] == pytest.approx(e["betas"], abs=1e-6)
     assert np.array(r["V"]) == pytest.approx(np.array(e["vm"]), rel=1e-6) and not r["at_bound"]
+
+
+def test_maximum_likelihood_matches_spreg():
+    """spreg's ML_Lag and ML_Error (method full): it stops its search at 1e-7 and approximates (I - rho W)^-1 X b
+    by a power series; this searches to the end and solves exactly."""
+    n = len(REF["y"])
+    X = np.column_stack([np.ones(n), np.array(REF["X"])])
+    a = ml_lag(REF["y"], X, REF["nb"])
+    assert [*a["b"], a["rho"]] == pytest.approx(REF["ml_lag"]["betas"], abs=1e-7)
+    assert np.array(a["V"]) == pytest.approx(np.array(REF["ml_lag"]["vm"]), abs=1e-8)
+    assert a["ll"] == pytest.approx(REF["ml_lag"]["logll"], abs=1e-6)
+    b = ml_error(REF["error"]["y"], X, REF["nb"])
+    assert [*b["b"], b["lam"]] == pytest.approx(REF["ml_error"]["betas"], abs=1e-7)
+    assert np.array(b["V"]) == pytest.approx(np.array(REF["ml_error"]["vm"]), abs=1e-8)
+    assert b["ll"] == pytest.approx(REF["ml_error"]["logll"], abs=1e-6)
+    big = ML_MAX + 1
+    with pytest.raises(ValueError, match="at most"):
+        ml_lag(np.zeros(big), np.ones((big, 1)), [[] for _ in range(big)])
 
 
 def test_refusals():

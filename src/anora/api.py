@@ -664,13 +664,14 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
-    def lag(self, id_: int | str) -> dict:
-        """An OLS test refitted as a spatial lag model by S2SLS (spreg's GM_Lag) under its own neighbours: rho, the
-        coefficients beside OLS's and b / (1 - rho) (GET /api/analyses/{id}/lag)."""
+    def lag(self, id_: int | str, method: str = "gm") -> dict:
+        """An OLS test refitted as spatial lag and error models under its own neighbours (method "gm": spreg's GM_Lag
+        and GM_Error; "ml": ML_Lag and ML_Error, GeoDa's) and as SLX: rho, lambda, the coefficients beside OLS's and
+        b / (1 - rho) (GET /api/analyses/{id}/lag)."""
         from anora.analysis import more
         e, ctx = self._open(id_)
         try:
-            return more.lag_of(ctx, e)
+            return more.lag_of(ctx, e, method)
         except ValueError as err:
             raise Refused(str(err)) from None
 

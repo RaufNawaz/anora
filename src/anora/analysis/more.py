@@ -26,6 +26,7 @@ from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_u
 from anora.codegen.jsnum import js_str, to_fixed
 from anora.spatial.lag import gm_error, gm_lag
 from anora.spatial.lmtests import _lag, _row_std, lm_tests
+from anora.spatial.ml import ml_error, ml_lag
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
@@ -119,22 +120,27 @@ def lm_of(ctx: Context, e: dict) -> dict:
             "isolates": sum(1 for a in nbw["nb"] if not a), "tests": lm_tests(d["y"], X, nbw["nb"]), "others": others}
 
 
-def lag_of(ctx: Context, e: dict) -> dict:
+def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     """An OLS test refitted as a spatial lag model, y = rho W y + X b + e, by S2SLS (anora.spatial.lag; spreg's
     GM_Lag) on its own units, neighbours, variables and fixed effects: each term's OLS coefficient (the test's own
     standard error) beside the lag model's, and b / (1 - rho), the change with neighbours' feedback counted; and
     the spatial error model (spreg's GM_Error: lambda, b with homoskedastic standard errors), or why it failed; and
     SLX, the test with its variables' neighbour averages W X added (OLS, the test's own standard errors).
     Classical tests get homoskedastic lag standard errors, the rest White's (HC0; clustering is not carried over).
-    Not logged. ValueError for a Poisson test, no neighbours, or a fit that fails."""
+    method "ml" fits the lag and error models by maximum likelihood instead (anora.spatial.ml; spreg's ML_Lag and
+    ML_Error, GeoDa's), homoskedastic, with each model's log likelihood and AIC beside OLS's.
+    Not logged. ValueError for a Poisson test, no neighbours, a bad method, or a fit that fails."""
     s = e["spec"]
+    if method not in ("gm", "ml"):
+        raise ValueError("method: gm or ml")
     if s["model"] != "ols":
         raise ValueError("the spatial lag model is a refit of an OLS test; this test is Poisson")
     d, _, _, b, V = _refit(ctx, s)
     nbw = neighbours(ctx, s, s["unit"], d["idx"])
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
-    robust = s.get("se") != "classical"
-    r = gm_lag(d["y"], X, nbw["nb"], robust=robust)
+    ml = method == "ml"
+    robust = s.get("se") != "classical" and not ml
+    r = ml_lag(d["y"], X, nbw["nb"]) if ml else gm_lag(d["y"], X, nbw["nb"], robust=robust)
     Vl = np.asarray(r["V"])
     k = X.shape[1]
     rho = r["rho"]
@@ -143,11 +149,13 @@ def lag_of(ctx: Context, e: dict) -> dict:
              "se": float(np.sqrt(max(Vl[j, j], 0.0))), "p": r["p"][j],
              "total": r["b"][j] / (1 - rho) if abs(rho) < 1 else None} for j, t in enumerate(terms, start=1)]
     try:
-        er = gm_error(d["y"], X, nbw["nb"])
+        er = ml_error(d["y"], X, nbw["nb"]) if ml else gm_error(d["y"], X, nbw["nb"])
         Ve = np.asarray(er["V"])
         for j, row in enumerate(rows, start=1):
             row.update(b_err=er["b"][j], se_err=float(np.sqrt(max(Ve[j, j], 0.0))), p_err=er["p"][j])
-        err = {"lam": er["lam"], "at_bound": er["at_bound"]}
+        err = {"lam": er["lam"], "at_bound": er.get("at_bound", abs(er["lam"]) >= 0.99)}
+        if ml:
+            err.update(se_lam=float(np.sqrt(max(Ve[k, k], 0.0))), p_lam=er["p"][k], ll=er["ll"], aic=-2 * er["ll"] + 2 * (k + 1))
     except ValueError as x:
         err = {"error": str(x)}
     from scipy.stats import t as t_dist
@@ -166,10 +174,17 @@ def lag_of(ctx: Context, e: dict) -> dict:
         slx = {"df": Fs["dfP"]}
     except ValueError as x:
         slx = {"error": str(x)}
-    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "w": nbw["w"],
+    fit = {}
+    if ml:                                             # log likelihoods and AIC (GeoDa's), OLS's from its residuals
+        yv = np.asarray(d["y"], dtype=np.float64)[:d["n"]]
+        eo = yv - X @ np.linalg.lstsq(X, yv, rcond=None)[0]
+        n = d["n"]
+        ll_ols = float(-n / 2 * (np.log(2 * np.pi) + np.log(float(eo @ eo) / n) + 1))
+        fit = {"ll_ols": ll_ols, "aic_ols": -2 * ll_ols + 2 * k, "ll": r["ll"], "aic": -2 * r["ll"] + 2 * (k + 1)}
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "w": nbw["w"], "method": method,
             "isolates": sum(1 for a in nbw["nb"] if not a), "robust": robust, "clustered": d["cl"] is not None,
             "rho": rho, "se_rho": float(np.sqrt(max(Vl[k, k], 0.0))), "p_rho": r["p"][k], "terms": rows,
-            "spatial_error": err, "slx": slx}
+            "spatial_error": err, "slx": slx, **fit}
 
 
 def correlogram_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> dict:

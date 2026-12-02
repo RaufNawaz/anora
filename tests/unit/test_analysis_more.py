@@ -135,6 +135,8 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.get(f"/api/analyses/{i}/permutation?B=199&within=nowhere").status_code == 409
     lg = c.get(f"/api/analyses/{i}/lag")
     assert lg.status_code == 200 and len(lg.json()["terms"]) == 2, lg.text
+    assert c.get(f"/api/analyses/{i}/lag?method=ml").json()["method"] == "ml"
+    assert c.get(f"/api/analyses/{i}/lag?method=x").status_code == 422
     hu = c.get(f"/api/analyses/{i}/huber").json()
     assert len(hu["terms"]) == 2 and 0 <= hu["down"] <= hu["n"] and len(hu["low"]) <= 5
     assert all(a["w"] <= b["w"] < 1 for a, b in zip(hu["low"], hu["low"][1:], strict=False))
@@ -715,6 +717,13 @@ def test_spatial_lag_refit(built, se):
     assert t["b_slx"] == pytest.approx(m.params[1], rel=1e-9) and t["p_theta"] == pytest.approx(m.pvalues[-1], rel=1e-6)
     with pytest.raises(ValueError, match="Poisson"):
         more.lag_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
+    from anora.spatial.ml import ml_lag
+    rm = more.lag_of(ctx, {"id": "l", "spec": s}, "ml")
+    nb = neighbours(ctx, s, s["unit"], cj["idx"])["nb"]
+    assert rm["rho"] == ml_lag(cj["y"], np.column_stack(cj["X"]), nb)["rho"] and not rm["robust"]
+    assert rm["aic"] == pytest.approx(-2 * rm["ll"] + 2 * (len(cj["X"]) + 1)) and "se_lam" in rm["spatial_error"]
+    with pytest.raises(ValueError, match="method"):
+        more.lag_of(ctx, {"id": "l", "spec": s}, "ols")
 
 
 @pytest.mark.parametrize("fe", [None, sp.TOP_KEY])

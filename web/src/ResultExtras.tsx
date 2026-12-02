@@ -647,24 +647,36 @@ export function NegBinPart(props: { e: Entry; label: (key: string) => string }) 
 
 /** An OLS test refitted as a spatial lag model (GET /api/analyses/{id}/lag; spreg's GM_Lag). */
 export function SpatialLagPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
+  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
+  const [method, setMethod] = useState<"gm" | "ml">("gm");
   const [d, setD] = useState<SpatialLag | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); }, [props.e.id]);
   const load = () => {
     setBusy(true);
     setError(null);
-    const id = props.e.id;
-    api.lag(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+    const ask = ++asked.current;
+    api.lag(props.e.id, method).then((r) => { if (ask === asked.current) setD(r); })
+      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
   };
-  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
-  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
-    {busy ? "Fitting…" : "Refit as spatial lag and error models"}</button></div>;
+  const pick = (
+    <div className="cj-actions">
+      <select className="cj-tf" value={method} aria-label="Estimated by" disabled={busy}
+        onChange={(ev) => { asked.current++; setMethod(ev.target.value as "gm" | "ml"); setD(null); setError(null); setBusy(false); }}>
+        <option value="gm">By GMM (spreg’s GM_Lag and GM_Error)</option>
+        <option value="ml">By maximum likelihood (GeoDa’s, spreg’s ML_Lag and ML_Error)</option>
+      </select>
+      <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+        {busy ? "Fitting…" : "Refit as spatial lag and error models"}</button>
+    </div>);
+  if (error) return <>{pick}<Failure text={capitalise(error)} onRetry={load} /></>;
+  if (!d) return pick;
   const err = "lam" in d.spatial_error ? d.spatial_error : null;
+  const ml = d.method === "ml";
   return (
     <>
+      {pick}
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Spatial lag</th><th scope="col">p</th>
@@ -680,18 +692,26 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
               <td className="num">{fn(d.rho, 3)} ({fn(d.se_rho, 3)})</td><td className="num">{fp(d.p_rho)}</td><td className="num">—</td>
               {err && <><td className="num">—</td><td className="num">—</td></>}</tr>
             {err && <tr><th scope="row">λ, the neighbours’ average residual</th><td className="num">—</td><td className="num">—</td>
-              <td className="num">—</td><td className="num">—</td><td className="num">{fn(err.lam, 3)}</td><td className="num">—</td></tr>}
+              <td className="num">—</td><td className="num">—</td>
+              <td className="num">{fn(err.lam, 3)}{err.se_lam !== undefined ? ` (${fn(err.se_lam, 3)})` : ""}</td>
+              <td className="num">{err.p_lam !== undefined ? fp(err.p_lam) : "—"}</td></tr>}
+            {ml && <tr><th scope="row">Log likelihood (AIC)</th>
+              <td className="num">{fn(d.ll_ols, 1)} ({fn(d.aic_ols, 1)})</td><td className="num">{fn(d.ll, 1)} ({fn(d.aic, 1)})</td>
+              <td className="num">—</td><td className="num">—</td>
+              {err && <><td className="num">{fn(err.ll, 1)} ({fn(err.aic, 1)})</td><td className="num">—</td></>}</tr>}
           </tbody>
         </table>
       </div>
-      <p className="note">The test refitted as y = ρ Wy + Xb + e by spatial two-stage least squares (as PySAL spreg’s GM_Lag:
-        Wy instrumented by the neighbours’ averages of the regressors){d.fe ? ", with its fixed effects" : ""}, W the test’s own
+      <p className="note">The test refitted as y = ρ Wy + Xb + e {ml
+        ? "by maximum likelihood (as PySAL spreg’s ML_Lag and GeoDa)"
+        : "by spatial two-stage least squares (as PySAL spreg’s GM_Lag: Wy instrumented by the neighbours’ averages of the regressors)"}{d.fe ? ", with its fixed effects" : ""}, W the test’s own
         neighbours, row-standardised: {d.w}{d.isolates > 0 ? `; ${count(d.isolates)} unit${d.isolates === 1 ? " has" : "s have"} none` : ""}.
         Lag-model standard errors in parentheses are {d.robust ? "White’s (heteroskedasticity-robust)" : "homoskedastic"}
         {d.clustered ? ", not clustered as the test’s are" : ""}. In a lag model b is the association with the neighbours’
         outcomes held fixed; b / (1 − ρ) averages it with the feedback through them counted (LeSage and Pace’s total).
-        {err ? <> The spatial error model (as spreg’s GM_Error) keeps y = Xb but lets the residuals follow their neighbours’,
-          λ from Kelejian and Prucha’s moments (no standard error), b with homoskedastic standard errors.
+        {err ? <> The spatial error model ({ml ? "by maximum likelihood, as spreg’s ML_Error" : "as spreg’s GM_Error"}) keeps y = Xb but lets the residuals follow their neighbours’,
+          {ml ? " with homoskedastic standard errors throughout." : " λ from Kelejian and Prucha’s moments (no standard error), b with homoskedastic standard errors."}
+          {ml ? " Lower AIC is the better fit after a penalty for each parameter." : ""}
           {err.at_bound ? " λ sits at its bound of ±0.99, so the error model does not fit these data well." : ""}</>
           : ` The spatial error model could not be fitted: ${"error" in d.spatial_error ? d.spatial_error.error : ""}.`}
         {" "}The LM tests above say which of the two the residuals point to. Not logged.</p>

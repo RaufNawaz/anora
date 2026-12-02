@@ -334,7 +334,7 @@ export const api = {
   zip: (id: TestId) => get<ZeroInflated>(`/api/analyses/${id}/zip`),
   logit: (id: TestId) => get<Logit>(`/api/analyses/${id}/logit`),
   huber: (id: TestId) => get<Huber>(`/api/analyses/${id}/huber`),
-  lag: (id: TestId) => get<SpatialLag>(`/api/analyses/${id}/lag`),
+  lag: (id: TestId, method: "gm" | "ml" = "gm") => get<SpatialLag>(`/api/analyses/${id}/lag?method=${method}`),
   interaction: (id: TestId, x: number, m: number) => get<Interaction>(`/api/analyses/${id}/interaction?x=${x}&m=${m}`),
   joint: (id: TestId, pick: number[]) => get<Joint>(`/api/analyses/${id}/joint?pick=${pick.join(",")}`),
   predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
@@ -588,11 +588,12 @@ export interface Logit {
 /** GET /api/analyses/{id}/lag: an OLS test refitted as spatial lag (S2SLS, spreg's GM_Lag) and error (GM_Error) models. */
 export interface SpatialLag {
   id: TestId; unit: string; n: number; fe: boolean; w: string; isolates: number; robust: boolean; clustered: boolean;
+  method: "gm" | "ml"; ll?: number; aic?: number; ll_ols?: number; aic_ols?: number;
   rho: number; se_rho: number; p_rho: number | null;
   terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null; total: number | null;
     b_err?: number; se_err?: number; p_err?: number;
     b_slx?: number; se_slx?: number; theta?: number; se_theta?: number; p_theta?: number | null }[];
-  spatial_error: { lam: number; at_bound: boolean } | { error: string };
+  spatial_error: { lam: number; at_bound: boolean; se_lam?: number; p_lam?: number; ll?: number; aic?: number } | { error: string };
   slx: { df: number } | { error: string };
 }
 /** GET /api/analyses/{id}/huber: an OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm). */
