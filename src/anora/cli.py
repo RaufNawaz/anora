@@ -854,6 +854,55 @@ def _test_id(text: str):
     return i
 
 
+# The on-demand checks of a logged test (anora.api.Project's methods of the same names), with their options.
+CHECKS = {
+    "diagnostics": "VIF, Breusch-Pagan, White, Jarque-Bera, RESET, condition number, AIC/BIC of an OLS test",
+    "dispersion": "overdispersion and zero counts of a Poisson test", "lm": "LM tests for a spatial lag or error",
+    "dominance": "Shapley shares of R² and beta coefficients", "sensitivity": "omitted-variable bounds",
+    "residual-correlogram": "Moran's I of the residuals by distance band (perms=)",
+    "residual-lisa": "local Moran clusters of the residuals (perms=)", "regimes": "Chow tests across regimes (group=, vc=)",
+    "avplot": "added-variable plot (x=)", "wildboot": "wild cluster bootstrap p (x=, B=, seed=)",
+    "predictions": "predicted outcome across x (x=, points=)", "gwr": "geographically weighted regression",
+    "quantile": "quantile regression (q=)", "lincom": "a weighted sum of coefficients (w=1,-1)",
+    "joint": "joint Wald test (pick=0,1)", "interaction": "refit with x times m (x=, m=)", "flags": "the test's warnings",
+}
+
+
+def _check_value(text: str):
+    if "," in text:
+        return [_check_value(t) for t in text.split(",")]
+    for kind in (int, float):
+        try:
+            return kind(text)
+        except ValueError:
+            pass
+    return text
+
+
+def cmd_check(args) -> int:
+    from anora.analysis.log import _plain
+    from anora.api import Refused, open_project
+    opts = {}
+    for kv in args.options:
+        key, sep, val = kv.partition("=")
+        if not sep or not key.isidentifier():
+            raise UsageError(f"{kv!r}: options are name=value, such as x=0 or w=1,-1")
+        opts[key] = _check_value(val)
+    if args.name == "lincom" and "w" in opts and not isinstance(opts["w"], list):
+        opts["w"] = [opts["w"]]
+    p = open_project(_project(args).folder)
+    try:
+        out = getattr(p, args.name.replace("-", "_"))(args.analysis_id, **opts)
+    except TypeError as e:
+        if "argument" not in str(e):                 # a bug, not a wrong option: let it surface
+            raise
+        raise UsageError(f"{args.name}: {e}") from None
+    except Refused as e:
+        raise UsageError(f"test {args.analysis_id}: {e}") from None
+    print(json.dumps(_plain(out), indent=None if args.compact else 2, ensure_ascii=False))
+    return 0
+
+
 def cmd_run(args) -> int:
     from anora.analysis import jobs as jb
     from anora.analysis.log import read_log
@@ -1325,6 +1374,13 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("analysis_id", type=_test_id, help="the test's id in the analysis log (rauf-3, or 3 in a v1 log)")
     r.add_argument("--lang", required=True, choices=["stata", "r", "python"])
     r.set_defaults(func=cmd_run)
+    ck = with_project(sub.add_parser("check", help="an on-demand check of a logged test, printed as JSON (not logged)",
+                                     description="; ".join(f"{k}: {v}" for k, v in CHECKS.items())))
+    ck.add_argument("analysis_id", type=_test_id, help="the test's id in the analysis log (rauf-3, or 3 in a v1 log)")
+    ck.add_argument("name", choices=list(CHECKS), metavar="CHECK", help="one of: " + ", ".join(CHECKS))
+    ck.add_argument("options", nargs="*", help="name=value options, such as x=0, q=0.25, w=1,-1 or pick=0,1")
+    ck.add_argument("--compact", action="store_true", help="one line of JSON")
+    ck.set_defaults(func=cmd_check)
     x = with_project(sub.add_parser("export", help="write a replication package: README, data, code, results"))
     x.add_argument("out_dir", help="the folder to write (new or empty)")
     x.add_argument("--zip", action="store_true", help="also write OUT_DIR.zip holding the folder")

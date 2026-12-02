@@ -633,3 +633,19 @@ def test_interaction_matches_statsmodels(built, se):
     assert a["est"] == pytest.approx(float(tt.effect[0]), rel=1e-8) and a["se"] == pytest.approx(float(tt.sd[0, 0]), rel=1e-6)
     with pytest.raises(ValueError, match="two different"):
         more.interaction_of(ctx, {"id": "i", "spec": s}, 0, 0)
+
+
+def test_the_cli_prints_a_check_as_json(client, capsys):
+    import json
+
+    from anora import cli
+    root, c = client
+    i = run(c)
+    assert cli.main(["check", str(i), "joint", "pick=0,1", "--compact", "--project", str(root)]) == 0
+    got = json.loads(capsys.readouterr().out)
+    assert got == c.get(f"/api/analyses/{i}/joint?pick=0,1").json()
+    assert cli.main(["check", str(i), "lincom", "w=1", "--project", str(root)]) == 2     # one weight for two terms
+    assert "give 2 weights" in capsys.readouterr().err
+    assert cli.main(["check", str(i), "interaction", "x=0", "--project", str(root)]) == 2
+    assert "missing" in capsys.readouterr().err
+    assert cli.main(["check", str(i), "joint", "pick", "--project", str(root)]) == 2
