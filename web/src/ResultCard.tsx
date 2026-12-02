@@ -9,7 +9,7 @@ import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, typ
 import { capitalise, count, plural } from "./format";
 import type { KindsMap } from "./Crosswalk";
 import { Failure } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, DominancePart, RegimesPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, JointPart, LincomPart, QuantilePart, PredictionsPart, SensitivityPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
+import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, DominancePart, RegimesPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, JointPart, LincomPart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
 import { toast } from "./Toasts";
 
 const LANGS: { lang: Lang; name: string }[] = [
@@ -205,6 +205,7 @@ export default function ResultCard(props: {
               {e.spec.model === "ols" && <RegimesPart e={e} label={label}
                 groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />}
               {e.spec.model === "ols" && e.spec.se.startsWith("cl_") && <WildBootPart e={e} label={label} />}
+              {e.spec.model === "ols" && <PermutationPart e={e} label={label} />}
             </section>
           )}
 

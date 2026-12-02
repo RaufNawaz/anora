@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type InfoCriteria, type Interaction, type Joint, type Lisa, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type InfoCriteria, type Interaction, type Permutation, type Joint, type Lisa, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -706,7 +706,7 @@ export function WildBootPart(props: { e: Entry; label: (key: string) => string }
   const [d, setD] = useState<WildBoot[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); }, [props.e.id]);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
   const load = () => {
     setBusy(true);
     setError(null);
@@ -734,6 +734,46 @@ export function WildBootPart(props: { e: Entry; label: (key: string) => string }
         boottest), {count(first.G)} clusters, {first.enumerated ? `every one of the ${count(first.B)} sign patterns, so the p is exact`
         : `${count(first.B)} draws (seed ${first.seed})`}. With few clusters the clustered t-test rejects too often;
         this p is the usual check.{first.enumerated && first.B < 100 ? ` With ${count(first.B)} patterns the smallest p possible is ${fp(2 / first.B)}.` : ""}</p>}
+    </>
+  );
+}
+
+/** Freedman-Lane permutation p of each explanatory variable (GET /api/analyses/{id}/permutation). */
+export function PermutationPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<Permutation[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    Promise.all(props.e.spec.x.map((_, i) => api.permutation(id, i)))
+      .then((r) => { if (id === shown.current) setD(r); })
+      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Permuting…" : "Permutation p (no normality assumed)"}</button></div>;
+  const first = d[0];
+  const se = first?.vc === "cluster" ? "clustered" : first?.vc === "hc1" ? "robust (HC1)" : "classical";
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Explanatory variable</th><th scope="col">t</th><th scope="col">Permutation p</th></tr></thead>
+          <tbody>{d.map((r) => (
+            <tr key={`${r.key}-${r.tf}`}><th scope="row">{termName(props.label(r.key), r.tf)}</th>
+              <td className="num">{fn(r.t, 3)}</td><td className="num">{fp(r.p)}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {first && <p className="note">Freedman and Lane’s permutation test (as R’s permuco): the residuals of the fit without
+        the variable shuffled {count(first.B)} times (seed {first.seed}) and the {se} t refitted each time. It does not assume
+        normal errors, but it does assume the units are exchangeable: with spatial dependence{first.vc === "cluster" ? " or clusters" : ""} this
+        p can be too small.</p>}
     </>
   );
 }

@@ -125,6 +125,9 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.get(f"/api/analyses/{i}/joint?pick=0,1").status_code == 200
     assert c.get(f"/api/analyses/{i}/interaction?x=0&m=0").status_code == 422
     assert c.get(f"/api/analyses/{i}/interaction?x=0&m=1").status_code == 200
+    pm = c.get(f"/api/analyses/{i}/permutation?B=199").json()
+    assert pm["B"] == 199 and 0 < pm["p"] <= 1 and pm["vc"] in ("classical", "hc1", "cluster")
+    assert c.get(f"/api/analyses/{i}/permutation?B=5").status_code == 422
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",

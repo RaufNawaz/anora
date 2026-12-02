@@ -33,6 +33,7 @@ from anora.stats.diagnostics import diagnostics, dispersion
 from anora.stats.dominance import lmg
 from anora.stats.gwr import gwr
 from anora.stats.models import fit_ols, fit_poisson
+from anora.stats.permtest import PERM_B, freedman_lane
 from anora.stats.quantreg import rq
 from anora.stats.regimes import chow
 from anora.stats.run import bh, head_p, hyp_key, valid_spec
@@ -424,6 +425,27 @@ def wildboot_of(ctx: Context, e: dict, x: int = 0, B: int = WILD_B, seed: int = 
     r = wild_cluster_p(X, d["y"], d["cl"], 1 + x, B, seed)
     v = s["x"][x]
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "seed": seed, **r}
+
+
+def permutation_of(ctx: Context, e: dict, x: int = 0, B: int = PERM_B, seed: int = 1) -> dict:
+    """Freedman and Lane's permutation p of an OLS test's x-th explanatory variable (anora.stats.permtest; R's
+    permuco), its t studentised by the test's own standard errors. ValueError when the test is Poisson, there is
+    no such variable, or it cannot be refitted."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the permutation test here is for OLS; this test is Poisson")
+    if not 0 <= x < len(s["x"]):
+        raise ValueError(f"the test has {len(s['x'])} explanatory variable(s); there is no number {x + 1}")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    se = str(s.get("se") or "classical")
+    vc = "cluster" if se.startswith("cl_") else "hc1" if se == "hc1" else "classical"
+    r = freedman_lane(X, d["y"], 1 + x, B, seed, vc, d["cl"])
+    v = s["x"][x]
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "vc": vc, **r}
 
 
 PRED_POINTS = 25
