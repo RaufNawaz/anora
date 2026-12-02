@@ -28,3 +28,7 @@ def test_refusals():
     rng = np.random.default_rng(0)
     with pytest.raises(ValueError, match="at least"):
         gwr(rng.normal(size=30), np.ones((30, 1)), rng.uniform(size=30), rng.uniform(size=30))
+    lon = rng.uniform(size=60)
+    lon[3] = np.nan
+    with pytest.raises(ValueError, match="no centroid"):
+        gwr(rng.normal(size=60), np.ones((60, 1)), lon, rng.uniform(size=60))

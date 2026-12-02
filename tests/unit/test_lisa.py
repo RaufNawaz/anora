@@ -211,3 +211,9 @@ def test_losh_matches_esda():
     r = losh(ref["x"], ref["nb"], adjust="none")
     assert r["H"] == pytest.approx(ref["Hi"], rel=1e-10) and r["var"] == pytest.approx(ref["VarHi"], rel=1e-10)
     assert r["p"] == pytest.approx(ref["pval"], rel=1e-8, abs=1e-14)
+
+
+def test_losh_refuses_when_no_unit_differs_from_its_neighbours():
+    from anora.spatial.lisa import losh
+    with pytest.raises(ValueError, match="neighbours' mean"):
+        losh([1.0, 2.0, 3.0, 4.0], [[], [], [], []])

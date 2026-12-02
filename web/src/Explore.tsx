@@ -466,7 +466,7 @@ const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*", geary: "Local
 const method = (d: Lisa) => d.stat === "gi"
   ? `${STAT_TEXT.gi} z-scores, ${ADJUST_TEXT[d.adjust]} normal p ≤ ${d.alpha}`
   : d.stat === "join" ? `${STAT_TEXT.join} (binary weights), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
-  : d.stat === "match" ? `${STAT_TEXT.match} (${d.k} nearest), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
+  : d.stat === "match" ? `${STAT_TEXT.match} (${d.w}), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
   : d.stat === "losh" ? `${STAT_TEXT.losh} (each unit with its neighbours), ${ADJUST_TEXT[d.adjust]} chi-square p ≤ ${d.alpha}`
   : `${d.y ? (d.stat === "geary" ? "Multivariate local Geary c" : "Bivariate local Moran’s I") : STAT_TEXT[d.stat]}, ${count(d.perms ?? 0)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`;
 const ADJUST_TEXT = { fdr: "Benjamini–Hochberg adjusted", bonferroni: "Bonferroni adjusted", none: "unadjusted" };

@@ -170,7 +170,15 @@ export default function App() {
   /** What the palette asked the data sheet to show. */
   const [dataStart, setDataStart] = useState<DataStart | null>(null);
   /** A crosswalk's kinds on the map, in place of any other layer until removed. */
-  const [kinds, setKinds] = useState<KindsMap | null>(null);
+  const [kindsSet, setKinds] = useState<KindsMap | null>(null);
+  /** With rest set, the level's units in no step are its noData (units outside a test). */
+  const kinds = useMemo(() => {
+    const ids = kindsSet?.rest ? names[kindsSet.level] : undefined;
+    if (!kindsSet || !ids) return kindsSet;
+    const ch = kindsSet.choropleth;
+    const seen = new Set([...ch.units.flat(), ...ch.noData]);
+    return { ...kindsSet, choropleth: { ...ch, noData: [...ch.noData, ...[...ids.keys()].filter((id) => !seen.has(id))] } };
+  }, [kindsSet, names]);
   const [cjOpen, setCjOpen] = useState(false);
   /** What the palette asked the conjectures sheet to show or do. */
   const [cjStart, setCjStart] = useState<CjStart | null>(null);

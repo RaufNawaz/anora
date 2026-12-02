@@ -436,7 +436,7 @@ function gwrKinds(d: Gwr, j: number, label: string, u: CjUnit): KindsMap {
   ];
   const level = u.level!;
   return {
-    key: `gwr:${d.id}:${j}`, level, levelName: u.name,
+    key: `gwr:${d.id}:${j}`, level, levelName: u.name, rest: true,
     choropleth: { level, steps: rows.map((r) => r.step), palette: "div",
       units: rows.map((r) => d.rows.filter((x) => step(x.b[j] ?? 0) === r.step).map((x) => x.id)), noData: [] },
     legend: { title: `Local coefficient: ${label}`, rows, noData: "Not in the test", kind: `Geographically weighted regression of test ${d.id}, ${d.bw} nearest (mgwr)`,
@@ -473,7 +473,7 @@ export function ResidualLisaPart(props: { e: Entry; unitPlural: string; unit?: C
       </ul>
       <MoranPlot d={d} />
       {props.onKinds && props.unit?.level != null && <div className="cj-actions"><button type="button" className="btn btn-small" onClick={() => {
-        props.onKinds!(lisaKinds(d, props.unit!));
+        props.onKinds!({ ...lisaKinds(d, props.unit!), key: `residual-lisa:${d.id}` });
         props.announce("The residual clusters are drawn on the map.");
       }}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button></div>}
       {sig.length > 0 && <p className="note">In a cluster: {sig.slice(0, 20).map((r) => `${r.name} (${r.cluster})`).join(", ")}{sig.length > 20 ? `, and ${count(sig.length - 20)} more` : ""}.</p>}

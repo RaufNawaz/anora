@@ -61,6 +61,8 @@ def gwr(y, X, lon, lat, bw: int | None = None) -> dict:
     lo = 40 + 2 * k                                   # mgwr's lower end for an adaptive bandwidth
     if n < lo + 10:
         raise ValueError(f"{n} units: a geographically weighted regression needs at least {lo + 10} here")
+    if not (np.isfinite(lon).all() and np.isfinite(lat).all()):
+        raise ValueError("a unit has no centroid (empty geometry), so distances to it are undefined")
     D = distances(lon, lat)
     searched: dict[int, float] = {}
 

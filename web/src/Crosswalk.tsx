@@ -37,6 +37,8 @@ export interface KindsMap {
   key: string; level: number; levelName: string; choropleth: Choropleth;
   /** Another layer drawn as kinds (Explore's clusters): its key's text, one row per step of choropleth.units. */
   legend?: { title: string; kind: string; rows: { text: string; step: number }[]; source: string; noData: string };
+  /** The level's units in no step are drawn as noData (a test's layer: the units outside it). */
+  rest?: boolean;
 }
 
 export function kindsMap(xw: Crosswalk): KindsMap {

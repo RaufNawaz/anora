@@ -219,6 +219,8 @@ def losh(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr") -> di
     lag = np.array([x[s].mean() for s in sets])
     r = np.abs(x - lag) ** 2
     rbar = r.mean()
+    if rbar == 0:
+        raise ValueError("every unit equals its neighbours' mean, so local spatial heteroskedasticity is undefined")
     H = np.array([r[s].sum() for s in sets]) / (rbar * k)
     var = 1 / (n - 1) / (rbar * k) ** 2 * ((r * r).sum() / n - rbar * rbar) * (n * k - k * k)
     with np.errstate(divide="ignore", invalid="ignore"):
