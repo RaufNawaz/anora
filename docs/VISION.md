@@ -92,3 +92,8 @@ the outcome blinded), 10 (`anora review`), 11 (referee rounds). The rest wait fo
 - A hash chain proves nothing until its last hash is anchored outside the machine (a commit, a
   registry, a timestamp); the app must say so.
 - Merging two co-authors' logs changes BH-adjusted p-values after the fact; the report says so.
+- Open (for Rauf, 2 December 2026): two co-authors appending tests on two branches cannot be merged by git
+  without breaking the hash chain (both branches' first new lines point at the same parent). Either a merge
+  line with two parents (the chain becomes a graph, and verify_log follows both) or re-chaining one side
+  (its lines get new hashes, so any hash recorded from that branch no longer matches). `anora review`
+  already reports the divergence; nothing merges logs yet.
