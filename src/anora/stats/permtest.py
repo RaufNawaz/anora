@@ -5,7 +5,9 @@ residuals, add them back to its fitted values, refit the full model and take x_j
 (classical, HC1, or clustered with Stata's factor), so it is studentised as the test is.
 
 It drops the assumption of normal errors, not that of exchangeable units: under spatial dependence or clusters the
-permuted residuals are not alike and the p can be too small (permutations within clusters are not drawn here).
+permuted residuals are not alike and the p can be too small. With blocks (a province or district per unit) the
+residuals are shuffled only within each block (a restricted permutation, as permute's strata()), which keeps
+what differs between regions in place.
 """
 from __future__ import annotations
 
@@ -16,9 +18,10 @@ MAX_WORK = 200_000_000                                 # n * B: about a minute a
 _BATCH = 512
 
 
-def freedman_lane(X, y, j: int, B: int = PERM_B, seed: int = 1, vc: str = "classical", cl=None) -> dict:
+def freedman_lane(X, y, j: int, B: int = PERM_B, seed: int = 1, vc: str = "classical", cl=None, blocks=None) -> dict:
     """X: n x k (the intercept included), y: n, j: the coefficient's column, vc: "classical", "hc1" or "cluster"
-    (cl: each unit's cluster label). Returns {t, p, B, seed}. ValueError for an unsolvable fit or bad B."""
+    (cl: each unit's cluster label), blocks: each unit's block (shuffled within) or None (shuffled across all).
+    Returns {t, p, B, seed}. ValueError for an unsolvable fit, bad B, or blocks of one unit each."""
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     n, k = X.shape
@@ -62,12 +65,22 @@ def freedman_lane(X, y, j: int, B: int = PERM_B, seed: int = 1, vc: str = "class
     t0 = float(t_of(y[None, :])[0])
     if not np.isfinite(t0):
         raise ValueError("the fit is exact, so the t-statistic is undefined")
+    if blocks is not None:
+        _, bl = np.unique(np.asarray(blocks), return_inverse=True)
+        if np.bincount(bl).max() < 2:
+            raise ValueError("every block holds one unit: there is nothing to shuffle within")
+        base = np.argsort(bl, kind="stable")              # the units grouped by block, in order
     rng = np.random.default_rng(seed)
     hits = 0
     left = B
     while left:
         m = min(left, _BATCH)
-        P = np.argsort(rng.random((m, n)), axis=1)
+        R = rng.random((m, n))
+        if blocks is None:
+            P = np.argsort(R, axis=1)
+        else:                                             # each block's places refilled by its own units, shuffled
+            P = np.empty((m, n), dtype=np.int64)
+            P[:, base] = np.lexsort((R, np.broadcast_to(bl, (m, n))), axis=1)
         hits += int((np.abs(t_of(fit_r + e_r[P])) >= abs(t0) * (1 - 1e-12)).sum())
         left -= m
     return {"t": t0, "p": (1 + hits) / (B + 1), "B": B, "seed": seed}

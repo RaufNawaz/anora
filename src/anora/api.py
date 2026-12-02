@@ -596,13 +596,13 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
-    def permutation(self, id_: int | str, x: int = 0, B: int = 9999, seed: int = 1) -> dict:
+    def permutation(self, id_: int | str, x: int = 0, B: int = 9999, seed: int = 1, within: str | None = None) -> dict:
         """Freedman and Lane's permutation p of an OLS test's explanatory variable x, its t studentised by the
         test's own standard errors (R's permuco; GET /api/analyses/{id}/permutation)."""
         from anora.analysis import more
         e, ctx = self._open(id_)
         try:
-            return more.permutation_of(ctx, e, x, B, seed)
+            return more.permutation_of(ctx, e, x, B, seed, within)
         except ValueError as err:
             raise Refused(str(err)) from None
 

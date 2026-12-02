@@ -40,3 +40,16 @@ def test_refusals_and_null():
         freedman_lane(np.column_stack([X, X[:, 1]]), rng.normal(size=n), 1)
     ps = [freedman_lane(X, rng.normal(size=n), 1, B=199, seed=s)["p"] for s in range(40)]
     assert 0.25 < np.mean(ps) < 0.75                  # under the null the p is about uniform
+
+
+def test_blocks():
+    rng = np.random.default_rng(2)
+    n = 36
+    X = np.column_stack([np.ones(n), rng.normal(size=n)])
+    y = X[:, 1] * 0.3 + rng.normal(size=n)
+    free = freedman_lane(X, y, 1, B=199, seed=4)
+    assert freedman_lane(X, y, 1, B=199, seed=4, blocks=np.zeros(n))["p"] == free["p"]   # one block: a free shuffle
+    within = freedman_lane(X, y, 1, B=199, seed=4, blocks=np.repeat(np.arange(6), 6))
+    assert within["t"] == free["t"] and 0 < within["p"] <= 1
+    with pytest.raises(ValueError, match="one unit"):
+        freedman_lane(X, y, 1, B=199, blocks=np.arange(n))

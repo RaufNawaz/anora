@@ -206,7 +206,8 @@ export default function ResultCard(props: {
               {e.spec.model === "ols" && <RegimesPart e={e} label={label}
                 groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />}
               {e.spec.model === "ols" && e.spec.se.startsWith("cl_") && <WildBootPart e={e} label={label} />}
-              {e.spec.model === "ols" && <PermutationPart e={e} label={label} />}
+              {e.spec.model === "ols" && <PermutationPart e={e} label={label}
+                groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, name: v.units.find((z) => z.key === g)?.name ?? g }))} />}
             </section>
           )}
 

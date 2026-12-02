@@ -325,7 +325,8 @@ export const api = {
   lmTests: (id: TestId) => get<LmTests>(`/api/analyses/${id}/lm`),
   avplot: (id: TestId, x: number) => get<AvPlot>(`/api/analyses/${id}/avplot?x=${x}`),
   wildboot: (id: TestId, x: number) => get<WildBoot>(`/api/analyses/${id}/wildboot?x=${x}`),
-  permutation: (id: TestId, x: number) => get<Permutation>(`/api/analyses/${id}/permutation?x=${x}`),
+  permutation: (id: TestId, x: number, within: string | null) =>
+    get<Permutation>(`/api/analyses/${id}/permutation?x=${x}${within ? `&within=${encodeURIComponent(within)}` : ""}`),
   sensitivity: (id: TestId) => get<Sensitivity>(`/api/analyses/${id}/sensitivity`),
   quantile: (id: TestId, q: number) => get<Quantile>(`/api/analyses/${id}/quantile?q=${q}`),
   lincom: (id: TestId, w: number[]) => get<Lincom>(`/api/analyses/${id}/lincom?w=${w.join(",")}`),
@@ -529,7 +530,7 @@ export interface Flag { key: string; severity: "warning" | "note"; term: string;
 export interface LmTest { stat: Num; df: number; p: Num }
 export interface LmTests { id: TestId; unit: string; n: number; k: number; w: string; isolates: number; tests: LmSet; others: { w: string; isolates: number; tests: LmSet }[] }
 export interface AvPlot { id: TestId; unit: string; n: number; key: string; tf: string; b: number; points: { id: string; name: string; x: number; y: number }[] }
-export interface Permutation { id: TestId; unit: string; n: number; key: string; tf: string; vc: "classical" | "hc1" | "cluster"; t: number; p: number; B: number; seed: number }
+export interface Permutation { id: TestId; unit: string; n: number; key: string; tf: string; vc: "classical" | "hc1" | "cluster"; within: string | null; plural: string | null; t: number; p: number; B: number; seed: number }
 export interface WildBoot { id: TestId; unit: string; n: number; key: string; tf: string; t: number; p: number; B: number; G: number; enumerated: boolean; seed: number }
 export interface SensBound { k: number; r2dz_x: number | null; r2yz_dx: number | null; b: number | null; se: number | null; t: number | null; lo: number | null; hi: number | null }
 export interface Sensitivity {

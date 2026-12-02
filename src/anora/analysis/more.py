@@ -428,10 +428,11 @@ def wildboot_of(ctx: Context, e: dict, x: int = 0, B: int = WILD_B, seed: int = 
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "seed": seed, **r}
 
 
-def permutation_of(ctx: Context, e: dict, x: int = 0, B: int = PERM_B, seed: int = 1) -> dict:
+def permutation_of(ctx: Context, e: dict, x: int = 0, B: int = PERM_B, seed: int = 1, within: str | None = None) -> dict:
     """Freedman and Lane's permutation p of an OLS test's x-th explanatory variable (anora.stats.permtest; R's
-    permuco), its t studentised by the test's own standard errors. ValueError when the test is Poisson, there is
-    no such variable, or it cannot be refitted."""
+    permuco), its t studentised by the test's own standard errors; within a grouping (province, district), the
+    residuals shuffled only inside each group (a unit in no group stays in place). ValueError when the test is
+    Poisson, there is no such variable or grouping, or it cannot be refitted."""
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the permutation test here is for OLS; this test is Poisson")
@@ -444,9 +445,16 @@ def permutation_of(ctx: Context, e: dict, x: int = 0, B: int = PERM_B, seed: int
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     se = str(s.get("se") or "classical")
     vc = "cluster" if se.startswith("cl_") else "hc1" if se == "hc1" else "classical"
-    r = freedman_lane(X, d["y"], 1 + x, B, seed, vc, d["cl"])
+    blocks = None
+    if within is not None:
+        if within not in ctx.groups or s["unit"] not in ctx.groups[within]:
+            raise ValueError(f"no {within} groups at the {ctx.unitn.get(s['unit'], s['unit'])}")
+        of = ctx.group_of(within, s["unit"])
+        blocks = [of[int(i)] or f" no group {j}" for j, i in enumerate(d["idx"])]       # no group: a block of its own
+    r = freedman_lane(X, d["y"], 1 + x, B, seed, vc, d["cl"], blocks)
     v = s["x"][x]
-    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "vc": vc, **r}
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "vc": vc,
+            "within": within, "plural": ctx.group_label(within, True) if within else None, **r}
 
 
 PRED_POINTS = 25

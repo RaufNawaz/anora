@@ -778,28 +778,40 @@ export function WildBootPart(props: { e: Entry; label: (key: string) => string }
 }
 
 /** Freedman-Lane permutation p of each explanatory variable (GET /api/analyses/{id}/permutation). */
-export function PermutationPart(props: { e: Entry; label: (key: string) => string }) {
+export function PermutationPart(props: { e: Entry; label: (key: string) => string; groups: { key: string; name: string }[] }) {
   const shown = useRef(props.e.id);
   shown.current = props.e.id;
+  const [within, setWithin] = useState<string>("");
   const [d, setD] = useState<Permutation[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  useEffect(() => { setD(null); setError(null); setBusy(false); setWithin(""); }, [props.e.id]);
   const load = () => {
     setBusy(true);
     setError(null);
     const id = props.e.id;
-    Promise.all(props.e.spec.x.map((_, i) => api.permutation(id, i)))
+    Promise.all(props.e.spec.x.map((_, i) => api.permutation(id, i, within || null)))
       .then((r) => { if (id === shown.current) setD(r); })
       .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
-  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
-    {busy ? "Permuting…" : "Permutation p (no normality assumed)"}</button></div>;
+  const pick = (
+    <div className="cj-actions">
+      {props.groups.length > 0 && (
+        <select className="cj-tf" value={within} aria-label="Shuffle the residuals" disabled={busy}
+          onChange={(ev) => { setWithin(ev.target.value); setD(null); }}>
+          <option value="">Shuffled across all units</option>
+          {props.groups.map((g) => <option key={g.key} value={g.key}>Shuffled within each {g.name}</option>)}
+        </select>)}
+      <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+        {busy ? "Permuting…" : "Permutation p (no normality assumed)"}</button>
+    </div>);
+  if (!d) return pick;
   const first = d[0];
   const se = first?.vc === "cluster" ? "clustered" : first?.vc === "hc1" ? "robust (HC1)" : "classical";
   return (
     <>
+      {pick}
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Explanatory variable</th><th scope="col">t</th><th scope="col">Permutation p</th></tr></thead>
@@ -810,9 +822,9 @@ export function PermutationPart(props: { e: Entry; label: (key: string) => strin
         </table>
       </div>
       {first && <p className="note">Freedman and Lane’s permutation test (as R’s permuco): the residuals of the fit without
-        the variable shuffled {count(first.B)} times (seed {first.seed}) and the {se} t refitted each time. It does not assume
-        normal errors, but it does assume the units are exchangeable: with spatial dependence{first.vc === "cluster" ? " or clusters" : ""} this
-        p can be too small.</p>}
+        the variable shuffled {first.within ? `within each of the ${first.plural}` : "across all units"} {count(first.B)} times (seed {first.seed}) and
+        the {se} t refitted each time. It does not assume normal errors, but it does assume the units {first.within ? "within a group" : ""} are
+        exchangeable: with spatial dependence{first.vc === "cluster" ? " or clusters" : ""} this p can be too small{first.within ? "" : "; shuffling within provinces or districts keeps what differs between them in place"}.</p>}
     </>
   );
 }

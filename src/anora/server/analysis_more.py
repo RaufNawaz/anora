@@ -31,7 +31,8 @@
     GET  /api/analyses/{id}/negbin       a Poisson test refitted as negative binomial (NB2, Stata's nbreg)
     GET  /api/analyses/{id}/interaction?x=0&m=1   the test refitted with x times m: the product's coefficient
                                          and x's slope at m's 10th to 90th percentiles (Stata's c.x##c.m, margins)
-    GET  /api/analyses/{id}/permutation?x=0[&B=9999&seed=1]   Freedman-Lane permutation p of an OLS coefficient
+    GET  /api/analyses/{id}/permutation?x=0[&B=9999&seed=1&within=province]   Freedman-Lane permutation p of an
+                                         OLS coefficient, shuffled across all units or within each group
     GET  /api/analyses/{id}/joint?pick=0,1    a joint Wald test that those terms' coefficients are all 0 (Stata's
                                          test: F after OLS, chi2 after Poisson); 422 for a bad pick
     GET  /api/analyses/{id}/lincom?w=1,-1
@@ -260,14 +261,14 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 
     @app.get("/api/analyses/{id_}/permutation")
-    def permutation(id_: str, x: int = 0, B: int = more.PERM_B, seed: int = 1):
+    def permutation(id_: str, x: int = 0, B: int = more.PERM_B, seed: int = 1, within: str | None = None):
         e, ctx = current(id_)
         if not 0 <= x < len(e["spec"]["x"]):
             raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
         if not 99 <= B <= 99999:
             raise HTTPException(422, detail="B: a whole number from 99 to 99999")
         try:
-            return _json(more.permutation_of(ctx, e, x, B, seed))
+            return _json(more.permutation_of(ctx, e, x, B, seed, within))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

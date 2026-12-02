@@ -128,6 +128,9 @@ def test_lm_tests_for_spatial_dependence(client):
     pm = c.get(f"/api/analyses/{i}/permutation?B=199").json()
     assert pm["B"] == 199 and 0 < pm["p"] <= 1 and pm["vc"] in ("classical", "hc1", "cluster")
     assert c.get(f"/api/analyses/{i}/permutation?B=5").status_code == 422
+    pw = c.get(f"/api/analyses/{i}/permutation?B=199&within={sp.TOP_KEY}").json()
+    assert pw["within"] == sp.TOP_KEY and pw["t"] == pm["t"] and 0 < pw["p"] <= 1
+    assert c.get(f"/api/analyses/{i}/permutation?B=199&within=nowhere").status_code == 409
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
