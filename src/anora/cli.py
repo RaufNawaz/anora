@@ -73,11 +73,17 @@
                                           seal it into the log's hash chain, record amendments, run the
                                           planned tests, report planned against run (BH within the plan and
                                           across all tests), export for OSF or as JSON (nothing is uploaded)
+    anora verify PACKAGE [--lang stata|r|python ...] [--anchor HASH] [--timeout S] [--out REPORT.md]
+                                          referee mode (anora.export.verify): a replication package folder or
+                                          .zip checked without its project: files against MANIFEST.sha256, the
+                                          README's sections, the log's hash chain, the sealed plan, and every
+                                          shipped script run and compared with the log to a relative 1e-6
 
 Exit codes: 0 done; 1 a frame check FAILed (the frame is still written, to be inspected), or a
 dataset check FAILed (an unresolved key, two rows on one unit, a cell that is not a number: its
 layer is not written), or `anora run` did not reproduce the test (or could not run the program),
-or `anora log verify` found the chain broken (or the anchor not in it, or a v1 log);
+or `anora log verify` found the chain broken (or the anchor not in it, or a v1 log), or `anora verify`
+found something that FAILs;
 2 the command could not do its work (no project, a provider or download error, invalid
 boundaries, a source whose hash differs from sources.tsv, a bad argument).
 
@@ -995,6 +1001,21 @@ def cmd_plan(args) -> int:
     return EXIT_OK
 
 
+def cmd_verify(args) -> int:
+    from anora.export import verify as vf
+    try:
+        res = vf.verify(args.package, tuple(args.lang or vf.LANGS), args.anchor, args.timeout)
+    except vf.VerifyError as e:
+        raise UsageError(str(e)) from None
+    for r in res["rows"]:
+        tag = {"PASS": "pass", "WARN": "warn", "FAIL": "FAIL", "SKIP": "skip"}[r["result"]]
+        say(f"{_result(tag)} {r['check']}: {r['detail']}")
+    if args.out:
+        say(f"Written: {proj.write_text(Path(args.out), vf.to_md(res))}")
+    say("Nothing failed." if res["ok"] else "Something failed: see the FAIL lines above.")
+    return EXIT_OK if res["ok"] else EXIT_FAIL
+
+
 def cmd_open(args) -> int:
     from anora.frame.io import META_FILE
     p = _project(args)
@@ -1210,6 +1231,14 @@ def build_parser() -> argparse.ArgumentParser:
         sp_.add_argument("--out", default=None, help="the file to write (default: print the text)")
     for sp_ in (pn, pad, prm, pam, prp, pex):
         sp_.set_defaults(func=cmd_plan)
+    vf_ = sub.add_parser("verify", help="referee mode: check a replication package (folder or .zip) without its project")
+    vf_.add_argument("package", help="the package's folder or .zip")
+    vf_.add_argument("--lang", action="append", choices=("stata", "r", "python"), default=None,
+                     help="run only these languages' scripts (repeat it; default: every one installed)")
+    vf_.add_argument("--anchor", default=None, help="a log hash recorded elsewhere (a commit, a registry)")
+    vf_.add_argument("--timeout", type=float, default=300.0, help="seconds each script may run (default 300)")
+    vf_.add_argument("--out", default=None, help="also write the report as Markdown to this file")
+    vf_.set_defaults(func=cmd_verify)
     o = with_project(sub.add_parser("open", help="start the local server on the frame"))
     o.add_argument("--port", type=int, default=None)
     o.add_argument("--no-browser", action="store_true", help="do not open a browser")

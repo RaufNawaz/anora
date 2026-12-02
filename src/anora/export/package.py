@@ -1,6 +1,7 @@
 """A project's replication package: one folder that reproduces every logged estimate without Anora.
 
     <out>/
+      MANIFEST.sha256                 every other file's SHA-256 (`sha256sum -c MANIFEST.sha256`; anora.export.verify)
       README.md                       the AEA / REStud template's sections: data availability per
                                       source, computational requirements, programs, results
       data/units_level_<n>.csv        unit_id, name, parent_id, area_km2 of every unit at level n
@@ -57,6 +58,7 @@ from anora.analysis.log import LOG, _plain, read_log
 from anora.codegen.python import python_code
 from anora.codegen.r import r_code
 from anora.codegen.stata import stata_code
+from anora.export import verify
 from anora.external import find_rscript, find_stata, run_stata
 from anora.stats.run import bh
 
@@ -163,6 +165,7 @@ def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
         inc.append({"path": path, "what": what})
 
     add("README.md", "data availability per source, computational requirements, programs, results")
+    add("MANIFEST.sha256", "every other file's SHA-256, to check that nothing changed (sha256sum -c, anora verify)")
     if "data" in pl.include:
         for lv in sorted(p.level_names):
             add(f"data/units_level_{lv}.csv", f"every {p.level_names[lv]}: {', '.join(unit_columns(p))}")
@@ -597,6 +600,9 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
         L.append("5. `python results/verify_log.py` recomputes the hash chain of results/log.jsonl, the log as "
                  "Anora wrote it; `--anchor HASH` checks it against a hash recorded elsewhere (a commit, a "
                  "registry), without which an intact chain proves nothing.")
+    L.append(f"{6 if 'results' in pl.include and pl.log else 5}. `sha256sum -c MANIFEST.sha256` (macOS: `shasum -a 256 -c "
+             "MANIFEST.sha256`) checks that no file changed since the export. `anora verify <this folder or its .zip>` "
+             "does that, the chain, the plan and every script in every language installed, and writes a report.")
     L.append("")
     L += ["## List of tables and results", ""]
     if views:
@@ -658,6 +664,7 @@ def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False
         shutil.copyfile(pl.p.folder / prereg.PLAN, out / "results" / "plan.toml")
         _text(out / "results" / "plan_report.md", paper.prereg_report.render(pl.p.folder, "md"))
     _text(out / "README.md", _readme(pl, out, man, b, views, code_ids))
+    verify.write_manifest(out)                 # last: every other file's SHA-256
     if make_zip:
         zp = out.with_name(out.name + ".zip")
         tmp = zp.with_name(zp.name + ".part")

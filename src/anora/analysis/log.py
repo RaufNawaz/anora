@@ -235,7 +235,12 @@ def append_event(project_dir, event: dict) -> dict:
 def read_log(project_dir) -> list[dict]:
     """Every test in the log, oldest first, with its events folded in ("cleared": true while hidden);
     [] when there is none. A v1 log is read as it is (log_format says which)."""
-    raw = _raw(Path(project_dir) / LOG)
+    return read_log_file(Path(project_dir) / LOG)
+
+
+def read_log_file(path) -> list[dict]:
+    """read_log of a log file anywhere (a replication package's results/log.jsonl)."""
+    raw = _raw(Path(path))
     if not _is_v2(raw):
         return [_decode(e) for e in raw]
     views: list[dict] = []
