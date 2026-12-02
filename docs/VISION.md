@@ -80,7 +80,7 @@ the deviations report, OSF export), 7 (referee mode: `anora verify` on a package
 `MANIFEST.sha256`; Stata, R and Python re-runs compared to 1e-6), 8 (scripting API), 9 (build graph:
 `build/graph.json`, `anora rebuild --plan`; a dataset or crosswalk is recorded when it is added, from
 the command line or the app; jobs are not yet graph nodes), 15 (teaching packs: `anora course new / task / grade`, graded from
-students' packages by referee mode). From "A day in 2029": 5 (the Explore view: distributions and scatters,
+students' packages: the manifest and chain checked, each answering test fitted again on the course data). From "A day in 2029": 5 (the Explore view: distributions and scatters,
 the outcome blinded), 10 (`anora review`), 11 (referee rounds). The rest wait for the decisions above.
 
 ## Tensions, named
