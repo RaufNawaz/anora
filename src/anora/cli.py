@@ -459,6 +459,7 @@ def cmd_rebuild(args) -> int:
                 + (f" (needs {', '.join(r['unknown'])}, which no step makes)" if r["unknown"] else ""))
         n = sum(r["stale"] for r in rows)
         say(f"{_count(n, 'step')} of {len(rows)} would be rebuilt; nothing was done (build/graph.json).")
+        _say_stale_tests(p)
         return EXIT_OK
     rec = graph.read_record(p)
     outs = {n: (rec.get(n) or {}).get("out") for n in ns}
@@ -493,7 +494,20 @@ def cmd_rebuild(args) -> int:
         else:
             failed.add(name)
     say(f"{_count(done, 'step')} rebuilt, {up} up to date" + (f", {len(failed)} failed or blocked." if failed else "."))
+    _say_stale_tests(p)
     return code
+
+
+def _say_stale_tests(p: proj.Project) -> None:
+    """The logged tests whose data changed since they ran, if any (a re-run from the Log view is a new test)."""
+    from anora import graph
+    try:
+        ids = graph.stale_tests(p)
+    except (proj.ProjectError, OSError, ValueError, KeyError):
+        return                                  # no frame or no readable log yet: nothing to say
+    if ids:
+        say(f"{_count(len(ids), 'logged test')} ran on data that has changed since: "
+            + ", ".join(f"#{i}" for i in ids) + ". Re-run them to compare; the log keeps both.")
 
 
 # --------------------------------------------------------------------------- data

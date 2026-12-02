@@ -164,6 +164,19 @@ def note_built(p: proj.Project, name: str) -> dict | None:
         return None
 
 
+def stale_tests(p: proj.Project) -> list:
+    """The ids of visible logged tests whose data changed since they ran (the Log view's "stale": the recipes of
+    the layers they read differ, or a variable is gone). The log is append-only: a re-run is a new test."""
+    from anora.analysis.context import project_context_for
+    from anora.analysis.jobs import current_data_id
+    from anora.analysis.log import read_log
+    log = [e for e in read_log(p.folder) if not e.get("error") and not e.get("cleared") and e.get("spec")]
+    if not log:
+        return []
+    ctx = project_context_for(p.folder)
+    return [e["id"] for e in log if current_data_id(p.folder, ctx, e["spec"]) != e.get("dataId")]
+
+
 def why_stale(p: proj.Project, node: Node, r: dict | None, outs: dict[str, str | None], pending: set[str]) -> str | None:
     """Why the step must be built now (None: it is up to date). pending: the steps that will be rebuilt before it."""
     before = [x for x in node.needs if x in pending]

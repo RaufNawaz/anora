@@ -99,3 +99,23 @@ def test_a_record_that_is_not_a_table_is_read_as_empty(bridged):
         (bridged / "build" / "graph.json").write_text(junk, encoding="utf-8")
         assert "frame" not in graph.read_record(p)
         assert graph.note_built(p, "dataset:old") is not None          # an import is never failed by it
+
+
+def test_tests_on_changed_data_are_named(tmp_path):
+    import synthetic_project as sp
+    from test_server_analysis import make
+
+    from anora.analysis.context import project_context_for
+    from anora.analysis.log import run_and_log, set_hidden
+    root = make(tmp_path)
+    p = proj.load(root)
+    assert graph.stale_tests(p) == []
+    e = run_and_log(root, project_context_for(root), sp.spec())
+    assert graph.stale_tests(p) == []
+    edited = list((root / "recipes").glob("*.toml"))
+    assert edited
+    for r in edited:
+        r.write_text(r.read_text(encoding="utf-8") + "\n# edited\n", encoding="utf-8")
+    assert graph.stale_tests(p) == [e["id"]]
+    set_hidden(root, e["id"], True)
+    assert graph.stale_tests(p) == []                 # a hidden test is not named
