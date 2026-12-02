@@ -69,7 +69,7 @@ def test_points_raster_and_polygons_then_rebuild(folder, capsys, tmp_path):  # n
         (folder / "build" / "layers" / f"{key}.parquet").unlink()
     code, out, err = run(capsys, "rebuild", "--project", str(folder))
     assert code == 0, out + err
-    assert "3 datasets replayed; every check passed." in out
+    assert "4 steps rebuilt, 0 up to date." in out
     assert layer(folder, "clinics").loc["D1a", "n_clinics"] == 2 and (folder / "build" / "layers" / "zones.parquet").is_file()
 
 

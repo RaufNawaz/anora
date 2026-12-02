@@ -81,7 +81,7 @@ def test_confirm_then_add_and_rebuild_write_the_expected_layer(folder, capsys, t
     (folder / "build" / "layers" / "pop.parquet").unlink()
     code, out, err = run(capsys, "rebuild", "--project", str(folder))
     assert code == 0, out + err
-    assert "All 7 checks passed" in out and "1 dataset replayed; every check passed." in out
+    assert "All 7 checks passed" in out and "2 steps rebuilt, 0 up to date." in out
     layer = pd.read_parquet(folder / "build" / "layers" / "pop.parquet")
     assert dict(zip(layer["unit_id"], layer["pop"], strict=True)) == expected
 

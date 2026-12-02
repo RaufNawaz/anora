@@ -225,7 +225,7 @@ def test_cli_crosswalk_bridge_and_rebuild(folder, capsys, tmp_path):  # noqa: F8
     (folder / "build" / "layers" / "old.parquet").unlink()
     code, out, err = run(capsys, "rebuild", "--project", str(folder))
     assert code == 0, out + err
-    assert out.index("Crosswalk dist1991: rebuilding") < out.index("Dataset old: replaying")
+    assert out.index("rebuilding crosswalks/dist1991.tsv") < out.index("replaying recipes/old.toml")
     assert (folder / "crosswalks" / "dist1991.tsv").is_file() and (folder / "build" / "layers" / "old.parquet").is_file()
     assert run(capsys, "crosswalk", "show", "nope", "--project", str(folder))[0] == 2
 

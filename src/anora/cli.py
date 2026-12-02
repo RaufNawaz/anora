@@ -6,9 +6,12 @@
     anora frame build [--project DIR]     fetch what is missing, build the frame and the map's display
                                           geometry, run the checks
     anora frame check [--project DIR]     run the checks on the frame already built
-    anora rebuild     [--project DIR]     sources (fetched if missing, hashes verified), frame, checks,
-                                          then every crosswalk rebuilt and every dataset
-                                          replayed from its recipe and saved verdicts
+    anora rebuild     [--project DIR] [--plan] [--all]
+                                          the build graph (anora.graph): each step (frame with its sources
+                                          and checks, each crosswalk, each dataset replayed from its recipe
+                                          and saved verdicts) whose inputs or needed steps changed since
+                                          build/graph.json recorded it; --plan says what and why, builds
+                                          nothing; --all rebuilds every step
     anora data add FILE --level N --key COL [--by code|name] [--parent-col COL] [--columns a,b]
                    [--name KEY] [--sheet NAME]
                                           import a CSV, .xlsx or .dta table: exact matches only; every
@@ -432,25 +435,55 @@ def cmd_frame_check(args) -> int:
 
 
 def cmd_rebuild(args) -> int:
+    from anora import graph
     from anora.ingest import crosswalk as cw
     from anora.ingest import recipe as rc
     p = _project(args)
-    say("Rebuild: sources (fetched if missing, SHA-256 checked against sources.tsv), frame, checks, crosswalks, "
-        "datasets.")
-    code = build_project(p)
-    if code != EXIT_OK:
-        return code
-    for key in cw.list_crosswalks(p):
-        say(f"Crosswalk {key}: rebuilding crosswalks/{key}.tsv from crosswalks/{key}.toml")
-        code = max(code, _report_crosswalk(p, cw.replay_crosswalk(p, key)))
-    # A bridged dataset may weight by another dataset's population layer: those are replayed first.
-    # Kinds that can read another dataset's layer (a population for bridging or line buffers) go last.
-    keys = sorted(rc.list_keys(p), key=lambda k: rc.read_recipe(p, k).kind in ("bridged", "lines"))
-    for key in keys:
-        say(f"Dataset {key}: replaying recipes/{key}.toml with matches/{key}.tsv")
-        code = max(code, _report_import(p, rc.replay(p, key)))
-    if keys:
-        say(f"{_count(len(keys), 'dataset')} replayed" + ("; at least one FAILed." if code else "; every check passed."))
+    try:
+        ns = graph.nodes(p)
+    except ValueError as e:
+        raise UsageError(str(e)) from None
+    if args.plan:
+        rows = graph.plan(p, args.all)
+        for r in rows:
+            say(f"{'rebuild' if r['stale'] else 'ok':<8} {r['name']}" + (f": {r['why']}" if r["why"] else "")
+                + (f" (needs {', '.join(r['unknown'])}, which no step makes)" if r["unknown"] else ""))
+        n = sum(r["stale"] for r in rows)
+        say(f"{_count(n, 'step')} of {len(rows)} would be rebuilt; nothing was done (build/graph.json).")
+        return EXIT_OK
+    rec = graph.read_record(p)
+    outs = {n: (rec.get(n) or {}).get("out") for n in ns}
+    code, failed, done, up = EXIT_OK, set(), 0, 0
+    say("Rebuild: each step whose inputs or needed steps changed since build/graph.json recorded it"
+        + (" (--all: every step)" if args.all else "") + ".")
+    for name, node in ns.items():
+        blocked = [x for x in node.needs if x in failed]
+        if blocked:
+            say(f"{name}: not rebuilt: {', '.join(blocked)} failed")
+            failed.add(name)
+            continue
+        why = "asked for (--all)" if args.all else graph.why_stale(p, node, rec.get(name), outs, set())
+        if why is None:
+            say(f"{name}: up to date")
+            up += 1
+            continue
+        say(f"{name}: {why}")
+        kind, _, key = name.partition(":")
+        if kind == "frame":
+            step = build_project(p)
+        elif kind == "crosswalk":
+            say(f"  rebuilding crosswalks/{key}.tsv from crosswalks/{key}.toml")
+            step = _report_crosswalk(p, cw.replay_crosswalk(p, key))
+        else:
+            say(f"  replaying recipes/{key}.toml with matches/{key}.tsv")
+            step = _report_import(p, rc.replay(p, key))
+        done += 1
+        code = max(code, step)
+        if step == EXIT_OK:
+            graph.record(p, name, node, outs)
+        else:
+            failed.add(name)
+    say(f"{_count(done, 'step')} rebuilt, {up} up to date" + (f", {len(failed)} failed or blocked." if failed else "."))
     return code
 
 
@@ -1080,8 +1113,10 @@ def build_parser() -> argparse.ArgumentParser:
     with_project(fsub.add_parser("check", help="run the checks on the built frame")).set_defaults(
         func=cmd_frame_check)
 
-    with_project(sub.add_parser("rebuild", help="sources, frame and checks, in order")).set_defaults(
-        func=cmd_rebuild)
+    rb = with_project(sub.add_parser("rebuild", help="the steps whose inputs changed: frame, crosswalks, datasets"))
+    rb.add_argument("--plan", action="store_true", help="say what would be rebuilt and why; build nothing")
+    rb.add_argument("--all", action="store_true", help="rebuild every step, changed or not")
+    rb.set_defaults(func=cmd_rebuild)
     with_project(sub.add_parser("status", help="what the project holds")).set_defaults(func=cmd_status)
 
     d = sub.add_parser("data", help="add datasets and match them to the frame")

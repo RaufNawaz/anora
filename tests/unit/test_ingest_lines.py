@@ -265,7 +265,7 @@ def test_cli_lines_then_rebuild(folder, capsys, tmp_path):  # noqa: F811
     (folder / "build" / "layers" / "roads.parquet").unlink()
     code, out, err = run(capsys, "rebuild", "--project", str(folder))
     assert code == 0, out + err
-    assert "Dataset roads: replaying recipes/roads.toml" in out and "1 dataset replayed; every check passed." in out
+    assert "replaying recipes/roads.toml" in out and "rebuilt, 0 up to date." in out
     assert pd.read_parquet(folder / "build" / "layers" / "roads.parquet").set_index("unit_id").equals(df)
 
 

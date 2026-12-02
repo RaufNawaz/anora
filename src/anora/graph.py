@@ -1,0 +1,179 @@
+"""The build graph (docs/VISION.md, phase 9): what `anora rebuild` must redo, and why.
+
+A project's build is a graph of steps, each with the files it reads and the files it writes:
+
+    frame                 reads anora.toml and the boundary rows of sources.tsv; writes build/frame/
+    crosswalk:<key>       reads crosswalks/<key>.toml; needs the frame; writes crosswalks/<key>.tsv and .checks.csv
+    dataset:<key>         reads recipes/<key>.toml and matches/<key>.tsv; needs the frame, the crosswalk it bridges
+                          through and any dataset whose population it weights by; writes build/layers/<key>.parquet
+                          and its checks
+
+A step's key is the SHA-256 of its inputs' bytes and of each step it needs' output hash; its output hash is the
+SHA-256 of what it wrote. build/graph.json records both for every step built. A step is up to date when its key
+and its outputs on disk match the record; otherwise it is stale, and the reason is named. Because a key holds the
+needed steps' output hashes, not their keys, a step rebuilt to identical bytes leaves the steps after it up to
+date. Raw sources are pinned inside the inputs (sources.tsv, the recipe's sha256) and checked by each step itself.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+from anora import project as proj
+
+GRAPH = Path("build") / "graph.json"
+
+
+@dataclass
+class Node:
+    name: str
+    inputs: list[Path]                       # files read (a missing one counts as empty)
+    outputs: list[Path]                      # files or folders written
+    needs: list[str] = field(default_factory=list)
+    unknown: list[str] = field(default_factory=list)     # needs that name no step (said in the plan)
+
+
+def _bytes(path: Path) -> bytes:
+    return path.read_bytes().replace(b"\r\n", b"\n") if path.is_file() else b""
+
+
+def _files(paths: list[Path]) -> list[Path]:
+    out = []
+    for p in paths:
+        out += sorted(f for f in p.rglob("*") if f.is_file()) if p.is_dir() else [p] if p.is_file() else []
+    return out
+
+
+def output_hash(root: Path, node: Node) -> str | None:
+    """SHA-256 over each output file's path and bytes; None when an output is missing."""
+    if any(not p.exists() for p in node.outputs):
+        return None
+    h = hashlib.sha256()
+    for f in _files(node.outputs):
+        h.update(f.relative_to(root).as_posix().encode() + b"\0" + hashlib.sha256(f.read_bytes()).digest())
+    return h.hexdigest()
+
+
+def _content(f: Path) -> bytes:
+    if f.name == "sources.tsv":            # the frame reads only the boundary rows; a dataset's row is its own
+        prefix = proj.DATASET_SOURCE_PREFIX.encode()
+        return b"\n".join(x for x in _bytes(f).split(b"\n") if not x.startswith(prefix))
+    return _bytes(f)
+
+
+def inputs(root: Path, node: Node, outs: dict[str, str | None]) -> dict[str, str | None]:
+    """Each input file's SHA-256 by its path, and each needed step's output hash by its name."""
+    got: dict[str, str | None] = {f.relative_to(root).as_posix(): hashlib.sha256(_content(f)).hexdigest()
+                                  for f in node.inputs}
+    return got | {n: outs.get(n) for n in sorted(node.needs)}
+
+
+def input_key(root: Path, node: Node, outs: dict[str, str | None]) -> str:
+    return hashlib.sha256(json.dumps(inputs(root, node, outs), sort_keys=True).encode()).hexdigest()
+
+
+# ---- the steps of a project ----------------------------------------------------------------------
+
+def _boundary_rows(p: proj.Project) -> Path:
+    return p.folder / "sources.tsv"
+
+
+def nodes(p: proj.Project) -> dict[str, Node]:
+    """Every step, in an order where each comes after the steps it needs (ValueError on a cycle)."""
+    from anora.ingest import crosswalk as cw
+    from anora.ingest import recipe as rc
+    root = p.folder
+    out = {"frame": Node("frame", [p.toml_path, _boundary_rows(p)], [p.frame_dir])}
+    for k in cw.list_crosswalks(p):
+        out[f"crosswalk:{k}"] = Node(f"crosswalk:{k}", [cw._path(p, k, ".toml")],
+                                     [cw._path(p, k, ".tsv"), cw._path(p, k, ".checks.csv")], ["frame"])
+    recipes = {k: rc.read_recipe(p, k) for k in rc.list_keys(p)}
+    for k, r in recipes.items():
+        needs, unknown = ["frame"], []
+        o = r.options or {}
+        if r.kind == "bridged":
+            needs.append(f"crosswalk:{o.get('crosswalk')}")
+        pop = o.get("population") if r.kind == "lines" else (o.get("weights") if r.kind == "bridged" else "")
+        if pop and pop != "area":
+            want = str(pop).split(":", 1)[-1].strip()
+            ds, _, col = want.partition(".")
+            hits = [ds] if col and ds in recipes else [x for x, q in recipes.items() if want in q.column_names and x != k]
+            needs += [f"dataset:{x}" for x in hits]
+            unknown += [] if hits else [f"population {pop}"]
+        out[f"dataset:{k}"] = Node(f"dataset:{k}", [rc.recipe_path(p, k), rc.matches_path(p, k)],
+                                   [rc.layer_path(p, k), rc.checks_path(p, k)], needs, unknown)
+    for n in out.values():
+        n.unknown += [x for x in n.needs if x not in out]
+        n.needs = [x for x in n.needs if x in out]
+        n.inputs = [f if f.is_absolute() else root / f for f in n.inputs]
+    order, seen, busy = [], set(), set()
+
+    def visit(name: str) -> None:
+        if name in seen:
+            return
+        if name in busy:
+            raise ValueError(f"the build has a cycle through {name}")
+        busy.add(name)
+        for x in out[name].needs:
+            visit(x)
+        busy.discard(name)
+        seen.add(name)
+        order.append(name)
+
+    for name in out:
+        visit(name)
+    return {n: out[n] for n in order}
+
+
+def read_record(p: proj.Project) -> dict:
+    f = p.folder / GRAPH
+    try:
+        return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+    except (OSError, ValueError):
+        return {}                          # an unreadable record: everything is rebuilt
+
+
+def record(p: proj.Project, name: str, node: Node, outs: dict[str, str | None]) -> dict:
+    """Write a built step's key and output hash into build/graph.json; returns the entry."""
+    rec = read_record(p)
+    oh = output_hash(p.folder, node)
+    outs[name] = oh
+    rec[name] = {"key": input_key(p.folder, node, outs), "inputs": inputs(p.folder, node, outs), "out": oh,
+                 "built": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")}
+    proj.write_text(p.folder / GRAPH, json.dumps(rec, indent=1, sort_keys=True) + "\n")
+    return rec[name]
+
+
+def why_stale(p: proj.Project, node: Node, r: dict | None, outs: dict[str, str | None], pending: set[str]) -> str | None:
+    """Why the step must be built now (None: it is up to date). pending: the steps that will be rebuilt before it."""
+    before = [x for x in node.needs if x in pending]
+    if r is None:
+        return "never built (or built before build/graph.json)"
+    if before:
+        return "needs " + ", ".join(before) + ", rebuilt first"
+    if r.get("key") != input_key(p.folder, node, outs):
+        now, was = inputs(p.folder, node, outs), r.get("inputs") or {}
+        changed = [k for k in now if now[k] != was.get(k)] + [k for k in was if k not in now]
+        return "changed: " + (", ".join(changed) or "its inputs")
+    if output_hash(p.folder, node) != r.get("out"):
+        return "its output is missing or not as built"
+    return None
+
+
+def plan(p: proj.Project, everything: bool = False) -> list[dict]:
+    """[{name, stale, why, needs, unknown}] in build order, nothing built. A step is stale when it was never
+    recorded, an input changed, a step it needs is stale (it will be rebuilt first and may change; if it comes out
+    identical this one is then left alone), or its outputs are missing or not as built."""
+    rec, ns = read_record(p), nodes(p)
+    outs = {n: (rec.get(n) or {}).get("out") for n in ns}
+    stale: set[str] = set()
+    rows = []
+    for name, node in ns.items():
+        why = "asked for (--all)" if everything else why_stale(p, node, rec.get(name), outs, stale)
+        if why:
+            stale.add(name)
+        rows.append({"name": name, "stale": why is not None, "why": why, "needs": node.needs, "unknown": node.unknown})
+    return rows
