@@ -1,0 +1,70 @@
+"""Exploration (anora.analysis.explore, GET /api/explore): one variable's summary and histogram, two variables'
+pairs and correlations, transforms, unknown names refused, and a planned outcome withheld while blinded."""
+from __future__ import annotations
+
+import math
+import shutil
+
+import numpy as np
+import pytest
+import synthetic_project as sp
+from fastapi.testclient import TestClient
+from test_server_analysis import BASE, W, make
+
+from anora.analysis import explore as ex
+from anora.analysis import prereg as pr
+from anora.analysis.context import project_context_for
+from anora.server.app import create_app
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    return make(tmp_path_factory.mktemp("explore"))
+
+
+@pytest.fixture
+def root(built, tmp_path):
+    r = tmp_path / "p"
+    shutil.copytree(built, r)
+    return r
+
+
+def test_one_variable(built):
+    ctx = project_context_for(built)
+    r = ex.explore(ctx, sp.FINE_KEY, "welfare")
+    vals = [v for v in ctx.tables[sp.FINE_KEY].columns["welfare"] if v is not None]
+    assert r["x"]["n"] == len(vals) and r["x"]["mean"] == pytest.approx(np.mean(vals))
+    assert r["x"]["median"] == pytest.approx(np.median(vals)) and sum(b["n"] for b in r["x"]["bins"]) == len(vals)
+    assert "pairs" not in r and "no p-value" in r["note"]
+
+
+def test_two_variables_and_transforms(built):
+    ctx = project_context_for(built)
+    r = ex.explore(ctx, sp.FINE_KEY, "n_shrines", "log1p", "welfare")
+    px = np.array([p["x"] for p in r["pairs"]])
+    py = np.array([p["y"] for p in r["pairs"]])
+    raw = dict(zip(ctx.tables[sp.FINE_KEY].ids, ctx.tables[sp.FINE_KEY].columns["n_shrines"], strict=True))
+    assert all(p["x"] == pytest.approx(math.log1p(raw[p["id"]])) for p in r["pairs"])
+    assert r["r"] == pytest.approx(np.corrcoef(px, py)[0, 1]) and -1 <= r["rho"] <= 1 and r["n_pairs"] == len(px)
+    z = ex.explore(ctx, sp.FINE_KEY, "welfare", "z")["x"]
+    assert z["mean"] == pytest.approx(0, abs=1e-12) and z["sd"] == pytest.approx(1)
+
+
+def test_refusals(built):
+    ctx = project_context_for(built)
+    for args, msg in (((sp.FINE_KEY, "nope"), "no variable"), (("nowhere", "welfare"), "no unit"),
+                      ((sp.FINE_KEY, "welfare", "cube"), "no transform")):
+        with pytest.raises(ex.ExploreError, match=msg):
+            ex.explore(ctx, *args)
+
+
+def test_server_and_blinding(root, tmp_path):
+    with TestClient(create_app(root, web_dist=tmp_path), base_url=BASE) as c:
+        ok = c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines&y=welfare")
+        assert ok.status_code == 200 and ok.json()["n_pairs"] > 0
+        assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=nope").status_code == 422
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        assert c.put("/api/plan", headers=W, json=body).status_code == 200
+        assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines&y=welfare").status_code == 403
+        assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines").status_code == 200
+        assert pr.state(root)["blinded"] == ["welfare"]

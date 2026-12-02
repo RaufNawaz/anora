@@ -13,8 +13,8 @@
     GET  /api/plan/export?format=osf|json     the plan for a registry (OSF's secondary-data template or plain
                                               JSON); Anora uploads nothing
 
-Outcome blinding (blind = true in the plan, until the seal): the layer endpoints and the analysis endpoints that
-return values refuse (403) those of the planned outcomes, and a test that uses one is refused; exposures and
+Outcome blinding (blind = true in the plan, until the seal): the layer endpoints, /api/explore and the analysis
+endpoints that return values refuse (403) those of the planned outcomes, and a test that uses one is refused; exposures and
 covariates stay open. Nothing in the data changes, only what is shown.
 """
 from __future__ import annotations
@@ -23,6 +23,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import parse_qsl
 
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.encoders import jsonable_encoder
@@ -63,7 +64,7 @@ class Blind:
     def __init__(self, app, root: Path):
         self.app, self.root = app, root
 
-    def why(self, method: str, parts: list[str], body) -> str | None:
+    def why(self, method: str, parts: list[str], body, query: dict | None = None) -> str | None:
         blinded = set(pr.state(self.root)["blinded"])
         if not blinded:
             return None
@@ -75,6 +76,9 @@ class Blind:
         if method == "GET" and len(parts) == 5 and parts[1] == "datasets" and parts[3] == "layer":
             hit = parts[4] if parts[4] in blinded else parts[2] if parts[4] == "value" and parts[2] in blinded else None
             return None if hit is None else msg.format(hit)
+        if method == "GET" and parts[1:] == ["explore"]:
+            hit = sorted({(query or {}).get("x"), (query or {}).get("y")} & blinded)
+            return msg.format(", ".join(hit)) if hit else None
         if method == "GET" and len(parts) == 4 and parts[1] == "analyses" and parts[3] == "data.csv":
             return msg.format("every variable at the unit, the planned outcomes among them,")
         if len(parts) == 4 and parts[1] == "analyses" and parts[3] in ("units", "every-unit", "curve", "curve.csv"):
@@ -106,7 +110,8 @@ class Blind:
             except (UnicodeDecodeError, json.JSONDecodeError):
                 body = None              # the route says what is wrong with it
         try:
-            why = await run_in_threadpool(self.why, scope["method"], parts, body)
+            query = dict(parse_qsl(scope.get("query_string", b"").decode("latin-1")))
+            why = await run_in_threadpool(self.why, scope["method"], parts, body, query)
         except anora_project.ProjectError as e:
             why = f"outcome blinding cannot be checked: {e}"           # fail closed
         if why is not None:
