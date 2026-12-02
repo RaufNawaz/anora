@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type InfoCriteria, type Interaction, type NegBin, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type InfoCriteria, type Interaction, type NegBin, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -601,6 +601,44 @@ export function NegBinPart(props: { e: Entry; label: (key: string) => string }) 
         AIC {fn(d.aic_poisson, 1)} for Poisson, {fn(d.aic, 1)} for the negative binomial (lower is better, after a penalty for its extra parameter).
         Poisson’s coefficients stay consistent under overdispersion; the negative binomial is another model of the
         same counts, not a correction. Not logged.</p>
+    </>
+  );
+}
+
+/** An OLS test refitted by Huber's M-estimator (GET /api/analyses/{id}/huber; statsmodels' RLM, MASS::rlm). */
+export function HuberPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<Huber | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.huber(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Fitting…" : "Robust (Huber) regression, less moved by unusual units"}</button></div>;
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Huber</th><th scope="col">p</th></tr></thead>
+          <tbody>{d.terms.map((t) => (
+            <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+              <td className="num">{fn(t.b_ols, 3)} ({fn(t.se_ols, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
+              <td className="num">{fp(t.p)}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">The test refitted by Huber’s M-estimator (as statsmodels’ RLM and R’s MASS::rlm: tuning 1.345, the
+        scale the MAD of the residuals){d.fe ? " with its fixed effects" : ""}. {count(d.down)} of {count(d.n)} units got a weight
+        under 1{d.low.length > 0 ? `; the lowest: ${d.low.map((u) => `${u.name} (${fn(u.w, 2)})`).join(", ")}` : ""}.
+        OLS standard errors in parentheses are the test’s own ({d.se === "classical" ? "classical" : d.se?.startsWith("cl_") ? "clustered" : "robust"});
+        the Huber ones are Huber’s H1, which assume independent errors. A coefficient that moves a lot rests on a few units. Not logged.</p>
     </>
   );
 }

@@ -133,11 +133,14 @@ def test_lm_tests_for_spatial_dependence(client):
     pw = c.get(f"/api/analyses/{i}/permutation?B=199&within={sp.TOP_KEY}").json()
     assert pw["within"] == sp.TOP_KEY and pw["t"] == pm["t"] and 0 < pw["p"] <= 1
     assert c.get(f"/api/analyses/{i}/permutation?B=199&within=nowhere").status_code == 409
+    hu = c.get(f"/api/analyses/{i}/huber").json()
+    assert len(hu["terms"]) == 2 and 0 <= hu["down"] <= hu["n"] and len(hu["low"]) <= 5
+    assert all(a["w"] <= b["w"] < 1 for a, b in zip(hu["low"], hu["low"][1:], strict=False))
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr", "joint",
-                 "interaction", "permutation", "negbin", "logit"):
+                 "interaction", "permutation", "negbin", "logit", "huber"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -669,6 +672,22 @@ def test_the_cli_prints_a_check_as_json(client, capsys):
     assert cli.main(["check", str(i), "joint", "pick", "--project", str(root)]) == 2
     assert cli.main(["check", str(i), "joint", "pick=0", "--project", str(root)]) == 2
     assert "two or more" in capsys.readouterr().err
+
+
+def test_huber_refit_matches_statsmodels(built):
+    import statsmodels.api as sm
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[])
+    r = more.huber_of(ctx, {"id": "h", "spec": s})
+    cj = cj_data(ctx, s, s["unit"])
+    X, y = np.column_stack(cj["X"]), np.asarray(cj["y"])
+    m = sm.RLM(y, X, M=sm.robust.norms.HuberT()).fit(tol=1e-15, maxiter=2000, conv="coefs")
+    t = r["terms"][0]
+    assert t["b"] == pytest.approx(m.params[1], rel=1e-8) and t["se"] == pytest.approx(m.bse[1], rel=1e-7)
+    assert t["b_ols"] == pytest.approx(sm.OLS(y, X).fit().params[1], rel=1e-9)
+    assert r["down"] == int((m.weights < 1).sum())
+    with pytest.raises(ValueError, match="Poisson"):
+        more.huber_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
 
 
 @pytest.mark.parametrize("se", ["classical", "hc1"])

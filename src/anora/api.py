@@ -664,6 +664,16 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def huber(self, id_: int | str) -> dict:
+        """An OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm): robust coefficients with H1
+        standard errors beside OLS's, and the units downweighted (GET /api/analyses/{id}/huber)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.huber_of(ctx, e)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def negbin(self, id_: int | str) -> dict:
         """A Poisson test refitted as negative binomial (NB2; Stata's nbreg), its own kind of standard errors, with
         alpha and the LR test of alpha = 0 (GET /api/analyses/{id}/negbin)."""

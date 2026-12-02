@@ -32,6 +32,7 @@ from anora.stats.design import cj_data
 from anora.stats.diagnostics import diagnostics, dispersion
 from anora.stats.dominance import lmg
 from anora.stats.gwr import gwr
+from anora.stats.huber import fit_huber
 from anora.stats.logit import fit_logit
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
@@ -567,6 +568,36 @@ def logit_of(ctx: Context, e: dict) -> dict:
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "se": s.get("se"),
             "clustered": d["cl"] is not None, "share": float(np.mean(yv)), "terms": rows, "frac": frac,
             "pseudo_r2": None if frac else 1 - r["ll"] / r["ll0"]}
+
+
+HUBER_LOW = 5                                          # the most downweighted units listed
+
+
+def huber_of(ctx: Context, e: dict) -> dict:
+    """An OLS test refitted by Huber's M-estimator (anora.stats.huber; statsmodels' RLM, R's MASS::rlm with Huber's
+    psi) with its variables and fixed effects: each term's OLS coefficient and the test's own standard error beside
+    the robust coefficient with Huber's H1 standard error (independent errors), how many units got a weight under
+    1, and the most downweighted. Not logged. ValueError for a Poisson test or a fit that fails."""
+    from scipy.stats import norm
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the robust (Huber) refit is of an OLS test; this test is Poisson")
+    d, _, _, b, V = _refit(ctx, s)
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    r = fit_huber(X, d["y"])
+    bh, Vh, w = np.asarray(r["b"]), np.asarray(r["V"]), np.asarray(r["weights"])
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    rows = []
+    for j, t in enumerate(terms, start=1):
+        se = float(np.sqrt(max(Vh[j, j], 0.0)))
+        rows.append({**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": float(bh[j]), "se": se,
+                     "p": float(2 * norm.sf(abs(bh[j] / se))) if se > 0 else None})
+    tab = ctx.tables[s["unit"]]
+    idx = [int(i) for i in d["idx"]]
+    low = [{"id": tab.ids[idx[i]], "name": tab.names[idx[i]], "w": float(w[i])}
+           for i in np.argsort(w, kind="stable")[:HUBER_LOW] if w[i] < 1]
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "se": s.get("se"), "terms": rows,
+            "scale": r["scale"], "down": int((w < 1).sum()), "low": low}
 
 
 def negbin_of(ctx: Context, e: dict) -> dict:
