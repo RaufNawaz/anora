@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -299,6 +299,64 @@ export function DominancePart(props: { e: Entry; label: (key: string) => string 
         variable’s share is its gain in R² when it joins the others, averaged over every order they could enter (Shapley;
         R’s relaimpo “lmg”, Stata’s domin), so the shares add up to what the variables give together. Correlated variables
         split what they share. It describes the fit in this sample, not what any variable does.</p>
+    </>
+  );
+}
+
+/** The OLS test with every coefficient free across provinces or districts, and Chow's tests that they do not
+ * differ (GET /api/analyses/{id}/regimes; spreg's OLS_Regimes), on request. */
+export function RegimesPart(props: { e: Entry; label: (key: string) => string; groups: { key: string; plural: string }[] }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [group, setGroup] = useState(props.groups[0]?.key ?? "");
+  const [vc, setVc] = useState<"classical" | "white">("classical");
+  const [d, setD] = useState<Regimes | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const g = props.groups.some((z) => z.key === group) ? group : props.groups[0]?.key ?? "";
+  if (!props.groups.length) return null;
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.regimes(id, g, vc).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  const name = (t: Regimes["terms"][number]) => t.role === "const" ? "Intercept" : termName(props.label(t.key), t.tf);
+  return (
+    <>
+      <div className="cj-actions">
+        {props.groups.length > 1 && <label>Across <select value={g} onChange={(ev) => { setGroup(ev.target.value); setD(null); }}>
+          {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
+        <label>Errors <select value={vc} onChange={(ev) => { setVc(ev.target.value as "classical" | "white"); setD(null); }}>
+          <option value="classical">classical</option><option value="white">robust (White)</option></select></label>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+          {busy ? "Computing…" : `Does the fit differ across ${props.groups.find((z) => z.key === g)?.plural ?? g}?`}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && (
+        <>
+          <div className="cj-table-wrap">
+            <table className="cj-table">
+              <thead><tr><th scope="col">{capitalise(d.plural)}</th><th scope="col">N</th>
+                {d.terms.map((t) => <th scope="col" key={`${t.role}-${t.key}-${t.tf}`}>{name(t)}</th>)}</tr></thead>
+              <tbody>
+                {d.regimes.map((r) => (
+                  <tr key={r.id}><th scope="row">{r.name}</th><td className="num">{count(r.n)}</td>
+                    {r.b.map((b, j) => <td className="num" key={j}>{fn(b, 3)}</td>)}</tr>
+                ))}
+                <tr><th scope="row">Chow χ² (p)</th><td className="num">—</td>
+                  {d.cols.map((c, j) => <td className="num" key={j}>{fn(c.stat, 2)} ({fp(c.p)})</td>)}</tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="note">Jointly, χ²({d.joint.df}) = {fn(d.joint.stat, 2)}, p {fp(d.joint.p)}: a small p says the
+            coefficients differ across these {d.plural}, not why. Each column’s test asks whether that coefficient is the same in
+            every one of them. {d.vc === "white" ? "Robust (White) errors, as spreg’s OLS_Regimes." : "Classical errors with one error variance, as spreg’s OLS_Regimes."}
+            {d.fe ? " The test’s fixed effects are left out: each group’s own intercept stands in." : ""}
+            {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
+        </>
+      )}
     </>
   );
 }

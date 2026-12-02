@@ -330,6 +330,8 @@ export const api = {
   diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
   dispersion: (id: TestId) => get<Dispersion>(`/api/analyses/${id}/dispersion`),
   dominance: (id: TestId) => get<Dominance>(`/api/analyses/${id}/dominance`),
+  regimes: (id: TestId, group: string, vc: "classical" | "white") =>
+    get<Regimes>(`/api/analyses/${id}/regimes?group=${encodeURIComponent(group)}&vc=${vc}`),
   residualCorrelogram: (id: TestId) => get<ResidualCorrelogram>(`/api/analyses/${id}/correlogram`),
   everyUnit: (id: TestId) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
   curve: (id: TestId, choices: CurveChoices) => send<{ job: string; n_specs: number }>("POST", `/api/analyses/${id}/curve`, choices),
@@ -535,6 +537,13 @@ export interface Predictions {
 export interface Dominance {
   id: TestId; unit: string; n: number; fe: boolean; r2_base: number; r2_full: number;
   terms: { key: string; tf: string; role: "x" | "c"; share: number; standardized: number | null }[];
+}
+/** GET /api/analyses/{id}/regimes: the OLS test with every coefficient free across groups, and Chow's tests. */
+export interface Regimes {
+  id: TestId; unit: string; n: number; no_group: number; fe: boolean; group: string; plural: string;
+  vc: "classical" | "white"; terms: { key: string; tf: string; role: "const" | "x" | "c" }[];
+  joint: { stat: number; df: number; p: number }; cols: { stat: number; df: number; p: number }[];
+  regimes: { id: string; name: string; n: number; b: number[] }[];
 }
 /** GET /api/analyses/{id}/correlogram: Moran's I of the test's residuals by distance band. */
 export interface ResidualCorrelogram {

@@ -32,6 +32,7 @@ from anora.stats.design import cj_data
 from anora.stats.diagnostics import diagnostics, dispersion
 from anora.stats.dominance import lmg
 from anora.stats.models import fit_ols, fit_poisson
+from anora.stats.regimes import chow
 from anora.stats.run import bh, head_p, hyp_key, valid_spec
 from anora.stats.sensitivity import bound, robustness
 from anora.stats.wildboot import wild_cluster_p
@@ -157,6 +158,36 @@ def dominance_of(ctx: Context, e: dict) -> dict:
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "r2_base": r["r2_base"],
             "r2_full": r["r2_full"],
             "terms": [{**t, "share": a, "standardized": b} for t, a, b in zip(terms, r["shares"], r["standardized"], strict=True)]}
+
+
+def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict:
+    """An OLS test refitted with the intercept and every explanatory variable and control free to differ across
+    the provinces or districts (spatial regimes; anora.stats.regimes, spreg's OLS_Regimes), and Chow's Wald tests
+    that they do not. The test's fixed effects are left out: the regimes' own intercepts take their place, and
+    units in no group are dropped. ValueError for a Poisson test, a grouping the unit cannot take, or a regime
+    with too few units."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the regimes are for OLS; this test is Poisson")
+    if group not in ctx.groups or s["unit"] not in ctx.groups[group]:
+        raise ValueError(f"no {group} groups at the {ctx.unitn.get(s['unit'], s['unit'])}")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"][:1 + len(terms)]])
+    of = ctx.group_of(group, s["unit"])
+    g = [of[int(i)] for i in d["idx"]]
+    keep = np.array([bool(x) for x in g])
+    r = chow(np.asarray(d["y"], dtype=np.float64)[keep], X[keep], [x for x in g if x], vc)
+    tab = ctx.tables.get(group)
+    names = dict(zip(tab.ids, tab.names, strict=True)) if tab is not None else {}
+    return {"id": e["id"], "unit": s["unit"], "n": int(keep.sum()), "no_group": int((~keep).sum()),
+            "fe": bool(d.get("nFe")), "group": group, "plural": ctx.group_label(group, True), "vc": vc,
+            "terms": [{"key": "_cons", "tf": "none", "role": "const"}, *terms], "joint": r["joint"], "cols": r["cols"],
+            "regimes": [{"id": i, "name": names.get(i, i), "n": n, "b": b}
+                        for i, n, b in zip(r["labels"], r["n_by"], r["b"], strict=True)]}
 
 
 def diagnostics_of(ctx: Context, e: dict) -> dict:

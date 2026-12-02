@@ -27,6 +27,7 @@ from anora.analysis.log import entry_of, read_log
 from anora.server import analysis_more
 from anora.server.app import create_app
 from anora.stats.curve import curve_specs
+from anora.stats.design import cj_data
 from anora.stats.run import bh, hyp_key, run_spec
 
 
@@ -119,7 +120,7 @@ def test_lm_tests_for_spatial_dependence(client):
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
-                 "correlogram", "dominance"):
+                 "correlogram", "dominance", "regimes"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -127,7 +128,6 @@ def test_predictions_match_statsmodels(client):
     import statsmodels.api as sm
     from scipy.stats import norm, t
 
-    from anora.stats.design import cj_data
     root, c = client
     i = run(c)
     r = c.get(f"/api/analyses/{i}/predictions?points=4")
@@ -196,7 +196,6 @@ def test_wild_cluster_bootstrap_of_a_clustered_test(client):
 def test_poisson_predictions_by_the_delta_method(built):
     import statsmodels.api as sm
 
-    from anora.stats.design import cj_data
     ctx = project_context_for(built)
     s = sp.spec(model="poisson", y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}],
                 c=[])
@@ -219,7 +218,6 @@ def test_poisson_predictions_by_the_delta_method(built):
 
 def test_residual_correlogram_is_moran_of_the_residuals(built):
     from anora.analysis.explore import band_moran
-    from anora.stats.design import cj_data
     ctx = project_context_for(built)
     s = sp.spec()
     d = more.correlogram_of(ctx, {"id": "r", "spec": s}, perms=99)
@@ -242,6 +240,22 @@ def test_dominance_of_a_test(built):
     with pytest.raises(ValueError, match="for OLS"):
         more.dominance_of(ctx, {"id": "p", "spec": {**s, "model": "poisson", "y": {"key": "n_shrines", "tf": "none"},
                                                      "x": [{"key": "lights", "tf": "none", "sign": "+"}], "c": []}})
+
+
+def test_regimes_of_a_test(built):
+    ctx = project_context_for(built)
+    s = sp.spec(c=[])
+    d = more.regimes_of(ctx, {"id": "g", "spec": s}, sp.TOP_KEY)
+    cj = cj_data(ctx, s, s["unit"])
+    X = np.column_stack(cj["X"][:1 + len(s["x"])])
+    g = ctx.group_of(sp.TOP_KEY, s["unit"])
+    for r in d["regimes"]:
+        m = np.array([g[int(i)] == r["id"] for i in cj["idx"]])
+        assert r["b"] == pytest.approx(np.linalg.lstsq(X[m], np.asarray(cj["y"])[m], rcond=None)[0].tolist())
+    k = len(d["terms"])
+    assert d["joint"]["df"] == (len(d["regimes"]) - 1) * k and len(d["cols"]) == k and d["terms"][0]["role"] == "const"
+    with pytest.raises(ValueError, match="no hex groups"):
+        more.regimes_of(ctx, {"id": "g", "spec": s}, "hex")
 
 
 def test_poisson_dispersion(built):

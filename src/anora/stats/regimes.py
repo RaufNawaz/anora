@@ -1,0 +1,57 @@
+"""Spatial regimes: an OLS fit with every coefficient, the intercept included, free to differ across regimes (a
+province or district), and Chow's Wald tests that they do not, as spreg's OLS_Regimes reports them
+(constant_regi="many", cols2regi="all", one error variance): for each column, chi2(R - 1) on its R - 1
+differences from the first regime; jointly, chi2((R - 1) k). Covariance classical (s² = RSS / (n - R k)) or White's
+with spreg's n / (n - R k) scaling (robust="white", which is HC1). A small p says the fit differs between regimes, not why.
+"""
+from __future__ import annotations
+
+import numpy as np
+from scipy.stats import chi2
+
+
+def chow(y, X, regimes, vc: str = "classical") -> dict:
+    """y: n; X: n x k (the intercept first); regimes: n labels. Returns {labels, n_by, b: R x k, joint: {stat, df, p},
+    cols: [{stat, df, p}] per column}. ValueError for fewer than 2 regimes, a regime with no more units than k, or a
+    regime where X is rank-deficient."""
+    if vc not in ("classical", "white"):
+        raise ValueError(f"no covariance {vc!r}; the covariances are classical and white")
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    n, k = X.shape
+    labels, g = np.unique(np.asarray(regimes), return_inverse=True)
+    R = len(labels)
+    if R < 2:
+        raise ValueError("one regime: there is nothing to compare")
+    n_by = np.bincount(g, minlength=R)
+    for r in range(R):
+        if n_by[r] <= k or np.linalg.matrix_rank(X[g == r]) < k:
+            raise ValueError(f"regime {labels[r]} has {n_by[r]} units: too few to fit its own {k} coefficients")
+    Z = np.zeros((n, R * k))
+    for r in range(R):
+        Z[g == r, r * k:(r + 1) * k] = X[g == r]
+    ZtZi = np.linalg.inv(Z.T @ Z)
+    b = ZtZi @ (Z.T @ y)
+    e = y - Z @ b
+    if vc == "classical":
+        V = ZtZi * float(e @ e) / (n - R * k)
+    else:
+        S = Z * e[:, None]
+        V = ZtZi @ (S.T @ S) @ ZtZi * n / (n - R * k)
+
+    def wald(rows):
+        C = np.array(rows)
+        d = C @ b
+        stat = float(d @ np.linalg.solve(C @ V @ C.T, d))
+        return {"stat": stat, "df": len(rows), "p": float(chi2.sf(stat, len(rows)))}
+
+    def contrasts(j):
+        out = []
+        for r in range(1, R):
+            c = np.zeros(R * k)
+            c[j], c[r * k + j] = -1.0, 1.0
+            out.append(c)
+        return out
+
+    return {"labels": labels.tolist(), "n_by": n_by.tolist(), "b": b.reshape(R, k).tolist(),
+            "joint": wald([c for j in range(k) for c in contrasts(j)]), "cols": [wald(contrasts(j)) for j in range(k)]}

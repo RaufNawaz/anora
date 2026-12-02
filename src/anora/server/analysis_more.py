@@ -17,6 +17,11 @@
     GET  /api/analyses/{id}/dominance    {id, unit, n, fe, r2_base, r2_full, terms: [{key, tf, role, share,
                                          standardized}]}: each variable's Shapley share of an OLS test's R²
                                          (relaimpo's lmg); 409 for Poisson or more than 12 variables
+    GET  /api/analyses/{id}/regimes?group=province&vc=classical
+                                         {id, unit, n, no_group, fe, group, plural, vc, terms: [{key, tf, role}],
+                                         joint, cols: [{stat, df, p}], regimes: [{id, name, n, b}]}: the OLS test
+                                         with every coefficient free across the groups and Chow's Wald tests
+                                         (spreg's OLS_Regimes; its fixed effects left out); 409 for Poisson
     GET  /api/analyses/{id}/dispersion   {id, unit, n, k, df, fe, se, pearson, deviance: {stat, df, ratio, p},
                                          nb1: {dispersion, z, p}, nb2: {alpha, z, p}}: overdispersion checks of
                                          a Poisson test (Stata's estat gof, AER::dispersiontest); 409 for OLS
@@ -173,6 +178,16 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         e, ctx = current(id_)
         try:
             return _json(more.dominance_of(ctx, e))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/regimes")
+    def regimes(id_: str, group: str, vc: str = "classical"):
+        if vc not in ("classical", "white"):
+            raise HTTPException(422, detail="vc: classical or white")
+        e, ctx = current(id_)
+        try:
+            return _json(more.regimes_of(ctx, e, group, vc))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 
