@@ -77,7 +77,9 @@ class Blind:
             hit = parts[4] if parts[4] in blinded else parts[2] if parts[4] == "value" and parts[2] in blinded else None
             return None if hit is None else msg.format(hit)
         if method == "GET" and parts[1:] in (["explore"], ["lisa"]):
-            hit = sorted({(query or {}).get("x"), (query or {}).get("y")} & blinded)
+            q = query or {}
+            cs = {v.partition(":")[0] for v in q.get("c", "").split(",")}
+            hit = sorted(({q.get("x"), q.get("y")} | cs) & blinded)
             return msg.format(", ".join(hit)) if hit else None
         if method == "GET" and len(parts) == 4 and parts[1] == "analyses" and parts[3] == "data.csv":
             return msg.format("every variable at the unit, the planned outcomes among them,")

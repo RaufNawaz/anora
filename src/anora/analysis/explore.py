@@ -86,7 +86,33 @@ def summary(vals: list[float | None]) -> dict:
                 "bins": [{"lo": float(lo), "hi": float(hi), "n": int(n)} for lo, hi, n in zip(edges[:-1], edges[1:], counts)]}
 
 
-def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None = None, tf_y: str = "none") -> dict:
+def binned(x, y, W=None, J: int | None = None) -> list[dict]:
+    """A binned scatter (Cattaneo, Crump, Farrell and Feng 2024, "On binscatter"): J bins of x at its quantiles
+    (default min(20, n // 10), at least 2), and in each the mean of y. With controls W (n x m), each bin's point is
+    beta_b + mean(W) gamma from one regression of y on the bin indicators and W, the adjustment the paper shows is
+    right; residualising x and y on W first is not. Ties can merge bins; a bin with no unit is left out."""
+    x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+    n = len(x)
+    J = J or max(2, min(20, n // 10))
+    edges = np.unique(np.quantile(x, np.linspace(0, 1, J + 1)))
+    if len(edges) < 2:
+        return []
+    b = np.clip(np.searchsorted(edges, x, side="right") - 1, 0, len(edges) - 2)
+    used = np.unique(b)
+    D = (b[:, None] == used[None, :]).astype(np.float64)
+    if W is not None and np.asarray(W).size:
+        W = np.asarray(W, dtype=np.float64).reshape(n, -1)
+        coef = np.linalg.lstsq(np.hstack([D, W]), y, rcond=None)[0]
+        point = coef[: len(used)] + W.mean(axis=0) @ coef[len(used):]
+    else:
+        point = (D.T @ y) / D.sum(axis=0)
+    return [{"lo": float(edges[k]), "hi": float(edges[k + 1]), "x": float(x[b == k].mean()), "y": float(v),
+             "n": int((b == k).sum())} for k, v in zip(used, point, strict=True)]
+
+
+def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None = None, tf_y: str = "none",
+            c: list[tuple[str, str]] | None = None) -> dict:
+    """c: controls (key, transform) for the binned scatter only; the pairs, r and rho stay unadjusted."""
     t = ctx.tables.get(unit)
     xs = column(ctx, unit, x, tf_x)
     out = {"unit": unit, "units": ctx.unitn.get(unit, unit), "n_units": len(t.ids), "note": NOTE,
@@ -96,12 +122,18 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
     ys = column(ctx, unit, y, tf_y)
     both = [i for i in range(len(xs)) if xs[i] is not None and ys[i] is not None]
     px, py = np.array([xs[i] for i in both]), np.array([ys[i] for i in both])
+    cs = [column(ctx, unit, k, tf) for k, tf in c or []]
+    full = [j for j, i in enumerate(both) if all(col[i] is not None for col in cs)]
+    W = np.array([[col[both[j]] for col in cs] for j in full]).reshape(len(full), len(cs))
     r = float(np.corrcoef(px, py)[0, 1]) if len(both) > 2 and px.std() > 0 and py.std() > 0 else None
     rho = spearman(list(px), list(py)) if r is not None else None
     r, rho = (v if v is not None and math.isfinite(v) else None for v in (r, rho))
     return out | {"y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label, **summary(ys)},
                   "pairs": [{"id": t.ids[i], "name": t.names[i], "x": xs[i], "y": ys[i]} for i in both],
-                  "n_pairs": len(both), "r": r, "rho": rho}
+                  "n_pairs": len(both), "r": r, "rho": rho,
+                  "binned": binned(px[full], py[full], W) if len(full) >= 4 else [],
+                  "binned_controls": [{"key": k, "tf": tf, "label": ctx.variables[k].label} for k, tf in c or []],
+                  "binned_n": len(full)}
 
 
 def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,

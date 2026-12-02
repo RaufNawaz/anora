@@ -1,8 +1,10 @@
 """Exploration (a project only; anora.analysis.explore):
 
-    GET /api/explore?unit=U&x=K[&tfx=TF][&y=K2][&tfy=TF]   one variable's summary and histogram at a unit, or two
-                                                           variables' pairs with Pearson's r and Spearman's rho;
-                                                           no p-value. 422 for an unknown unit, variable or
+    GET /api/explore?unit=U&x=K[&tfx=TF][&y=K2][&tfy=TF][&c=K3[:TF],...]
+                                                           one variable's summary and histogram at a unit, or two
+                                                           variables' pairs with Pearson's r and Spearman's rho and
+                                                           a binned scatter (adjusted for the controls c); no
+                                                           p-value. 422 for an unknown unit, variable or
                                                            transform; 403 for a planned outcome while blinded.
     GET /api/lisa?unit=U&x=K[&tf=TF][&weights=contig|knn][&k=6][&perms=999][&seed=1][&alpha=0.05][&adjust=fdr]
         [&stat=moran|gi]                                   local Moran's I clusters or Getis-Ord Gi* hot spots (anora.analysis.explore.lisa);
@@ -34,8 +36,9 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
             raise HTTPException(422, detail=str(e)) from None
 
     @app.get("/api/explore")
-    def explore(unit: str, x: str, tfx: str = "none", y: str | None = None, tfy: str = "none"):
-        return answer(ex.explore, unit, x, tfx, y or None, tfy)
+    def explore(unit: str, x: str, tfx: str = "none", y: str | None = None, tfy: str = "none", c: str = ""):
+        cs = [(k, tf or "none") for k, _, tf in (v.partition(":") for v in c.split(",") if v)]
+        return answer(ex.explore, unit, x, tfx, y or None, tfy, cs)
 
     @app.get("/api/lisa")
     def lisa(unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,

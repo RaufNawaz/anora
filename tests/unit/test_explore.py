@@ -68,6 +68,9 @@ def test_server_and_blinding(root, tmp_path):
         assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines&y=welfare").status_code == 403
         assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines").status_code == 200
         assert c.get(f"/api/lisa?unit={sp.FINE_KEY}&x=welfare").status_code == 403
+        assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines&y=lights&c=welfare:z").status_code == 403
+        r = c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines&tfx=log1p&y=lights&c=population")
+        assert r.status_code == 200 and r.json()["binned_controls"][0]["key"] == "population", r.text
         r = c.get(f"/api/lisa?unit={sp.FINE_KEY}&x=n_shrines&tf=log1p&perms=199")
         assert r.status_code == 200 and sum(r.json()["counts"].values()) == r.json()["n"]
         assert c.get(f"/api/lisa?unit={sp.FINE_KEY}&x=n_shrines&adjust=holm").status_code == 422
@@ -98,3 +101,31 @@ def test_hot_spots(built):
     assert sum(g["counts"].values()) == g["n"] and all("z" in r for r in g["rows"])
     with pytest.raises(ex.ExploreError, match="no statistic"):
         ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="geary")
+
+
+def test_binned_scatter_and_its_covariate_adjustment():
+    rng = np.random.default_rng(0)
+    n = 2000
+    w = rng.normal(size=n)
+    x = w + rng.normal(size=n)
+    y = x + 2 * w + rng.normal(size=n)                   # the slope on x, w held fixed, is 1
+    raw = ex.binned(x, y)
+    assert len(raw) == 20 and sum(b["n"] for b in raw) == n
+    first = raw[0]
+    inb = (x >= first["lo"]) & (x < first["hi"])
+    assert first["y"] == pytest.approx(y[inb].mean()) and first["n"] == inb.sum()
+    slope = lambda bins: np.polyfit([b["x"] for b in bins], [b["y"] for b in bins], 1)[0]
+    adj = ex.binned(x, y, w[:, None])
+    assert slope(raw) == pytest.approx(2.0, abs=0.2) and slope(adj) == pytest.approx(1.0, abs=0.15)
+    D = np.array([[(x[i] >= b["lo"]) and (x[i] < b["hi"] or k == len(adj) - 1) for k, b in enumerate(adj)]
+                  for i in range(n)], dtype=float)
+    coef = np.linalg.lstsq(np.hstack([D, w[:, None]]), y, rcond=None)[0]
+    assert [b["y"] for b in adj] == pytest.approx(list(coef[:-1] + w.mean() * coef[-1]))
+    assert ex.binned(np.ones(10), np.arange(10.0)) == []
+
+
+def test_explore_carries_the_binned_scatter(built):
+    ctx = project_context_for(built)
+    r = ex.explore(ctx, sp.FINE_KEY, "n_shrines", "log1p", "welfare", c=[("lights", "none")])
+    assert r["binned"] and r["binned_controls"][0]["key"] == "lights" and r["binned_n"] <= r["n_pairs"]
+    assert "binned" not in ex.explore(ctx, sp.FINE_KEY, "welfare")

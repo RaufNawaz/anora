@@ -363,20 +363,22 @@ class Project:
         from anora.analysis.log import parse_id, set_hidden
         return set_hidden(self.folder, parse_id(id_), hidden)
 
-    def explore(self, x, y=None, *, unit: str | None = None) -> dict:
+    def explore(self, x, y=None, *, unit: str | None = None, controls=()) -> dict:
         """One variable's distribution at a unit, or two against each other (anora.analysis.explore): n, missing,
         mean, sd, quartiles, histogram bins; with y, every unit's pair, Pearson's r and Spearman's rho. No p-value.
-        Each variable is a key or (key, transform). Refused for an outcome the plan blinds, as the app refuses it."""
+        Each variable is a key or (key, transform); controls (the same) adjust only the binned scatter. Refused for an
+        outcome the plan blinds, as the app refuses it."""
         from anora.analysis import explore as ex
         from anora.analysis import prereg as pr
         ctx, _ = self._cache().get()
         (kx, tx), (ky, ty) = [((v, "none") if isinstance(v, str) or v is None else tuple(v)) for v in (x, y)]
-        hit = sorted({kx, ky} & set(pr.state(self.folder)["blinded"]))
+        cs = [(v, "none") if isinstance(v, str) else tuple(v) for v in controls]
+        hit = sorted(({kx, ky} | {k for k, _ in cs}) & set(pr.state(self.folder)["blinded"]))
         if hit:
             raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
         unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
         try:
-            return ex.explore(ctx, unit, kx, tx, ky, ty)
+            return ex.explore(ctx, unit, kx, tx, ky, ty, cs)
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
 
