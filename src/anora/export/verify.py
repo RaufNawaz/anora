@@ -40,6 +40,7 @@ from anora.external import find_rscript, find_stata, rscript_places, stata_place
 from anora.external import run_stata as stata_batch
 
 MANIFEST = "MANIFEST.sha256"
+MAX_UNZIPPED = 4 * 2**30          # bytes a package .zip may unpack to
 LANGS = ("stata", "r", "python")
 EXT = {"stata": "do", "r": "R", "python": "py"}
 NAME = {"stata": "Stata", "r": "R", "python": "Python"}
@@ -247,8 +248,13 @@ def _root(folder: Path) -> Path:
 
 
 def _extract(zp: Path, into: Path) -> None:
-    """Every member, refusing absolute paths, .. and links (a package never has them)."""
+    """Every member, refusing absolute paths, .. and links (a package never has them), and a zip that would unpack
+    to more than MAX_UNZIPPED bytes (zipfile reads no more of a member than the size its header gives)."""
     with zipfile.ZipFile(zp) as z:
+        total = sum(m.file_size for m in z.infolist())
+        if total > MAX_UNZIPPED:
+            raise VerifyError(f"{zp.name} would unpack to {total / 2**30:.1f} GiB, more than {MAX_UNZIPPED / 2**30:g} "
+                              "GiB; not opened")
         for m in z.infolist():
             p = Path(m.filename)
             if p.is_absolute() or ".." in p.parts or m.filename.startswith(("/", "\\")) or (m.external_attr >> 28) == 0xA:

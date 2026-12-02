@@ -115,3 +115,12 @@ def test_cli(built, tmp_path, capsys):
     assert cli.main(["verify", str(built[1]), "--lang", "python", "--out", str(out)]) == 0
     assert "Nothing failed." in capsys.readouterr().out and out.read_text(encoding="utf-8").startswith("# Verification")
     assert cli.main(["verify", str(tmp_path / "nowhere")]) != 0
+
+
+def test_a_zip_too_large_unpacked_is_refused(tmp_path, monkeypatch):
+    zp = tmp_path / "big.zip"
+    with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("pkg/README.md", "x" * 10_000)                 # compresses to almost nothing
+    monkeypatch.setattr(vf, "MAX_UNZIPPED", 5_000)
+    with pytest.raises(vf.VerifyError, match="would unpack to"):
+        vf.verify(zp, PY)
