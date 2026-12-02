@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Entry, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Entry, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -258,6 +258,53 @@ export function LmTestsPart(props: { e: Entry }) {
         {d.isolates ? `, ${count(d.isolates)} without a neighbour` : ""}. The robust forms hold when the other
         process is also present; together they suggest a spatial lag or error model to try. They estimate none, and
         they say nothing about cause.</p>
+    </>
+  );
+}
+
+/** VIF, Breusch-Pagan, Jarque-Bera and RESET of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
+export function DiagnosticsPart(props: { e: Entry; label: (key: string) => string }) {
+  const [d, setD] = useState<Diagnostics | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    api.diagnostics(props.e.id).then(setD).catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Computing…" : "VIF, heteroskedasticity, normality and RESET"}</button></div>;
+  const rows: [string, string, string, Num][] = [
+    ["Breusch–Pagan (Koenker), constant variance", fn(d.bp.stat, 3), `χ²(${d.bp.df})`, d.bp.p],
+    ["Jarque–Bera, normal residuals", fn(d.jb.stat, 3), "χ²(2)", d.jb.p],
+  ];
+  if (d.reset) rows.push(["RESET (ŷ², ŷ³, ŷ⁴), functional form", fn(d.reset.stat, 3), `F(${d.reset.df[0]}, ${d.reset.df[1]})`, d.reset.p]);
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Variable</th><th scope="col">Role</th><th scope="col">VIF</th></tr></thead>
+          <tbody>{d.terms.map((t) => (
+            <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+              <td>{t.role === "x" ? "explanatory" : "control"}</td>
+              <td className="num">{t.vif === null ? "collinear" : fn(t.vif, 2)}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Check (null hypothesis)</th><th scope="col">Statistic</th><th scope="col">Distribution</th><th scope="col">p</th></tr></thead>
+          <tbody>{rows.map(([t, s, df, p]) => (
+            <tr key={t}><th scope="row">{t}</th><td className="num">{s}</td><td className="num">{df}</td><td className="num">{fp(p)}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">As Stata's estat vif, hettest (rhs iid) and ovtest report them, on the test's {count(d.n)} units
+        {d.fe ? ", the fixed effects held fixed" : ""}. A VIF above 10 is a common flag for collinearity. A small p says
+        an assumption of plain OLS looks strained here; it does not say what to change, and none of these checks
+        speaks to cause.</p>
     </>
   );
 }

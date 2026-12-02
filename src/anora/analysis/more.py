@@ -29,6 +29,7 @@ from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
 from anora.stats.design import cj_data
+from anora.stats.diagnostics import diagnostics
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.run import bh, head_p, hyp_key, valid_spec
 
@@ -103,6 +104,24 @@ def lm_of(ctx: Context, e: dict) -> dict:
                     pass                    # undefined under those neighbours: left out
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "k": d["k"], "w": nbw["w"],
             "isolates": sum(1 for a in nbw["nb"] if not a), "tests": lm_tests(d["y"], X, nbw["nb"]), "others": others}
+
+
+def diagnostics_of(ctx: Context, e: dict) -> dict:
+    """The specification checks of an OLS test (anora.stats.diagnostics), refitted on its own units: a VIF for
+    each explanatory variable and control, Breusch-Pagan on them, Jarque-Bera and RESET. ValueError for a
+    Poisson test or one that cannot be refitted."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the specification checks are for OLS; this test is Poisson")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    r = diagnostics(d["y"], X, len(terms))
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "k": d["k"], "fe": bool(d.get("nFe")),
+            "terms": [{**t, "vif": v} for t, v in zip(terms, r.pop("vif"), strict=True)], **r}
 
 
 def std_resid(resid: list) -> list:

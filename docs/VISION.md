@@ -91,7 +91,7 @@ absorbing fixed effects (the design is still n x k: at India's size, 600,000 x 7
 the outcome blinded; since 2026-12-02 also local Moran's I clusters, Gi* hot spots, the Moran scatterplot and a binned
 scatter adjusted as Cattaneo et al. 2024 show), 10 (`anora review`), 11 (referee rounds). After an OLS test, LM tests
 for a spatial lag or error (checked against spreg on Columbus) say which spatial model to try; estimating one (lag,
-error, Durbin, with impacts) is not built: it is a new model in the log, a decision. The rest wait for the decisions above.
+error, Durbin, with impacts) is not built: it is a new model in the log, a decision. VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET (as Stata's estat; checked against statsmodels) are on request too, outside the logged result. The rest wait for the decisions above.
 
 ## Tensions, named
 

@@ -8,6 +8,9 @@
                                          rlm_lag, sarma: {stat, df, p}}, others: [{w, isolates, tests}]}: the
                                          LM tests for a spatial lag or error process (anora.spatial.lmtests),
                                          and at a polygon level under other neighbours; 409 for Poisson
+    GET  /api/analyses/{id}/diagnostics  {id, unit, n, k, fe, terms: [{key, tf, role, vif}], bp, jb, reset:
+                                         {stat, df, p}}: VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET
+                                         of an OLS test (anora.stats.diagnostics); 409 for Poisson
     POST /api/analyses/{id}/every-unit   {job}: the test at every unit where it can run, each logged as a
                                          re-run (maupOf = id) and counted in Benjamini-Hochberg; the job's
                                          result is {of, ids, rows, note}
@@ -121,6 +124,14 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         e, ctx = current(id_)
         try:
             return _json(more.lm_of(ctx, e))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/diagnostics")
+    def diagnostics(id_: str):
+        e, ctx = current(id_)
+        try:
+            return _json(more.diagnostics_of(ctx, e))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

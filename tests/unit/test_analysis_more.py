@@ -108,9 +108,12 @@ def test_lm_tests_for_spatial_dependence(client):
     S0 = d["n"] - d["isolates"]
     assert d["tests"]["lm_error"]["stat"] == pytest.approx((S0 * e["moran"]["I"]) ** 2 / T, rel=1e-9)
     assert c.get("/api/analyses/99/lm").status_code == 404
+    dg = c.get(f"/api/analyses/{i}/diagnostics").json()
+    assert dg["n"] == 36 and [t["role"] for t in dg["terms"]] == ["x"] * len(sp.spec()["x"]) + ["c"] * len(sp.spec()["c"])
+    assert 0 <= dg["bp"]["p"] <= 1 and dg["reset"]["df"][0] == 3
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
-    for part in ("lm", "units"):                                       # the outcome is blinded now
+    for part in ("lm", "units", "diagnostics"):                        # the outcome is blinded now
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
