@@ -92,3 +92,23 @@ def test_ties_are_counted_in_both_tails():
     x[::3] = 1.0
     low = local_moran(x, ring(30))
     assert low["p"][0] > 0.1 and (low["cluster"] == "ns").all()
+
+
+def test_local_geary_matches_esda():
+    """esda 2.10 Geary_Local on a 7 x 6 queen lattice (esda_geary.json); then the labels as GeoDa's."""
+    import json
+    from pathlib import Path
+
+    from anora.spatial.lisa import local_geary
+    d = json.loads((Path(__file__).parent / "esda_geary.json").read_text(encoding="utf-8"))
+    r = local_geary(d["x"], d["nb"], perms=199, seed=1, adjust="none")
+    assert np.allclose(r["c"], d["c"], rtol=1e-12)
+    z = (np.array(d["x"]) - np.mean(d["x"])) / np.std(d["x"])
+    for i, cl in enumerate(r["cluster"]):
+        if cl in ("HH", "LL", "OP"):
+            assert r["c"][i] < np.mean(r["c"]) and r["p"][i] <= 0.05
+            assert (cl == "HH") == (z[i] > 0 and r["lag"][i] > 0) and (cl == "LL") == (z[i] < 0 and r["lag"][i] < 0)
+        elif cl == "NEG":
+            assert r["c"][i] > np.mean(r["c"])
+    assert {"HH", "LL"} & set(r["cluster"])                          # the trend makes like neighbours
+    assert local_geary(d["x"], d["nb"], perms=199, seed=1, adjust="none")["p"].tolist() == r["p"].tolist()

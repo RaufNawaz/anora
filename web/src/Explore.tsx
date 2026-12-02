@@ -4,7 +4,7 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type Variables } from "./api";
+import { api, type CjUnit, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count } from "./format";
@@ -284,11 +284,16 @@ const LISA_ROWS: { c: LisaCluster; step: number; text: string }[] = [
 const GI_ROWS: { c: LisaCluster; step: number; text: string }[] = [
   { c: "hot", step: 5, text: "Hot spot" }, { c: "ns", step: 3, text: "Not significant" }, { c: "cold", step: 1, text: "Cold spot" },
 ];
-const rowsOf = (d: Lisa) => (d.stat === "gi" ? GI_ROWS : LISA_ROWS);
-const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*" };
+const GEARY_ROWS: { c: LisaCluster; step: number; text: string }[] = [
+  { c: "HH", step: 5, text: "High among high (HH)" }, { c: "OP", step: 4, text: "Other like neighbours" },
+  { c: "ns", step: 3, text: "Not significant" }, { c: "NEG", step: 2, text: "Unlike its neighbours" },
+  { c: "LL", step: 1, text: "Low among low (LL)" },
+];
+const rowsOf = (d: Lisa) => (d.stat === "gi" ? GI_ROWS : d.stat === "geary" ? GEARY_ROWS : LISA_ROWS);
+const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*", geary: "Local Geary c" };
 const method = (d: Lisa) => d.stat === "gi"
   ? `${STAT_TEXT.gi} z-scores, ${ADJUST_TEXT[d.adjust]} normal p ≤ ${d.alpha}`
-  : `${STAT_TEXT.moran}, ${count(d.perms ?? 0)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`;
+  : `${STAT_TEXT[d.stat]}, ${count(d.perms ?? 0)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`;
 const ADJUST_TEXT = { fdr: "Benjamini–Hochberg adjusted", bonferroni: "Bonferroni adjusted", none: "unadjusted" };
 
 function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
@@ -307,7 +312,7 @@ function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
 /** Local Moran's I of the variable (GET /api/lisa): asked for, not run on every pick (a thousand permutations). */
 function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds?: (k: KindsMap) => void; announce: (t: string) => void }) {
   const [d, setD] = useState<Lisa | null>(null);
-  const [stat, setStat] = useState<"moran" | "gi">("moran");
+  const [stat, setStat] = useState<LisaStat>("moran");
   /** Contiguity, or the k nearest centroids (a polygon level only; hexagons are always ring-1 neighbours). */
   const [weights, setWeights] = useState<"contig" | "knn4" | "knn6" | "knn8">("contig");
   const [busy, setBusy] = useState(false);
@@ -329,7 +334,8 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds
       if (n !== asked.current) return;
       setD(r);
       props.announce(r.stat === "gi" ? `${count(r.counts.hot ?? 0)} hot spots, ${count(r.counts.cold ?? 0)} cold spots.`
-        : `Clusters found: ${count(r.counts.HH ?? 0)} high among high, ${count(r.counts.LL ?? 0)} low among low.`);
+        : `Clusters found: ${count(r.counts.HH ?? 0)} high among high, ${count(r.counts.LL ?? 0)} low among low`
+          + (r.stat === "geary" ? `, ${count(r.counts.NEG ?? 0)} unlike their neighbours.` : "."));
     } catch (e) {
       if (n === asked.current) setError(capitalise((e as Error).message));
     } finally {
@@ -345,9 +351,10 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds
       <h4 id="ex-lisa-title">Clusters and hot spots</h4>
       <div className="field">
         <label htmlFor="ex-lisa-stat">Statistic</label>
-        <select id="ex-lisa-stat" value={stat} onChange={(e) => setStat(e.target.value as "moran" | "gi")}>
+        <select id="ex-lisa-stat" value={stat} onChange={(e) => setStat(e.target.value as LisaStat)}>
           <option value="moran">Local Moran’s I: clusters and outliers</option>
           <option value="gi">Getis-Ord Gi*: hot and cold spots</option>
+          <option value="geary">Local Geary c: like and unlike neighbours</option>
         </select>
       </div>
       {props.unit.level !== null && (
@@ -478,12 +485,13 @@ function binsText(d: Exploration): string {
 
 function saveLisa(d: Lisa) {
   const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const cols = d.stat === "gi" ? ["z", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
+  const cols = d.stat === "gi" ? ["z", "p", "p_adj", "cluster"] as const
+    : d.stat === "geary" ? ["lag", "c", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
   const head = ["id", "name", termName(d.label, d.tf), ...cols].map(q).join(",");
   const rows = d.rows.map((r) => [r.id, r.name, r.value, ...cols.map((c) => r[c] ?? "")].map((v) => q(String(v))).join(","));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([[head, ...rows].join("\n") + "\n"], { type: "text/csv" }));
-  a.download = `${d.stat === "gi" ? "hotspots" : "lisa"}-${d.key}-${d.unit}.csv`;
+  a.download = `${d.stat === "gi" ? "hotspots" : d.stat === "geary" ? "geary" : "lisa"}-${d.key}-${d.unit}.csv`;
   a.click();
   window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
 }

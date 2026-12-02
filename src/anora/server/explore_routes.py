@@ -16,7 +16,7 @@
                                                            in a planned OLS test (anora.analysis.power); reads no
                                                            outcome, so it answers while the plan blinds one.
     GET /api/lisa?unit=U&x=K[&tf=TF][&weights=contig|knn][&k=6][&perms=999][&seed=1][&alpha=0.05][&adjust=fdr]
-        [&stat=moran|gi]                                   local Moran's I clusters or Getis-Ord Gi* hot spots (anora.analysis.explore.lisa);
+        [&stat=moran|gi|geary]                                   local Moran's I clusters or Getis-Ord Gi* hot spots (anora.analysis.explore.lisa);
                                                            422 and 403 as above.
 """
 from __future__ import annotations

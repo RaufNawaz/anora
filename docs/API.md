@@ -66,7 +66,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.describe(keys, unit=)` | each variable's n, missing, mean, sd, min, quartiles and max (Stata's summarize); refused for a blinded outcome | nothing |
 | `.power(x, controls=(), unit=, fe=, alpha=0.05, power=0.8)` | the smallest association each explanatory variable of a planned OLS test could detect, in SD per SD; reads no outcome; optimistic for neighbouring units | nothing |
 | `.correlations(keys, unit=)` | Pearson's r of every pair of 2 to 30 variables, with each pair's count; no p-value; refused for a blinded outcome | nothing |
-| `.lisa(x, unit=, stat="moran" or "gi", weights=, k=, perms=, seed=, alpha=, adjust=)` | local Moran's I clusters (conditional-permutation pseudo p) or Getis-Ord Gi* hot spots, adjusted across units (BH by default); descriptive | nothing |
+| `.lisa(x, unit=, stat="moran", "gi" or "geary", weights=, k=, perms=, seed=, alpha=, adjust=)` | local Moran's I clusters (conditional-permutation pseudo p), Getis-Ord Gi* hot spots or local Geary c (Anselin 2019), adjusted across units (BH by default); descriptive | nothing |
 | `.hide(id, hidden=True)` | hide a test or show it again (an appended event; still counted) | analyses/log.jsonl |
 | `.log()`, `.bh()`, `.flags(id)` (an id is "author-n", or a number in a log from before v2) | the log, Benjamini-Hochberg over it, a test's warnings | nothing |
 | `.code(id, lang)`, `.run_local(id, lang)` | the generated Stata, R or Python; `anora run` | analyses/runs/ (run_local) |

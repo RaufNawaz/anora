@@ -117,7 +117,10 @@ def test_hot_spots(built):
     assert g["stat"] == "gi" and set(g["counts"]) == {"hot", "cold", "ns", "isolate"} and "perms" not in g
     assert sum(g["counts"].values()) == g["n"] and all("z" in r for r in g["rows"])
     with pytest.raises(ex.ExploreError, match="no statistic"):
-        ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="geary")
+        ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="getis")
+    gc = ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="geary", perms=199)
+    assert set(gc["counts"]) == {"HH", "LL", "OP", "NEG", "ns", "isolate"} and sum(gc["counts"].values()) == gc["n"]
+    assert all("c" in r for r in gc["rows"]) and "not why" in gc["note"]
 
 
 def test_binned_scatter_and_its_covariate_adjustment():

@@ -19,6 +19,12 @@ include the unit itself, W_i = k_i + 1 = S1_i, and
 with xbar and S = sqrt(sum x^2 / n - xbar^2) over all n units. Gi* is a z-score; its two-sided normal p is
 adjusted across the units as above. Positive and significant: a hot spot; negative: a cold spot.
 
+Local Geary (Anselin 2019): with z standardised by the population standard deviation and row-standardised weights,
+    c_i = sum_{j in N(i)} w_ij (z_i - z_j)^2                    (esda.Geary_Local; GeoDa)
+small where a unit is like its neighbours. Its pseudo p comes from the same conditional permutations, folded as
+above. A significant unit with c_i below the mean of c is positive association, labelled as GeoDa does: HH
+(z_i and its neighbours' mean both above 0), LL (both below) or OP (other positive); above the mean it is NEG.
+
 Descriptive: a cluster says where similar values are near each other, not why.
 """
 from __future__ import annotations
@@ -48,21 +54,58 @@ def local_moran(x, nb: list[list[int]], perms: int = 999, seed: int = 1, alpha: 
     lag = np.array([z[a].mean() if len(a) else np.nan for a in nb])
     I = z * lag / m2 if m2 > 0 else np.full(n, np.nan)
     quad = np.where(~has, None, np.where(z >= 0, np.where(lag >= 0, "HH", "HL"), np.where(lag < 0, "LL", "LH")))
-    p = np.full(n, np.nan)
-    kmax = int(deg.max()) if n else 0
-    if m2 > 0 and kmax and kmax < n:
-        rng = np.random.default_rng(seed)
-        draws = np.stack([rng.choice(n - 1, kmax, replace=False) for _ in range(perms)])       # perms x kmax
-        for i in np.nonzero(has)[0]:
-            j = draws[:, : deg[i]]
-            j = j + (j >= i)                                         # skip unit i itself
-            sim = z[i] * z[j].mean(axis=1) / m2
-            tol = 1e-12 * max(1.0, abs(I[i]))            # a draw equal to what is seen counts in both tails
-            ge, le = int((sim >= I[i] - tol).sum()), int((sim <= I[i] + tol).sum())
-            p[i] = (min(ge, le) + 1) / (perms + 1)
+    p = _pseudo_p(I, deg, perms, seed, lambda i, j: z[i] * z[j].mean(axis=1) / m2) if m2 > 0 else np.full(n, np.nan)
     p_adj, ok = _adjusted(p, adjust)
     cluster = np.where(~has, "isolate", np.where(ok & (p_adj <= alpha), quad, "ns"))
     return {"I": I, "lag": lag, "p": p, "p_adj": p_adj, "quadrant": quad, "cluster": cluster}
+
+
+def _pseudo_p(stat, deg, perms: int, seed: int, sim_of):
+    """Folded conditional-permutation pseudo p of each unit's stat: unit i's neighbours redrawn from the other
+    n - 1 units, one shared table of draws; sim_of(i, j) gives the perms simulated values from drawn positions j."""
+    n = len(stat)
+    p = np.full(n, np.nan)
+    kmax = int(deg.max()) if n else 0
+    if not kmax or kmax >= n:
+        return p
+    rng = np.random.default_rng(seed)
+    draws = np.stack([rng.choice(n - 1, kmax, replace=False) for _ in range(perms)])       # perms x kmax
+    for i in np.nonzero(deg > 0)[0]:
+        j = draws[:, : deg[i]]
+        j = j + (j >= i)                                         # skip unit i itself
+        sim = sim_of(i, j)
+        tol = 1e-12 * max(1.0, abs(stat[i]))             # a draw equal to what is seen counts in both tails
+        ge, le = int((sim >= stat[i] - tol).sum()), int((sim <= stat[i] + tol).sum())
+        p[i] = (min(ge, le) + 1) / (perms + 1)
+    return p
+
+
+def local_geary(x, nb: list[list[int]], perms: int = 999, seed: int = 1, alpha: float = 0.05,
+                adjust: str = "fdr") -> dict:
+    """Local Geary c of each unit (NaN for isolates), its lag (the neighbours' mean standardised value), pseudo p,
+    p_adj and cluster: HH, LL, OP (other positive), NEG, ns or isolate."""
+    if adjust not in ADJUST:
+        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    if not isinstance(perms, int) or not 99 <= perms <= 99999:
+        raise ValueError("perms: a whole number from 99 to 99999")
+    x = np.asarray(x, dtype=np.float64)
+    n = len(x)
+    sd = x.std()
+    z = (x - x.mean()) / sd if sd > 0 else np.zeros(n)
+    deg = np.array([len(a) for a in nb])
+    has = deg > 0
+    c = np.array([((z[i] - z[a]) ** 2).mean() if len(a) else np.nan for i, a in enumerate(nb)])
+    lag = np.array([z[a].mean() if len(a) else np.nan for a in nb])
+    p = (_pseudo_p(c, deg, perms, seed, lambda i, j: ((z[i] - z[j]) ** 2).mean(axis=1)) if sd > 0
+         else np.full(n, np.nan))
+    p_adj, ok = _adjusted(p, adjust)
+    sig = ok & (p_adj <= alpha)
+    mean_c = np.nanmean(c) if has.any() else np.nan
+    with np.errstate(invalid="ignore"):
+        pos = c < mean_c
+        kind = np.where(pos, np.where((z > 0) & (lag > 0), "HH", np.where((z < 0) & (lag < 0), "LL", "OP")), "NEG")
+    cluster = np.where(~has, "isolate", np.where(sig, kind, "ns"))
+    return {"c": c, "lag": lag, "p": p, "p_adj": p_adj, "cluster": cluster}
 
 
 def _adjusted(p, adjust: str):
