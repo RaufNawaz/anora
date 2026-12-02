@@ -9,8 +9,8 @@ import { capitalise, count, plural } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import "./outputs.css";
 
-type Fmt = "tex" | "md" | "docx" | "csv";
-const FMT_NAME: Record<Fmt, string> = { tex: "LaTeX", md: "Markdown", docx: "Word", csv: "CSV" };
+type Fmt = "tex" | "md" | "docx" | "csv" | "svg";
+const FMT_NAME: Record<Fmt, string> = { tex: "LaTeX", md: "Markdown", docx: "Word", csv: "CSV", svg: "SVG figure" };
 type Params = Record<string, string | boolean | undefined>;
 
 export default function PaperView(props: { log: Analyses; announce: (t: string) => void }) {
@@ -59,6 +59,9 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
 
       <Part what="table" title="Results table" formats={["tex", "md", "docx"]} shows={["tex", "md"]}
         params={{ ids, ci, stars }} blocked={ids ? null : "Choose at least one test."} announce={props.announce} />
+      <Part what="coefplot" title="Coefficient plot" formats={["svg", "csv"]} shows={[]}
+        params={{ ids }} blocked={ids ? null : "Choose at least one test."} announce={props.announce}
+        about="Each explanatory variable's logged estimate with its 95% interval under the test's own standard errors; rows from different outcomes or models are on different scales." />
       <Part what="sumstats" title="Summary statistics" formats={["tex", "md", "docx"]} shows={["tex", "md"]}
         params={{ ids }} blocked={ids && !ids.includes(",") ? null : "Choose exactly one test: the table describes its sample."}
         about="The outcome, explanatory variables and controls as the test entered them, over its units. Computed from the data, so refused if the data changed since the test ran."
