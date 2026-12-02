@@ -21,9 +21,13 @@ from anora.stats.context import Context
 from anora.stats.run import bh, run_spec, valid_spec
 
 LOG = Path("analyses") / "log.jsonl"
+# <id>.json: each run's per-unit fitted values and residuals. Not analyses/runs/, which holds only
+# runs of the generated code (anora.export packages every file there as one).
+UNITS = Path("analyses") / "units"
 _NONFINITE = {"NaN": math.nan, "Infinity": math.inf, "-Infinity": -math.inf}
-# One writer at a time: an append and a rewrite (set_hidden) must not interleave.
-_WRITE = threading.Lock()
+# One writer at a time: an append and a rewrite (set_hidden) must not interleave, and two queues
+# logging at once must not take the same id. Re-entrant: run_and_log holds it around append.
+_WRITE = threading.RLock()
 
 
 def entry_of(spec: dict, res: dict, id_, ts: str, data_id: str | None, maup_of=None, ctx=None) -> dict:
@@ -132,8 +136,28 @@ def _next_id(log: list[dict]) -> int:
     return 1 + max((e["id"] for e in log if isinstance(e.get("id"), int)), default=0)
 
 
-def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None) -> dict:
-    """Validate and run a specification at its unit and append the entry to the log.
+def units_path(project_dir, id_) -> Path:
+    return Path(project_dir) / UNITS / f"{id_}.json"
+
+
+def write_units(project_dir, id_, ctx: Context, unit: str, hidden: dict) -> dict:
+    """Save one run's per-unit values (run_spec's hidden arrays, by unit id) as
+    analyses/units/<id>.json, for the residual map and the residuals-against-fitted plot."""
+    ids = ctx.tables[unit].ids
+    out = {"id": id_, "unit": unit, "ids": [ids[int(f)] for f in hidden["idx"]],
+           "y": hidden["y"], "fitted": hidden["fitted"], "resid": hidden["resid"]}
+    p = units_path(project_dir, id_)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(_plain(out), separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8",
+                 newline="\n")
+    return out
+
+
+def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, maup_of=None,
+                info: dict | None = None) -> dict:
+    """Validate and run a specification at its unit and append the entry to the log, its per-unit
+    values to analyses/units/<id>.json. maup_of: the id of the test this re-runs at another
+    unit; info: the entry's ctx (how the run came about).
 
     Returns {"refused": message} for a specification valid_spec refuses (nothing is logged), else
     the logged entry (which holds "error" when the run itself failed, as the viewer logs it).
@@ -141,12 +165,16 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None) -
     msg = valid_spec(ctx, spec)
     if msg is not None:
         return {"refused": msg}
-    res = run_spec(ctx, spec, spec["unit"], True)
+    # A re-run at another unit skips the correlations and the fragility refits, as the viewer's record.
+    res = run_spec(ctx, spec, spec["unit"], maup_of is None)
     used = [v["key"] for v in [spec["y"], *spec["x"], *spec["c"]]] + list(spec.get("composite") or [])
     if spec.get("exposure"):
         used.append(spec["exposure"])
     did = data_id(project_dir, [ctx.variables[k].layer or k for k in used if k != "composite"])
     ts = now or datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    e = entry_of(spec, res, _next_id(read_log(project_dir)), ts, did)
-    append(project_dir, e)
+    with _WRITE:
+        e = entry_of(spec, res, _next_id(read_log(project_dir)), ts, did, maup_of, info)
+        append(project_dir, e)
+    if "_" in res:
+        write_units(project_dir, e["id"], ctx, spec["unit"], res["_"])
     return e

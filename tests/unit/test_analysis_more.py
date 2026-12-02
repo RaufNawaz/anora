@@ -1,0 +1,317 @@
+"""The rest of the viewer's conjecture tools (anora.analysis.more, anora.analysis.flags, served by
+anora.server.analysis_more) on the made-up project of tests/synthetic_project.py: the per-unit
+residuals, the verdict's flags on crafted entries, the correlations, the same test at every unit
+(logged, counted in Benjamini-Hochberg), the specification curve (not logged, not counted), the log
+exported as CSV, Markdown and JSON, a JSON file re-run, and a test's unit data."""
+from __future__ import annotations
+
+import copy
+import csv
+import inspect
+import io
+import json
+import shutil
+
+import numpy as np
+import pandas as pd
+import pytest
+import synthetic_project as sp
+from fastapi.testclient import TestClient
+from test_conjecture_wording import _hits
+from test_server_analysis import BASE, W, make, run, wait
+
+from anora.analysis import flags as fl
+from anora.analysis import more
+from anora.analysis.context import project_context_for
+from anora.analysis.log import entry_of, read_log
+from anora.server import analysis_more
+from anora.server.app import create_app
+from anora.stats.curve import curve_specs
+from anora.stats.run import bh, hyp_key, run_spec
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    root = make(tmp_path_factory.mktemp("more"))
+    # Two variables at every level and on the grid (no recipe level: joined wherever their ids are), so
+    # the same test can run at more than one unit.
+    rng = np.random.default_rng(3)
+    cells = pd.read_parquet(root / "build" / "frame" / "crosswalk.parquet")["h3_id"].astype(str).tolist()
+    ids = [f"D{c}{r}" for c in range(6) for r in range(6)] + ["P0", "P1", "P2"] + cells
+    b = rng.normal(size=len(ids))
+    pd.DataFrame({"unit_id": ids, "a": 1 + 2 * b + rng.normal(size=len(ids)), "b": b}).to_parquet(
+        root / "build" / "layers" / "both.parquet", index=False)
+    return root
+
+
+@pytest.fixture
+def client(built, tmp_path):
+    root = tmp_path / "p"
+    shutil.copytree(built, root)
+    with TestClient(create_app(root, web_dist=tmp_path), base_url=BASE) as c:
+        yield root, c
+
+
+def done(c, r):
+    assert r.status_code == 200, r.text
+    j = wait(c, r.json()["job"])
+    assert j["state"] == "done", j
+    return j["result"]
+
+
+# ---- the residuals --------------------------------------------------------------------------------
+
+def test_units_are_kept_and_served(client):
+    root, c = client
+    i = run(c)
+    u = c.get(f"/api/analyses/{i}/units").json()
+    assert u["unit"] == sp.FINE_KEY and u["level"] == 2 and u["n"] == 36 == len(u["ids"])
+    want = run_spec(project_context_for(root), sp.spec(), sp.FINE_KEY, True)["_"]
+    ctx = project_context_for(root)
+    assert u["ids"] == [ctx.tables[sp.FINE_KEY].ids[int(f)] for f in want["idx"]]
+    assert u["resid"] == pytest.approx(list(want["resid"]), rel=1e-12)
+    assert u["fitted"] == pytest.approx(list(want["fitted"]), rel=1e-12)
+    assert np.allclose(np.array(u["y"]) - u["fitted"], u["resid"])
+    assert np.std(u["std"], ddof=1) == pytest.approx(1.0)
+    f = root / "analyses" / "units" / f"{i}.json"
+    assert f.is_file() and b"\r" not in f.read_bytes()
+    # A test logged before the file existed is refitted, the same.
+    f.unlink()
+    again = c.get(f"/api/analyses/{i}/units").json()
+    assert again["resid"] == pytest.approx(u["resid"], rel=1e-12) and f.is_file()
+    assert c.get("/api/analyses/99/units").status_code == 404
+    rec = root / "recipes" / "welfare.toml"
+    rec.write_text(rec.read_text(encoding="utf-8") + "# edited\n", encoding="utf-8", newline="\n")
+    r = c.get(f"/api/analyses/{i}/units")
+    assert r.status_code == 409 and "data changed" in r.json()["detail"]
+
+
+# ---- the flags ------------------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def base(built):
+    ctx = project_context_for(built)
+    s = sp.spec()
+    return ctx, entry_of(s, run_spec(ctx, s, sp.FINE_KEY, True), 1, "2026-12-01T00:00:00.000Z", "x")
+
+
+def keys(e, ctx=None, codebook=None):
+    return [f["key"] for f in fl.flags(e, ctx, codebook)]
+
+
+def test_flags_on_crafted_entries(base):
+    ctx, e0 = base
+    e = copy.deepcopy(e0)
+    x = e["terms"][1]
+    # A calm entry: nothing raised.
+    x.update(pR=0.01, pH=0.01, pK=[0.01] * 4, placebo={"p": 0.01, "capped": False})
+    e.update(moran={"I": 0.01, "EI": -0.03, "p": 0.6, "w": "contiguity"}, G=None, few=False,
+             distinct={"n_shrines": {"k": 30, "m": 36, "whole": True}})
+    e["frag"] = {"lev": {"h": 0.1, "mean": 0.08, "name": "District 00"},
+                 "top": {"name": "District 01", "D": 0.2,
+                         "fit": {"n": 35, "b": [t["b"] for t in e["terms"]], "p": [0.01] * 3}},
+                 "drop": {"skipped": "why"}, "lopo": []}
+    assert fl.flags(e, ctx) == []
+
+    def with_(**kw):
+        x2 = copy.deepcopy(e)
+        for k, v in kw.items():
+            x2[k] = v
+        return x2
+
+    cl = with_(spec={**e["spec"], "se": f"cl_{sp.TOP_KEY}"}, G=3)
+    got = fl.flags(cl, ctx)
+    assert got[0] == {"key": "few_clusters", "severity": "warning", "term": "n_shrines", "text":
+                      "Only 3 clusters: clustered SEs with fewer than about 30 clusters are unreliable and usually too "
+                      "small (Cameron, Gelbach and Miller 2008). Do not rest a conclusion on this p; a wild cluster "
+                      "bootstrap (Stata's boottest) is the standard remedy."}
+    few = fl.flags(with_(few=True, n=12, k=3), ctx)
+    assert few[0]["text"] == ("No p-value: 12 first-level administrative subdivision of the countrys leave 9 residual "
+                              "degrees of freedom, fewer than 10.")
+    t = copy.deepcopy(e)
+    t["terms"][1].update(pH=0.2, pK=[0.01, None, 0.2, 0.3], placebo={"p": 0.2, "capped": True})
+    t["moran"] = {"I": 0.4, "EI": -0.03, "p": 0.001, "w": "contiguity"}
+    got = {f["key"]: f["text"] for f in fl.flags(t, ctx)}
+    assert list(got) == ["independent_only", "moran", "placebo_capped", "conley_not_pd"]
+    assert got["moran"] == ("The residuals are spatially clustered (Moran's I 0.40, p = 0.0010): the robust (HC1) p "
+                            "understates the uncertainty; read the Conley ones.")
+    # Native support coarser than the unit, a modelled estimate, few distinct values.
+    cb = {"n_shrines": {"native_level": 1, "modelled": True}}
+    got = {f["key"]: f["text"] for f in fl.flags(e, ctx, cb)}
+    assert got["coarse_support"].startswith("Shrines (count) is measured per province or territory, so the 36 ")
+    assert "modelled" in got
+    d = with_(distinct={"n_shrines": {"k": 3, "m": 36, "whole": False}})
+    assert keys(d, ctx) == []                                   # a count takes few values by nature
+    d["terms"][1]["key"] = "lights"
+    d["distinct"] = {"lights": d["distinct"]["n_shrines"]}
+    assert keys(d, ctx) == ["few_values"]
+    # Fragility: a flip without the dropped unit, a province that flips it, the most influential unit
+    # deciding it, a move of more than half, high leverage.
+    f = copy.deepcopy(e)
+    b = [t["b"] for t in f["terms"]]
+    flip = {"n": 30, "b": [b[0], -b[1], b[2]], "p": [0.01] * 3}
+    half = {"n": 30, "b": [b[0], 3 * b[1], b[2]], "p": [0.01] * 3}
+    lost = {"n": 30, "b": b, "p": [0.01, 0.4, 0.01]}
+    f["frag"] = {"lev": {"h": 0.6, "mean": 0.08, "name": "District 00"},
+                 "top": {"name": "District 01", "D": 0.9, "fit": lost},
+                 "drop": {"id": "P2", "name": "Province 2", "level": sp.TOP_KEY, "nDrop": 12, "fit": flip},
+                 "lopo": [{"id": "P0", "name": "Province 0", "nDrop": 12, "fit": flip},
+                          {"id": "P1", "name": "Province 1", "nDrop": 12, "fit": half}]}
+    got = {g["key"]: g["text"] for g in fl.flags(f, ctx)}
+    plural = "first-level administrative subdivision of the countrys"
+    assert got["drop"] == f"Without Province 2 (12 {plural}), the estimate changes sign."
+    assert got["lopo_sign"] == "Dropping Province 0 changes the sign."
+    assert got["one_unit"].endswith(", District 01, decides it: without it the estimate is no longer "
+                                    "distinguishable from zero.")
+    assert got["big_move"] == (f"Without Province 1 the estimate moves from {fl.fn(b[1])} to {fl.fn(3 * b[1])} (+200%).")
+    assert got["leverage"] == "District 00 has leverage 0.60, against an average of 0.080: the fit leans on it."
+    assert fl.flags({**e, "error": "failed"}) == []
+    # An entry the viewer logged: its Lahore row.
+    v = copy.deepcopy(f)
+    v["frag"].pop("drop")
+    v["frag"]["lahore"] = {"nDrop": 9, "fit": flip}
+    assert {g["key"]: g["text"] for g in fl.flags(v)}["drop"] == ("Without Lahore district (9 first_level_administrative"
+                                                                   "_sub), the estimate changes sign.")
+    for g in fl.flags(f, ctx, cb) + fl.flags(t, ctx) + fl.flags(cl, ctx):
+        assert g["severity"] in ("warning", "note") and not _hits(g["text"]), g
+
+
+def test_flags_and_named_correlations_in_the_log(client):
+    _, c = client
+    run(c)
+    e = c.get("/api/analyses").json()["entries"][0]
+    assert isinstance(e["flags"], list) and all(set(f) == {"key", "severity", "term", "text"} for f in e["flags"])
+    assert [x["name"] for x in e["corr"]] == ["log(1 + Shrines (count))", "Night lights"]
+    assert set(e["corr"][0]) >= {"key", "tf", "r", "pr", "rho", "ps"}
+    assert e["corr_note"].startswith("p-values from 199 permutations of the outcome (seed 7), two-sided, on the same 36 ")
+
+
+# ---- every unit, the curve, Benjamini-Hochberg ----------------------------------------------------
+
+def ab(**kw):
+    return sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], **kw)
+
+
+def test_every_unit_is_logged_and_counted(client):
+    root, c = client
+    i = done(c, c.post("/api/conjectures", headers=W, json=ab()))["id"]
+    assert c.get("/api/analyses").json()["m"] == 1
+    res = done(c, c.post(f"/api/analyses/{i}/every-unit", headers=W))
+    by = {r["unit"]: r for r in res["rows"]}
+    assert [r["unit"] for r in res["rows"]] == ["hex", sp.FINE_KEY, sp.TOP_KEY]
+    assert by[sp.FINE_KEY]["as_tested"] and by[sp.FINE_KEY]["id"] == i and by[sp.FINE_KEY]["n"] == 36
+    # Three units cannot carry two coefficients: skipped, as the viewer skips them, and not logged.
+    assert by[sp.TOP_KEY]["skipped"].startswith("Too few") and by[sp.TOP_KEY]["id"] is None
+    hx = by["hex"]
+    assert res["ids"] == [hx["id"]] == [i + 1] and hx["n"] > 12 and hx["level"] is None and hx["name"] == "hexagon"
+    assert hx["terms"][0]["key"] == "b" and hx["terms"][0]["p"] is not None
+    assert res["note"].startswith("Coefficient with its headline p")
+    log = read_log(root)
+    # A re-run: no correlations or fragility refits, as the viewer's; the weights become the grid's.
+    assert len(log) == 2 and log[-1]["maupOf"] == i and log[-1]["unit"] == "hex" and "frag" not in log[-1]
+    assert log[-1]["spec"]["weights"] == "h3" and log[-1]["statement"] == log[0]["statement"]
+    assert (root / "analyses" / "units" / f"{i + 1}.json").is_file()
+    # The re-run is a further test: Benjamini-Hochberg counts it.
+    assert c.get("/api/analyses").json()["m"] == bh(log)["m"] == 2
+    assert c.post("/api/analyses/99/every-unit", headers=W).status_code == 404
+
+
+def test_the_curve_is_not_logged_and_not_counted(client, monkeypatch):
+    root, c = client
+    i = run(c)
+    before = (root / "analyses" / "log.jsonl").read_bytes()
+    m = c.get("/api/analyses").json()["m"]
+    assert c.get(f"/api/analyses/{i}/curve.csv").status_code == 404
+    r = c.post(f"/api/analyses/{i}/curve", headers=W, json={"fe": True})
+    ctx = project_context_for(root)
+    e = read_log(root)[0]
+    specs = curve_specs(ctx, e, {"c": True, "u": True, "tf": True, "fe": True})
+    assert r.json()["n_specs"] == len(specs) == 2 * 3 * 2       # controls, transforms, province FE (one unit)
+    cv = done(c, r)
+    assert cv["exploratory"] is True and cv["logged"] is False and cv["note"].startswith("Re-estimates this test")
+    assert "It is not logged and adds no hypothesis to the multiple-testing count" in cv["note"]
+    std = [x["std"] for x in cv["items"]]
+    assert std == sorted(std) and len(cv["items"]) + len(cv["failed"]) == len(specs)
+    for x in cv["items"]:
+        want = more.quick_fit(ctx, specs[x["i"]], 1)
+        assert x["spec"] == specs[x["i"]] and x["b"] == pytest.approx(want["b"], rel=1e-12) and x["n"] == want["n"]
+    assert sum(x["as_tested"] for x in cv["items"]) == 1
+    assert cv["summary"]["text"].startswith(f"{len(cv['items'])} specifications estimated")
+    assert (root / "analyses" / "log.jsonl").read_bytes() == before and c.get("/api/analyses").json()["m"] == m
+    csv = c.get(f"/api/analyses/{i}/curve.csv")
+    assert csv.headers["content-disposition"] == f'attachment; filename="specification_curve_test_{i}.csv"'
+    lines = csv.content.decode("utf-8").split("\r\n")
+    assert lines[0] == "﻿rank,unit,outcome_transform,fixed_effects,se,controls,n,b,se_b,p,std_coef,std_lo95," \
+                       "std_hi95,as_tested"
+    assert len(lines) == 1 + len(cv["items"]) and lines[1].startswith('"1","')
+    # The second explanatory variable, a bad index, too many specifications.
+    assert c.post(f"/api/analyses/{i}/curve", headers=W, json={"x": 1}).status_code == 422
+    monkeypatch.setattr(more, "SC_MAX", 3)
+    r = c.post(f"/api/analyses/{i}/curve", headers=W, json={})
+    assert r.status_code == 422 and r.json()["detail"] == "6 specifications: more than 3, untick a choice"
+
+
+# ---- the log exported, re-run, a unit's data -------------------------------------------------------
+
+def test_export_rerun_and_data(client):
+    root, c = client
+    i = run(c)
+    done(c, c.post("/api/conjectures", headers=W, json=ab()))
+    done(c, c.post(f"/api/analyses/{i + 1}/every-unit", headers=W))
+    log = read_log(root)
+    adj = bh(log)["adjusted"]
+    r = c.get("/api/analyses/export.csv")
+    assert r.headers["content-disposition"] == 'attachment; filename="conjectures.csv"'
+    assert r.text.endswith("\r\n") and r.text.count("\r\n") == 1 + 3
+    head, *rows = list(csv.reader(io.StringIO(r.text, newline="")))
+    assert head[19:23] == ["p_conley_50km", "p_conley_100km", "p_conley_200km", "p_conley_500km"]
+    row = dict(zip(head, rows[0]))
+    assert float(row["p_bh"]) == pytest.approx(adj[hyp_key(log[0], log[0]["terms"][1])], rel=1e-12)
+    assert row["variable"] == "n_shrines" and row["sign_matches"] in ("yes", "no")
+    assert dict(zip(head, rows[2]))["maup_of"] == str(i + 1)
+    md = c.get("/api/analyses/export.md").text
+    assert md.startswith("# Conjectures tested in Anora\n") and f"| {i + 2} (re-run of #{i + 1}) |" in md
+    assert not _hits(md)
+    j = c.get("/api/analyses/export.json").json()
+    assert j["format"] == "anora-conjectures" and j["v"] == 2 and len(j["log"]) == 3 and len(j["specs"]) == 2
+    assert j["log"][0]["p_bh"][1] == adj[hyp_key(log[0], log[0]["terms"][1])] and j["bh"]["m"] == bh(log)["m"]
+    assert c.get("/api/analyses/export.xlsx").status_code == 404
+    # Re-run the export: its two first-hand specs are run and logged again, marked reimported.
+    body = c.get("/api/analyses/export.json").content
+    res = done(c, c.post("/api/analyses/rerun", headers=W, content=body))
+    assert res["ran"] == 2 and res["ids"] == [4, 5] and res["message"] == "2 specs re-run."
+    assert read_log(root)[-1]["ctx"] == {"reimported": True}
+    res = done(c, c.post("/api/analyses/rerun", headers=W, content=json.dumps([sp.spec(), sp.spec(x=[])])))
+    assert res["ran"] == 1 and res["refused"] == ["no explanatory variable"]
+    assert res["message"] == "1 spec re-run; 1 refused (no explanatory variable)."
+    assert c.post("/api/analyses/rerun", headers=W, content=b"{not json").status_code == 422
+    # The test's unit data.
+    d = c.get(f"/api/analyses/{i}/data.csv")
+    assert d.headers["content-disposition"] == f'attachment; filename="anora_test_{i}_{sp.FINE_KEY}.csv"'
+    assert d.text.count("\r\n") == 37
+    h, *rows = list(csv.reader(io.StringIO(d.text, newline="")))
+    assert h[:6] == ["id", "name", f"{sp.TOP_KEY}_id", sp.TOP_KEY, "cent_lat", "cent_lon"]
+    assert {"n_shrines", "welfare", "lights", "population", "cases", "a", "b"} <= set(h) and len(rows) == 36
+    first = dict(zip(h, rows[0]))
+    assert first["id"] == "D00" and first[f"{sp.TOP_KEY}_id"] == "P0" and first[sp.TOP_KEY] == "Province 0"
+    assert float(first["cent_lat"]) == pytest.approx(40.5, abs=1e-4)
+
+
+def test_the_write_guard_on_the_new_posts(client):
+    root, c = client
+    i = run(c)
+    for path in (f"/api/analyses/{i}/every-unit", f"/api/analyses/{i}/curve", "/api/analyses/rerun"):
+        r = c.post(path, json={})
+        assert r.status_code == 403 and "X-Anora" in r.json()["detail"], path
+    assert len(read_log(root)) == 1
+
+
+def test_no_causal_words_in_the_new_files():
+    texts = {m.__name__: inspect.getsource(m) for m in (fl, more, analysis_more)}
+    found = {k: h for k, t in texts.items() if (h := _hits(t))}
+    assert not found, found
+
+
+def test_csv_cell_defuses_formulas():
+    assert more.csv_cell("=SUM(A1)") == "'=SUM(A1)" and more.csv_cell("-3") == "-3"
+    assert more.csv_cell('a,"b"') == '"a,""b"""' and more.csv_cell(None) == "" and more.csv_cell(0.1) == "0.1"

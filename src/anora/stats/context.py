@@ -92,6 +92,7 @@ class Context:
     fragility_unit: str | None = None        # with "share": always drop this unit instead (anora.toml fragility_unit)
     code_header: str = "the Shrines and Welfare viewer"  # "* Test #1 from <this>, recorded ..." in generated code
     knn_mean_lat: bool = False               # k-nearest distances scale longitude by cos(mean latitude), not cos(30)
+    level_of: dict[str, int] | None = None   # unit key -> the frame's level number (a project's Context)
 
     def has(self, key: str, u: str) -> bool:
         """The viewer's cjHas(key, u)."""

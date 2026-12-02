@@ -173,6 +173,59 @@ def test_valid_spec(ctx, name):
     assert valid_spec(ctx, g["spec"]) == g["validSpec"]
 
 
+def test_the_curve_endpoint_reproduces_curve_json(frame_dir, tmp_path):
+    """POST /api/analyses/{id}/curve on a project folder holding this frame and these layers: each
+    specification, and its fit to test_curve's tolerances, is the golden one with its index."""
+    import shutil
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from anora import project as proj
+    from anora.analysis import jobs as jb
+    from anora.analysis.log import append
+    from anora.frame.io import read_frame
+    from anora.server.app import create_app
+
+    curve = goldens.load("curve.json")
+    root = tmp_path / "pk"
+    shutil.copytree(frame_dir, root / "build" / "frame")
+    (root / "build" / "layers").mkdir(parents=True)
+    for k, df in _layers_and_codebook()[0].items():
+        df.to_parquet(root / "build" / "layers" / f"{k}.parquet", index=False)
+    f = read_frame(root / "build" / "frame")
+    proj.Project(folder=root, country="PAK", country_name="Pakistan", provider="local", provider_version="test",
+                 licence="none", redistributable=True, crs=f.crs, h3_res=f.h3_res, h3_parent_res=f.h3_parent_res,
+                 cell_cap=60_000, level_names=f.level_names, level_names_plural=f.level_names_plural).save()
+    e = goldens.load(f"specs/{curve['entry'].removeprefix('golden-')}.json.gz")["entry"]
+    ctx, _ = jb.ContextCache(root).get()
+    append(root, {**e, "id": 1, "dataId": jb.current_data_id(root, ctx, e["spec"])})
+    with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as c:
+        r = c.post("/api/analyses/1/curve", headers={"X-Anora": "1"}, json={**curve["dims"], "x": 0})
+        assert r.status_code == 200, r.text
+        assert r.json()["n_specs"] == len(curve["curveSpecs"]) == 48
+        t0 = time.time()
+        while (j := c.get(f"/api/jobs/{r.json()['job']}").json())["state"] not in ("done", "failed"):
+            assert time.time() - t0 < 600
+            time.sleep(0.2)
+    assert j["state"] == "done", j
+    res = j["result"]
+    assert [x["std"] for x in res["items"]] == sorted(x["std"] for x in res["items"])
+    assert sorted([x["i"] for x in res["items"]] + [x["i"] for x in res["failed"]]) == list(range(48))
+    for x in res["failed"]:
+        assert x["spec"] == curve["curveSpecs"][x["i"]] and curve["quickFit"][x["i"]]["error"] == x["error"]
+    for x in res["items"]:
+        want = curve["quickFit"][x["i"]]
+        assert x["spec"] == curve["curveSpecs"][x["i"]], x["i"]
+        assert x["n"] == want["n"]
+        for key in ("b", "se", "std"):
+            assert goldens.close(x[key], want[key], rel=1e-9), (x["i"], key, x[key], want[key])
+        for key in ("p", "lo", "hi"):
+            assert goldens.close(x[key], want[key], rel=1e-6, abs_=1e-6), (x["i"], key, x[key], want[key])
+    print(f"\ncurve through the endpoint: {len(res['items'])} estimated, {len(res['failed'])} not; "
+          + res["summary"]["text"])
+
+
 @pytest.mark.parametrize("name", RUN)
 def test_run_spec(ctx, name):
     g = goldens.load(f"specs/{name}.json.gz")

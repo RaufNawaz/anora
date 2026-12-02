@@ -1,0 +1,415 @@
+"""The rest of the viewer's "Test a conjecture" (tests/parity/pakistan/source/viewer_index.html), for
+any project; anora.server.analysis_more serves it.
+
+    units_of(project_dir, ctx, e)        per-unit y, fitted, residual of a test (residMap 5933, rvf 5895)
+    every_unit(project_dir, ctx, e)      the same test at every unit, each logged as a re-run (maup 5967)
+    curve(ctx, e, dims, xi)              the specification curve (curveUI 6109, curveShow 6205); not logged
+    curve_csv(c)                         its CSV (6299)
+    log_csv / log_md / log_json(...)     the log exported (logCSV 6717, logMD 6725, logJSON 6750)
+    rerun(project_dir, ctx, obj)         a spec, a list of specs or an export run and logged again (6766)
+    unit_csv(ctx, u)                     every value at one unit, with its ids and centroid (unitCSV 6800)
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from anora import __version__
+from anora.analysis.flags import fn
+from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_units
+from anora.codegen.jsnum import js_str, to_fixed
+from anora.stats.context import Context
+from anora.stats.curve import SC_MAX, curve_specs, quick_fit
+from anora.stats.design import cj_data
+from anora.stats.models import fit_ols, fit_poisson
+from anora.stats.run import bh, head_p, hyp_key, valid_spec
+
+CURVES = Path("analyses") / "curves"     # <id>.json: the last curve drawn for a test
+SIGNL = {"+": "positive", "-": "negative", "0": "no prediction"}
+RERUN_MAX = 200
+
+EVERY_UNIT_NOTE = (
+    "Coefficient with its headline p (the largest of the robust, Conley and spatial-noise placebo p-values). Read "
+    "this as scale sensitivity, not as a test of the modifiable areal unit problem, which would also need different "
+    "zonings at one scale. Each unit has its own sample (the units left out differ, and a variable may reach only "
+    "some units), and z-scores use that unit's own spread, so the coefficients estimate different quantities and "
+    "need not agree even if nothing about places changed. Each re-run is logged as a further test.")
+CURVE_NOTE = (
+    "Re-estimates this test under every combination of the choices ticked and shows the coefficient each one "
+    "gives, sorted, with the choices beneath it. It is not logged and adds no hypothesis to the multiple-testing "
+    "count: it shows how much this result rests on choices, and it shows every one of them, so it cannot be used "
+    "to pick the one that works. Coefficients are standardised so that units and transforms compare.")
+CURVE_P_NOTE = (
+    "p uses the test's own standard errors (robust, classical or clustered) where the unit allows them, otherwise "
+    "robust; it does not allow for spatial correlation, so read the recorded test's Conley and placebo p beside it.")
+
+
+# ---- the residuals ---------------------------------------------------------------------------------
+
+def units_of(project_dir, ctx: Context, e: dict) -> dict:
+    """A test's per-unit values {id, unit, ids, y, fitted, resid} from analyses/units/<id>.json, or
+    refitted and saved when the test was logged before that file existed (the caller has checked
+    that the data did not change since)."""
+    p = units_path(project_dir, e["id"])
+    if p.is_file():
+        return _decode(json.loads(p.read_text(encoding="utf-8")))
+    s = e["spec"]
+    valid_spec(ctx, s)                      # registers a composite's parts
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    F = (fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"]) if s["model"] == "poisson"
+         else fit_ols(d["X"], d["y"], d["n"], d["cl"]))
+    if "error" in F:
+        raise ValueError(f"the fit failed ({F['error']})")
+    return write_units(project_dir, e["id"], ctx, s["unit"],
+                       {"idx": d["idx"], "y": d["y"], "fitted": F["fitted"], "resid": F["resid"]})
+
+
+def std_resid(resid: list) -> list:
+    """Each residual over their standard deviation, as the viewer's residual map colours them."""
+    n = len(resid)
+    m = sum(resid) / n if n else 0.0
+    s = math.sqrt(sum((r - m) ** 2 for r in resid) / (n - 1)) if n > 1 else 0.0
+    s = s or 1.0
+    return [r / s for r in resid]
+
+
+# ---- the same test at every unit -------------------------------------------------------------------
+
+def _row(ctx: Context, e: dict) -> dict:
+    """What the viewer's table shows of one run."""
+    if e.get("error"):
+        return {"error": e["error"]}
+    return {"n": e["n"], "dropped": e["nMiss"] + e["nBad"], "few": e["few"],
+            "terms": [{"key": t["key"], "tf": t["tf"], "b": t["b"], "p": head_p(t)} for t in e["terms"]
+                      if t["role"] == "x"],
+            "fit": e.get("pseudo") if e["model"] == "poisson" else e.get("r2"),
+            "moran": {"I": e["moran"]["I"], "p": e["moran"]["p"]} if e.get("moran") else None}
+
+
+def every_unit(project_dir, ctx: Context, e: dict) -> dict:
+    """Run test e at every unit where it can run, finest first, each logged as a re-run of e (maupOf),
+    so each counts in Benjamini-Hochberg once per new hypothesis. Returns {of, ids, rows, note}."""
+    rows, ids = [], []
+    w = e["spec"].get("weights")
+    for u in ctx.units:
+        row = {"unit": u, "name": ctx.unit1.get(u, u), "level": (ctx.level_of or {}).get(u), "id": None,
+               "as_tested": u == e["unit"], "skipped": None}
+        if u == e["unit"]:
+            rows.append({**row, "id": e["id"], **_row(ctx, e)})
+            continue
+        spec = {**e["spec"], "unit": u, "weights": "h3" if u == "hex" else "contig" if w == "h3" else w}
+        why = valid_spec(ctx, spec)
+        d = cj_data(ctx, spec, u) if why is None else {"error": why}
+        if "error" in d:
+            rows.append({**row, "skipped": d["error"]})
+            continue
+        r = run_and_log(project_dir, ctx, spec, maup_of=e["id"], info=e.get("ctx"))
+        ids.append(r["id"])
+        rows.append({**row, "id": r["id"], **_row(ctx, r)})
+    return {"of": e["id"], "ids": ids, "rows": rows, "note": EVERY_UNIT_NOTE}
+
+
+# ---- the specification curve -----------------------------------------------------------------------
+
+def default_dims(e: dict) -> dict:
+    """The viewer's boxes as first ticked: controls (when there are any), the unit, the outcome's
+    transform (OLS), not the fixed effects."""
+    s = e["spec"]
+    return {"c": bool(s["c"]), "u": True, "tf": s["model"] == "ols", "fe": False}
+
+
+def curve(ctx: Context, e: dict, dims: dict, xi: int = 0) -> dict:
+    """Every specification of test e's curve fitted for the coefficient of its explanatory variable
+    xi, sorted by the standardised coefficient as the viewer sorts them. ValueError for more than
+    SC_MAX specifications."""
+    s = e["spec"]
+    valid_spec(ctx, s)                      # registers a composite's parts
+    specs = curve_specs(ctx, e, dims)
+    if len(specs) > SC_MAX:
+        raise ValueError(f"{len(specs):,} specifications: more than {SC_MAX:,}, untick a choice")
+    t0 = time.perf_counter()
+    res = []
+    for sp in specs:
+        try:
+            r = quick_fit(ctx, sp, 1 + xi)
+        except Exception as err:  # noqa: BLE001 - the viewer counts any failure as one not estimated
+            r = {"error": str(err) or type(err).__name__}
+        res.append(r)
+    secs = time.perf_counter() - t0
+    items = [(i, sp, r) for i, (sp, r) in enumerate(zip(specs, res))
+             if "error" not in r and isinstance(r["std"], float) and math.isfinite(r["std"])]
+    items.sort(key=lambda x: x[2]["std"])
+    v = s["x"][xi]
+    want = 1 if v.get("sign") == "+" else -1 if v.get("sign") == "-" else 0
+    n = len(items)
+
+    def sig(r):
+        return r["p"] is not None and r["p"] < 0.05
+
+    def sgn(x):
+        return (x > 0) - (x < 0)
+
+    n_same = sum(1 for *_, r in items if want and sgn(r["std"]) == want)
+    n_sig = sum(1 for *_, r in items if sig(r))
+    n_sig_same = sum(1 for *_, r in items if sig(r) and want and sgn(r["std"]) == want)
+    n_sig_opp = sum(1 for *_, r in items if sig(r) and want and sgn(r["std"]) == -want)
+    med = items[n >> 1][2]["std"] if n else None
+    as_tested = next((k for k, (_, sp, _) in enumerate(items)
+                      if sp["unit"] == s["unit"] and sp["y"]["tf"] == s["y"]["tf"]
+                      and (sp.get("fe") or None) == (s.get("fe") or None) and len(sp["c"]) == len(s["c"])), -1)
+    bad = len(res) - n
+
+    def pct(a):
+        return f"{math.floor(100 * a / n + 0.5)}%" if n else "—"     # Math.round, not round-half-even
+
+    took = f"{round(secs * 1000)} ms" if secs < 1 else f"{secs:.1f} s"
+    signs = (f"{pct(n_same)} have the expected sign ({SIGNL[v['sign']]}); {pct(n_sig_same)} have it with p < 0.05, "
+             f"and {pct(n_sig_opp)} have the opposite sign with p < 0.05." if want
+             else f"No sign was predicted; {pct(n_sig)} have p < 0.05.")
+    text = (f"{n} specifications estimated"
+            + (f", {bad} could not be (a variable missing at that unit, a transform undefined, collinear)" if bad else "")
+            + f", in {took}. Median standardised coefficient {fn(med, 3)}. {signs}")
+    return {
+        "id": e["id"], "x": xi, "term": {"key": v["key"], "tf": v["tf"], "sign": v.get("sign")}, "dims": dims,
+        "n_specs": len(specs), "exploratory": True, "logged": False, "note": CURVE_NOTE, "p_note": CURVE_P_NOTE,
+        "items": [{"rank": k + 1, "i": i, "as_tested": k == as_tested, "spec": sp, **r}
+                  for k, (i, sp, r) in enumerate(items)],
+        "failed": [{"i": i, "spec": sp, "error": r["error"]} for i, (sp, r) in enumerate(zip(specs, res)) if "error" in r],
+        "summary": {"n": n, "failed": bad, "median": med, "expected": v.get("sign"), "same_sign": n_same, "sig": n_sig,
+                    "sig_same": n_sig_same, "sig_opposite": n_sig_opp, "seconds": round(secs, 3), "text": text},
+    }
+
+
+def save_curve(project_dir, c: dict) -> Path:
+    p = Path(project_dir) / CURVES / f"{c['id']}.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(_plain(c), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n",
+                 encoding="utf-8", newline="\n")
+    return p
+
+
+def read_curve(project_dir, id_) -> dict | None:
+    p = Path(project_dir) / CURVES / f"{id_}.json"
+    return _decode(json.loads(p.read_text(encoding="utf-8"))) if p.is_file() else None
+
+
+def _js(v) -> str:
+    """String(v), with null and undefined as ''."""
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    return js_str(v) if isinstance(v, (int, float)) else str(v)
+
+
+def curve_csv(c: dict) -> str:
+    """The viewer's curve CSV: a byte-order mark, every cell quoted, CRLF between lines."""
+    head = ["rank", "unit", "outcome_transform", "fixed_effects", "se", "controls", "n", "b", "se_b", "p", "std_coef",
+            "std_lo95", "std_hi95", "as_tested"]
+    lines = [",".join(head)]
+    for x in c["items"]:
+        sp = x["spec"]
+        row = [x["rank"], sp["unit"], sp["y"]["tf"], sp.get("fe") or "", sp["se"],
+               " ".join(f"{w['key']}:{w['tf']}" for w in sp["c"]), x["n"], x["b"], x["se"], x["p"], x["std"], x["lo"],
+               x["hi"], "yes" if x["as_tested"] else ""]
+        lines.append(",".join('"' + _js(t).replace('"', '""') + '"' for t in row))
+    return "\ufeff" + "\r\n".join(lines)
+
+
+# ---- the log exported ------------------------------------------------------------------------------
+
+def csv_cell(v) -> str:
+    """The viewer's csvCell: a formula-like text is defused with a leading apostrophe."""
+    s = _js(v)
+    if isinstance(v, str) and s[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        try:
+            numeric = math.isfinite(float(s))
+        except ValueError:
+            numeric = False
+        if not numeric:
+            s = "'" + s
+    return '"' + s.replace('"', '""') + '"' if any(ch in s for ch in ',"\n\r') else s
+
+
+def _signof(t: dict) -> dict:
+    if not t.get("sign") or t["sign"] == "0":
+        return {"match": None}
+    return {"match": (t["b"] > 0) - (t["b"] < 0) == (1 if t["sign"] == "+" else -1)}
+
+
+def log_rows(log: list[dict], cuts: list) -> list[dict]:
+    """The viewer's logRows: one row per explanatory variable of each run, one per failed run."""
+    adj = bh(log)["adjusted"]
+    out = []
+    for e in log:
+        s, c = e["spec"], e.get("ctx") or {}
+        base = {
+            "id": e["id"], "timestamp": e["ts"], "statement": e.get("statement") or "", "unit": e["unit"],
+            "model": s["model"], "se": s.get("se"), "outcome": s["y"]["key"], "outcome_transform": s["y"]["tf"],
+            "controls": "; ".join(v["key"] if v["tf"] == "none" else f"{v['tf']}({v['key']})" for v in s["c"]),
+            "exposure": s.get("exposure") or "", "weights": e["moran"]["w"] if e.get("moran") else "",
+            "maup_of": "" if e.get("maupOf") is None else e["maupOf"], "hidden": "yes" if e.get("cleared") else "",
+            "prefilled_from_map": "yes" if c.get("prefilled") else "",
+            "map_views_before": "" if c.get("views") is None else c["views"], "data_id": e.get("dataId") or "",
+        }
+        if e.get("error"):
+            out.append({**base, "error": e["error"]})
+            continue
+        for t in (t for t in e["terms"] if t["role"] == "x"):
+            g = _signof(t)
+            ecuts = e.get("cuts") or []
+            pk = {f"p_conley_{js_str(cut)}km": (t.get("pK") or [None] * len(ecuts))[ecuts.index(cut)]
+                  if cut in ecuts else "" for cut in cuts}
+            m = e.get("moran")
+            out.append({
+                **base, "variable": t["key"], "variable_transform": t["tf"], "expected_sign": SIGNL.get(t.get("sign"), ""),
+                "exploratory": "yes" if t.get("sign") == "0" else "", "coef": t["b"], "se_robust": t["seR"],
+                "p_robust": t["pR"], "se_classical": t["seC"], "p_classical": t["pC"], **pk,
+                "p_placebo": t["placebo"]["p"] if t.get("placebo") else "", "p_headline": head_p(t),
+                "p_bh": adj.get(hyp_key(e, t)),
+                "sign_matches": "" if g["match"] is None else "yes" if g["match"] else "no",
+                "n": e["n"], "dropped": e["nMiss"] + e["nBad"], "r2": "" if e["model"] == "poisson" else e.get("r2"),
+                "pseudo_r2": e.get("pseudo") if e["model"] == "poisson" else "",
+                "moran_i": m["I"] if m else "", "moran_p": m["p"] if m else "",
+                "moran_test": (m.get("method") or "permutation, one-sided (before 30 Oct 2026)") if m else "",
+                "error": "",
+            })
+    return out
+
+
+def csv_cols(cuts: list) -> list[str]:
+    return ["id", "timestamp", "statement", "unit", "model", "se", "outcome", "outcome_transform", "variable",
+            "variable_transform", "controls", "exposure", "expected_sign", "exploratory", "coef", "se_robust",
+            "p_robust", "se_classical", "p_classical", *[f"p_conley_{js_str(c)}km" for c in cuts], "p_placebo",
+            "p_headline", "p_bh", "sign_matches", "n", "dropped", "r2", "pseudo_r2", "moran_i", "moran_p",
+            "moran_test", "weights", "maup_of", "hidden", "prefilled_from_map", "map_views_before", "data_id", "error"]
+
+
+def log_csv(log: list[dict], cuts: list) -> str:
+    cols = csv_cols(cuts)
+    return "\r\n".join([",".join(cols), *(",".join(csv_cell(r.get(k)) for k in cols) for r in log_rows(log, cuts))]) \
+        + "\r\n"
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def log_md(log: list[dict], cuts: list, now: str | None = None) -> str:
+    """The viewer's logMD, with Anora in place of the viewer and its notes made general."""
+    b = bh(log)
+
+    def md(s):
+        return re.sub(r"[\r\n  ]+", " ", _js(s).replace("|", "\\|"))
+
+    def fpv(p):
+        return "—" if p is None or p == "" else "< 0.0001" if p < 0.0001 else to_fixed(p, 4)
+
+    lines = [
+        "# Conjectures tested in Anora",
+        "",
+        (f"Exported {now or _now()} from Anora {__version__}. {len(log)} runs in the log ({b['hidden']} hidden from "
+        f"the page's table, all listed here), {b['m']} distinct explanatory-variable hypotheses; the BH column "
+        "adjusts the headline p for all of them (Benjamini–Hochberg). The headline p is the largest of the chosen "
+        "robust p, the Conley p at every cutoff and the spatial-noise placebo p."),
+        "",
+        ("| # | Run (UTC) | Conjecture | Specification | Unit | Model | Expected | Coef | Headline p | BH p | Sign | n "
+        "| Moran's I (p) |"),
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for r in log_rows(log, cuts):
+        if r.get("error"):
+            lines.append(f"| {r['id']} | {r['timestamp'][:19]} | {md(r['statement'])} | | {r['unit']} | {r['model']} "
+                         f"| | | | | | | {md(r['error'])} |")
+            continue
+        y = r["outcome"] if r["outcome_transform"] == "none" else f"{r['outcome_transform']}({r['outcome']})"
+        x = r["variable"] if r["variable_transform"] == "none" else f"{r['variable_transform']}({r['variable']})"
+        spec = f"{y} ~ {x}" + (f" + {r['controls']}" if r["controls"] else "")
+        mor = "—" if r["moran_i"] == "" else f"{fn(r['moran_i'], 3)} ({fpv(r['moran_p'])})"
+        of = "" if r["maup_of"] == "" else f" (re-run of #{r['maup_of']})"
+        lines.append(
+            f"| {r['id']}{of}{' (hidden)' if r['hidden'] else ''} | {r['timestamp'][:19]} | {md(r['statement'])} "
+            f"| {md(spec)} "
+            f"| {r['unit']} | {r['model']} | {r['expected_sign']}{' (exploratory)' if r['exploratory'] else ''} "
+            f"| {fn(r['coef'], 4)} | {fpv(r['p_headline'])} | {fpv(r['p_bh'])} | {r['sign_matches'] or '—'} "
+            f"| {r['n']} | {mor} |")
+    lines += [
+        "",
+        ("Read with: these are associations among areal units, not among people (ecological inference), and none of "
+        "them says why one thing goes with another. The BH adjustment covers the tests in this log, not the map views "
+        "that suggested them. Before citing a result, check its fragility table (the unit one level up that holds "
+        "most of the first variable, each top-level unit in turn, the most influential unit)."),
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def log_json(log: list[dict], now: str | None = None) -> str:
+    """The viewer's logJSON (format v2: the specs to re-run, the whole log), each entry with its
+    terms' Benjamini-Hochberg-adjusted p (p_bh, null for a term that is not explanatory)."""
+    b = bh(log)
+    entries = [e if e.get("error") else {**e, "p_bh": [b["adjusted"].get(hyp_key(e, t)) if t["role"] == "x" else None
+                                                       for t in e["terms"]]} for e in log]
+    return json.dumps(_plain({
+        "format": "anora-conjectures", "v": 2, "anora": __version__, "exported": now or _now(),
+        "bh": {"m": b["m"], "runs": b["runs"], "hidden": b["hidden"]},
+        "specs": [e["spec"] for e in log if e.get("maupOf") is None], "log": entries,
+    }), ensure_ascii=False, indent=1, allow_nan=False)
+
+
+def rerun(project_dir, ctx: Context, obj) -> dict:
+    """The viewer's rerun: one spec, a list of specs or a whole export ({"specs": [...]}); each of the
+    first 200 that valid_spec accepts is run and logged again, marked reimported. Returns {ran, ids,
+    refused (each distinct reason), message}."""
+    specs = obj if isinstance(obj, list) else obj["specs"] if isinstance(obj, dict) and isinstance(
+        obj.get("specs"), list) else [obj]
+    ids, bad = [], []
+    for s in specs[:RERUN_MAX]:
+        why = valid_spec(ctx, s)
+        if why:
+            bad.append(why)
+            continue
+        e = run_and_log(project_dir, ctx, s, info={"reimported": True})
+        if "refused" in e:
+            bad.append(e["refused"])
+        else:
+            ids.append(e["id"])
+    if len(specs) > RERUN_MAX:
+        bad.append(f"only the first {RERUN_MAX} specs are run")
+    why = list(dict.fromkeys(bad))
+    ran = len(ids)
+    msg = f"{ran} spec{'' if ran == 1 else 's'} re-run" + (f"; {len(bad)} refused ({'; '.join(why)})" if bad else "") + "."
+    return {"ran": ran, "ids": ids, "refused": why, "message": msg}
+
+
+# ---- a unit's data ---------------------------------------------------------------------------------
+
+def unit_csv(ctx: Context, u: str) -> str:
+    """The viewer's unitCSV for any project: each unit's id (an H3 cell's with its centre), name, the
+    id and name of each unit above it, its centroid, and every value at this unit."""
+    t = ctx.tables[u]
+    ups = [g for g in ctx.units[ctx.units.index(u) + 1:] if g != "hex"]
+    name_of = {g: dict(zip(ctx.tables[g].ids, ctx.tables[g].names)) for g in ups}
+    above = {g: ctx.group_of(g, u) for g in ups}
+    keys = [k for k in t.columns if k != "composite"]
+    cent = ctx.geometry[u].centroids
+    hexes = u == "hex"
+    head = (["h3", "lat", "lon"] if hexes else ["id", "name"]) + [x for g in ups for x in (f"{g}_id", g)] + \
+        ([] if hexes else ["cent_lat", "cent_lon"])
+    lines = [",".join(csv_cell(h) for h in head + keys)]
+    for i, id_ in enumerate(t.ids):
+        lon, lat = cent[i]
+        pre = [id_, to_fixed(lat, 5), to_fixed(lon, 5)] if hexes else [id_, t.names[i]]
+        for g in ups:
+            gid = above[g][i]
+            pre += [gid, name_of[g].get(gid, "") if gid else ""]
+        if not hexes:
+            pre += [to_fixed(lat, 5), to_fixed(lon, 5)]
+        lines.append(",".join(csv_cell(v) for v in pre + [t.columns[k][i] for k in keys]))
+    return "\r\n".join(lines) + "\r\n"

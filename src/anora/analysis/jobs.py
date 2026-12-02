@@ -19,12 +19,14 @@ import time
 import tomllib
 import traceback
 import uuid
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 from anora.analysis.context import load_layers, project_context
+from anora.analysis.flags import flags
 from anora.analysis.log import _plain, data_id
 from anora.codegen import runlocal
 from anora.codegen.runlocal import RunError
@@ -41,14 +43,18 @@ LANG_NAME = {"stata": "Stata", "r": "R", "python": "Python"}
 
 # ---- the queue -----------------------------------------------------------------------------------
 
+_QUEUES: weakref.WeakSet = weakref.WeakSet()
+
+
 class Jobs:
     """One worker: jobs run in the order submitted, one at a time. A job's status is kept in memory
-    for as long as the server runs."""
+    for as long as the server runs, and any queue's status() finds it, so the page polls one URL."""
 
     def __init__(self, name: str):
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"anora-{name}")
         self._lock = threading.Lock()
         self._jobs: dict[str, dict] = {}
+        _QUEUES.add(self)
 
     def _set(self, job_id: str, **kw) -> None:
         with self._lock:
@@ -74,6 +80,9 @@ class Jobs:
         return job_id
 
     def status(self, job_id: str) -> dict | None:
+        if job_id not in self._jobs:
+            other = next((q for q in list(_QUEUES) if job_id in q._jobs), None)
+            return None if other is None else other.status(job_id)
         with self._lock:
             j = self._jobs.get(job_id)
             if j is None:
@@ -124,27 +133,44 @@ def copy_context(ctx: Context) -> Context:
                    tables={k: replace(t, columns=dict(t.columns)) for k, t in ctx.tables.items()})
 
 
+class _Built:
+    """A project's built Context, shared by every ContextCache of that folder while one exists."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.sig: tuple | None = None
+        self.ctx: Context | None = None
+        self.codebook: dict[str, dict] = {}
+
+
+_BUILT: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
+_BUILT_LOCK = threading.Lock()
+
+
 class ContextCache:
     """The project's Context and codebook, built on first use and again whenever anora.toml, the
-    frame, a layer or a recipe changes. get() returns a copy each time."""
+    frame, a layer or a recipe changes. get() returns a copy each time. Caches of one folder share
+    the build, so the server's route modules hold one Context between them."""
 
     def __init__(self, project_dir):
         self.root = Path(project_dir)
-        self._lock = threading.Lock()
-        self._sig: tuple | None = None
-        self._ctx: Context | None = None
-        self._codebook: dict[str, dict] = {}
+        with _BUILT_LOCK:
+            key = self.root.resolve()
+            self._b = _BUILT.get(key)
+            if self._b is None:
+                self._b = _BUILT[key] = _Built()
 
     def get(self) -> tuple[Context, dict[str, dict]]:
-        with self._lock:
+        b = self._b
+        with b.lock:
             sig = _signature(self.root)
-            if self._ctx is None or sig != self._sig:
+            if b.ctx is None or sig != b.sig:
                 s = settings(self.root)
                 layers, codebook = load_layers(self.root)
-                self._ctx = project_context(self.root / "build" / "frame", layers, codebook, s["level_keys"],
-                                            fragility_unit=s["fragility_unit"])
-                self._codebook, self._sig = codebook, sig
-            return copy_context(self._ctx), self._codebook
+                b.ctx = project_context(self.root / "build" / "frame", layers, codebook, s["level_keys"],
+                                        fragility_unit=s["fragility_unit"])
+                b.codebook, b.sig = codebook, sig
+            return copy_context(b.ctx), b.codebook
 
 
 # ---- a log entry as the page shows it ------------------------------------------------------------
@@ -176,7 +202,8 @@ def read_runs(project_dir, id_) -> dict[str, dict]:
 def entry_view(project_dir, ctx: Context, codebook: dict, e: dict, adjusted: dict) -> dict:
     """The entry with what the page needs to show it: each term's name, each explanatory variable's
     Benjamini-Hochberg-adjusted headline p, the codebook's caveats on the variables used, whether
-    the data changed since the run (stale), and the saved runs in Stata, R or Python."""
+    the data changed since the run (stale), the saved runs in Stata, R or Python, the verdict's
+    warnings (anora.analysis.flags) and the correlations with each term's name."""
     v = {**e, "runs": read_runs(project_dir, e["id"])}
     s = e["spec"]
     v["stale"] = current_data_id(project_dir, ctx, s) != e.get("dataId")
@@ -187,6 +214,13 @@ def entry_view(project_dir, ctx: Context, codebook: dict, e: dict, adjusted: dic
         return v
     v["names"] = ["(intercept)" if t["role"] == "const" else term_name(ctx, t["key"], t["tf"]) for t in e["terms"]]
     v["bh"] = [adjusted.get(hyp_key(e, t)) if t["role"] == "x" else None for t in e["terms"]]
+    v["flags"] = flags(e, ctx, codebook)
+    # The outcome with each regressor (viewer 5119-5136), named, with how its p-values were found.
+    v["corr"] = [{**c, "name": term_name(ctx, c["key"], c["tf"])} for c in e.get("corr") or []]
+    v["corr_note"] = (f"p-values from {s['perms']:,} permutations of the outcome (seed {s['seed']}), two-sided, on "
+                      f"the same {e['n']} {ctx.unitn.get(e['unit'], e['unit'])} and transforms as the regression. "
+                      "Permutation treats the units as exchangeable, so it shares the regression's blindness to "
+                      "spatial correlation.")
     return v
 
 

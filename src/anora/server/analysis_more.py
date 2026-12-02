@@ -1,0 +1,167 @@
+"""The rest of the conjecture endpoints (a project only; anora.analysis.more):
+
+    GET  /api/analyses/{id}/units        {id, unit, level, n, ids, y, fitted, resid, std}: the test's units in
+                                         fit order with the outcome as fitted (transformed), the fitted value,
+                                         the residual and the residual over their SD (the residual map's
+                                         colour); level is the frame level (null for hexagons)
+    POST /api/analyses/{id}/every-unit   {job}: the test at every unit where it can run, each logged as a
+                                         re-run (maupOf = id) and counted in Benjamini-Hochberg; the job's
+                                         result is {of, ids, rows, note}
+    POST /api/analyses/{id}/curve        {c, u, tf, fe: bool; x: index of the explanatory variable}, each
+                                         optional (the viewer's first ticks): 422 above 1,536 specifications,
+                                         else {job, n_specs}; the result (the specifications sorted by their
+                                         standardised coefficient) is saved as analyses/curves/<id>.json.
+                                         Exploratory: nothing is logged
+    GET  /api/analyses/{id}/curve.csv    the last curve drawn for the test, as the viewer's CSV
+    GET  /api/analyses/export.csv|md|json
+                                         the whole log as the viewer exports it, with the BH-adjusted p
+    POST /api/analyses/rerun             a JSON file as the body (one spec, a list, or an export): {job}; the
+                                         result is {ran, ids, refused, message}
+    GET  /api/analyses/{id}/data.csv     every value at the test's unit, with ids, names and centroids
+
+A test that did not run, or whose data changed since, is refused with 409 by every per-test endpoint.
+Jobs run one at a time on their own queue; GET /api/jobs/{id} reports them.
+"""
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from typing import Annotated, Any
+
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
+
+from anora.analysis import jobs as jb
+from anora.analysis import more
+from anora.analysis.log import read_log
+from anora.stats.curve import curve_specs
+from anora.stats.run import valid_spec
+
+EXPORTS = {"csv": "text/csv; charset=utf-8", "md": "text/markdown; charset=utf-8", "json": "application/json"}
+
+
+def _json(obj) -> JSONResponse:
+    return JSONResponse(jsonable_encoder(jb._plain(obj)))
+
+
+def _file(text: str, media: str, name: str) -> Response:
+    return Response(text.encode("utf-8"), media_type=media,
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
+    """The endpoints above. project_dir: the project's folder, or None when serving a bare frame.
+    Returns what stops their job queue."""
+    queue = jb.Jobs("analysis-more")
+    cache = jb.ContextCache(project_dir) if project_dir is not None else None
+
+    def context():
+        if cache is None:
+            raise HTTPException(404, detail="conjectures belong to a project; this server is serving a frame folder")
+        try:
+            return cache.get()
+        except (ValueError, OSError) as e:
+            raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
+
+    def current(id_: int):
+        """The entry and a fresh Context, refused when the test did not run or its data changed."""
+        ctx, _ = context()
+        e = next((x for x in read_log(project_dir) if x.get("id") == id_), None)
+        if e is None:
+            raise HTTPException(404, detail=f"no test #{id_} in the log")
+        if e.get("error"):
+            raise HTTPException(409, detail=f"test #{id_} did not run ({e['error']})")
+        if jb.current_data_id(project_dir, ctx, e["spec"]) != e.get("dataId"):
+            raise HTTPException(409, detail=f"the data changed since test #{id_} was run; run it again first")
+        return e, ctx
+
+    @app.get("/api/analyses/export.{fmt}")
+    def export(fmt: str):
+        if fmt not in EXPORTS:
+            raise HTTPException(404, detail=f"no export as {fmt!r}; the formats are csv, md and json")
+        ctx, _ = context()
+        log = read_log(project_dir)
+        text = (more.log_csv(log, ctx.cuts) if fmt == "csv" else more.log_md(log, ctx.cuts) if fmt == "md"
+                else more.log_json(log))
+        return _file(text, EXPORTS[fmt], f"conjectures.{fmt}")
+
+    @app.post("/api/analyses/rerun")
+    async def rerun(request: Request):
+        await run_in_threadpool(context)
+        try:
+            obj = json.loads((await request.body()).decode("utf-8-sig"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            raise HTTPException(422, detail=f"not a JSON file: {e}") from None
+
+        def work():
+            ctx, _ = cache.get()
+            return more.rerun(project_dir, ctx, obj)
+
+        return {"job": queue.submit("rerun", work)}
+
+    @app.get("/api/analyses/{id_}/units")
+    def units(id_: int):
+        e, ctx = current(id_)
+        try:
+            out = more.units_of(project_dir, ctx, e)
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_} cannot be refitted: {err}") from None
+        return _json({**out, "level": (ctx.level_of or {}).get(out["unit"]), "n": len(out["ids"]),
+                      "std": more.std_resid(out["resid"])})
+
+    @app.post("/api/analyses/{id_}/every-unit")
+    def every_unit(id_: int):
+        e, _ = current(id_)
+
+        def work():
+            ctx, _ = cache.get()
+            return more.every_unit(project_dir, ctx, e)
+
+        return {"job": queue.submit("every-unit", work)}
+
+    @app.post("/api/analyses/{id_}/curve")
+    def curve(id_: int, body: Annotated[Any, Body()] = None):
+        e, ctx = current(id_)
+        body = body or {}
+        if not isinstance(body, dict):
+            raise HTTPException(422, detail="the choices must be an object")
+        dims = more.default_dims(e)
+        for k in dims:
+            if k in body:
+                if not isinstance(body[k], bool):
+                    raise HTTPException(422, detail=f"{k} must be true or false")
+                dims[k] = body[k]
+        xi = body.get("x", 0)
+        if isinstance(xi, bool) or not isinstance(xi, int) or not 0 <= xi < len(e["spec"]["x"]):
+            raise HTTPException(422, detail=f"x must be the index of an explanatory variable, 0 to "
+                                            f"{len(e['spec']['x']) - 1}")
+        valid_spec(ctx, e["spec"])     # registers a composite's parts, which curve_specs looks up
+        n = len(curve_specs(ctx, e, dims))
+        if n > more.SC_MAX:
+            raise HTTPException(422, detail=f"{n:,} specifications: more than {more.SC_MAX:,}, untick a choice")
+
+        def work():
+            c, _ = cache.get()
+            res = more.curve(c, e, dims, xi)
+            more.save_curve(project_dir, res)
+            return res
+
+        return {"job": queue.submit("curve", work), "n_specs": n}
+
+    @app.get("/api/analyses/{id_}/curve.csv")
+    def curve_csv(id_: int):
+        context()
+        c = more.read_curve(project_dir, id_)
+        if c is None:
+            raise HTTPException(404, detail=f"no specification curve drawn for test #{id_} yet")
+        return _file(more.curve_csv(c), "text/csv; charset=utf-8", f"specification_curve_test_{id_}.csv")
+
+    @app.get("/api/analyses/{id_}/data.csv")
+    def data_csv(id_: int):
+        e, ctx = current(id_)
+        u = e["unit"]
+        return _file(more.unit_csv(ctx, u), "text/csv; charset=utf-8", f"anora_test_{id_}_{u}.csv")
+
+    return [queue.shutdown]

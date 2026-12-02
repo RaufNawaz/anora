@@ -287,7 +287,7 @@ def project_context(frame_dir, layers: dict[str, pd.DataFrame], codebook: dict[s
         units=units, unit1=unit1, unitn=unitn, tables=tables, geometry=geometry, variables=variables,
         groups=groups, fe_at={g: list(v) for g, v in groups.items()}, expo=expo, cuts=list(CUTS),
         group_ids=group_ids, top_group=top, fragility_rule="share", fragility_unit=fragility_unit,
-        code_header="Anora", knn_mean_lat=knn_mean_lat,
+        code_header="Anora", knn_mean_lat=knn_mean_lat, level_of={k: lv for lv, k in keys.items()},
     )
 
 
