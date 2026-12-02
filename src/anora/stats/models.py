@@ -11,6 +11,13 @@ import numpy as np
 from anora.stats.linalg import _seqsum, cluster_sandwich, lsq, sandwich
 
 
+def _div(a, b) -> float:
+    """a / b as JavaScript divides: a zero denominator gives +-Infinity or NaN, never an error (a
+    refit can leave one cluster or no residual degrees of freedom; the viewer reads that as no p)."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return float(np.float64(a) / np.float64(b))
+
+
 def _f64(c) -> np.ndarray:
     return np.array(c, dtype=np.float64)
 
@@ -39,13 +46,13 @@ def fit_ols(X, y, n, cl=None):
     my /= n
     dev = yv - my
     tss = _seqsum(dev * dev)
-    s2 = sse / (n - k)
+    s2 = _div(sse, n - k)
     C = cluster_sandwich(L["XtXi"], Xc, e, cl, n) if cl is not None else None
     if C is not None:
         G = C["G"]
-        Vr = [[((x * G) / (G - 1)) * ((n - 1) / (n - k)) for x in r] for r in C["V"]]
+        Vr = [[_div(x * G, G - 1) * _div(n - 1, n - k) for x in r] for r in C["V"]]
     else:
-        Vr = [[(x * n) / (n - k) for x in r] for r in sandwich(L["XtXi"], Xc, e * e, n)]
+        Vr = [[_div(x * n, n - k) for x in r] for r in sandwich(L["XtXi"], Xc, e * e, n)]
     return {
         "beta": L["beta"],
         "Vc": [[x * s2 for x in r] for r in L["XtXi"]],
@@ -54,8 +61,8 @@ def fit_ols(X, y, n, cl=None):
         "dfP": C["G"] - 1 if C is not None else n - k,
         "fitted": fit,
         "resid": e,
-        "r2": 1 - sse / tss,
-        "adj": 1 - sse / (n - k) / (tss / (n - 1)),
+        "r2": 1 - _div(sse, tss),
+        "adj": 1 - _div(_div(sse, n - k), _div(tss, n - 1)),
         "df": n - k,
         "kappa": L["kappa"],
         "XtXi": L["XtXi"],
@@ -125,9 +132,9 @@ def fit_poisson(X, y, off, n, cl=None):
     C = cluster_sandwich(B["XtXi"], Xc, r, cl, n) if cl is not None else None
     if C is not None:
         G = C["G"]
-        Vr = [[(x * G) / (G - 1) for x in row] for row in C["V"]]
+        Vr = [[_div(x * G, G - 1) for x in row] for row in C["V"]]
     else:
-        Vr = [[(x * n) / (n - 1) for x in row] for row in sandwich(B["XtXi"], Xc, u2, n)]
+        Vr = [[_div(x * n, n - 1) for x in row] for row in sandwich(B["XtXi"], Xc, u2, n)]
     sy = _seqsum(yv)
     eo = np.exp(o)
     se = _seqsum(eo)
@@ -154,7 +161,7 @@ def fit_poisson(X, y, off, n, cl=None):
         "ll": ll,
         "ll0": ll0,
         "pseudo": 1 - ll / ll0,
-        "disp": chi / (n - k),
+        "disp": _div(chi, n - k),
         "dev": dev,
         "iter": it,
         "kappa": B["kappa"],
