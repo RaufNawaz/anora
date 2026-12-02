@@ -406,7 +406,8 @@ def test_spatial_models_table(project, pp, tmp_path, capsys):
     e = entry(pp, t1)
     t = spatial.build(pp, [t1])
     d = more.lag_of(pp.ctx, e)
-    assert t["head"] == ["", "OLS", "Spatial lag", "Spatial error", "SLX"]
+    assert t["head"] == ["", "OLS", "Spatial lag", "Spatial error", "SLX", "Spatial Durbin"]
+    assert t["rows"][0][5] == c.num(d["sdm"]["terms"][0]["b"]) and all(len(r) == 6 for r in t["rows"])
     assert t["rows"][0][1] == c.num(d["terms"][0]["b_ols"]) and t["rows"][0][2] == c.num(d["terms"][0]["b"])
     assert any(r[0] == "ρ (W y)" and r[2] == c.num(d["rho"]) for r in t["rows"])
     assert spatial.render(pp, [t1], "tex").startswith("% Anora spatial models from the project's data")

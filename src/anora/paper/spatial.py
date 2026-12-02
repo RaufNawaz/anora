@@ -1,5 +1,6 @@
 """A spatial-models table of one OLS test: its OLS coefficients beside the spatial lag model (S2SLS), the spatial
-error model (GM) and SLX (anora.analysis.more.lag_of; PySAL spreg's GM_Lag and GM_Error, and OLS with W x), one
+error model (GM) and SLX and the Spatial Durbin model (anora.analysis.more.lag_of; PySAL spreg's GM_Lag and
+GM_Error or GM_Error_Het, OLS with W x, and GM_Lag with slx_lags=1), one
 column each, standard errors beneath, rho, lambda and the W x terms in rows of their own. Recomputed from the data,
 like the quantile table, so refused when the data changed since the test ran.
 """
@@ -30,21 +31,24 @@ def build(pp: c.Paper, ids) -> dict:
         raise c.PaperError(f"test #{e['id']}: {err}") from None
     err = "lam" in d["spatial_error"]
     slx = "df" in d["slx"]
+    sdm = d["sdm"].get("terms")
     rows: list = []
-    for t in d["terms"]:
+    for i, t in enumerate(d["terms"]):
         rows.append([c.name(pp, t["key"], t["tf"]), c.num(t["b_ols"]), c.num(t["b"]),
-                     c.num(t["b_err"]) if err else "", c.num(t["b_slx"]) if slx else ""])
+                     c.num(t["b_err"]) if err else "", c.num(t["b_slx"]) if slx else "",
+                     c.num(sdm[i]["b"]) if sdm else ""])
         rows.append(["", _se(t["se_ols"]), _se(t["se"]), _se(t["se_err"]) if err else "",
-                     _se(t["se_slx"]) if slx else ""])
-    rows.append(["ρ (W y)", "", c.num(d["rho"]), "", ""])
-    rows.append(["", "", _se(d["se_rho"]), "", ""])
-    rows.append(["λ (W u)", "", "", c.num(d["spatial_error"]["lam"]) if err else "", ""])
+                     _se(t["se_slx"]) if slx else "", _se(sdm[i]["se"]) if sdm else ""])
+    rows.append(["ρ (W y)", "", c.num(d["rho"]), "", "", c.num(d["sdm"]["rho"]) if sdm else ""])
+    rows.append(["", "", _se(d["se_rho"]), "", "", _se(d["sdm"]["se_rho"]) if sdm else ""])
+    rows.append(["λ (W u)", "", "", c.num(d["spatial_error"]["lam"]) if err else "", "", ""])
     if err and d["spatial_error"].get("se_lam") is not None:
-        rows.append(["", "", "", _se(d["spatial_error"]["se_lam"]), ""])
-    if slx:
-        for t in d["terms"]:
-            rows.append([f"W · {c.name(pp, t['key'], t['tf'])}", "", "", "", c.num(t["theta"])])
-            rows.append(["", "", "", "", _se(t["se_theta"])])
+        rows.append(["", "", "", _se(d["spatial_error"]["se_lam"]), "", ""])
+    if slx or sdm:
+        for i, t in enumerate(d["terms"]):
+            rows.append([f"W · {c.name(pp, t['key'], t['tf'])}", "", "", "", c.num(t["theta"]) if slx else "",
+                         c.num(sdm[i]["theta"]) if sdm else ""])
+            rows.append(["", "", "", "", _se(t["se_theta"]) if slx else "", _se(sdm[i]["se_theta"]) if sdm else ""])
     units = c.unit_name(pp, e["unit"], True)
     fe = " and fixed effects" if d["fe"] else ""
     lag_se = "White's (heteroskedasticity-robust)" if d["robust"] else "homoskedastic"
@@ -55,13 +59,17 @@ def build(pp: c.Paper, ids) -> dict:
               f"GM_Lag) are {lag_se}" + (", not clustered" if d["clustered"] else "")
               + ("; the spatial error model's heteroskedasticity-robust (GM, as GM_Error_Het)." if d["robust"]
                  else "; the spatial error model's (GM, as GM_Error) homoskedastic, and its λ has none.")),
-             "In the lag model a coefficient holds the neighbours' outcomes fixed; b / (1 − ρ) counts the feedback.",
+             ("In the lag model a coefficient holds the neighbours' outcomes fixed; b / (1 − ρ) counts the feedback. "
+              "The Spatial Durbin model is the lag model with the W · terms added (as GM_Lag with slx_lags=1), its "
+              "standard errors as the lag model's."),
              "Computed from the project's data, which match the test's recorded data id."]
     if not err:
         notes.insert(2, f"The spatial error model could not be fitted: {d['spatial_error']['error']}.")
     if not slx:
         notes.insert(2, f"SLX could not be fitted: {d['slx']['error']}.")
-    return {"title": f"Spatial models, test {e['id']}", "head": ["", "OLS", "Spatial lag", "Spatial error", "SLX"],
+    if not sdm:
+        notes.insert(2, f"The Spatial Durbin model could not be fitted: {d['sdm']['error']}.")
+    return {"title": f"Spatial models, test {e['id']}", "head": ["", "OLS", "Spatial lag", "Spatial error", "SLX", "Spatial Durbin"],
             "rows": rows, "notes": notes}
 
 

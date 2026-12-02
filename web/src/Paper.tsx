@@ -78,7 +78,7 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
         announce={props.announce} />
       <Part what="spatial" title="Spatial models" formats={["tex", "md", "docx", "csv"]} shows={["tex", "md"]}
         params={{ ids }} blocked={ids && !ids.includes(",") ? null : "Choose exactly one OLS test."}
-        about="The test beside its spatial lag (S2SLS), spatial error (GM) and SLX refits under its own neighbours (PySAL spreg's GM_Lag and GM_Error). Computed from the data, so refused if the data changed since the test ran."
+        about="The test beside its spatial lag (S2SLS), spatial error (GM), SLX and Spatial Durbin refits under its own neighbours (PySAL spreg's GM_Lag, GM_Error or GM_Error_Het, and GM_Lag with W x). Computed from the data, so refused if the data changed since the test ran."
         announce={props.announce} />
       <Part what="checks" title="Specification checks" formats={["tex", "md", "docx", "csv"]} shows={["tex", "md"]}
         params={{ ids }} blocked={ids ? null : "Choose at least one OLS test."}

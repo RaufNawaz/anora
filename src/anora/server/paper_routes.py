@@ -4,7 +4,7 @@
     GET /api/paper/coefplot?ids=rauf-1,rauf-2&format=svg|csv               estimates with 95% intervals
     GET /api/paper/sumstats?ids=rauf-1&format=tex|md|docx|csv[&standalone=1]   one test's sample, described
     GET /api/paper/quantiles?ids=rauf-1&format=tex|md|docx|csv[&standalone=1]  one OLS test at five quantiles
-    GET /api/paper/spatial?ids=rauf-1&format=tex|md|docx|csv[&standalone=1]    one OLS test beside lag, error, SLX
+    GET /api/paper/spatial?ids=rauf-1&format=tex|md|docx|csv[&standalone=1]    one OLS test beside lag, error, SLX, SDM
     GET /api/paper/checks?ids=rauf-1,rauf-2&format=tex|md|docx|csv[&standalone=1]  OLS tests' specification checks
     GET /api/paper/appendix?format=tex|md|docx[&standalone=1]
     GET /api/paper/methods?format=md|tex[&ids=...][&standalone=1]

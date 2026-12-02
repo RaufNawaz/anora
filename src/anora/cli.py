@@ -1406,7 +1406,7 @@ def build_parser() -> argparse.ArgumentParser:
             ("table", "a regression table, one column per test", ("tex", "md", "docx", "csv"), "+"),
             ("sumstats", "summary statistics of one test's sample", ("tex", "md", "docx", "csv"), 1),
             ("quantiles", "one OLS test as quantile regressions at five quantiles", ("tex", "md", "docx", "csv"), 1),
-            ("spatial", "one OLS test beside its spatial lag, spatial error and SLX refits", ("tex", "md", "docx", "csv"), 1),
+            ("spatial", "one OLS test beside its spatial lag, spatial error, SLX and Spatial Durbin refits", ("tex", "md", "docx", "csv"), 1),
             ("checks", "the specification checks of OLS tests, one column each", ("tex", "md", "docx", "csv"), "+"),
             ("coefplot", "a coefficient plot of the tests: SVG, or its numbers as CSV", ("svg", "csv"), "+"),
             ("appendix", "every test in the log, the disclosure sentence, the specification curves",
