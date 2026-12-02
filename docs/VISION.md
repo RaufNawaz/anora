@@ -37,7 +37,7 @@ recorded goldens and with Stata and R is never loosened.
 7. **Run the plan as a batch**; anything else is labelled exploratory.
 8. **Robustness lattice**: H3 resolution and admin level (MAUP), boundary vintage, the Conley
    ladder, displacement re-draws, the spatial-noise band.
-9. **Paper outputs**: LaTeX/Word/Markdown tables, map figures with legend, scale and source line,
+9. **Paper outputs**: LaTeX/Word/Markdown/CSV tables, map figures with legend, scale and source line,
    `numbers.tex` so every number in the text traces to a log id.
 10. **Co-author** pulls the project from git; a review sheet shows their new verdicts and tests.
 11. **Referee rounds**: requested re-runs in their own family; a response table.
