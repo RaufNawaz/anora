@@ -514,6 +514,15 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def residual_correlogram(self, id_: int | str, perms: int = 999) -> dict:
+        """Moran's I of a test's residuals by distance band up to its Conley cutoffs
+        (GET /api/analyses/{id}/correlogram)."""
+        from anora.analysis import more
+        try:
+            return more.correlogram_of(*reversed(self._open(id_)), perms)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def dispersion(self, id_: int | str) -> dict:
         """Pearson, deviance and Cameron-Trivedi overdispersion checks of a Poisson test
         (GET /api/analyses/{id}/dispersion)."""

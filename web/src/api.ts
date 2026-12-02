@@ -329,6 +329,7 @@ export const api = {
   predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
   diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
   dispersion: (id: TestId) => get<Dispersion>(`/api/analyses/${id}/dispersion`),
+  residualCorrelogram: (id: TestId) => get<ResidualCorrelogram>(`/api/analyses/${id}/correlogram`),
   everyUnit: (id: TestId) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
   curve: (id: TestId, choices: CurveChoices) => send<{ job: string; n_specs: number }>("POST", `/api/analyses/${id}/curve`, choices),
   rerun: (file: Blob) => send<{ job: string }>("POST", "/api/analyses/rerun", undefined, file),
@@ -521,6 +522,11 @@ export interface Predictions {
   rows: { x: number; y: number; lo: number | null; hi: number | null }[];
   /** Poisson only: the average derivative of the predicted count in x (Stata's margins, dydx()). */
   slope: { b: number; se: number; lo: number | null; hi: number | null } | null;
+}
+/** GET /api/analyses/{id}/correlogram: Moran's I of the test's residuals by distance band. */
+export interface ResidualCorrelogram {
+  id: TestId; unit: string; n: number; model: "ols" | "poisson"; perms: number; seed: number;
+  rows: { lo: number; hi: number; pairs: number; I: number | null; p: number | null; expected?: number }[];
 }
 /** GET /api/analyses/{id}/dispersion: overdispersion checks of a Poisson test. */
 export interface Dispersion {

@@ -108,6 +108,36 @@ def lm_of(ctx: Context, e: dict) -> dict:
             "isolates": sum(1 for a in nbw["nb"] if not a), "tests": lm_tests(d["y"], X, nbw["nb"]), "others": others}
 
 
+def correlogram_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> dict:
+    """Moran's I of a test's residuals (OLS; Pearson residuals for Poisson) in each distance band up to each of its
+    own Conley cutoffs (anora.analysis.explore.band_moran), refitted on its own units: how far the dependence the
+    Conley standard errors allow for reaches. ValueError when it cannot be refitted or would take minutes."""
+    from anora.analysis.explore import ExploreError, band_moran
+    s = e["spec"]
+    if not isinstance(perms, int) or not 99 <= perms <= 9999:
+        raise ValueError("perms: a whole number from 99 to 9999")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    pois = s["model"] == "poisson"
+    F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"]) if pois else fit_ols(d["X"], d["y"], d["n"], d["cl"])
+    if "error" in F:
+        raise ValueError(f"the fit failed ({F['error']})")
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    y = np.asarray(d["y"], dtype=np.float64)
+    off = np.asarray(d["off"], dtype=np.float64) if pois and d["off"] is not None else 0.0
+    fit = X @ np.asarray(F["beta"], dtype=np.float64) + off
+    resid = (y - np.exp(fit)) / np.sqrt(np.exp(fit)) if pois else y - fit
+    cuts = list(e.get("cuts") or ctx.cuts_for(s["unit"]))
+    try:
+        rows = band_moran(ctx, s["unit"], [int(i) for i in d["idx"]], resid.tolist(), cuts, perms, seed)
+    except ExploreError as err:
+        raise ValueError(str(err)) from None
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "model": s["model"], "perms": perms, "seed": seed,
+            "rows": rows}
+
+
 def diagnostics_of(ctx: Context, e: dict) -> dict:
     """The specification checks of an OLS test (anora.stats.diagnostics), refitted on its own units: a VIF for
     each explanatory variable and control, Breusch-Pagan on them, Jarque-Bera and RESET. ValueError for a

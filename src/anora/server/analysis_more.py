@@ -11,6 +11,9 @@
     GET  /api/analyses/{id}/diagnostics  {id, unit, n, k, fe, terms: [{key, tf, role, vif}], bp, jb, qq: {theory, resid, n}, reset:
                                          {stat, df, p}}: VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET
                                          of an OLS test (anora.stats.diagnostics); 409 for Poisson
+    GET  /api/analyses/{id}/correlogram?perms=999
+                                         {id, unit, n, model, perms, seed, rows: [{lo, hi, pairs, I, p}]}: Moran's
+                                         I of the test's residuals by distance band up to its Conley cutoffs
     GET  /api/analyses/{id}/dispersion   {id, unit, n, k, df, fe, se, pearson, deviance: {stat, df, ratio, p},
                                          nb1: {dispersion, z, p}, nb2: {alpha, z, p}}: overdispersion checks of
                                          a Poisson test (Stata's estat gof, AER::dispersiontest); 409 for OLS
@@ -149,6 +152,16 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         e, ctx = current(id_)
         try:
             return _json(more.diagnostics_of(ctx, e))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/correlogram")
+    def correlogram(id_: str, perms: int = 999):
+        if not 99 <= perms <= 9999:
+            raise HTTPException(422, detail="perms: a whole number from 99 to 9999")
+        e, ctx = current(id_)
+        try:
+            return _json(more.correlogram_of(ctx, e, perms))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

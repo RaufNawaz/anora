@@ -233,7 +233,15 @@ def correlogram(ctx: Context, unit: str, x: str, tf: str = "none", perms: int = 
         raise ExploreError(f"{n} units have a value; a correlogram needs at least 4")
     if n > MAX_CORRELOGRAM:
         raise ExploreError(f"{n:,} units: a correlogram here is limited to {MAX_CORRELOGRAM:,}")
-    cuts = ctx.cuts_for(unit)
+    rows = band_moran(ctx, unit, idx, [vals[i] for i in idx], ctx.cuts_for(unit), perms, seed)
+    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
+            "n": n, "perms": perms, "seed": seed, "rows": rows, "note": CORRELOGRAM_NOTE}
+
+
+def band_moran(ctx: Context, unit: str, idx, values, cuts, perms: int = 999, seed: int = 1) -> list[dict]:
+    """Moran's I of values (one per table row in idx) in each distance band (0, c1], (c1, c2], ... between the
+    rows' centroids, with a folded permutation p: the rows of correlogram(). ExploreError past MAX_CG_WORK."""
+    n = len(idx)
     if perms * n * n * max(1, len(cuts)) > MAX_CG_WORK:
         raise ExploreError(f"{perms:,} permutations of {n:,} units in {len(cuts)} bands would take minutes: at most "
                            f"{MAX_CG_WORK // (n * n * max(1, len(cuts))):,} permutations at this unit")
@@ -244,7 +252,7 @@ def correlogram(ctx: Context, unit: str, x: str, tf: str = "none", perms: int = 
     DX = (lon[:, None] - lon[None, :]) * ctx.km * np.cos((lat[:, None] + lat[None, :]) * (math.pi / 360))
     D = np.sqrt(DX * DX + DY * DY)
     np.fill_diagonal(D, np.inf)
-    z = np.array([vals[i] for i in idx], dtype=np.float64)
+    z = np.array(values, dtype=np.float64)
     z = z - z.mean()
     zz = float(z @ z)
     rng = np.random.default_rng(seed)
@@ -262,8 +270,7 @@ def correlogram(ctx: Context, unit: str, x: str, tf: str = "none", perms: int = 
             row |= {"I": I, "p": (min(ge, le) + 1) / (perms + 1), "expected": -1 / (n - 1)}
         rows.append(row)
         lo = hi
-    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
-            "n": n, "perms": perms, "seed": seed, "rows": rows, "note": CORRELOGRAM_NOTE}
+    return rows
 
 
 CORRELOGRAM_NOTE = ("Moran's I among pairs of units in each distance band (binary weights), with a pseudo p from "

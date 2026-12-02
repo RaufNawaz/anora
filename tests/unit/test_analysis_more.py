@@ -112,9 +112,14 @@ def test_lm_tests_for_spatial_dependence(client):
     assert dg["n"] == 36 and [t["role"] for t in dg["terms"]] == ["x"] * len(sp.spec()["x"]) + ["c"] * len(sp.spec()["c"])
     assert 0 <= dg["bp"]["p"] <= 1 and dg["reset"]["df"][0] == 3
     assert c.get(f"/api/analyses/{i}/dispersion").status_code == 409                # OLS
+    cg = c.get(f"/api/analyses/{i}/correlogram?perms=99").json()
+    ex_ = next(x for x in read_log(root) if x["id"] == i)
+    assert [b["hi"] for b in cg["rows"]] == ex_["cuts"] and cg["n"] == 36
+    assert c.get(f"/api/analyses/{i}/correlogram?perms=5").status_code == 422
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
-    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion"):
+    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
+                 "correlogram"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -210,6 +215,22 @@ def test_poisson_predictions_by_the_delta_method(built):
     me = m.get_margeff(at="overall", method="dydx")
     assert d["slope"]["b"] == pytest.approx(me.margeff[0], rel=1e-6)
     assert d["slope"]["se"] == pytest.approx(me.margeff_se[0] * np.sqrt(n / (n - 1)), rel=1e-4)
+
+
+def test_residual_correlogram_is_moran_of_the_residuals(built):
+    from anora.analysis.explore import band_moran
+    from anora.stats.design import cj_data
+    ctx = project_context_for(built)
+    s = sp.spec()
+    d = more.correlogram_of(ctx, {"id": "r", "spec": s}, perms=99)
+    cj = cj_data(ctx, s, sp.FINE_KEY)
+    X = np.column_stack(cj["X"])
+    resid = np.asarray(cj["y"]) - X @ np.linalg.lstsq(X, np.asarray(cj["y"]), rcond=None)[0]
+    want = band_moran(ctx, sp.FINE_KEY, [int(i) for i in cj["idx"]], resid.tolist(), ctx.cuts_for(sp.FINE_KEY), 99, 1)
+    nanify = (lambda rows: [float("nan") if b["I"] is None else b["I"] for b in rows])
+    assert nanify(d["rows"]) == pytest.approx(nanify(want), rel=1e-9, nan_ok=True)
+    pois = sp.spec(model="poisson", y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[])
+    assert more.correlogram_of(ctx, {"id": "p", "spec": pois}, perms=99)["model"] == "poisson"
 
 
 def test_poisson_dispersion(built):

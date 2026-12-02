@@ -8,7 +8,7 @@ import { Check, Copy, Download } from "lucide-react";
 import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type TestId, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
 import { Failure } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, EveryUnitSection, PredictionsPart, SensitivityPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
+import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, ResidualCorrelogramPart, EveryUnitSection, PredictionsPart, SensitivityPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
 import { toast } from "./Toasts";
 
 const LANGS: { lang: Lang; name: string }[] = [
@@ -177,6 +177,7 @@ export default function ResultCard(props: {
             <h3 id="cj-moran-title">Spatial check</h3>
             <p className="cj-text">{moranText(e.moran)}</p>
             {!e.stale && e.spec.model === "ols" && <LmTestsPart e={e} />}
+            {!e.stale && <ResidualCorrelogramPart e={e} />}
           </section>
 
           {!e.stale && (

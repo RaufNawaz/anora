@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -266,6 +266,42 @@ export function LmTestsPart(props: { e: Entry }) {
 }
 
 /** VIF, Breusch-Pagan, Jarque-Bera and RESET of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
+/** Moran's I of the test's residuals by distance band up to its Conley cutoffs (GET /api/analyses/{id}/correlogram). */
+export function ResidualCorrelogramPart(props: { e: Entry }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<ResidualCorrelogram | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.residualCorrelogram(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Computing…" : "Residuals’ Moran’s I up to each Conley cutoff"}</button></div>;
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Distance (km)</th><th scope="col">Pairs</th><th scope="col">Moran’s I of the residuals</th><th scope="col">Pseudo p</th></tr></thead>
+          <tbody>{d.rows.map((b) => (
+            <tr key={b.hi}><th scope="row">{b.lo.toLocaleString()}–{b.hi.toLocaleString()}</th><td className="num">{count(b.pairs)}</td>
+              <td className="num">{fn(b.I, 3)}</td><td className="num">{fp(b.p)}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">{d.model === "poisson" ? "Pearson residuals" : "Residuals"} of the test's {count(d.n)} units, pairs in each band
+        weighted alike, {count(d.perms)} permutations (seed {d.seed}). Where Moran's I falls to about −1/(n − 1), the
+        residuals' dependence has run out: Conley cutoffs beyond that add little, ones short of it allow for too little.
+        Permuting residuals ignores that they are fitted, so read the p loosely.</p>
+    </>
+  );
+}
+
 /** Overdispersion checks of a Poisson test (GET /api/analyses/{id}/dispersion), on request. */
 export function DispersionPart(props: { e: Entry }) {
   const shown = useRef(props.e.id);
