@@ -382,6 +382,22 @@ class Project:
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
 
+    def correlations(self, keys, *, unit: str | None = None) -> dict:
+        """Pearson's r of every pair of the variables keys at a unit, with each pair's count; no p-value. Refused
+        when the plan blinds one of them (or for a composite while anything is blinded)."""
+        from anora.analysis import explore as ex
+        from anora.analysis import prereg as pr
+        ctx, _ = self._cache().get()
+        blinded = set(pr.state(self.folder)["blinded"])
+        hit = sorted(set(keys) & blinded) or (["a composite"] if blinded and "composite" in keys else [])
+        if hit:
+            raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
+        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        try:
+            return ex.correlations(ctx, unit, list(keys))
+        except ex.ExploreError as e:
+            raise Refused(str(e)) from None
+
     def lisa(self, x, *, unit: str | None = None, **kw) -> dict:
         """Local Moran's I clusters of one variable (anora.analysis.explore.lisa): per unit its quadrant (HH, LL,
         HL, LH), pseudo p and adjusted p. x is a key or (key, transform); kw: weights, k, perms, seed, alpha,
