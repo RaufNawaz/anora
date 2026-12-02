@@ -44,7 +44,7 @@ of each level equals the km of line inside the study area (and over the hexagons
 hexagons) within CONSERVE_RTOL; with a
 population raster, no negative cells, and with a population layer, every unit of its level has a
 value. Reported: the features the filter keeps, lines wholly outside the study area (by row) and the
-km outside it, empty, zero-length or invalid features (by row), the projection's length scale.
+km outside it, empty or zero-length features (by row), the projection's length scale.
 """
 from __future__ import annotations
 
@@ -354,8 +354,8 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, targets:
         checks.append(_row("filter", f"{_n(int(keep.sum()), 'feature')} of {len(gdf):,} with {o['filter_column']} in "
                            f"{{{', '.join(o['filter_values'])}}}", "the filter recorded in the recipe", PASS))
     length = np.where(empty, 0.0, shapely.length(geoms))
-    bad = np.flatnonzero(keep & (empty | (length == 0) | ~shapely.is_valid(geoms)))
-    checks.append(_row("empty", f"{_n(len(bad), 'feature')} empty, zero-length or invalid"
+    bad = np.flatnonzero(keep & (empty | (length == 0)))       # what is left out (a degenerate part of a longer
+    checks.append(_row("empty", f"{_n(len(bad), 'feature')} empty or zero-length"  # line is dropped, the rest measured)
                        + (f": rows {_rows(bad)}" if len(bad) else ""), "they hold no length and are left out",
                        WARN if len(bad) else PASS, " ".join(str(i + 1) for i in bad)))
     use = np.flatnonzero(keep & ~empty & (length > 0))
@@ -371,6 +371,8 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, targets:
         return finish(project, r, checks, [])
 
     parts, owner = shapely.get_parts(geoms[use], return_index=True)
+    pos = shapely.length(parts) > 0                            # segmentize (in projected) fails on a 1-point part
+    parts, owner = parts[pos], owner[pos]
     lines = projected(parts, gdf.crs, targets.crs)
     nonzero = shapely.length(lines) > 0                        # a zero-length part of a longer feature
     lines, owner = lines[nonzero], owner[nonzero]

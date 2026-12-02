@@ -20,7 +20,7 @@ import shapely
 from fastapi.testclient import TestClient
 from pyproj import Geod, Transformer
 from rasterio.transform import from_origin
-from shapely.geometry import LineString, Point, box
+from shapely.geometry import LineString, MultiLineString, Point, box
 from test_cli import run
 from test_cli_data import built_template, folder  # noqa: F401 - fixtures
 from test_ingest_points import synthetic
@@ -202,7 +202,12 @@ def test_filter_checks_and_failures(project, tmp_path):
 
     # a zero-length line is listed; a point is not a line; no CRS; nothing left after the filter
     res = ln.add_lines(project, net(tmp_path / "z.gpkg", (ROAD, LineString([(61, 41), (61, 41)])), ("a", "b")), key="z")
-    assert not res.failed and "1 feature empty, zero-length or invalid: rows 2" in check(res, "empty")["measured"]
+    assert not res.failed and "1 feature empty or zero-length: rows 2" in check(res, "empty")["measured"]
+    # a zero-length part of a longer line is dropped, the rest measured (it crashed the projection)
+    part = MultiLineString([[(61.5, 41.5), (61.5, 41.5)], [(60.2, 40.5), (60.8, 40.5)]])
+    res = ln.add_lines(project, net(tmp_path / "mp.gpkg", (ROAD, part), ("a", "b")), key="mp")
+    assert not res.failed and "0 features empty or zero-length" in check(res, "empty")["measured"]
+    assert layer(project, "mp").loc["D00", "mp_km"] > 0
     res = ln.add_lines(project, net(tmp_path / "pt.gpkg", (ROAD, Point(61, 41)), ("a", "b")), key="pt")
     assert res.failed and "1 feature not a line (Point): rows 2" in check(res, "geometry")["measured"]
     assert not rc.layer_path(project, "pt").exists()
