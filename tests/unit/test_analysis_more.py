@@ -131,7 +131,8 @@ def test_lm_tests_for_spatial_dependence(client):
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
-                 "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr"):
+                 "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr", "joint",
+                 "interaction", "permutation", "negbin"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -380,6 +381,12 @@ def test_poisson_dispersion(built):
     d = more.dispersion_of(ctx, {"id": "p", "spec": s})
     assert d["k"] == 2 and d["df"] == d["n"] - 2 and d["pearson"]["ratio"] == pytest.approx(d["pearson"]["stat"] / d["df"])
     assert 0 <= d["nb2"]["p"] <= 1 and d["nb1"]["dispersion"] > 0
+    nb = more.negbin_of(ctx, {"id": "p", "spec": s})
+    pf = more._refit(ctx, s)
+    assert nb["terms"][0]["b_poisson"] == pytest.approx(float(pf[3][1]), rel=1e-12) and nb["alpha"] > 0
+    assert nb["aic_poisson"] == pytest.approx(d["ic"]["aic"], rel=1e-9) and 0 <= nb["lr"]["p"] <= 0.5
+    with pytest.raises(ValueError, match="OLS"):
+        more.negbin_of(ctx, {"id": "o", "spec": sp.spec()})
 
 
 # ---- the flags ------------------------------------------------------------------------------------

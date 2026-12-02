@@ -33,6 +33,7 @@ from anora.stats.diagnostics import diagnostics, dispersion
 from anora.stats.dominance import lmg
 from anora.stats.gwr import gwr
 from anora.stats.models import fit_ols, fit_poisson
+from anora.stats.negbin import fit_nb2
 from anora.stats.permtest import PERM_B, freedman_lane
 from anora.stats.quantreg import rq
 from anora.stats.regimes import chow
@@ -521,6 +522,32 @@ def _refit(ctx: Context, s: dict, extra=None):
     b = np.asarray(F["beta"], dtype=np.float64)
     V = np.asarray(F["Vc"] if not pois and s.get("se") == "classical" else F["Vr"], dtype=np.float64)
     return d, pois, F, b, V
+
+
+def negbin_of(ctx: Context, e: dict) -> dict:
+    """A Poisson test refitted as negative binomial (NB2; anora.stats.negbin, Stata's nbreg, R's MASS::glm.nb), with
+    the same variables, exposure, fixed effects and kind of standard errors (robust or clustered): each term's
+    Poisson and NB2 coefficient, alpha, the LR test of alpha = 0, and both AICs. Not logged. ValueError for an OLS
+    test or a fit that fails."""
+    from scipy.stats import norm
+    s = e["spec"]
+    if s["model"] != "poisson":
+        raise ValueError("the negative binomial refit is of a Poisson test; this test is OLS")
+    d, _, _, b, V = _refit(ctx, s)
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    off = None if d["off"] is None else np.asarray(d["off"], dtype=np.float64)
+    r = fit_nb2(X, d["y"], b, off, d["cl"])
+    bn, Vn = np.asarray(r["b"]), np.asarray(r["V"])
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    rows = []
+    for j, t in enumerate(terms, start=1):
+        se_n = float(np.sqrt(max(Vn[j, j], 0.0)))
+        rows.append({**t, "b_poisson": float(b[j]), "se_poisson": float(np.sqrt(max(V[j, j], 0.0))),
+                     "b": float(bn[j]), "se": se_n, "p": float(2 * norm.sf(abs(bn[j] / se_n))) if se_n > 0 else None})
+    k = X.shape[1]
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "clustered": d["cl"] is not None,
+            "terms": rows, "alpha": r["alpha"], "se_alpha": r["se_alpha"], "lr": r["lr"],
+            "aic_poisson": -2 * r["ll_poisson"] + 2 * k, "aic": -2 * r["ll"] + 2 * (k + 1)}
 
 
 INTERACTION_AT = (0.1, 0.25, 0.5, 0.75, 0.9)

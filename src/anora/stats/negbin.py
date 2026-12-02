@@ -1,0 +1,71 @@
+"""Negative binomial (NB2) regression by maximum likelihood, as Stata's nbreg and R's MASS::glm.nb fit it: Var(y) =
+mu + alpha mu², log mu = X b + offset. The covariance is the sandwich of the analytic scores and the observed
+information, robust (times n / (n - 1), Stata's vce(robust)) or clustered (times G / (G - 1), vce(cluster)), the
+same kinds a Poisson test here takes; with the likelihood-ratio test of alpha = 0 against Poisson, whose p is
+half the chi2(1) tail because alpha cannot be negative (Stata's "chibar2(01)").
+"""
+from __future__ import annotations
+
+import numpy as np
+from scipy.optimize import minimize
+from scipy.special import digamma, gammaln
+from scipy.stats import chi2
+
+
+def _ll_scores(theta, X, y, off):
+    """The log likelihood and each unit's score (n x (k + 1)) at theta = (b, ln alpha)."""
+    b, la = theta[:-1], theta[-1]
+    mu = np.exp(X @ b + off)
+    r = np.exp(-la)                                   # 1 / alpha
+    ll = gammaln(y + r) - gammaln(r) - gammaln(y + 1) + r * np.log(r / (r + mu)) + y * np.log(mu / (r + mu))
+    sb = X * ((y - mu) * r / (r + mu))[:, None]
+    dr = digamma(y + r) - digamma(r) + np.log(r / (r + mu)) + (mu - y) / (r + mu)
+    return float(ll.sum()), np.column_stack([sb, -r * dr])
+
+
+def fit_nb2(X, y, b_poisson, off=None, cl=None) -> dict:
+    """X: n x k (the intercept included), y: counts, b_poisson: the Poisson fit's coefficients (the start, and the
+    likelihood the LR test compares with), off: offset (log exposure) or None, cl: cluster labels or None.
+    Returns {b, alpha, se_alpha, V (k x k, of b), ll, ll_poisson, lr: {stat, p}, converged}. ValueError when the fit does not converge or alpha runs to 0."""
+    X = np.asarray(X, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    n, k = X.shape
+    off = np.zeros(n) if off is None else np.asarray(off, dtype=np.float64)[:n]
+    start = np.asarray(b_poisson, dtype=np.float64)
+    mu0 = np.exp(X @ start + off)
+    ll_p = float((y * np.log(mu0) - mu0 - gammaln(y + 1)).sum())
+    theta0 = np.r_[start, 0.0]
+
+    def f(t):
+        ll, s = _ll_scores(t, X, y, off)
+        return -ll, -s.sum(axis=0)
+
+    res = minimize(f, theta0, jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": 2000})
+    t = res.x
+    ll, S = _ll_scores(t, X, y, off)
+    if not np.isfinite(ll) or np.abs(S.sum(axis=0)).max() > 1e-4 * max(1.0, np.abs(S).sum() / n):
+        raise ValueError("the negative binomial fit did not converge")
+    if t[-1] < -20:
+        raise ValueError("alpha runs to 0: the counts show no overdispersion, and Poisson is the fit")
+    h = 1e-5                                          # the observed information: central differences of the scores
+    H = np.empty((k + 1, k + 1))
+    for j in range(k + 1):
+        e = np.zeros(k + 1)
+        e[j] = h * max(1.0, abs(t[j]))
+        H[:, j] = (_ll_scores(t + e, X, y, off)[1].sum(axis=0) - _ll_scores(t - e, X, y, off)[1].sum(axis=0)) / (2 * e[j])
+    H = (H + H.T) / 2
+    Hi = np.linalg.inv(-H)
+    if cl is None:
+        meat = S.T @ S * n / (n - 1)
+    else:
+        _, g = np.unique(np.asarray(cl), return_inverse=True)
+        G = int(g.max()) + 1
+        Sg = np.zeros((G, k + 1))
+        np.add.at(Sg, g, S)
+        meat = Sg.T @ Sg * G / (G - 1)
+    V = Hi @ meat @ Hi
+    alpha = float(np.exp(t[-1]))
+    lr = max(2 * (ll - ll_p), 0.0)
+    return {"b": t[:-1].tolist(), "V": V[:k, :k].tolist(), "alpha": alpha,
+            "se_alpha": float(alpha * np.sqrt(V[k, k])), "ll": ll, "ll_poisson": ll_p,
+            "lr": {"stat": lr, "p": float(0.5 * chi2.sf(lr, 1))}, "converged": bool(res.success)}

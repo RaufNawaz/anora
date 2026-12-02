@@ -28,6 +28,7 @@
                                          {id, unit, n, q, df, fe, clustered, terms: [{key, tf, role, ols, b, se, p,
                                          lo, hi}]}: an OLS test as a quantile regression at q (R's rq, se "ker");
                                          422 for q outside 0.05 to 0.95, 409 for Poisson
+    GET  /api/analyses/{id}/negbin       a Poisson test refitted as negative binomial (NB2, Stata's nbreg)
     GET  /api/analyses/{id}/interaction?x=0&m=1   the test refitted with x times m: the product's coefficient
                                          and x's slope at m's 10th to 90th percentiles (Stata's c.x##c.m, margins)
     GET  /api/analyses/{id}/permutation?x=0[&B=9999&seed=1]   Freedman-Lane permutation p of an OLS coefficient
@@ -311,6 +312,14 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail=f"w: {k} numbers, not all 0, one per explanatory variable and control")
         try:
             return _json(more.lincom_of(ctx, e, ws))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/negbin")
+    def negbin(id_: str):
+        e, ctx = current(id_)
+        try:
+            return _json(more.negbin_of(ctx, e))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

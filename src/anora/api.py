@@ -654,6 +654,16 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def negbin(self, id_: int | str) -> dict:
+        """A Poisson test refitted as negative binomial (NB2; Stata's nbreg), its own kind of standard errors, with
+        alpha and the LR test of alpha = 0 (GET /api/analyses/{id}/negbin)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.negbin_of(ctx, e)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def interaction(self, id_: int | str, x: int, m: int) -> dict:
         """A test refitted with the product of two of its terms (indices over its explanatory variables then its
         controls): the product's coefficient and x's slope at m's 10th to 90th percentiles (Stata's c.x##c.m and
