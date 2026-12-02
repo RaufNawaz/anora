@@ -57,12 +57,12 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
         </fieldset>
       </section>
 
-      <Part what="table" title="Results table" formats={["tex", "md", "docx"]} shows={["tex", "md"]}
+      <Part what="table" title="Results table" formats={["tex", "md", "docx", "csv"]} shows={["tex", "md"]}
         params={{ ids, ci, stars }} blocked={ids ? null : "Choose at least one test."} announce={props.announce} />
       <Part what="coefplot" title="Coefficient plot" formats={["svg", "csv"]} shows={[]}
         params={{ ids }} blocked={ids ? null : "Choose at least one test."} announce={props.announce}
         about="Each explanatory variable's logged estimate with its 95% interval under the test's own standard errors; rows from different outcomes or models are on different scales." />
-      <Part what="sumstats" title="Summary statistics" formats={["tex", "md", "docx"]} shows={["tex", "md"]}
+      <Part what="sumstats" title="Summary statistics" formats={["tex", "md", "docx", "csv"]} shows={["tex", "md"]}
         params={{ ids }} blocked={ids && !ids.includes(",") ? null : "Choose exactly one test: the table describes its sample."}
         about="The outcome, explanatory variables and controls as the test entered them, over its units. Computed from the data, so refused if the data changed since the test ran."
         announce={props.announce} />

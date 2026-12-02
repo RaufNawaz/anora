@@ -60,7 +60,7 @@
                                           hash is in the chain and how many lines came after it
     anora log upgrade [--project DIR]     convert a v1 log (written before the hash chain) to v2 in place,
                                           keeping it as analyses/log.v1.jsonl
-    anora paper table ID [ID ...] [--format tex|md|docx] [--out FILE] [--ci] [--stars] [--standalone]
+    anora paper table ID [ID ...] [--format tex|md|docx|csv] [--out FILE] [--ci] [--stars] [--standalone]
     anora paper appendix [--format tex|md|docx] [--out FILE] [--standalone]
     anora paper methods [ID ...] [--format md|tex] [--out FILE] [--standalone]
     anora paper numbers [ID ...] [--out numbers.tex]
@@ -1340,8 +1340,8 @@ def build_parser() -> argparse.ArgumentParser:
     psub = pa.add_subparsers(dest="paper_command", required=True, metavar="action")
     shown = "the tests (default: every test shown that ran)"
     for name, help_, fmts, ids in (
-            ("table", "a regression table, one column per test", ("tex", "md", "docx"), "+"),
-            ("sumstats", "summary statistics of one test's sample", ("tex", "md", "docx"), 1),
+            ("table", "a regression table, one column per test", ("tex", "md", "docx", "csv"), "+"),
+            ("sumstats", "summary statistics of one test's sample", ("tex", "md", "docx", "csv"), 1),
             ("coefplot", "a coefficient plot of the tests: SVG, or its numbers as CSV", ("svg", "csv"), "+"),
             ("appendix", "every test in the log, the disclosure sentence, the specification curves",
              ("tex", "md", "docx"), None),

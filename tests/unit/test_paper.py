@@ -123,6 +123,9 @@ def test_table_values_equal_the_log_entries(project, pp):
     i = next(k for k, r in enumerate(ci["rows"]) if r and r[0] == name)
     assert ci["rows"][i + 1][1] == f"[{c.num(x[0]['loR'])}, {c.num(x[0]['hiR'])}]"
     assert ci["rows"][i][1] == c.num(x[0]["b"]) + c.stars(head_p(x[0])) and c.STARS_NOTE in ci["notes"]
+    got = list(csv.reader(io.StringIO(tables.render(pp, [t1, t2], "csv"))))
+    assert got[1] == t["head"] and next(r for r in got[2:] if r and r[0] == name) == [name, *rows[name]]
+    assert got[-len(t["notes"])][0].startswith("Notes: ") and len(got) == 3 + sum(r is not None for r in t["rows"]) + len(t["notes"])
     tex = tables.render(pp, [t1, t2], "tex")
     assert r"\toprule" in tex and r"\bottomrule" in tex and r"\documentclass" not in tex
     assert tables.render(pp, [t1, t2], "tex", standalone=True).rstrip().endswith(r"\end{document}")
@@ -270,6 +273,8 @@ def test_server_paper(project, pp, tmp_path):
         assert "content-disposition" not in r.headers
         r = cl.get(f"/api/paper/table?ids={t1}&format=tex&download=1")
         assert 'filename="paper_table.tex"' in r.headers["content-disposition"]
+        r = cl.get(f"/api/paper/table?ids={t1}&format=csv")
+        assert r.headers["content-type"].startswith("text/csv") and r.text == tables.render(pp, [t1], "csv")
         r = cl.get(f"/api/paper/table?ids={t1}&format=docx")
         assert r.status_code == 200 and zipfile.ZipFile(io.BytesIO(r.content)).testzip() is None
         assert r.text and "attachment" in r.headers["content-disposition"]

@@ -53,4 +53,4 @@ def render(pp: c.Paper, ids, fmt: str, standalone: bool = False):
     if fmt == "tex":
         _, rest = tables.to_tex(t, standalone).split("\n", 1)      # its first line says "from the log"
         return f"% Anora summary statistics from the project's data: {t['title']}\n{rest}"
-    return tables.to_md(t) if fmt == "md" else tables.to_docx(t)
+    return tables.to(t, fmt)

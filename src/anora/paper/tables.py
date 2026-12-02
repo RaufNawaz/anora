@@ -1,5 +1,6 @@
 """A regression table from chosen log entries, one column per test, in Markdown, LaTeX (booktabs; a
-fragment or a standalone document) or Word (anora.paper.docx).
+fragment or a standalone document), Word (anora.paper.docx) or CSV (the cells as shown, then the notes, for a
+spreadsheet).
 
 Each term's coefficient with its standard error in parentheses (or its 95% confidence interval in
 brackets) under the test's own standard errors; for each explanatory variable the expected sign, the
@@ -10,11 +11,14 @@ then with their thresholds stated. Every number is the logged one, formatted.
 """
 from __future__ import annotations
 
+import csv
+import io
+
 from anora.paper import common as c
 from anora.paper.docx import docx
 from anora.stats.run import head_p
 
-FORMATS = ("md", "tex", "docx")
+FORMATS = ("md", "tex", "docx", "csv")
 DASH_NOTE = "—: not computed (too few residual degrees of freedom, or a Conley covariance not positive definite)."
 
 
@@ -133,7 +137,22 @@ def to_docx(t: dict) -> bytes:
                  *[("note", ("Notes: " if i == 0 else "") + n) for i, n in enumerate(t["notes"])]])
 
 
+def to_csv(t: dict) -> str:
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow([t["title"]])
+    w.writerow(t["head"])
+    w.writerows(r for r in t["rows"] if r is not None)
+    w.writerow([])
+    w.writerows([("Notes: " if i == 0 else "") + n] for i, n in enumerate(t["notes"]))
+    return buf.getvalue()
+
+
+def to(t: dict, fmt: str, standalone: bool = False):
+    """t rendered as fmt: text (md, tex, csv) or bytes (docx)."""
+    return {"md": to_md, "csv": to_csv, "docx": to_docx}[fmt](t) if fmt != "tex" else to_tex(t, standalone)
+
+
 def render(pp: c.Paper, ids, fmt: str, ci: bool = False, stars: bool = False, standalone: bool = False):
-    """The table as text (md, tex) or bytes (docx)."""
-    t = build(pp, ids, ci, stars)
-    return to_md(t) if fmt == "md" else to_tex(t, standalone) if fmt == "tex" else to_docx(t)
+    """The table as text (md, tex, csv) or bytes (docx)."""
+    return to(build(pp, ids, ci, stars), fmt, standalone)
