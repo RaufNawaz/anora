@@ -582,8 +582,10 @@ export interface SpatialLag {
   id: TestId; unit: string; n: number; fe: boolean; w: string; isolates: number; robust: boolean; clustered: boolean;
   rho: number; se_rho: number; p_rho: number | null;
   terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null; total: number | null;
-    b_err?: number; se_err?: number; p_err?: number }[];
+    b_err?: number; se_err?: number; p_err?: number;
+    b_slx?: number; se_slx?: number; theta?: number; se_theta?: number; p_theta?: number | null }[];
   spatial_error: { lam: number; at_bound: boolean } | { error: string };
+  slx: { df: number } | { error: string };
 }
 /** GET /api/analyses/{id}/huber: an OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm). */
 export interface Huber {

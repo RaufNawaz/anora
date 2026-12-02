@@ -690,6 +690,12 @@ def test_spatial_lag_refit(built, se):
     assert t["total"] == pytest.approx(t["b"] / (1 - r["rho"])) and r["w"]
     er = gm_error(cj["y"], np.column_stack(cj["X"]), neighbours(ctx, s, s["unit"], cj["idx"])["nb"])
     assert r["spatial_error"]["lam"] == er["lam"] and t["b_err"] == er["b"][1]
+    import statsmodels.api as sm                       # SLX: OLS with W x added, the test's own standard errors
+    from anora.spatial.lmtests import _lag, _row_std
+    Xs = np.column_stack([*cj["X"], _lag(_row_std(neighbours(ctx, s, s["unit"], cj["idx"])["nb"], cj["n"]), np.asarray(cj["X"][1]))])
+    m = sm.OLS(np.asarray(cj["y"]), Xs).fit(**({"cov_type": "HC1"} if se == "hc1" else {}), use_t=True)
+    assert t["theta"] == pytest.approx(m.params[-1], rel=1e-9) and t["se_theta"] == pytest.approx(m.bse[-1], rel=1e-8)
+    assert t["b_slx"] == pytest.approx(m.params[1], rel=1e-9) and t["p_theta"] == pytest.approx(m.pvalues[-1], rel=1e-6)
     with pytest.raises(ValueError, match="Poisson"):
         more.lag_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
 

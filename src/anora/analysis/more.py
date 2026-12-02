@@ -25,7 +25,7 @@ from anora.analysis.flags import fn
 from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_units
 from anora.codegen.jsnum import js_str, to_fixed
 from anora.spatial.lag import gm_error, gm_lag
-from anora.spatial.lmtests import lm_tests
+from anora.spatial.lmtests import _lag, _row_std, lm_tests
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
@@ -122,7 +122,8 @@ def lag_of(ctx: Context, e: dict) -> dict:
     """An OLS test refitted as a spatial lag model, y = rho W y + X b + e, by S2SLS (anora.spatial.lag; spreg's
     GM_Lag) on its own units, neighbours, variables and fixed effects: each term's OLS coefficient (the test's own
     standard error) beside the lag model's, and b / (1 - rho), the change with neighbours' feedback counted; and
-    the spatial error model (spreg's GM_Error: lambda, b with homoskedastic standard errors), or why it failed.
+    the spatial error model (spreg's GM_Error: lambda, b with homoskedastic standard errors), or why it failed; and
+    SLX, the test with its variables' neighbour averages W X added (OLS, the test's own standard errors).
     Classical tests get homoskedastic lag standard errors, the rest White's (HC0; clustering is not carried over).
     Not logged. ValueError for a Poisson test, no neighbours, or a fit that fails."""
     s = e["spec"]
@@ -148,10 +149,26 @@ def lag_of(ctx: Context, e: dict) -> dict:
         err = {"lam": er["lam"], "at_bound": er["at_bound"]}
     except ValueError as x:
         err = {"error": str(x)}
+    from scipy.stats import t as t_dist
+
+    def wx(dd):                                        # the neighbours' averages of the test's variables
+        Wr = _row_std(nbw["nb"], dd["n"])
+        return [_lag(Wr, np.asarray(dd["X"][j], dtype=np.float64)[:dd["n"]]) for j in range(1, 1 + len(terms))]
+    try:
+        ds, _, Fs, bs, Vs = _refit(ctx, s, wx)
+        nt, ks = len(terms), len(bs)
+        for j, row in enumerate(rows, start=1):
+            jw = ks - nt + j - 1                       # W x_j's column: after the fixed effects
+            sw = float(np.sqrt(max(Vs[jw, jw], 0.0)))
+            row.update(b_slx=float(bs[j]), se_slx=float(np.sqrt(max(Vs[j, j], 0.0))), theta=float(bs[jw]), se_theta=sw,
+                       p_theta=float(2 * t_dist.sf(abs(bs[jw] / sw), Fs["dfP"])) if sw > 0 else None)
+        slx = {"df": Fs["dfP"]}
+    except ValueError as x:
+        slx = {"error": str(x)}
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "w": nbw["w"],
             "isolates": sum(1 for a in nbw["nb"] if not a), "robust": robust, "clustered": d["cl"] is not None,
             "rho": rho, "se_rho": float(np.sqrt(max(Vl[k, k], 0.0))), "p_rho": r["p"][k], "terms": rows,
-            "spatial_error": err}
+            "spatial_error": err, "slx": slx}
 
 
 def correlogram_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> dict:

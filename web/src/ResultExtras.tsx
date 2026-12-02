@@ -655,6 +655,19 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
           {err.at_bound ? " λ sits at its bound of ±0.99, so the error model does not fit these data well." : ""}</>
           : ` The spatial error model could not be fitted: ${"error" in d.spatial_error ? d.spatial_error.error : ""}.`}
         {" "}The LM tests above say which of the two the residuals point to. Not logged.</p>
+      {"df" in d.slx ? (
+        <div className="cj-table-wrap">
+          <table className="cj-table">
+            <caption className="note">SLX: the test with each variable’s neighbour average (W x) added, by OLS with the test’s own standard errors</caption>
+            <thead><tr><th scope="col">Variable</th><th scope="col">Own value</th><th scope="col">Neighbours’ average</th><th scope="col">p</th></tr></thead>
+            <tbody>{d.terms.map((t) => (
+              <tr key={`slx-${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+                <td className="num">{fn(t.b_slx, 3)} ({fn(t.se_slx, 3)})</td><td className="num">{fn(t.theta, 3)} ({fn(t.se_theta, 3)})</td>
+                <td className="num">{fp(t.p_theta)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <p className="note">SLX could not be fitted: {d.slx.error}.</p>}
     </>
   );
 }
