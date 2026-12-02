@@ -1,6 +1,10 @@
 // The address hash: level, centre, zoom and the selection.
 //   #level=2&at=69.31,30.12&z=5.4&unit=PK101
 //   #level=hexagons&at=...&z=...&cell=862a1072fffffff
+//   #level=2&...&layer=pop:density                       one dataset column on the map
+//   #level=2&...&mode=compare&cols=pop:density,pop:wells  compare two (or mode=composite, 2 or more)
+//   layer=none: nothing drawn. With none of layer, mode, cols the map keeps what it shows (an
+//   address written before these fields existed, or a link to a place).
 //
 // Deliberate navigation (a level change, a selection) adds a history entry with pushState, so
 // Back and Forward step through it; panning and zooming only rewrite the current entry with
@@ -15,6 +19,47 @@ export interface HashState {
   zoom?: number;
   unit?: string;
   cell?: string;
+  /** What the map draws: one column, two compared, or a composite; null: nothing. */
+  map?: MapKey | null;
+}
+
+export type Col = { key: string; column: string };
+export type MapKey = { mode: "one"; cols: [Col] } | { mode: "compare"; cols: [Col, Col] } | { mode: "composite"; cols: Col[] };
+
+/** A dataset key and a column, each escaped, so a ":" or "," in either survives. */
+const colText = (c: Col) => `${encodeURIComponent(c.key)}:${encodeURIComponent(c.column)}`;
+
+/** The raw (still escaped) value of a field: URLSearchParams would unescape the ":" and "," that
+ * separate the parts of a layer. */
+function rawParam(raw: string, name: string): string | null {
+  const hit = raw.replace(/^#/, "").split("&").find((x) => x.startsWith(`${name}=`));
+  return hit === undefined ? null : hit.slice(name.length + 1);
+}
+
+function parseCols(v: string | null): Col[] | null {
+  if (!v) return null;
+  const out: Col[] = [];
+  for (const part of v.split(",")) {
+    const [k, c, extra] = part.split(":");
+    if (!k || !c || extra !== undefined) return null;
+    try {
+      out.push({ key: decodeURIComponent(k), column: decodeURIComponent(c) });
+    } catch {
+      return null;
+    }
+  }
+  return out;
+}
+
+export function sameMap(a: MapKey | null | undefined, b: MapKey | null | undefined): boolean {
+  return formatMap(a) === formatMap(b);
+}
+
+function formatMap(m: MapKey | null | undefined): string {
+  if (m === undefined) return "";
+  if (m === null) return "layer=none";
+  if (m.mode === "one") return `layer=${colText(m.cols[0])}`;
+  return `mode=${m.mode}&cols=${m.cols.map(colText).join(",")}`;
 }
 
 export function parseHash(raw: string): HashState {
@@ -34,6 +79,15 @@ export function parseHash(raw: string): HashState {
   if (unit) out.unit = unit;
   const cell = p.get("cell");
   if (cell) out.cell = cell;
+  const layer = rawParam(raw, "layer");
+  const mode = p.get("mode");
+  const cols = parseCols(rawParam(raw, "cols"));
+  if (layer === "none") out.map = null;
+  else if (layer) {
+    const one = parseCols(layer);
+    if (one?.length === 1) out.map = { mode: "one", cols: [one[0]!] };
+  } else if (mode === "compare" && cols?.length === 2) out.map = { mode, cols: [cols[0]!, cols[1]!] };
+  else if (mode === "composite" && cols && cols.length >= 2) out.map = { mode, cols };
   return out;
 }
 
@@ -48,6 +102,7 @@ export function formatHash(s: HashState): string {
   if (s.zoom !== undefined) parts.push(`z=${s.zoom.toFixed(2)}`);
   if (s.unit) parts.push(`unit=${encodeURIComponent(s.unit)}`);
   if (s.cell) parts.push(`cell=${encodeURIComponent(s.cell)}`);
+  if (s.map !== undefined) parts.push(formatMap(s.map));
   return parts.length ? `#${parts.join("&")}` : "";
 }
 

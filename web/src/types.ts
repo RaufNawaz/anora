@@ -8,6 +8,8 @@ export interface HoverInfo {
   y: number;
   title: string;
   subtitle: string;
+  /** A third line: a unit's values in compare two or a composite. */
+  detail?: string;
 }
 
 export type BasemapStatus = "loading" | "loaded" | "unavailable";

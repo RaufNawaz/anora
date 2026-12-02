@@ -4,7 +4,7 @@
 // makes. Exploratory: the server fits it (src/anora/analysis/more.py) and logs nothing.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Download } from "lucide-react";
-import { api, pollJob, type Curve, type CurveChoices, type CurveItem, type Entry, type Job, type Variables } from "./api";
+import { api, pollJob, type Curve, type CurveChoices, type CurveItem, type Entry, type Job, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import { Failure } from "./Panels";
 import { fn, fp, num, termName } from "./ResultCard";
@@ -19,7 +19,7 @@ function defaults(e: Entry): Required<CurveChoices> {
 }
 
 /** The last curve drawn for each test, kept while the page is open. */
-const drawn = new Map<number, Curve>();
+const drawn = new Map<TestId, Curve>();
 
 export function CurveView(props: { entry: Entry; vars: Variables; announce: (t: string) => void }) {
   const e = props.entry;

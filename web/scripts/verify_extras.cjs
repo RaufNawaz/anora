@@ -220,8 +220,8 @@ async function runOne(browser, size, theme, n) {
     await page.locator(".cj-form button[type=submit]").focus();
     await page.keyboard.press("Enter");
     await page.waitForSelector("#cj-panel .offprint", { timeout: 180000 });
-    const id = await page.evaluate(() => Number(/Test #(\d+)/.exec(document.querySelector("#cj-title")?.textContent ?? "")?.[1]));
-    const server = (await api("GET", "/api/analyses")).entries.find((e) => e.id === id);
+    const id = await page.evaluate(() => /Test #([a-z0-9]+-\d+|\d+)/i.exec(document.querySelector("#cj-title")?.textContent ?? "")?.[1] ?? null);
+    const server = (await api("GET", "/api/analyses")).entries.find((e) => String(e.id) === String(id));
     if (!server || server.error) return fail(ctx, `test #${id} not in the log, or not estimated: ${server?.error}`);
     ok(`test #${id} run with ${fe} fixed effects`);
 
@@ -331,7 +331,7 @@ async function runOne(browser, size, theme, n) {
     const vars = await api("GET", "/api/variables");
     const afterEvery = await api("GET", "/api/analyses");
     const tested = rows.filter((r) => r.tested);
-    const re = afterEvery.entries.filter((e) => e.maupOf === id);
+    const re = afterEvery.entries.filter((e) => String(e.maupOf) === String(id));
     if (rows.length !== vars.units.length || tested.length !== 1 || !/as tested/.test(tested[0].head) || tested[0].cells[0] !== String(server.n)) {
       fail(ctx, `every unit: ${JSON.stringify(rows)}`);
     } else if (heads[0] !== "Unit" || heads[1] !== "n" || !heads.includes("R²") || !heads.includes("Moran's I")) fail(ctx, `every unit head ${JSON.stringify(heads)}`);
@@ -348,7 +348,7 @@ async function runOne(browser, size, theme, n) {
     await shot(page, ctx, "every-unit");
     if (rows.some((r) => r.open)) {
       // A re-run at another unit opens from its row; then the test itself again, from the log.
-      const reId = Number(rows.find((r) => r.open).open.match(/\d+/)[0]);
+      const reId = rows.find((r) => r.open).open.match(/[a-z0-9]+-\d+|\d+/i)[0];
       await act(page.locator("#cj-panel .cj-every-table th button").first());
       await page.waitForFunction((n) => document.querySelector("#cj-title")?.textContent === `Test #${n}`, reId, { timeout: 15000 })
         .then(() => ok(`a row opens its re-run, test #${reId}`), () => fail(ctx, `the row did not open test #${reId}`));

@@ -97,6 +97,23 @@
   --div-4: #d8a64f;
   --div-5: #8c510a;
 
+  /* The bivariate palette (compare two: 3 x 3 tertile classes, --biv-<3 * up + across + 1>):
+     across teal, up amber, multiplied, so low on both is a pale grey and high on both a deep
+     green; no violet, nor the azure selection. Validated (CIELAB, Machado 2009 simulations):
+     the nine classes at least 18.3 dE76 apart for normal vision, 15.1 deuteranopia, 11.8
+     protanopia, 11.7 tritanopia; lightness falls along the diagonal (87 to 30). Dark: the same
+     hues screened over the land, low on both dark and high on both brightest (dE76 at least 14.8,
+     11.4, 11.2, 15.0), as the single-column palette brightens with the value. */
+  --biv-1: #dadada;
+  --biv-2: #84c1b7;
+  --biv-3: #1c9083;
+  --biv-4: #e1b576;
+  --biv-5: #88a063;
+  --biv-6: #1d7847;
+  --biv-7: #cd7a27;
+  --biv-8: #7c6c21;
+  --biv-9: #1a5117;
+
   /* type (bundled: main.tsx) */
   --font: "Geist Variable", system-ui, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -182,5 +199,14 @@
   --div-3: #3a3d42;
   --div-4: #a8732f;
   --div-5: #f2c27c;
+  --biv-1: #5c616a;
+  --biv-2: #4a8d8b;
+  --biv-3: #65c7bd;
+  --biv-4: #9e7a51;
+  --biv-5: #94a078;
+  --biv-6: #a4d0b2;
+  --biv-7: #edaf68;
+  --biv-8: #ebc68a;
+  --biv-9: #eee3bd;
   color-scheme: dark;
 }

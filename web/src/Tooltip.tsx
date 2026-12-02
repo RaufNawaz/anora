@@ -73,6 +73,7 @@ export default function Tooltip(props: { handle: Ref<TooltipHandle>; stage: RefO
     <div ref={el} className="tooltip" aria-hidden="true">
       <div className="tt-title">{hover.title}</div>
       <div className="tt-sub">{hover.subtitle}</div>
+      {hover.detail && <div className="tt-sub tt-detail">{hover.detail}</div>}
     </div>
   );
 }

@@ -226,3 +226,46 @@
   .swatch { forced-color-adjust: none; }
   .legend { -webkit-backdrop-filter: none; backdrop-filter: none; border: 1px solid CanvasText; }
 }
+
+/* --- this map: a link that reopens it, and the figure (App.tsx, FigureSheet.tsx) ---------------- */
+
+.map-tools { display: flex; gap: 6px; margin-left: auto; flex: none; }
+.map-tool { gap: 6px; padding: 0 10px; font-size: var(--fs-sm); }
+.map-tool svg { flex: none; }
+.figure-form .choice { display: block; }
+.figure-size { margin-top: 4px; }
+
+/* --- compare two and composite (Maps.tsx) ------------------------------------------------------ */
+
+.multi-pick { display: grid; gap: 6px; margin: 8px 0 4px; }
+.multi-axis { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--text-muted); }
+.multi-axis select { min-width: 0; width: 100%; font-size: var(--fs-xs); }
+.multi-parts { margin: 6px 0 2px; padding: 0; border: 0; min-width: 0; }
+.multi-part { display: block; padding: 2px 0; font-size: var(--fs-xs); }
+.multi-part.is-off { color: var(--text-muted); }
+.biv { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; justify-content: start; gap: 4px 6px; margin: 8px 0 4px; }
+.biv-up { grid-row: 1; grid-column: 1; writing-mode: vertical-rl; transform: rotate(180deg); font-size: var(--fs-xs); color: var(--text-muted); text-align: left; max-height: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.biv-across { grid-row: 2; grid-column: 2; font-size: var(--fs-xs); color: var(--text-muted); max-width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.biv-grid { grid-row: 1; grid-column: 2; border-collapse: separate; border-spacing: 2px; }
+.biv-cell { width: 40px; height: 32px; padding: 0; border-radius: 3px; text-align: center; vertical-align: middle; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+/* The counts on the swatches: dark on the pale classes, white on the deep ones (both themes). */
+.biv-cell span { color: #111; }
+/* By the classes' lightness (tokens.css): white below L* 50, where it reads better than near-black. */
+:root:not([data-theme="dark"]) .biv-cell:is([data-step="6"], [data-step="8"], [data-step="9"]) span,
+:root[data-theme="dark"] .biv-cell[data-step="1"] span { color: #fff; }
+.legend-rows li.biv-cuts { grid-template-columns: 1fr; }
+.tt-detail { color: var(--text); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 719px) {
+  /* One row with the data picker; the buttons keep their words for a screen reader. */
+  .data-pick:has(+ .map-tools) { flex: 1 1 0; }
+  .map-tool { min-height: 44px; width: 44px; padding: 0; }
+  .map-tool-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .legend-multi h2 { overflow-wrap: normal; }
+  .biv-cell { width: 30px; height: 22px; }
+  .biv-up { max-height: 72px; }
+  .biv-across { max-width: 96px; }
+}
+@media (forced-colors: active) {
+  .biv-cell { forced-color-adjust: none; }
+}

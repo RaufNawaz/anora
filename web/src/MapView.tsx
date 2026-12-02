@@ -107,6 +107,11 @@ export interface MapHandle {
    * exists). */
   project(lngLat: [number, number]): [number, number] | null;
   focus(): void;
+  /** The view's bounds, zoom and the credit line as shown (null before the map exists). */
+  view(): { bounds: BBox; zoom: number; credit: string } | null;
+  /** The map as drawn now, rendered off-screen at w x h CSS pixels and `ratio` device pixels per
+   * CSS pixel, the view's bounds fitted inside; with the metres per CSS pixel at its centre. */
+  render(w: number, h: number, ratio: number): Promise<{ canvas: HTMLCanvasElement; metresPerPx: number }>;
 }
 
 /** A dataset drawn on one level's fill: class i's units take --data-<steps[i]>; the units with no
@@ -116,8 +121,9 @@ export interface Choropleth {
   steps: number[];
   units: string[][];
   noData: string[];
-  /** The tokens the steps index: --data-<n> (absent) or --div-<n>, the diverging palette. */
-  palette?: "data" | "div";
+  /** The tokens the steps index: --data-<n> (absent), --div-<n> (the diverging palette) or
+   * --biv-<n> (compare two: step = 3 x the second column's tertile + the first's + 1). */
+  palette?: "data" | "div" | "biv";
 }
 
 /** A parent level drawn as context over a finer level or over the hexagons. */
@@ -159,9 +165,24 @@ interface Props {
   onTapZoom?: () => void;
   /** A dataset to draw on its level's fill; null or absent: the plain fill. */
   choropleth?: Choropleth | null;
+  /** A third line for a unit's tooltip (compare two, composite), or null. */
+  hoverDetail?: (id: string, level: number) => string | null;
 }
 
 setWorkerUrl(maplibreWorkerUrl);
+
+/** deck.gl 9.4's interleaved mode reads `map.transform.height` (MapLibre 4-5 internals) to scale
+ * the near and far planes MapLibre passes to custom layers; MapLibre 6 no longer has a `transform`
+ * on the map, and without one every interleaved frame throws. The height it wants is the map's
+ * height in CSS pixels. Remove this when @deck.gl/mapbox supports MapLibre 6. */
+function patchTransform(m: MlMap) {
+  if ((m as unknown as { transform?: unknown }).transform === undefined) {
+    Object.defineProperty(m, "transform", {
+      configurable: true,
+      get: () => ({ height: m.getCanvas().clientHeight }),
+    });
+  }
+}
 
 /** The style the map is built on: the basemap, the markers that hold the frame's place in the
  * order, and the ring (the levels and the hexagons are added as their data arrives). */
@@ -443,6 +464,52 @@ export default function MapView(p: Props) {
     },
     focus() {
       mapRef.current?.getCanvas().focus();
+    },
+    view() {
+      const map = mapRef.current;
+      if (!map) return null;
+      const b = map.getBounds();
+      const credit = container.current?.querySelector(".maplibregl-ctrl-attrib-inner")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+      return { bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], zoom: map.getZoom(), credit };
+    },
+    async render(w, h, ratio) {
+      const map = mapRef.current;
+      if (!map || !styleReady.current) throw new Error("the map is not ready");
+      const b = map.getBounds();
+      const box = document.createElement("div");
+      box.setAttribute("aria-hidden", "true");
+      Object.assign(box.style, { position: "fixed", left: "-100000px", top: "0", width: `${w}px`, height: `${h}px`, pointerEvents: "none" });
+      document.body.append(box);
+      // A second map on a copy of the style, so the one on screen never moves or blinks; only
+      // this copy keeps its drawing buffer, so its frame can be read once it is drawn.
+      const m = new MlMap({
+        container: box, style: map.getStyle(), interactive: false, attributionControl: false, fadeDuration: 0,
+        pixelRatio: ratio, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
+        bounds: [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]], fitBoundsOptions: { padding: 0 },
+      });
+      try {
+        m.on("styleimagemissing", (e) => {
+          if (e.id === HATCH && !m.hasImage(HATCH)) m.addImage(HATCH, hatchImage(), { pixelRatio: 2 });
+        });
+        patchTransform(m);
+        // The hexagons: deck.gl's layers cloned onto the copy (custom layers are not in a style).
+        if (deckLayers.current.length) m.addControl(new MapboxOverlay({ interleaved: true, layers: deckLayers.current.map((l) => l.clone({})) }));
+        await new Promise<void>((resolve) => {
+          const t = window.setTimeout(resolve, 30000);
+          m.once("idle", () => { window.clearTimeout(t); resolve(); });
+        });
+        await new Promise<void>((resolve) => { m.once("render", () => resolve()); m.triggerRepaint(); });
+        const out = document.createElement("canvas");
+        const src = m.getCanvas();
+        out.width = src.width;
+        out.height = src.height;
+        out.getContext("2d")!.drawImage(src, 0, 0);
+        const lat = m.getCenter().lat;
+        return { canvas: out, metresPerPx: (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** m.getZoom()) };
+      } finally {
+        m.remove();
+        box.remove();
+      }
     },
   }), []);
 
@@ -810,17 +877,7 @@ export default function MapView(p: Props) {
       scaleRef.current = new ScaleControl({ unit: "metric" });
       m.addControl(scaleRef.current, "bottom-left");
       syncAttribution(m);
-      // deck.gl 9.4's interleaved mode reads `map.transform.height` (MapLibre 4–5 internals) to
-      // scale the near and far planes MapLibre passes to custom layers; MapLibre 6 no longer has
-      // a `transform` on the map, and without one every interleaved frame throws. The height it
-      // wants is the map's height in CSS pixels. Remove this when @deck.gl/mapbox supports
-      // MapLibre 6.
-      if ((m as unknown as { transform?: unknown }).transform === undefined) {
-        Object.defineProperty(m, "transform", {
-          configurable: true,
-          get: () => ({ height: m.getCanvas().clientHeight }),
-        });
-      }
+      patchTransform(m);
       const addOverlay = () => {
         overlayRef.current = new MapboxOverlay({ interleaved: true, layers: [] });
         m.addControl(overlayRef.current);
@@ -933,10 +990,12 @@ export default function MapView(p: Props) {
         if (hovered.current?.id !== f.id || hovered.current.source !== srcOf(n)) setHover({ source: srcOf(n), id: f.id });
         m.getCanvas().style.cursor = "pointer";
         const cur = latest.current;
+        const detail = cur.hoverDetail?.(String(f.properties?.unit_id), n);
         cur.onHover({
           x: e.point.x, y: e.point.y,
           title: String(f.properties?.name ?? f.properties?.unit_id ?? ""),
           subtitle: cur.levelName(n),
+          ...(detail ? { detail } : {}),
         });
       });
       m.on("mouseout", clearHover);
@@ -1210,6 +1269,8 @@ export default function MapView(p: Props) {
   // not at idle after load: on a cold shader cache building it links its shaders in one blocking
   // task of up to 2 s, which would land on whatever the reader does next.
   const keepCells = useRef(false);
+  /** The deck.gl layers as last set, for the figure's off-screen copy of the map. */
+  const deckLayers = useRef<H3HexagonLayer<never>[]>([]);
   if (p.grid && (isHex || p.prebuildHexagons)) keepCells.current = true;
   const mountCells = !!p.grid && keepCells.current;
 
@@ -1232,6 +1293,7 @@ export default function MapView(p: Props) {
     // Without the anchor (before the first style has loaded) deck.gl could not place the cells.
     if (!mountCells || !grid || !styleReady.current || !map.getLayer(ANCHOR)) {
       if (cellsFor.current || cellsShown.current) {
+        deckLayers.current = [];
         overlay.setProps({ layers: [] });
         cellsFor.current = null;
         cellsShown.current = false;
@@ -1297,6 +1359,7 @@ export default function MapView(p: Props) {
         updateTriggers: { getLineColor: [styleVersion], getLineWidth: selLineW },
       }),
     ];
+    deckLayers.current = layers as unknown as H3HexagonLayer<never>[];
     overlay.setProps({ layers, getCursor: ({ isHovering }) => (isHovering || hovered.current ? "pointer" : "grab") });
     if (cellsFor.current !== grid || cellsShown.current !== isHex) {
       cellsFor.current = grid;

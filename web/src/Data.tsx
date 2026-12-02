@@ -115,10 +115,11 @@ function storeLayer(v: Shown | null) {
 
 /** The project's datasets (listed once `ready`), the column chosen for the map, its values at its
  * dataset's level and their classes. A choice whose dataset has no layer (any more) is dropped. */
-export function useDataLayer(ready: boolean) {
+export function useDataLayer(ready: boolean, fromAddress?: Shown | null) {
   const [datasets, setDatasets] = useState<Dataset[] | null>(null);
   const [datasetsError, setDatasetsError] = useState<string | null>(null);
-  const [shown, setShown] = useState<Shown | null>(storedLayer);
+  // A link that names the column (or none) wins over the one remembered.
+  const [shown, setShown] = useState<Shown | null>(() => (fromAddress !== undefined ? fromAddress : storedLayer()));
   const [layer, setLayer] = useState<(Shown & { values: Record<string, number | null> }) | null>(null);
   const [layerError, setLayerError] = useState<string | null>(null);
 
@@ -176,19 +177,42 @@ export function useDataLayer(ready: boolean) {
 /** The data picker's option value: a dataset key and a column, joined by a character neither has. */
 const SEP = "\u0000";
 
-/** "Data" in the toolbar: every imported column, to draw one (or none). Shown once there is one. */
-export function DataPicker(props: { datasets: Dataset[] | null; shown: Shown | null; onShow: (key: string | null, column?: string) => void }) {
+/** The picker's values for the modes that draw several columns. */
+const MODE = "";
+
+/** "Data" in the toolbar: every imported column, to draw one (or none), and the modes that draw
+ * several (compare two, composite; each says why when it cannot be had). Shown once there is one. */
+export function DataPicker(props: {
+  datasets: Dataset[] | null;
+  shown: Shown | null;
+  onShow: (key: string | null, column?: string) => void;
+  mode?: "compare" | "composite" | null;
+  /** Why a mode cannot be had (null: it can). */
+  modes?: { compare: string | null; composite: string | null };
+  onMode?: (m: "compare" | "composite") => void;
+}) {
   const sets = props.datasets?.filter((d) => d.layer) ?? [];
   if (!sets.length) return null;
   return (
     <label className="data-pick">
       <span>Data</span>
-      <select value={props.shown ? `${props.shown.key}${SEP}${props.shown.column}` : ""}
+      <select value={props.mode ? `${MODE}${props.mode}` : props.shown ? `${props.shown.key}${SEP}${props.shown.column}` : ""}
         onChange={(e) => {
-          const [k, c] = e.target.value.split(SEP);
+          const v = e.target.value;
+          if (v.startsWith(MODE)) {
+            props.onMode?.(v.slice(1) as "compare" | "composite");
+            return;
+          }
+          const [k, c] = v.split(SEP);
           props.onShow(k || null, c ?? "");
         }}>
         <option value="">None</option>
+        {props.modes && (
+          <optgroup label="Several columns">
+            <option value={`${MODE}compare`} disabled={!!props.modes.compare}>Compare two{props.modes.compare ? ` (${props.modes.compare})` : ""}</option>
+            <option value={`${MODE}composite`} disabled={!!props.modes.composite}>Composite{props.modes.composite ? ` (${props.modes.composite})` : ""}</option>
+          </optgroup>
+        )}
         {sets.map((d) => (
           <optgroup key={d.key} label={`${d.key} (${d.file})`}>
             {d.columns.map((c) => <option key={c.name} value={`${d.key}${SEP}${c.name}`}>{columnTitle(c, c.name)}</option>)}

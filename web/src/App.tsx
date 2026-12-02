@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ChartSpline, Download, FileUp, Grid3x3, Hexagon, Layers, ListChecks, Map as MapIcon, MapPin, Moon, Package, Plus, Search, Sigma, Sun, TableProperties } from "lucide-react";
+import { Blend, ChartSpline, Check, Download, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Moon, Package, Plus, Search, Sigma, Sun, TableProperties } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { ConjectureSheet, type CjStart } from "./Conjecture";
 import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer } from "./Data";
 import { ExportSheet } from "./Export";
-import { ResidualLegend, residualChoropleth, type ResidualMap } from "./ResultExtras";
+import { over, type VectorLevel } from "./figure";
+import { FigureSheet, type FigureSource } from "./FigureSheet";
+import { defaultKey, multiFigureKey, multiHover, MultiLegend, MultiValue, singleFigureKey, useMulti, type FigureKey } from "./Maps";
+import { CLASS_TEXT, ResidualLegend, residualChoropleth, type ResidualMap } from "./ResultExtras";
 import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, plural, withArticle } from "./format";
-import { readHash, writeHash, type LevelKey } from "./hash";
+import { readHash, sameMap, writeHash, type LevelKey, type MapKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
 import { CellCardView, ChecksPanel, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
 import Palette, { MAC, type PaletteItem } from "./Palette";
@@ -15,6 +18,8 @@ import { SNAPS, snapHeights, type Snap } from "./sheet";
 import Toasts from "./Toasts";
 import Tooltip, { type TooltipHandle } from "./Tooltip";
 import { useTheme } from "./theme";
+import { cssVar } from "./basemap";
+import { toast } from "./Toasts";
 import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
 
 /** The browser's WebGL renderer, from a throwaway context. */
@@ -105,6 +110,11 @@ function navKey(level: LevelKey | null, s: Selection): string {
   return `${level}|${sel}`;
 }
 
+/** What the map draws, as the address writes it ("" before the datasets are known). */
+function mapText(m: MapKey | null | undefined): string {
+  return m === undefined ? "" : m === null ? "none" : `${m.mode}:${m.cols.map((c) => `${c.key}\u0000${c.column}`).join("\u0001")}`;
+}
+
 function sameSelection(a: Selection, b: Selection): boolean {
   return navKey(0, a) === navKey(0, b);
 }
@@ -160,6 +170,11 @@ export default function App() {
   /** What the palette asked the conjectures sheet to show or do. */
   const [cjStart, setCjStart] = useState<CjStart | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [figureOpen, setFigureOpen] = useState(false);
+  /** Compare two or a composite on the map, in place of the one column (null: not). */
+  const [multiKey, setMultiKey] = useState<MapKey | null>(() => (initial.map && initial.map.mode !== "one" ? initial.map : null));
+  /** "Copy link" says "Copied" for a moment. */
+  const [copied, setCopied] = useState(false);
   /** A test's residuals on the map, drawn in place of the dataset column until removed. */
   const [residual, setResidual] = useState<ResidualMap | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -176,6 +191,8 @@ export default function App() {
   const cjTitle = useRef<HTMLHeadingElement>(null);
   const cjButton = useRef<HTMLButtonElement>(null);
   const exportTitle = useRef<HTMLHeadingElement>(null);
+  const figureTitle = useRef<HTMLHeadingElement>(null);
+  const figureButton = useRef<HTMLButtonElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLElement>(null);
   const levelsEl = useRef<HTMLDivElement>(null);
@@ -239,7 +256,17 @@ export default function App() {
   }, []);
 
   // Datasets (Data.tsx): the list, the column on the map, its values and classes.
-  const data = useDataLayer(project !== null);
+  const data = useDataLayer(project !== null,
+    initial.map === null ? null : initial.map?.mode === "one" ? initial.map.cols[0] : undefined);
+  const multi = useMulti(data.datasets, multiKey);
+  // A compare or composite whose columns are gone (or never were) is dropped.
+  useEffect(() => {
+    if (data.datasets && multiKey && !multi.valid) setMultiKey(null);
+  }, [data.datasets, multiKey, multi.valid]);
+  const hasLayers = !!data.datasets?.some((d) => d.layer);
+  /** What the map draws, for the address: undefined until the datasets are known. */
+  const mapKey: MapKey | null | undefined = multiKey
+    ?? (data.drawn ? { mode: "one", cols: [data.drawn.shown] } : data.datasets ? (hasLayers ? null : undefined) : undefined);
   const residualLevelIds = residual ? names[residual.level] : undefined;
   const residualMap = useMemo(() => (residual ? residualChoropleth(residual, residualLevelIds?.keys() ?? []) : null),
     [residual, residualLevelIds]);
@@ -399,17 +426,23 @@ export default function App() {
       zoom: view.current.zoom,
       unit: selection?.kind === "unit" ? selection.id : undefined,
       cell: selection?.kind === "cell" ? selection.id : undefined,
+      map: mapKey,
     }, mode);
-  }, [level, selection]);
+    // mapKey is compared by what it says (mapText), not by identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [level, selection, mapText(mapKey)]);
 
   useEffect(() => {
     if (level === null) return;
-    const key = navKey(level, selection);
-    const mode = lastNav.current === null || lastNav.current === key || fromHistory.current ? "replace" : "push";
+    const key = `${navKey(level, selection)}|${mapText(mapKey)}`;
+    // The map's data first becoming known is not a step of its own.
+    const known = mapText(mapKey) !== "" && lastNav.current?.endsWith("|") === true;
+    const mode = lastNav.current === null || lastNav.current === key || fromHistory.current || known ? "replace" : "push";
     fromHistory.current = false;
     lastNav.current = key;
     writeAddress(mode);
-  }, [level, selection, writeAddress]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [level, selection, mapText(mapKey), writeAddress]);
 
   // Back, Forward, and a link pasted into this tab: read the address back in.
   const applyAddress = useRef<() => void>(() => {});
@@ -421,7 +454,19 @@ export default function App() {
     const sel: Selection = lv === "hexagons"
       ? (h.cell ? { kind: "cell", id: h.cell } : null)
       : (h.unit ? { kind: "unit", id: h.unit, level: lv } : null);
-    if (navKey(lv, sel) !== lastNav.current) fromHistory.current = true;
+    // An address without the map's fields keeps what the map draws.
+    const nextMap = h.map === undefined ? mapKey : h.map;
+    if (`${navKey(lv, sel)}|${mapText(nextMap)}` !== lastNav.current) fromHistory.current = true;
+    if (h.map !== undefined && !sameMap(h.map, mapKey)) {
+      setResidual(null);
+      if (h.map === null) {
+        setMultiKey(null);
+        data.choose(null);
+      } else if (h.map.mode === "one") {
+        setMultiKey(null);
+        data.choose(h.map.cols[0].key, h.map.cols[0].column);
+      } else setMultiKey(h.map);
+    }
     tooltip.current?.show(null);
     pendingFocus.current = false;
     if (h.center && h.zoom !== undefined) {
@@ -695,6 +740,7 @@ export default function App() {
     setDataOpen(false);
     setCjOpen(false);
     setExportOpen(false);
+    setFigureOpen(false);
     setChecksOpen(true);
   }
 
@@ -712,6 +758,7 @@ export default function App() {
       setDataOpen(false);
       setCjOpen(false);
       setExportOpen(false);
+      setFigureOpen(false);
     }
   }, [hasSelection]);
 
@@ -729,6 +776,7 @@ export default function App() {
     setChecksOpen(false);
     setCjOpen(false);
     setExportOpen(false);
+    setFigureOpen(false);
     if (isSingle()) setSelection(null);
     if (isNarrow()) setSnap("full");
     setDataOpen(true);
@@ -753,6 +801,7 @@ export default function App() {
     setChecksOpen(false);
     setDataOpen(false);
     setExportOpen(false);
+    setFigureOpen(false);
     if (isSingle()) setSelection(null);
     if (isNarrow()) setSnap("full");
     setCjOpen(true);
@@ -778,6 +827,7 @@ export default function App() {
     setChecksOpen(false);
     setDataOpen(false);
     setCjOpen(false);
+    setFigureOpen(false);
     if (isSingle()) setSelection(null);
     if (isNarrow()) setSnap("full");
     setExportOpen(true);
@@ -786,6 +836,55 @@ export default function App() {
   useEffect(() => {
     if (exportOpen) exportTitle.current?.focus();
   }, [exportOpen]);
+
+  function closeFigure() {
+    setFigureOpen(false);
+    setSnap("half");
+    figureButton.current?.focus();
+  }
+
+  function openFigure() {
+    setChecksOpen(false);
+    setDataOpen(false);
+    setCjOpen(false);
+    setExportOpen(false);
+    if (isSingle()) setSelection(null);
+    // On a phone the sheet stays low, so the map it draws is in sight.
+    if (isNarrow()) setSnap("half");
+    setFigureOpen(true);
+  }
+
+  useEffect(() => {
+    if (figureOpen) figureTitle.current?.focus();
+  }, [figureOpen]);
+
+  /** The address, which reopens this map, on the clipboard. */
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+      announce("Link copied. It reopens this map: the level, the view, the selection and the data drawn.");
+      toast("Link copied");
+    } catch {
+      announce(`The link could not be copied; it is the page's address: ${window.location.href}`);
+      toast("The link could not be copied", false);
+    }
+  }
+
+  /** Draw two columns compared, or a composite, choosing its first columns; the level follows. */
+  function showMode(mode: "compare" | "composite", key: MapKey | null = null) {
+    const k = key ?? defaultKey(data.datasets, mode, data.drawn?.shown ?? null);
+    if (!k) {
+      announce(mode === "compare" ? "Compare two needs two columns at one level." : "A composite needs two columns at one level whose codebook states a direction.");
+      return;
+    }
+    setResidual(null);
+    setMultiKey(k);
+    const lv = data.datasets?.find((d) => d.key === k.cols[0]!.key)?.level;
+    if (lv !== undefined && lv !== level) switchLevel(lv);
+    announce(`${mode === "compare" ? "Two columns compared" : "A composite"} drawn on the map.`);
+  }
 
   /** Draw a test's residuals (null: remove them; the dataset column, if any, shows again). */
   function mapResidual(r: ResidualMap | null) {
@@ -819,6 +918,7 @@ export default function App() {
   /** Draw a dataset's column (null: none), switching to its level. */
   function showLayer(key: string | null, column = "") {
     setResidual(null);
+    setMultiKey(null);
     const d = data.choose(key, column);
     if (d && d.level !== level) switchLevel(d.level);
     if (d) announce(`${columnTitle(d.columns.find((c) => c.name === column), column)} drawn on the map.`);
@@ -864,6 +964,11 @@ export default function App() {
     if (t?.closest("#export-panel") || (exportOpen && !selection && !checksOpen)) {
       e.preventDefault();
       closeExport();
+      return;
+    }
+    if (t?.closest("#figure-panel") || (figureOpen && !selection && !checksOpen)) {
+      e.preventDefault();
+      closeFigure();
       return;
     }
     let target: "card" | "checks" | null = null;
@@ -1145,6 +1250,49 @@ export default function App() {
     ...(studyArea ? [studyArea] : []),
   ];
   const recordedLevelName = (n: number) => project.levels.find((l) => l.level === n)?.name ?? null;
+  // Why compare two or a composite cannot be had (null: it can).
+  const modeWhy = {
+    compare: defaultKey(data.datasets, "compare", null) ? null : "needs two columns at one level",
+    composite: defaultKey(data.datasets, "composite", null) ? null : "needs two columns with a direction at one level",
+  };
+  const multiDrawn = multiKey ? multi.drawn : null;
+  const choropleth = residualMap ?? (multiKey ? multiDrawn?.choropleth ?? null : data.choropleth);
+  const figureSource: FigureSource = {
+    map: mapHandle,
+    boundaries: boundaryCredit(project, provider),
+    name: `anora-${(project.country || "map").toLowerCase()}`,
+    figureKey: (): FigureKey | null => {
+      const colour = (v: string) => cssVar(v);
+      if (residual && residualMap) {
+        return {
+          title: "Residual (SD)", kind: `Test #${residual.id}: observed minus fitted, over the residuals' standard deviation`,
+          rows: CLASS_TEXT.map((text, k) => ({ color: colour(`--div-${k + 1}`), text, n: residualMap.units[k]!.length })),
+          noData: { text: "Not in the test", n: residualMap.noData.length }, notes: [], source: "Teal: below the fit; brown: above it.",
+        };
+      }
+      if (multiKey) return multiDrawn ? multiFigureKey(multiDrawn, colour) : null;
+      return data.drawn?.classes ? singleFigureKey(data.drawn.dataset, data.drawn.shown.column, data.drawn.classes, colour) : null;
+    },
+    vector: (): VectorLevel[] | null => {
+      if (typeof drawLevel !== "number") return null;
+      const land = cssVar("--map-plain");
+      const line = over(cssVar("--map-line"), land, Number(cssVar("--map-line-opacity")) || 0.6);
+      const ch = choropleth && choropleth.level === drawLevel ? choropleth : null;
+      const fillOf = new Map<string, string>();
+      if (ch) {
+        const op = Number(cssVar("--data-opacity")) || 0.88;
+        ch.units.forEach((ids, k) => { const c = over(cssVar(`--${ch.palette ?? "data"}-${ch.steps[k]}`), land, op); for (const id of ids) fillOf.set(id, c); });
+      }
+      const plain = over(cssVar("--map-fill"), land, Number(cssVar("--map-fill-opacity")) || 0.05);
+      const none = new Set(ch?.noData ?? []);
+      const shown = geometry[drawLevel];
+      if (!shown) return null;
+      return [
+        { fc: shown, fill: (id) => (ch ? fillOf.get(id) ?? null : plain), hatch: (id) => none.has(id), stroke: line, sw: drawLevel <= 0 ? 1.2 : drawLevel === 1 ? 0.8 : 0.4 },
+        ...contextGeometry.map((c) => ({ fc: c.geometry, fill: () => null, hatch: () => false, stroke: line, sw: c.level === 0 ? 1.2 : 0.9 })),
+      ];
+    },
+  };
   // What the palette offers (built only while it is open: a unit at every level is thousands).
   const paletteItems: PaletteItem[] = !paletteOpen ? [] : [
     ...project.levels.map((l) => ({
@@ -1155,6 +1303,12 @@ export default function App() {
     { id: "do:data", group: "Actions", label: dataOpen ? "Close the data sheet" : "Add data", icon: <Plus size={15} />, run: toggleData },
     { id: "do:cj", group: "Actions", label: cjOpen ? "Close the conjectures" : "Test a conjecture", icon: <Sigma size={15} />, run: toggleCj },
     { id: "do:export", group: "Actions", label: exportOpen ? "Close the export sheet" : "Export a replication package", icon: <Package size={15} />, run: () => (exportOpen ? closeExport() : openExport()) },
+    { id: "do:figure", group: "Maps", label: figureOpen ? "Close the figure sheet" : "Export the map as a figure", hint: "PNG at 300 dpi, SVG or PDF", icon: <ImageDown size={15} />, run: () => (figureOpen ? closeFigure() : openFigure()) },
+    { id: "do:link", group: "Maps", label: "Copy a link to this map", hint: "the level, view, selection and data", icon: <Link2 size={15} />, run: () => void copyLink() },
+    ...(hasLayers ? [
+      { id: "do:compare", group: "Maps", label: "Compare two columns", hint: modeWhy.compare ?? "tertiles of each, 3 × 3 classes", icon: <Blend size={15} />, run: () => showMode("compare") },
+      { id: "do:composite", group: "Maps", label: "Composite of columns", hint: modeWhy.composite ?? "mean percentile rank", icon: <Blend size={15} />, run: () => showMode("composite") },
+    ] : []),
     { id: "do:checks", group: "Actions", label: checksOpen ? "Close the frame checks" : "Frame checks", hint: summary.text, icon: <ListChecks size={15} />, run: toggleChecks },
     { id: "do:theme", group: "Actions", label: theme === "dark" ? "Use the light theme" : "Use the dark theme", icon: theme === "dark" ? <Sun size={15} /> : <Moon size={15} />, run: toggleTheme },
     { id: "do:curve", group: "Conjectures", label: "Specification curve", hint: "of the test shown, or the latest", icon: <ChartSpline size={15} />, run: () => openCj({ view: "curve" }) },
@@ -1287,7 +1441,19 @@ export default function App() {
             </div>
           )}
         </form>
-        <DataPicker datasets={data.datasets} shown={data.drawn?.shown ?? null} onShow={showLayer} />
+        <DataPicker datasets={data.datasets} shown={data.drawn?.shown ?? null} onShow={showLayer}
+          mode={multiKey && multiKey.mode !== "one" ? multiKey.mode : null} modes={modeWhy} onMode={(m) => showMode(m)} />
+        <div className="map-tools" role="group" aria-label="This map">
+          <button type="button" className="btn map-tool" onClick={() => void copyLink()} aria-live="polite"
+            title="Copy a link that reopens this map">
+            {copied ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />}
+            <span className="map-tool-text">{copied ? "Copied" : "Copy link"}</span>
+          </button>
+          <button ref={figureButton} type="button" className="btn map-tool" aria-expanded={figureOpen} aria-controls="figure-panel"
+            onClick={() => (figureOpen ? closeFigure() : openFigure())} title="Export the map as a figure (PNG, SVG or PDF)">
+            <ImageDown size={15} aria-hidden="true" /><span className="map-tool-text">Figure</span>
+          </button>
+        </div>
       </div>
 
       <main className="stage" ref={stage} data-waiting={waiting ? "true" : undefined}>
@@ -1316,13 +1482,19 @@ export default function App() {
           onFatal={setMapFatal}
           prebuildHexagons={wantHexagons}
           onTapZoom={() => announce("Zoomed in: several areas were under your finger. Tap again to choose one.")}
-          choropleth={residualMap ?? data.choropleth}
+          choropleth={choropleth}
+          hoverDetail={multiDrawn ? (id, lv) => (lv === multiDrawn.level ? multiHover(multiDrawn, id) : null) : undefined}
         />
 
         {residual && residualMap ? (
           <ResidualLegend id={residual.id} choropleth={residualMap} onClear={() => mapResidual(null)}
             elsewhere={drawLevel !== residual.level
               ? { levelName: levelName(residual.level).toLowerCase(), onShow: () => switchLevel(residual.level) } : null} />
+        ) : multiKey ? (
+          <MultiLegend datasets={data.datasets} mapKey={multiKey} drawn={multiDrawn} error={multi.error} onRetry={multi.retry}
+            onKey={(k) => showMode(k.mode as "compare" | "composite", k)} onClear={() => showLayer(null)}
+            elsewhere={multiDrawn && drawLevel !== multiDrawn.level
+              ? { levelName: levelName(multiDrawn.level).toLowerCase(), onShow: () => switchLevel(multiDrawn.level) } : null} />
         ) : data.drawn?.classes && (
           <Legend dataset={data.drawn.dataset} column={data.drawn.shown.column} classes={data.drawn.classes} onClear={() => showLayer(null)}
             elsewhere={drawLevel !== data.drawn.dataset.level
@@ -1393,14 +1565,23 @@ export default function App() {
           </div>
         )}
 
+        {figureOpen && (
+          <div id="figure-panel" className={`dock dock-left${snapClass}`}>
+            <FigureSheet titleRef={figureTitle} size={sheetSize} onClose={closeFigure} announce={announce}
+              source={figureSource} hexagons={drawLevel === "hexagons"} />
+          </div>
+        )}
+
         {selection?.kind === "unit" && (
           <div className={`dock dock-right${snapClass}`}>
             <UnitCardView card={card && card.unit.unit_id === selection.id && card.unit.level === selection.level ? card : null}
               loading={cardLoading} error={cardError} titleRef={cardTitle} size={sheetSize} levelName={recordedLevelName}
               onRetry={() => setCardAttempt((n) => n + 1)} onPick={goToUnit} onClose={closeCard}
-              extra={data.drawn?.values && selection.level === data.drawn.dataset.level
-                ? <DataValue dataset={data.drawn.dataset} column={data.drawn.shown.column} value={data.drawn.values[selection.id]} />
-                : undefined} />
+              extra={multiKey
+                ? (multiDrawn && selection.level === multiDrawn.level ? <MultiValue m={multiDrawn} id={selection.id} /> : undefined)
+                : data.drawn?.values && selection.level === data.drawn.dataset.level
+                  ? <DataValue dataset={data.drawn.dataset} column={data.drawn.shown.column} value={data.drawn.values[selection.id]} />
+                  : undefined} />
           </div>
         )}
         {selection?.kind === "cell" && cellCard && (

@@ -5,7 +5,7 @@
 // but the largest of numbers already shown. Results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, Copy, Download } from "lucide-react";
-import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type Variables } from "./api";
+import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type TestId, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
 import { Failure } from "./Panels";
 import { Correlations, DataDownload, EveryUnitSection, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
@@ -83,9 +83,9 @@ export default function ResultCard(props: {
   announce: (t: string) => void;
   onChanged: () => void;
   /** Open another logged test (a re-run at another unit). */
-  onOpen: (id: number) => void;
+  onOpen: (id: TestId) => void;
   /** The test whose residuals are on the map, and drawing or removing them. */
-  mapped: number | null;
+  mapped: TestId | null;
   onMap: (r: ResidualMap | null) => void;
   action?: CardAction;
 }) {

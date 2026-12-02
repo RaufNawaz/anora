@@ -1,5 +1,8 @@
 // The shapes returned by src/anora/server/app.py, and the calls that fetch them.
 
+/** A logged test's id: an integer in logs from before 2 December 2026, "<author>-<n>" since (log v2). */
+export type TestId = number | string;
+
 export interface LevelInfo {
   level: number;
   name: string | null;
@@ -262,14 +265,14 @@ export const api = {
   conjecture: (spec: Spec) => send<{ job: string }>("POST", "/api/conjectures", spec),
   job: (id: string) => get<Job>(`/api/jobs/${encodeURIComponent(id)}`),
   analyses: () => get<Analyses>("/api/analyses"),
-  hide: (id: number, hidden: boolean) => send<{ id: number; hidden: boolean }>("POST", `/api/analyses/${id}/hide`, { hidden }),
-  code: (id: number, lang: Lang) => request<string>("GET", codeUrl(id, lang), {}, REQUEST_LIMIT_MS, true),
+  hide: (id: TestId, hidden: boolean) => send<{ id: TestId; hidden: boolean }>("POST", `/api/analyses/${id}/hide`, { hidden }),
+  code: (id: TestId, lang: Lang) => request<string>("GET", codeUrl(id, lang), {}, REQUEST_LIMIT_MS, true),
   tools: () => get<Tools>("/api/tools"),
-  runCode: (id: number, lang: Lang) => send<{ job: string }>("POST", `/api/analyses/${id}/run/${lang}`),
+  runCode: (id: TestId, lang: Lang) => send<{ job: string }>("POST", `/api/analyses/${id}/run/${lang}`),
   // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
-  residuals: (id: number) => get<Residuals>(`/api/analyses/${id}/units`),
-  everyUnit: (id: number) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
-  curve: (id: number, choices: CurveChoices) => send<{ job: string; n_specs: number }>("POST", `/api/analyses/${id}/curve`, choices),
+  residuals: (id: TestId) => get<Residuals>(`/api/analyses/${id}/units`),
+  everyUnit: (id: TestId) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
+  curve: (id: TestId, choices: CurveChoices) => send<{ job: string; n_specs: number }>("POST", `/api/analyses/${id}/curve`, choices),
   rerun: (file: Blob) => send<{ job: string }>("POST", "/api/analyses/rerun", undefined, file),
   // The replication package (src/anora/server/export_routes.py; Export.tsx).
   manifest: () => get<Manifest>("/api/export/manifest"),
@@ -279,7 +282,7 @@ export const api = {
 export type LogFormat = "csv" | "md" | "json";
 export const logExportUrl = (f: LogFormat) => `/api/analyses/export.${f}`;
 
-export function codeUrl(id: number, lang: Lang, download = false): string {
+export function codeUrl(id: TestId, lang: Lang, download = false): string {
   return `/api/analyses/${id}/code/${lang}${download ? "?download=1" : ""}`;
 }
 
@@ -331,12 +334,12 @@ export interface Frag {
 }
 export interface Moran { I: Num; EI: Num; z: Num; p: Num; method: string; w: string; iso?: number }
 export interface RunResult {
-  id: number; lang: Lang; program: string | null; ran: string; tolerance: number; ok: boolean; error?: string;
+  id: TestId; lang: Lang; program: string | null; ran: string; tolerance: number; ok: boolean; error?: string;
   log_tail?: string; worst?: Num; problems?: string[]; n?: number; want_n?: number; seconds?: number;
   terms?: { name: string; label: string; b: Num; se: Num; got_b: Num; got_se: Num; rel_b: Num; rel_se: Num }[];
 }
 export interface Entry {
-  id: number; ts: string; dataId: string | null; statement: string | null; spec: Spec; unit: string;
+  id: TestId; ts: string; dataId: string | null; by?: string; dataIdFull?: string; maupOf?: TestId | null; statement: string | null; spec: Spec; unit: string;
   error?: string; cleared?: boolean; n: number; k: number; nMiss: number; nBad: number; model: string;
   terms: Term[]; wald: { stat: Num; df1: number; df2?: Num; p: Num; kind: "F" | "chi2" } | null; few: boolean;
   cuts: number[]; kappa: Num; nFe: number; nFeG: number; nZeroFe: number; G: number | null;
@@ -353,15 +356,15 @@ export interface Entry {
 export interface Flag { key: string; severity: "warning" | "note"; term: string; text: string }
 export interface Residuals { unit: string; level: number | null; n: number; ids: string[]; y: Num[]; fitted: Num[]; resid: Num[]; std: Num[] }
 export interface EveryRow {
-  unit: string; name: string; level: number | null; id: number | null; as_tested: boolean; skipped: string | null;
+  unit: string; name: string; level: number | null; id: TestId | null; as_tested: boolean; skipped: string | null;
   error?: string; n?: number; dropped?: number; few?: boolean; terms?: { key: string; tf: string; b: Num; p: Num }[];
   fit?: Num; moran?: { I: Num; p: Num } | null;
 }
-export interface EveryUnit { of: number; ids: number[]; rows: EveryRow[]; note: string }
+export interface EveryUnit { of: TestId; ids: TestId[]; rows: EveryRow[]; note: string }
 export interface CurveChoices { c?: boolean; u?: boolean; tf?: boolean; fe?: boolean; x?: number }
 export interface CurveItem { rank: number; spec: Spec; b: Num; se: Num; p: Num; n: number; std: Num; lo: Num; hi: Num; as_tested: boolean }
 export interface Curve {
-  id: number; x: number; term: { key: string; tf: string; sign?: string }; dims: Required<Omit<CurveChoices, "x">>;
+  id: TestId; x: number; term: { key: string; tf: string; sign?: string }; dims: Required<Omit<CurveChoices, "x">>;
   n_specs: number; items: CurveItem[]; failed: { i: number; spec: Spec; error: string }[];
   summary: { text: string; n: number; failed: number }; note: string; p_note: string; exploratory: true;
 }

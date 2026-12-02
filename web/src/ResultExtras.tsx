@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Entry, type EveryUnit, type Job, type Num, type Residuals, type Variables } from "./api";
+import { api, pollJob, type Entry, type EveryUnit, type Job, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -24,11 +24,11 @@ function fresh(a: CardAction | undefined, kind: CardAction["kind"]): boolean {
 }
 
 /** The residual map the app draws: a test's standardised residuals at its level. */
-export interface ResidualMap { id: number; level: number; ids: string[]; std: Num[] }
+export interface ResidualMap { id: TestId; level: number; ids: string[]; std: Num[] }
 
 /** The class bounds in residual SDs, symmetric around 0: five classes, the middle one neutral. */
 const BOUNDS = [-1.5, -0.5, 0.5, 1.5];
-const CLASS_TEXT = ["below −1.5", "−1.5 to −0.5", "−0.5 to 0.5", "0.5 to 1.5", "above 1.5"];
+export const CLASS_TEXT = ["below −1.5", "−1.5 to −0.5", "−0.5 to 0.5", "0.5 to 1.5", "above 1.5"];
 
 /** The class (0-4) of a standardised residual: symmetric, so -v falls in 4 - class(v). */
 export function residualClass(v: number): number {
@@ -52,7 +52,7 @@ export function residualChoropleth(r: ResidualMap, allIds: Iterable<string>): Ch
 }
 
 /** The map's key for the residual map, in the data legend's place and look. */
-export function ResidualLegend(props: { id: number; choropleth: Choropleth; elsewhere: { levelName: string; onShow: () => void } | null; onClear: () => void }) {
+export function ResidualLegend(props: { id: TestId; choropleth: Choropleth; elsewhere: { levelName: string; onShow: () => void } | null; onClear: () => void }) {
   const ch = props.choropleth;
   return (
     <section className="legend legend-resid" aria-labelledby="legend-title">
@@ -159,7 +159,7 @@ export function ResidualsSection(props: {
   e: Entry;
   unitPlural: string;
   /** The test whose residuals are on the map now, or null. */
-  mapped: number | null;
+  mapped: TestId | null;
   onMap: (r: ResidualMap | null) => void;
   action?: CardAction;
   announce: (t: string) => void;
@@ -264,7 +264,7 @@ export function DataDownload(props: { e: Entry }) {
 // --- the same test at every unit ------------------------------------------------------------------
 
 /** Kept while the page is open: a result card unmounts when another test is opened. */
-const everyDone = new Map<number, EveryUnit>();
+const everyDone = new Map<TestId, EveryUnit>();
 
 export function EveryUnitSection(props: {
   e: Entry;
@@ -272,7 +272,7 @@ export function EveryUnitSection(props: {
   action?: CardAction;
   announce: (t: string) => void;
   onChanged: () => void;
-  onOpen: (id: number) => void;
+  onOpen: (id: TestId) => void;
 }) {
   const { e, vars } = props;
   const [result, setResult] = useState<EveryUnit | null>(everyDone.get(e.id) ?? null);

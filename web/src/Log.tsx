@@ -4,7 +4,7 @@
 // in the adjustment's family, and the list says how many are hidden.
 import { useEffect, useRef, useState } from "react";
 import { Download, FileUp, Package } from "lucide-react";
-import { api, logExportUrl, pollJob, type Analyses, type Job, type Variables } from "./api";
+import { api, logExportUrl, pollJob, type Analyses, type Job, type TestId, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
 import { Failure } from "./Panels";
 import { fn, fp, signVerdict } from "./ResultCard";
@@ -18,7 +18,7 @@ export default function Log(props: {
   log: Analyses;
   vars: Variables | null;
   announce: (t: string) => void;
-  onOpen: (id: number) => void;
+  onOpen: (id: TestId) => void;
   onChanged: () => void;
   onExport: () => void;
   /** A palette request to choose a JSON file to re-run. */
@@ -66,7 +66,7 @@ export default function Log(props: {
   const unitName = (k: string) => props.vars?.units.find((u) => u.key === k)?.name ?? k;
   const rows = log.entries.filter((e) => showHidden || !e.cleared);
 
-  async function toggle(id: number, hidden: boolean) {
+  async function toggle(id: TestId, hidden: boolean) {
     setError(null);
     try {
       await api.hide(id, hidden);

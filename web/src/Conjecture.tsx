@@ -8,7 +8,7 @@
 // worded as associations, never otherwise.
 import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { X } from "lucide-react";
-import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type Spec, type SpecVar, type Tools, type Variables } from "./api";
+import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type Spec, type SpecVar, type Tools, type TestId, type Variables } from "./api";
 import { CurveView } from "./Curve";
 import { capitalise, count } from "./format";
 import Log from "./Log";
@@ -67,7 +67,7 @@ export function ConjectureSheet(props: {
   onClose: () => void;
   announce: (text: string) => void;
   /** The test whose residuals are on the map, and drawing or removing them (App). */
-  mapped: number | null;
+  mapped: TestId | null;
   onMap: (r: ResidualMap | null) => void;
   onExport: () => void;
   start?: CjStart | null;
@@ -78,9 +78,9 @@ export function ConjectureSheet(props: {
   const [log, setLog] = useState<Analyses | null>(null);
   const [logError, setLogError] = useState<string | null>(null);
   const [tools, setTools] = useState<Tools | null>(null);
-  const [shown, setShown] = useState<number | null>(null);
+  const [shown, setShown] = useState<TestId | null>(null);
   /** The test just run: its result's rows arrive in order, once. */
-  const [fresh, setFresh] = useState<number | null>(null);
+  const [fresh, setFresh] = useState<TestId | null>(null);
   const body = useRef<HTMLDivElement>(null);
 
   const loadVars = () => {
@@ -120,7 +120,7 @@ export function ConjectureSheet(props: {
     : entry ? `Test #${entry.id}` : "Result";
   const kicker = log ? `Conjectures: ${count(log.n)} in the log` : "Conjectures";
 
-  function open(id: number) {
+  function open(id: TestId) {
     setShown(id);
     setView("result");
   }
@@ -173,7 +173,7 @@ export function ConjectureSheet(props: {
 
 // --- the form -----------------------------------------------------------------------------------
 
-function ConjectureForm(props: { vars: Variables; announce: (t: string) => void; onRan: (id: number) => void }) {
+function ConjectureForm(props: { vars: Variables; announce: (t: string) => void; onRan: (id: TestId) => void }) {
   const v = props.vars;
   const [spec, setSpecState] = useState<Spec>(() => (draft && v.units.some((u) => u.key === draft!.unit) ? draft : blankSpec(v)));
   const [refused, setRefused] = useState<string | null>(null);
@@ -262,7 +262,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
         props.announce(`The test failed: ${done.error ?? ""}`);
         return;
       }
-      const r = done.result as { id: number; error: string | null };
+      const r = done.result as { id: TestId; error: string | null };
       setJob(null);
       props.announce(r.error ? `Test #${r.id} could not be estimated: ${r.error}` : `Test #${r.id} done: the result is shown.`);
       props.onRan(r.id);

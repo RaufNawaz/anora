@@ -180,9 +180,9 @@ async function runOne(browser, size, theme, n) {
     await submit.focus();
     await page.keyboard.press("Enter");
     await page.waitForSelector("#cj-panel .offprint", { timeout: 180000 });
-    const id = await page.evaluate(() => Number(/Test #(\d+)/.exec(document.querySelector("#cj-title")?.textContent ?? "")?.[1]));
+    const id = await page.evaluate(() => /Test #([a-z0-9]+-\d+|\d+)/i.exec(document.querySelector("#cj-title")?.textContent ?? "")?.[1] ?? null);
     ok(`test #${id} run and shown`);
-    const server = (await api("GET", "/api/analyses")).entries.find((e) => e.id === id);
+    const server = (await api("GET", "/api/analyses")).entries.find((e) => String(e.id) === String(id));
     if (!server || server.error) return fail(ctx, `test #${id} not in the log, or not estimated: ${server?.error}`);
     const card = await page.evaluate(() => {
       const art = document.querySelector("#cj-panel .offprint");
@@ -248,13 +248,13 @@ async function runOne(browser, size, theme, n) {
     await page.waitForSelector("#cj-panel .cj-log-table");
     const all = await api("GET", "/api/analyses");
     const shown = await page.evaluate(() => [...document.querySelectorAll("#cj-panel .cj-log-table tbody")].map((b) => ({
-      id: Number(b.querySelector("th")?.textContent.match(/\d+/)?.[0]),
+      id: b.querySelector("th")?.textContent.match(/[a-z0-9]+-\d+|\d+/i)?.[0] ?? null,
       bh: [...b.querySelectorAll("td.cj-bh")].map((t) => t.textContent.trim()),
     })));
     const visible = all.entries.filter((e) => !e.cleared);
     let bad = 0;
     for (const e of visible) {
-      const row = shown.find((r) => r.id === e.id);
+      const row = shown.find((r) => String(r.id) === String(e.id));
       const xs = e.error ? [] : e.terms.map((t, j) => [t, j]).filter(([t]) => t.role === "x");
       const wantBh = xs.map(([, j]) => (e.bh[j] === null ? "—" : e.bh[j] < 0.0001 ? "< 0.0001" : e.bh[j].toFixed(4)));
       if (!row || JSON.stringify(row.bh) !== JSON.stringify(wantBh)) bad++;
@@ -270,7 +270,7 @@ async function runOne(browser, size, theme, n) {
       await page.waitForFunction(() => /hidden, still counted/.test(document.querySelector("#cj-panel .cj-log-sum")?.textContent ?? ""), null, { timeout: 15000 })
         .then(() => ok("a hidden test is said to be still counted"), () => fail(ctx, "no 'hidden, still counted' after Hide"));
       const after = await api("GET", "/api/analyses");
-      if (after.m !== all.m || !after.entries.find((e) => e.id === first.id)?.cleared) fail(ctx, `after hiding: m ${after.m} (was ${all.m})`);
+      if (after.m !== all.m || !after.entries.find((e) => String(e.id) === String(first.id))?.cleared) fail(ctx, `after hiding: m ${after.m} (was ${all.m})`);
       else ok(`test #${first.id} hidden; still ${after.m} hypotheses in the family`);
       await shot(page, ctx, "log-hidden");
       await act(page.locator("#cj-panel .cj-show-hidden input"));
