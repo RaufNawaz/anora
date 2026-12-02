@@ -196,7 +196,7 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         if body.get("sha256") is not None:
             name, path = upload_path(body["sha256"], body.get("filename"))
         elif old is not None:
-            name, path = old.file, rc.source_path(p, old)
+            name, path = old.file, guarded(rc.pinned, p, rc.source_path(p, old), old.sha256, f"dataset {key}")
         else:
             raise HTTPException(404, detail=f"no dataset {key!r}: give sha256 and filename of an upload")
         sheet = body.get("sheet")

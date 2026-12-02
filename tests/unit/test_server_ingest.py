@@ -17,6 +17,7 @@ from test_ingest_raster import tif, values
 from test_server import BASE
 
 from anora import project as proj
+from anora.ingest import recipe as rc
 from anora.server.app import create_app
 
 W = {"X-Anora": "1"}
@@ -86,7 +87,7 @@ def test_uploads_of_every_kind(setup, tmp_path):
 
 
 def test_points_add_import_and_layers(setup):
-    _, c = setup
+    p, c = setup
     sha = upload(c, "pts.csv", POINTS).json()["sha256"]
     r = c.post("/api/datasets/pts/add", headers=W, json={"kind": "points", "sha256": sha, "filename": "pts.csv",
                                                          "lat": "lat", "lon": "lon"})
@@ -117,6 +118,11 @@ def test_points_add_import_and_layers(setup):
         r = c.post("/api/datasets/pts/add", headers=W, json=body)
         assert r.status_code == status, (body, r.text)
     assert c.post("/api/datasets/new/add", headers=W, json={"kind": "points", "lat": "a", "lon": "b"}).status_code == 404
+    # the dataset's own file, changed since it was pinned: refused, not re-pinned
+    src = rc.source_path(p, rc.read_recipe(p, "pts"))
+    src.write_bytes(src.read_bytes() + b"9,40.5,60.5,urban\n")
+    r = c.post("/api/datasets/pts/add", headers=W, json={"kind": "points", "lat": "lat", "lon": "lon"})
+    assert r.status_code == 400 and "the recipe is pinned to the recorded file" in r.text, r.text
 
 
 def test_raster_with_weights_polygons_and_an_excel_table(setup, tmp_path):

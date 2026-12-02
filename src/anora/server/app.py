@@ -525,7 +525,7 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
                 raise HTTPException(404, detail=f"no upload {sha} with the extension of {name!r}")
         else:
             r = need_dataset(key)
-            name, path = r.file, rc.source_path(p, r)
+            name, path = r.file, guarded(rc.pinned, p, rc.source_path(p, r), r.sha256, f"dataset {key}")
         try:
             level = int(body["level"])
             key_column = str(body["key_column"])
