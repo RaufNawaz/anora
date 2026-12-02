@@ -1,0 +1,98 @@
+/* Paper outputs (Paper.tsx), lines (Lines.tsx) and boundary years (Crosswalk.tsx). Colours and type
+   from tokens.css only; the controls, tables and code blocks are data.css's and conjecture.css's. */
+
+/* --- paper ------------------------------------------------------------------------------------- */
+
+.paper-part { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.paper-part:first-of-type { margin-top: 4px; padding-top: 0; border-top: 0; }
+.paper-part > h3 { display: block; margin-bottom: 6px; }
+.paper-part > .note { margin-bottom: 4px; }
+.paper-part .cj-actions { margin-top: 8px; }
+.paper-tests {
+  list-style: none;
+  margin: 6px 0 10px;
+  padding: 0;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--surface);
+  scrollbar-width: thin;
+}
+.paper-tests li + li { border-top: 1px solid var(--border); }
+.paper-tests .choice, .paper-options .choice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 32px;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.paper-tests .choice { padding: 6px 10px; cursor: pointer; transition: background-color var(--dur-1) var(--ease-out); }
+.paper-tests .choice:hover { background: var(--surface-hover); }
+.paper-tests input, .paper-options input { flex: none; margin: 0; accent-color: var(--accent); width: 16px; height: 16px; align-self: center; }
+.paper-test-id { flex: none; color: var(--text-muted); font-size: var(--fs-xs); font-weight: 600; }
+.paper-test-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.paper-options { margin: 0; padding: 0; border: 0; min-width: 0; }
+.paper-options .choice { align-items: center; min-height: 28px; }
+.paper-options .note { margin: 4px 0 0; }
+.paper-out { margin-top: 10px; animation: fade-in var(--dur-2) var(--ease-out); }
+.paper-code { max-height: 360px; margin: 0; }
+.paper-download { text-decoration: none; }
+
+/* Markdown, read: the sheet's type, the tables as the result card's. */
+.md {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.md > * + * { margin-top: 8px; }
+.md-h { font-weight: 650; color: var(--text); }
+.md-h1 { font-size: var(--fs-lg); }
+.md-p { margin: 0; }
+.md-list { margin: 0; padding-left: 1.4em; color: var(--text-muted); }
+.md-list li + li { margin-top: 2px; }
+.md .cj-table-wrap { margin: 8px 0; }
+.md-table td { overflow-wrap: anywhere; min-width: 5em; }
+
+/* --- lines ------------------------------------------------------------------------------------- */
+
+.lines-buffer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 32px; }
+.lines-buffer .choice { flex: none; }
+.data-form .lines-buffer input[type="number"] { width: 5.5em; }
+.lines-values { margin-top: 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.lines-values .note { margin: 2px 0 0; }
+
+/* --- boundary years ---------------------------------------------------------------------------- */
+
+.xw-list { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.xw-list h3 { display: block; margin-bottom: 8px; }
+.xw-list li { padding: 6px 0; font-size: var(--fs-sm); }
+.kind-chips { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 6px; padding: 0; }
+.kind-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+  animation: pop-in var(--dur-2) var(--ease-out) both;
+}
+.kind-chip .swatch { width: 12px; height: 12px; border-radius: 50%; }
+.kind-chip .num { font-weight: 650; }
+.xw-changed { margin-top: 18px; }
+.xw-changed h3, .xw-checks-title { display: block; margin: 18px 0 6px; }
+.xw-changed tbody + tbody > tr:first-child > * { border-top: 1px solid var(--border-strong); }
+.xw-changed .tag { display: inline-block; margin-top: 4px; }
+.br-role { display: grid; grid-template-columns: minmax(6em, 1fr) minmax(0, 2fr); align-items: center; gap: 8px; padding: 4px 0; }
+.data-form .br-role label { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+
+@media (max-width: 519px) {
+  .br-role { grid-template-columns: 1fr; gap: 2px; }
+}

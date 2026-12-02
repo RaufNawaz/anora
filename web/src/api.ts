@@ -131,7 +131,14 @@ export interface Dataset {
   checks: CheckRow[] | null;
   failed: boolean | null;
   layer: boolean;
+  /** "table" (absent from older servers), "lines", "bridged", "points", "raster" or "polygons". */
+  kind?: string;
+  /** The recipe's options, for every kind but a table (a bridged one's level is options.level). */
+  options?: Record<string, unknown>;
 }
+
+/** GET /api/datasets as sent: level is null for every kind but a table (useDataLayer fills it in). */
+export type ListedDataset = Omit<Dataset, "level"> & { level: number | null };
 
 /** POST /api/datasets: the upload, stored by its hash, and a preview of it. */
 export interface Preview {
@@ -143,6 +150,42 @@ export interface Preview {
   columns: string[];
   rows: (string | number | null)[][];
   n_rows: number;
+  /** What the server read the file as: a line file's features are all lines. */
+  kind?: "table" | "raster" | "polygons" | "lines";
+  /** A GeoPackage's layers (lines and polygons). */
+  layers?: string[] | null;
+}
+
+/** POST /api/datasets/{key}/add: a match table for a table or a bridged one (rows), else [] and
+ * the import's checks. */
+export type AddResult = MatchTable & { kind: string; columns: Codebook[] };
+
+export type CrosswalkKind = "unchanged" | "renamed" | "split" | "merged" | "redrawn" | "no-match" | "new" | "sliver";
+
+/** GET /api/crosswalks/{key} (src/anora/server/crosswalk_routes.py). */
+export interface Crosswalk {
+  key: string;
+  file: string;
+  id_column: string;
+  name_column: string;
+  level: number;
+  level_name: string;
+  sliver_tolerance: number;
+  counts: Partial<Record<CrosswalkKind, number>>;
+  checks: CheckRow[];
+  failed: boolean | null;
+  built: boolean;
+  rows?: { old_id: string; old_name: string; unit_id: string; unit_name: string; level: number;
+    share_of_old: number | null; share_of_new: number | null; kind: CrosswalkKind }[];
+}
+
+export type PaperPart = "table" | "appendix" | "methods" | "numbers";
+
+/** A paper output's address (src/anora/server/paper_routes.py); empty params are left out. */
+export function paperUrl(what: PaperPart, params: Record<string, string | boolean | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v === true ? "1" : v);
+  return `/api/paper/${what}?${q}`;
 }
 
 export interface MatchRequest {
@@ -251,14 +294,22 @@ export const api = {
     get<CheckRow[] | { source: string; rows: CheckRow[]; note: string | null }>("/api/checks", null).then((r) =>
       Array.isArray(r) ? r : r.rows,
     ),
-  datasets: () => get<Dataset[]>("/api/datasets"),
+  datasets: () => get<ListedDataset[]>("/api/datasets"),
+  // ingest_routes' layer: any kind at any level it has (a table only at its own), unlike /api/layers.
   layer: (key: string, column: string, level: number) =>
-    get<Record<string, number | null>>(`/api/layers/${encodeURIComponent(key)}/${encodeURIComponent(column)}?level=${level}`),
+    get<Record<string, number | null>>(`/api/datasets/${encodeURIComponent(key)}/layer/${encodeURIComponent(column)}?level=${level}`),
   upload: (file: File) => send<Preview>("POST", `/api/datasets?filename=${encodeURIComponent(file.name)}`, undefined, file),
   match: (key: string, body: MatchRequest) => send<MatchTable>("POST", `/api/datasets/${encodeURIComponent(key)}/match`, body),
   verdict: (key: string, v: { source_key: string; source_parent: string; unit_id: string | null }) =>
     send<{ unresolved: number }>("PUT", `/api/datasets/${encodeURIComponent(key)}/verdicts`, { verdicts: [v] }),
   import: (key: string) => send<MatchTable>("POST", `/api/datasets/${encodeURIComponent(key)}/import`),
+  add: (key: string, body: Record<string, unknown>) => send<AddResult>("POST", `/api/datasets/${encodeURIComponent(key)}/add`, body),
+  crosswalks: () => get<Crosswalk[]>("/api/crosswalks"),
+  crosswalk: (key: string) => get<Crosswalk>(`/api/crosswalks/${encodeURIComponent(key)}`),
+  buildCrosswalk: (body: { sha256: string; filename: string; id_column: string; name_column?: string; level?: number; key?: string }) =>
+    send<Crosswalk>("POST", "/api/crosswalks", body),
+  paper: (what: PaperPart, params: Record<string, string | boolean | undefined>) =>
+    request<string>("GET", paperUrl(what, params), {}, REQUEST_LIMIT_MS, true),
   // Conjectures (src/anora/analysis; Conjecture.tsx, ResultCard.tsx, Log.tsx).
   variables: () => get<Variables>("/api/variables"),
   checkSpec: (spec: Spec) => send<{ refused: string | null }>("POST", "/api/conjectures/check", spec),

@@ -12,12 +12,13 @@ import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type
 import { CurveView } from "./Curve";
 import { capitalise, count } from "./format";
 import Log from "./Log";
+import PaperView from "./Paper";
 import type { ResidualMap } from "./ResultExtras";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";
 import "./conjecture.css";
 
-export type View = "test" | "result" | "curve" | "log";
+export type View = "test" | "result" | "curve" | "log" | "paper";
 
 /** What the command palette asks of the sheet: a view, and an action there; `n` makes each new. */
 export interface CjStart { view: View; action?: "every" | "residual" | "rerun"; n: number }
@@ -117,6 +118,7 @@ export function ConjectureSheet(props: {
   const entry = log?.entries.find((e) => e.id === shown) ?? null;
   const ran = entry && !entry.error ? entry : null;
   const title = view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : view === "curve" ? "Specification curve"
+    : view === "paper" ? "Paper outputs"
     : entry ? `Test #${entry.id}` : "Result";
   const kicker = log ? `Conjectures: ${count(log.n)} in the log` : "Conjectures";
 
@@ -141,6 +143,7 @@ export function ConjectureSheet(props: {
             <button type="button" className="cj-view" aria-pressed={view === "curve"} disabled={!ran} onClick={() => go("curve")}>Curve</button>
             <button type="button" className="cj-view" aria-pressed={view === "log"} onClick={() => go("log")}>
               Log <span className="num">{log ? count(log.n) : ""}</span></button>
+            <button type="button" className="cj-view" aria-pressed={view === "paper"} onClick={() => go("paper")}>Paper</button>
           </div>
         } />}>
       <div ref={body}>
@@ -165,6 +168,9 @@ export function ConjectureSheet(props: {
             : !log ? <><p className="visually-hidden">Reading the log.</p><Skeleton rows={4} /></>
               : <Log log={log} vars={vars} announce={props.announce} onOpen={(id) => { setFresh(null); open(id); }} onChanged={() => void loadLog()}
                 onExport={props.onExport} rerun={start?.action === "rerun" ? start.n : undefined} />)}
+          {view === "paper" && (logError
+            ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
+            : !log ? <Skeleton rows={4} /> : <PaperView log={log} announce={props.announce} />)}
         </div>
       </div>
     </Sheet>

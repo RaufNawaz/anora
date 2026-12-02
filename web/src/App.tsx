@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Blend, ChartSpline, Check, Download, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Moon, Package, Plus, Search, Sigma, Sun, TableProperties } from "lucide-react";
+import { Blend, ChartSpline, Check, Download, FileText, FileUp, Grid3x3, History, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Moon, Package, Plus, Route, Search, Sigma, Sun, TableProperties } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { ConjectureSheet, type CjStart } from "./Conjecture";
-import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer } from "./Data";
+import { kindsFigureKey, KindsLegend, type KindsMap } from "./Crosswalk";
+import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer, type DataStart } from "./Data";
 import { ExportSheet } from "./Export";
 import { over, type VectorLevel } from "./figure";
 import { FigureSheet, type FigureSource } from "./FigureSheet";
@@ -166,6 +167,10 @@ export default function App() {
   /** The text of the polite live region. */
   const [said, setSaid] = useState("");
   const [dataOpen, setDataOpen] = useState(false);
+  /** What the palette asked the data sheet to show. */
+  const [dataStart, setDataStart] = useState<DataStart | null>(null);
+  /** A crosswalk's kinds on the map, in place of any other layer until removed. */
+  const [kinds, setKinds] = useState<KindsMap | null>(null);
   const [cjOpen, setCjOpen] = useState(false);
   /** What the palette asked the conjectures sheet to show or do. */
   const [cjStart, setCjStart] = useState<CjStart | null>(null);
@@ -257,7 +262,7 @@ export default function App() {
 
   // Datasets (Data.tsx): the list, the column on the map, its values and classes.
   const data = useDataLayer(project !== null,
-    initial.map === null ? null : initial.map?.mode === "one" ? initial.map.cols[0] : undefined);
+    initial.map === null ? null : initial.map?.mode === "one" ? initial.map.cols[0] : undefined, typeof level === "number" ? level : null);
   const multi = useMulti(data.datasets, multiKey);
   // A compare or composite whose columns are gone (or never were) is dropped.
   useEffect(() => {
@@ -786,6 +791,21 @@ export default function App() {
     if (dataOpen) dataTitle.current?.focus();
   }, [dataOpen]);
 
+  /** The data sheet at a step (from the palette). */
+  function openData(step: DataStart["step"]) {
+    setDataStart({ step, n: Date.now() });
+    if (!dataOpen) toggleData();
+  }
+
+  /** Draw a crosswalk's kinds (null: remove them), switching to its level. */
+  function showKinds(k: KindsMap | null) {
+    setKinds(k);
+    if (!k) return;
+    setResidual(null);
+    if (k.level !== level) switchLevel(k.level);
+    announce(`The kinds of crosswalk ${k.key} drawn on the map.`);
+  }
+
   function closeCj() {
     setCjOpen(false);
     setCjStart(null);
@@ -880,6 +900,7 @@ export default function App() {
       return;
     }
     setResidual(null);
+    setKinds(null);
     setMultiKey(k);
     const lv = data.datasets?.find((d) => d.key === k.cols[0]!.key)?.level;
     if (lv !== undefined && lv !== level) switchLevel(lv);
@@ -890,6 +911,7 @@ export default function App() {
   function mapResidual(r: ResidualMap | null) {
     setResidual(r);
     if (!r) return;
+    setKinds(null);
     if (r.level !== level) switchLevel(r.level);
     // On a phone the sheet covers the map: lowered, so the map shows.
     if (isNarrow()) setSnap("peek");
@@ -918,6 +940,7 @@ export default function App() {
   /** Draw a dataset's column (null: none), switching to its level. */
   function showLayer(key: string | null, column = "") {
     setResidual(null);
+    setKinds(null);
     setMultiKey(null);
     const d = data.choose(key, column);
     if (d && d.level !== level) switchLevel(d.level);
@@ -1256,13 +1279,14 @@ export default function App() {
     composite: defaultKey(data.datasets, "composite", null) ? null : "needs two columns with a direction at one level",
   };
   const multiDrawn = multiKey ? multi.drawn : null;
-  const choropleth = residualMap ?? (multiKey ? multiDrawn?.choropleth ?? null : data.choropleth);
+  const choropleth = kinds?.choropleth ?? residualMap ?? (multiKey ? multiDrawn?.choropleth ?? null : data.choropleth);
   const figureSource: FigureSource = {
     map: mapHandle,
     boundaries: boundaryCredit(project, provider),
     name: `anora-${(project.country || "map").toLowerCase()}`,
     figureKey: (): FigureKey | null => {
       const colour = (v: string) => cssVar(v);
+      if (kinds) return kindsFigureKey(kinds, colour);
       if (residual && residualMap) {
         return {
           title: "Residual (SD)", kind: `Test #${residual.id}: observed minus fitted, over the residuals' standard deviation`,
@@ -1302,6 +1326,8 @@ export default function App() {
     { id: "level:hexagons", group: "Levels", label: "Hexagons", hint: count(project.grid.n_cells), icon: <Hexagon size={15} />, run: () => switchLevel("hexagons") },
     { id: "do:data", group: "Actions", label: dataOpen ? "Close the data sheet" : "Add data", icon: <Plus size={15} />, run: toggleData },
     { id: "do:cj", group: "Actions", label: cjOpen ? "Close the conjectures" : "Test a conjecture", icon: <Sigma size={15} />, run: toggleCj },
+    { id: "do:lines", group: "Actions", label: "Add lines", hint: "roads, rivers, rail: density, distance, buffers", icon: <Route size={15} />, run: () => openData("start") },
+    { id: "do:boundary", group: "Actions", label: "Boundary years", hint: "old boundaries, a crosswalk, a table bridged", icon: <History size={15} />, run: () => openData("boundary") },
     { id: "do:export", group: "Actions", label: exportOpen ? "Close the export sheet" : "Export a replication package", icon: <Package size={15} />, run: () => (exportOpen ? closeExport() : openExport()) },
     { id: "do:figure", group: "Maps", label: figureOpen ? "Close the figure sheet" : "Export the map as a figure", hint: "PNG at 300 dpi, SVG or PDF", icon: <ImageDown size={15} />, run: () => (figureOpen ? closeFigure() : openFigure()) },
     { id: "do:link", group: "Maps", label: "Copy a link to this map", hint: "the level, view, selection and data", icon: <Link2 size={15} />, run: () => void copyLink() },
@@ -1319,6 +1345,7 @@ export default function App() {
     { id: "do:log-csv", group: "Conjectures", label: "Export the log as CSV", icon: <Download size={15} />, run: () => download(logExportUrl("csv")) },
     { id: "do:log-md", group: "Conjectures", label: "Export the log as Markdown", icon: <Download size={15} />, run: () => download(logExportUrl("md")) },
     { id: "do:log-json", group: "Conjectures", label: "Export the log as JSON", icon: <Download size={15} />, run: () => download(logExportUrl("json")) },
+    { id: "do:paper", group: "Conjectures", label: "Paper outputs", hint: "table, appendix, methods, numbers: LaTeX, Markdown, Word", icon: <FileText size={15} />, run: () => openCj({ view: "paper" }) },
     { id: "do:rerun", group: "Conjectures", label: "Re-run a JSON file", hint: "a specification, a list or an export", icon: <FileUp size={15} />, run: () => openCj({ view: "log", action: "rerun" }) },
     ...(data.datasets ?? []).filter((d) => d.layer).flatMap((d) => d.columns.map((c) => ({
       id: `col:${d.key}:${c.name}`, group: "Data on the map", label: columnTitle(c, c.name), hint: d.file,
@@ -1486,7 +1513,10 @@ export default function App() {
           hoverDetail={multiDrawn ? (id, lv) => (lv === multiDrawn.level ? multiHover(multiDrawn, id) : null) : undefined}
         />
 
-        {residual && residualMap ? (
+        {kinds ? (
+          <KindsLegend kinds={kinds} onClear={() => showKinds(null)}
+            elsewhere={drawLevel !== kinds.level ? { levelName: kinds.levelName, onShow: () => switchLevel(kinds.level) } : null} />
+        ) : residual && residualMap ? (
           <ResidualLegend id={residual.id} choropleth={residualMap} onClear={() => mapResidual(null)}
             elsewhere={drawLevel !== residual.level
               ? { levelName: levelName(residual.level).toLowerCase(), onShow: () => switchLevel(residual.level) } : null} />
@@ -1548,7 +1578,8 @@ export default function App() {
           <div id="data-panel" className={`dock dock-left${snapClass}`}>
             <DataSheet levels={project.levels} names={names} datasets={data.datasets} datasetsError={data.datasetsError}
               shown={data.drawn?.shown ?? null} titleRef={dataTitle} size={sheetSize} onDatasets={data.load}
-              onShow={(k, c) => showLayer(k, c)} onClose={closeData} announce={announce} />
+              onShow={(k, c) => showLayer(k, c)} onClose={closeData} announce={announce}
+              start={dataStart} kindsShown={kinds?.key ?? null} onKinds={showKinds} />
           </div>
         )}
 

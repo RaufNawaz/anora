@@ -8,8 +8,10 @@
 // always shown and can be left out on purpose or confirmed to a chosen unit; a dataset with
 // unresolved keys writes no layer; nothing here says what the values mean.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
-import { Download, Upload } from "lucide-react";
-import { api, type Codebook, type Dataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
+import { Download, History, Upload } from "lucide-react";
+import { BoundaryYears, type KindsMap } from "./Crosswalk";
+import { LinesStep } from "./Lines";
+import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
@@ -115,8 +117,15 @@ function storeLayer(v: Shown | null) {
 
 /** The project's datasets (listed once `ready`), the column chosen for the map, its values at its
  * dataset's level and their classes. A choice whose dataset has no layer (any more) is dropped. */
-export function useDataLayer(ready: boolean, fromAddress?: Shown | null) {
-  const [datasets, setDatasets] = useState<Dataset[] | null>(null);
+export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLevel: number | null = null) {
+  const [listed, setDatasets] = useState<ListedDataset[] | null>(null);
+  // A layer measured at every level (lines, points, rasters) is drawn at the map's level (the
+  // last numbered one over the hexagons); a bridged one at its crosswalk's.
+  const lastLevel = useRef(1);
+  if (mapLevel !== null) lastLevel.current = mapLevel;
+  const everyLevel = lastLevel.current;
+  const datasets: Dataset[] | null = useMemo(() => listed?.map((d) => (d.level !== null ? d as Dataset
+    : { ...d, level: typeof d.options?.level === "number" ? d.options.level : everyLevel })) ?? null, [listed, everyLevel]);
   const [datasetsError, setDatasetsError] = useState<string | null>(null);
   // A link that names the column (or none) wins over the one remembered.
   const [shown, setShown] = useState<Shown | null>(() => (fromAddress !== undefined ? fromAddress : storedLayer()));
@@ -292,8 +301,18 @@ export function DataValue(props: { dataset: Dataset; column: string; value: numb
 type Step =
   | { kind: "start" }
   | { kind: "preview"; preview: Preview }
-  | { kind: "match"; key: string; level: number; table: MatchTable; origin: Map<string, Group> }
+  | { kind: "lines"; preview: Preview }
+  | { kind: "boundary"; preview: Preview | null }
+  /** units: the old units of a crosswalk, for a bridged table (else the level's units). */
+  | { kind: "match"; key: string; level: number; table: MatchTable; origin: Map<string, Group>; units?: UnitOption[] }
   | { kind: "imported"; key: string; table: MatchTable };
+
+/** What the command palette asks of the data sheet; `n` makes each new. */
+export interface DataStart { step: "start" | "boundary"; n: number }
+
+/** Only a table's matches can be reviewed from its pinned file (lines have none; a bridged
+ * table's are matched again from Boundary years). */
+const isTable = (d: { kind?: string } | null | undefined) => !d?.kind || d.kind === "table";
 
 type Group = "confirm" | "ambiguous" | "unmatched" | "decided" | "exact";
 
@@ -361,8 +380,16 @@ export function DataSheet(props: {
   onShow: (key: string, column: string) => void;
   onClose: () => void;
   announce: (text: string) => void;
+  start?: DataStart | null;
+  /** The crosswalk whose kinds are on the map, and drawing or removing them (App). */
+  kindsShown?: string | null;
+  onKinds?: (k: KindsMap | null) => void;
 }) {
-  const [step, setStep] = useState<Step>({ kind: "start" });
+  const [step, setStep] = useState<Step>(props.start?.step === "boundary" ? { kind: "boundary", preview: null } : { kind: "start" });
+  useEffect(() => {
+    if (props.start) setStep(props.start.step === "boundary" ? { kind: "boundary", preview: null } : { kind: "start" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.start?.n]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -389,12 +416,18 @@ export function DataSheet(props: {
   }
 
   async function upload(file: File) {
-    if (!/\.(csv|dta)$/i.test(file.name)) {
-      setError(`${file.name} is not a CSV or Stata (.dta) file; those are the formats Anora reads for now.`);
+    if (!/\.(csv|dta|geojson|gpkg|zip)$/i.test(file.name)) {
+      setError(`${file.name} is not a CSV, a Stata (.dta) file or a line file (GeoJSON, GeoPackage, zipped shapefile); those are the formats this sheet reads for now.`);
       return;
     }
     const preview = await run("Reading the file", () => api.upload(file));
-    if (preview) {
+    if (preview?.kind === "lines" || preview?.kind === "polygons") {
+      // Polygons here are old boundaries: values on other polygons are added with `anora data add`.
+      setStep(preview.kind === "lines" ? { kind: "lines", preview } : { kind: "boundary", preview });
+      props.announce(`${preview.filename} read: ${plural(preview.n_rows, preview.kind === "lines" ? "line" : "polygon")}.`);
+    } else if (preview?.kind === "raster") {
+      setError(`${preview.filename} is a raster; rasters are added with anora data add for now.`);
+    } else if (preview) {
       setStep({ kind: "preview", preview });
       props.announce(`${preview.filename} read: ${plural(preview.n_rows, "row")}, ${plural(preview.columns.length, "column")}.`);
     }
@@ -409,18 +442,19 @@ export function DataSheet(props: {
     props.announce(`${plural(table.rows.length, "key")} matched; ${plural(table.unresolved, "key")} need a decision.`);
   }
 
-  async function doImport(key: string) {
-    const table = await run("Importing", () => api.import(key));
+  async function doImport(key: string, add?: () => Promise<AddResult>) {
+    const table = await run(add ? "Measuring the lines on every unit" : "Importing", add ?? (() => api.import(key)));
     if (!table) return;
     props.onDatasets();
     setStep({ kind: "imported", key, table });
     props.announce(table.failed ? "Not imported: a check failed." : "Imported. The checks are listed.");
-    toast(table.failed ? `${key}: not imported, a check failed` : `${key} imported: ${plural(table.rows.length, "key")}`, !table.failed);
+    toast(table.failed ? `${key}: not imported, a check failed` : `${key} imported: ${add ? "measured on every unit" : plural(table.rows.length, "key")}`, !table.failed);
   }
 
   /** Review a dataset already in the project: match its own pinned file again (saved verdicts
    * are replayed, so nothing decided is lost). */
   function review(d: Dataset) {
+    if (!isTable(d)) return;
     void match(d.key, {
       level: d.level, key_column: d.key_column, by: d.by, parent_column: d.parent_column,
       columns: d.columns.map((c) => c.name),
@@ -437,9 +471,15 @@ export function DataSheet(props: {
   if (step.kind === "preview") {
     title = step.preview.filename;
     kicker = "Add data: choose how to match";
+  } else if (step.kind === "lines") {
+    title = step.preview.filename;
+    kicker = "Add data: lines";
+  } else if (step.kind === "boundary") {
+    title = "Boundary years";
+    kicker = "Add data: old boundaries";
   } else if (step.kind === "match") {
     title = step.key;
-    kicker = `Add data: match to ${levelText(step.level, true)}`;
+    kicker = step.units ? "Add data: match to the old units" : `Add data: match to ${levelText(step.level, true)}`;
   } else if (step.kind === "imported") {
     title = step.key;
     kicker = step.table.failed ? "Not imported: a check FAILed" : "Imported";
@@ -470,8 +510,8 @@ export function DataSheet(props: {
               <button type="button" className="btn" disabled={!!busy} onClick={() => fileInput.current?.click()}>
                 <Upload size={16} aria-hidden="true" /> Choose a file
               </button>
-              <span className="drop-text">or drop a CSV or Stata (.dta) file here</span>
-              <input ref={fileInput} type="file" accept=".csv,.dta" hidden aria-label="A CSV or Stata (.dta) file"
+              <span className="drop-text">or drop a CSV or Stata (.dta) file, or lines (GeoJSON, GeoPackage, zipped shapefile), here</span>
+              <input ref={fileInput} type="file" accept=".csv,.dta,.geojson,.gpkg,.zip" hidden aria-label="A CSV or Stata (.dta) file, or a line file"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = "";
@@ -481,6 +521,10 @@ export function DataSheet(props: {
             <p className="note">The file is copied into this project (build/sources/, which is not tracked) and
               pinned by its SHA-256; it is never changed. Its keys are matched to one level's units: exact
               matches are taken, every other key is shown for you to confirm or leave out, one by one.</p>
+            <button type="button" className="btn xw-open" disabled={!!busy} onClick={() => {
+              setError(null);
+              setStep({ kind: "boundary", preview: null });
+            }}><History size={16} aria-hidden="true" /> Boundary years: a table on older units</button>
             <DatasetList datasets={props.datasets} error={props.datasetsError} shown={props.shown}
               levelText={levelText} onShow={props.onShow} onReview={review} onRetry={props.onDatasets} />
           </>
@@ -496,8 +540,31 @@ export function DataSheet(props: {
             onMatch={(key, req) => void match(key, req)} />
         )}
 
+        {step.kind === "lines" && (
+          <LinesStep preview={step.preview} datasets={props.datasets} existing={props.datasets?.map((d) => d.key) ?? []} busy={!!busy}
+            onBack={() => {
+              setError(null);
+              setStep({ kind: "start" });
+            }}
+            onImport={(key, body) => void doImport(key, () => api.add(key, { ...body }))} />
+        )}
+
+        {step.kind === "boundary" && (
+          <BoundaryYears levels={props.levels} datasets={props.datasets} initial={step.preview} busy={!!busy} run={run}
+            announce={props.announce} kindsShown={props.kindsShown ?? null} onKinds={(k) => props.onKinds?.(k)}
+            onError={setError}
+            onMatch={(table, level, olds) => {
+              props.onDatasets();
+              const origin = new Map(table.rows.map((r) => [rowId(r), groupOf(r)]));
+              const units = olds.map((o) => ({ id: o.id, name: o.name, parent: "", label: `${o.name} (${o.id})` }))
+                .sort((a, b) => a.label.localeCompare(b.label));
+              setStep({ kind: "match", key: table.key, level, table, origin, units });
+              props.announce(`${plural(table.rows.length, "key")} matched to the old units; ${plural(table.unresolved, "key")} need a decision.`);
+            }} />
+        )}
+
         {step.kind === "match" && (
-          <MatchStep key={step.key} dataKey={step.key} level={step.level} table={step.table} origin={step.origin}
+          <MatchStep key={step.key} dataKey={step.key} level={step.level} table={step.table} origin={step.origin} units={step.units}
             names={props.names} levelText={levelText} busy={!!busy} announce={props.announce}
             onTable={(table) => setStep({ ...step, table })}
             onError={setError}
@@ -510,6 +577,7 @@ export function DataSheet(props: {
 
         {step.kind === "imported" && (
           <ImportedStep table={step.table} dataset={props.datasets?.find((d) => d.key === step.key) ?? null}
+            reviewable={isTable(props.datasets?.find((d) => d.key === step.key))}
             shown={props.shown} onShow={props.onShow}
             onReview={() => {
               const d = props.datasets?.find((x) => x.key === step.key);
@@ -540,11 +608,15 @@ function DatasetList(props: {
       {props.datasets.map((d) => {
         const exact = (d.matches.exact_code ?? 0) + (d.matches.exact_name ?? 0);
         const state = d.layer ? "imported" : d.unresolved ? `${plural(d.unresolved, "key")} to decide` : d.failed ? "a check FAILed" : "not imported";
+        const how = isTable(d) ? null : d.kind === "bridged"
+          ? `Bridged onto ${props.levelText(d.level, true)} through crosswalk ${String(d.options?.crosswalk ?? "")}; ${plural(d.rows, "row")}; ${count(exact)} exact, ${count(d.matches.confirmed ?? 0)} confirmed, ${count(d.matches.rejected ?? 0)} left out`
+          : d.kind === "lines" ? `Lines (${plural(d.rows, "feature")}) measured on every level and hexagon: ${((d.options?.measures as string[] | undefined) ?? []).join(", ")}`
+            : `${capitalise(d.kind ?? "")}, on every level and hexagon; ${plural(d.rows, "row")}`;
         return (
           <article key={d.key} className="dataset">
             <h4>{d.key} <span className="muted">{d.file}</span></h4>
-            <p className="note">{capitalise(props.levelText(d.level, true))} by {d.by} ({d.key_column}); {plural(d.rows, "row")};
-              {" "}{count(exact)} exact, {count(d.matches.confirmed ?? 0)} confirmed, {count(d.matches.rejected ?? 0)} left out; {state}.</p>
+            {how ? <p className="note">{how}; {state}.</p> : <p className="note">{capitalise(props.levelText(d.level, true))} by {d.by} ({d.key_column}); {plural(d.rows, "row")};
+              {" "}{count(exact)} exact, {count(d.matches.confirmed ?? 0)} confirmed, {count(d.matches.rejected ?? 0)} left out; {state}.</p>}
             {d.layer ? (
               <ul className="plain-list column-list" aria-label={`Columns of ${d.key}`}>
                 {d.columns.map((c) => {
@@ -560,7 +632,7 @@ function DatasetList(props: {
                 })}
               </ul>
             ) : null}
-            <button type="button" className="link" onClick={() => props.onReview(d)}>Review the matches</button>
+            {isTable(d) && <button type="button" className="link" onClick={() => props.onReview(d)}>Review the matches</button>}
           </article>
         );
       })}
@@ -709,6 +781,7 @@ function MatchStep(props: {
   level: number;
   table: MatchTable;
   origin: Map<string, Group>;
+  units?: UnitOption[];
   names: Record<number, Map<string, UnitRow>>;
   levelText: (n: number, many?: boolean) => string;
   busy: boolean;
@@ -725,13 +798,15 @@ function MatchStep(props: {
 
   // Every unit at the level, for "another unit": its name, its parent's, its id.
   const options: UnitOption[] = useMemo(() => {
+    if (props.units) return props.units;
     const up = props.names[props.level - 1];
     return [...(props.names[props.level]?.values() ?? [])].map((u) => {
       const parent = (u.parent_id && up?.get(u.parent_id)?.name) || "";
       const name = u.name ?? u.unit_id;
       return { id: u.unit_id, name, parent, label: `${name}${parent ? `, ${parent}` : ""} (${u.unit_id})` };
     }).sort((a, b) => a.label.localeCompare(b.label));
-  }, [props.names, props.level]);
+  }, [props.names, props.level, props.units]);
+  const listId = props.units ? "data-units-old" : `data-units-${props.level}`;
 
   const byGroup = new Map<Group, MatchRow[]>();
   for (const r of table.rows) {
@@ -803,7 +878,7 @@ function MatchStep(props: {
       {table.left_out.length > 0 && <p className="note">Not imported (no number in them): {table.left_out.join(", ")}.</p>}
       <p className="note keys-help">On a row: Enter confirms its first suggestion; Delete or x leaves the key out;
         the up and down arrows move between rows.</p>
-      <datalist id={`data-units-${props.level}`}>
+      <datalist id={listId}>
         {options.map((o) => <option key={o.id} value={o.label} />)}
       </datalist>
       <div ref={list}>
@@ -816,8 +891,8 @@ function MatchStep(props: {
               <p className="note">{g.note}</p>
               <ul className="match-list">
                 {rows.map((r) => (
-                  <MatchRowView key={rowId(r)} row={r} options={options} listId={`data-units-${props.level}`}
-                    levelName={props.levelText(props.level)} saving={saving === rowId(r)} disabled={saving !== null}
+                  <MatchRowView key={rowId(r)} row={r} options={options} listId={listId}
+                    levelName={props.units ? "old unit" : props.levelText(props.level)} saving={saving === rowId(r)} disabled={saving !== null}
                     onKeyDown={(e) => onRowKey(e, r)} onVerdict={(u) => void verdict(r, u)} />
                 ))}
               </ul>
@@ -963,6 +1038,7 @@ function MatchRowView(props: {
 function ImportedStep(props: {
   table: MatchTable;
   dataset: Dataset | null;
+  reviewable: boolean;
   shown: { key: string; column: string } | null;
   onShow: (key: string, column: string) => void;
   onReview: () => void;
@@ -973,7 +1049,9 @@ function ImportedStep(props: {
   return (
     <div className="imported">
       <p className="note">{t.layer
-        ? "No check FAILed: the layer is written (build/layers/), one row per matched unit; units without a row have no value."
+        ? t.rows.length
+          ? "No check FAILed: the layer is written (build/layers/), one row per matched unit; units without a row have no value."
+          : "No check FAILed: the layer is written (build/layers/), a value for every unit of every level and every hexagon."
         : "A check FAILed, so no layer is written. The checks say which, and why."}</p>
       <CheckList rows={sortChecks(t.checks)} />
       <p className="note checks-scope">Each check compares the file with the frame and with itself; no figure from
@@ -983,7 +1061,7 @@ function ImportedStep(props: {
           <button key={c.name} type="button" className="btn btn-primary" aria-pressed={props.shown?.key === t.key && props.shown.column === c.name}
             onClick={() => props.onShow(t.key, c.name)}>Show {columnTitle(c, c.name)} on the map</button>
         ))}
-        {!t.layer && <button type="button" className="btn" onClick={props.onReview}>Review the matches</button>}
+        {!t.layer && props.reviewable && <button type="button" className="btn" onClick={props.onReview}>Review the matches</button>}
         <button type="button" className="btn" onClick={props.onDone}>Back to the datasets</button>
       </div>
     </div>
