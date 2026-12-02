@@ -335,6 +335,7 @@ export const api = {
   // Exploration (src/anora/server/explore_routes.py; Explore.tsx).
   explore: (q: { unit: string; x: string; tfx: string; y?: string; tfy?: string }) =>
     get<Exploration>(`/api/explore?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`),
+  lisa: (q: { unit: string; x: string; tf: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
   // The co-author review sheet (src/anora/server/review_routes.py; Log.tsx).
   review: (ref: string) => get<{ md: string; diverged: number | null; chain_ok: boolean; added: number; verdicts: number }>(
     `/api/review?git=${encodeURIComponent(ref)}`),
@@ -454,6 +455,12 @@ export interface ExplorePair { id: string; name: string; x: number; y: number }
 export interface Exploration {
   unit: string; units: string; n_units: number; note: string; x: ExploreVar; y?: ExploreVar; pairs?: ExplorePair[];
   n_pairs?: number; r?: number | null; rho?: number | null;
+}
+export type LisaCluster = "HH" | "LL" | "HL" | "LH" | "ns" | "isolate";
+export interface LisaRow { id: string; name: string; value: number; lag: number | null; I: number | null; p: number | null; p_adj: number | null; quadrant: string | null; cluster: LisaCluster }
+export interface Lisa {
+  unit: string; units: string; key: string; tf: string; label: string; n: number; missing: number; w: string; perms: number;
+  seed: number; alpha: number; adjust: "fdr" | "bonferroni" | "none"; counts: Record<LisaCluster, number>; rows: LisaRow[]; note: string;
 }
 export interface PlanView { plan: Plan | null; state: PlanState; pending: string[]; done: string[] }
 export interface PlanEvent { event: string; ts: string; by: string; hash: string; plan_sha256: string; n_planned: number }

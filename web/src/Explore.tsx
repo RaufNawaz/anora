@@ -4,7 +4,8 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type Exploration, type ExplorePair, type ExploreVar, type Variables } from "./api";
+import { api, type CjUnit, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type Variables } from "./api";
+import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count } from "./format";
 import { Failure, Skeleton } from "./Panels";
@@ -37,6 +38,8 @@ export default function ExploreView(props: {
   vars: Variables; announce: (t: string) => void;
   /** Draw the variables on the map at the unit's level (App): one as a layer, two compared. */
   onMap?: (cols: Col[], level: LevelKey) => void;
+  /** Draw the clusters of local Moran's I on the map (App), as kinds. */
+  onKinds?: (k: KindsMap) => void;
 }) {
   const v = props.vars;
   const [unit, setUnit] = useState(() => (v.units.find((u) => u.key !== "hex") ?? v.units[0])?.key ?? "");
@@ -145,7 +148,89 @@ export default function ExploreView(props: {
       </div>
       {error ? <Failure text={error} onRetry={() => void load()} />
         : !data ? <Skeleton rows={4} />
-          : <Result d={data} onMap={mapIt} />}
+          : <>
+            <Result d={data} onMap={mapIt} />
+            {!data.y && u && <Clusters unit={u} x={{ key: data.x.key, tf: data.x.tf }} onKinds={props.onKinds} announce={props.announce} />}
+          </>}
+    </section>
+  );
+}
+
+// The clusters' rows on the map's diverging palette: brown for high, teal for low, the middle step neutral.
+const LISA_ROWS: { c: LisaCluster; step: number; text: string }[] = [
+  { c: "HH", step: 5, text: "High among high (HH)" }, { c: "HL", step: 4, text: "High among low (HL)" },
+  { c: "ns", step: 3, text: "Not significant" }, { c: "LH", step: 2, text: "Low among high (LH)" },
+  { c: "LL", step: 1, text: "Low among low (LL)" },
+];
+const ADJUST_TEXT = { fdr: "Benjamini–Hochberg adjusted", bonferroni: "Bonferroni adjusted", none: "unadjusted" };
+
+function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
+  const level = u.level!;
+  return {
+    key: `lisa:${d.key}:${d.tf}`, level, levelName: u.name,
+    choropleth: { level, steps: LISA_ROWS.map((r) => r.step), palette: "div",
+      units: LISA_ROWS.map((r) => d.rows.filter((x) => x.cluster === r.c).map((x) => x.id)),
+      noData: d.rows.filter((x) => x.cluster === "isolate").map((x) => x.id) },
+    legend: { title: `Clusters: ${termName(d.label, d.tf)}`, rows: LISA_ROWS, noData: "No neighbour with a value",
+      kind: `Local Moran's I, ${count(d.perms)} permutations, ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`,
+      source: `${capitalise(d.w)}; seed ${d.seed}. Where like values sit together, not why.` },
+  };
+}
+
+/** Local Moran's I of the variable (GET /api/lisa): asked for, not run on every pick (a thousand permutations). */
+function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds?: (k: KindsMap) => void; announce: (t: string) => void }) {
+  const [d, setD] = useState<Lisa | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const asked = useRef(0);
+  useEffect(() => {
+    asked.current++;
+    setD(null);
+    setError(null);
+    setBusy(false);
+  }, [props.unit.key, props.x.key, props.x.tf]);
+  async function run() {
+    const n = ++asked.current;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.lisa({ unit: props.unit.key, x: props.x.key, tf: props.x.tf });
+      if (n !== asked.current) return;
+      setD(r);
+      props.announce(`Clusters found: ${count(r.counts.HH)} high among high, ${count(r.counts.LL)} low among low.`);
+    } catch (e) {
+      if (n === asked.current) setError(capitalise((e as Error).message));
+    } finally {
+      if (n === asked.current) setBusy(false);
+    }
+  }
+  const map = d && props.onKinds && props.unit.level !== null ? () => {
+    props.onKinds!(lisaKinds(d, props.unit));
+    props.announce("The clusters are drawn on the map.");
+  } : undefined;
+  return (
+    <section className="ex-lisa" aria-labelledby="ex-lisa-title">
+      <h4 id="ex-lisa-title">Clusters (local Moran’s I)</h4>
+      {error && <Failure text={error} onRetry={() => void run()} />}
+      {!d ? (
+        <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run()}>
+          {busy ? "Finding clusters…" : "Find clusters"}</button>
+      ) : (
+        <>
+          <ul className="ex-lisa-counts">
+            {LISA_ROWS.map((r) => (
+              <li key={r.c}><span className="swatch" style={{ background: `var(--div-${r.step})` }} aria-hidden="true" />
+                {r.text}: <span className="num">{count(d.counts[r.c])}</span></li>
+            ))}
+            {d.counts.isolate > 0 && <li>No neighbour with a value: <span className="num">{count(d.counts.isolate)}</span></li>}
+          </ul>
+          <p className="note">{`${capitalise(d.w)}, ${count(d.perms)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}. `}{d.note}</p>
+          <div className="ex-actions">
+            {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show the clusters on the map</button>
+              : props.unit.level === null && <p className="note">The map draws clusters at a boundary level, not on hexagons.</p>}
+          </div>
+        </>
+      )}
     </section>
   );
 }

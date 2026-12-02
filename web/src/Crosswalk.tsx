@@ -33,7 +33,11 @@ const share = (v: number | null) => (v === null ? "—" : pct.format(v));
 
 /** A crosswalk's kinds on the frame's units: each unit takes the kind of the old unit holding most
  * of it (slivers aside). */
-export interface KindsMap { key: string; level: number; levelName: string; choropleth: Choropleth }
+export interface KindsMap {
+  key: string; level: number; levelName: string; choropleth: Choropleth;
+  /** Another layer drawn as kinds (Explore's clusters): its key's text, one row per step of choropleth.units. */
+  legend?: { title: string; kind: string; rows: { text: string; step: number }[]; source: string; noData: string };
+}
 
 export function kindsMap(xw: Crosswalk): KindsMap {
   const best = new Map<string, Row>();
@@ -48,14 +52,17 @@ export function kindsMap(xw: Crosswalk): KindsMap {
     choropleth: { level: xw.level, steps: MAP_KINDS.map((k) => k.step), units, noData: [], palette: "biv" } };
 }
 
-const KIND_TITLE = (k: KindsMap) => `Boundary years: each ${k.levelName} by what the old unit holding most of it became`;
+const KIND_TITLE = (k: KindsMap) => k.legend?.kind ?? `Boundary years: each ${k.levelName} by what the old unit holding most of it became`;
+const KIND_ROWS = (k: KindsMap) => k.legend?.rows ?? MAP_KINDS;
+const KIND_SOURCE = (k: KindsMap) => k.legend?.source ?? `Kinds from crosswalks/${k.key}.tsv`;
+const swatch = (k: KindsMap, step: number) => `--${k.choropleth.palette ?? "biv"}-${step}`;
 
 /** The kinds' key for an exported figure. */
 export function kindsFigureKey(k: KindsMap, colour: (v: string) => string): FigureKey {
   return {
-    title: `Boundary years: ${k.key}`, kind: KIND_TITLE(k),
-    rows: MAP_KINDS.map((m, i) => ({ color: colour(`--biv-${m.step}`), text: m.text, n: k.choropleth.units[i]!.length })),
-    noData: { text: "No old unit", n: 0 }, notes: [], source: `Kinds from crosswalks/${k.key}.tsv`,
+    title: k.legend?.title ?? `Boundary years: ${k.key}`, kind: KIND_TITLE(k),
+    rows: KIND_ROWS(k).map((m, i) => ({ color: colour(swatch(k, m.step)), text: m.text, n: k.choropleth.units[i]!.length })),
+    noData: { text: k.legend?.noData ?? "No old unit", n: k.choropleth.noData.length }, notes: [], source: KIND_SOURCE(k),
   };
 }
 
@@ -65,7 +72,7 @@ export function KindsLegend(props: { kinds: KindsMap; elsewhere: { levelName: st
   return (
     <section className="legend legend-kinds" aria-labelledby="legend-title">
       <div className="legend-head">
-        <h2 id="legend-title">{props.kinds.key}</h2>
+        <h2 id="legend-title">{props.kinds.legend?.title ?? props.kinds.key}</h2>
         <button type="button" className="link legend-clear" onClick={props.onClear}>Remove from the map</button>
       </div>
       {props.elsewhere && (
@@ -74,15 +81,15 @@ export function KindsLegend(props: { kinds: KindsMap; elsewhere: { levelName: st
       )}
       <p className="legend-kind">{KIND_TITLE(props.kinds)}</p>
       <ul className="legend-rows">
-        {MAP_KINDS.map((k, i) => (
-          <li key={k.kind}>
-            <span className="swatch" style={{ background: `var(--biv-${k.step})` }} aria-hidden="true" />
+        {KIND_ROWS(props.kinds).map((k, i) => (
+          <li key={k.text}>
+            <span className="swatch" style={{ background: `var(${swatch(props.kinds, k.step)})` }} aria-hidden="true" />
             <span className="legend-bounds">{k.text}</span>
             <span className="legend-n num">{count(ch.units[i]!.length)}</span>
           </li>
         ))}
       </ul>
-      <p className="legend-source">Kinds from crosswalks/{props.kinds.key}.tsv</p>
+      <p className="legend-source">{KIND_SOURCE(props.kinds)}</p>
     </section>
   );
 }

@@ -803,7 +803,7 @@ export default function App() {
     if (!k) return;
     setResidual(null);
     if (k.level !== level) switchLevel(k.level);
-    announce(`The kinds of crosswalk ${k.key} drawn on the map.`);
+    announce(k.legend ? `${k.legend.title} drawn on the map.` : `The kinds of crosswalk ${k.key} drawn on the map.`);
   }
 
   function closeCj() {
@@ -1596,7 +1596,7 @@ export default function App() {
         {cjOpen && (
           <div id="cj-panel" className={`dock dock-left dock-cj${snapClass}`}>
             <ConjectureSheet titleRef={cjTitle} size={sheetSize} onClose={closeCj} announce={announce}
-              mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} start={cjStart} onExplored={showExplored} />
+              mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} start={cjStart} onExplored={showExplored} onKinds={showKinds} />
           </div>
         )}
 
