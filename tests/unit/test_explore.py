@@ -97,6 +97,13 @@ def test_lisa(built):
             ex.lisa(ctx, sp.FINE_KEY, "welfare", **kw)
 
 
+
+def test_lisa_refuses_a_run_of_minutes(built, monkeypatch):
+    monkeypatch.setattr(ex, "MAX_DRAWS", 36 * 500)
+    with pytest.raises(ex.ExploreError, match="at most 500 permutations"):
+        ex.lisa(project_context_for(built), sp.FINE_KEY, "welfare", perms=999)
+
+
 def test_hot_spots(built):
     ctx = project_context_for(built)
     g = ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="gi")

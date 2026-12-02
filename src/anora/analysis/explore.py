@@ -28,6 +28,7 @@ NOTE = ("Descriptive only: no p-value is given, because neighbouring units are n
         "association, state its sign first and run it as a conjecture.")
 
 
+MAX_DRAWS = 200_000_000          # permutations x units: about 10 s (20,000 units x 999 take about 1 s)
 LISA_NOTE = ("Local Moran's I with pseudo p-values from conditional permutations, adjusted for testing every unit. "
              "It shows where similar values are near each other, not why; a cluster is not a finding until a "
              "conjecture, its sign stated first, is tested.")
@@ -156,6 +157,9 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     idx = [i for i, v in enumerate(vals) if v is not None]
     if len(idx) < 3:
         raise ExploreError(f"{len(idx)} units have a value; local Moran's I needs at least 3")
+    if stat == "moran" and perms * len(idx) > MAX_DRAWS:
+        raise ExploreError(f"{perms:,} permutations of {len(idx):,} units would take minutes: at most "
+                           f"{MAX_DRAWS // len(idx):,} permutations at this unit")
     nbw = neighbours(ctx, {"weights": weights, "k": k}, unit, idx)
     def num(v):
         return float(v) if math.isfinite(v) else None
