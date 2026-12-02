@@ -939,6 +939,8 @@ def cmd_paper(args) -> int:
     what, fmt, ids, tex = args.paper_command, getattr(args, "format", "tex"), args.ids or None, getattr(args, "standalone", False)
     if what == "table":
         out = paper.tables.render(pp, ids, fmt, ci=args.ci, stars=args.stars, standalone=tex)
+    elif what == "coefplot":
+        out = paper.coefplot.render(pp, ids, fmt)
     elif what == "sumstats":
         out = paper.sumstats.render(pp, ids, fmt, standalone=tex)
     elif what == "appendix":
@@ -1333,6 +1335,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name, help_, fmts, ids in (
             ("table", "a regression table, one column per test", ("tex", "md", "docx"), "+"),
             ("sumstats", "summary statistics of one test's sample", ("tex", "md", "docx"), 1),
+            ("coefplot", "a coefficient plot of the tests: SVG, or its numbers as CSV", ("svg", "csv"), "+"),
             ("appendix", "every test in the log, the disclosure sentence, the specification curves",
              ("tex", "md", "docx"), None),
             ("methods", "a methods paragraph from recorded choices only", ("md", "tex"), "*"),
@@ -1346,7 +1349,7 @@ def build_parser() -> argparse.ArgumentParser:
         if fmts:
             ps.add_argument("--format", choices=fmts, default=fmts[0])
         ps.add_argument("--out", default=None, help="the file to write (default: print the text)")
-        if fmts:
+        if fmts and "tex" in fmts:
             ps.add_argument("--standalone", action="store_true", help="LaTeX: a whole document, not a fragment")
         if name == "table":
             ps.add_argument("--ci", action="store_true", help="95%% confidence intervals in place of standard errors")

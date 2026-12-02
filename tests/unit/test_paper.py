@@ -323,3 +323,23 @@ def test_summary_statistics_refuse_changed_data(project, tmp_path):
     rec.write_text(rec.read_text(encoding="utf-8") + "# edited\n", encoding="utf-8", newline="\n")
     with pytest.raises(c.PaperError, match="data changed"):
         sumstats.build(paper.load(copy), [t1])
+
+
+def test_coefplot_draws_the_logged_estimates(project, pp, tmp_path, capsys):
+    from xml.etree import ElementTree as ET2
+
+    from anora.paper import coefplot
+    root, (t1, t2, _) = project
+    R = coefplot.rows(pp, [t1, t2])
+    t = next(x for x in entry(pp, t1)["terms"] if x["role"] == "x")
+    assert R[0]["test"] == str(t1) and R[0]["b"] == t["b"] and R[0]["lo"] == c.own(entry(pp, t1), t)["lo"]
+    svg = coefplot.render(pp, [t1, t2], "svg")
+    tree = ET2.fromstring(svg)                                       # well-formed
+    assert len(tree.findall("{http://www.w3.org/2000/svg}circle")) == len(R) and "(Poisson)" in svg
+    assert coefplot.render(pp, [t1], "csv").splitlines()[0] == "test,outcome,term,model,b,lo,hi,se"
+    assert cli.main(["paper", "coefplot", t1, "--format", "csv", "--project", str(root)]) == 0
+    assert capsys.readouterr().out.startswith("test,outcome")
+    with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        r = cl.get(f"/api/paper/coefplot?ids={t1},{t2}")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml") and r.text == svg
+        assert cl.get("/api/paper/coefplot").status_code == 422
