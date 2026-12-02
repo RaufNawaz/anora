@@ -27,7 +27,7 @@ To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teachi
 | `anora crosswalk add FILE ...` | old boundaries against the frame, to bridge tables keyed to them |
 | `anora plan new / add / seal / run / report` | pre-registration, sealed into the log's hash chain |
 | `anora run ID --lang stata\|r\|python` | run a test's generated code here and compare it with the log |
-| `anora paper table / coefplot / sumstats / appendix / methods / numbers` | tables, a coefficient plot (SVG), a test's summary statistics, the "what was tried" appendix, a methods paragraph, `numbers.tex` |
+| `anora paper table / coefplot / sumstats / appendix / methods / numbers` | tables, a coefficient plot (SVG), a test's summary statistics or correlations (`--corr`), the "what was tried" appendix, a methods paragraph, `numbers.tex` |
 | `anora round open / request / answer / close / report` | referee rounds and the response table |
 | `anora review --git REF` | what co-authors added since a commit, and whether the log was rewritten |
 | `anora log verify [--anchor HASH]` | the analysis log's hash chain |

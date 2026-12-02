@@ -66,6 +66,10 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
         params={{ ids }} blocked={ids && !ids.includes(",") ? null : "Choose exactly one test: the table describes its sample."}
         about="The outcome, explanatory variables and controls as the test entered them, over its units. Computed from the data, so refused if the data changed since the test ran."
         announce={props.announce} />
+      <Part what="sumstats" name="correlations" title="Correlations" formats={["tex", "md", "docx", "csv"]} shows={["tex", "md"]}
+        params={{ ids, corr: true }} blocked={ids && !ids.includes(",") ? null : "Choose exactly one test: the table describes its sample."}
+        about="Pearson correlations among the same variables over the same units (Stata's pwcorr), the lower triangle, without p-values."
+        announce={props.announce} />
       <Part what="appendix" title="Appendix: what was tried" formats={["tex", "md", "docx"]} shows={["md", "tex"]}
         params={{}} announce={props.announce}
         about="Every test in the log, hidden ones included and marked, with the disclosure sentence." />
@@ -89,6 +93,8 @@ function Part(props: {
   /** Why it cannot be written now (null: it can). */
   blocked?: string | null;
   copy?: boolean;
+  /** For element ids when two parts share what. */
+  name?: string;
   announce: (t: string) => void;
 }) {
   const [shown, setShown] = useState<Fmt | null>(null);
@@ -124,7 +130,7 @@ function Part(props: {
     }
   }
 
-  const id = `paper-${props.what}`;
+  const id = `paper-${props.name ?? props.what}`;
   return (
     <section className={`paper-part ${id}`} aria-labelledby={`${id}-title`}>
       <h3 id={`${id}-title`}>{props.title}</h3>

@@ -949,7 +949,7 @@ def cmd_paper(args) -> int:
         if hit:
             raise UsageError(f"{', '.join(hit)} is blinded by the plan until it is sealed: no summary statistics "
                              "of it before then")
-        out = paper.sumstats.render(pp, ids, fmt, standalone=tex)
+        out = paper.sumstats.render(pp, ids, fmt, standalone=tex, corr=args.corr)
     elif what == "appendix":
         out = paper.appendix.render(pp, fmt, standalone=tex)
     elif what == "methods":
@@ -1362,6 +1362,9 @@ def build_parser() -> argparse.ArgumentParser:
             ps.add_argument("--ci", action="store_true", help="95%% confidence intervals in place of standard errors")
             ps.add_argument("--stars", action="store_true", help="significance stars on the headline p (thresholds "
                                                                  "stated in the notes)")
+        if name == "sumstats":
+            ps.add_argument("--corr", action="store_true", help="the Pearson correlations among the test's variables "
+                                                                "over its sample, in place of the summary statistics")
         ps.set_defaults(func=cmd_paper)
     pl = sub.add_parser("plan", help="pre-registration: draft, seal, amend, run and report a plan of tests")
     plsub = pl.add_subparsers(dest="plan_command", required=True, metavar="action")

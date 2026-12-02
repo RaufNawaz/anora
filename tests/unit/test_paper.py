@@ -317,6 +317,15 @@ def test_summary_statistics_describe_the_tests_sample(project, pp, tmp_path, cap
     with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
         assert cl.get(f"/api/paper/sumstats?ids={t1}&format=md").text == sumstats.render(pp, [t1], "md")
         assert cl.get("/api/paper/sumstats").status_code == 422
+        assert cl.get(f"/api/paper/sumstats?ids={t1}&format=md&corr=true").text == sumstats.render(pp, [t1], "md", corr=True)
+    k = sumstats.build(pp, [t1], corr=True)
+    d = cj_data(pp.ctx, e["spec"], e["unit"])
+    R = np.corrcoef(np.column_stack([d["y"], *d["X"][1:]]), rowvar=False)
+    assert k["head"] == ["", "(1)", "(2)", "(3)"] and k["rows"][0][1:] == ["1", "", ""]
+    assert k["rows"][2][1] == c.num(float(R[2, 0])) and k["rows"][2][3] == "1" and k["rows"][1][3] == ""
+    assert sumstats.render(pp, [t1], "tex", corr=True).startswith("% Anora correlations from the project's data")
+    assert cli.main(["paper", "sumstats", t1, "--corr", "--format", "md", "--project", str(root)]) == 0
+    assert capsys.readouterr().out.startswith(f"**Correlations, test {t1}**")
 
 
 def test_summary_statistics_refuse_changed_data(project, tmp_path):
@@ -362,4 +371,5 @@ def test_summary_statistics_are_blinded_with_the_outcome(project, tmp_path, caps
     with TestClient(create_app(copy, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
         r = cl.get(f"/api/paper/sumstats?ids={t1}&format=md")
         assert r.status_code == 403 and "welfare" in r.json()["detail"], r.text
+        assert cl.get(f"/api/paper/sumstats?ids={t1}&format=md&corr=true").status_code == 403
         assert cl.get(f"/api/lisa?unit={sp.FINE_KEY}&x=composite").status_code == 403

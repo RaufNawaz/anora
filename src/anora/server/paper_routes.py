@@ -67,11 +67,12 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
         return answer("coefplot", format, ids, download, lambda pp, k: paper.coefplot.render(pp, k, format))
 
     @app.get("/api/paper/sumstats")
-    def sumstats(ids: str | None = None, format: str = "tex", standalone: bool = False, download: bool = False):
+    def sumstats(ids: str | None = None, format: str = "tex", standalone: bool = False, download: bool = False,
+                 corr: bool = False):
         if not ids:
             raise HTTPException(422, detail="name the test: ?ids=rauf-1")
         return answer("sumstats", format, ids, download,
-                      lambda pp, k: paper.sumstats.render(pp, k, format, standalone=standalone))
+                      lambda pp, k: paper.sumstats.render(pp, k, format, standalone=standalone, corr=corr))
 
     @app.get("/api/paper/appendix")
     def appendix(format: str = "tex", standalone: bool = False, download: bool = False):
