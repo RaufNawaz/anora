@@ -81,6 +81,10 @@
                                           referee rounds (anora.analysis.rounds): a round, its requests and
                                           the tests that answer each, kept in the log's hash chain; the
                                           response table with BH within the round and across all tests
+    anora review (--git REF | --since HASH) [--out FILE]
+                                          the co-author review sheet (anora.analysis.review): log lines and
+                                          match verdicts added since a commit or a log line, by author; the log
+                                          checked to still begin with what was seen then
     anora verify PACKAGE [--lang stata|r|python ...] [--anchor HASH] [--timeout S] [--out REPORT.md]
                                           referee mode (anora.export.verify): a replication package folder or
                                           .zip checked without its project: files against MANIFEST.sha256, the
@@ -1076,6 +1080,20 @@ def cmd_round(args) -> int:
     return EXIT_OK
 
 
+def cmd_review(args) -> int:
+    from anora.analysis import review as rv
+    p = _project(args)
+    r = rv.review(p.folder, ref=args.git, since=args.since)
+    text = rv.to_md(r)
+    if args.out is None:
+        sys.stdout.write(text + "\n")
+    else:
+        say(f"Written: {proj.write_text(Path(args.out), text)}")
+        say(f"{len(r['added'])} log line(s) and {len(r['verdicts'])} verdict(s) since {r['since']}"
+            + (f"; the log was rewritten at line {r['diverged']}." if r["diverged"] else "."))
+    return EXIT_FAIL if r["diverged"] is not None or not r["chain"][0] else EXIT_OK
+
+
 def cmd_verify(args) -> int:
     from anora.export import verify as vf
     try:
@@ -1326,6 +1344,12 @@ def build_parser() -> argparse.ArgumentParser:
     rorp.add_argument("--out", default=None, help="the file to write (default: print the text)")
     for sp_ in (roo, roq, roa, rorp):
         sp_.set_defaults(func=cmd_round)
+    rv_ = with_project(sub.add_parser("review", help="what co-authors added since a commit or a log line"))
+    since = rv_.add_mutually_exclusive_group(required=True)
+    since.add_argument("--git", default=None, metavar="REF", help="a commit, e.g. ORIG_HEAD after a pull")
+    since.add_argument("--since", default=None, metavar="HASH", help="a line hash of the analysis log")
+    rv_.add_argument("--out", default=None, help="write the sheet as Markdown to this file (default: print it)")
+    rv_.set_defaults(func=cmd_review)
     vf_ = sub.add_parser("verify", help="referee mode: check a replication package (folder or .zip) without its project")
     vf_.add_argument("package", help="the package's folder or .zip")
     vf_.add_argument("--lang", action="append", choices=("stata", "r", "python"), default=None,
