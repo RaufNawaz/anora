@@ -144,7 +144,9 @@
 }
 .ex-tip-head { font-weight: 600; }
 .ex-stats td.num { font-variant-numeric: tabular-nums; }
-.ex-lisa { margin-top: 16px; }
+.ex-lisa, .ex-corr { margin-top: 16px; }
+.ex-corr h4 { margin: 0 0 6px; }
+.ex-corr-pick { border: 0; padding: 0; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .ex-lisa h4 { margin: 0 0 6px; }
 .ex-lisa .field { margin-bottom: 8px; }
 .ex-lisa-counts { list-style: none; padding: 0; margin: 0 0 6px; display: grid; gap: 2px; }

@@ -4,7 +4,7 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type Variables } from "./api";
+import { api, type CjUnit, type CorrMatrix, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count } from "./format";
@@ -168,6 +168,55 @@ export default function ExploreView(props: {
             <Result d={data} onMap={mapIt} />
             {!data.y && u && <Clusters unit={u} x={{ key: data.x.key, tf: data.x.tf }} onKinds={props.onKinds} announce={props.announce} />}
           </>}
+      <Correlations unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} />
+    </section>
+  );
+}
+
+/** r on the diverging palette: teal negative, brown positive, the middle step neutral. */
+const rStep = (r: number) => (r <= -0.6 ? 1 : r <= -0.2 ? 2 : r < 0.2 ? 3 : r < 0.6 ? 4 : 5);
+
+/** A correlation matrix of chosen variables (GET /api/explore/correlations), on request. */
+function Correlations(props: { unit: string; vars: { key: string; label: string }[] }) {
+  const [keys, setKeys] = useState<string[]>([]);
+  const [d, setD] = useState<CorrMatrix | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setKeys((k) => k.filter((x) => props.vars.some((v) => v.key === x))); },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [props.unit]);
+  const run = () => {
+    setError(null);
+    api.correlations(props.unit, keys).then(setD).catch((e) => setError(capitalise((e as Error).message)));
+  };
+  if (props.vars.length < 2) return null;
+  return (
+    <section className="ex-corr" aria-labelledby="ex-corr-title">
+      <h4 id="ex-corr-title">Correlation matrix</h4>
+      <fieldset className="ex-corr-pick">
+        <legend className="visually-hidden">Variables in the matrix</legend>
+        {props.vars.map((v) => (
+          <label key={v.key} className="choice"><input type="checkbox" checked={keys.includes(v.key)}
+            onChange={(e) => setKeys((k) => (e.target.checked ? [...k, v.key] : k.filter((x) => x !== v.key)))} /> {v.label}</label>
+        ))}
+      </fieldset>
+      <div className="ex-actions"><button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 30} onClick={run}>
+        Correlate {count(keys.length)} variables</button></div>
+      {error && <Failure text={error} onRetry={run} />}
+      {d && (
+        <div className="cj-table-wrap">
+          <table className="cj-table ex-corr-table">
+            <caption className="note">Pearson’s r over the {d.units} with both values (hover a cell for the count). {d.note}</caption>
+            <thead><tr><th scope="col"><span className="visually-hidden">Variable</span></th>{d.labels.map((l) => <th key={l} scope="col">{l}</th>)}</tr></thead>
+            <tbody>{d.labels.map((l, i) => (
+              <tr key={l}><th scope="row">{l}</th>{d.r[i]!.map((r, j) => (
+                <td key={j} className="num" title={`${count(d.n[i]![j]!)} ${d.units}`}
+                  style={r == null || i === j ? undefined : { background: `var(--div-${rStep(r)})`, color: Math.abs(r) >= 0.6 ? "var(--surface)" : undefined }}>
+                  {r == null ? "—" : fn(r, 2)}</td>
+              ))}</tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }
