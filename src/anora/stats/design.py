@@ -162,9 +162,9 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
     if ex and not ctx.has(ex, u):
         miss.append(ctx.label(ex) + " (exposure)")
     if not group_ok(ctx, fe, u, True):
-        miss.append(f"{fe} fixed effects")
+        miss.append(f"{ctx.group_label(fe)} fixed effects")
     if not group_ok(ctx, clv, u):
-        miss.append(f"standard errors clustered by {clv}")
+        miss.append(f"standard errors clustered by {ctx.group_label(clv)}")
     if miss:
         return {"error": f"Not available at {ctx.unit1[u]} level: {'; '.join(miss)}."}
     fe_ids = ctx.group_of(fe, u) if fe else None
@@ -220,7 +220,7 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
     n_fe = FE["G"] - 1 if FE else 0
     k = 1 + len(spec["x"]) + len(spec["c"]) + n_fe
     if CL and CL["G"] < 2:
-        return {"error": f"Every one of these {n} {ctx.unitn[u]} is in one {clv}: no clusters."}
+        return {"error": f"Every one of these {n} {ctx.unitn[u]} is in one {ctx.group_label(clv)}: no clusters."}
     if n < k + 2:
         return {"error": f"Too few {ctx.unitn[u]} with every value ({n}) to estimate {k} coefficients."}
 

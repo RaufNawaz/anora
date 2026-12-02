@@ -4,8 +4,11 @@ Everything in anora.stats, anora.spatial and anora.codegen takes a Context as it
 where the viewer's JavaScript read page-wide globals (D, CJV, feats(u), adminOf(u), coordsOf(u),
 contiguity(u), UNIT1, UNITN, GROUPS, FE_AT, EXPO, LAHORE, CUTS, MIN_DF).
 
-A Context is plain data. Building one from a project on disk is the frame's and the ingest's job
-(Phase 1 and 2); the parity tests build one from the recorded goldens (tests/parity/pk.py).
+A Context is plain data. anora.analysis.context.project_context builds one from a project on disk;
+the parity tests build one from the recorded goldens (tests/parity/pk.py).
+
+Every field added after Phase 0 is optional and its default is the Pakistan viewer's behaviour, so
+pk_context() and the goldens are untouched by it (docs/BUILD_GUIDE.md section 5).
 """
 from __future__ import annotations
 
@@ -22,6 +25,11 @@ class Variable:
     group: str
     units: list[str]                 # the unit levels it exists at
     good: bool | None = None         # True: higher is better; False: worse; None: no direction
+    count: bool | None = None        # a count (Poisson allowed); None: the viewer's rule, a key starting n_
+    layer: str | None = None         # the project layer (build/layers/<layer>.parquet) holding it
+
+    def is_count(self) -> bool:
+        return self.key.startswith("n_") if self.count is None else self.count
 
 
 @dataclass
@@ -76,6 +84,13 @@ class Context:
     sc_max_c: int = 6                        # SC_MAX_C: controls varied in the specification curve
     lahore: str | None = None                # LAHORE: the district the fragility check refits without
     km: float = 6371.0088 * math.pi / 180    # KM: kilometres per degree (111.1950802335329)
+    # ---- after Phase 0; each default is the viewer's Pakistan behaviour ----
+    group_ids: dict[str, dict[str, list[str | None]]] | None = None  # unit -> group -> id per unit; None: dist/prov
+    top_group: str | None = None             # the coarsest group (leave-one-out, the curve's fixed effects); None: province
+    fragility_rule: str = "lahore"           # "lahore": drop ctx.lahore; "share": the level-up unit with most of x1
+    fragility_unit: str | None = None        # with "share": always drop this unit instead (anora.toml fragility_unit)
+    code_header: str = "the Shrines and Welfare viewer"  # "* Test #1 from <this>, recorded ..." in generated code
+    knn_mean_lat: bool = False               # k-nearest distances scale longitude by cos(mean latitude), not cos(30)
 
     def has(self, key: str, u: str) -> bool:
         """The viewer's cjHas(key, u)."""
@@ -92,6 +107,15 @@ class Context:
         return [c for c in self.cuts if c <= self.hex_max_cut] if u == "hex" else list(self.cuts)
 
     def group_of(self, g: str, u: str) -> list[str | None]:
-        """The viewer's groupOf(g, u): each unit's province or district id."""
+        """The viewer's groupOf(g, u): each unit's province or district id (group_ids[u][g] when set)."""
+        if self.group_ids is not None:
+            return self.group_ids[u][g]
         geo = self.geometry[u]
         return geo.prov if g == "province" else geo.dist
+
+    def group_label(self, g, plural: bool = False):
+        """A group as messages name it: the level's name for a known group, else g as it is (and
+        g + "s" in the plural). For Pakistan both are the key itself ("district", "districts")."""
+        if isinstance(g, str) and g in self.groups:
+            return (self.unitn if plural else self.unit1).get(g, g + "s" if plural else g)
+        return g + "s" if plural else g

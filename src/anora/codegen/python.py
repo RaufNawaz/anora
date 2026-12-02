@@ -61,7 +61,7 @@ def python_code(ctx: Context, e: dict) -> str:
     ng = len(groups)
     ykey = s["y"]["key"]
 
-    L = [f"# Test #{e['id']} from the Shrines and Welfare viewer, recorded {e['ts']}"]
+    L = [f"# Test #{e['id']} from {ctx.code_header}, recorded {e['ts']}"]
     if s.get("statement"):
         L.append(f'# "{one_line(s["statement"])}"')
     L.extend(

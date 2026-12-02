@@ -89,31 +89,86 @@ def refit(ctx: Context, d: dict, keep, pois: bool, cls: bool):
     }
 
 
-def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool):
+def _share_drop(ctx: Context, u: str, d: dict, spec: dict | None, idx: list[int]):
+    """The generic rule (ctx.fragility_rule == "share"): which units to drop, and the row describing
+    them. ctx.fragility_unit, when set, names the unit (at u's level or above) to drop; otherwise the
+    unit one level above u holding the largest share of the first explanatory variable's raw total.
+
+    Returns (keep-predicate or None, row). A skipped check is {"skipped": why}.
+    """
+    up = ctx.units[ctx.units.index(u) + 1]
+    if ctx.fragility_unit is not None:
+        uid = ctx.fragility_unit
+        levels = [g for g in ctx.units[ctx.units.index(u):] if g != "hex"]
+        hit = [any(ctx.group_of(g, u)[f] == uid for g in levels) for f in idx]
+        where = next((g for g in levels if uid in ctx.tables[g].ids), None)
+        if where is None or not any(hit):
+            return None, {"skipped": f"no {ctx.unit1[u]} in the sample is in {uid}, the unit named in anora.toml"}
+        name = ctx.tables[where].names[ctx.tables[where].ids.index(uid)]
+        return hit, {"id": uid, "name": name, "level": where, "share": None, "rule": "named in anora.toml"}
+    if spec is None or not spec.get("x"):
+        return None, {"skipped": "no explanatory variable given"}
+    x1 = spec["x"][0]
+    if x1["tf"].endswith("z") or x1["tf"].startswith("asinh"):
+        return None, {"skipped": f"{ctx.label(x1['key'])} is z-scored or asinh-transformed, so a share of its "
+                                 "total has no meaning"}
+    col = ctx.tables[u].columns.get(x1["key"]) or []
+    raw = [col[f] for f in idx]
+    if any(v < 0 for v in raw):
+        return None, {"skipped": f"{ctx.label(x1['key'])} has negative values, so a share of its total has no "
+                                 "meaning"}
+    total = 0.0
+    by: dict = {}
+    gid = ctx.group_of(up, u)
+    for f, v in zip(idx, raw):
+        total += v
+        if gid[f]:
+            by[gid[f]] = by.get(gid[f], 0.0) + v
+    if not total > 0 or not by:
+        return None, {"skipped": f"{ctx.label(x1['key'])} sums to zero in the sample"}
+    # The largest total; ties go to the first id in sorted order, so the choice is reproducible.
+    uid = max(sorted(by), key=lambda g: by[g])
+    t = ctx.tables[up]
+    name = t.names[t.ids.index(uid)] if uid in t.ids else uid
+    hit = [gid[f] == uid for f in idx]
+    return hit, {"id": uid, "name": name, "level": up, "share": by[uid] / total,
+                 "rule": "largest share of the first explanatory variable"}
+
+
+def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spec: dict | None = None):
     """The largest leverage, the most influential unit (Cook's distance; for Poisson the one-step
     approximation from the weighted hat matrix) refitted away, `ctx.lahore` refitted away, and each
-    province in turn. None at province level."""
-    if u == "province":
+    province in turn. None at province level.
+
+    With ctx.fragility_rule == "share" the Lahore row (key "lahore") is replaced by "drop": the unit
+    one level up holding the largest share of x1 (spec["x"][0]) or ctx.fragility_unit, refitted away.
+    """
+    top = ctx.top_group or "province"
+    if u == top:
         return None
     n = d["n"]
     k = d["k"]
     G = F["XtXi"]
     A = ctx.geometry[u]
     idx = [int(f) for f in d["idx"]]
-    dtab = ctx.tables["district"]
+    # The level a hexagon is named by: the district for Pakistan, else the finest polygon level.
+    near = "district" if ctx.group_ids is None else ctx.units[1]
+    dtab = ctx.tables[near]
     d_at = {v: i for i, v in enumerate(dtab.ids)}
-    ptab = ctx.tables["province"]
+    ptab = ctx.tables[top]
     p_at = {v: i for i, v in enumerate(ptab.ids)}
     utab = ctx.tables[u]
 
     def d_name(id_):
         j = d_at.get(id_) if id_ else None
-        return "no district" if j is None else dtab.names[j]
+        return f"no {ctx.unit1[near]}" if j is None else dtab.names[j]
+
+    near_ids = A.dist if ctx.group_ids is None else ctx.group_of(near, u) if u == "hex" else None
 
     def nm(i):
         f = idx[i]
         if u == "hex":
-            return f"hexagon {utab.ids[f]} ({d_name(A.dist[f])} district)"
+            return f"hexagon {utab.ids[f]} ({d_name(near_ids[f])} {ctx.unit1[near]})"
         return utab.names[f]
 
     def prov_name(id_):
@@ -151,18 +206,30 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool):
     def keep_but(pred):
         return [not pred(i) for i in range(n)]
 
-    dist = [A.dist[f] for f in idx]
-    prov = [A.prov[f] for f in idx]
-    n_lah = sum(1 for x in dist if x == ctx.lahore)
+    top_ids = ctx.group_of(top, u)
+    prov = [top_ids[f] for f in idx]
     provs = sorted({p for p in prov if p})
-    return {
+    out = {
         "lev": {"h": hmax, "name": nm(ih), "mean": k / n},
         "top": {"name": nm(id_), "D": dmax, "fit": refit(ctx, d, keep_but(lambda i: i == id_), pois, cls)},
-        "lahore": (
+    }
+    if ctx.fragility_rule == "share":
+        hit, row = _share_drop(ctx, u, d, spec, idx)
+        if hit is not None:
+            row["nDrop"] = sum(hit)
+            row["fit"] = refit(ctx, d, [not h for h in hit], pois, cls)
+        out["drop"] = row
+    else:
+        dist = [A.dist[f] for f in idx]
+        # A None lahore would match every unit outside any district.
+        n_lah = 0 if ctx.lahore is None else sum(1 for x in dist if x == ctx.lahore)
+        out["lahore"] = (
             {"nDrop": n_lah, "fit": refit(ctx, d, keep_but(lambda i: dist[i] == ctx.lahore), pois, cls)}
             if n_lah
             else None
-        ),
+        )
+    return {
+        **out,
         "lopo": [
             {
                 "id": pid,

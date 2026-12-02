@@ -33,7 +33,7 @@ def curve_specs(ctx: Context, e: dict, dims: dict) -> list[dict]:
 
     dims switches each dimension on: "c" every subset of the first ctx.sc_max_c controls (the rest
     kept in throughout), "u" every unit where all variables exist, "tf" the outcome's transform
-    (OLS), "fe" with and without province fixed effects.
+    (OLS), "fe" with and without province (ctx.top_group) fixed effects.
     """
     s = e["spec"]
     vary = s["c"][: ctx.sc_max_c]
@@ -57,7 +57,7 @@ def curve_specs(ctx: Context, e: dict, dims: dict) -> list[dict]:
     else:
         tfs = [ytf]
     sfe = s.get("fe") or None
-    fes = _uniq([sfe, None if sfe else "province"]) if dims.get("fe") else [sfe]
+    fes = _uniq([sfe, None if sfe else (ctx.top_group or "province")]) if dims.get("fe") else [sfe]
     out = []
     for u in units:
         for tf in tfs:

@@ -23,7 +23,7 @@ def stata_code(ctx: Context, e: dict) -> str:
         *((f"x{i + 1}", v) for i, v in enumerate(s["x"])),
         *((f"c{i + 1}", v) for i, v in enumerate(s["c"])),
     ]
-    L = [f"* Test #{e['id']} from the Shrines and Welfare viewer, recorded {e['ts']}"]
+    L = [f"* Test #{e['id']} from {ctx.code_header}, recorded {e['ts']}"]
     if s.get("statement"):
         L.append(f'* "{one_line(s["statement"])}"')
     L.extend(f"* expected sign of x{i + 1} ({v['key']}): {signl(v.get('sign'))}" for i, v in enumerate(s["x"]))

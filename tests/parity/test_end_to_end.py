@@ -11,27 +11,12 @@ import goldens
 import pytest
 from pk import pk_context
 
+from anora.analysis.log import entry_of
 from anora.codegen.r import r_code
 from anora.codegen.stata import stata_code
 from anora.stats.run import run_spec, valid_spec
 
 DATA_ID = goldens.load("meta.json")["DATA_ID"]
-
-
-def entry_of(spec: dict, res: dict, id_, ts: str, maup_of=None, ctx=None) -> dict:
-    """The viewer's entryOf: the log entry of one run (its result without the hidden arrays)."""
-    e = {
-        "id": id_,
-        "ts": ts,
-        "dataId": DATA_ID,
-        "statement": spec.get("statement"),
-        "spec": spec,
-        "maupOf": maup_of,
-        "ctx": ctx or None,
-    }
-    if res.get("error"):
-        return {**e, "unit": res["unit"], "error": res["error"]}
-    return {**e, **{k: v for k, v in res.items() if k != "_"}}
 
 
 def _diff(got: str, want: str, what: str):
@@ -49,7 +34,8 @@ def test_spec_to_code(name):
     assert valid_spec(ctx, spec) is None
     res = run_spec(ctx, spec, spec["unit"], True)
     assert "error" not in res
-    e = entry_of(spec, res, g["entry"]["id"], g["entry"]["ts"])
+    e = entry_of(spec, res, g["entry"]["id"], g["entry"]["ts"], DATA_ID)
     assert set(e) == set(g["entry"])
+    assert e["dataId"] == g["entry"]["dataId"]
     _diff(stata_code(ctx, e), g["stataCode"], f"{name} stataCode")
     _diff(r_code(ctx, e), g["rCode"], f"{name} rCode")

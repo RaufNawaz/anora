@@ -1,0 +1,79 @@
+"""The generic fragility rule (owner's decision, 1 December 2026): refit without the unit one level
+up holding the largest share of x1's raw total, skipped with a reason for negative or z/asinh x1;
+a unit named in anora.toml ([analysis] fragility_unit) overrides it."""
+import copy
+
+import numpy as np
+import pytest
+import synthetic_project as sp
+
+from anora.analysis.context import project_context_for
+from anora.stats.robust import fragility
+from anora.stats.run import run_spec
+
+
+@pytest.fixture(scope="module")
+def project(tmp_path_factory):
+    root = tmp_path_factory.mktemp("fragility")
+    data = sp.build(root)
+    return root, data
+
+
+def _frag(ctx, **kw):
+    res = run_spec(ctx, sp.spec(**kw), kw.get("unit", sp.FINE_KEY), True)
+    assert "error" not in res, res
+    return res["frag"]
+
+
+def test_largest_share(project):
+    root, data = project
+    ctx = project_context_for(root)
+    f = _frag(ctx)
+    assert "lahore" not in f
+    tot = {}
+    for x, p in zip(data["x1"], data["parent"]):
+        tot[p] = tot.get(p, 0) + int(x)
+    best = max(sorted(tot), key=tot.get)
+    d = f["drop"]
+    assert (d["id"], d["level"], d["name"]) == (best, sp.TOP_KEY, f"Province {best[1]}")
+    assert d["share"] == pytest.approx(tot[best] / sum(tot.values()))
+    assert d["nDrop"] == 12 and d["fit"]["n"] == 24
+    # the leave-one-out rows are by the top level, three of them
+    assert [r["id"] for r in f["lopo"]] == ["P0", "P1", "P2"]
+
+
+@pytest.mark.parametrize("tf, why", [("z", "z-scored"), ("log1p_z", "z-scored"), ("asinh", "asinh")])
+def test_skipped_for_transforms(project, tf, why):
+    f = _frag(project_context_for(project[0]), x=[{"key": "n_shrines", "tf": tf, "sign": "+"}])
+    assert set(f["drop"]) == {"skipped"} and why in f["drop"]["skipped"]
+
+
+def test_skipped_for_negative_values(project):
+    f = _frag(project_context_for(project[0]), x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[])
+    assert "negative values" in f["drop"]["skipped"]
+
+
+def test_named_unit_overrides(project):
+    root, _ = project
+    f = _frag(project_context_for(root, fragility_unit="P0"))["drop"]
+    assert (f["id"], f["rule"], f["nDrop"], f["fit"]["n"]) == ("P0", "named in anora.toml", 12, 24)
+    f = _frag(project_context_for(root, fragility_unit="D00"))["drop"]
+    assert (f["id"], f["level"], f["nDrop"]) == ("D00", sp.FINE_KEY, 1)
+    f = _frag(project_context_for(root, fragility_unit="nowhere"))["drop"]
+    assert "nowhere" in f["skipped"]
+
+
+def test_none_at_the_top_level(project):
+    assert fragility(project_context_for(project[0]), sp.TOP_KEY, {}, {}, False, False) is None
+
+
+def test_viewer_rule_without_lahore_drops_nothing(project):
+    """The viewer's rule with no Lahore must not count every unit outside any district."""
+    ctx = copy.copy(project_context_for(project[0]))
+    ctx.fragility_rule, ctx.lahore, ctx.group_ids = "lahore", None, None
+    g = ctx.geometry[sp.FINE_KEY]
+    g.dist, g.prov = [None] * len(g.dist), list(np.repeat(["P0", "P1", "P2"], 12))
+    ctx.top_group = None
+    ctx.tables["province"] = ctx.tables[sp.TOP_KEY]
+    ctx.tables["district"] = ctx.tables[sp.FINE_KEY]
+    assert _frag(ctx)["lahore"] is None

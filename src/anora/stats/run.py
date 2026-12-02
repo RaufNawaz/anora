@@ -148,8 +148,9 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
         if F["error"] == "collinear":
             fe = _js_string(spec.get("fe", _UNDEFINED))
             if F["col"] >= len(tv):
+                fes, fe = ctx.group_label(fe, True), ctx.group_label(fe)
                 msg = (
-                    f"A regressor does not vary within {fe}s at {ctx.unit1[u]} level (or one {fe} decides "
+                    f"A regressor does not vary within {fes} at {ctx.unit1[u]} level (or one {fe} decides "
                     f"it), so the {fe} fixed effects absorb it: there is nothing left to estimate. Drop the "
                     "fixed effects or that variable."
                 )
@@ -274,7 +275,7 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
     if full:
         cr = corr_perm(d["y"], d["X"][1:len(tv)], spec["perms"], spec["seed"])
         out["corr"] = [{"key": tv[j + 1]["key"], "tf": tv[j + 1]["tf"], **c} for j, c in enumerate(cr)]
-        out["frag"] = fragility(ctx, u, d, F, pois, cls)
+        out["frag"] = fragility(ctx, u, d, F, pois, cls, spec)
     out["_"] = {"idx": d["idx"], "resid": F["resid"], "fitted": F["fitted"], "y": d["y"]}
     return out
 
@@ -409,7 +410,7 @@ def valid_spec(ctx: Context, s, lenient: bool = False) -> str | None:
     model = _get(s, "model")
     if not (isinstance(model, str) and model in ("ols", "poisson")):
         return f"unknown model {_slice16(_js_string(model), 40)}"
-    if model == "poisson" and (not _get(y, "key").startswith("n_") or _get(y, "tf") != "none"):
+    if model == "poisson" and (not ctx.variables[_get(y, "key")].is_count() or _get(y, "tf") != "none"):
         return "Poisson needs an untransformed count outcome"
     se = _get(s, "se")
     se = None if se is _UNDEFINED else se

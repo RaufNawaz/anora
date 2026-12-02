@@ -43,7 +43,8 @@ def neighbours(ctx, spec, u, idx) -> dict:
 
     nb[i] holds positions in idx (not table indices). Contiguity (H3 ring-1 for hexagons) unless the
     specification asks for k-nearest-neighbour weights at a polygon level; then the k nearest
-    centroids, distance on longitude scaled by cos(30 degrees), ties broken by position.
+    centroids, distance on longitude scaled by cos(30 degrees) (by the cosine of the sample's mean
+    latitude when ctx.knn_mean_lat), ties broken by position.
     """
     n = len(idx)
     pos = {f: j for j, f in enumerate(idx)}
@@ -60,6 +61,8 @@ def neighbours(ctx, spec, u, idx) -> dict:
     coords = ctx.geometry[u].centroids
     C = [coords[f] for f in idx]
     cl = math.cos(math.pi / 6)
+    if ctx.knn_mean_lat and C:
+        cl = math.cos(math.radians(sum(c[1] for c in C) / len(C)))
     nb = []
     for i, a in enumerate(C):
         d = []
