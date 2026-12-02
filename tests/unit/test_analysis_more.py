@@ -133,6 +133,8 @@ def test_lm_tests_for_spatial_dependence(client):
     pw = c.get(f"/api/analyses/{i}/permutation?B=199&within={sp.TOP_KEY}").json()
     assert pw["within"] == sp.TOP_KEY and pw["t"] == pm["t"] and 0 < pw["p"] <= 1
     assert c.get(f"/api/analyses/{i}/permutation?B=199&within=nowhere").status_code == 409
+    lg = c.get(f"/api/analyses/{i}/lag")
+    assert lg.status_code == 200 and len(lg.json()["terms"]) == 2, lg.text
     hu = c.get(f"/api/analyses/{i}/huber").json()
     assert len(hu["terms"]) == 2 and 0 <= hu["down"] <= hu["n"] and len(hu["low"]) <= 5
     assert all(a["w"] <= b["w"] < 1 for a, b in zip(hu["low"], hu["low"][1:], strict=False))
@@ -140,7 +142,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr", "joint",
-                 "interaction", "permutation", "negbin", "logit", "huber"):
+                 "interaction", "permutation", "negbin", "logit", "huber", "lag"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -672,6 +674,22 @@ def test_the_cli_prints_a_check_as_json(client, capsys):
     assert cli.main(["check", str(i), "joint", "pick", "--project", str(root)]) == 2
     assert cli.main(["check", str(i), "joint", "pick=0", "--project", str(root)]) == 2
     assert "two or more" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_spatial_lag_refit(built, se):
+    from anora.spatial.lag import gm_lag
+    from anora.spatial.moran import neighbours
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se=se)
+    r = more.lag_of(ctx, {"id": "l", "spec": s})
+    cj = cj_data(ctx, s, s["unit"])
+    ref = gm_lag(cj["y"], np.column_stack(cj["X"]), neighbours(ctx, s, s["unit"], cj["idx"])["nb"], robust=se != "classical")
+    t = r["terms"][0]
+    assert t["b"] == ref["b"][1] and r["rho"] == ref["rho"] and r["robust"] == (se != "classical")
+    assert t["total"] == pytest.approx(t["b"] / (1 - r["rho"])) and r["w"]
+    with pytest.raises(ValueError, match="Poisson"):
+        more.lag_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
 
 
 def test_huber_refit_matches_statsmodels(built):

@@ -24,6 +24,7 @@ from anora import __version__
 from anora.analysis.flags import fn
 from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_units
 from anora.codegen.jsnum import js_str, to_fixed
+from anora.spatial.lag import gm_lag
 from anora.spatial.lmtests import lm_tests
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
@@ -115,6 +116,32 @@ def lm_of(ctx: Context, e: dict) -> dict:
                     pass                    # undefined under those neighbours: left out
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "k": d["k"], "w": nbw["w"],
             "isolates": sum(1 for a in nbw["nb"] if not a), "tests": lm_tests(d["y"], X, nbw["nb"]), "others": others}
+
+
+def lag_of(ctx: Context, e: dict) -> dict:
+    """An OLS test refitted as a spatial lag model, y = rho W y + X b + e, by S2SLS (anora.spatial.lag; spreg's
+    GM_Lag) on its own units, neighbours, variables and fixed effects: each term's OLS coefficient (the test's own
+    standard error) beside the lag model's, and b / (1 - rho), the change with neighbours' feedback counted.
+    Classical tests get homoskedastic standard errors, the rest White's (HC0; clustering is not carried over).
+    Not logged. ValueError for a Poisson test, no neighbours, or a fit that fails."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the spatial lag model is a refit of an OLS test; this test is Poisson")
+    d, _, _, b, V = _refit(ctx, s)
+    nbw = neighbours(ctx, s, s["unit"], d["idx"])
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    robust = s.get("se") != "classical"
+    r = gm_lag(d["y"], X, nbw["nb"], robust=robust)
+    Vl = np.asarray(r["V"])
+    k = X.shape[1]
+    rho = r["rho"]
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    rows = [{**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": r["b"][j],
+             "se": float(np.sqrt(max(Vl[j, j], 0.0))), "p": r["p"][j],
+             "total": r["b"][j] / (1 - rho) if abs(rho) < 1 else None} for j, t in enumerate(terms, start=1)]
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "w": nbw["w"],
+            "isolates": sum(1 for a in nbw["nb"] if not a), "robust": robust, "clustered": d["cl"] is not None,
+            "rho": rho, "se_rho": float(np.sqrt(max(Vl[k, k], 0.0))), "p_rho": r["p"][k], "terms": rows}
 
 
 def correlogram_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> dict:

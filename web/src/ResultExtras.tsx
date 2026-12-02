@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type InfoCriteria, type Interaction, type NegBin, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type SpatialLag, type InfoCriteria, type Interaction, type NegBin, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -601,6 +601,50 @@ export function NegBinPart(props: { e: Entry; label: (key: string) => string }) 
         AIC {fn(d.aic_poisson, 1)} for Poisson, {fn(d.aic, 1)} for the negative binomial (lower is better, after a penalty for its extra parameter).
         Poisson’s coefficients stay consistent under overdispersion; the negative binomial is another model of the
         same counts, not a correction. Not logged.</p>
+    </>
+  );
+}
+
+/** An OLS test refitted as a spatial lag model (GET /api/analyses/{id}/lag; spreg's GM_Lag). */
+export function SpatialLagPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<SpatialLag | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.lag(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Fitting…" : "Refit as a spatial lag model"}</button></div>;
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Spatial lag</th><th scope="col">p</th>
+            <th scope="col">With feedback, b / (1 − ρ)</th></tr></thead>
+          <tbody>
+            {d.terms.map((t) => (
+              <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+                <td className="num">{fn(t.b_ols, 3)} ({fn(t.se_ols, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
+                <td className="num">{fp(t.p)}</td><td className="num">{t.total === null ? "—" : fn(t.total, 3)}</td></tr>
+            ))}
+            <tr><th scope="row">ρ, the neighbours’ average outcome</th><td className="num">—</td>
+              <td className="num">{fn(d.rho, 3)} ({fn(d.se_rho, 3)})</td><td className="num">{fp(d.p_rho)}</td><td className="num">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="note">The test refitted as y = ρ Wy + Xb + e by spatial two-stage least squares (as PySAL spreg’s GM_Lag:
+        Wy instrumented by the neighbours’ averages of the regressors){d.fe ? ", with its fixed effects" : ""}, W the test’s own
+        neighbours, row-standardised: {d.w}{d.isolates > 0 ? `; ${count(d.isolates)} unit${d.isolates === 1 ? " has" : "s have"} none` : ""}.
+        Lag-model standard errors in parentheses are {d.robust ? "White’s (heteroskedasticity-robust)" : "homoskedastic"}
+        {d.clustered ? ", not clustered as the test’s are" : ""}. In a lag model b is the association with the neighbours’
+        outcomes held fixed; b / (1 − ρ) averages it with the feedback through them counted (LeSage and Pace’s total). Not logged.</p>
     </>
   );
 }

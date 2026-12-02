@@ -333,6 +333,7 @@ export const api = {
   negbin: (id: TestId) => get<NegBin>(`/api/analyses/${id}/negbin`),
   logit: (id: TestId) => get<Logit>(`/api/analyses/${id}/logit`),
   huber: (id: TestId) => get<Huber>(`/api/analyses/${id}/huber`),
+  lag: (id: TestId) => get<SpatialLag>(`/api/analyses/${id}/lag`),
   interaction: (id: TestId, x: number, m: number) => get<Interaction>(`/api/analyses/${id}/interaction?x=${x}&m=${m}`),
   joint: (id: TestId, pick: number[]) => get<Joint>(`/api/analyses/${id}/joint?pick=${pick.join(",")}`),
   predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
@@ -575,6 +576,12 @@ export interface Logit {
   id: TestId; unit: string; n: number; fe: boolean; se: string; clustered: boolean; share: number; frac: boolean; pseudo_r2: number | null;
   terms: { key: string; tf: string; role: "x" | "c"; b_lpm: number; se_lpm: number; b: number; se: number; p: number | null;
     odds: number; ame: number; ame_se: number }[];
+}
+/** GET /api/analyses/{id}/lag: an OLS test refitted as a spatial lag model by S2SLS (spreg's GM_Lag). */
+export interface SpatialLag {
+  id: TestId; unit: string; n: number; fe: boolean; w: string; isolates: number; robust: boolean; clustered: boolean;
+  rho: number; se_rho: number; p_rho: number | null;
+  terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null; total: number | null }[];
 }
 /** GET /api/analyses/{id}/huber: an OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm). */
 export interface Huber {

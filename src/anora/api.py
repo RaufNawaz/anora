@@ -664,6 +664,16 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def lag(self, id_: int | str) -> dict:
+        """An OLS test refitted as a spatial lag model by S2SLS (spreg's GM_Lag) under its own neighbours: rho, the
+        coefficients beside OLS's and b / (1 - rho) (GET /api/analyses/{id}/lag)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.lag_of(ctx, e)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def huber(self, id_: int | str) -> dict:
         """An OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm): robust coefficients with H1
         standard errors beside OLS's, and the units downweighted (GET /api/analyses/{id}/huber)."""

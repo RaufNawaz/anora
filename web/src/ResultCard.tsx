@@ -9,7 +9,7 @@ import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, typ
 import { capitalise, count, plural } from "./format";
 import type { KindsMap } from "./Crosswalk";
 import { Failure } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, LogitPart, NegBinPart, DominancePart, RegimesPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, JointPart, LincomPart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
+import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, JointPart, LincomPart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
 import { toast } from "./Toasts";
 
 const LANGS: { lang: Lang; name: string }[] = [
@@ -180,6 +180,7 @@ export default function ResultCard(props: {
             <h3 id="cj-moran-title">Spatial check</h3>
             <p className="cj-text">{moranText(e.moran)}</p>
             {!e.stale && e.spec.model === "ols" && <LmTestsPart e={e} />}
+            {!e.stale && e.spec.model === "ols" && <SpatialLagPart e={e} label={label} />}
             {!e.stale && <ResidualCorrelogramPart e={e} />}
             {!e.stale && <ResidualLisaPart e={e} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />}
             {!e.stale && e.spec.model === "ols" && <GwrPart e={e} label={label} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />}

@@ -31,6 +31,7 @@
     GET  /api/analyses/{id}/logit        an OLS test of a 0/1 outcome refitted as a logit (odds ratios, AMEs)
     GET  /api/analyses/{id}/negbin       a Poisson test refitted as negative binomial (NB2, Stata's nbreg)
     GET  /api/analyses/{id}/huber        an OLS test refitted by Huber's M-estimator (statsmodels' RLM, rlm)
+    GET  /api/analyses/{id}/lag          an OLS test refitted as a spatial lag model by S2SLS (spreg's GM_Lag)
     GET  /api/analyses/{id}/interaction?x=0&m=1   the test refitted with x times m: the product's coefficient
                                          and x's slope at m's 10th to 90th percentiles (Stata's c.x##c.m, margins)
     GET  /api/analyses/{id}/permutation?x=0[&B=9999&seed=1&within=province]   Freedman-Lane permutation p of an
@@ -323,6 +324,14 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         e, ctx = current(id_)
         try:
             return _json(more.logit_of(ctx, e))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/lag")
+    def lag(id_: str):
+        e, ctx = current(id_)
+        try:
+            return _json(more.lag_of(ctx, e))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 
