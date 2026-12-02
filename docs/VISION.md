@@ -81,7 +81,11 @@ the deviations report, OSF export), 7 (referee mode: `anora verify` on a package
 `build/graph.json`, `anora rebuild --plan`; a dataset or crosswalk is recorded when it is added, from
 the command line or the app; rebuild names the logged tests whose data changed since they ran), 15 (teaching packs: `anora course new / task / grade`, graded from
 students' packages: the manifest and chain checked, each answering test fitted again on the course data). Of 10 (scale):
-rasters are read in bands of rows (`raster.MAX_CELLS`), so a raster larger than memory imports. From "A day in 2029": 5 (the Explore view: distributions and scatters,
+rasters are read in bands of rows (`raster.MAX_CELLS`), so a raster larger than memory imports. A test with hundreds of
+fixed effects is fast: above 200 columns least squares is LAPACK's (the viewer's exact code below, so every
+golden is bit-for-bit), and the placebo partials the other regressors out once. `tools/perf/scale.py`: 5,000
+hexagons, 578 district dummies, a test with every check 53 s (the fit alone took 65 s before). Not done:
+absorbing fixed effects (the design is still n x k: at India's size, 600,000 x 700, 3.4 GB). From "A day in 2029": 5 (the Explore view: distributions and scatters,
 the outcome blinded), 10 (`anora review`), 11 (referee rounds). The rest wait for the decisions above.
 
 ## Tensions, named
@@ -98,3 +102,11 @@ the outcome blinded), 10 (`anora review`), 11 (referee rounds). The rest wait fo
   line with two parents (the chain becomes a graph, and verify_log follows both) or re-chaining one side
   (its lines get new hashes, so any hash recorded from that branch no longer matches). `anora review`
   already reports the divergence; nothing merges logs yet.
+- Open (for Rauf, 2 December 2026): the fragility check's "most influential unit" can name a unit that has
+  leverage one: a unit alone in its fixed effect's group (Islamabad, alone in its province) is fitted
+  exactly, so its Cook's D is rounding divided by rounding (residual about 1e-27). The viewer reports it
+  anyway: in 4 of the Pakistan goldens (ols_district_fe_province, ols_tehsil_fe_province_cl_district,
+  ols_tehsil_fe_district, poisson_district_fe_province) "top" is Islamabad with D about 5, and the
+  largest-leverage row picks among tied units by rounding. Stata's `cooksd` gives such a unit no value.
+  Fixing it (no D at leverage 1 - 1e-9) changes those four goldens' `frag.top` and `frag.lev` rows, so it
+  waits for a decision; Anora reproduces the viewer until then.

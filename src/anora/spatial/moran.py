@@ -133,16 +133,11 @@ def lag_cols(nb, cols, n, transpose) -> list[np.ndarray]:
 
 
 def _cross(A, B):
-    """A'B for lists of columns: [[dot(a, b) for b in B] for a in A], each dot left to right."""
-    Bm = np.array(B, dtype=np.float64)
-    out = []
-    for a in A:
-        prod = np.asarray(a, dtype=np.float64)[None, :] * Bm
-        if prod.shape[1] == 0:
-            out.append([0.0] * len(B))
-        else:
-            out.append([_f(x) for x in np.add.accumulate(prod, axis=1)[:, -1]])
-    return out
+    """A'B for lists of columns: [[dot(a, b) for b in B] for a in A] (numpy's order of additions: it feeds
+    only the analytic moments, held to 1e-9, never a permutation count)."""
+    Am = np.array(A, dtype=np.float64).reshape(len(A), -1)
+    Bm = np.array(B, dtype=np.float64).reshape(len(B), -1)
+    return (Am @ Bm.T).tolist()
 
 
 def _tr_prod(P, Q) -> float:

@@ -283,6 +283,41 @@ def _gauss(rnd, m: int) -> np.ndarray:
     return out
 
 
+def _ols_t(X0: list, j: int, y, n: int, cl, cls: bool):
+    """|t| of column j in the OLS of y on X0 with column j replaced, for many replacements: by Frisch-Waugh-Lovell
+    the coefficient, the residuals and every sandwich of column j are those of y and x partialled on the other
+    columns (factored once), so each draw is one column, not a refit of k (with fixed effects, hundreds).
+    The small-sample factors are fit_ols's, with its k. None for a column the others (nearly) determine."""
+    W = np.column_stack([c[:n] for i, c in enumerate(X0) if i != j])
+    Q, _ = np.linalg.qr(W)
+    yv = _f64(y)[:n]
+    yt = yv - Q @ (Q.T @ yv)
+    k = len(X0)
+    codes = None
+    if cl is not None:
+        _, codes = np.unique(np.asarray(cl[:n]), return_inverse=True)
+        G = int(codes.max()) + 1
+
+    def t_of(x):
+        x = _f64(x)[:n]
+        xt = x - Q @ (Q.T @ x)
+        xx = float(xt @ xt)
+        if not xx > 1e-20 * float(x @ x):                     # collinear: fit_ols refuses it
+            return None
+        b = float(xt @ yt) / xx
+        e = yt - xt * b
+        if cls:
+            v = float(e @ e) / (n - k) / xx
+        elif codes is not None:
+            sg = np.bincount(codes, weights=xt * e, minlength=G)
+            v = float(sg @ sg) / xx**2 * G / (G - 1) * ((n - 1) / (n - k))
+        else:
+            v = float((xt * xt) @ (e * e)) / xx**2 * n / (n - k)
+        return _abs_t(b, v)
+
+    return t_of
+
+
 def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls: bool) -> list[dict]:
     """One entry per explanatory variable: {passes, bw, Ix, Inoise, R, pN, pK, p, capped}.
 
@@ -373,10 +408,19 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
         t0 = _abs_t(F["beta"][j], V0[j][j])
         hits = 0
         R = 0
+        ols_t = None if pois else _ols_t(X0, j, y, n, cl, cls)
         for _ in range(ctx.placebo_r):
+            if ols_t is not None:
+                t = ols_t(gen())
+                if t is None:
+                    continue
+                R += 1
+                if t >= t0 - 1e-12:
+                    hits += 1
+                continue
             X = list(X0)
             X[j] = gen()
-            G = fit_poisson(X, y, off, n, cl) if pois else fit_ols(X, y, n, cl)
+            G = fit_poisson(X, y, off, n, cl)
             if "error" in G:
                 continue
             V = G["Vc"] if cls else G["Vr"]

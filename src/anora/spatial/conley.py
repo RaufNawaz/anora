@@ -22,18 +22,8 @@ _BLOCK = 2_000_000  # pairs per block of the distance matrix
 
 
 def mm(A: list, B: list) -> list[list[float]]:
-    """Matrix product in the viewer's order (line 3287): each entry summed left to right."""
-    Bc = [[row[j] for row in B] for j in range(len(B[0]))]
-    out = []
-    for r in A:
-        row = []
-        for col in Bc:
-            s = 0.0
-            for x, y in zip(r, col):
-                s += x * y
-            row.append(s)
-        out.append(row)
-    return out
+    """Matrix product (the viewer's line 3287), numpy's order of additions."""
+    return (np.array(A, dtype=np.float64) @ np.array(B, dtype=np.float64)).tolist()
 
 
 def conley(B, X, u, C, n: int, cuts, fac: float, km: float = KM) -> list:

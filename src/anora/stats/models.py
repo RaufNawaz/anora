@@ -48,14 +48,15 @@ def fit_ols(X, y, n, cl=None):
     tss = _seqsum(dev * dev)
     s2 = _div(sse, n - k)
     C = cluster_sandwich(L["XtXi"], Xc, e, cl, n) if cl is not None else None
-    if C is not None:
-        G = C["G"]
-        Vr = [[_div(x * G, G - 1) * _div(n - 1, n - k) for x in r] for r in C["V"]]
-    else:
-        Vr = [[_div(x * n, n - k) for x in r] for r in sandwich(L["XtXi"], Xc, e * e, n)]
+    with np.errstate(divide="ignore", invalid="ignore"):     # JavaScript's division: 1 cluster gives Infinity
+        if C is not None:
+            G = C["G"]
+            Vr = (np.array(C["V"]) * G / np.float64(G - 1) * _div(n - 1, n - k)).tolist()
+        else:
+            Vr = (np.array(sandwich(L["XtXi"], Xc, e * e, n)) * n / np.float64(n - k)).tolist()
     return {
         "beta": L["beta"],
-        "Vc": [[x * s2 for x in r] for r in L["XtXi"]],
+        "Vc": (np.array(L["XtXi"]) * s2).tolist(),
         "Vr": Vr,
         "G": C["G"] if C is not None else None,
         "dfP": C["G"] - 1 if C is not None else n - k,

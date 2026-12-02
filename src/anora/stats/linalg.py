@@ -9,10 +9,16 @@ matrices are lists of lists of Python floats, as in the JavaScript.
 Every sum over units is taken left to right, as the JavaScript loop takes it: `_seqsum` uses
 `numpy.add.accumulate`, which adds sequentially (unlike `numpy.sum`, which adds pairwise), so the
 port is vectorised without changing the order of the additions.
+
+Above EXACT_K columns (fixed effects by hundreds of groups, beyond any viewer golden) the viewer's loops
+over k x k matrices took minutes; there least squares is LAPACK's QR and the k x k sums are numpy's: the
+same arithmetic in another order of additions (tests/unit/test_linalg_wide.py holds the two to 1e-9).
 """
 import math
 
 import numpy as np
+
+EXACT_K = 200
 
 
 def _seqsum(v) -> float:
@@ -59,6 +65,8 @@ def _reflect(h, j, x):
 def qr_factor(cols, n):
     """Householder QR of the column-scaled matrix. Returns {"R", "sc", "k", "qty"}."""
     k = len(cols)
+    if k > EXACT_K:
+        return _qr_lapack(cols, n)
     A = [_f64(c) for c in cols]
     sc = [0.0] * k
     H = []
@@ -93,8 +101,29 @@ def qr_factor(cols, n):
     return {"R": R, "sc": sc, "k": k, "qty": qty}
 
 
+def _qr_lapack(cols, n):
+    """qr_factor by LAPACK (the viewer's sign convention; a row of R that differs in sign changes neither
+    beta, (X'X)^-1, kappa nor |R_jj|). qty(y) is Q'y: the k entries lsq reads."""
+    k = len(cols)
+    A = np.array([_f64(c)[:n] for c in cols], dtype=np.float64).reshape(k, n)
+    sc = [0.0] * k
+    for j in range(k):
+        s = _seqsum(A[j] * A[j])
+        r = math.sqrt(s) if s >= 0 else math.nan
+        sc[j] = r if (r and not math.isnan(r)) else 1.0
+        A[j] /= sc[j]
+    Q, R = np.linalg.qr(A.T)
+    return {"R": R.tolist(), "sc": sc, "k": k, "qty": lambda y: Q.T @ _f64(y)[:n]}
+
+
 def upper_inv(R):
     k = len(R)
+    if k > EXACT_K:
+        Ra, X = np.array(R, dtype=np.float64), np.zeros((k, k))
+        for i in range(k - 1, -1, -1):                         # back substitution, a row at a time
+            X[i, i] = 1 / Ra[i, i]
+            X[i, i + 1:] = -(Ra[i, i + 1:] @ X[i + 1:, i + 1:]) / Ra[i, i]
+        return X.tolist()
     X = [[0.0] * k for _ in range(k)]
     for i in range(k - 1, -1, -1):
         X[i][i] = 1 / R[i][i]
@@ -108,6 +137,8 @@ def upper_inv(R):
 
 def norm1(M):
     """The largest column sum of absolute values."""
+    if len(M) > EXACT_K:
+        return _max(np.abs(np.array(M, dtype=np.float64)).sum(axis=0).tolist())
     out = []
     for j in range(len(M[0])):
         s = 0.0
@@ -119,6 +150,8 @@ def norm1(M):
 
 def mm(A, B):
     """Matrix product of two lists of rows."""
+    if len(A) > EXACT_K or len(B) > EXACT_K:
+        return (np.array(A, dtype=np.float64) @ np.array(B, dtype=np.float64)).tolist()
     out = []
     kb = len(B[0])
     for r in A:
@@ -150,6 +183,11 @@ def lsq(cols, y, n):
         dm = _min(d)
         col = d.index(dm) if dm in d else -1
         return {"error": "collinear", "col": col, "kappa": kappa}
+    if k > EXACT_K:
+        qy, sc, Ra = F["qty"](y)[:k], np.array(F["sc"]), np.array(Ri)
+        XtXi = (Ra @ Ra.T) / np.outer(sc, sc)
+        XtXi = np.triu(XtXi) + np.triu(XtXi, 1).T              # exactly symmetric
+        return {"beta": ((Ra @ qy) / sc).tolist(), "XtXi": XtXi.tolist(), "kappa": kappa}
     qy = [float(x) for x in F["qty"](y)]
     sc = F["sc"]
     beta = [0.0] * k
@@ -172,6 +210,10 @@ def sandwich(B, X, u2, n):
     """B (sum_i u2_i x_i x_i') B: the sandwich, with B the bread."""
     k = len(X)
     u2 = _f64(u2)[:n]
+    if k > EXACT_K:
+        Xa = np.array([_f64(c)[:n] for c in X])
+        M = (Xa * u2) @ Xa.T
+        return mm(mm(B, np.triu(M) + np.triu(M, 1).T), B)
     cols = [_f64(c)[:n] for c in X]
     M = [[0.0] * k for _ in range(k)]
     for a in range(k):
@@ -190,6 +232,13 @@ def cluster_sandwich(B, X, score, cl, n):
     """
     k = len(X)
     score = _f64(score)[:n]
+    if k > EXACT_K:
+        Xa = np.array([_f64(c)[:n] for c in X])
+        _, g = np.unique(np.asarray(cl[:n]), return_inverse=True)
+        S = np.zeros((int(g.max()) + 1 if n else 0, k))
+        np.add.at(S, g, (Xa * score).T)                         # s_g = sum of score_i x_i over the cluster
+        M = S.T @ S
+        return {"V": mm(mm(B, np.triu(M) + np.triu(M, 1).T), B), "G": len(S)}
     cols = [_f64(c)[:n] for c in X]
     codes = list(cl[:n]) if not isinstance(cl, np.ndarray) else cl[:n].tolist()
     members: dict = {}
