@@ -573,7 +573,7 @@ export interface NegBin {
 }
 /** GET /api/analyses/{id}/logit: an OLS test of a 0/1 outcome (or a share: fracreg logit) refitted as a logit (Stata's logit and margins, dydx(*)). */
 export interface Logit {
-  id: TestId; unit: string; n: number; fe: boolean; se: string; clustered: boolean; share: number; frac: boolean; pseudo_r2: number | null;
+  id: TestId; unit: string; n: number; dropped: number; fe: boolean; se: string; clustered: boolean; share: number; frac: boolean; pseudo_r2: number | null;
   terms: { key: string; tf: string; role: "x" | "c"; b_lpm: number; se_lpm: number; b: number; se: number; p: number | null;
     odds: number; ame: number; ame_se: number }[];
 }

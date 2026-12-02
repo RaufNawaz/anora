@@ -743,3 +743,23 @@ def test_logit_refit_of_a_binary_outcome(built, se):
     nf = cf["n"]
     assert rf["frac"] and rf["pseudo_r2"] is None and rf["terms"][0]["b"] == pytest.approx(mf.params[1], rel=1e-8)
     assert rf["terms"][0]["se"] == pytest.approx(mf.bse[1] * np.sqrt(nf / (nf - 1)), rel=1e-7)
+
+
+def test_logit_leaves_out_groups_whose_outcome_never_varies(built):
+    import statsmodels.api as sm
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "d", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], fe=sp.TOP_KEY)
+    cj = cj_data(ctx, s, s["unit"])
+    X, y = np.column_stack(cj["X"]), np.asarray(cj["y"])
+    y[X[:, 2] == 1] = 1.0                              # one group all 1: Stata drops it
+    real = more.cj_data
+    more.cj_data = lambda *a, **k: {**real(*a, **k), "y": y}
+    try:
+        r = more.logit_of(ctx, {"id": "g", "spec": s})
+    finally:
+        more.cj_data = real
+    keep = X[:, 2] == 0
+    Xk = np.delete(X[keep], 2, axis=1)
+    m = sm.Logit(y[keep], Xk).fit(disp=0, cov_type="HC0")
+    assert r["dropped"] == int((~keep).sum()) and r["n"] == int(keep.sum())
+    assert r["terms"][0]["b"] == pytest.approx(m.params[1], rel=1e-7)

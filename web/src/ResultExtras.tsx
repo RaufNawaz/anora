@@ -752,7 +752,8 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
           standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are.
           {" "}{fn(100 * d.share, 1)}% of the {d.n} units have the outcome 1; McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
           The average slope is the change in the probability per unit of the variable, averaged over the units (margins, dydx(*)),
-          comparable to the linear probability column; the odds ratio is exp(b).</>}{d.fe ? " A logit with fixed effects estimates one intercept per group, which biases its coefficients when groups are small." : ""} Not logged.</p>
+          comparable to the linear probability column; the odds ratio is exp(b).
+          {d.dropped > 0 ? ` ${count(d.dropped)} units in groups whose outcome is all 0 or all 1 are left out, as Stata’s logit leaves them out.` : ""}</>}{d.fe ? " A logit with fixed effects estimates one intercept per group, which biases its coefficients when groups are small." : ""} Not logged.</p>
     </>
   );
 }
