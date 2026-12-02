@@ -88,6 +88,14 @@ def test_heteroskedastic_error_model_matches_spreg(key, y):
     assert np.sqrt(np.diag(h["V"])) == pytest.approx(np.sqrt(np.diag(ref["vm"])), abs=1e-8)
 
 
+def test_anselin_kelejian_matches_spreg():
+    n = len(REF["y"])
+    X = np.column_stack([np.ones(n), np.array(REF["X"])])
+    for y, key in ((REF["y"], "None"), (REF["y"], "white"), (REF["error"]["y"], "error_y")):
+        r = gm_lag(y, X, REF["nb"], robust=key == "white")
+        assert [r["ak"], r["p_ak"]] == pytest.approx(REF["ak"][key], rel=1e-9)
+
+
 def test_refusals():
     n = 10
     X = np.column_stack([np.ones(n), np.arange(n, dtype=float)])

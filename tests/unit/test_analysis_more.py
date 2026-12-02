@@ -704,6 +704,7 @@ def test_spatial_lag_refit(built, se):
     ref = gm_lag(cj["y"], np.column_stack(cj["X"]), neighbours(ctx, s, s["unit"], cj["idx"])["nb"], robust=se != "classical")
     t = r["terms"][0]
     assert t["b"] == ref["b"][1] and r["rho"] == ref["rho"] and r["robust"] == (se != "classical")
+    assert r["ak"] == ref["ak"] and r["p_ak"] == ref["p_ak"]
     assert t["total"] == pytest.approx(t["b"] / (1 - r["rho"])) and r["w"]
     from anora.spatial.lag import gm_error_het
     er = (gm_error_het if se != "classical" else gm_error)(cj["y"], np.column_stack(cj["X"]), neighbours(ctx, s, s["unit"], cj["idx"])["nb"])
@@ -750,6 +751,7 @@ def test_spatial_lag_refit(built, se):
     rm = more.lag_of(ctx, {"id": "l", "spec": s}, "ml")
     nb = neighbours(ctx, s, s["unit"], cj["idx"])["nb"]
     assert rm["rho"] == ml_lag(cj["y"], np.column_stack(cj["X"]), nb)["rho"] and not rm["robust"]
+    assert "ak" not in rm
     assert rm["aic"] == pytest.approx(-2 * rm["ll"] + 2 * (len(cj["X"]) + 1)) and "se_lam" in rm["spatial_error"]
     with pytest.raises(ValueError, match="method"):
         more.lag_of(ctx, {"id": "l", "spec": s}, "ols")

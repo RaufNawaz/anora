@@ -131,7 +131,8 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     method "ml" fits the lag and error models by maximum likelihood instead (anora.spatial.ml; spreg's ML_Lag and
     ML_Error, GeoDa's), homoskedastic, with each model's log likelihood and AIC beside OLS's. moran: Moran's I of
     each model's residuals (the error model's after filtering by lambda) with a permutation p (anora.spatial.lag),
-    whether the spatial dependence is left in them. sdm: the Spatial Durbin model, the lag model with W x added
+    whether the spatial dependence is left in them; for GM, ak and p_ak: Anselin and Kelejian's test of the lag
+    model's residuals (spreg's ak_test), which allows for Wy being instrumented. sdm: the Spatial Durbin model, the lag model with W x added
     (spreg's GM_Lag or ML_Lag with slx_lags=1): rho, each term's b and theta, and (b + theta) / (1 - rho), or why
     it failed. direct and indirect: the total split into the unit's own and through its neighbours (LeSage and Pace
     2009, from tr((I - rho W)^-1); spreg's "full"; None over ML_MAX units), the Durbin's with theta's own share.
@@ -222,7 +223,8 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "w": nbw["w"], "method": method,
             "isolates": sum(1 for a in nbw["nb"] if not a), "robust": robust, "clustered": d["cl"] is not None,
             "rho": rho, "se_rho": float(np.sqrt(max(Vl[k, k], 0.0))), "p_rho": r["p"][k], "terms": rows,
-            "spatial_error": err, "slx": slx, "sdm": sdm, "moran": moran, **fit}
+            "spatial_error": err, "slx": slx, "sdm": sdm, "moran": moran, **fit,
+            **({} if ml else {"ak": r["ak"], "p_ak": r["p_ak"]})}
 
 
 def correlogram_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> dict:

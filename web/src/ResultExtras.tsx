@@ -761,7 +761,8 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
         ? ` (p from ${count(d.moran.ols.perms)} permutations, one-sided for positive dependence)` : " (too many units for permutation p values)"}: {([["ols", "OLS"], ["lag", "spatial lag"], ["error", "spatial error, after filtering by λ"], ["slx", "SLX"], ["sdm", "Spatial Durbin"]] as const)
           .filter(([k]) => d.moran[k]?.I != null)
           .map(([k, name]) => `${name} ${fn(d.moran[k]!.I, 3)}${d.moran[k]!.p != null ? ` (p ${fp(d.moran[k]!.p)})` : ""}`).join("; ")}.
-        A model that took up the spatial dependence leaves an I near 0.</p>
+        A model that took up the spatial dependence leaves an I near 0.{d.ak !== undefined
+          ? ` For the lag model, Anselin and Kelejian’s test, which allows for Wy being instrumented (as spreg’s): ${fn(d.ak, 3)}, p ${fp(d.p_ak ?? null)}.` : ""}</p>
     </>
   );
 }

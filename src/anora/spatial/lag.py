@@ -18,7 +18,7 @@ from __future__ import annotations
 import numpy as np
 import scipy.sparse as _sp
 from scipy.optimize import minimize_scalar
-from scipy.stats import norm
+from scipy.stats import chi2, norm
 
 from anora.spatial.lmtests import _lag, _row_std
 
@@ -51,8 +51,19 @@ def gm_lag(y, X, nb: list[list[int]], robust: bool = False) -> dict:
     se = np.sqrt(np.maximum(np.diag(V), 0))
     with np.errstate(divide="ignore", invalid="ignore"):
         z = np.where(se > 0, d / se, np.nan)
+    # Anselin and Kelejian's (1997) test of spatial dependence left in the residuals (spreg's ak_test)
+    r_, c_, w_ = W
+    s0 = float(w_.sum())
+    t = float(w_ @ w_) + float(_sp.csr_matrix((w_, (r_, c_)), shape=(n, n)).multiply(
+        _sp.csr_matrix((w_, (c_, r_)), shape=(n, n))).sum())          # tr((W' + W) W)
+    we = _lag(W, e)
+    mi = n * float(e @ we) / (s0 * float(e @ e))
+    etwz = np.bincount(c_, weights=w_ * e[r_], minlength=n) @ Z      # e' W Z = (W' e)' Z
+    phi2 = (t + 4 / sig2 * float(etwz @ Ai @ etwz)) / ((s0 / n) ** 2 * n)
+    ak = n * mi * mi / phi2
     return {"b": d[:k].tolist(), "rho": float(d[k]), "V": V.tolist(), "z": z.tolist(),
-            "p": [float(2 * norm.sf(abs(v))) if np.isfinite(v) else None for v in z], "sig2": sig2}
+            "p": [float(2 * norm.sf(abs(v))) if np.isfinite(v) else None for v in z], "sig2": sig2,
+            "ak": ak, "p_ak": float(chi2.sf(ak, 1))}
 
 
 LAMBDA_BOUND = 0.99                                    # spreg's bounds on lambda
