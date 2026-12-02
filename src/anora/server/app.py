@@ -56,7 +56,8 @@ Conjectures (a project only; anora.analysis, the viewer's "Test a conjecture"):
                                          Benjamini-Hochberg-adjusted p per hypothesis (hidden entries
                                          counted), the codebook's caveats, its saved local runs and its
                                          plan_status (planned, deviation, exploratory, pre-seal;
-                                         anora.server.plan_routes has /api/plan)
+                                         anora.server.plan_routes has /api/plan) and round (the referee
+                                         round it was run in; anora.server.rounds_routes)
     POST /api/analyses/{id}/hide         {hidden: true | false}: hidden from the list, still counted (an
                                          event appended to the log, which is never rewritten)
     {id} in every route is a test id: "rauf-3" (anora.analysis.log), or the integer of a v1 log's test
@@ -130,6 +131,7 @@ from anora.server.export_routes import add_export_routes
 from anora.server.ingest_routes import add_ingest_routes
 from anora.server.paper_routes import add_paper_routes
 from anora.server.plan_routes import add_plan_routes
+from anora.server.rounds_routes import add_rounds_routes
 
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 DEFAULT_PORT = 8750
@@ -562,7 +564,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
     import importlib.util
 
     from anora.analysis import jobs as jb
-    from anora.analysis import prereg
+    from anora.analysis import prereg, rounds
     from anora.analysis.context import resolve_level_keys
     from anora.analysis.log import parse_id, read_log, run_and_log, set_hidden
     from anora.codegen.python import python_code
@@ -668,6 +670,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         b = bh(log)
         views = [jb.entry_view(proj.folder, ctx, codebook, e, b["adjusted"]) for e in log]
         prereg.annotate(proj.folder, views)          # plan_status: planned, deviation, exploratory, pre-seal
+        rounds.annotate(proj.folder, views)          # round: the referee round a test was run in, or None
         body = {"entries": views, "m": b["m"], "runs": b["runs"], "hidden": b["hidden"], "n": len(log)}
         return tagged_response(request, _tagged(_json_bytes(jb._plain(body))), "application/json")
 
@@ -871,6 +874,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     add_crosswalk_routes(app, proj)
     add_paper_routes(app, path)
     stops.extend(add_plan_routes(app, proj.folder if proj is not None else None))
+    add_rounds_routes(app, proj.folder if proj is not None else None)
 
     dist = Path(web_dist) if web_dist is not None else DEFAULT_WEB_DIST
     if (dist / "index.html").is_file():

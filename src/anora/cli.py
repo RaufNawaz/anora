@@ -76,6 +76,11 @@
                                           seal it into the log's hash chain, record amendments, run the
                                           planned tests, report planned against run (BH within the plan and
                                           across all tests), export for OSF or as JSON (nothing is uploaded)
+    anora round open --title T | request TEXT [--round R1] | answer R1.1 ID [ID ...] [--note TEXT] | close
+    anora round show | report [--format md|tex] [--out FILE]
+                                          referee rounds (anora.analysis.rounds): a round, its requests and
+                                          the tests that answer each, kept in the log's hash chain; the
+                                          response table with BH within the round and across all tests
     anora verify PACKAGE [--lang stata|r|python ...] [--anchor HASH] [--timeout S] [--out REPORT.md]
                                           referee mode (anora.export.verify): a replication package folder or
                                           .zip checked without its project: files against MANIFEST.sha256, the
@@ -1034,6 +1039,43 @@ def cmd_plan(args) -> int:
     return EXIT_OK
 
 
+def cmd_round(args) -> int:
+    from anora.analysis import rounds as rd
+    from anora.paper import rounds_report
+    p = _project(args)
+    what = args.round_command
+    if what == "open":
+        ev = rd.open_round(p.folder, args.title)
+        say(f"Round {ev['round']} opened: {ev['title']}. Every test run until `anora round close` belongs to it.")
+    elif what == "request":
+        ev = rd.add_request(p.folder, args.text, args.round)
+        say(f"Request {ev['request']}: {ev['text']}")
+    elif what == "answer":
+        ev = rd.answer(p.folder, args.request, args.tests, args.note or "")
+        say(f"Request {ev['request']} answered by " + (", ".join(f"#{t}" for t in ev["tests"]) or "a note"))
+    elif what == "close":
+        ev = rd.close_round(p.folder)
+        say(f"Round {ev['round']} closed.")
+    elif what == "show":
+        st = rd.state(p.folder)
+        if not st["rounds"]:
+            say("No round has been opened.")
+        for r in st["rounds"]:
+            say(f"{r['id']}: {r['title']} ({'open' if r['closed'] is None else 'closed ' + r['closed']}); "
+                f"{_count(len(r['tests']), 'test')} run during it")
+            for q in r["requests"]:
+                tests = [f"#{t}" for a in q["answers"] for t in a["tests"]]
+                say(f"  {q['id']}: {q['text']} -> "
+                    + (", ".join(tests) or ("answered by a note" if q["answers"] else "not answered yet")))
+    else:
+        out = rounds_report.render(p.folder, args.format)
+        if args.out is None:
+            sys.stdout.write(out)
+        else:
+            say(f"Written: {proj.write_text(Path(args.out), out)}")
+    return EXIT_OK
+
+
 def cmd_verify(args) -> int:
     from anora.export import verify as vf
     try:
@@ -1266,6 +1308,24 @@ def build_parser() -> argparse.ArgumentParser:
         sp_.add_argument("--out", default=None, help="the file to write (default: print the text)")
     for sp_ in (pn, pad, prm, pam, prp, pex):
         sp_.set_defaults(func=cmd_plan)
+    ro = sub.add_parser("round", help="referee rounds: open, requests, answers, close, the response table")
+    rosub = ro.add_subparsers(dest="round_command", required=True, metavar="action")
+    roo = with_project(rosub.add_parser("open", help="open a round (one at a time)"))
+    roo.add_argument("--title", required=True, help='e.g. "Referee 2, first round"')
+    roq = with_project(rosub.add_parser("request", help="write down a request of the open round"))
+    roq.add_argument("text")
+    roq.add_argument("--round", default=None, help="a round other than the open one (R1, R2, ...)")
+    roa = with_project(rosub.add_parser("answer", help="link logged tests to a request"))
+    roa.add_argument("request", help="R1.1, R1.2, ...")
+    roa.add_argument("tests", nargs="*", type=_test_id, help="the test ids that answer it")
+    roa.add_argument("--note", default=None)
+    for name, help_ in (("close", "close the open round"), ("show", "the rounds, requests and answers")):
+        with_project(rosub.add_parser(name, help=help_)).set_defaults(func=cmd_round)
+    rorp = with_project(rosub.add_parser("report", help="the response table, BH within each round and across all"))
+    rorp.add_argument("--format", choices=("md", "tex"), default="md")
+    rorp.add_argument("--out", default=None, help="the file to write (default: print the text)")
+    for sp_ in (roo, roq, roa, rorp):
+        sp_.set_defaults(func=cmd_round)
     vf_ = sub.add_parser("verify", help="referee mode: check a replication package (folder or .zip) without its project")
     vf_.add_argument("package", help="the package's folder or .zip")
     vf_.add_argument("--lang", action="append", choices=("stata", "r", "python"), default=None,

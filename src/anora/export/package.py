@@ -21,6 +21,7 @@
       paper/                          the "what was tried" appendix (.md, .tex, .docx), the methods
                                       paragraph (.md, .tex), numbers.tex and numbers.csv (anora.paper),
                                       and plan_report.md/.tex when the project has a plan
+      paper/rounds_report.md|.tex     the response table of the referee rounds, when there are any
       results/plan.toml               analyses/plan.toml byte for byte, and results/plan_report.md, the
                                       deviations report (anora.analysis.prereg), when there is a plan
 
@@ -52,7 +53,7 @@ import pandas as pd
 from anora import __version__, paper
 from anora import project as proj
 from anora.analysis import jobs as jb
-from anora.analysis import prereg, verify_log
+from anora.analysis import prereg, rounds, verify_log
 from anora.analysis.context import _id
 from anora.analysis.log import LOG, _plain, read_log
 from anora.codegen.python import python_code
@@ -60,6 +61,7 @@ from anora.codegen.r import r_code
 from anora.codegen.stata import stata_code
 from anora.export import verify
 from anora.external import find_rscript, find_stata, run_stata
+from anora.paper import rounds_report
 from anora.stats.run import bh
 
 PARTS = ("data", "code", "results")
@@ -211,6 +213,10 @@ def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
         if (p.folder / prereg.PLAN).is_file():
             for name, what in paper.PLAN_FILES.items():
                 add(f"paper/{name}", what)
+    if "results" in pl.include and rounds.state(p.folder)["rounds"]:
+        add("paper/rounds_report.md", "the referee rounds: each request, the tests that answer it, BH within the round "
+                                      "and across all tests (anora.analysis.rounds)")
+        add("paper/rounds_report.tex", "the same response table in LaTeX")
     if "results" in pl.include and (p.folder / prereg.PLAN).is_file():
         add("results/plan.toml", "the pre-registration plan as Anora keeps it, byte for byte")
         add("results/plan_report.md", "the plan beside what was run: deviations, Benjamini-Hochberg within the "
@@ -663,6 +669,9 @@ def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False
         (out / "results").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(pl.p.folder / prereg.PLAN, out / "results" / "plan.toml")
         _text(out / "results" / "plan_report.md", paper.prereg_report.render(pl.p.folder, "md"))
+    if "results" in pl.include and rounds.state(pl.p.folder)["rounds"]:
+        for fmt in ("md", "tex"):
+            _text(out / "paper" / f"rounds_report.{fmt}", rounds_report.render(pl.p.folder, fmt))
     _text(out / "README.md", _readme(pl, out, man, b, views, code_ids))
     verify.write_manifest(out)                 # last: every other file's SHA-256
     if make_zip:
