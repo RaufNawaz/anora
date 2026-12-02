@@ -171,6 +171,37 @@ def local_geary_mv(X, nb: list[list[int]], perms: int = 999, seed: int = 1, alph
     return {"c": c, "p": p, "p_adj": p_adj, "cluster": np.where(~has, "isolate", np.where(sig, kind, "ns"))}
 
 
+def neighbor_match(X, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr") -> dict:
+    """Anselin and Li's (2020) local neighbor match test (GeoDa's Local Neighbor Match Test, pygeoda's
+    neighbor_match_test): for each unit, how many of its k nearest neighbours on the map (nb) are also among its k
+    nearest in the variables (the columns of X, standardised, Euclidean distance). prob is GeoDa's probability of
+    exactly that many matches when the k attribute neighbours are any k of the other n - 1 units, C(k, v)
+    C(n - 1 - k, k - v) / C(n - 1, k); p is the tail, that many or more, adjusted. Units with no match get none.
+    cluster: "match" (p_adj <= alpha), "ns", "none" (no match) or "isolate"."""
+    from scipy.stats import hypergeom
+    if adjust not in ADJUST:
+        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    X = np.asarray(X, dtype=np.float64).reshape(len(nb), -1)
+    n = len(X)
+    sd = X.std(axis=0, ddof=1)
+    if n < 3 or (sd == 0).any():
+        raise ValueError("a variable has the same value in every unit")
+    Z = (X - X.mean(axis=0)) / sd
+    v = np.zeros(n, dtype=np.int64)
+    k = np.array([len(a) for a in nb])
+    for i, a in enumerate(nb):
+        if len(a):
+            d = ((Z - Z[i]) ** 2).sum(axis=1)
+            d[i] = np.inf
+            v[i] = len(set(np.argsort(d, kind="stable")[: len(a)].tolist()) & set(a))
+    with np.errstate(invalid="ignore"):
+        prob = np.where(v > 0, hypergeom.pmf(v, n - 1, k, k), np.nan)
+        p = np.where(v > 0, hypergeom.sf(v - 1, n - 1, k, k), np.nan)
+    p_adj, ok = _adjusted(p, adjust)
+    cluster = np.where(k == 0, "isolate", np.where(~ok, "none", np.where(p_adj <= alpha, "match", "ns")))
+    return {"matches": v, "k": k, "prob": prob, "p": p, "p_adj": p_adj, "cluster": cluster}
+
+
 def _adjusted(p, adjust: str):
     ok = ~np.isnan(p)
     p_adj = p.copy()

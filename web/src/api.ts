@@ -502,9 +502,9 @@ export interface Described {
 }
 export interface CorrMatrix { unit: string; units: string; method: "pearson" | "spearman"; keys: string[]; labels: string[]; r: (number | null)[][]; n: number[][]; note: string }
 export interface ExploreBin { lo: number; hi: number; x: number; y: number; n: number }
-export type LisaStat = "moran" | "gi" | "geary" | "join";
-export type LisaCluster = "HH" | "LL" | "HL" | "LH" | "OP" | "NEG" | "POS" | "hot" | "cold" | "join" | "zero" | "ns" | "isolate";
-export interface LisaRow { id: string; name: string; value: number; p: number | null; p_adj: number | null; cluster: LisaCluster; lag?: number | null; I?: number | null; quadrant?: string | null; z?: number | null; c?: number | null; joins?: number | null; y?: number }
+export type LisaStat = "moran" | "gi" | "geary" | "join" | "match";
+export type LisaCluster = "HH" | "LL" | "HL" | "LH" | "OP" | "NEG" | "POS" | "hot" | "cold" | "join" | "match" | "none" | "zero" | "ns" | "isolate";
+export interface LisaRow { id: string; name: string; value: number; p: number | null; p_adj: number | null; cluster: LisaCluster; lag?: number | null; I?: number | null; quadrant?: string | null; z?: number | null; c?: number | null; joins?: number | null; matches?: number; prob?: number | null; y?: number }
 export interface Lisa {
   unit: string; units: string; key: string; tf: string; label: string; stat: LisaStat; n: number; missing: number; w: string;
   /** Bivariate local Moran: the neighbours' variable. */
@@ -513,6 +513,8 @@ export interface Lisa {
   per?: { key: string; label: string } | null;
   /** Gi* only: Getis and Ord's global General G (binary weights); null for a variable with a negative value. */
   global_G?: { G: number | null; EG: number | null; VG: number | null; z: number | null; p: number | null } | null;
+  /** Neighbour match: the nearest neighbours compared. */
+  k?: number;
   perms?: number; seed?: number; global_I?: number | null; global_C?: number | null; alpha: number; adjust: "fdr" | "bonferroni" | "none"; counts: Partial<Record<LisaCluster, number>>; rows: LisaRow[]; note: string;
 }
 export interface PlanView { plan: Plan | null; state: PlanState; pending: string[]; done: string[] }

@@ -454,11 +454,16 @@ const GEARY_MV_ROWS: { c: LisaCluster; step: number; text: string }[] = [
   { c: "POS", step: 5, text: "Like its neighbours on both" }, { c: "ns", step: 3, text: "Not significant" },
   { c: "NEG", step: 1, text: "Unlike its neighbours" },
 ];
-const rowsOf = (d: Lisa) => (d.y && d.stat === "geary" ? GEARY_MV_ROWS : d.stat === "gi" ? GI_ROWS : d.stat === "geary" ? GEARY_ROWS : d.stat === "join" ? JOIN_ROWS : LISA_ROWS);
-const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*", geary: "Local Geary c", join: "Local join counts" };
+const MATCH_ROWS: { c: LisaCluster; step: number; text: string }[] = [
+  { c: "match", step: 5, text: "Neighbours alike (match)" }, { c: "ns", step: 4, text: "Some alike, not significant" },
+  { c: "none", step: 3, text: "No nearest neighbour alike" },
+];
+const rowsOf = (d: Lisa) => (d.stat === "match" ? MATCH_ROWS : d.y && d.stat === "geary" ? GEARY_MV_ROWS : d.stat === "gi" ? GI_ROWS : d.stat === "geary" ? GEARY_ROWS : d.stat === "join" ? JOIN_ROWS : LISA_ROWS);
+const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*", geary: "Local Geary c", join: "Local join counts", match: "Local neighbour match" };
 const method = (d: Lisa) => d.stat === "gi"
   ? `${STAT_TEXT.gi} z-scores, ${ADJUST_TEXT[d.adjust]} normal p ≤ ${d.alpha}`
   : d.stat === "join" ? `${STAT_TEXT.join} (binary weights), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
+  : d.stat === "match" ? `${STAT_TEXT.match} (${d.k} nearest), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
   : `${d.y ? (d.stat === "geary" ? "Multivariate local Geary c" : "Bivariate local Moran’s I") : STAT_TEXT[d.stat]}, ${count(d.perms ?? 0)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`;
 const ADJUST_TEXT = { fdr: "Benjamini–Hochberg adjusted", bonferroni: "Bonferroni adjusted", none: "unadjusted" };
 
@@ -499,13 +504,14 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
     setBusy(true);
     setError(null);
     try {
-      const r = await api.lisa({ unit: props.unit.key, x: props.x.key, tf: props.x.tf, stat: props.y ? (stat === "geary" ? "geary" : "moran") : stat,
+      const r = await api.lisa({ unit: props.unit.key, x: props.x.key, tf: props.x.tf, stat: props.y ? (stat === "geary" || stat === "match" ? stat : "moran") : stat,
         weights: weights === "contig" ? "contig" : "knn", k: weights === "contig" ? "6" : weights.slice(3),
         ...(props.y ? { y: props.y.key, ty: props.y.tf } : {}), ...(perNow ? { per: perNow } : {}) });
       if (n !== asked.current) return;
       setD(r);
       props.announce(r.stat === "gi" ? `${count(r.counts.hot ?? 0)} hot spots, ${count(r.counts.cold ?? 0)} cold spots.`
         : r.stat === "join" ? `${count(r.counts.join ?? 0)} units in join clusters.`
+        : r.stat === "match" ? `${count(r.counts.match ?? 0)} units whose nearest neighbours are alike.`
         : r.y && r.stat === "geary" ? `${count(r.counts.POS ?? 0)} like their neighbours on both, ${count(r.counts.NEG ?? 0)} unlike.`
         : `Clusters found: ${count(r.counts.HH ?? 0)} high among high, ${count(r.counts.LL ?? 0)} low among low`
           + (r.stat === "geary" ? `, ${count(r.counts.NEG ?? 0)} unlike their neighbours.` : "."));
@@ -524,9 +530,10 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
       <h4 id="ex-lisa-title">{props.y ? "Clusters of the two: each unit beside its neighbours" : "Clusters and hot spots"}</h4>
       {props.y ? <div className="field">
         <label htmlFor="ex-lisa-stat2">Statistic</label>
-        <select id="ex-lisa-stat2" value={stat === "geary" ? "geary" : "moran"} onChange={(e) => setStat(e.target.value as LisaStat)}>
+        <select id="ex-lisa-stat2" value={stat === "geary" || stat === "match" ? stat : "moran"} onChange={(e) => setStat(e.target.value as LisaStat)}>
           <option value="moran">Bivariate local Moran’s I: each unit’s first against its neighbours’ second</option>
           <option value="geary">Multivariate local Geary c: like or unlike its neighbours on both</option>
+          <option value="match">Neighbour match: nearest on the map also nearest on both</option>
         </select>
       </div> : <div className="field">
         <label htmlFor="ex-lisa-stat">Statistic</label>
@@ -535,6 +542,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
           <option value="gi">Getis-Ord Gi*: hot and cold spots</option>
           <option value="geary">Local Geary c: like and unlike neighbours</option>
           <option value="join">Local join counts: 1s beside 1s (a 0/1 variable)</option>
+          <option value="match">Neighbour match: nearest on the map also nearest in value</option>
         </select>
       </div>}
       {props.rates.length > 0 && (
@@ -690,7 +698,7 @@ function binsText(d: Exploration): string {
 
 function saveLisa(d: Lisa) {
   const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const cols = d.stat === "gi" || (d.stat === "geary" && d.y) ? [d.stat === "gi" ? "z" : "c", "p", "p_adj", "cluster"] as const : d.stat === "join" ? ["joins", "p", "p_adj", "cluster"] as const
+  const cols = d.stat === "match" ? ["matches", "prob", "p", "p_adj", "cluster"] as const : d.stat === "gi" || (d.stat === "geary" && d.y) ? [d.stat === "gi" ? "z" : "c", "p", "p_adj", "cluster"] as const : d.stat === "join" ? ["joins", "p", "p_adj", "cluster"] as const
     : d.stat === "geary" ? ["lag", "c", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
   const head = ["id", "name", d.per ? `${d.label} per ${d.per.label} (EB standardised)` : termName(d.label, d.tf), ...(d.y ? [termName(d.y.label, d.y.tf)] : []), ...cols].map(q).join(",");
   const rows = d.rows.map((r) => [r.id, r.name, r.value, ...(d.y ? [r.y ?? ""] : []), ...cols.map((c) => r[c] ?? "")].map((v) => q(String(v))).join(","));

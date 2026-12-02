@@ -189,3 +189,15 @@ def test_multivariate_local_geary_matches_esda():
     assert np.abs(r["p"] - np.array(ref["p_sim"])).max() < 0.01
     with pytest.raises(ValueError, match="same value"):
         local_geary_mv([[1, 2], [1, 3], [1, 4]], [[1], [0, 2], [1]])
+
+
+def test_neighbor_match_matches_geoda():
+    # pygeoda 0.1.3's neighbor_match_test (6 nearest neighbours, two standardised variables, Euclidean): the same
+    # matches and GeoDa's probability of exactly that many.
+    from anora.spatial.lisa import neighbor_match
+    ref = json.loads((Path(__file__).parent / "geoda_neighbor_match.json").read_text())
+    r = neighbor_match(ref["X"], ref["nb"], adjust="none")
+    assert r["matches"].tolist() == ref["cardinality"]
+    want = [np.nan if p is None else p for p in ref["probability"]]
+    assert np.allclose(r["prob"], want, rtol=1e-9, equal_nan=True)
+    assert (r["p"][r["matches"] > 0] >= r["prob"][r["matches"] > 0]).all()

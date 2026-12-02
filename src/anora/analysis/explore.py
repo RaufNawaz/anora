@@ -27,6 +27,7 @@ from anora.spatial.lisa import (
     local_join_count,
     local_moran,
     local_moran_bv,
+    neighbor_match,
 )
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
@@ -58,6 +59,12 @@ JC_NOTE = ("Local join count (Anselin and Li 2019): for each unit with a 1, how 
            "with the exact chance of that many or more if the 1s were scattered at random, adjusted for testing every "
            "unit. A join cluster shows where the 1s sit together, not why; it is not a finding until a conjecture, its "
            "sign stated first, is tested.")
+
+
+MATCH_NOTE = ("Local neighbour match (Anselin and Li 2020, GeoDa's Local Neighbor Match Test): how many of each unit's "
+              "nearest neighbours on the map are also its nearest in the variables, standardised. p is the chance of "
+              "that many or more if the nearest in the variables were any of the other units, adjusted for testing "
+              "every unit. A match shows where neighbours are alike, not why.")
 
 
 MV_GEARY_NOTE = ("Multivariate local Geary c (Anselin 2019, GeoDa's Multivariate Local Geary): each unit's squared "
@@ -330,8 +337,10 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     only): the bivariate local Moran's I, each unit's x against its neighbours' y, over the units with both. With per
     (a population column, x a count, untransformed): each statistic of x's Empirical Bayes standardised rate per per
     (Assuncao and Reis 1999, GeoDa's EB Moran), over the units with a positive population."""
-    if stat not in ("moran", "gi", "geary", "join"):
-        raise ExploreError(f"no statistic {stat!r}; the statistics are moran, gi, geary and join")
+    if stat not in ("moran", "gi", "geary", "join", "match"):
+        raise ExploreError(f"no statistic {stat!r}; the statistics are moran, gi, geary, join and match")
+    if stat == "match":
+        weights = "knn"                   # nearest neighbours on the map against nearest in the variables
     if weights not in ("contig", "knn"):
         raise ExploreError(f"no weights {weights!r}; the weights are contig and knn")
     if adjust not in ADJUST:
@@ -340,8 +349,8 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
         raise ExploreError("perms: a whole number from 99 to 99999")
     if not 0 < alpha < 1:
         raise ExploreError("alpha: a number between 0 and 1")
-    if y is not None and stat not in ("moran", "geary"):
-        raise ExploreError("a second variable is for local Moran's I or local Geary c only")
+    if y is not None and stat not in ("moran", "geary", "match"):
+        raise ExploreError("a second variable is for local Moran's I, local Geary c or the neighbour match only")
     vals = column(ctx, unit, x, tf)
     if per is not None:
         if y is not None or tf != "none":
@@ -363,7 +372,7 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     idx = [i for i, v in enumerate(vals) if v is not None and (ys is None or ys[i] is not None)]
     if len(idx) < 3:
         raise ExploreError(f"{len(idx)} units have a value; local Moran's I needs at least 3")
-    if stat not in ("gi", "join") and perms * len(idx) > MAX_DRAWS:
+    if stat not in ("gi", "join", "match") and perms * len(idx) > MAX_DRAWS:
         raise ExploreError(f"{perms:,} permutations of {len(idx):,} units would take minutes: at most "
                            f"{MAX_DRAWS // len(idx):,} permutations at this unit")
     nbw = neighbours(ctx, {"weights": weights, "k": k}, unit, idx)
@@ -373,6 +382,18 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     head = {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
             "stat": stat, "n": len(idx), "missing": len(vals) - len(idx), "w": nbw["w"], "alpha": alpha, "adjust": adjust,
             "per": None if per is None else {"key": per, "label": ctx.label(per)}}
+    if stat == "match":
+        cols = [[vals[i] for i in idx]] + ([[ys[i] for i in idx]] if ys is not None else [])
+        try:
+            g = neighbor_match(np.column_stack(cols), nbw["nb"], alpha, adjust)
+        except ValueError as err:
+            raise ExploreError(str(err)) from None
+        rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], **({"y": ys[f]} if ys is not None else {}),
+                 "matches": int(g["matches"][j]), "prob": num(g["prob"][j]), "p": num(g["p"][j]),
+                 "p_adj": num(g["p_adj"][j]), "cluster": g["cluster"][j]} for j, f in enumerate(idx)]
+        counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("match", "ns", "none", "isolate")}
+        return head | ({"y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label}} if ys is not None else {}) | {
+            "k": k, "counts": counts, "rows": rows, "note": MATCH_NOTE}
     if ys is not None and stat == "geary":
         try:
             g = local_geary_mv(np.column_stack([[vals[i] for i in idx], [ys[i] for i in idx]]), nbw["nb"], perms, seed,
