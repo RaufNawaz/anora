@@ -203,6 +203,7 @@ def correlations(ctx: Context, unit: str, keys: list[str], method: str = "pearso
 
 
 MAX_CORRELOGRAM = 5000           # units: the pairwise distance matrix is n x n
+MAX_CG_WORK = 4_000_000_000      # permutations x n² x bands: about 10 s
 
 
 def correlogram(ctx: Context, unit: str, x: str, tf: str = "none", perms: int = 999, seed: int = 1) -> dict:
@@ -220,6 +221,10 @@ def correlogram(ctx: Context, unit: str, x: str, tf: str = "none", perms: int = 
         raise ExploreError(f"{n} units have a value; a correlogram needs at least 4")
     if n > MAX_CORRELOGRAM:
         raise ExploreError(f"{n:,} units: a correlogram here is limited to {MAX_CORRELOGRAM:,}")
+    cuts = ctx.cuts_for(unit)
+    if perms * n * n * max(1, len(cuts)) > MAX_CG_WORK:
+        raise ExploreError(f"{perms:,} permutations of {n:,} units in {len(cuts)} bands would take minutes: at most "
+                           f"{MAX_CG_WORK // (n * n * max(1, len(cuts))):,} permutations at this unit")
     cen = ctx.geometry[unit].centroids
     lon = np.array([cen[i][0] for i in idx], dtype=np.float64)
     lat = np.array([cen[i][1] for i in idx], dtype=np.float64)
@@ -233,8 +238,8 @@ def correlogram(ctx: Context, unit: str, x: str, tf: str = "none", perms: int = 
     rng = np.random.default_rng(seed)
     Z = np.stack([rng.permutation(z) for _ in range(perms)], axis=1)              # n x perms
     rows, lo = [], 0.0
-    for hi in ctx.cuts_for(unit):
-        W = (D > lo) & (D <= hi)
+    for hi in cuts:
+        W = (((D >= 0) if lo == 0 else (D > lo)) & (D <= hi)).astype(np.float64)    # a shared centroid is distance 0
         S0 = float(W.sum())
         row = {"lo": lo, "hi": hi, "pairs": int(S0 // 2), "I": None, "p": None}
         if S0 and zz > 0:

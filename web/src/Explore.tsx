@@ -183,14 +183,17 @@ function Describe(props: { unit: string; vars: { key: string; label: string }[];
   const [d, setD] = useState<Described | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); }, [props.unit]);
+  const at = useRef(props.unit);                    // the unit on screen: a late answer for another is dropped
+  at.current = props.unit;
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.unit]);
   const run = () => {
     const unit = props.unit;
     setBusy(true);
     setError(null);
     api.describe(unit, props.vars.slice(0, 500).map((v) => v.key))          // the server's limit
-      .then((r) => { if (r.unit === unit) setD(r); })
-      .catch((e) => setError(capitalise((e as Error).message))).finally(() => setBusy(false));
+      .then((r) => { if (unit === at.current) setD(r); })
+      .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); })
+      .finally(() => { if (unit === at.current) setBusy(false); });
   };
   const save = (r: Described) => {
     const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
@@ -238,7 +241,7 @@ function CorrelogramPart(props: { unit: string; x: Pick }) {
   const want = `${props.unit}|${props.x.key}|${props.x.tf}`;
   const shown = useRef(want);
   shown.current = want;
-  useEffect(() => { setD(null); setError(null); }, [want]);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [want]);
   const run = () => {
     const at = want;
     setBusy(true);
@@ -246,7 +249,7 @@ function CorrelogramPart(props: { unit: string; x: Pick }) {
     api.correlogram({ unit: props.unit, x: props.x.key, tf: props.x.tf })
       .then((r) => { if (at === shown.current) setD(r); })
       .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
-      .finally(() => setBusy(false));
+      .finally(() => { if (at === shown.current) setBusy(false); });
   };
   return (
     <section className="ex-corr" aria-labelledby="ex-cg-title">
@@ -279,12 +282,16 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
   const [how, setHow] = useState<"pearson" | "spearman">("pearson");
   const [d, setD] = useState<CorrMatrix | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const at = useRef(props.unit);
+  at.current = props.unit;
   useEffect(() => { setD(null); setError(null); setKeys((k) => k.filter((x) => props.vars.some((v) => v.key === x))); },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [props.unit]);
   const run = () => {
     setError(null);
-    api.correlations(props.unit, keys, how).then(setD).catch((e) => setError(capitalise((e as Error).message)));
+    const unit = props.unit;
+    api.correlations(unit, keys, how).then((r) => { if (unit === at.current) setD(r); })
+      .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); });
   };
   if (props.vars.length < 2) return null;
   return (

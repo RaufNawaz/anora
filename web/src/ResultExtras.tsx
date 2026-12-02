@@ -273,12 +273,12 @@ export function DispersionPart(props: { e: Entry }) {
   const [d, setD] = useState<Dispersion | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); }, [props.e.id]);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
   const load = () => {
     setBusy(true);
     setError(null);
     const id = props.e.id;
-    api.dispersion(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
+    api.dispersion(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>

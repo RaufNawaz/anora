@@ -373,7 +373,9 @@ class Project:
         ctx, _ = self._cache().get()
         (kx, tx), (ky, ty) = [((v, "none") if isinstance(v, str) or v is None else tuple(v)) for v in (x, y)]
         cs = [(v, "none") if isinstance(v, str) else tuple(v) for v in controls]
-        hit = sorted(({kx, ky} | {k for k, _ in cs}) & set(pr.state(self.folder)["blinded"]))
+        blind = set(pr.state(self.folder)["blinded"])
+        asked = {kx, ky} | {k for k, _ in cs}
+        hit = sorted(asked & blind) or (["a composite"] if blind and "composite" in asked else [])
         if hit:
             raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
         unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
@@ -436,8 +438,9 @@ class Project:
         from anora.analysis import prereg as pr
         ctx, _ = self._cache().get()
         kx, tx = (x, "none") if isinstance(x, str) else tuple(x)
-        if kx in pr.state(self.folder)["blinded"]:
-            raise Refused(f"{kx} is blinded by the plan until it is sealed")
+        blind = set(pr.state(self.folder)["blinded"])
+        if kx in blind or (blind and kx == "composite"):
+            raise Refused(f"{'a composite' if kx == 'composite' else kx} is blinded by the plan until it is sealed")
         unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
         try:
             return ex.correlogram(ctx, unit, kx, tx, perms, seed)
@@ -454,10 +457,10 @@ class Project:
         ctx, _ = self._cache().get()
         kx, tx = (x, "none") if isinstance(x, str) else tuple(x)
         ky, ty = (None, "none") if y is None else (y, "none") if isinstance(y, str) else tuple(y)
-        blind = pr.state(self.folder)["blinded"]
+        blind = set(pr.state(self.folder)["blinded"])
         for k in (kx, ky):
-            if k in blind:
-                raise Refused(f"{k} is blinded by the plan until it is sealed")
+            if k in blind or (blind and k == "composite"):
+                raise Refused(f"{'a composite' if k == 'composite' else k} is blinded by the plan until it is sealed")
         unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
         try:
             return ex.lisa(ctx, unit, kx, tx, y=ky, tf_y=ty, **kw)

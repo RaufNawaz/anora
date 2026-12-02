@@ -200,6 +200,12 @@ def test_correlogram(built):
     assert first["pairs"] == W.sum() // 2 and 0 < first["p"] <= 1 and ex.correlogram(ctx, sp.FINE_KEY, "welfare", perms=199) == r
 
 
+def test_correlogram_refuses_a_run_of_minutes(built, monkeypatch):
+    monkeypatch.setattr(ex, "MAX_CG_WORK", 1000)
+    with pytest.raises(ex.ExploreError, match="would take minutes"):
+        ex.correlogram(project_context_for(built), sp.FINE_KEY, "welfare", perms=999)
+
+
 def test_describe_matches_one_variable(built):
     ctx = project_context_for(built)
     d = ex.describe(ctx, sp.FINE_KEY, ["welfare", "lights", "welfare"])

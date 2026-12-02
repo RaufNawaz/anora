@@ -243,6 +243,10 @@ def test_explore_hide_and_blinding(analysed, tmp_path):
         p.lisa("welfare")
     with pytest.raises(Refused, match="welfare is blinded"):
         p.lisa("lights", "welfare")
+    for call in (lambda: p.lisa("lights", "composite"), lambda: p.correlogram("composite"),
+                 lambda: p.explore("lights", "composite")):
+        with pytest.raises(Refused, match="a composite is blinded"):
+            call()
     for per_test in (p.lm, p.diagnostics, p.predictions, p.sensitivity, p.wildboot, p.avplot, p.dispersion, p.every_unit,
                      p.curve):
         with pytest.raises(Refused, match="welfare is blinded"):
