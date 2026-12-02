@@ -97,3 +97,34 @@ def gm_error(y, X, nb: list[list[int]]) -> dict:
     return {"b": b.tolist(), "lam": lam, "V": V.tolist(), "z": z.tolist(),
             "p": [float(2 * norm.sf(abs(v))) for v in z], "sig2": sig2,
             "at_bound": abs(lam) >= LAMBDA_BOUND - 1e-6}
+
+
+MORAN_PERMS = 999
+MORAN_MAX_WORK = 50_000_000                            # n * permutations: past this, I without a p
+
+
+def resid_moran(e, nb: list[list[int]], perms: int = MORAN_PERMS, seed: int = 1) -> dict:
+    """Moran's I of a model's residuals e under row-standardised W (isolates contribute nothing), with a
+    permutation pseudo p, (1 + #{I* >= I}) / (perms + 1), one-sided for positive dependence as GeoDa's; p is None
+    when n times perms passes MORAN_MAX_WORK. The analytic moments for OLS residuals do not hold for these."""
+    e = np.asarray(e, dtype=np.float64)
+    n = len(e)
+    W = _row_std(nb, n)
+    s0 = sum(1 for a in nb if a)
+    z = e - e.mean()
+    zz = float(z @ z)
+    if s0 == 0 or zz == 0:
+        return {"I": None, "p": None, "perms": 0}
+    i0 = n / s0 * float(z @ _lag(W, z)) / zz
+    if n * perms > MORAN_MAX_WORK:
+        return {"I": i0, "p": None, "perms": 0}
+    r, c, w = W
+    rng = np.random.default_rng(seed)
+    hits = 0
+    for start in range(0, perms, 100):
+        m = min(100, perms - start)
+        Z = z[np.argsort(rng.random((m, n)), axis=1)]
+        L = np.zeros((m, n))
+        np.add.at(L.T, r, (w * Z[:, c]).T)
+        hits += int((n / s0 * (Z * L).sum(axis=1) / zz >= i0 - 1e-12 * abs(i0)).sum())
+    return {"I": i0, "p": (1 + hits) / (perms + 1), "perms": perms}

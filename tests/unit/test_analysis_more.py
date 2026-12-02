@@ -715,6 +715,18 @@ def test_spatial_lag_refit(built, se):
     m = sm.OLS(np.asarray(cj["y"]), Xs).fit(**({"cov_type": "HC1"} if se == "hc1" else {}), use_t=True)
     assert t["theta"] == pytest.approx(m.params[-1], rel=1e-9) and t["se_theta"] == pytest.approx(m.bse[-1], rel=1e-8)
     assert t["b_slx"] == pytest.approx(m.params[1], rel=1e-9) and t["p_theta"] == pytest.approx(m.pvalues[-1], rel=1e-6)
+    # Moran's I of each model's residuals: OLS's as the plain Moran's I, the lag model's from y - rho W y - X b
+    from anora.spatial.lag import resid_moran
+    W1 = _row_std(neighbours(ctx, s, s["unit"], cj["idx"])["nb"], cj["n"])
+    nb1 = neighbours(ctx, s, s["unit"], cj["idx"])["nb"]
+    y1, X1 = np.asarray(cj["y"]), np.column_stack(cj["X"])
+    eo = sm.OLS(y1, X1).fit().resid
+    z = eo - eo.mean()
+    s0 = sum(1 for a in nb1 if a)
+    assert r["moran"]["ols"]["I"] == pytest.approx(len(z) / s0 * (z @ _lag(W1, z)) / (z @ z), rel=1e-9)
+    assert r["moran"]["lag"] == resid_moran(y1 - ref["rho"] * _lag(W1, y1) - X1 @ np.asarray(ref["b"]), nb1)
+    assert r["moran"]["slx"]["I"] == pytest.approx(resid_moran(m.resid, nb1)["I"], rel=1e-9)
+    assert 0 < r["moran"]["error"]["p"] <= 1 and r["moran"]["ols"]["perms"] == 999
     with pytest.raises(ValueError, match="Poisson"):
         more.lag_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
     from anora.spatial.ml import ml_lag

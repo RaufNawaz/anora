@@ -728,6 +728,11 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
           </table>
         </div>
       ) : <p className="note">SLX could not be fitted: {d.slx.error}.</p>}
+      <p className="note">Moran’s I of the residuals, under the same W{d.moran.ols?.perms
+        ? ` (p from ${count(d.moran.ols.perms)} permutations, one-sided for positive dependence)` : " (too many units for permutation p values)"}: {([["ols", "OLS"], ["lag", "spatial lag"], ["error", "spatial error, after filtering by λ"], ["slx", "SLX"]] as const)
+          .filter(([k]) => d.moran[k]?.I != null)
+          .map(([k, name]) => `${name} ${fn(d.moran[k]!.I, 3)}${d.moran[k]!.p != null ? ` (p ${fp(d.moran[k]!.p)})` : ""}`).join("; ")}.
+        A model that took up the spatial dependence leaves an I near 0.</p>
     </>
   );
 }

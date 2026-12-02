@@ -24,7 +24,7 @@ from anora import __version__
 from anora.analysis.flags import fn
 from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_units
 from anora.codegen.jsnum import js_str, to_fixed
-from anora.spatial.lag import gm_error, gm_lag
+from anora.spatial.lag import gm_error, gm_lag, resid_moran
 from anora.spatial.lmtests import _lag, _row_std, lm_tests
 from anora.spatial.ml import ml_error, ml_lag
 from anora.spatial.moran import neighbours
@@ -128,7 +128,9 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     SLX, the test with its variables' neighbour averages W X added (OLS, the test's own standard errors).
     Classical tests get homoskedastic lag standard errors, the rest White's (HC0; clustering is not carried over).
     method "ml" fits the lag and error models by maximum likelihood instead (anora.spatial.ml; spreg's ML_Lag and
-    ML_Error, GeoDa's), homoskedastic, with each model's log likelihood and AIC beside OLS's.
+    ML_Error, GeoDa's), homoskedastic, with each model's log likelihood and AIC beside OLS's. moran: Moran's I of
+    each model's residuals (the error model's after filtering by lambda) with a permutation p (anora.spatial.lag),
+    whether the spatial dependence is left in them.
     Not logged. ValueError for a Poisson test, no neighbours, a bad method, or a fit that fails."""
     s = e["spec"]
     if method not in ("gm", "ml"):
@@ -144,6 +146,10 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     Vl = np.asarray(r["V"])
     k = X.shape[1]
     rho = r["rho"]
+    Wr = _row_std(nbw["nb"], d["n"])
+    yv = np.asarray(d["y"], dtype=np.float64)[:d["n"]]
+    moran = {"ols": resid_moran(yv - X @ np.asarray(b, dtype=np.float64)[:k], nbw["nb"]),
+             "lag": resid_moran(yv - rho * _lag(Wr, yv) - X @ np.asarray(r["b"]), nbw["nb"])}
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     rows = [{**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": r["b"][j],
              "se": float(np.sqrt(max(Vl[j, j], 0.0))), "p": r["p"][j],
@@ -154,6 +160,8 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         for j, row in enumerate(rows, start=1):
             row.update(b_err=er["b"][j], se_err=float(np.sqrt(max(Ve[j, j], 0.0))), p_err=er["p"][j])
         err = {"lam": er["lam"], "at_bound": er.get("at_bound", abs(er["lam"]) >= 0.99)}
+        u = yv - X @ np.asarray(er["b"])
+        moran["error"] = resid_moran(u - er["lam"] * _lag(Wr, u), nbw["nb"])
         if ml:
             err.update(se_lam=float(np.sqrt(max(Ve[k, k], 0.0))), p_lam=er["p"][k], ll=er["ll"], aic=-2 * er["ll"] + 2 * (k + 1))
     except ValueError as x:
@@ -164,7 +172,9 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         Wr = _row_std(nbw["nb"], dd["n"])
         return [_lag(Wr, np.asarray(dd["X"][j], dtype=np.float64)[:dd["n"]]) for j in range(1, 1 + len(terms))]
     try:
-        _, _, Fs, bs, Vs = _refit(ctx, s, wx)
+        ds, _, Fs, bs, Vs = _refit(ctx, s, wx)
+        Xs = np.column_stack([np.asarray(c, dtype=np.float64)[:ds["n"]] for c in [*ds["X"], *wx(ds)]])
+        moran["slx"] = resid_moran(yv - Xs @ np.asarray(bs, dtype=np.float64), nbw["nb"])
         nt, ks = len(terms), len(bs)
         for j, row in enumerate(rows, start=1):
             jw = ks - nt + j - 1                       # W x_j's column: after the fixed effects
@@ -176,7 +186,6 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         slx = {"error": str(x)}
     fit = {}
     if ml:                                             # log likelihoods and AIC (GeoDa's), OLS's from its residuals
-        yv = np.asarray(d["y"], dtype=np.float64)[:d["n"]]
         eo = yv - X @ np.linalg.lstsq(X, yv, rcond=None)[0]
         n = d["n"]
         ll_ols = float(-n / 2 * (np.log(2 * np.pi) + np.log(float(eo @ eo) / n) + 1))
@@ -184,7 +193,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "w": nbw["w"], "method": method,
             "isolates": sum(1 for a in nbw["nb"] if not a), "robust": robust, "clustered": d["cl"] is not None,
             "rho": rho, "se_rho": float(np.sqrt(max(Vl[k, k], 0.0))), "p_rho": r["p"][k], "terms": rows,
-            "spatial_error": err, "slx": slx, **fit}
+            "spatial_error": err, "slx": slx, "moran": moran, **fit}
 
 
 def correlogram_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> dict:
