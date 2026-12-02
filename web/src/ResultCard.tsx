@@ -145,7 +145,7 @@ export default function ResultCard(props: {
                 const g = signVerdict(t);
                 return (
                   <li key={j}>
-                    <span className="cj-term">{names[j]}</span>: coefficient {fn(t.b, 4)}{pois ? " (log rate)" : ""}, {g.text}.
+                    <span className="cj-term">{names[j]}</span>: coefficient {fn(t.b, 4)}{pois ? ` (log rate; rate ratio ${rateRatio(t)})` : ""}, {g.text}.
                     {e.few
                       ? ` No p-value: ${plural(e.n, unit?.name ?? "unit", unit?.plural)} leave ${e.n - e.k} residual degrees of freedom, fewer than ${v.min_df}.`
                       : <> Headline p = {fp(t.pH)}; adjusted for the {plural(props.m, "distinct hypothesis", "distinct hypotheses")} in the log
@@ -231,6 +231,13 @@ export default function ResultCard(props: {
       {!e.error && <CodeAndRuns e={e} tools={props.tools} announce={props.announce} onChanged={props.onChanged} />}
     </article>
   );
+}
+
+/** A Poisson coefficient as a rate ratio, exp(b), with its robust 95% interval exponentiated (Stata's poisson, irr). */
+function rateRatio(t: Entry["terms"][number]): string {
+  const b = num(t.b), lo = num(t.loR), hi = num(t.hiR);
+  if (b === null) return "—";
+  return `${fn(Math.exp(b), 3)}${lo !== null && hi !== null ? `, 95% CI ${fn(Math.exp(lo), 3)} to ${fn(Math.exp(hi), 3)}` : ""}`;
 }
 
 function ResultTable(props: { e: Entry; names: string[]; cls: boolean; pois: boolean; seLabel: string; children?: ReactNode }) {
