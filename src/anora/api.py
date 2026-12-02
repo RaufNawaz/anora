@@ -505,6 +505,15 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def dispersion(self, id_: int | str) -> dict:
+        """Pearson, deviance and Cameron-Trivedi overdispersion checks of a Poisson test
+        (GET /api/analyses/{id}/dispersion)."""
+        from anora.analysis import more
+        try:
+            return more.dispersion_of(*reversed(self._open(id_)))
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def sensitivity(self, id_: int | str) -> dict:
         """How strong an omitted variable would have to be to move an OLS test's coefficients (Cinelli and Hazlett
         2020, as sensemakr): partial R², robustness values, bounds benchmarked on each control

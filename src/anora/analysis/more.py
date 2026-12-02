@@ -29,7 +29,7 @@ from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
 from anora.stats.design import cj_data
-from anora.stats.diagnostics import diagnostics
+from anora.stats.diagnostics import diagnostics, dispersion
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.run import bh, head_p, hyp_key, valid_spec
 from anora.stats.sensitivity import bound, robustness
@@ -124,6 +124,27 @@ def diagnostics_of(ctx: Context, e: dict) -> dict:
     r = diagnostics(d["y"], X, len(terms))
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "k": d["k"], "fe": bool(d.get("nFe")),
             "terms": [{**t, "vif": v} for t, v in zip(terms, r.pop("vif"), strict=True)], **r}
+
+
+def dispersion_of(ctx: Context, e: dict) -> dict:
+    """Overdispersion checks of a Poisson test (anora.stats.diagnostics.dispersion), refitted on its own units:
+    Pearson and deviance against chi2(n - k), and Cameron and Trivedi's NB1 and NB2 tests. ValueError for an OLS
+    test or one that cannot be refitted."""
+    s = e["spec"]
+    if s["model"] != "poisson":
+        raise ValueError("the dispersion checks are for Poisson; this test is OLS")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"])
+    if "error" in F:
+        raise ValueError(f"the fit failed ({F['error']})")
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    off = np.asarray(d["off"], dtype=np.float64) if d["off"] is not None else 0.0
+    mu = np.exp(X @ np.asarray(F["beta"], dtype=np.float64) + off)
+    return {"id": e["id"], "unit": s["unit"], "k": d["k"], "fe": bool(d.get("nFe")), "se": s["se"],
+            **dispersion(np.asarray(d["y"], dtype=np.float64), mu, d["k"])}
 
 
 def _classical(X, y):

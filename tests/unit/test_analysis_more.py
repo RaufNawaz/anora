@@ -111,9 +111,10 @@ def test_lm_tests_for_spatial_dependence(client):
     dg = c.get(f"/api/analyses/{i}/diagnostics").json()
     assert dg["n"] == 36 and [t["role"] for t in dg["terms"]] == ["x"] * len(sp.spec()["x"]) + ["c"] * len(sp.spec()["c"])
     assert 0 <= dg["bp"]["p"] <= 1 and dg["reset"]["df"][0] == 3
+    assert c.get(f"/api/analyses/{i}/dispersion").status_code == 409                # OLS
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
-    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot"):    # blinded now
+    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -205,6 +206,15 @@ def test_poisson_predictions_by_the_delta_method(built):
         grad = np.array([(avg(fit.params + h) - avg(fit.params - h)) / 2e-6 for h in np.eye(2) * 1e-6])
         assert row["y"] == pytest.approx(avg(fit.params), rel=1e-7)
         assert row["hi"] - row["y"] == pytest.approx(1.959963984540054 * np.sqrt(grad @ V @ grad), rel=1e-5)
+
+
+def test_poisson_dispersion(built):
+    ctx = project_context_for(built)
+    s = sp.spec(model="poisson", y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}],
+                c=[])
+    d = more.dispersion_of(ctx, {"id": "p", "spec": s})
+    assert d["k"] == 2 and d["df"] == d["n"] - 2 and d["pearson"]["ratio"] == pytest.approx(d["pearson"]["stat"] / d["df"])
+    assert 0 <= d["nb2"]["p"] <= 1 and d["nb1"]["dispersion"] > 0
 
 
 # ---- the flags ------------------------------------------------------------------------------------

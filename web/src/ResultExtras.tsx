@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -266,6 +266,47 @@ export function LmTestsPart(props: { e: Entry }) {
 }
 
 /** VIF, Breusch-Pagan, Jarque-Bera and RESET of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
+/** Overdispersion checks of a Poisson test (GET /api/analyses/{id}/dispersion), on request. */
+export function DispersionPart(props: { e: Entry }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<Dispersion | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.dispersion(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Computing…" : "Overdispersion: is the variance the mean?"}</button></div>;
+  const rows: [string, string, string, string, Num][] = [
+    ["Pearson χ², goodness of fit", fn(d.pearson.stat, 3), fn(d.pearson.ratio, 2), `χ²(${d.df})`, d.pearson.p],
+    ["Deviance, goodness of fit", fn(d.deviance.stat, 3), fn(d.deviance.ratio, 2), `χ²(${d.df})`, d.deviance.p],
+    ["Cameron–Trivedi, Var = (1 + a) μ", fn(d.nb1.z, 3), `dispersion ${fn(d.nb1.dispersion, 3)}`, "N(0, 1), one-sided", d.nb1.p],
+    ["Cameron–Trivedi, Var = μ + α μ²", fn(d.nb2.z, 3), `α ${fn(d.nb2.alpha, 3)}`, "N(0, 1), one-sided", d.nb2.p],
+  ];
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Check (null: variance equals the mean)</th><th scope="col">Statistic</th><th scope="col">Per df or estimate</th><th scope="col">Distribution</th><th scope="col">p</th></tr></thead>
+          <tbody>{rows.map(([t, s, r, df, p]) => (
+            <tr key={t}><th scope="row">{t}</th><td className="num">{s}</td><td className="num">{r}</td><td className="num">{df}</td><td className="num">{fp(p)}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">As Stata's estat gof and R's AER::dispersiontest report them, on the test's {count(d.n)} units
+        {d.fe ? " (the fixed effects in the fit)" : ""}. A ratio well above 1 or a small p says the counts vary more than
+        Poisson allows: the coefficients stay consistent, but classical standard errors are too small.
+        {d.se === "classical" ? " This test uses classical ones; robust or clustered standard errors allow for it." : " This test's own standard errors already allow for it."}</p>
+    </>
+  );
+}
+
 export function DiagnosticsPart(props: { e: Entry; label: (key: string) => string }) {
   const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
   shown.current = props.e.id;

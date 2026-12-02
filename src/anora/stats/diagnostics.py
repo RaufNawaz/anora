@@ -9,6 +9,8 @@ The checks describe the fit; a small p says the model's assumptions look straine
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from scipy.stats import chi2, f
 
@@ -63,3 +65,39 @@ def diagnostics(y, X, named: int) -> dict:
             F = (rss - rss_u) / q / (rss_u / (n - rank))
             out["reset"] = {"stat": F, "df": [q, n - rank], "p": float(f.sf(F, q, n - rank))}
     return out
+
+
+def dispersion(y, mu, k: int) -> dict:
+    """Checks of a Poisson fit's variance (y the counts, mu the fitted means, k the coefficients), as Stata's
+    estat gof and R's AER::dispersiontest report them:
+        Pearson     sum (y - mu)² / mu, chi2(n - k); its ratio to n - k is about 1 when the variance is the mean
+        deviance    2 sum (y log(y / mu) - (y - mu)), chi2(n - k)
+        Cameron and Trivedi (1990), with aux = ((y - mu)² - y) / mu:
+            NB1  dispersion 1 + mean(aux), z = sqrt(n) mean(aux) / sd(aux)           (Var = (1 + a) mu)
+            NB2  alpha from aux on mu without a constant, z its t-statistic          (Var = mu + alpha mu²)
+        each p one-sided (overdispersion), against the normal.
+    Overdispersion leaves Poisson's coefficients consistent but makes classical standard errors too small."""
+    from scipy.stats import norm
+    y = np.asarray(y, dtype=np.float64)
+    mu = np.asarray(mu, dtype=np.float64)
+    n = len(y)
+    df = n - k
+    pearson = float(((y - mu) ** 2 / mu).sum())
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ylog = np.where(y > 0, y * np.log(y / mu), 0.0)
+    dev = float(2 * (ylog - (y - mu)).sum())
+    aux = ((y - mu) ** 2 - y) / mu
+    sd = float(aux.std(ddof=1)) if n > 1 else 0.0
+    z1 = math.sqrt(n) * float(aux.mean()) / sd if sd > 0 else None
+    a2 = float(aux @ mu / (mu @ mu))
+    r = aux - a2 * mu
+    s2 = float(r @ r) / (n - 1) if n > 1 else 0.0
+    z2 = a2 / math.sqrt(s2 / float(mu @ mu)) if s2 > 0 else None
+    up = (lambda z: None if z is None else float(norm.sf(z)))
+    return {"n": n, "df": df,
+            "pearson": {"stat": pearson, "df": df, "ratio": pearson / df if df > 0 else None,
+                        "p": float(chi2.sf(pearson, df)) if df > 0 else None},
+            "deviance": {"stat": dev, "df": df, "ratio": dev / df if df > 0 else None,
+                         "p": float(chi2.sf(dev, df)) if df > 0 else None},
+            "nb1": {"dispersion": 1 + float(aux.mean()), "z": z1, "p": up(z1)},
+            "nb2": {"alpha": a2, "z": z2, "p": up(z2)}}

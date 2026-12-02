@@ -75,6 +75,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.every_unit(id)` | the test at every unit, each logged as a re-run | analyses/log.jsonl |
 | `.lm(id)` | LM tests for a spatial lag or error after an OLS test | nothing |
 | `.diagnostics(id)` | VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET of an OLS test | nothing |
+| `.dispersion(id)` | Pearson and deviance goodness of fit and Cameron-Trivedi overdispersion tests (NB1, NB2) of a Poisson test, as Stata's estat gof and AER::dispersiontest | nothing |
 | `.sensitivity(id)` | how strong an omitted variable would have to be (Cinelli and Hazlett 2020, as sensemakr): partial R², robustness values, bounds on 1 to 3 times each control | nothing |
 | `.avplot(id, x=0)` | the added-variable plot's points (outcome and variable, the other regressors partialled out); the slope is the coefficient | nothing |
 | `.wildboot(id, x=0, B=9999, seed=1)` | the wild cluster bootstrap p of a clustered OLS test (WCR, Rademacher, as boottest; exact when 2^G <= B) | nothing |

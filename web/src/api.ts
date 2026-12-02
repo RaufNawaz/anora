@@ -328,6 +328,7 @@ export const api = {
   sensitivity: (id: TestId) => get<Sensitivity>(`/api/analyses/${id}/sensitivity`),
   predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
   diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
+  dispersion: (id: TestId) => get<Dispersion>(`/api/analyses/${id}/dispersion`),
   everyUnit: (id: TestId) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
   curve: (id: TestId, choices: CurveChoices) => send<{ job: string; n_specs: number }>("POST", `/api/analyses/${id}/curve`, choices),
   rerun: (file: Blob) => send<{ job: string }>("POST", "/api/analyses/rerun", undefined, file),
@@ -511,6 +512,15 @@ export interface Predictions {
   x: { key: string; tf: string }; y: { key: string; tf: string };
   rows: { x: number; y: number; lo: number | null; hi: number | null }[];
 }
+/** GET /api/analyses/{id}/dispersion: overdispersion checks of a Poisson test. */
+export interface Dispersion {
+  id: TestId; unit: string; n: number; k: number; df: number; fe: boolean; se: string;
+  pearson: { stat: number; df: number; ratio: number | null; p: number | null };
+  deviance: { stat: number; df: number; ratio: number | null; p: number | null };
+  nb1: { dispersion: number; z: number | null; p: number | null };
+  nb2: { alpha: number; z: number | null; p: number | null };
+}
+
 export interface Diagnostics {
   id: TestId; unit: string; n: number; k: number; fe: boolean;
   terms: { key: string; tf: string; role: "x" | "c"; vif: number | null }[];

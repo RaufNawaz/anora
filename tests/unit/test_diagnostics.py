@@ -9,7 +9,7 @@ from statsmodels.stats.diagnostic import het_breuschpagan, linear_reset
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 from statsmodels.stats.stattools import jarque_bera
 
-from anora.stats.diagnostics import diagnostics
+from anora.stats.diagnostics import diagnostics, dispersion
 
 
 def test_matches_statsmodels():
@@ -36,3 +36,23 @@ def test_collinear_and_exact():
     assert diagnostics(x + rng.normal(size=50), X, 2)["vif"] == [None, None]
     with pytest.raises(ValueError, match="exact"):
         diagnostics(3 * x, X[:, :2], 1)
+
+
+def test_dispersion_matches_statsmodels_and_aer_formulas():
+    # Checked separately, outside the tests, against AER::dispersiontest's RecreationDemand example (Kleiber and
+    # Zeileis 2008): dispersion 6.566, z 2.4116, p 0.00794; NB2 alpha 1.316, z 2.938, p 0.00165, all matched.
+    rng = np.random.default_rng(3)
+    n = 400
+    X = np.column_stack([np.ones(n), rng.normal(size=n), rng.normal(size=n)])
+    mu0 = np.exp(X @ [0.5, 0.4, -0.3])
+    for y, over in ((rng.poisson(mu0), False), (rng.negative_binomial(1.0, 1 / (1 + mu0)), True)):
+        g = sm.GLM(y, X, family=sm.families.Poisson()).fit()
+        d = dispersion(y, g.mu, 3)
+        assert d["pearson"]["stat"] == pytest.approx(g.pearson_chi2, rel=1e-10)
+        assert d["deviance"]["stat"] == pytest.approx(g.deviance, rel=1e-10)
+        aux = ((y - g.mu) ** 2 - y) / g.mu
+        assert d["nb1"]["dispersion"] == pytest.approx(1 + aux.mean())
+        assert d["nb1"]["z"] == pytest.approx(np.sqrt(n) * aux.mean() / aux.std(ddof=1))
+        o = sm.OLS(aux, g.mu).fit()
+        assert d["nb2"]["alpha"] == pytest.approx(o.params[0]) and d["nb2"]["z"] == pytest.approx(o.tvalues[0])
+        assert (d["nb2"]["p"] < 0.001) == over and (d["pearson"]["ratio"] > 1.5) == over
