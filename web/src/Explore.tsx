@@ -166,7 +166,11 @@ export default function ExploreView(props: {
         : !data ? <Skeleton rows={4} />
           : <>
             <Result d={data} onMap={mapIt} />
-            {u && <Clusters unit={u} x={{ key: data.x.key, tf: data.x.tf }} y={data.y ? { key: data.y.key, tf: data.y.tf } : undefined} onKinds={props.onKinds} announce={props.announce} />}
+            {u && <Clusters unit={u} x={{ key: data.x.key, tf: data.x.tf }} y={data.y ? { key: data.y.key, tf: data.y.tf } : undefined}
+              rates={!data.y && data.x.tf === "none" && v.variables.find((z) => z.key === data.x.key)?.count
+                ? here.filter((z) => v.expo.includes(z.key) && z.key !== data.x.key && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))
+                : []}
+              onKinds={props.onKinds} announce={props.announce} />}
             {!data.y && u && <CorrelogramPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }} />}
           </>}
       <Correlations unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} />
@@ -367,11 +371,15 @@ function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
 }
 
 /** Local Moran's I of the variable (GET /api/lisa): asked for, not run on every pick (a thousand permutations). */
-function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { key: string; tf: string }; onKinds?: (k: KindsMap) => void; announce: (t: string) => void }) {
+function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { key: string; tf: string };
+  /** Populations a count can be a rate per (Empirical Bayes); empty when x is not an untransformed count. */
+  rates: { key: string; label: string }[]; onKinds?: (k: KindsMap) => void; announce: (t: string) => void }) {
   const [d, setD] = useState<Lisa | null>(null);
   const [stat, setStat] = useState<LisaStat>("moran");
   /** Contiguity, or the k nearest centroids (a polygon level only; hexagons are always ring-1 neighbours). */
   const [weights, setWeights] = useState<"contig" | "knn4" | "knn6" | "knn8">("contig");
+  const [per, setPer] = useState("");
+  const perNow = props.rates.some((r) => r.key === per) ? per : "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const asked = useRef(0);
@@ -380,7 +388,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
     setD(null);
     setError(null);
     setBusy(false);
-  }, [props.unit.key, props.x.key, props.x.tf, props.y?.key, props.y?.tf, stat, weights]);
+  }, [props.unit.key, props.x.key, props.x.tf, props.y?.key, props.y?.tf, stat, weights, perNow]);
   async function run() {
     const n = ++asked.current;
     setBusy(true);
@@ -388,7 +396,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
     try {
       const r = await api.lisa({ unit: props.unit.key, x: props.x.key, tf: props.x.tf, stat: props.y ? "moran" : stat,
         weights: weights === "contig" ? "contig" : "knn", k: weights === "contig" ? "6" : weights.slice(3),
-        ...(props.y ? { y: props.y.key, ty: props.y.tf } : {}) });
+        ...(props.y ? { y: props.y.key, ty: props.y.tf } : {}), ...(perNow ? { per: perNow } : {}) });
       if (n !== asked.current) return;
       setD(r);
       props.announce(r.stat === "gi" ? `${count(r.counts.hot ?? 0)} hot spots, ${count(r.counts.cold ?? 0)} cold spots.`
@@ -415,6 +423,15 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
           <option value="geary">Local Geary c: like and unlike neighbours</option>
         </select>
       </div>}
+      {props.rates.length > 0 && (
+        <div className="field">
+          <label htmlFor="ex-lisa-per">As</label>
+          <select id="ex-lisa-per" value={perNow} onChange={(e) => setPer(e.target.value)}>
+            <option value="">the count itself</option>
+            {props.rates.map((r) => <option key={r.key} value={r.key}>a rate per {r.label} (Empirical Bayes)</option>)}
+          </select>
+        </div>
+      )}
       {props.unit.level !== null && (
         <div className="field">
           <label htmlFor="ex-lisa-w">Neighbours</label>
@@ -449,6 +466,8 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
             : <p className="note">No global General G: it is defined for variables with no negative value.</p>)}
           {d.stat === "geary" && <p className="note">Global Geary’s C = {fn(d.global_C ?? null, 3)} (1 when neighbours are no
             more alike than any two {d.units}; below 1 when they are).</p>}
+          {d.per && <p className="note">Each unit’s rate per {d.per.label}, Empirical Bayes standardised (Assunção and Reis 1999, GeoDa’s EB
+            rate): a rate over a small population, which varies more by chance, counts for less.</p>}
           <p className="note">{`${capitalise(d.w)}; ${method(d)}. `}{d.note}</p>
           <div className="ex-actions">
             {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button>
@@ -477,7 +496,7 @@ function MoranPlot({ d }: { d: Lisa }) {
   const sy = (v: number) => T + (1 - (v + m) / (2 * m)) * (H - T - B);
   const e = m / Math.max(1, Math.abs(slope));          // the line stays inside the square
   const step = (c: LisaCluster) => LISA_ROWS.find((r) => r.c === c)?.step ?? 3;
-  const name = termName(d.label, d.tf);
+  const name = d.per ? `${d.label} per ${d.per.label} (EB standardised rate)` : termName(d.label, d.tf);
   return (
     <div className="ex-plot" ref={box}>
       {W > 0 && (
@@ -557,7 +576,7 @@ function saveLisa(d: Lisa) {
   const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const cols = d.stat === "gi" ? ["z", "p", "p_adj", "cluster"] as const
     : d.stat === "geary" ? ["lag", "c", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
-  const head = ["id", "name", termName(d.label, d.tf), ...(d.y ? [termName(d.y.label, d.y.tf)] : []), ...cols].map(q).join(",");
+  const head = ["id", "name", d.per ? `${d.label} per ${d.per.label} (EB standardised)` : termName(d.label, d.tf), ...(d.y ? [termName(d.y.label, d.y.tf)] : []), ...cols].map(q).join(",");
   const rows = d.rows.map((r) => [r.id, r.name, r.value, ...(d.y ? [r.y ?? ""] : []), ...cols.map((c) => r[c] ?? "")].map((v) => q(String(v))).join(","));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([[head, ...rows].join("\n") + "\n"], { type: "text/csv" }));

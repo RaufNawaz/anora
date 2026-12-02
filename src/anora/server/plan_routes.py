@@ -80,7 +80,7 @@ class Blind:
             q = query or {}
             cs = {v.partition(":")[0] for v in q.get("c", "").split(",")}
             xs = {v.partition(":")[0] for v in q.get("x", "").split(",")} if parts[1] == "power" else {q.get("x")}
-            asked = xs | {q.get("y")} | cs
+            asked = xs | {q.get("y"), q.get("per")} | cs
             if "composite" in asked:                 # built from parts this query does not name: fail closed
                 return msg.format("a composite (it may hold one)")
             hit = sorted(asked & blinded)

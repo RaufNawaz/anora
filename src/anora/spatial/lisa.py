@@ -155,6 +155,22 @@ def _adjusted(p, adjust: str):
     return p_adj, ok
 
 
+def eb_rate(e, b) -> np.ndarray:
+    """Assuncao and Reis's (1999) Empirical Bayes standardised rate of events e over populations b (all b > 0), as
+    esda's assuncao_rate and GeoDa's EB Moran: (r_i - B) / sqrt(A + B / b_i), r_i = e_i / b_i, B = sum e / sum b,
+    A = sum b_i (r_i - B)² / sum b - B / mean(b); where A + B / b_i < 0, B / b_i alone. A rate over a small
+    population, which varies more by chance, counts for less."""
+    e = np.asarray(e, dtype=np.float64)
+    b = np.asarray(b, dtype=np.float64)
+    r = e / b
+    B = e.sum() / b.sum()
+    A = float((b * (r - B) ** 2).sum()) / b.sum() - B / b.mean()
+    v = A + B / b
+    v = np.where(v < 0, B / b, v)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return (r - B) / np.sqrt(v)
+
+
 def general_g(x, nb: list[list[int]]) -> dict | None:
     """Getis and Ord's (1992) global General G with binary weights (w_ij = 1 for j in nb[i]), as esda's G: G =
     sum_ij w_ij x_i x_j / sum_(i != j) x_i x_j, its expectation S0 / (n (n - 1)), its variance from the moments, z and

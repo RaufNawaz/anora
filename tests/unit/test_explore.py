@@ -82,6 +82,7 @@ def test_server_and_blinding(root, tmp_path):
         assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines").status_code == 200
         assert c.get(f"/api/lisa?unit={sp.FINE_KEY}&x=welfare").status_code == 403
         assert c.get(f"/api/lisa?unit={sp.FINE_KEY}&x=lights&y=welfare").status_code == 403
+        assert c.get(f"/api/lisa?unit={sp.FINE_KEY}&x=n_shrines&per=welfare").status_code == 403
         assert c.get(f"/api/explore/correlations?unit={sp.FINE_KEY}&keys=lights,welfare").status_code == 403
         ok = c.get(f"/api/explore/correlations?unit={sp.FINE_KEY}&keys=lights,n_shrines")
         assert ok.status_code == 200 and ok.json()["r"][0][0] == pytest.approx(1.0), ok.text
@@ -138,6 +139,20 @@ def test_hot_spots(built):
     gc = ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="geary", perms=199)
     assert set(gc["counts"]) == {"HH", "LL", "OP", "NEG", "ns", "isolate"} and sum(gc["counts"].values()) == gc["n"]
     assert all("c" in r for r in gc["rows"]) and "not why" in gc["note"]
+
+
+def test_lisa_of_an_eb_rate(built):
+    from anora.spatial.lisa import eb_rate
+    ctx = project_context_for(built)
+    r = ex.lisa(ctx, sp.FINE_KEY, "n_shrines", per="population", perms=199)
+    e, b = ex.column(ctx, sp.FINE_KEY, "n_shrines", "none"), ex.column(ctx, sp.FINE_KEY, "population", "none")
+    at = [i for i in range(len(e)) if e[i] is not None and b[i] and b[i] > 0]
+    assert r["per"] == {"key": "population", "label": "Population"} and r["n"] == len(at)
+    assert [x["value"] for x in r["rows"]] == pytest.approx(eb_rate([e[i] for i in at], [b[i] for i in at]).tolist())
+    for kw, msg in (({"x": "welfare"}, "not a count"), ({"per": "lights"}, "not a population"),
+                    ({"tf": "log1p"}, "untransformed count")):
+        with pytest.raises(ex.ExploreError, match=msg):
+            ex.lisa(ctx, sp.FINE_KEY, kw.get("x", "n_shrines"), kw.get("tf", "none"), per=kw.get("per", "population"))
 
 
 def test_bivariate_lisa(built):

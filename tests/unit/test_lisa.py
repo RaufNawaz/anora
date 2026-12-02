@@ -94,6 +94,24 @@ def test_ties_are_counted_in_both_tails():
     assert low["p"][0] > 0.1 and (low["cluster"] == "ns").all()
 
 
+def test_eb_rate_and_eb_moran_match_esda():
+    """esda 2.10 assuncao_rate (its docstring example too), Moran_Rate and Moran_Local_Rate on the Geary lattice
+    with Poisson counts over uneven populations (esda_moran_rate.json)."""
+    import json
+    from pathlib import Path
+
+    from anora.spatial.lisa import eb_rate, local_moran
+    e = np.array([30, 25, 25, 15, 33, 21, 30, 20])
+    b = np.array([100, 100, 110, 90, 100, 90, 110, 90])
+    assert np.allclose(eb_rate(e, b)[:4], [1.03843594, -0.04099089, -0.56250375, -1.73061861], atol=1e-8)
+    d = json.loads((Path(__file__).parent / "esda_moran_rate.json").read_text(encoding="utf-8"))
+    z = eb_rate(d["e"], d["b"])
+    n = len(z)
+    assert np.allclose(z, d["z"], rtol=1e-12)
+    r = local_moran(z, d["nb"], perms=99)
+    assert np.allclose(r["I"] * (n - 1) / n, d["Is"], rtol=1e-12) and np.nansum(r["I"]) / n == pytest.approx(d["I"])
+
+
 def test_general_g_matches_esda():
     """esda 2.10 G (binary weights) on the Geary lattice's exp(x), with its contiguity and with asymmetric 3-neighbour
     lists (esda_general_g.json); esda's p_norm is one-sided, ours two-sided."""

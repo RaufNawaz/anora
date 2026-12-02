@@ -17,7 +17,7 @@ import math
 
 import numpy as np
 
-from anora.spatial.lisa import ADJUST, general_g, getis_ord, local_geary, local_moran, local_moran_bv
+from anora.spatial.lisa import ADJUST, eb_rate, general_g, getis_ord, local_geary, local_moran, local_moran_bv
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.corr import spearman
@@ -278,11 +278,13 @@ def describe(ctx: Context, unit: str, keys: list[str]) -> dict:
 
 def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,
          seed: int = 1, alpha: float = 0.05, adjust: str = "fdr", stat: str = "moran", y: str | None = None,
-         tf_y: str = "none") -> dict:
+         tf_y: str = "none", per: str | None = None) -> dict:
     """Local Moran's I (stat "moran") of one variable at a unit, among the units with a value: per unit its value,
     spatial lag, I, pseudo p, adjusted p, quadrant and cluster, and how many units fall in each cluster. stat "gi":
     Getis-Ord Gi* instead, per unit its z, normal p, adjusted p and cluster (hot, cold, ns, isolate). With y (Moran
-    only): the bivariate local Moran's I, each unit's x against its neighbours' y, over the units with both."""
+    only): the bivariate local Moran's I, each unit's x against its neighbours' y, over the units with both. With per
+    (a population column, x a count, untransformed): each statistic of x's Empirical Bayes standardised rate per per
+    (Assuncao and Reis 1999, GeoDa's EB Moran), over the units with a positive population."""
     if stat not in ("moran", "gi", "geary"):
         raise ExploreError(f"no statistic {stat!r}; the statistics are moran, gi and geary")
     if weights not in ("contig", "knn"):
@@ -296,6 +298,19 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     if y is not None and stat != "moran":
         raise ExploreError("a second variable is for local Moran's I only")
     vals = column(ctx, unit, x, tf)
+    if per is not None:
+        if y is not None or tf != "none":
+            raise ExploreError("a rate per population is of one untransformed count")
+        if per not in ctx.expo:
+            raise ExploreError(f"{per} is not a population column (they are {', '.join(ctx.expo) or 'none'})")
+        if not ctx.variables[x].is_count():
+            raise ExploreError(f"{ctx.variables[x].label} is not a count, so it has no rate per population")
+        pops = column(ctx, unit, per, "none")
+        at = [i for i, (v, b) in enumerate(zip(vals, pops, strict=True)) if v is not None and b is not None and b > 0]
+        z = eb_rate([vals[i] for i in at], [pops[i] for i in at]) if at else []
+        vals = [None] * len(vals)
+        for i, v in zip(at, z, strict=True):
+            vals[i] = float(v) if math.isfinite(v) else None
     ys = column(ctx, unit, y, tf_y) if y is not None else None
     t = ctx.tables[unit]
     idx = [i for i, v in enumerate(vals) if v is not None and (ys is None or ys[i] is not None)]
@@ -309,7 +324,8 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
         return float(v) if math.isfinite(v) else None
 
     head = {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
-            "stat": stat, "n": len(idx), "missing": len(vals) - len(idx), "w": nbw["w"], "alpha": alpha, "adjust": adjust}
+            "stat": stat, "n": len(idx), "missing": len(vals) - len(idx), "w": nbw["w"], "alpha": alpha, "adjust": adjust,
+            "per": None if per is None else {"key": per, "label": ctx.label(per)}}
     if ys is not None:
         r = local_moran_bv([vals[i] for i in idx], [ys[i] for i in idx], nbw["nb"], perms, seed, alpha, adjust)
         rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "y": ys[f], "lag": num(r["lag"][j]),

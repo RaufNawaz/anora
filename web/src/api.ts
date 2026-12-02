@@ -348,7 +348,7 @@ export const api = {
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`),
   correlogram: (q: { unit: string; x: string; tf: string }) => get<Correlogram>(`/api/explore/correlogram?${new URLSearchParams(q)}`),
-  lisa: (q: { unit: string; x: string; tf: string; stat: LisaStat; weights: "contig" | "knn"; k: string; y?: string; ty?: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
+  lisa: (q: { unit: string; x: string; tf: string; stat: LisaStat; weights: "contig" | "knn"; k: string; y?: string; ty?: string; per?: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
   // The co-author review sheet (src/anora/server/review_routes.py; Log.tsx).
   review: (ref: string) => get<{ md: string; diverged: number | null; chain_ok: boolean; added: number; verdicts: number }>(
     `/api/review?git=${encodeURIComponent(ref)}`),
@@ -494,6 +494,8 @@ export interface Lisa {
   unit: string; units: string; key: string; tf: string; label: string; stat: LisaStat; n: number; missing: number; w: string;
   /** Bivariate local Moran: the neighbours' variable. */
   y?: { key: string; tf: string; label: string };
+  /** The population a count's Empirical Bayes standardised rate is per; the rows' values are those rates. */
+  per?: { key: string; label: string } | null;
   /** Gi* only: Getis and Ord's global General G (binary weights); null for a variable with a negative value. */
   global_G?: { G: number | null; EG: number | null; VG: number | null; z: number | null; p: number | null } | null;
   perms?: number; seed?: number; global_I?: number | null; global_C?: number | null; alpha: number; adjust: "fdr" | "bonferroni" | "none"; counts: Partial<Record<LisaCluster, number>>; rows: LisaRow[]; note: string;

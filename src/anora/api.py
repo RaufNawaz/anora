@@ -450,7 +450,8 @@ class Project:
     def lisa(self, x, y=None, *, unit: str | None = None, **kw) -> dict:
         """Local Moran's I clusters of one variable (anora.analysis.explore.lisa): per unit its quadrant (HH, LL,
         HL, LH), pseudo p and adjusted p. x (and y) a key or (key, transform); with y the bivariate local Moran's I,
-        x at a unit against y among its neighbours. kw: stat, weights, k, perms, seed, alpha, adjust. Descriptive,
+        x at a unit against y among its neighbours. kw: stat, weights, k, perms, seed, alpha, adjust, per (a
+        population column: x's Empirical Bayes standardised rate per it, x a count). Descriptive,
         not a test. Refused for an outcome the plan blinds."""
         from anora.analysis import explore as ex
         from anora.analysis import prereg as pr
@@ -458,7 +459,7 @@ class Project:
         kx, tx = (x, "none") if isinstance(x, str) else tuple(x)
         ky, ty = (None, "none") if y is None else (y, "none") if isinstance(y, str) else tuple(y)
         blind = set(pr.state(self.folder)["blinded"])
-        for k in (kx, ky):
+        for k in (kx, ky, kw.get("per")):
             if k in blind or (blind and k == "composite"):
                 raise Refused(f"{'a composite' if k == 'composite' else k} is blinded by the plan until it is sealed")
         unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])

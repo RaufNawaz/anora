@@ -20,7 +20,7 @@
                                                            Moran's I by distance band up to each Conley cutoff;
                                                            blinded like x in /api/explore.
     GET /api/lisa?unit=U&x=K[&tf=TF][&weights=contig|knn][&k=6][&perms=999][&seed=1][&alpha=0.05][&adjust=fdr]
-        [&stat=moran|gi|geary]                                   local Moran's I clusters or Getis-Ord Gi* hot spots (anora.analysis.explore.lisa);
+        [&stat=moran|gi|geary][&y=K2&ty=TF][&per=POP]         local Moran's I (bivariate with y; of an EB rate with per) or Gi* hot spots (anora.analysis.explore.lisa);
                                                            422 and 403 as above.
 """
 from __future__ import annotations
@@ -74,5 +74,5 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
     @app.get("/api/lisa")
     def lisa(unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,
              seed: int = 1, alpha: float = 0.05, adjust: str = "fdr", stat: str = "moran", y: str | None = None,
-             ty: str = "none"):
-        return answer(ex.lisa, unit, x, tf, weights, k, perms, seed, alpha, adjust, stat, y, ty)
+             ty: str = "none", per: str | None = None):
+        return answer(ex.lisa, unit, x, tf, weights, k, perms, seed, alpha, adjust, stat, y, ty, per)
