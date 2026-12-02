@@ -86,6 +86,33 @@ def test_units_are_kept_and_served(client):
     assert r.status_code == 409 and "data changed" in r.json()["detail"]
 
 
+def test_lm_tests_for_spatial_dependence(client):
+    root, c = client
+    i = run(c)
+    r = c.get(f"/api/analyses/{i}/lm")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["n"] == 36 and set(d["tests"]) == {"lm_error", "lm_lag", "rlm_error", "rlm_lag", "sarma"}
+    # LM error is (S0 I)^2 / T with the logged Moran's I of the residuals (row-standardised, S0 = n - isolates)
+    e = next(x for x in read_log(root) if x["id"] == i)
+    nb = c.get(f"/api/analyses/{i}/units").json()                     # same units, in fit order
+    assert len(nb["ids"]) == d["n"]
+    ctx = project_context_for(root)
+    from anora.spatial.moran import neighbours
+    idx = run_spec(ctx, sp.spec(), sp.FINE_KEY, False)["_"]["idx"]
+    lists = neighbours(ctx, sp.spec(), sp.FINE_KEY, idx)["nb"]
+    back = {(a, b) for a, bs in enumerate(lists) for b in bs}
+    T = sum(1 / len(bs) ** 2 for bs in lists for _ in bs) + sum(
+        1 / len(bs) / len(lists[b]) for a, bs in enumerate(lists) for b in bs if (b, a) in back)
+    S0 = d["n"] - d["isolates"]
+    assert d["tests"]["lm_error"]["stat"] == pytest.approx((S0 * e["moran"]["I"]) ** 2 / T, rel=1e-9)
+    assert c.get("/api/analyses/99/lm").status_code == 404
+    body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+    assert c.put("/api/plan", headers=W, json=body).status_code == 200
+    for part in ("lm", "units"):                                       # the outcome is blinded now
+        assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
+
+
 # ---- the flags ------------------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")

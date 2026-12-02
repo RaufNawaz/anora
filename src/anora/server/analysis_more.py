@@ -4,6 +4,9 @@
                                          fit order with the outcome as fitted (transformed), the fitted value,
                                          the residual and the residual over their SD (the residual map's
                                          colour); level is the frame level (null for hexagons)
+    GET  /api/analyses/{id}/lm           {id, unit, n, k, w, isolates, tests: {lm_error, lm_lag, rlm_error,
+                                         rlm_lag, sarma: {stat, df, p}}}: the LM tests for a spatial lag or
+                                         error process (anora.spatial.lmtests); 409 for a Poisson test
     POST /api/analyses/{id}/every-unit   {job}: the test at every unit where it can run, each logged as a
                                          re-run (maupOf = id) and counted in Benjamini-Hochberg; the job's
                                          result is {of, ids, rows, note}
@@ -111,6 +114,14 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(409, detail=f"test #{id_} cannot be refitted: {err}") from None
         return _json({**out, "level": (ctx.level_of or {}).get(out["unit"]), "n": len(out["ids"]),
                       "std": more.std_resid(out["resid"])})
+
+    @app.get("/api/analyses/{id_}/lm")
+    def lm(id_: str):
+        e, ctx = current(id_)
+        try:
+            return _json(more.lm_of(ctx, e))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 
     @app.post("/api/analyses/{id_}/every-unit")
     def every_unit(id_: str):

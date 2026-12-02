@@ -18,10 +18,14 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
+
 from anora import __version__
 from anora.analysis.flags import fn
 from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_units
 from anora.codegen.jsnum import js_str, to_fixed
+from anora.spatial.lmtests import lm_tests
+from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
 from anora.stats.design import cj_data
@@ -68,6 +72,22 @@ def units_of(project_dir, ctx: Context, e: dict) -> dict:
         raise ValueError(f"the fit failed ({F['error']})")
     return write_units(project_dir, e["id"], ctx, s["unit"],
                        {"idx": d["idx"], "y": d["y"], "fitted": F["fitted"], "resid": F["resid"]})
+
+
+def lm_of(ctx: Context, e: dict) -> dict:
+    """The Lagrange multiplier tests for a spatial lag or error process (anora.spatial.lmtests) of an OLS test,
+    refitted on its own units and weights. ValueError for a Poisson test or one that cannot be refitted."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the LM tests for spatial dependence are for OLS; this test is Poisson")
+    valid_spec(ctx, s)                      # registers a composite's parts
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    nbw = neighbours(ctx, s, s["unit"], d["idx"])
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "k": d["k"], "w": nbw["w"],
+            "isolates": sum(1 for a in nbw["nb"] if not a), "tests": lm_tests(d["y"], X, nbw["nb"])}
 
 
 def std_resid(resid: list) -> list:
