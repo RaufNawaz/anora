@@ -12,4 +12,5 @@ import as a replayable recipe with its checks.
     points.py       latitude/longitude points counted into every unit and hexagon (DHS displacement)
     raster.py       GeoTIFF zonal mean or sum with exact partial-pixel weighting
     interpolate.py  values on other polygons moved onto every unit and hexagon by area (modelled)
+    lines.py        roads, rivers, borders: length density, distance to the nearest, share within B km
 """

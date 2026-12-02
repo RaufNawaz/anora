@@ -29,6 +29,11 @@
                                           a table keyed to a crosswalk's old units, matched to them and
                                           bridged onto the frame's units (anora.ingest.crosswalk);
                                           flagged as modelled
+    anora data add LINES --lines [--filter COL=v1,v2] [--measures density,distance,buffer:B]
+                   [--population DATASET.COLUMN] [--layer NAME]
+                                          roads, rivers, borders (.gpkg, .geojson, .zip): km and km per
+                                          km², distance to the nearest line, share within B km
+                                          (anora.ingest.lines)
     anora crosswalk add POLYGONS --id COL [--name COL] [--level N] [--key KEY] [--tolerance SHARE]
                                           an older (or newer) boundary set compared with the frame:
                                           each old unit unchanged, renamed, split, merged, redrawn or
@@ -52,6 +57,13 @@
                                           hash is in the chain and how many lines came after it
     anora log upgrade [--project DIR]     convert a v1 log (written before the hash chain) to v2 in place,
                                           keeping it as analyses/log.v1.jsonl
+    anora paper table ID [ID ...] [--format tex|md|docx] [--out FILE] [--ci] [--stars] [--standalone]
+    anora paper appendix [--format tex|md|docx] [--out FILE] [--standalone]
+    anora paper methods [ID ...] [--format md|tex] [--out FILE] [--standalone]
+    anora paper numbers [ID ...] [--out numbers.tex]
+                                          paper outputs from the log (anora.paper): a regression table, the
+                                          "what was tried" appendix, a methods paragraph from recorded
+                                          choices, one LaTeX macro per reported number (and numbers.csv)
 
 Exit codes: 0 done; 1 a frame check FAILed (the frame is still written, to be inspected), or a
 dataset check FAILed (an unresolved key, two rows on one unit, a cell that is not a number: its
@@ -416,7 +428,8 @@ def cmd_rebuild(args) -> int:
         say(f"Crosswalk {key}: rebuilding crosswalks/{key}.tsv from crosswalks/{key}.toml")
         code = max(code, _report_crosswalk(p, cw.replay_crosswalk(p, key)))
     # A bridged dataset may weight by another dataset's population layer: those are replayed first.
-    keys = sorted(rc.list_keys(p), key=lambda k: rc.read_recipe(p, k).kind == "bridged")
+    # Kinds that can read another dataset's layer (a population for bridging or line buffers) go last.
+    keys = sorted(rc.list_keys(p), key=lambda k: rc.read_recipe(p, k).kind in ("bridged", "lines"))
     for key in keys:
         say(f"Dataset {key}: replaying recipes/{key}.toml with matches/{key}.tsv")
         code = max(code, _report_import(p, rc.replay(p, key)))
@@ -430,7 +443,8 @@ def cmd_rebuild(args) -> int:
 KIND_TEXT = {"points": "points counted into every unit and hexagon",
              "raster": "raster summarised over every unit and hexagon",
              "polygons": "other polygons' values interpolated onto every unit and hexagon by area",
-             "bridged": "a table on old boundaries, bridged onto the frame's units through a crosswalk"}
+             "bridged": "a table on old boundaries, bridged onto the frame's units through a crosswalk",
+             "lines": "lines measured on every unit and hexagon"}
 
 
 def _report_import(p: proj.Project, res, max_shown: int = 50) -> int:
@@ -494,9 +508,10 @@ KIND_OPTIONS = {
     "raster": ("raster_stat", "weights", "band", "negatives_valid"),
     "polygons": ("polygons", "id", "extensive", "intensive", "layer"),
     "bridged": ("old_boundaries", "key", "by", "extensive", "intensive", "weights"),
+    "lines": ("lines", "filter", "measures", "population", "layer"),
 }
 OPTION_DEFAULTS = {"by": "name", "displacement": "none", "max_outside": 0, "stat": "sum", "raster_stat": "mean",
-                   "band": 1, "negatives_valid": False}
+                   "band": 1, "negatives_valid": False, "lines": False}
 
 
 def _names(text: str | None) -> list[str]:
@@ -508,6 +523,8 @@ def _data_kind(args) -> str:
     kind = detect_kind(Path(args.file).name)[0]
     if args.old_boundaries:
         kind = "bridged"
+    elif args.lines:
+        kind = "lines"
     elif args.polygons or kind == "polygons":
         kind = "polygons"
     elif kind == "table" and (args.lat or args.lon):
@@ -518,7 +535,7 @@ def _data_kind(args) -> str:
         raise UsageError(f"{Path(args.file).name} is read as {kind}; "
                          + ", ".join("--" + o.replace("_", "-") for o in given) + " belong to another kind of import")
     need = {"table": ("level", "key"), "points": ("lat", "lon"), "polygons": ("id",), "raster": (),
-            "bridged": ("key",)}[kind]
+            "bridged": ("key",), "lines": ()}[kind]
     missing = ["--" + o for o in need if getattr(args, o) is None]
     if missing:
         raise UsageError(f"{Path(args.file).name} is read as {kind}: give {' and '.join(missing)}")
@@ -526,7 +543,7 @@ def _data_kind(args) -> str:
 
 
 def cmd_data_add(args) -> int:
-    from anora.ingest import crosswalk, interpolate, points, raster
+    from anora.ingest import crosswalk, interpolate, lines, points, raster
     from anora.ingest import recipe as rc
     from anora.ingest.table import dataset_key
     p = _project(args)
@@ -549,6 +566,9 @@ def cmd_data_add(args) -> int:
         res = crosswalk.add_bridged(p, path, key=key, crosswalk=args.old_boundaries, key_column=args.key, by=args.by,
                                     extensive=_names(args.extensive), intensive=_names(args.intensive),
                                     weights=args.weights or "area", sheet=args.sheet)
+    elif kind == "lines":
+        res = lines.add_lines(p, path, key=key, measures=_names(args.measures) or None, filter=args.filter or "",
+                              population=args.population or "", layer=args.layer)
     elif kind == "polygons":
         res = interpolate.add_polygons(p, path, key=key, id_column=args.id, extensive=_names(args.extensive),
                                        intensive=_names(args.intensive), polygons=args.polygons, layer=args.layer,
@@ -832,6 +852,37 @@ def cmd_log_upgrade(args) -> int:
     return EXIT_OK
 
 
+def cmd_paper(args) -> int:
+    from anora import paper
+    p = _project(args)
+    pp = paper.load(p.folder)
+    what, fmt, ids, tex = args.paper_command, getattr(args, "format", "tex"), args.ids or None, getattr(args, "standalone", False)
+    if what == "table":
+        out = paper.tables.render(pp, ids, fmt, ci=args.ci, stars=args.stars, standalone=tex)
+    elif what == "appendix":
+        out = paper.appendix.render(pp, fmt, standalone=tex)
+    elif what == "methods":
+        out = paper.methods.render(pp, fmt, ids, standalone=tex)
+    else:
+        out = paper.numbers.render(pp, "tex", ids)
+    if args.out is None:
+        if isinstance(out, bytes):
+            raise UsageError("a .docx is written to a file: give --out FILE")
+        sys.stdout.write(out)
+        return EXIT_OK
+    path = Path(args.out)
+    if isinstance(out, bytes):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(out)
+    else:
+        proj.write_text(path, out)
+    written = [path]
+    if what == "numbers":
+        written.append(proj.write_text(path.with_suffix(".csv"), paper.numbers.render(pp, "csv", ids)))
+    say("Written: " + ", ".join(str(x) for x in written))
+    return EXIT_OK
+
+
 def cmd_open(args) -> int:
     from anora.frame.io import META_FILE
     p = _project(args)
@@ -905,8 +956,9 @@ def build_parser() -> argparse.ArgumentParser:
     a = with_project(dsub.add_parser(
         "add", help="import a table (matched at one level), points, a raster, or values on other polygons",
         description="The kind of import follows from the file and the options: a .tif is a raster; a .gpkg, "
-                    ".geojson or .zip (shapefile), or --polygons, is areal interpolation; a table (.csv, .xlsx, "
-                    ".dta) with --lat and --lon is points; any other table is matched to units at --level by --key."))
+                    ".geojson or .zip (shapefile), or --polygons, is areal interpolation (with --lines: lines "
+                    "measured); a table (.csv, .xlsx, .dta) with --lat and --lon is points; any other table is "
+                    "matched to units at --level by --key."))
     a.add_argument("file", help="the file: .csv (UTF-8), .xlsx, .dta, .tif, .gpkg, .geojson or .zip (a shapefile)")
     a.add_argument("--level", type=int, default=None, help="table: the level the rows are units of")
     a.add_argument("--key", default=None, help="table: the column holding each row's unit code or name")
@@ -937,7 +989,15 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--id", default=None, help="interpolation: the polygons' id column")
     a.add_argument("--extensive", default=None, help="interpolation: totals, split by area share (a,b)")
     a.add_argument("--intensive", default=None, help="interpolation: rates or means, averaged by area (c,d)")
-    a.add_argument("--layer", default=None, help="interpolation: the GeoPackage layer (default: the only one)")
+    a.add_argument("--layer", default=None, help="interpolation or lines: the GeoPackage layer (default: the only one)")
+    a.add_argument("--lines", action="store_true",
+                   help="lines: FILE (.gpkg, .geojson, .zip) holds lines (roads, rivers, borders) to measure")
+    a.add_argument("--filter", default=None, help="lines: only the features with COL one of the values (COL=v1,v2)")
+    a.add_argument("--measures", default=None,
+                   help="lines: density, distance, buffer:B (km; share within B km), comma-separated "
+                        "(default density,distance)")
+    a.add_argument("--population", default=None, metavar="DATASET.COLUMN",
+                   help="lines: weight the buffer share by a raster dataset's cells or a layer's population")
     a.add_argument("--old-boundaries", default=None, metavar="CROSSWALK",
                    help="bridging: the crosswalk whose old units the --key column names")
     a.set_defaults(func=cmd_data_add)
@@ -983,6 +1043,31 @@ def build_parser() -> argparse.ArgumentParser:
     lv.set_defaults(func=cmd_log_verify)
     with_project(lsub.add_parser("upgrade", help="convert a v1 log to v2 in place (keeping analyses/log.v1.jsonl)")
                  ).set_defaults(func=cmd_log_upgrade)
+    pa = sub.add_parser("paper", help="a regression table, the what-was-tried appendix, a methods paragraph, "
+                                      "numbers.tex")
+    psub = pa.add_subparsers(dest="paper_command", required=True, metavar="action")
+    shown = "the tests (default: every test shown that ran)"
+    for name, help_, fmts, ids in (
+            ("table", "a regression table, one column per test", ("tex", "md", "docx"), "+"),
+            ("appendix", "every test in the log, the disclosure sentence, the specification curves",
+             ("tex", "md", "docx"), None),
+            ("methods", "a methods paragraph from recorded choices only", ("md", "tex"), "*"),
+            ("numbers", "numbers.tex: one macro per reported number (and numbers.csv beside --out)", None, "*")):
+        ps = with_project(psub.add_parser(name, help=help_))
+        if ids:
+            ps.add_argument("ids", nargs=ids, type=_test_id, metavar="ID", help="the tests" if ids == "+" else shown)
+        else:
+            ps.set_defaults(ids=None)
+        if fmts:
+            ps.add_argument("--format", choices=fmts, default=fmts[0])
+        ps.add_argument("--out", default=None, help="the file to write (default: print the text)")
+        if fmts:
+            ps.add_argument("--standalone", action="store_true", help="LaTeX: a whole document, not a fragment")
+        if name == "table":
+            ps.add_argument("--ci", action="store_true", help="95%% confidence intervals in place of standard errors")
+            ps.add_argument("--stars", action="store_true", help="significance stars on the headline p (thresholds "
+                                                                 "stated in the notes)")
+        ps.set_defaults(func=cmd_paper)
     o = with_project(sub.add_parser("open", help="start the local server on the frame"))
     o.add_argument("--port", type=int, default=None)
     o.add_argument("--no-browser", action="store_true", help="do not open a browser")

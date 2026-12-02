@@ -4,9 +4,11 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
     POST /api/datasets?filename=NAME[&sheet=S]
             the raw file as the body (a shapefile as one .zip holding its .shp, .shx, .dbf, .prj):
             stored as build/sources/uploads/<sha256>.<ext>, and a preview:
-            {filename, sha256, size, format, kind ("table" | "raster" | "polygons"), key (proposed),
-             columns, rows (first 20), n_rows, sheets and sheet (Excel), layers and crs (polygons),
-             raster ({width, height, bands, dtype, crs, cell, bounds, nodata, resolution})}.
+            {filename, sha256, size, format, kind ("table" | "raster" | "polygons" | "lines"), key
+             (proposed), columns, rows (first 20), n_rows, sheets and sheet (Excel), layers and crs
+             (polygons and lines), raster ({width, height, bands, dtype, crs, cell, bounds, nodata,
+             resolution})}. A .gpkg, .geojson or .zip is "lines" when every feature is a LineString or
+             MultiLineString, otherwise "polygons".
             A table with latitude and longitude columns is imported as points: the preview cannot know.
             400 when the file is not what its name says (a CSV named .xlsx), 422 when it is but cannot
             be used (a CSV that is not UTF-8, duplicate column names).
@@ -26,6 +28,9 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
                bridged   crosswalk (its key), key_column, by ("code" | "name"), extensive [..],
                          intensive [..], weights ("area" | "population:COLUMN"); matched to the
                          crosswalk's old units like a table (rows, unresolved; PUT .../verdicts)
+               lines     measures ["density", "distance", "buffer:2", ...] (default density and
+                         distance), filter ("highway=primary,trunk"), population ("DATASET.COLUMN",
+                         weighting the buffer share), layer
             -> {key, kind, rows ([] but for tables), unresolved, checks, failed, layer, left_out,
                 dropped, columns (the codebook rows: name, modelled, method, ...)}
     GET  /api/datasets/{key}/layer/{column}?level=N | ?level=hex
@@ -59,7 +64,7 @@ SHA256_LEN = 64
 def add_ingest_routes(app: FastAPI, proj, index) -> None:
     """Register the endpoints above. `proj`: the project (None when serving a bare frame folder);
     `index`: app.py's FrameIndex (the units of each level)."""
-    from anora.ingest import crosswalk, interpolate, points, raster
+    from anora.ingest import crosswalk, interpolate, lines, points, raster
     from anora.ingest import recipe as rc
     from anora.ingest.layers import HEX
     from anora.ingest.table import (
@@ -114,6 +119,8 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
             gdf = interpolate.read_polygons(path, name)
             df = pd.DataFrame(gdf.drop(columns="geometry"))
             out.update(layers=interpolate.layers_of(path), crs=gdf.crs.to_string() if gdf.crs is not None else None)
+            if len(gdf) and gdf.geom_type.isin(["LineString", "MultiLineString"]).all():
+                out["kind"] = "lines"
         else:
             if fmt == "xlsx":
                 out["sheets"] = sheet_names(path, name)
@@ -216,6 +223,11 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
                               extensive=as_list(body.get("extensive"), "extensive"),
                               intensive=as_list(body.get("intensive"), "intensive"),
                               weights=str(body.get("weights") or "area"), filename=name, sheet=sheet)
+            elif kind == "lines":
+                res = guarded(lines.add_lines, p, path, key=key,
+                              measures=as_list(body.get("measures"), "measures") or None,
+                              filter=str(body.get("filter") or ""), population=str(body.get("population") or ""),
+                              layer=body.get("layer") or None, filename=name)
             else:
                 pname, ppath = second_file(body, "polygons", old)
                 res = guarded(interpolate.add_polygons, p, path, key=key, id_column=str(body["id_column"]),

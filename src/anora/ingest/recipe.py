@@ -13,9 +13,9 @@
 
 `add_dataset` reads a file, pins it, matches it (replaying saved verdicts) and writes all four.
 
-The other kinds (anora.ingest.points, .raster, .interpolate) have no matching step: their recipe
+The other kinds (anora.ingest.points, .raster, .interpolate, .lines) have no matching step: their recipe
 has `kind` in [source] and its options in a table named after the kind ([points], [raster],
-[polygons]) in place of [match], no matches file, and a layer with a row for every unit of every
+[polygons], [lines]) in place of [match], no matches file, and a layer with a row for every unit of every
 level and every hexagon (anora.ingest.layers). `replay` dispatches on the kind. A "bridged" table
 (anora.ingest.crosswalk) is matched like a table, to the old units of a crosswalk, with a matches
 file; its options are in [bridged].
@@ -59,7 +59,7 @@ TEXT_FIELDS = ("label", "unit", "direction", "year", "caveat")
 # Written only once stated (as rate is), so a recipe written before they existed reads back unchanged:
 # modelled (true: the value is estimated, not measured on the unit) and method (how it was made).
 OPTIONAL_FIELDS = ("rate", "modelled", "method")
-KINDS = ("table", "points", "raster", "polygons", "bridged")
+KINDS = ("table", "points", "raster", "polygons", "bridged", "lines")
 CODEBOOK_FIELDS = ("label", "unit", "direction", "count", "population", "year", "native_level", "caveat")
 RESERVED_KEYS = ("frame",)          # checks/frame.csv belongs to the frame
 
@@ -438,7 +438,8 @@ def replay(project: proj.Project, key: str) -> ImportResult:
     r = read_recipe(project, key)
     if r.kind != "table":
         import importlib
-        module = {"points": "points", "raster": "raster", "polygons": "interpolate", "bridged": "crosswalk"}[r.kind]
+        module = {"points": "points", "raster": "raster", "polygons": "interpolate", "bridged": "crosswalk",
+                  "lines": "lines"}[r.kind]
         return importlib.import_module(f"anora.ingest.{module}").replay(project, r)
     path = pinned(project, source_path(project, r), r.sha256, f"dataset {key}")
     df = read_table(path, r.format, r.file, r.sheet or None)

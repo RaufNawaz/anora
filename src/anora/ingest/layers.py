@@ -109,22 +109,28 @@ def read_targets(project: proj.Project) -> Targets:
     return Targets(crs=meta["crs"], h3_res=int(meta["h3_res"]), sets=sets)
 
 
-def intersection_areas(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(i, j, area) for every pair a[i], b[j] whose intersection has a positive area. A pair where
-    b[j] wholly holds a[i] takes a[i]'s area without an overlay (most pairs, and the costly ones:
+def intersection_pieces(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(i, j, a[i] & b[j]) for every pair whose intersection has a positive area. A pair where
+    b[j] wholly holds a[i] takes a[i] itself without an overlay (most pairs, and the costly ones:
     a small shape inside a large, detailed unit)."""
     if len(a) == 0 or len(b) == 0:
-        return np.zeros(0, int), np.zeros(0, int), np.zeros(0)
+        return np.zeros(0, int), np.zeros(0, int), np.zeros(0, dtype=object)
     tree = shapely.STRtree(b)
     ia, ib = tree.query(a, predicate="intersects")
     shapely.prepare(b)
     inside = shapely.contains_properly(b[ib], a[ia])
-    area = np.empty(len(ia))
-    area[inside] = shapely.area(a[ia[inside]])
+    geoms = a[ia].copy()
     rest = ~inside
-    area[rest] = shapely.area(shapely.intersection(a[ia[rest]], b[ib[rest]]))
-    keep = area > 0
-    return ia[keep], ib[keep], area[keep]
+    geoms[rest] = shapely.intersection(a[ia[rest]], b[ib[rest]])
+    keep = shapely.area(geoms) > 0
+    return ia[keep], ib[keep], geoms[keep]
+
+
+def intersection_areas(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(i, j, area) for every pair a[i], b[j] whose intersection has a positive area (see
+    intersection_pieces)."""
+    ia, ib, geoms = intersection_pieces(a, b)
+    return ia, ib, shapely.area(geoms)
 
 
 def _same(a: float, b: float) -> bool:
