@@ -152,3 +152,13 @@ def test_raster_with_weights_polygons_and_an_excel_table(setup, tmp_path):
     assert c.get("/api/datasets/xl/layer/pop?level=2").json()["D55"] == 2.0
     assert c.get("/api/datasets/xl/layer/pop?level=1").status_code == 404        # a table has one level
     assert c.get("/api/layers/xl/pop?level=2").json()["D00"] == 1.0              # app.py's own endpoint still works
+
+
+def test_a_broken_recipe_is_named_not_a_500(setup):
+    p, c = setup
+    sha = upload(c, "pts.csv", POINTS).json()["sha256"]
+    c.post("/api/datasets/pts/add", headers=W, json={"kind": "points", "sha256": sha, "filename": "pts.csv",
+                                                     "lat": "lat", "lon": "lon"})
+    (p.folder / "recipes" / "bad.toml").write_text('[source]\nfile = "x.csv"\n\n[match]\nby = "code"\n', encoding="utf-8")
+    r = c.get("/api/datasets")
+    assert r.status_code == 400 and "bad.toml is not a valid recipe" in r.json()["detail"], r.text

@@ -493,7 +493,8 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
     @app.get("/api/datasets")
     def datasets(request: Request):
         p = need_project()
-        return tagged_response(request, json_tagged([rc.describe(p, k) for k in rc.list_keys(p)]),
+        listed = guarded(lambda: [rc.describe(p, k) for k in rc.list_keys(p)])      # a broken recipe: 400 naming it
+        return tagged_response(request, json_tagged(listed),
                                "application/json")
 
     @app.get("/api/layers/{key}/{column}")
