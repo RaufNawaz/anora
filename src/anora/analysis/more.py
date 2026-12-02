@@ -124,6 +124,56 @@ def diagnostics_of(ctx: Context, e: dict) -> dict:
             "terms": [{**t, "vif": v} for t, v in zip(terms, r.pop("vif"), strict=True)], **r}
 
 
+PRED_POINTS = 25
+
+
+def predictions_of(ctx: Context, e: dict, x: int = 0, points: int = PRED_POINTS) -> dict:
+    """The average prediction of test e's outcome as its x-th explanatory variable runs from its least to its
+    greatest value in the sample, every other regressor (controls, fixed effects, exposure) as observed: Stata's
+    margins, at(x = (...)), with a 95% band from the test's own covariance by the delta method. OLS predicts
+    the outcome as fitted (transformed); Poisson the count. ValueError when there is no such variable or the
+    test cannot be refitted."""
+    from scipy.stats import t as t_dist
+    s = e["spec"]
+    if not 0 <= x < len(s["x"]):
+        raise ValueError(f"the test has {len(s['x'])} explanatory variable(s); there is no number {x + 1}")
+    if not 2 <= points <= 200:
+        raise ValueError("points must be between 2 and 200")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    pois = s["model"] == "poisson"
+    F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"]) if pois else fit_ols(d["X"], d["y"], d["n"], d["cl"])
+    if "error" in F:
+        raise ValueError(f"the fit failed ({F['error']})")
+    n = d["n"]
+    X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
+    b = np.asarray(F["beta"], dtype=np.float64)
+    V = np.asarray(F["Vc"] if not pois and s.get("se") == "classical" else F["Vr"], dtype=np.float64)
+    off = np.asarray(d["off"], dtype=np.float64)[:n] if pois and d["off"] is not None else np.zeros(n)
+    few = n - d["k"] < ctx.min_df
+    q = None if few else float(t_dist.ppf(0.975, F["dfP"])) if not pois else 1.959963984540054
+    j = 1 + x
+    grid = np.linspace(X[:, j].min(), X[:, j].max(), points)
+    rows = []
+    for g in grid:
+        Xg = X.copy()
+        Xg[:, j] = g
+        if pois:
+            mu = np.exp(Xg @ b + off)
+            yhat, grad = float(mu.mean()), (mu[:, None] * Xg).mean(axis=0)
+        else:
+            grad = Xg.mean(axis=0)
+            yhat = float(grad @ b)
+        se = float(np.sqrt(max(grad @ V @ grad, 0.0)))
+        rows.append({"x": float(g), "y": yhat, "lo": None if q is None else yhat - q * se,
+                     "hi": None if q is None else yhat + q * se})
+    v = s["x"][x]
+    return {"id": e["id"], "unit": s["unit"], "n": n, "model": s["model"], "x": {"key": v["key"], "tf": v["tf"]},
+            "y": {"key": s["y"]["key"], "tf": s["y"]["tf"]}, "rows": rows, "few": few}
+
+
 def std_resid(resid: list) -> list:
     """Each residual over their standard deviation, as the viewer's residual map colours them."""
     n = len(resid)

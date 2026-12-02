@@ -11,6 +11,11 @@
     GET  /api/analyses/{id}/diagnostics  {id, unit, n, k, fe, terms: [{key, tf, role, vif}], bp, jb, reset:
                                          {stat, df, p}}: VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET
                                          of an OLS test (anora.stats.diagnostics); 409 for Poisson
+    GET  /api/analyses/{id}/predictions?x=0&points=25
+                                         {id, unit, n, model, x, y: {key, tf}, few, rows: [{x, y, lo, hi}]}: the
+                                         average prediction as the x-th explanatory variable runs over its
+                                         range, the rest as observed (Stata's margins, at()), 95% band by the
+                                         delta method under the test's own covariance; 422 for a bad x
     POST /api/analyses/{id}/every-unit   {job}: the test at every unit where it can run, each logged as a
                                          re-run (maupOf = id) and counted in Benjamini-Hochberg; the job's
                                          result is {of, ids, rows, note}
@@ -134,6 +139,15 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             return _json(more.diagnostics_of(ctx, e))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/predictions")
+    def predictions(id_: str, x: int = 0, points: int = more.PRED_POINTS):
+        e, ctx = current(id_)
+        try:
+            return _json(more.predictions_of(ctx, e, x, points))
+        except ValueError as err:
+            code = 422 if "no number" in str(err) or "points" in str(err) else 409
+            raise HTTPException(code, detail=f"test #{id_}: {err}") from None
 
     @app.post("/api/analyses/{id_}/every-unit")
     def every_unit(id_: str):

@@ -113,8 +113,55 @@ def test_lm_tests_for_spatial_dependence(client):
     assert 0 <= dg["bp"]["p"] <= 1 and dg["reset"]["df"][0] == 3
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
-    for part in ("lm", "units", "diagnostics"):                        # the outcome is blinded now
+    for part in ("lm", "units", "diagnostics", "predictions"):         # the outcome is blinded now
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
+
+
+def test_predictions_match_statsmodels(client):
+    import statsmodels.api as sm
+    from scipy.stats import norm, t
+
+    from anora.stats.design import cj_data
+    root, c = client
+    i = run(c)
+    r = c.get(f"/api/analyses/{i}/predictions?points=4")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    ctx = project_context_for(root)
+    cj = cj_data(ctx, sp.spec(), sp.FINE_KEY)
+    X = np.column_stack(cj["X"])[: cj["n"]]
+    fit = sm.OLS(np.asarray(cj["y"][: cj["n"]]), X).fit(cov_type="HC1")
+    grid = np.linspace(X[:, 1].min(), X[:, 1].max(), 4)
+    at = np.tile(X.mean(axis=0), (4, 1))
+    at[:, 1] = grid                                          # linear: the average prediction is the one at the means
+    ref = fit.get_prediction(at).summary_frame(alpha=0.05)
+    tq = t.ppf(0.975, cj["n"] - X.shape[1]) / norm.ppf(0.975)             # statsmodels' band is normal
+    assert [row["x"] for row in d["rows"]] == pytest.approx(list(grid))
+    assert [row["y"] for row in d["rows"]] == pytest.approx(list(ref["mean"]), rel=1e-9)
+    half = np.array([row["hi"] - row["y"] for row in d["rows"]])
+    assert half == pytest.approx(list((ref["mean_ci_upper"] - ref["mean"]) * tq), rel=1e-6)
+    assert c.get(f"/api/analyses/{i}/predictions?x=3").status_code == 422
+    assert c.get(f"/api/analyses/{i}/predictions?points=1").status_code == 422
+
+
+def test_poisson_predictions_by_the_delta_method(built):
+    import statsmodels.api as sm
+
+    from anora.stats.design import cj_data
+    ctx = project_context_for(built)
+    s = sp.spec(model="poisson", y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}],
+                c=[])
+    d = more.predictions_of(ctx, {"id": "p", "spec": s}, points=3)
+    cj = cj_data(ctx, s, sp.FINE_KEY)
+    n = cj["n"]
+    X = np.column_stack(cj["X"])[:n]
+    fit = sm.GLM(np.asarray(cj["y"][:n]), X, family=sm.families.Poisson()).fit(cov_type="HC0")
+    V = fit.cov_params() * n / (n - 1)                               # Stata's poisson, vce(robust)
+    for row in d["rows"]:
+        avg = lambda b, g=row["x"]: np.exp(np.column_stack([X[:, 0], np.full(n, g)]) @ b).mean()
+        grad = np.array([(avg(fit.params + h) - avg(fit.params - h)) / 2e-6 for h in np.eye(2) * 1e-6])
+        assert row["y"] == pytest.approx(avg(fit.params), rel=1e-7)
+        assert row["hi"] - row["y"] == pytest.approx(1.959963984540054 * np.sqrt(grad @ V @ grad), rel=1e-5)
 
 
 # ---- the flags ------------------------------------------------------------------------------------

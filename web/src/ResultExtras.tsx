@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Entry, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Entry, type Predictions, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -306,6 +306,81 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
         an assumption of plain OLS looks strained here; it does not say what to change, and none of these checks
         speaks to cause.</p>
     </>
+  );
+}
+
+/** The average prediction as one explanatory variable runs over its range (GET /api/analyses/{id}/predictions). */
+export function PredictionsPart(props: { e: Entry; label: (key: string) => string }) {
+  const xs = props.e.spec.x;
+  const [x, setX] = useState(0);
+  const [d, setD] = useState<Predictions | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setX(0); }, [props.e.id]);
+  const load = (i: number) => {
+    setX(i);
+    setBusy(true);
+    setError(null);
+    api.predictions(props.e.id, i).then(setD).catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={() => load(x)} />;
+  const pick = xs.length > 1 && (
+    <select className="cj-tf" value={x} disabled={busy} aria-label="Predict across" onChange={(ev) => load(Number(ev.target.value))}>
+      {xs.map((v, i) => <option key={`${v.key}-${v.tf}`} value={i}>{termName(props.label(v.key), v.tf)}</option>)}
+    </select>
+  );
+  if (!d) return <div className="cj-actions">{pick}<button type="button" className="btn btn-small" disabled={busy} onClick={() => load(x)}>
+    {busy ? "Computing…" : "Predicted outcome across its range"}</button></div>;
+  const xName = termName(props.label(d.x.key), d.x.tf);
+  const yName = d.model === "poisson" ? `Predicted ${props.label(d.y.key)}` : `Predicted ${termName(props.label(d.y.key), d.y.tf)}`;
+  return (
+    <>
+      {pick && <div className="cj-actions">{pick}</div>}
+      <PredictionPlot d={d} xName={xName} yName={yName} />
+      <p className="note">The average over the test's {count(d.n)} units of the {d.model === "poisson" ? "predicted count" : "fitted outcome"} when
+        every unit takes the value on the axis, the other variables as observed (Stata's margins, at()).
+        {d.few ? " Too few residual degrees of freedom for a band." : " The band is 95% under the test's own standard errors (delta method)."}
+        {" "}It is what the fit predicts, not what changing {xName} would do.</p>
+    </>
+  );
+}
+
+function PredictionPlot(props: { d: Predictions; xName: string; yName: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const W = useWidth(box);
+  const H = 200;
+  const R = props.d.rows;
+  const pad = { l: 56, r: 10, t: 10, b: 30 };
+  const ys = R.flatMap((r) => [r.y, r.lo ?? r.y, r.hi ?? r.y]);
+  const first = R[0], last = R[R.length - 1];
+  if (!first || !last) return null;
+  const x0 = first.x, x1 = last.x;
+  const y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const sx = (v: number) => pad.l + ((v - x0) / (x1 - x0 || 1)) * (W - pad.l - pad.r);
+  const sy = (v: number) => pad.t + ((y1 - v) / (y1 - y0 || 1)) * (H - pad.t - pad.b);
+  const line = R.map((r, i) => `${i ? "L" : "M"}${sx(r.x).toFixed(1)} ${sy(r.y).toFixed(1)}`).join("");
+  const band = R.every((r) => r.lo !== null && r.hi !== null)
+    ? R.map((r, i) => `${i ? "L" : "M"}${sx(r.x).toFixed(1)} ${sy(r.hi as number).toFixed(1)}`).join("")
+      + [...R].reverse().map((r) => `L${sx(r.x).toFixed(1)} ${sy(r.lo as number).toFixed(1)}`).join("") + "Z"
+    : null;
+  return (
+    <div className="cj-plot" ref={box}>
+      {W > 0 && (
+        <svg width={W} height={H} role="img" aria-labelledby="cj-pred-title cj-pred-desc">
+          <title id="cj-pred-title">{`${props.yName} across ${props.xName}`}</title>
+          <desc id="cj-pred-desc">{`From ${fn(first.y, 3)} at ${fn(x0, 3)} to ${fn(last.y, 3)} at ${fn(x1, 3)}.`}</desc>
+          {band && <path className="plot-band" d={band} />}
+          <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
+          <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />
+          {[y1, (y0 + y1) / 2, y0].map((v, i) => <text key={i} className="plot-tick" x={pad.l - 6} y={sy(v) + 4} textAnchor="end">{fn(v, 3)}</text>)}
+          <text className="plot-tick" x={pad.l} y={H - 12} textAnchor="start">{fn(x0, 3)}</text>
+          <text className="plot-tick" x={W - pad.r} y={H - 12} textAnchor="end">{fn(x1, 3)}</text>
+          <text className="plot-label" x={(pad.l + W - pad.r) / 2} y={H - 12} textAnchor="middle">{props.xName}</text>
+          <text className="plot-label" x={12} y={(pad.t + H - pad.b) / 2} textAnchor="middle" transform={`rotate(-90 12 ${(pad.t + H - pad.b) / 2})`}>{props.yName}</text>
+          <path className="plot-line" d={line} />
+        </svg>
+      )}
+    </div>
   );
 }
 

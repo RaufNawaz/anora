@@ -323,6 +323,7 @@ export const api = {
   // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
   residuals: (id: TestId) => get<Residuals>(`/api/analyses/${id}/units`),
   lmTests: (id: TestId) => get<LmTests>(`/api/analyses/${id}/lm`),
+  predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
   diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
   everyUnit: (id: TestId) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
   curve: (id: TestId, choices: CurveChoices) => send<{ job: string; n_specs: number }>("POST", `/api/analyses/${id}/curve`, choices),
@@ -473,6 +474,11 @@ export interface PlanEvent { event: string; ts: string; by: string; hash: string
 export interface Flag { key: string; severity: "warning" | "note"; term: string; text: string }
 export interface LmTest { stat: Num; df: number; p: Num }
 export interface LmTests { id: TestId; unit: string; n: number; k: number; w: string; isolates: number; tests: LmSet; others: { w: string; isolates: number; tests: LmSet }[] }
+export interface Predictions {
+  id: TestId; unit: string; n: number; model: "ols" | "poisson"; few: boolean;
+  x: { key: string; tf: string }; y: { key: string; tf: string };
+  rows: { x: number; y: number; lo: number | null; hi: number | null }[];
+}
 export interface Diagnostics {
   id: TestId; unit: string; n: number; k: number; fe: boolean;
   terms: { key: string; tf: string; role: "x" | "c"; vif: number | null }[];
