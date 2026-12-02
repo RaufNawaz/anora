@@ -102,7 +102,7 @@ def test_local_geary_matches_esda():
     from anora.spatial.lisa import local_geary
     d = json.loads((Path(__file__).parent / "esda_geary.json").read_text(encoding="utf-8"))
     r = local_geary(d["x"], d["nb"], perms=199, seed=1, adjust="none")
-    assert np.allclose(r["c"], d["c"], rtol=1e-12)
+    assert np.allclose(r["c"], d["c"], rtol=1e-12) and r["C"] == pytest.approx(d["C"], rel=1e-12)
     z = (np.array(d["x"]) - np.mean(d["x"])) / np.std(d["x"])
     for i, cl in enumerate(r["cluster"]):
         if cl in ("HH", "LL", "OP"):

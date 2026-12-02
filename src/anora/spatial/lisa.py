@@ -21,7 +21,9 @@ adjusted across the units as above. Positive and significant: a hot spot; negati
 
 Local Geary (Anselin 2019): with z standardised by the population standard deviation and row-standardised weights,
     c_i = sum_{j in N(i)} w_ij (z_i - z_j)^2                    (esda.Geary_Local; GeoDa)
-small where a unit is like its neighbours. Its pseudo p comes from the same conditional permutations, folded as
+small where a unit is like its neighbours. The global Geary's C = (n - 1) sum_ij w_ij (x_i - x_j)^2 /
+(2 S0 sum (x - xbar)^2) with the same weights (esda.Geary, transformation "r") is 1 when neighbours are no more
+alike than any two units and below 1 when they are. Its pseudo p comes from the same conditional permutations, folded as
 above. A significant unit with c_i below the mean of c is positive association, labelled as GeoDa does: HH
 (z_i and its neighbours' mean both above 0), LL (both below) or OP (other positive); above the mean it is NEG.
 
@@ -105,7 +107,9 @@ def local_geary(x, nb: list[list[int]], perms: int = 999, seed: int = 1, alpha: 
         pos = c < mean_c
         kind = np.where(pos, np.where((z > 0) & (lag > 0), "HH", np.where((z < 0) & (lag < 0), "LL", "OP")), "NEG")
     cluster = np.where(~has, "isolate", np.where(sig, kind, "ns"))
-    return {"c": c, "lag": lag, "p": p, "p_adj": p_adj, "cluster": cluster}
+    S0 = float(has.sum())                                             # row-standardised: each row sums to 1
+    C = float((n - 1) * np.nansum(c) / (2 * S0 * n)) if S0 and sd > 0 else float("nan")       # sum z^2 = n
+    return {"c": c, "lag": lag, "p": p, "p_adj": p_adj, "cluster": cluster, "C": C}
 
 
 def _adjusted(p, adjust: str):

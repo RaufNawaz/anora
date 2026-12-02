@@ -383,6 +383,8 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds
             {(d.counts.isolate ?? 0) > 0 && <li>No neighbour with a value: <span className="num">{count(d.counts.isolate ?? 0)}</span></li>}
           </ul>
           {d.stat === "moran" && <MoranPlot d={d} />}
+          {d.stat === "geary" && <p className="note">Global Geary’s C = {fn(d.global_C ?? null, 3)} (1 when neighbours are no
+            more alike than any two {d.units}; below 1 when they are).</p>}
           <p className="note">{`${capitalise(d.w)}; ${method(d)}. `}{d.note}</p>
           <div className="ex-actions">
             {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button>

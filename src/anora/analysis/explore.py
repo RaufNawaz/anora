@@ -225,7 +225,8 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
         rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "lag": num(g["lag"][j]), "c": num(g["c"][j]),
                  "p": num(g["p"][j]), "p_adj": num(g["p_adj"][j]), "cluster": g["cluster"][j]} for j, f in enumerate(idx)]
         counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("HH", "LL", "OP", "NEG", "ns", "isolate")}
-        return head | {"perms": perms, "seed": seed, "counts": counts, "rows": rows, "note": GEARY_NOTE}
+        return head | {"perms": perms, "seed": seed, "global_C": num(g["C"]), "counts": counts, "rows": rows,
+                       "note": GEARY_NOTE}
     r = local_moran([vals[i] for i in idx], nbw["nb"], perms, seed, alpha, adjust)
     rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "lag": num(r["lag"][j]), "I": num(r["I"][j]),
              "p": num(r["p"][j]), "p_adj": num(r["p_adj"][j]), "quadrant": r["quadrant"][j], "cluster": r["cluster"][j]}
