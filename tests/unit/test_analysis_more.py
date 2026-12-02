@@ -113,7 +113,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert 0 <= dg["bp"]["p"] <= 1 and dg["reset"]["df"][0] == 3
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
-    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity"):    # the outcome is blinded now
+    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot"):    # the outcome is blinded now
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -158,6 +158,21 @@ def test_sensitivity_from_the_refit(client):
     bm = row["benchmarks"][0]
     assert bm["key"] == "lights" and [x["k"] for x in bm["bounds"]] == [1, 2, 3]
     assert bm["bounds"][0]["b"] == pytest.approx(bound(row["b"], row["se"], d["df"], bm["r2dxj_x"], bm["r2yxj_dx"])["b"])
+
+
+def test_wild_cluster_bootstrap_of_a_clustered_test(client):
+    root, c = client
+    plain = run(c)
+    assert c.get(f"/api/analyses/{plain}/wildboot").status_code == 409             # not clustered
+    i = run(c, se=f"cl_{sp.TOP_KEY}")
+    r = c.get(f"/api/analyses/{i}/wildboot")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    e = next(x for x in read_log(root) if x["id"] == i)
+    xt = next(t for t in e["terms"] if t["role"] == "x")
+    assert d["G"] == 3 and d["enumerated"] and d["B"] == 8 and d["t"] == pytest.approx(xt["b"] / xt["seR"], rel=1e-9)
+    assert d["p"] in [k / 8 for k in range(1, 9)]
+    assert c.get(f"/api/analyses/{i}/wildboot?x=2").status_code == 422
 
 
 def test_poisson_predictions_by_the_delta_method(built):

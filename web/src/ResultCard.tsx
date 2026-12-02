@@ -8,7 +8,7 @@ import { Check, Copy, Download } from "lucide-react";
 import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type TestId, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
 import { Failure } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, EveryUnitSection, PredictionsPart, SensitivityPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
+import { Correlations, DataDownload, DiagnosticsPart, EveryUnitSection, PredictionsPart, SensitivityPart, WildBootPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
 import { toast } from "./Toasts";
 
 const LANGS: { lang: Lang; name: string }[] = [
@@ -190,6 +190,7 @@ export default function ResultCard(props: {
             <section aria-labelledby="cj-diag-title">
               <h3 id="cj-diag-title">Specification checks</h3>
               <DiagnosticsPart e={e} label={label} />
+              {e.spec.se.startsWith("cl_") && <WildBootPart e={e} label={label} />}
             </section>
           )}
 

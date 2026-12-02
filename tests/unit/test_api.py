@@ -227,6 +227,8 @@ def test_explore_hide_and_blinding(analysed, tmp_path):
     assert set(p.lm(e["id"])["tests"]) >= {"lm_lag", "lm_error"} and p.diagnostics(e["id"])["reset"]["df"][0] == 3
     assert len(p.predictions(e["id"], points=3)["rows"]) == 3
     assert 0 <= p.sensitivity(e["id"])["rows"][0]["rv_q"] <= 1
+    with pytest.raises(Refused, match="not clustered"):
+        p.wildboot(e["id"])
     with pytest.raises(Refused, match="no number 2"):
         p.predictions(e["id"], x=1)
     assert p.hide(e["id"])["cleared"] is True and p.log()[0]["cleared"] is True
@@ -238,7 +240,7 @@ def test_explore_hide_and_blinding(analysed, tmp_path):
     assert p.explore("n_shrines")["x"]["n"] > 0
     with pytest.raises(Refused, match="welfare is blinded"):
         p.lisa("welfare")
-    for per_test in (p.lm, p.diagnostics, p.predictions, p.sensitivity, p.every_unit, p.curve):
+    for per_test in (p.lm, p.diagnostics, p.predictions, p.sensitivity, p.wildboot, p.every_unit, p.curve):
         with pytest.raises(Refused, match="welfare is blinded"):
             per_test(e["id"])
     with pytest.raises(Refused, match="welfare is blinded"):

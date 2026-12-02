@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Entry, type Predictions, type Sensitivity, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Entry, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -311,6 +311,45 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
         test's {count(d.n)} units{d.fe ? "; the fixed effects are in the fit and RESET but not in Breusch–Pagan" : ""}. A VIF above 10 is a common flag for collinearity. A small p says
         an assumption of plain OLS looks strained here; it does not say what to change, and none of these checks
         says why.</p>
+    </>
+  );
+}
+
+/** The wild cluster bootstrap p of each explanatory variable of a clustered OLS test (GET /api/analyses/{id}/wildboot). */
+export function WildBootPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<WildBoot[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    Promise.all(props.e.spec.x.map((_, i) => api.wildboot(id, i)))
+      .then((r) => { if (id === shown.current) setD(r); })
+      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Bootstrapping…" : "Wild cluster bootstrap p (for few clusters)"}</button></div>;
+  const first = d[0];
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Explanatory variable</th><th scope="col">Clustered t</th><th scope="col">Bootstrap p</th></tr></thead>
+          <tbody>{d.map((r) => (
+            <tr key={`${r.key}-${r.tf}`}><th scope="row">{termName(props.label(r.key), r.tf)}</th>
+              <td className="num">{fn(r.t, 3)}</td><td className="num">{fp(r.p)}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {first && <p className="note">Wild cluster bootstrap with the null imposed and Rademacher weights (WCR, as Stata's
+        boottest), {count(first.G)} clusters, {first.enumerated ? `every one of the ${count(first.B)} sign patterns, so the p is exact`
+        : `${count(first.B)} draws (seed ${first.seed})`}. With few clusters the clustered t-test rejects too often;
+        this p is the usual check.{first.enumerated && first.B < 100 ? ` With ${count(first.B)} patterns the smallest p possible is ${fp(2 / first.B)}.` : ""}</p>}
     </>
   );
 }

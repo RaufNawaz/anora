@@ -33,6 +33,7 @@ from anora.stats.diagnostics import diagnostics
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.run import bh, head_p, hyp_key, valid_spec
 from anora.stats.sensitivity import bound, robustness
+from anora.stats.wildboot import wild_cluster_p
 
 CURVES = Path("analyses") / "curves"     # <id>.json: the last curve drawn for a test
 SIGNL = {"+": "positive", "-": "negative", "0": "no prediction"}
@@ -172,6 +173,30 @@ def sensitivity_of(ctx: Context, e: dict) -> dict:
         rows.append({"key": v["key"], "tf": v["tf"], "b": float(b[col]), "se": float(se[col]), "t": t,
                      **robustness(t, df), "benchmarks": bench})
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "df": df, "fe": bool(d.get("nFe")), "rows": rows}
+
+
+WILD_B = 9999
+
+
+def wildboot_of(ctx: Context, e: dict, x: int = 0, B: int = WILD_B, seed: int = 1) -> dict:
+    """The wild cluster bootstrap p of a clustered OLS test's x-th explanatory variable (anora.stats.wildboot):
+    WCR, Rademacher, every sign pattern when 2^G <= B, else B seeded draws. ValueError when the test is Poisson,
+    not clustered, or cannot be refitted."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the wild cluster bootstrap here is for OLS; this test is Poisson")
+    if not str(s.get("se") or "").startswith("cl_"):
+        raise ValueError("the test's standard errors are not clustered, so there are no clusters to resample")
+    if not 0 <= x < len(s["x"]):
+        raise ValueError(f"the test has {len(s['x'])} explanatory variable(s); there is no number {x + 1}")
+    valid_spec(ctx, s)
+    d = cj_data(ctx, s, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    r = wild_cluster_p(X, d["y"], d["cl"], 1 + x, B, seed)
+    v = s["x"][x]
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "seed": seed, **r}
 
 
 PRED_POINTS = 25

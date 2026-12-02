@@ -500,6 +500,16 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def wildboot(self, id_: int | str, x: int = 0, B: int = 9999, seed: int = 1) -> dict:
+        """The wild cluster bootstrap p (WCR, Rademacher; exact by enumeration when 2^G <= B) of a clustered OLS
+        test's explanatory variable x (GET /api/analyses/{id}/wildboot)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.wildboot_of(ctx, e, x, B, seed)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def predictions(self, id_: int | str, x: int = 0, points: int = 25) -> dict:
         """The average prediction as explanatory variable x (an index) runs over its range, with a 95% band
         (GET /api/analyses/{id}/predictions; Stata's margins, at())."""
