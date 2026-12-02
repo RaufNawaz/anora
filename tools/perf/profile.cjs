@@ -67,11 +67,13 @@ function summarise(profile, label) {
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   for (let k = 0; k < 4; k++) {
     await page.evaluate(() => { window.__lt = []; });
+    if (k === 0) await cdp.send("Profiler.start");             // the first step draws the cells
     await page.mouse.wheel(0, -300);
     await page.waitForTimeout(700);
     await page.evaluate(() => window.__anoraMapIdle());
     const st = await page.evaluate(() => window.__anoraMapDebug.state());
     console.log(`zoom ${st.zoom.toFixed(2)} cell ${st.cellWidthPx.toFixed(1)} px: long tasks ${JSON.stringify(await page.evaluate(() => window.__lt))}`);
+    if (k === 0) summarise((await cdp.send("Profiler.stop")).profile, "first zoom-in");
   }
   // theme toggle on hexagons: filmstrip-ish check — is the frame on screen 50/150/300 ms after?
   await page.evaluate(() => { window.__lt = []; });
