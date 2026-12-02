@@ -219,7 +219,7 @@ export default function PlanView(props: { log: Analyses; vars: Variables | null;
   );
 }
 
-/** The smallest effect each explanatory variable of a planned OLS test could detect (GET /api/power; no outcome read). */
+/** The smallest association each explanatory variable of a planned OLS test could detect (GET /api/power; no outcome read). */
 function PlanPower(props: { spec: Partial<Spec> & Pick<Spec, "unit" | "x">; label: (key: string | undefined) => string }) {
   const [d, setD] = useState<Power | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -232,13 +232,13 @@ function PlanPower(props: { spec: Partial<Spec> & Pick<Spec, "unit" | "x">; labe
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  if (error) return <span className="note plan-power"> Detectable effect: {error}</span>;
+  if (error) return <span className="note plan-power"> Smallest detectable association: {error}</span>;
   if (!d) return null;
   return (
     <span className="note plan-power" title={d.note}>
-      {" "}Smallest effect detectable (80% power, 5% two-sided, {d.n} {d.units}):{" "}
+      {" "}Smallest association detectable (80% power, 5% two-sided, {d.n} {d.units}; SD of the outcome per SD):{" "}
       {d.rows.map((r) => `${termName(props.label(r.key), r.tf)} ${r.mde === null ? "not identified" : `${r.mde.toFixed(2)} SD`}`).join("; ")}.
-      {" "}Assumes independent units, so the real floor is higher.
+      {" "}Assumes independent units, which neighbouring units are not (that raises it), and controls that explain nothing of the outcome (any they explain lowers it).
     </span>
   );
 }

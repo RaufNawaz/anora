@@ -1,9 +1,10 @@
-"""The minimum detectable effect of a planned OLS test, from its explanatory variables, controls and fixed effects
-alone: the outcome is never read, so it can be computed while the plan blinds it.
+"""The smallest association a planned OLS test could detect (power analysis's MDE), from its explanatory
+variables, controls and fixed effects alone: the outcome is never read, so it can be computed while the plan
+blinds it.
 
 For explanatory variable x_j, with R²_j from x_j on every other regressor and n units having every regressor,
 OLS gives Var(b_j) = σ² / ((n - 1) var(x_j) (1 - R²_j)). In standard deviations (b_j sd(x_j) / sd(y)) and with
-σ² ≤ var(y), the smallest effect a two-sided test at level alpha detects with the given power is at most
+σ² ≤ var(y), the smallest coefficient a two-sided test at level alpha detects with the given power is at most
 
     MDE_j = (t(1 - alpha/2, df) + t(power, df)) / sqrt((n - 1) (1 - R²_j)),    df = n - k.
 
@@ -20,9 +21,10 @@ from anora.analysis.explore import ExploreError, column
 from anora.stats.context import Context
 from anora.stats.design import group_ok
 
-NOTE = ("A floor on the effect the test could detect, in standard deviations of the outcome per standard deviation "
-        "of the variable, assuming independent units and that nothing else explains the outcome. Spatial "
-        "dependence, clustered or Conley standard errors, the placebo, and units missing the outcome all raise it.")
+NOTE = ("The smallest association the test could detect, in standard deviations of the outcome per standard deviation "
+        "of the variable, assuming independent units and that the controls explain none of the outcome. Spatial "
+        "dependence, clustered or Conley standard errors, the placebo, and units missing the outcome raise it; "
+        "controls that explain the outcome lower it.")
 
 
 def mde(ctx: Context, unit: str, x: list[dict], c: list[dict], fe: str | None = None, alpha: float = 0.05,
@@ -40,6 +42,8 @@ def mde(ctx: Context, unit: str, x: list[dict], c: list[dict], fe: str | None = 
     groups = ctx.group_of(fe, unit) if fe else None
     keep = [i for i in range(len(cols[0])) if all(col[i] is not None for col in cols) and (groups is None or groups[i])]
     n = len(keep)
+    if n == 0:
+        raise ExploreError(f"no {ctx.unit1.get(unit, unit)} has every one of these variables")
     R = np.array([[col[i] for col in cols] for i in keep], dtype=np.float64).reshape(n, len(cols))
     parts = [np.ones((n, 1)), R]
     if groups is not None:

@@ -10,7 +10,7 @@ sensitivity", JRSS B; the sensemakr package), from the coefficient's classical t
 
 and the bound on an omitted variable k times as strong as an observed control (both partial R²s scaled by k),
 with the estimate, t and interval it would leave. These describe how strong a confounder would have to be;
-they do not say whether one exists, and a robust association is still not a cause.
+they do not say whether one exists, and a robust association is still only an association.
 """
 from __future__ import annotations
 

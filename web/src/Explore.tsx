@@ -187,7 +187,7 @@ function Describe(props: { unit: string; vars: { key: string; label: string }[];
     const unit = props.unit;
     setBusy(true);
     setError(null);
-    api.describe(unit, props.vars.map((v) => v.key)).then((r) => { if (r.unit === unit) setD(r); })
+    api.describe(unit, props.vars.slice(0, 500).map((v) => v.key))          // the server's limit.then((r) => { if (r.unit === unit) setD(r); })
       .catch((e) => setError(capitalise((e as Error).message))).finally(() => setBusy(false));
   };
   const save = (r: Described) => {
@@ -213,7 +213,7 @@ function Describe(props: { unit: string; vars: { key: string; label: string }[];
       {shown && (
         <div className="cj-table-wrap">
           <table className="cj-table">
-            <caption className="note">Untransformed, over the {shown.units}{props.blinded ? `; ${count(props.blinded)} blinded by the plan not shown` : ""}. {shown.note}</caption>
+            <caption className="note">Untransformed, over the {shown.units}{props.blinded ? `; ${count(props.blinded)} blinded by the plan not shown` : ""}{props.vars.length > 500 ? `; the first 500 of ${count(props.vars.length)}` : ""}. {shown.note}</caption>
             <thead><tr><th scope="col">Variable</th>{DESC_COLS.map(([k, t]) => <th key={k} scope="col">{t}</th>)}</tr></thead>
             <tbody>{shown.rows.map((x) => (
               <tr key={x.key}><th scope="row">{x.label}</th>{DESC_COLS.map(([k]) => (

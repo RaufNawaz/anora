@@ -230,7 +230,8 @@ export function LmTestsPart(props: { e: Entry }) {
   const load = () => {
     setBusy(true);
     setError(null);
-    api.lmTests(props.e.id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
+    const id = props.e.id;
+    api.lmTests(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
@@ -259,7 +260,7 @@ export function LmTestsPart(props: { e: Entry }) {
       <p className="note">Anselin et al. (1996), as GeoDa, spreg and spdep report them: {d.w}, row-standardised
         {d.isolates ? `, ${count(d.isolates)} without a neighbour` : ""}. The robust forms hold when the other
         process is also present; together they suggest a spatial lag or error model to try. They estimate none, and
-        they say nothing about cause.</p>
+        they do not say why.</p>
     </>
   );
 }
@@ -275,7 +276,8 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
   const load = () => {
     setBusy(true);
     setError(null);
-    api.diagnostics(props.e.id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
+    const id = props.e.id;
+    api.diagnostics(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
@@ -308,7 +310,7 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
       <p className="note">As Stata's estat vif, hettest (iid, on the variables above) and ovtest report them, on the
         test's {count(d.n)} units{d.fe ? "; the fixed effects are in the fit and RESET but not in Breusch–Pagan" : ""}. A VIF above 10 is a common flag for collinearity. A small p says
         an assumption of plain OLS looks strained here; it does not say what to change, and none of these checks
-        speaks to cause.</p>
+        says why.</p>
     </>
   );
 }
@@ -326,8 +328,9 @@ export function SensitivityPart(props: { e: Entry; label: (key: string) => strin
   const load = () => {
     setBusy(true);
     setError(null);
-    api.sensitivity(props.e.id).then((r) => { if (r.id === shown.current) setD(r); })
-      .catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
+    const id = props.e.id;
+    api.sensitivity(id).then((r) => { if (r.id === shown.current) setD(r); })
+      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
@@ -364,7 +367,7 @@ export function SensitivityPart(props: { e: Entry; label: (key: string) => strin
       <p className="note">Cinelli and Hazlett (2020), as the sensemakr package computes it, from the test refitted on its
         {" "}{count(d.n)} units with classical standard errors{d.fe ? " (the fixed effects included)" : ""}; the test's own
         standard errors may be wider. It says how strong a confounder would have to be, not whether one exists, and a
-        robust association is still not a cause.</p>
+        robust association is still only an association.</p>
     </>
   );
 }
@@ -383,7 +386,8 @@ export function PredictionsPart(props: { e: Entry; label: (key: string) => strin
     setX(i);
     setBusy(true);
     setError(null);
-    api.predictions(props.e.id, i).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => setError((err as Error).message)).finally(() => setBusy(false));
+    const id = props.e.id;
+    api.predictions(id, i).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => setBusy(false));
   };
   if (error) return <Failure text={capitalise(error)} onRetry={() => load(x)} />;
   const pick = xs.length > 1 && (
