@@ -55,9 +55,15 @@ export interface DebugSource {
   noDataOf(n: number): string;
 }
 
+/** The hooks are installed only for a page opened with ?debug or driven by automation (Playwright sets
+ * navigator.webdriver), so an ordinary session never carries them (council of 1 December 2026, item 25). */
+export const HOOKS = typeof window !== "undefined" &&
+  (new URLSearchParams(window.location.search).has("debug") || navigator.webdriver === true);
+
 /** window.__anoraMapIdle: true once the frame the props describe is drawn and the map is still;
  * false when the map is gone (unmounted, or never made). Returns the remover. */
 export function installMapIdle(map: () => MlMap | null, drawn: () => boolean, gone: () => boolean): () => void {
+  if (!HOOKS) return () => {};
   const w = window as unknown as TestHooks;
   w.__anoraMapIdle = () => new Promise<boolean>((resolve) => {
     const step = () => {
@@ -79,6 +85,7 @@ export function installMapIdle(map: () => MlMap | null, drawn: () => boolean, go
 
 /** window.__anoraMapDebug, for the map now made. Returns the remover. */
 export function installMapDebug(src: DebugSource): () => void {
+  if (!HOOKS) return () => {};
   const w = window as unknown as TestHooks;
   const m = src.map;
   const tokens = new WeakMap<object, number>();
