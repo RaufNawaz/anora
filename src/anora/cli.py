@@ -16,10 +16,14 @@
     anora data list                       the datasets, their matches and checks
     anora status      [--project DIR]     what exists: configuration, sources, frame, checks
     anora open        [--project DIR]     start the local server on the project (its built frame)
+    anora run ID --lang stata|r|python [--project DIR]
+                                          run logged test ID's generated code on this machine (300 s
+                                          limit) and compare it with the test's estimates to 1e-6; the
+                                          result is saved in analyses/runs/<ID>_<lang>.json
 
 Exit codes: 0 done; 1 a frame check FAILed (the frame is still written, to be inspected), or a
 dataset check FAILed (an unresolved key, two rows on one unit, a cell that is not a number: its
-layer is not written);
+layer is not written), or `anora run` did not reproduce the test (or could not run the program);
 2 the command could not do its work (no project, a provider or download error, invalid
 boundaries, a source whose hash differs from sources.tsv, a bad argument).
 
@@ -550,6 +554,39 @@ def cmd_status(args) -> int:
 
 # --------------------------------------------------------------------------- open
 
+def cmd_run(args) -> int:
+    from anora.analysis import jobs as jb
+    from anora.analysis.log import read_log
+    p = _project(args)
+    e = next((x for x in read_log(p.folder) if x.get("id") == args.analysis_id), None)
+    if e is None:
+        raise UsageError(f"no test #{args.analysis_id} in {p.relative(p.folder / 'analyses' / 'log.jsonl')}")
+    if e.get("error"):
+        raise UsageError(f"test #{args.analysis_id} did not run ({e['error']}), so it has no code")
+    ctx, _ = jb.ContextCache(p.folder).get()
+    if jb.current_data_id(p.folder, ctx, e["spec"]) != e.get("dataId"):
+        raise UsageError(f"the data changed since test #{args.analysis_id} was run; run it again first")
+    name = jb.LANG_NAME[args.lang]
+    say(f"Test #{args.analysis_id} in {name} ({jb.program(args.lang) or 'not found'}); at most {jb.TIMEOUT:g} s.")
+    res = jb.run_local(p.folder, ctx, e, args.lang)
+    if res.get("error"):
+        say(f"{_result('FAIL')} {res['error']}")
+        if res.get("log_tail"):
+            say(textwrap.indent(res["log_tail"], "    "))
+        return EXIT_FAIL
+    w = max(len(r["label"]) for r in res["terms"])
+    say(f"  {'term'.ljust(w)}  relative difference: b, SE")
+    for r in res["terms"]:
+        rel = [("missing" if v is None else f"{v:.1e}") for v in (r["rel_b"], r["rel_se"])]
+        say(f"  {r['label'].ljust(w)}  {rel[0]}, {rel[1]}")
+    if res["ok"]:
+        say(f"{_result('pass')} {name} agrees to {res['tolerance']:g} (largest relative difference "
+            f"{res['worst']:.1e}; N = {res['n']}; {res['seconds']:g} s)")
+        return EXIT_OK
+    say(f"{_result('FAIL')} {name} differs: " + "; ".join(res["problems"]))
+    return EXIT_FAIL
+
+
 def cmd_open(args) -> int:
     from anora.frame.io import META_FILE
     p = _project(args)
@@ -643,6 +680,10 @@ def build_parser() -> argparse.ArgumentParser:
     rj.add_argument("--parent", default=None, help="the parent column's text, when the key appears under several")
     rj.set_defaults(func=cmd_data_reject)
     with_project(dsub.add_parser("list", help="the datasets and their checks")).set_defaults(func=cmd_data_list)
+    r = with_project(sub.add_parser("run", help="run a logged test's code in Stata, R or Python and compare"))
+    r.add_argument("analysis_id", type=int, help="the test's number in the analysis log")
+    r.add_argument("--lang", required=True, choices=["stata", "r", "python"])
+    r.set_defaults(func=cmd_run)
     o = with_project(sub.add_parser("open", help="start the local server on the frame"))
     o.add_argument("--port", type=int, default=None)
     o.add_argument("--no-browser", action="store_true", help="do not open a browser")

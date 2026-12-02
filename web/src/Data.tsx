@@ -573,6 +573,8 @@ function PreviewStep(props: {
   const [by, setBy] = useState<"" | "code" | "name">("");
   const [parent, setParent] = useState("");
   const [columns, setColumns] = useState<string[]>([]);
+  /** Ticked value columns the person marks as a rate or share (the codebook's `rate`). */
+  const [rates, setRates] = useState<string[]>([]);
   const missing = [!key.trim() && "a name", !level && "a level", !keyColumn && "the key column", !by && "code or name"].filter(Boolean) as string[];
   const values = p.columns.filter((c) => c !== keyColumn && c !== parent);
 
@@ -583,7 +585,7 @@ function PreviewStep(props: {
     props.onMatch(key.trim(), {
       sha256: p.sha256, filename: p.filename, level: Number(level), key_column: keyColumn, by: by as "code" | "name",
       ...(by === "name" && parent ? { parent_column: parent } : {}),
-      ...(picked.length ? { columns: picked } : {}),
+      ...(picked.length ? { columns: picked.map((c) => (rates.includes(c) ? { name: c, rate: true } : c)) } : {}),
     });
   }
 
@@ -646,14 +648,25 @@ function PreviewStep(props: {
       <fieldset className="field">
         <legend>Value columns</legend>
         {values.map((c) => (
-          <label key={c} className="choice">
-            <input type="checkbox" checked={columns.includes(c)}
-              onChange={(e) => setColumns((prev) => (e.target.checked ? [...prev, c] : prev.filter((x) => x !== c)))} />
-            {" "}{c}{looksNumeric(p.rows, p.columns.indexOf(c)) ? <span className="muted"> (numbers in the first rows)</span> : null}
-          </label>
+          <div key={c} className="value-col">
+            <label className="choice">
+              <input type="checkbox" checked={columns.includes(c)}
+                onChange={(e) => setColumns((prev) => (e.target.checked ? [...prev, c] : prev.filter((x) => x !== c)))} />
+              {" "}{c}{looksNumeric(p.rows, p.columns.indexOf(c)) ? <span className="muted"> (numbers in the first rows)</span> : null}
+            </label>
+            {columns.includes(c) && (
+              <label className="choice rate-choice">
+                <input type="checkbox" checked={rates.includes(c)}
+                  onChange={(e) => setRates((prev) => (e.target.checked ? [...prev, c] : prev.filter((x) => x !== c)))} />
+                {" "}rate or share <span className="muted">(a share of its total means nothing)</span>
+              </label>
+            )}
+          </div>
         ))}
         <p className="note">None ticked: every column that holds a number. A ticked column with a cell that is not
-          a number fails the import's checks.</p>
+          a number fails the import's checks. Mark a ticked column as a rate or share (a percentage, a rate per
+          person) and the fragility check that drops the unit holding most of its total is skipped, with that
+          reason.</p>
       </fieldset>
       <div className="data-actions">
         <button type="submit" className="btn btn-primary" disabled={props.busy || missing.length > 0}

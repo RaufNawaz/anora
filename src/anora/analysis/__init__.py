@@ -11,9 +11,9 @@ from anora.analysis.context import (
     resolve_level_keys,
     slug,
 )
-from anora.analysis.log import append, data_id, entry_of, log_bh, read_log, run_and_log
+from anora.analysis.log import append, data_id, entry_of, log_bh, read_log, run_and_log, set_hidden
 
 __all__ = [
     "append", "data_id", "entry_of", "load_layers", "log_bh", "project_context", "project_context_for",
-    "read_log", "resolve_level_keys", "run_and_log", "slug",
+    "read_log", "resolve_level_keys", "run_and_log", "set_hidden", "slug",
 ]

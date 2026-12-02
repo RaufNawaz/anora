@@ -10,6 +10,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -20,6 +22,8 @@ from anora.stats.run import bh, run_spec, valid_spec
 
 LOG = Path("analyses") / "log.jsonl"
 _NONFINITE = {"NaN": math.nan, "Infinity": math.inf, "-Infinity": -math.inf}
+# One writer at a time: an append and a rewrite (set_hidden) must not interleave.
+_WRITE = threading.Lock()
 
 
 def entry_of(spec: dict, res: dict, id_, ts: str, data_id: str | None, maup_of=None, ctx=None) -> dict:
@@ -69,9 +73,30 @@ def append(project_dir, entry: dict) -> Path:
     path = Path(project_dir) / LOG
     path.parent.mkdir(parents=True, exist_ok=True)
     line = json.dumps(_plain(entry), ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    with path.open("a", encoding="utf-8", newline="\n") as f:
+    with _WRITE, path.open("a", encoding="utf-8", newline="\n") as f:
         f.write(line + "\n")
     return path
+
+
+def set_hidden(project_dir, id_: int, hidden: bool = True) -> dict:
+    """Mark one entry hidden (the viewer's "cleared") or shown again, and return it. The entry stays
+    in the log and in the Benjamini-Hochberg family either way. KeyError when there is no such id."""
+    path = Path(project_dir) / LOG
+    with _WRITE:
+        log = read_log(project_dir)
+        hit = next((e for e in log if e.get("id") == id_), None)
+        if hit is None:
+            raise KeyError(id_)
+        if hidden:
+            hit["cleared"] = True
+        else:
+            hit.pop("cleared", None)
+        tmp = path.with_name(path.name + ".tmp")
+        with tmp.open("w", encoding="utf-8", newline="\n") as f:
+            for e in log:
+                f.write(json.dumps(_plain(e), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n")
+        os.replace(tmp, path)
+    return hit
 
 
 def read_log(project_dir) -> list[dict]:

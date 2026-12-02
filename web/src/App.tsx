@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Moon, Sun } from "lucide-react";
+import { Moon, Sigma, Sun } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, SERVER_DID_NOT_ANSWER, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
+import { ConjectureSheet } from "./Conjecture";
 import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer } from "./Data";
 import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, plural, withArticle } from "./format";
 import { readHash, writeHash, type LevelKey } from "./hash";
@@ -146,6 +147,7 @@ export default function App() {
   /** The text of the polite live region. */
   const [said, setSaid] = useState("");
   const [dataOpen, setDataOpen] = useState(false);
+  const [cjOpen, setCjOpen] = useState(false);
   /** A render with nothing else changed, so the effect that fits to the selection runs. */
   const [, nudge] = useState(0);
 
@@ -156,6 +158,8 @@ export default function App() {
   const checksButton = useRef<HTMLButtonElement>(null);
   const dataTitle = useRef<HTMLHeadingElement>(null);
   const dataButton = useRef<HTMLButtonElement>(null);
+  const cjTitle = useRef<HTMLHeadingElement>(null);
+  const cjButton = useRef<HTMLButtonElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLElement>(null);
   const view = useRef<{ center?: [number, number]; zoom?: number }>({ center: initial.center, zoom: initial.zoom });
@@ -660,6 +664,7 @@ export default function App() {
     }
     if (isSingle()) setSelection(null);
     setDataOpen(false);
+    setCjOpen(false);
     setChecksOpen(true);
   }
 
@@ -673,7 +678,10 @@ export default function App() {
   useEffect(() => {
     if (hasSelection) lastOpened.current = "card";
     // One sheet at a time on a narrow screen: a selection closes the data sheet.
-    if (hasSelection && isSingle()) setDataOpen(false);
+    if (hasSelection && isSingle()) {
+      setDataOpen(false);
+      setCjOpen(false);
+    }
   }, [hasSelection]);
 
   function closeData() {
@@ -688,6 +696,7 @@ export default function App() {
       return;
     }
     setChecksOpen(false);
+    setCjOpen(false);
     if (isSingle()) setSelection(null);
     if (isNarrow()) setSnap("full");
     setDataOpen(true);
@@ -696,6 +705,28 @@ export default function App() {
   useEffect(() => {
     if (dataOpen) dataTitle.current?.focus();
   }, [dataOpen]);
+
+  function closeCj() {
+    setCjOpen(false);
+    setSnap("half");
+    cjButton.current?.focus();
+  }
+
+  function toggleCj() {
+    if (cjOpen) {
+      closeCj();
+      return;
+    }
+    setChecksOpen(false);
+    setDataOpen(false);
+    if (isSingle()) setSelection(null);
+    if (isNarrow()) setSnap("full");
+    setCjOpen(true);
+  }
+
+  useEffect(() => {
+    if (cjOpen) cjTitle.current?.focus();
+  }, [cjOpen]);
 
   /** Draw a dataset's column (null: none), switching to its level. */
   function showLayer(key: string | null, column = "") {
@@ -727,6 +758,11 @@ export default function App() {
     if (t?.closest("#data-panel") || (dataOpen && !selection && !checksOpen)) {
       e.preventDefault();
       closeData();
+      return;
+    }
+    if (t?.closest("#cj-panel") || (cjOpen && !selection && !checksOpen)) {
+      e.preventDefault();
+      closeCj();
       return;
     }
     let target: "card" | "checks" | null = null;
@@ -993,6 +1029,9 @@ export default function App() {
         <div className="actions">
           <button ref={dataButton} type="button" className="data-open" aria-expanded={dataOpen} aria-controls="data-panel"
             onClick={toggleData}>Add data</button>
+          <button ref={cjButton} type="button" className="cj-open" aria-expanded={cjOpen} aria-controls="cj-panel"
+            aria-label="Conjectures" title="Test a conjecture, and the analysis log" onClick={toggleCj}>
+            <Sigma size={18} aria-hidden="true" /><span className="cj-open-text">Conjectures</span></button>
           <button ref={checksButton} type="button" className={`chip chip-${summary.worst?.toLowerCase() ?? "none"}`}
             aria-expanded={checksOpen} aria-controls="checks-panel" onClick={toggleChecks}
             title={summary.worst && summary.worst !== "pass" ? `${summary.text} (${summary.tally})` : undefined}>
@@ -1167,6 +1206,12 @@ export default function App() {
             <DataSheet levels={project.levels} names={names} datasets={data.datasets} datasetsError={data.datasetsError}
               shown={data.drawn?.shown ?? null} titleRef={dataTitle} size={sheetSize} onDatasets={data.load}
               onShow={(k, c) => showLayer(k, c)} onClose={closeData} announce={announce} />
+          </div>
+        )}
+
+        {cjOpen && (
+          <div id="cj-panel" className={`dock dock-left dock-cj${snapClass}`}>
+            <ConjectureSheet titleRef={cjTitle} size={sheetSize} onClose={closeCj} announce={announce} />
           </div>
         )}
 

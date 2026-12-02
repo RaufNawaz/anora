@@ -1,0 +1,478 @@
+// One logged test as an offprint: the hypothesis as it was stated before the run, then the result
+// (the Shrines viewer's cjResult, viewer_index.html 4935-5170), the codebook's caveats under it, the
+// generated Stata, R and Python, and running that code on this machine (src/anora/analysis/jobs.py)
+// with its agreement with the result to 1e-6. Every figure is the server's; nothing is computed here
+// but the largest of numbers already shown. Results are worded as associations.
+import { useEffect, useRef, useState } from "react";
+import { Copy, Download } from "lucide-react";
+import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type Variables } from "./api";
+import { capitalise, count, plural } from "./format";
+import { Failure } from "./Panels";
+
+const LANGS: { lang: Lang; name: string }[] = [
+  { lang: "stata", name: "Stata" },
+  { lang: "r", name: "R" },
+  { lang: "python", name: "Python" },
+];
+
+/** A finite number from the log, else null (the log writes NaN and the infinities as text). */
+export function num(v: Num | undefined): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+const minus = (s: string) => s.replace(/^-/, "−").replace(/e-/, "e−");
+
+/** The viewer's fn: d decimals, or 2 in exponent form for very large or small values. */
+export function fn(v: Num | undefined, d = 3): string {
+  const x = num(v);
+  if (x === null) return "—";
+  return minus(Math.abs(x) >= 1e5 || (Math.abs(x) < 1e-3 && x !== 0) ? x.toExponential(2) : x.toFixed(d));
+}
+
+/** The viewer's fp: a p-value to 4 decimals, "< 0.0001" below that. */
+export function fp(p: Num | undefined): string {
+  const x = num(p);
+  return x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4);
+}
+
+/** A variable's name with its transform (the viewer's termName). */
+export function termName(label: string, tf: string): string {
+  return tf === "log1p" ? `log(1 + ${label})` : tf === "z" ? `z(${label})` : tf === "log1p_z" ? `z(log(1 + ${label}))` : label;
+}
+
+export function signText(sign: string | undefined): string {
+  return sign === "+" ? "+ (positive)" : sign === "-" ? "− (negative)" : "none (exploratory)";
+}
+
+/** Expected and observed sign, as words. */
+export function signVerdict(t: Term): { text: string; match: boolean | null } {
+  const b = num(t.b);
+  const obs = b === null ? "undefined" : b > 0 ? "+" : b < 0 ? "−" : "0";
+  if (!t.sign || t.sign === "0") return { text: `no sign was predicted; the estimate is ${obs}`, match: null };
+  const match = b !== null && Math.sign(b) === (t.sign === "+" ? 1 : -1);
+  return { text: `expected ${t.sign === "+" ? "+" : "−"}; the estimate is ${obs}${match ? ", as expected" : ", the opposite"}`, match };
+}
+
+/** The viewer's moranText, in its words. */
+function moranText(M: Moran | null): string {
+  if (!M) return "Moran's I: no unit in the fit has a neighbour in the fit.";
+  const p = num(M.p);
+  if (p === null) return `Moran's I of the residuals = ${fn(M.I)}; ${M.w}. No test: too few units, or neighbours so many that I cannot vary.`;
+  const how = M.method === "permutation"
+    ? `two-sided permutation p = ${fp(p)} (the expected value is the permutation mean)`
+    : `Cliff–Ord test for regression residuals (as spdep::lm.morantest), z = ${fn(M.z, 2)}, two-sided p = ${fp(p)}`;
+  const head = `Moran's I of the residuals = ${fn(M.I)}, expected ${fn(M.EI)} without spatial pattern; ${how}; ${M.w}${M.iso ? `, ${M.iso} without a neighbour in the fit` : ""}.`;
+  const I = num(M.I), EI = num(M.EI);
+  if (p < 0.05 && I !== null && EI !== null && I > EI) {
+    return `${head} Neighbouring units share what the model leaves unexplained, so standard errors that treat units as independent are too small; the Conley SEs allow for it within their cutoff.`;
+  }
+  if (p < 0.05) return `${head} Neighbours differ more than chance would make them (negative autocorrelation).`;
+  return `${head} No clear spatial pattern in the residuals at this weighting. That does not make the independent-unit p-values safe: the test has little power against correlation at other scales, so the Conley p remains part of the headline.`;
+}
+
+export default function ResultCard(props: {
+  entry: Entry;
+  vars: Variables;
+  /** Distinct hypotheses in the Benjamini-Hochberg family (the whole log, hidden entries too). */
+  m: number;
+  tools: Tools | null;
+  announce: (t: string) => void;
+  onChanged: () => void;
+}) {
+  const e = props.entry;
+  const s = e.spec;
+  const v = props.vars;
+  const label = (k: string) => v.variables.find((x) => x.key === k)?.label ?? k;
+  const unit = v.units.find((u) => u.key === e.unit);
+  const groupName = (g: string) => v.units.find((u) => u.key === g)?.name ?? g;
+  const pois = s.model === "poisson";
+  const cls = !pois && s.se === "classical";
+  const cl = s.se.startsWith("cl_") ? s.se.slice(3) : null;
+  const seLabel = cl ? `clustered by ${groupName(cl)}${e.G ? ` (${e.G} clusters)` : ""}` : pois ? "robust (sandwich)" : cls ? "classical" : "robust (HC1)";
+  const names = e.names ?? [];
+  const xs = (e.terms ?? []).map((t, j) => ({ t, j })).filter(({ t }) => t.role === "x");
+  const when = String(e.ts).replace("T", " ").slice(0, 19);
+
+  return (
+    <article className="offprint" aria-labelledby="cj-result-title">
+      <p className="kicker">Test #{e.id} · {capitalise(unit?.plural ?? e.unit)} · {pois ? "Poisson" : "OLS"} · recorded {when} UTC</p>
+      {e.cleared && <p className="note cj-hidden-note">Hidden in the log; still counted in the Benjamini–Hochberg family.</p>}
+
+      <section className="cj-hypothesis" aria-labelledby="cj-hyp-title">
+        <h3 id="cj-hyp-title">Hypothesis, stated before the run</h3>
+        {e.statement ? <p className="cj-statement">{e.statement}</p> : <p className="note">No statement was written.</p>}
+        <dl className="facts">
+          <div><dt>Outcome</dt><dd>{e.y_name}</dd></div>
+          {s.x.map((x) => (
+            <div key={x.key}><dt>Expected sign: {termName(label(x.key), x.tf)}</dt><dd>{signText(x.sign)}</dd></div>
+          ))}
+          {s.c.length > 0 && <div><dt>Controls</dt><dd>{s.c.map((c) => termName(label(c.key), c.tf)).join("; ")}</dd></div>}
+          {s.fe && <div><dt>Fixed effects</dt><dd>{groupName(s.fe)}</dd></div>}
+          {pois && <div><dt>Exposure</dt><dd>{s.exposure ? label(s.exposure) : "none: the count mostly measures how many people live there"}</dd></div>}
+          <div><dt>Standard errors</dt><dd>{seLabel}</dd></div>
+        </dl>
+      </section>
+
+      {e.error ? (
+        <section aria-labelledby="cj-result-title">
+          <h3 id="cj-result-title">Result</h3>
+          <p className="error">Not estimated: {e.error}</p>
+          <p className="note">The run is in the log as it is; a test that could not be estimated adds no hypothesis to the
+            Benjamini–Hochberg family.</p>
+        </section>
+      ) : (
+        <>
+          <section aria-labelledby="cj-result-title">
+            <h3 id="cj-result-title">Result</h3>
+            <ul className="cj-verdicts">
+              {xs.map(({ t, j }) => {
+                const g = signVerdict(t);
+                return (
+                  <li key={j}>
+                    <span className="cj-term">{names[j]}</span>: coefficient {fn(t.b, 4)}{pois ? " (log rate)" : ""}, {g.text}.
+                    {e.few
+                      ? ` No p-value: ${plural(e.n, unit?.name ?? "unit", unit?.plural)} leave ${e.n - e.k} residual degrees of freedom, fewer than ${v.min_df}.`
+                      : <> Headline p = {fp(t.pH)}; adjusted for the {plural(props.m, "distinct hypothesis", "distinct hypotheses")} in the log
+                        (Benjamini–Hochberg): <b className="cj-bh">{fp(e.bh?.[j])}</b>.</>}
+                  </li>
+                );
+              })}
+            </ul>
+            <ResultTable e={e} names={names} cls={cls} pois={pois} seLabel={seLabel} />
+            <dl className="facts cj-sample">
+              <div><dt>n</dt><dd className="num">{count(e.n)} {e.n === 1 ? unit?.name : unit?.plural}</dd></div>
+              <div><dt>Missing a value, left out</dt><dd className="num">{count(e.nMiss)}</dd></div>
+              <div><dt>Dropped where the model is undefined</dt><dd className="num">{count(e.nBad)}</dd></div>
+              {s.fe && <div><dt>{capitalise(groupName(s.fe))} fixed effects</dt><dd className="num">{count(e.nFeG)} groups{e.nZeroFe ? `; ${count(e.nZeroFe)} ${unit?.plural} dropped in groups whose count is zero throughout` : ""}</dd></div>}
+              {pois
+                ? <div><dt>McFadden pseudo-R²</dt><dd className="num">{fn(e.pseudo)}</dd></div>
+                : <><div><dt>R²; adjusted</dt><dd className="num">{fn(e.r2)}; {fn(e.adj)}</dd></div>
+                  <div><dt>Residual df</dt><dd className="num">{e.df ?? "—"}{num(e.dfP) !== null ? `; t-tests on ${e.dfP} (clusters − 1)` : ""}</dd></div></>}
+              {pois && <div><dt>Pearson dispersion</dt><dd className="num">{fn(e.disp, 2)}</dd></div>}
+              {e.wald && <div><dt>Joint test of all slopes ({seLabel} Wald)</dt><dd className="num">
+                {e.wald.kind === "F" ? `F(${e.wald.df1}, ${fn(e.wald.df2, 0)})` : `χ²(${e.wald.df1})`} = {fn(e.wald.stat, 2)}, p = {fp(e.wald.p)}</dd></div>}
+            </dl>
+            {num(e.kappa) !== null && num(e.kappa)! > 1e7 && <p className="note"><b>Close to collinear</b> (condition number {fn(e.kappa)}): the coefficients are unstable.</p>}
+          </section>
+
+          <Caveats e={e} unitPlural={unit?.plural ?? "units"} m={props.m} />
+
+          <section aria-labelledby="cj-moran-title">
+            <h3 id="cj-moran-title">Spatial check</h3>
+            <p className="cj-text">{moranText(e.moran)}</p>
+          </section>
+
+          <Fragility e={e} names={names} cls={cls} unitName={unit?.name ?? "unit"} groupName={groupName} />
+        </>
+      )}
+
+      {!e.error && <CodeAndRuns e={e} tools={props.tools} announce={props.announce} onChanged={props.onChanged} />}
+    </article>
+  );
+}
+
+function ResultTable(props: { e: Entry; names: string[]; cls: boolean; pois: boolean; seLabel: string }) {
+  const { e, names, cls } = props;
+  const cuts = e.cuts ?? [];
+  const largest = (ps: Num[]) => {
+    const xs = ps.map(num).filter((x): x is number => x !== null);
+    return xs.length ? Math.max(...xs) : null;
+  };
+  return (
+    <>
+      <div className="cj-table-wrap" tabIndex={0} role="region" aria-label="The estimates">
+        <table className="cj-table">
+          <caption className="visually-hidden">Estimates of test #{e.id}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Term</th>
+              <th scope="col" className="num">Coef.{props.pois ? " (log rate)" : ""}</th>
+              <th scope="col" className="num">SE</th>
+              <th scope="col" className="num">95% CI</th>
+              <th scope="col" className="num">p, {cls ? "classical" : "robust"}</th>
+              <th scope="col" className="num">Conley p</th>
+              <th scope="col" className="num">Placebo p</th>
+              <th scope="col" className="num">Headline p</th>
+              <th scope="col" className="num">BH-adjusted</th>
+            </tr>
+          </thead>
+          <tbody>
+            {e.terms.map((t, j) => {
+              const lo = cls ? t.loC : t.loR, hi = cls ? t.hiC : t.hiR;
+              const x = t.role === "x";
+              const pk = largest(t.pK ?? []);
+              return (
+                <tr key={j} className={x ? "cj-x" : undefined}>
+                  <th scope="row">{names[j]}{t.role === "c" ? <span className="muted"> control</span> : null}</th>
+                  <td className="num">{fn(t.b, 4)}</td>
+                  <td className="num">{fn(cls ? t.seC : t.seR, 4)}</td>
+                  <td className="num">{num(lo) === null ? "—" : `${fn(lo)} to ${fn(hi)}`}</td>
+                  <td className="num">{fp(cls ? t.pC : t.pR)}</td>
+                  <td className="num">{fp(pk)}</td>
+                  <td className="num">{x ? fp(t.placebo?.p) : ""}</td>
+                  <td className="num">{x ? fp(t.pH) : ""}</td>
+                  <td className="num">{x ? fp(e.bh?.[j]) : ""}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="note cj-table-note">SE and the 95% interval: {props.seLabel}. Conley p: the largest across the cutoffs
+        ({cuts.map((c) => `${c} km`).join(", ")}; each below). Placebo p: {e.terms.find((t) => t.placebo)?.placebo?.R ?? "the"} draws
+        per family of spatial noise as smooth as the variable. Headline p: the largest of the {props.seLabel} p, every Conley
+        p and the placebo p. BH-adjusted: the headline p adjusted across every distinct hypothesis in the log.</p>
+      <details className="cj-more">
+        <summary>Conley standard errors at each cutoff</summary>
+        <div className="cj-table-wrap" tabIndex={0} role="region" aria-label="Conley standard errors">
+          <table className="cj-table">
+            <thead><tr><th scope="col">Term</th>{cuts.map((c) => <th key={c} scope="col" className="num">{c} km: SE, p</th>)}</tr></thead>
+            <tbody>
+              {e.terms.map((t, j) => (
+                <tr key={j}><th scope="row">{names[j]}</th>{cuts.map((c, ci) => (
+                  <td key={c} className="num">{fn(t.seK?.[ci], 4)}<br /><span className="muted">p {fp(t.pK?.[ci])}</span></td>
+                ))}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="note">Bartlett kernel on distances between {e.unit === "hex" ? "hexagon centres" : "area-weighted centroids"},
+          with the same small-sample factor as the robust SEs. — means the covariance was not positive definite at that cutoff.</p>
+      </details>
+    </>
+  );
+}
+
+function Caveats(props: { e: Entry; unitPlural: string; m: number }) {
+  const { e } = props;
+  return (
+    <section className="cj-caveats" aria-labelledby="cj-caveats-title">
+      <h3 id="cj-caveats-title">Caveats</h3>
+      {e.caveats.length ? (
+        <ul className="plain-list">
+          {e.caveats.map((c) => <li key={c.key}><span className="ref-label">{c.label} (codebook):</span> {c.caveat}</li>)}
+        </ul>
+      ) : <p className="note">The codebook records no caveat for these variables.</p>}
+      <p className="note">These are associations among {props.unitPlural}, not among people: an association here does
+        not show why the values go together. The Benjamini–Hochberg adjustment covers the {plural(props.m, "distinct hypothesis", "distinct hypotheses")} in
+        the log, not the maps and tables looked at before the test, so it understates the search behind a test those
+        prompted.</p>
+    </section>
+  );
+}
+
+function Fragility(props: { e: Entry; names: string[]; cls: boolean; unitName: string; groupName: (g: string) => string }) {
+  const F = props.e.frag;
+  if (!F) return null;
+  const xs = props.e.terms.map((t, j) => ({ t, j })).filter(({ t }) => t.role === "x");
+  const rows: { key: string; what: string; fit: { n: number; b: Num[]; p: Num[] } | null | undefined; skipped?: string }[] = [
+    { key: "top", what: `The most influential ${props.unitName}: ${F.top.name}`, fit: F.top.fit },
+  ];
+  if (F.drop) {
+    const d = F.drop;
+    if (d.skipped) rows.push({ key: "drop", what: "The unit holding the largest share of the first explanatory variable", fit: null, skipped: d.skipped });
+    else {
+      const share = num(d.share ?? null);
+      rows.push({
+        key: "drop",
+        what: `${d.name} (${props.groupName(d.level ?? "")}${share !== null ? `, ${(100 * share).toFixed(1)}% of the total` : ", named in anora.toml"}; ${d.nDrop} left out)`,
+        fit: d.fit,
+      });
+    }
+  }
+  for (const o of F.lopo) rows.push({ key: `lopo-${o.id}`, what: `${o.name} (${o.nDrop})`, fit: o.fit });
+  return (
+    <section aria-labelledby="cj-frag-title">
+      <h3 id="cj-frag-title">How much one place decides it</h3>
+      <p className="note">Largest leverage: {F.lev.name}, {fn(F.lev.h)} (the average is {fn(F.lev.mean)}). Each row refits the same
+        specification without the units named, keeping the transforms of the full fit; p is {props.cls ? "classical" : "robust"}.</p>
+      <div className="cj-table-wrap" tabIndex={0} role="region" aria-label="Refits without one place">
+        <table className="cj-table cj-frag">
+          <thead>
+            <tr><th scope="col">Left out</th><th scope="col" className="num">n</th>
+              {xs.map(({ j }) => <th key={j} scope="col" className="num">{props.names[j]}</th>)}</tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">nothing (as fitted)</th><td className="num">{count(props.e.n)}</td>
+              {xs.map(({ t, j }) => <td key={j} className="num">{fn(t.b)}<br /><span className="muted">p {fp(props.cls ? t.pC : t.pR)}</span></td>)}</tr>
+            {rows.map((r) => (
+              <tr key={r.key}>
+                <th scope="row">{r.what}</th>
+                {r.skipped
+                  ? <td colSpan={xs.length + 1} className="cj-skipped">Skipped: {r.skipped}.</td>
+                  : r.fit
+                    ? <><td className="num">{count(r.fit.n)}</td>{xs.map(({ j }) => (
+                      <td key={j} className="num">{fn(r.fit!.b[j])}<br /><span className="muted">p {fp(r.fit!.p[j])}</span></td>
+                    ))}</>
+                    : <td colSpan={xs.length + 1} className="muted">cannot be fitted without them</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+// --- the code, and running it here ------------------------------------------------------------------
+
+function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: string) => void; onChanged: () => void }) {
+  const { e } = props;
+  const [lang, setLang] = useState<Lang>("stata");
+  const [code, setCode] = useState<Partial<Record<Lang, string>>>({});
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setCode({});
+    setCodeError(null);
+  }, [e.id]);
+  useEffect(() => {
+    if (e.stale || code[lang] !== undefined) return;
+    let stop = false;
+    api.code(e.id, lang).then((t) => !stop && setCode((c) => ({ ...c, [lang]: t }))).catch((err) => !stop && setCodeError(String(err.message ?? err)));
+    return () => {
+      stop = true;
+    };
+  }, [e.id, lang, e.stale, code]);
+
+  const name = LANGS.find((l) => l.lang === lang)!.name;
+  return (
+    <>
+      <section className="cj-code" aria-labelledby="cj-code-title">
+        <h3 id="cj-code-title">The code for this test</h3>
+        {e.stale ? (
+          <p className="note">The data changed since this test was run, so its code would carry other data than the
+            estimates it ends with. Run the test again for its code.</p>
+        ) : (
+          <>
+            <p className="note">Complete and self-contained: the data is inside the code. It ends with Anora's estimates, to compare.</p>
+            <div className="cj-langs" role="group" aria-label="Language">
+              {LANGS.map((l) => (
+                <button key={l.lang} type="button" className="cj-view" aria-pressed={lang === l.lang}
+                  onClick={() => {
+                    setLang(l.lang);
+                    setCopied(false);
+                  }}>{l.name}</button>
+              ))}
+            </div>
+            {codeError ? <Failure text={codeError} /> : (
+              <pre className="cj-codeblock" tabIndex={0} aria-label={`${name} code`}><code>{code[lang] ?? `Writing the ${name} code…`}</code></pre>
+            )}
+            <div className="cj-actions">
+              <button type="button" className="btn btn-small" disabled={code[lang] === undefined}
+                onClick={() => {
+                  navigator.clipboard?.writeText(code[lang] ?? "").then(() => {
+                    setCopied(true);
+                    props.announce(`The ${name} code is copied.`);
+                  }, () => props.announce("The browser did not allow copying; select the code instead."));
+                }}><Copy size={14} aria-hidden="true" /> {copied ? "Copied" : `Copy ${name}`}</button>
+              <a className="btn btn-small" href={codeUrl(e.id, lang, true)} download>
+                <Download size={14} aria-hidden="true" /> Download {name}</a>
+            </div>
+          </>
+        )}
+      </section>
+      {!e.stale && <Runs e={e} tools={props.tools} announce={props.announce} onChanged={props.onChanged} />}
+    </>
+  );
+}
+
+function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => void; onChanged: () => void }) {
+  const { e, tools } = props;
+  const [jobs, setJobs] = useState<Partial<Record<Lang, Job>>>({});
+  const [errors, setErrors] = useState<Partial<Record<Lang, string>>>({});
+  const alive = useRef(true);
+  useEffect(() => () => {
+    alive.current = false;
+  }, []);
+
+  const missing = (lang: Lang): string | null => {
+    if (!tools) return null;
+    if (lang === "stata" && !tools.stata.found) return `Stata not found: Anora looked for ${tools.stata.looked.join(", ")}.`;
+    if (lang === "r" && !tools.r.found) return `Rscript not found: Anora looked for ${tools.r.looked.join(", ")}.`;
+    if (lang === "r" && tools.r.missing?.length) return `R package(s) missing: ${tools.r.missing.join(", ")} (not installed for ${tools.r.path}).`;
+    if (lang === "python" && tools.python.missing.length) return `Python module(s) missing: ${tools.python.missing.join(", ")} (for ${tools.python.path}).`;
+    return null;
+  };
+
+  async function run(lang: Lang, name: string) {
+    setErrors((x) => ({ ...x, [lang]: undefined }));
+    try {
+      const { job } = await api.runCode(e.id, lang);
+      props.announce(`Running test #${e.id} in ${name}.`);
+      const done = await pollJob(job, (j) => alive.current && setJobs((x) => ({ ...x, [lang]: j })), () => !alive.current);
+      if (!done) return;
+      if (done.state === "failed") setErrors((x) => ({ ...x, [lang]: done.error ?? "the run failed" }));
+      const r = done.result as RunResult | null;
+      props.announce(r?.ok ? `${name} agrees to 1e-6.` : `${name}: ${r?.error ?? "the estimates differ"}.`);
+      setJobs((x) => ({ ...x, [lang]: undefined }));
+      props.onChanged();
+    } catch (err) {
+      setErrors((x) => ({ ...x, [lang]: (err as Error).message }));
+    }
+  }
+
+  return (
+    <section className="cj-runs" aria-labelledby="cj-runs-title">
+      <h3 id="cj-runs-title">Run it on this computer</h3>
+      <p className="note">Runs the code above in Stata, R or Python here, in the background, one run at a time, with a
+        limit of {tools?.timeout ?? 300} s, and compares every named coefficient and standard error with this result.</p>
+      {LANGS.map(({ lang, name }) => {
+        const j = jobs[lang];
+        const busy = j && (j.state === "queued" || j.state === "running");
+        const why = missing(lang);
+        const res = e.runs[lang];
+        return (
+          <div key={lang} className="cj-run">
+            <div className="cj-run-head">
+              <button type="button" className="btn btn-small" disabled={!!busy || !!why} onClick={() => void run(lang, name)}>
+                {busy ? `Running in ${name}…` : `Run in ${name}`}</button>
+              <span className="cj-run-state" role="status" aria-live="polite">
+                {busy ? (j!.state === "queued" ? `queued${j!.ahead ? `, ${j!.ahead} ahead` : ""}` : `${j!.seconds ?? 0} s`) : ""}
+              </span>
+            </div>
+            {why && <p className="note">{why}</p>}
+            {errors[lang] && <Failure text={capitalise(errors[lang]!)} />}
+            {res && !busy && <RunTable r={res} name={name} />}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function RunTable(props: { r: RunResult; name: string }) {
+  const { r } = props;
+  if (r.error) {
+    return (
+      <div className="cj-run-result">
+        <p className="error">{props.name} did not finish: {r.error}</p>
+        {r.log_tail && <details><summary>The end of its output</summary><pre className="cj-codeblock" tabIndex={0}><code>{r.log_tail}</code></pre></details>}
+      </div>
+    );
+  }
+  const rel = (x: Num) => (num(x) === null ? "missing" : num(x)!.toExponential(1).replace("e-", "e−"));
+  return (
+    <div className="cj-run-result">
+      <p className={r.ok ? "cj-agrees" : "error"}>
+        {r.ok
+          ? `${props.name} agrees to ${r.tolerance.toExponential(0)} (largest relative difference ${rel(r.worst ?? null)}; N = ${r.n}; ${r.seconds} s).`
+          : `${props.name} differs: ${(r.problems ?? []).join("; ")}.`}
+      </p>
+      <div className="cj-table-wrap" tabIndex={0} role="region" aria-label={`${props.name} against this result`}>
+        <table className="cj-table">
+          <thead><tr><th scope="col">Term</th><th scope="col" className="num">Coef., {props.name}</th>
+            <th scope="col" className="num">Relative difference: coef.</th><th scope="col" className="num">SE</th></tr></thead>
+          <tbody>
+            {(r.terms ?? []).map((t) => (
+              <tr key={t.name}><th scope="row">{t.label}</th><td className="num">{fn(t.got_b, 6)}</td>
+                <td className="num">{rel(t.rel_b)}</td><td className="num">{rel(t.rel_se)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="note">Run {r.ran.replace("T", " ").replace("Z", " UTC")} with {r.program ?? props.name}.</p>
+    </div>
+  );
+}

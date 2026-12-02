@@ -109,6 +109,9 @@ def _share_drop(ctx: Context, u: str, d: dict, spec: dict | None, idx: list[int]
     if spec is None or not spec.get("x"):
         return None, {"skipped": "no explanatory variable given"}
     x1 = spec["x"][0]
+    if getattr(ctx.variables.get(x1["key"]), "rate", False):
+        return None, {"skipped": f"{ctx.label(x1['key'])} is a rate or share (the codebook says so), so a "
+                                 "share of its total has no meaning"}
     if x1["tf"].endswith("z") or x1["tf"].startswith("asinh"):
         return None, {"skipped": f"{ctx.label(x1['key'])} is z-scored or asinh-transformed, so a share of its "
                                  "total has no meaning"}

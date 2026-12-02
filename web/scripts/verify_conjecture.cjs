@@ -1,0 +1,326 @@
+// Browser check of "Test a conjecture", against a running Anora server serving a THROWAWAY COPY of a
+// Pakistan (OCHA) project: it imports two made-up datasets, runs tests (the log grows) and runs their
+// code in R. Never point it at projects/pak-ocha itself. Not part of the build.
+//
+//   node web/scripts/verify_conjecture.cjs <server url> <screenshot folder> [label]
+//
+// Playwright is not a dependency of web/: point NODE_PATH at a node_modules that has it, e.g.
+//   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_conjecture.cjs http://127.0.0.1:8801/ /tmp/shots
+// The browser uses the real GPU (tools/perf/gpu_args.cjs), as verify.cjs does.
+//
+// Setup, through the API (as a program on this machine): imports fixtures/pak_districts_test_values.csv
+// (made-up test values for Pakistan districts; the misspelt name confirmed, the unknown one left out)
+// and fixtures/test_conjecture_values.csv (a made-up outcome for the same districts), unless the copy
+// has them already. Then at 1400x900 and 390x844 (a touch screen), light and dark: opens
+// "Conjectures" from the header, fills the form by keyboard (the statement, the outcome, the
+// explanatory variable and its expected sign), sees the server's refusal while the sign is missing,
+// runs the test, and reads the card: the hypothesis and the expected sign shown before the numbers,
+// the booktabs table with its nine columns, the BH-adjusted p equal to the server's, the caveats
+// section, and no causal word anywhere but the code; opens the Stata, R and Python tabs (each
+// starts "Test #<id> from Anora"); runs the test in R and sees "R agrees to 1e-6"; opens the log and
+// finds every visible test with its BH-adjusted p equal to the server's. No console error, no
+// sideways scroll. Exits 1 on any failure.
+const { chromium } = require("playwright");
+const fs = require("fs");
+const path = require("path");
+
+const [url, outDir, label = "cj"] = process.argv.slice(2);
+if (!url || !outDir) {
+  console.error("usage: node verify_conjecture.cjs <server url> <screenshot folder> [label]");
+  process.exit(2);
+}
+fs.mkdirSync(outDir, { recursive: true });
+
+const FIX1 = path.join(__dirname, "fixtures", "pak_districts_test_values.csv");
+const FIX2 = path.join(__dirname, "fixtures", "test_conjecture_values.csv");
+const LEVEL = 2;
+const Y = "test_outcome";
+const X = "test_value";
+const BASEMAP_HOST = "tiles.openfreemap.org";
+const SIZES = [{ name: "desktop", width: 1400, height: 900 }, { name: "phone", width: 390, height: 844 }];
+const THEMES = ["light", "dark"];
+const CONTEXT_LIMIT_MS = Number(process.env.VERIFY_CONTEXT_LIMIT_MS) || 6 * 60 * 1000;
+// The owner's rule: results are never worded causally. "fixed effects" is the estimator's name.
+const CAUSAL = /\b(effects?|impacts?|leads? to|led to|drives?|driven|driving|causes?|caused|causal|affects?|affected)\b/i;
+const failures = [];
+let lastStep = "start";
+
+function fail(ctx, msg) {
+  failures.push(`${ctx}: ${msg}`);
+  console.log(`  FAIL ${msg}`);
+  lastStep = `FAIL ${msg}`.slice(0, 200);
+}
+function ok(msg) {
+  console.log(`  ok   ${msg}`);
+  lastStep = msg.slice(0, 200);
+}
+function within(promise, ms, what) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`timed out after ${ms / 1000} s: ${typeof what === "function" ? what() : what}`)), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+const causal = (text) => text.replace(/fixed[ -]effects?/gi, "").match(CAUSAL)?.[0] ?? null;
+
+// --- the data, through the API --------------------------------------------------------------------
+
+async function api(method, p, body, raw) {
+  const r = await fetch(new URL(p, url), {
+    method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
+    headers: { "X-Anora": "1", ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
+  });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${text}`);
+  return JSON.parse(text);
+}
+
+async function importFixture(file, key, verdicts) {
+  const have = await api("GET", "/api/datasets");
+  if (have.some((d) => d.key === key && d.layer)) return ok(`${key}: already imported`);
+  const pre = await api("POST", `/api/datasets?filename=${encodeURIComponent(path.basename(file))}`, undefined, fs.readFileSync(file));
+  await api("POST", `/api/datasets/${key}/match`, { sha256: pre.sha256, filename: pre.filename, level: LEVEL, key_column: "district", by: "name" });
+  if (verdicts.length) await api("PUT", `/api/datasets/${key}/verdicts`, { verdicts });
+  const t = await api("POST", `/api/datasets/${key}/import`);
+  if (!t.layer || t.failed) throw new Error(`${key}: not imported: ${JSON.stringify(t.checks)}`);
+  ok(`${key}: imported (${t.rows.length} keys)`);
+}
+
+async function setup() {
+  await importFixture(FIX1, "pak_districts_test_values", [
+    { source_key: "Muzafarabad", source_parent: "", unit_id: "PK107" },
+    { source_key: "Nowhere Test Place", source_parent: "", unit_id: null },
+  ]);
+  await importFixture(FIX2, "test_conjecture_values", []);
+  const v = await api("GET", "/api/variables");
+  for (const k of [X, Y]) if (!v.variables.some((x) => x.key === k)) throw new Error(`variable ${k} not in /api/variables`);
+}
+
+// --- one size and theme ---------------------------------------------------------------------------
+
+async function shot(page, ctx, name) {
+  const file = path.join(outDir, `${label}-${ctx}-${name}.png`);
+  await page.screenshot({ path: file });
+  console.log(`  shot ${file}`);
+  return file;
+}
+
+async function noSideways(page, ctx, where) {
+  const s = await page.evaluate(() => ({ sw: document.scrollingElement.scrollWidth, cw: document.scrollingElement.clientWidth }));
+  if (s.sw > s.cw) fail(ctx, `${where}: the page scrolls sideways (${s.sw} > ${s.cw})`);
+}
+
+/** Choose an option of a focused <select> by keyboard: type the start of its text. */
+async function typeSelect(page, selector, text) {
+  await page.locator(selector).focus();
+  await page.keyboard.type(text, { delay: 30 });
+  await page.waitForTimeout(150);
+}
+
+async function runOne(browser, size, theme, n) {
+  const ctx = `${size.name}-${theme}`;
+  console.log(`\n${ctx}`);
+  const phone = size.name === "phone";
+  const context = await browser.newContext({
+    viewport: { width: size.width, height: size.height }, colorScheme: theme, deviceScaleFactor: 1,
+    ...(phone ? { hasTouch: true, isMobile: true } : {}),
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const where = m.location()?.url ?? "";
+    if (where.includes(BASEMAP_HOST) || m.text().includes(BASEMAP_HOST)) return;
+    errors.push(m.text());
+  });
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  page.on("requestfailed", (r) => { if (!r.url().includes(BASEMAP_HOST)) errors.push(`request failed: ${r.url()} ${r.failure()?.errorText}`); });
+  page.on("response", (r) => { if (r.status() >= 400 && !r.url().includes(BASEMAP_HOST)) errors.push(`HTTP ${r.status()} ${r.url()}`); });
+  const act = (locator) => (phone ? locator.tap() : locator.click());
+  const statement = `Districts with higher test values have higher test outcomes (${ctx})`;
+  // Each context states another transform, so the log holds several distinct hypotheses.
+  const tf = ["none", "log1p", "z", "log1p_z"][n % 4];
+
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".cj-open", { timeout: 60000 });
+    await noSideways(page, ctx, "on load");
+
+    // --- the form, by keyboard -------------------------------------------------------------------
+    await act(page.locator(".cj-open"));
+    await page.waitForSelector("#cj-panel .cj-form", { timeout: 60000 });
+    const focus = await page.evaluate(() => document.activeElement?.id);
+    if (focus !== "cj-title") fail(ctx, `opening Conjectures put focus on ${focus}, not the sheet's title`);
+    else ok("Conjectures open; focus on its title");
+    await page.locator("#cj-statement").focus();
+    await page.keyboard.type(statement);
+    await typeSelect(page, "#cj-unit", "District");
+    await typeSelect(page, "#cj-y", Y);
+    if ((await page.locator("#cj-panel .cj-row .cj-lab", { hasText: Y }).count()) !== 1) fail(ctx, "the outcome was not chosen by keyboard");
+    await typeSelect(page, "#cj-add-x", X);
+    if ((await page.locator("#cj-x-sign-0").count()) !== 1) fail(ctx, "the explanatory variable was not added by keyboard");
+    // Before the sign: the server refuses, in the viewer's words, and nothing can be run.
+    await page.waitForFunction(() => /an expected sign is missing/.test(document.querySelector("#cj-validity")?.textContent ?? ""), null, { timeout: 15000 })
+      .then(() => ok("the server's refusal shown: an expected sign is missing"), () => fail(ctx, `no refusal before the sign: ${lastStep}`));
+    if (!(await page.locator(".cj-form button[type=submit]").isDisabled())) fail(ctx, "Record and test enabled with no expected sign");
+    await page.locator("#cj-x-sign-0").focus();
+    await page.keyboard.press("ArrowDown");          // the first sign after the placeholder: "+ positive"
+    const sign = await page.locator("#cj-x-sign-0").inputValue();
+    if (sign !== "+") fail(ctx, `the sign is ${JSON.stringify(sign)}, want "+"`);
+    if (tf !== "none") await typeSelect(page, "#cj-x-tf-0", { log1p: "log", z: "z-score", log1p_z: "z-score of log" }[tf]);
+    const gotTf = await page.locator("#cj-x-tf-0").inputValue();
+    if (gotTf !== tf) fail(ctx, `the transform is ${gotTf}, want ${tf}`);
+    const submit = page.locator(".cj-form button[type=submit]");
+    await page.waitForFunction(() => !document.querySelector(".cj-form button[type=submit]")?.disabled, null, { timeout: 15000 })
+      .then(() => ok("the form is ready"), () => fail(ctx, `Record and test still disabled: ${lastStep}`));
+    await noSideways(page, ctx, "the form");
+    await shot(page, ctx, "form");
+
+    // --- the run and the card ----------------------------------------------------------------------
+    await submit.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#cj-panel .offprint", { timeout: 180000 });
+    const id = await page.evaluate(() => Number(/Test #(\d+)/.exec(document.querySelector("#cj-title")?.textContent ?? "")?.[1]));
+    ok(`test #${id} run and shown`);
+    const server = (await api("GET", "/api/analyses")).entries.find((e) => e.id === id);
+    if (!server || server.error) return fail(ctx, `test #${id} not in the log, or not estimated: ${server?.error}`);
+    const card = await page.evaluate(() => {
+      const art = document.querySelector("#cj-panel .offprint");
+      const hyp = art.querySelector(".cj-hypothesis");
+      const table = art.querySelector(".cj-table");
+      const clone = art.cloneNode(true);
+      clone.querySelectorAll("pre").forEach((p) => p.remove());
+      return {
+        before: !!(hyp && table && hyp.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING),
+        hyp: hyp?.innerText ?? "",
+        heads: [...(table?.querySelectorAll("thead th") ?? [])].map((t) => t.textContent.trim()),
+        rows: [...(table?.querySelectorAll("tbody th") ?? [])].map((t) => t.textContent.trim()),
+        bh: table?.querySelector("tr.cj-x td:last-child")?.textContent.trim(),
+        caveats: !!art.querySelector(".cj-caveats"),
+        text: clone.innerText,
+      };
+    });
+    if (!card.before) fail(ctx, "the hypothesis is not above the results table");
+    else if (!card.hyp.includes(statement) || !/Expected sign[^\n]*test_value/.test(card.hyp) || !card.hyp.includes("+ (positive)")) fail(ctx, `hypothesis: ${card.hyp}`);
+    else ok("the hypothesis and its expected sign come before the numbers");
+    const want = ["Term", "Coef.", "SE", "95% CI", "p, robust", "Conley p", "Placebo p", "Headline p", "BH-adjusted"];
+    if (JSON.stringify(card.heads) !== JSON.stringify(want)) fail(ctx, `table head ${JSON.stringify(card.heads)}`);
+    else ok(`table: ${card.rows.join(" | ")}`);
+    const bhWant = server.bh[1] === null ? "—" : server.bh[1] < 0.0001 ? "< 0.0001" : server.bh[1].toFixed(4);
+    if (card.bh !== bhWant) fail(ctx, `BH-adjusted ${card.bh}, the server's ${bhWant}`);
+    else ok(`BH-adjusted p ${card.bh}, as the server's`);
+    if (!card.caveats) fail(ctx, "no caveats section under the result");
+    const word = causal(card.text);
+    if (word) fail(ctx, `a causal word on the card: "${word}"`);
+    else ok("no causal word on the card");
+    await noSideways(page, ctx, "the card");
+    await shot(page, ctx, "card");
+
+    // --- the code ----------------------------------------------------------------------------------
+    for (const name of ["Stata", "R", "Python"]) {
+      const tab = page.locator("#cj-panel .cj-langs .cj-view", { hasText: new RegExp(`^${name}$`) });
+      await tab.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForFunction((n) => new RegExp(`Test #${n} from Anora`).test(document.querySelector("#cj-panel .cj-code pre")?.textContent ?? ""), id, { timeout: 30000 })
+        .then(() => ok(`${name} code shown`), () => fail(ctx, `${name} code not shown`));
+      if (name === "R") {
+        await page.locator("#cj-panel .cj-code").scrollIntoViewIfNeeded();
+        await shot(page, ctx, "code-r");
+      }
+    }
+    const dl = await page.locator("#cj-panel .cj-code a[download]").getAttribute("href");
+    if (dl !== `/api/analyses/${id}/code/python?download=1`) fail(ctx, `download link ${dl}`);
+
+    // --- run it in R -------------------------------------------------------------------------------
+    const runR = page.locator("#cj-panel .cj-run .btn", { hasText: /^Run in R$/ });
+    if (await runR.isDisabled()) {
+      fail(ctx, `Run in R is disabled: ${await page.locator("#cj-panel .cj-run").nth(1).innerText()}`);
+    } else {
+      await act(runR);
+      await page.waitForFunction(() => /R agrees to 1e-6/.test(document.querySelector("#cj-panel .cj-runs")?.textContent ?? ""), null, { timeout: 200000 })
+        .then(() => ok("R agrees to 1e-6"), async () => fail(ctx, `R: ${await page.locator("#cj-panel .cj-runs").innerText()}`));
+      await page.locator("#cj-panel .cj-agrees").first().scrollIntoViewIfNeeded();
+      await shot(page, ctx, "run-r");
+    }
+
+    // --- the log -----------------------------------------------------------------------------------
+    await act(page.locator("#cj-panel .cj-views .cj-view", { hasText: /^Log/ }));
+    await page.waitForSelector("#cj-panel .cj-log-table");
+    const all = await api("GET", "/api/analyses");
+    const shown = await page.evaluate(() => [...document.querySelectorAll("#cj-panel .cj-log-table tbody")].map((b) => ({
+      id: Number(b.querySelector("th")?.textContent.match(/\d+/)?.[0]),
+      bh: [...b.querySelectorAll("td.cj-bh")].map((t) => t.textContent.trim()),
+    })));
+    const visible = all.entries.filter((e) => !e.cleared);
+    let bad = 0;
+    for (const e of visible) {
+      const row = shown.find((r) => r.id === e.id);
+      const xs = e.error ? [] : e.terms.map((t, j) => [t, j]).filter(([t]) => t.role === "x");
+      const wantBh = xs.map(([, j]) => (e.bh[j] === null ? "—" : e.bh[j] < 0.0001 ? "< 0.0001" : e.bh[j].toFixed(4)));
+      if (!row || JSON.stringify(row.bh) !== JSON.stringify(wantBh)) bad++;
+    }
+    const m = await page.locator("#cj-panel .cj-m").innerText();
+    if (bad || shown.length !== visible.length) fail(ctx, `log: ${shown.length} rows for ${visible.length} tests; ${bad} with a BH column unlike the server's`);
+    else if (!m.startsWith(`${all.m} distinct`)) fail(ctx, `log says "${m}", the server ${all.m} hypotheses`);
+    else ok(`log: ${shown.length} tests, BH over ${all.m} distinct hypotheses, as the server's`);
+    if (size.name === "desktop" && theme === "dark") {
+      // Hiding a test takes it off the list only: the family keeps it, and the list says so.
+      const first = all.entries.find((e) => !e.cleared);
+      await act(page.locator("#cj-panel .cj-log-actions .link", { hasText: /^Hide/ }).first());
+      await page.waitForFunction(() => /hidden, still counted/.test(document.querySelector("#cj-panel .cj-log-sum")?.textContent ?? ""), null, { timeout: 15000 })
+        .then(() => ok("a hidden test is said to be still counted"), () => fail(ctx, "no 'hidden, still counted' after Hide"));
+      const after = await api("GET", "/api/analyses");
+      if (after.m !== all.m || !after.entries.find((e) => e.id === first.id)?.cleared) fail(ctx, `after hiding: m ${after.m} (was ${all.m})`);
+      else ok(`test #${first.id} hidden; still ${after.m} hypotheses in the family`);
+      await shot(page, ctx, "log-hidden");
+      await act(page.locator("#cj-panel .cj-show-hidden input"));
+      await act(page.locator("#cj-panel .cj-log-actions .link", { hasText: /^Show/ }).first());
+      await page.waitForFunction(() => !/hidden, still counted/.test(document.querySelector("#cj-panel .cj-log-sum")?.textContent ?? ""), null, { timeout: 15000 })
+        .then(() => ok("shown again"), () => fail(ctx, "Show did not bring the test back"));
+    }
+    const logWord = causal(await page.locator("#cj-panel .cj-log").innerText());
+    if (logWord) fail(ctx, `a causal word in the log: "${logWord}"`);
+    await noSideways(page, ctx, "the log");
+    await shot(page, ctx, "log");
+
+    // Esc closes the sheet and gives focus back to its button.
+    await page.locator("#cj-panel .cj-views .cj-view").first().focus();
+    await page.keyboard.press("Escape");
+    const after = await page.evaluate(() => ({ open: !!document.querySelector("#cj-panel"), focus: document.activeElement?.className }));
+    if (after.open || after.focus !== "cj-open") fail(ctx, `Esc in the conjectures sheet: ${JSON.stringify(after)}`);
+    else ok("Esc closes the conjectures sheet and returns focus to its button");
+  } finally {
+    if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);
+    else ok("no console errors");
+    await context.close();
+  }
+}
+
+(async () => {
+  try {
+    await setup();
+  } catch (e) {
+    console.log(`setup failed: ${e.message}`);
+    process.exit(1);
+  }
+  const browser = await chromium.launch({ args: require("../../tools/perf/gpu_args.cjs") });
+  let n = 0;
+  try {
+    contexts: for (const size of SIZES) {
+      for (const theme of THEMES) {
+        const ctx = `${size.name}-${theme}`;
+        try {
+          await within(runOne(browser, size, theme, n++), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
+        } catch (e) {
+          fail(ctx, e.message.split("\n")[0]);
+          if (e.message.startsWith("timed out")) break contexts;
+        }
+      }
+    }
+  } finally {
+    await within(browser.close(), 15000, "closing the browser").catch((e) => console.log(`  ${e.message}`));
+  }
+  console.log(`\n${failures.length ? `${failures.length} FAILURE(S)` : "all passed"}; screenshots in ${outDir}`);
+  for (const f of failures) console.log(`  ${f}`);
+  process.exit(failures.length ? 1 : 0);
+})();

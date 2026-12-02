@@ -53,8 +53,9 @@ RECIPE_HEADER = (
     "# Anora dataset recipe: how this dataset is read and matched to the frame. Tracked in git;\n"
     "# `anora rebuild` replays it with the verdicts in matches/<key>.tsv. Codebook fields per column:\n"
     "# label, unit (of measure), direction, year, caveat (text, empty when not stated); count,\n"
-    "# population (true or false) and native_level (the level the value was really measured at)\n"
-    "# are left out until stated. Nothing here is filled in by Anora.\n"
+    "# population, rate (true or false; rate: a rate or share, whose total means nothing) and\n"
+    "# native_level (the level the value was really measured at) are left out until stated.\n"
+    "# Nothing here is filled in by Anora.\n"
 )
 
 
@@ -85,7 +86,8 @@ class Recipe:
         return {"source": {"file": self.file, "sha256": self.sha256, "format": self.format, "rows": self.rows},
                 "match": {"level": self.level, "key_column": self.key_column, "by": self.by,
                           "parent_column": self.parent_column},
-                "columns": [{"name": c["name"], **{k: c.get(k) for k in CODEBOOK_FIELDS}} for c in self.columns]}
+                "columns": [{"name": c["name"], **{k: c.get(k) for k in CODEBOOK_FIELDS}, "rate": c.get("rate")}
+                            for c in self.columns]}
 
 
 def codebook_entry(name: str, given: dict | None = None) -> dict:
@@ -98,6 +100,11 @@ def codebook_entry(name: str, given: dict | None = None) -> dict:
     for k in ("count", "population"):
         if out[k] is not None and not isinstance(out[k], bool):
             raise IngestError(f"column {name!r}: {k} must be true or false, not {out[k]!r}")
+    # rate is a key only once stated, so a recipe written before it existed reads back unchanged.
+    if given.get("rate") is not None:
+        if not isinstance(given["rate"], bool):
+            raise IngestError(f"column {name!r}: rate must be true or false, not {given['rate']!r}")
+        out["rate"] = given["rate"]
     if out["native_level"] is not None and (isinstance(out["native_level"], bool)
                                             or not isinstance(out["native_level"], int)):
         raise IngestError(f"column {name!r}: native_level must be a level number, not {out['native_level']!r}")

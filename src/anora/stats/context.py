@@ -27,6 +27,7 @@ class Variable:
     good: bool | None = None         # True: higher is better; False: worse; None: no direction
     count: bool | None = None        # a count (Poisson allowed); None: the viewer's rule, a key starting n_
     layer: str | None = None         # the project layer (build/layers/<layer>.parquet) holding it
+    rate: bool = False               # the codebook marks it a rate or share (no share of its total)
 
     def is_count(self) -> bool:
         return self.key.startswith("n_") if self.count is None else self.count

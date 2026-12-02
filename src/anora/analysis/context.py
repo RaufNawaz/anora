@@ -125,7 +125,7 @@ def _direction(v) -> bool | None:
 
 def _codebook_of(key: str, data: dict) -> dict[str, dict]:
     """A recipe's codebook fields per variable key, from its [[columns]] (anora.ingest.recipe:
-    name, label, unit, direction, count, population, year, native_level, caveat)."""
+    name, label, unit, direction, count, population, rate, year, native_level, caveat)."""
     cols = data.get("columns")
     if not isinstance(cols, list):
         return {}
@@ -273,7 +273,8 @@ def project_context(frame_dir, layers: dict[str, pd.DataFrame], codebook: dict[s
         cb = codebook.get(key) or {}
         have = [u for u in units if key in tables[u].columns]
         variables[key] = Variable(key, str(cb.get("label") or key), str(cb.get("group") or lk), have,
-                                  _direction(cb.get("direction")), bool(cb.get("count", False)), lk)
+                                  _direction(cb.get("direction")), bool(cb.get("count", False)), lk,
+                                  bool(cb.get("rate", False)))
         if cb.get("population"):
             expo.append(key)
 

@@ -43,6 +43,29 @@ Datasets (a project only; anora.ingest):
                                          person's verdict per row, saved in matches/<key>.tsv
     POST /api/datasets/{key}/import      replays the recipe with the saved verdicts; the checks
 
+Conjectures (a project only; anora.analysis, the viewer's "Test a conjecture"):
+
+    GET  /api/variables                  per unit level (finest first) its name and size; every variable
+                                         with its label, group, count, rate, good, layer and the levels it
+                                         exists at; groups, fe_at, expo, the transforms, the Conley cutoffs
+    POST /api/conjectures/check          {refused: the viewer's message, or null}: valid_spec, nothing run
+    POST /api/conjectures                a specification: 422 with valid_spec's message when it is refused,
+                                         else {job}: run in the background, one at a time, and logged
+    GET  /api/jobs/{id}                  {state: queued | running | done | failed, result, error, seconds}
+    GET  /api/analyses                   the log in order, each entry with its terms' names, its
+                                         Benjamini-Hochberg-adjusted p per hypothesis (hidden entries
+                                         counted), the codebook's caveats and its saved local runs
+    POST /api/analyses/{id}/hide         {hidden: true | false}: hidden from the list, still counted
+    GET  /api/analyses/{id}/code/{lang}  the generated Stata, R or Python as text (?download=1: a file)
+    GET  /api/tools                      Stata and Rscript found or not, where Anora looked, R packages
+                                         missing, and the Python modules the generated Python needs
+    POST /api/analyses/{id}/run/{lang}   {job}: run the generated code here (one at a time, 300 s limit)
+                                         and compare it with the entry to 1e-6; saved in
+                                         analyses/runs/<id>_<lang>.json
+
+The statistics Context is built once per project and again when anora.toml, the frame, a layer or a
+recipe changes (anora.analysis.jobs.ContextCache); each request works on its own copy.
+
 Every request that is not GET or HEAD passes the write guard (WriteGuard): an Origin header, when
 present, must be this server's own (http://127.0.0.1:<port> or http://localhost:<port>); the header
 X-Anora: 1 is required (a page elsewhere cannot send it without a CORS preflight, which this server
@@ -71,8 +94,9 @@ import tempfile
 import threading
 import webbrowser
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import numpy as np
 import pandas as pd
@@ -554,6 +578,171 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
         return JSONResponse(jsonable_encoder(table(guarded(rc.replay, proj, key))))
 
 
+CODE_SUFFIX = {"stata": "do", "r": "R", "python": "py"}
+
+
+def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> list[Callable[[], None]]:
+    """The conjecture endpoints (see the module's docstring). Returns what stops their job queues."""
+    import importlib.util
+
+    from anora.analysis import jobs as jb
+    from anora.analysis.context import resolve_level_keys
+    from anora.analysis.log import read_log, run_and_log, set_hidden
+    from anora.codegen.python import python_code
+    from anora.codegen.r import r_code
+    from anora.codegen.stata import stata_code
+    from anora.external import rscript_places, stata_places
+    from anora.stats.design import ensure_composite
+    from anora.stats.run import TF, bh, valid_spec
+
+    # Tests one at a time, and runs in Stata, R or Python one at a time, apart: a five-minute Stata
+    # run does not hold up the next test.
+    tests, runs = jb.Jobs("tests"), jb.Jobs("runs")
+    cache = jb.ContextCache(proj.folder) if proj is not None else None
+
+    def context():
+        if cache is None:
+            raise HTTPException(404, detail="conjectures belong to a project; this server is serving a frame folder")
+        try:
+            return cache.get()
+        except (ValueError, OSError) as e:
+            raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
+
+    def spec_of(body) -> dict:
+        if not isinstance(body, dict):
+            raise HTTPException(422, detail="not a conjecture spec")
+        return body
+
+    def entry(id_: int) -> dict:
+        context()
+        hit = next((e for e in read_log(proj.folder) if e.get("id") == id_), None)
+        if hit is None:
+            raise HTTPException(404, detail=f"no test #{id_} in the log")
+        return hit
+
+    def runnable(id_: int):
+        """The entry and a Context it can be regenerated from: refused when it did not run, or when
+        the data changed since (the code would carry other data than the estimates it ends with)."""
+        e = entry(id_)
+        ctx, _ = context()
+        if e.get("error"):
+            raise HTTPException(409, detail=f"test #{id_} did not run ({e['error']}), so it has no code")
+        if jb.current_data_id(proj.folder, ctx, e["spec"]) != e.get("dataId"):
+            raise HTTPException(409, detail=f"the data changed since test #{id_} was run; run it again for code "
+                                            "that matches its estimates")
+        if e["spec"].get("composite"):
+            ensure_composite(ctx, e["spec"]["composite"], e["spec"]["unit"])
+        return e, ctx
+
+    @app.get("/api/variables")
+    def variables(request: Request):
+        ctx, codebook = context()
+        keys = resolve_level_keys({lv: n for lv, n in index.frame.level_names.items()},
+                                  jb.settings(proj.folder)["level_keys"])
+        level_of = {k: lv for lv, k in keys.items()}
+        vs = sorted(ctx.variables.values(), key=lambda v: (v.label.lower(), v.key))
+        body = {
+            "units": [{"key": u, "name": ctx.unit1[u], "plural": ctx.unitn[u], "n": len(ctx.tables[u]),
+                       "level": level_of.get(u), "cuts": ctx.cuts_for(u)} for u in ctx.units],
+            "variables": [{"key": v.key, "label": v.label, "group": v.group, "count": v.is_count(), "rate": v.rate,
+                           "good": v.good, "layer": v.layer, "units": v.units,
+                           "caveat": str((codebook.get(v.key) or {}).get("caveat") or "")} for v in vs],
+            "groups": ctx.groups, "fe_at": ctx.fe_at, "expo": ctx.expo, "transforms": list(TF),
+            "min_df": ctx.min_df,
+        }
+        return tagged_response(request, json_tagged(body), "application/json")
+
+    @app.post("/api/conjectures/check")
+    def check(body: Annotated[Any, Body()]):
+        ctx, _ = context()
+        return {"refused": valid_spec(ctx, body)}
+
+    @app.post("/api/conjectures")
+    def conjecture(body: Annotated[Any, Body()]):
+        spec = spec_of(body)
+        ctx, _ = context()
+        msg = valid_spec(ctx, spec)
+        if msg is None and not (isinstance(spec.get("statement"), str) and spec["statement"].strip()):
+            msg = "Write the conjecture in words first: it is saved with the test."
+        if msg is not None:
+            raise HTTPException(422, detail=msg)
+
+        def work():
+            c, _ = cache.get()
+            e = run_and_log(proj.folder, c, spec)
+            if "refused" in e:
+                raise ValueError(e["refused"])
+            return {"id": e["id"], "error": e.get("error")}
+
+        return {"job": tests.submit("test", work)}
+
+    @app.get("/api/jobs/{job_id}")
+    def job(job_id: str):
+        j = tests.status(job_id) or runs.status(job_id)
+        if j is None:
+            raise HTTPException(404, detail=f"no job {job_id!r} (jobs are kept until the server stops)")
+        return JSONResponse(jsonable_encoder(jb._plain(j)))
+
+    @app.get("/api/analyses")
+    def analyses(request: Request):
+        ctx, codebook = context()
+        log = read_log(proj.folder)
+        b = bh(log)
+        views = [jb.entry_view(proj.folder, ctx, codebook, e, b["adjusted"]) for e in log]
+        body = {"entries": views, "m": b["m"], "runs": b["runs"], "hidden": b["hidden"], "n": len(log)}
+        return tagged_response(request, _tagged(_json_bytes(jb._plain(body))), "application/json")
+
+    @app.post("/api/analyses/{id_}/hide")
+    def hide(id_: int, body: Annotated[dict | None, Body()] = None):
+        context()
+        hidden = (body or {}).get("hidden", True)
+        if not isinstance(hidden, bool):
+            raise HTTPException(400, detail="hidden must be true or false")
+        try:
+            e = set_hidden(proj.folder, id_, hidden)
+        except KeyError:
+            raise HTTPException(404, detail=f"no test #{id_} in the log") from None
+        return {"id": e["id"], "hidden": bool(e.get("cleared"))}
+
+    @app.get("/api/analyses/{id_}/code/{lang}")
+    def code(id_: int, lang: str, download: bool = False):
+        gen = {"stata": stata_code, "r": r_code, "python": python_code}.get(lang)
+        if gen is None:
+            raise HTTPException(404, detail=f"no code in {lang!r}; the languages are stata, r and python")
+        e, ctx = runnable(id_)
+        headers = {"Content-Disposition": f'attachment; filename="anora_test_{id_}.{CODE_SUFFIX[lang]}"'} if download else {}
+        return Response(gen(ctx, e), media_type="text/plain; charset=utf-8", headers=headers)
+
+    @app.get("/api/tools")
+    def tools():
+        from anora.codegen.runlocal import r_missing
+        stata, rscript = jb.program("stata"), jb.program("r")
+        r_packages = ["sandwich", "lmtest"]   # what r_code loads
+        try:
+            missing = list(r_missing(rscript, tuple(r_packages))) if rscript else None
+        except (RuntimeError, OSError) as e:
+            missing, note = None, str(e)
+        else:
+            note = None
+        return {
+            "stata": {"found": stata is not None, "path": stata, "looked": stata_places()},
+            "r": {"found": rscript is not None, "path": rscript, "looked": rscript_places(), "packages": r_packages,
+                  "missing": missing, "note": note},
+            "python": {"found": True, "path": jb.program("python"),
+                       "missing": [m for m in ("numpy", "pandas", "statsmodels") if importlib.util.find_spec(m) is None]},
+            "timeout": jb.TIMEOUT,
+        }
+
+    @app.post("/api/analyses/{id_}/run/{lang}")
+    def run(id_: int, lang: str):
+        if lang not in jb.LANGS:
+            raise HTTPException(404, detail=f"cannot run {lang!r}; the languages are stata, r and python")
+        e, ctx = runnable(id_)
+        return {"job": runs.submit(f"run:{lang}", jb.run_local, proj.folder, ctx, e, lang)}
+
+    return [tests.shutdown, runs.shutdown]
+
+
 def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BODY_BYTES) -> FastAPI:
     """The FastAPI app for a project folder (holding anora.toml) or a bare frame folder written by
     `write_frame`.
@@ -584,7 +773,15 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     meta = frame_meta(frame)
     cache = KeyedCache()
 
-    app = FastAPI(title="Anora", docs_url=None, redoc_url=None, openapi_url=None)
+    stops: list[Callable[[], None]] = []
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        yield
+        for stop in stops:
+            stop()
+
+    app = FastAPI(title="Anora", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     # No gzip: the server is on 127.0.0.1, where compressing India's taluks (3.4 MB) took 0.17 s a
     # response against 0.003 s to send them as they are (measured with curl, 30 November 2026).
     app.add_middleware(CacheControl)
@@ -688,6 +885,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
                                "application/json")
 
     add_dataset_routes(app, proj, index, json_tagged)
+    stops.extend(add_analysis_routes(app, proj, index, json_tagged))
 
     dist = Path(web_dist) if web_dist is not None else DEFAULT_WEB_DIST
     if (dist / "index.html").is_file():

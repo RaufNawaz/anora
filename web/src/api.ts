@@ -107,6 +107,8 @@ export interface Codebook {
   count: boolean | null;
   population: boolean | null;
   native_level: number | null;
+  /** A rate or share (its total means nothing); absent until stated. */
+  rate?: boolean | null;
 }
 
 /** GET /api/datasets: one recipe, its match counts and its checks (null before the first import). */
@@ -147,7 +149,8 @@ export interface MatchRequest {
   key_column: string;
   by: "code" | "name";
   parent_column?: string;
-  columns?: string[];
+  /** Names, or a name with codebook fields (here: rate). */
+  columns?: (string | { name: string; rate?: boolean })[];
 }
 
 export type How = "exact_code" | "exact_name" | "confirmed" | "rejected" | "unmatched" | "ambiguous";
@@ -192,7 +195,7 @@ export const SERVER_DID_NOT_ANSWER =
 /** A request to the server. A failure is thrown as an Error whose message is for the reader: the
  * server's own detail, or its status, or SERVER_DID_NOT_ANSWER; never the request path, which is
  * written to the console instead. */
-async function request<T>(method: string, path: string, init: RequestInit = {}, timeoutMs: number | null = REQUEST_LIMIT_MS): Promise<T> {
+async function request<T>(method: string, path: string, init: RequestInit = {}, timeoutMs: number | null = REQUEST_LIMIT_MS, asText = false): Promise<T> {
   let r: Response;
   try {
     // A time limit, so a stalled answer ends in a message and "Try again" makes a new request.
@@ -213,7 +216,7 @@ async function request<T>(method: string, path: string, init: RequestInit = {}, 
     console.error(`${method} ${path}: ${r.status}: ${detail}`);
     throw new Error(detail);
   }
-  return (await r.json()) as T;
+  return (asText ? await r.text() : await r.json()) as T;
 }
 
 function get<T>(path: string, timeoutMs: number | null = REQUEST_LIMIT_MS): Promise<T> {
@@ -253,4 +256,92 @@ export const api = {
   verdict: (key: string, v: { source_key: string; source_parent: string; unit_id: string | null }) =>
     send<{ unresolved: number }>("PUT", `/api/datasets/${encodeURIComponent(key)}/verdicts`, { verdicts: [v] }),
   import: (key: string) => send<MatchTable>("POST", `/api/datasets/${encodeURIComponent(key)}/import`),
+  // Conjectures (src/anora/analysis; Conjecture.tsx, ResultCard.tsx, Log.tsx).
+  variables: () => get<Variables>("/api/variables"),
+  checkSpec: (spec: Spec) => send<{ refused: string | null }>("POST", "/api/conjectures/check", spec),
+  conjecture: (spec: Spec) => send<{ job: string }>("POST", "/api/conjectures", spec),
+  job: (id: string) => get<Job>(`/api/jobs/${encodeURIComponent(id)}`),
+  analyses: () => get<Analyses>("/api/analyses"),
+  hide: (id: number, hidden: boolean) => send<{ id: number; hidden: boolean }>("POST", `/api/analyses/${id}/hide`, { hidden }),
+  code: (id: number, lang: Lang) => request<string>("GET", codeUrl(id, lang), {}, REQUEST_LIMIT_MS, true),
+  tools: () => get<Tools>("/api/tools"),
+  runCode: (id: number, lang: Lang) => send<{ job: string }>("POST", `/api/analyses/${id}/run/${lang}`),
 };
+
+export function codeUrl(id: number, lang: Lang, download = false): string {
+  return `/api/analyses/${id}/code/${lang}${download ? "?download=1" : ""}`;
+}
+
+/** Ask after a job until it is done or failed (or `stop()` says the page no longer waits). */
+export async function pollJob(id: string, onTick: (j: Job) => void, stop: () => boolean = () => false): Promise<Job | null> {
+  for (;;) {
+    if (stop()) return null;
+    const j = await api.job(id);
+    if (stop()) return null;
+    onTick(j);
+    if (j.state === "done" || j.state === "failed") return j;
+    await new Promise((r) => setTimeout(r, 600));
+  }
+}
+
+// --- conjectures (the shapes of src/anora/server/app.py's /api/variables, /api/analyses) ---------
+
+export type Lang = "stata" | "r" | "python";
+/** A number from the log: JSON has no NaN or Infinity, so the server writes those as text. */
+export type Num = number | "NaN" | "Infinity" | "-Infinity" | null;
+
+export interface CjUnit { key: string; name: string; plural: string; n: number; level: number | null; cuts: number[] }
+export interface CjVariable {
+  key: string; label: string; group: string; count: boolean; rate: boolean; good: boolean | null;
+  layer: string | null; units: string[]; caveat: string;
+}
+export interface Variables {
+  units: CjUnit[]; variables: CjVariable[]; groups: Record<string, string[]>; fe_at: Record<string, string[]>;
+  expo: string[]; transforms: string[]; min_df: number;
+}
+export type Sign = "+" | "-" | "0";
+export interface SpecVar { key: string; tf: string; sign?: Sign | "" }
+export interface Spec {
+  statement: string; unit: string; y: SpecVar | null; x: SpecVar[]; c: SpecVar[]; model: "ols" | "poisson";
+  se: string; fe: string | null; exposure: string | null; weights: "contig" | "knn" | "h3"; k: number;
+  perms: number; mperms: number; seed: number; places: null; composite: null;
+}
+export interface Placebo { p: Num; pN: Num; pK: Num; R: number; Ix: Num; bw: Num; capped?: boolean }
+export interface Term {
+  key: string | null; tf: string; role: "const" | "x" | "c"; sign?: string; b: Num; seR: Num; seC: Num; pR: Num; pC: Num;
+  seK: Num[]; pK: Num[]; placebo: Placebo | null; pH: Num; loR: Num; hiR: Num; loC: Num; hiC: Num;
+}
+export interface Refit { n: number; b: Num[]; p: Num[] }
+export interface Frag {
+  lev: { h: Num; name: string; mean: Num };
+  top: { name: string; D: Num; fit: Refit | null };
+  drop?: { skipped?: string; id?: string; name?: string; level?: string; share?: Num; rule?: string; nDrop?: number; fit?: Refit | null };
+  lopo: { id: string; name: string; nDrop: number; fit: Refit | null }[];
+}
+export interface Moran { I: Num; EI: Num; z: Num; p: Num; method: string; w: string; iso?: number }
+export interface RunResult {
+  id: number; lang: Lang; program: string | null; ran: string; tolerance: number; ok: boolean; error?: string;
+  log_tail?: string; worst?: Num; problems?: string[]; n?: number; want_n?: number; seconds?: number;
+  terms?: { name: string; label: string; b: Num; se: Num; got_b: Num; got_se: Num; rel_b: Num; rel_se: Num }[];
+}
+export interface Entry {
+  id: number; ts: string; dataId: string | null; statement: string | null; spec: Spec; unit: string;
+  error?: string; cleared?: boolean; n: number; k: number; nMiss: number; nBad: number; model: string;
+  terms: Term[]; wald: { stat: Num; df1: number; df2?: Num; p: Num; kind: "F" | "chi2" } | null; few: boolean;
+  cuts: number[]; kappa: Num; nFe: number; nFeG: number; nZeroFe: number; G: number | null;
+  r2?: Num; adj?: Num; df?: number; dfP?: Num; pseudo?: Num; disp?: Num; iter?: number;
+  moran: Moran | null; frag: Frag | null;
+  names?: string[]; bh?: Num[]; y_name: string; caveats: { key: string; label: string; caveat: string }[];
+  stale: boolean; runs: Partial<Record<Lang, RunResult>>;
+}
+export interface Analyses { entries: Entry[]; m: number; runs: number; hidden: number; n: number }
+export interface Job {
+  id: string; kind: string; state: "queued" | "running" | "done" | "failed";
+  result: unknown; error: string | null; seconds: number | null; ahead: number;
+}
+export interface Tools {
+  stata: { found: boolean; path: string | null; looked: string[] };
+  r: { found: boolean; path: string | null; looked: string[]; packages: string[]; missing: string[] | null; note: string | null };
+  python: { found: boolean; path: string | null; missing: string[] };
+  timeout: number;
+}

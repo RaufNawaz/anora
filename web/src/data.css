@@ -79,6 +79,7 @@
 .data-form .choice { display: flex; align-items: center; gap: 6px; font-weight: 400; min-height: 28px; margin: 0; }
 .data-form .choice input { margin: 0; accent-color: var(--link); width: 16px; height: 16px; }
 .data-form .field .note { margin: 4px 0 0; }
+.data-form .rate-choice { margin-left: 22px; min-height: 24px; font-size: var(--fs-sm); }
 
 /* The preview and the exact matches: booktabs, the figures in the controls' face. */
 .preview-wrap { overflow-x: auto; margin-bottom: 4px; }
