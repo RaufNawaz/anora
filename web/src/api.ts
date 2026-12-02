@@ -469,6 +469,8 @@ export interface Exploration {
   unit: string; units: string; n_units: number; note: string; x: ExploreVar; y?: ExploreVar; pairs?: ExplorePair[];
   n_pairs?: number; r?: number | null; rho?: number | null;
   binned?: ExploreBin[]; binned_controls?: { key: string; tf: string; label: string }[]; binned_n?: number;
+  /** r of x and y each residualised on the binned scatter's controls (Stata's pcorr); null without controls. */
+  partial_r?: number | null;
   between?: { group: string; name: string; plural: string; G: number; n: number; share: number }[];
 }
 export interface Power {

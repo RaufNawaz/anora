@@ -196,6 +196,14 @@ def test_explore_carries_the_binned_scatter(built):
     r = ex.explore(ctx, sp.FINE_KEY, "n_shrines", "log1p", "welfare", c=[("lights", "none")])
     assert r["binned"] and r["binned_controls"][0]["key"] == "lights" and r["binned_n"] <= r["n_pairs"]
     assert "binned" not in ex.explore(ctx, sp.FINE_KEY, "welfare")
+    import statsmodels.api as sm  # pcorr's identity: partial r = t / sqrt(t² + df)
+    p = {q["id"]: q for q in r["pairs"]}
+    li = dict(zip(ctx.tables[sp.FINE_KEY].ids, ex.column(ctx, sp.FINE_KEY, "lights", "none"), strict=True))
+    ids = [i for i in p if li[i] is not None]
+    fit = sm.OLS([p[i]["y"] for i in ids], np.column_stack([np.ones(len(ids)), [p[i]["x"] for i in ids], [li[i] for i in ids]])).fit()
+    t = fit.tvalues[1]
+    assert r["partial_r"] == pytest.approx(t / np.sqrt(t * t + fit.df_resid), rel=1e-9)
+    assert ex.explore(ctx, sp.FINE_KEY, "n_shrines", "log1p", "welfare")["partial_r"] is None
 
 
 def test_correlogram(built):

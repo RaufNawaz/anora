@@ -150,7 +150,8 @@ def between(ctx: Context, unit: str, vals: list[float | None]) -> list[dict]:
 
 def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None = None, tf_y: str = "none",
             c: list[tuple[str, str]] | None = None) -> dict:
-    """c: controls (key, transform) for the binned scatter only; the pairs, r and rho stay unadjusted."""
+    """c: controls (key, transform) for the binned scatter and the partial r (Stata's pcorr: r of x and y each
+    residualised on the controls, over the units with every value); the pairs, r and rho stay unadjusted."""
     t = ctx.tables.get(unit)
     xs = column(ctx, unit, x, tf_x)
     out = {"unit": unit, "units": ctx.unitn.get(unit, unit), "n_units": len(t.ids), "note": NOTE,
@@ -171,7 +172,18 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
                   "n_pairs": len(both), "r": r, "rho": rho,
                   "binned": binned(px[full], py[full], W) if len(full) >= 4 else [],
                   "binned_controls": [{"key": k, "tf": tf, "label": ctx.variables[k].label} for k, tf in c or []],
-                  "binned_n": len(full)}
+                  "binned_n": len(full), "partial_r": _partial_r(px[full], py[full], W) if cs else None}
+
+
+def _partial_r(x, y, W) -> float | None:
+    """r of x and y after each is residualised on [1, W]; None without at least 3 residual df or variation."""
+    n = len(x)
+    Z = np.column_stack([np.ones(n), W])
+    if n - np.linalg.matrix_rank(Z) < 3:
+        return None
+    ex_, ey = (v - Z @ np.linalg.lstsq(Z, v, rcond=None)[0] for v in (np.asarray(x, float), np.asarray(y, float)))
+    d = math.sqrt(float(ex_ @ ex_) * float(ey @ ey))
+    return float(ex_ @ ey) / d if d > 1e-12 * max(1.0, float(x @ x), float(y @ y)) else None
 
 
 MAX_CORR = 30

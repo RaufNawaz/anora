@@ -569,7 +569,8 @@ function binsText(d: Exploration): string {
   const ctl = d.binned_controls ?? [];
   const yn = termName(d.y!.label, d.y!.tf);
   return `Diamonds: the mean of ${yn} in each of ${d.binned!.length} bins of equal count along the x axis`
-    + (ctl.length ? `, adjusted for ${ctl.map((c) => termName(c.label, c.tf)).join(", ")} as Cattaneo et al. (2024) do: one regression of y on the bins and the controls, the controls at their mean (${count(d.binned_n ?? 0)} ${d.units} with every value).` : ".");
+    + (ctl.length ? `, adjusted for ${ctl.map((c) => termName(c.label, c.tf)).join(", ")} as Cattaneo et al. (2024) do: one regression of y on the bins and the controls, the controls at their mean (${count(d.binned_n ?? 0)} ${d.units} with every value).`
+      + (d.partial_r != null ? ` Partial r given them: ${minus(fn(d.partial_r, 3))} (x and y each with the controls' linear part removed).` : "") : ".");
 }
 
 function saveLisa(d: Lisa) {
