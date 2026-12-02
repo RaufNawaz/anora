@@ -243,6 +243,17 @@ export function LmTestsPart(props: { e: Entry }) {
           ))}</tbody>
         </table>
       </div>
+      {d.others.length > 0 && (
+        <div className="cj-table-wrap">
+          <table className="cj-table">
+            <caption className="note">p under other neighbours (the tests can favour a different process when the neighbours change)</caption>
+            <thead><tr><th scope="col">Test</th>{d.others.map((o) => <th key={o.w} scope="col">{capitalise(o.w)}</th>)}</tr></thead>
+            <tbody>{LM_ROWS.map(([k, t]) => (
+              <tr key={k}><th scope="row">{t}</th>{d.others.map((o) => <td key={o.w} className="num">{fp(o.tests[k].p)}</td>)}</tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
       <p className="note">Anselin et al. (1996), as GeoDa, spreg and spdep report them: {d.w}, row-standardised
         {d.isolates ? `, ${count(d.isolates)} without a neighbour` : ""}. The robust forms hold when the other
         process is also present; together they suggest a spatial lag or error model to try. They estimate none, and

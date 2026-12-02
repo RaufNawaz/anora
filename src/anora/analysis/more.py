@@ -74,9 +74,14 @@ def units_of(project_dir, ctx: Context, e: dict) -> dict:
                        {"idx": d["idx"], "y": d["y"], "fitted": F["fitted"], "resid": F["resid"]})
 
 
+ALT_WEIGHTS = ({"weights": "contig"}, {"weights": "knn", "k": 4}, {"weights": "knn", "k": 6}, {"weights": "knn", "k": 8})
+
+
 def lm_of(ctx: Context, e: dict) -> dict:
     """The Lagrange multiplier tests for a spatial lag or error process (anora.spatial.lmtests) of an OLS test,
-    refitted on its own units and weights. ValueError for a Poisson test or one that cannot be refitted."""
+    refitted on its own units and weights; at a polygon level also under each of ALT_WEIGHTS ("others"), since
+    which process the tests favour can move with the neighbours chosen. ValueError for a Poisson test or one
+    that cannot be refitted."""
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the LM tests for spatial dependence are for OLS; this test is Poisson")
@@ -86,8 +91,15 @@ def lm_of(ctx: Context, e: dict) -> dict:
         raise ValueError(d["error"])
     nbw = neighbours(ctx, s, s["unit"], d["idx"])
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    others = []
+    if s["unit"] != "hex":
+        for alt in ALT_WEIGHTS:
+            o = neighbours(ctx, {**s, **alt}, s["unit"], d["idx"])
+            if o["w"] != nbw["w"]:
+                others.append({"w": o["w"], "isolates": sum(1 for a in o["nb"] if not a),
+                               "tests": lm_tests(d["y"], X, o["nb"])})
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "k": d["k"], "w": nbw["w"],
-            "isolates": sum(1 for a in nbw["nb"] if not a), "tests": lm_tests(d["y"], X, nbw["nb"])}
+            "isolates": sum(1 for a in nbw["nb"] if not a), "tests": lm_tests(d["y"], X, nbw["nb"]), "others": others}
 
 
 def std_resid(resid: list) -> list:

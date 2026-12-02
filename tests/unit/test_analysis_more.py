@@ -93,6 +93,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["n"] == 36 and set(d["tests"]) == {"lm_error", "lm_lag", "rlm_error", "rlm_lag", "sarma"}
+    assert [o["w"] for o in d["others"]] == [f"{k} nearest centroids" for k in (4, 6, 8)]    # the test's own: contiguity
     # LM error is (S0 I)^2 / T with the logged Moran's I of the residuals (row-standardised, S0 = n - isolates)
     e = next(x for x in read_log(root) if x["id"] == i)
     nb = c.get(f"/api/analyses/{i}/units").json()                     # same units, in fit order

@@ -5,8 +5,9 @@
                                          the residual and the residual over their SD (the residual map's
                                          colour); level is the frame level (null for hexagons)
     GET  /api/analyses/{id}/lm           {id, unit, n, k, w, isolates, tests: {lm_error, lm_lag, rlm_error,
-                                         rlm_lag, sarma: {stat, df, p}}}: the LM tests for a spatial lag or
-                                         error process (anora.spatial.lmtests); 409 for a Poisson test
+                                         rlm_lag, sarma: {stat, df, p}}, others: [{w, isolates, tests}]}: the
+                                         LM tests for a spatial lag or error process (anora.spatial.lmtests),
+                                         and at a polygon level under other neighbours; 409 for Poisson
     POST /api/analyses/{id}/every-unit   {job}: the test at every unit where it can run, each logged as a
                                          re-run (maupOf = id) and counted in Benjamini-Hochberg; the job's
                                          result is {of, ids, rows, note}

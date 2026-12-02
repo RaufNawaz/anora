@@ -469,7 +469,8 @@ export interface PlanView { plan: Plan | null; state: PlanState; pending: string
 export interface PlanEvent { event: string; ts: string; by: string; hash: string; plan_sha256: string; n_planned: number }
 export interface Flag { key: string; severity: "warning" | "note"; term: string; text: string }
 export interface LmTest { stat: Num; df: number; p: Num }
-export interface LmTests { id: TestId; unit: string; n: number; k: number; w: string; isolates: number; tests: Record<"lm_error" | "lm_lag" | "rlm_error" | "rlm_lag" | "sarma", LmTest> }
+export interface LmTests { id: TestId; unit: string; n: number; k: number; w: string; isolates: number; tests: LmSet; others: { w: string; isolates: number; tests: LmSet }[] }
+export type LmSet = Record<"lm_error" | "lm_lag" | "rlm_error" | "rlm_lag" | "sarma", LmTest>
 export interface Residuals { unit: string; level: number | null; n: number; ids: string[]; y: Num[]; fitted: Num[]; resid: Num[]; std: Num[] }
 export interface EveryRow {
   unit: string; name: string; level: number | null; id: TestId | null; as_tested: boolean; skipped: string | null;
