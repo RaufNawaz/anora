@@ -180,6 +180,7 @@ def grade(course_dir, submission, project_dir=None, ctx=None) -> dict:
             rows = [vf.check_files(root), vf.check_chain(root, None)]
             path = root / "results" / "log.jsonl"
             log = read_log_file(path) if path.is_file() else []
+            hashes = _line_hashes(path)
     except vf.VerifyError as e:
         raise CourseError(str(e)) from None
     except (OSError, ValueError) as e:
@@ -189,15 +190,40 @@ def grade(course_dir, submission, project_dir=None, ctx=None) -> dict:
     if failed:
         tasks = [t | {"got": 0} for t in tasks]
     return {"submission": Path(submission).name, "authors": sorted({str(e.get("by")) for e in log if e.get("by")}),
-            "verified": not failed, "failed": failed, "tasks": tasks,
+            "hashes": hashes, "verified": not failed, "failed": failed, "tasks": tasks,
             "points": sum(t["got"] for t in tasks), "max": sum(t["max"] for t in tasks)}
+
+
+def _line_hashes(path: Path) -> list[str]:
+    """Each test line's hash (the header left out: every log's header differs only by its author and time)."""
+    if not path.is_file():
+        return []
+    out = []
+    for x in path.read_text(encoding="utf-8").splitlines():
+        if '"type":"test"' in x and x.rstrip().endswith('"}') and '"hash":"' in x:
+            out.append(x.rstrip()[-66:-2])
+    return out
+
+
+def shared(results: list[dict]) -> dict[str, list[str]]:
+    """{submission: the other submissions holding one of its logged tests, line for line}. Two students' logs are
+    chained from different headers, so a shared test line means one log was copied from the other."""
+    seen: dict[str, set[str]] = {}
+    for r in results:
+        for h in r.get("hashes", []):
+            seen.setdefault(h, set()).add(r["submission"])
+    out: dict[str, set[str]] = {}
+    for subs in seen.values():
+        for s in subs:
+            out.setdefault(s, set()).update(subs - {s})
+    return {k: sorted(v) for k, v in out.items() if v}
 
 
 def not_graded(c: dict, submission, why: str) -> dict:
     """The gradebook row of a submission that could not be opened or read."""
     tasks = [{"task": t["id"], "max": t.get("points", 1), "got": 0, "test": None, "result": "missing",
               "detail": "not graded"} for t in c["task"]]
-    return {"submission": Path(submission).name, "authors": [], "verified": False,
+    return {"submission": Path(submission).name, "authors": [], "hashes": [], "verified": False,
             "failed": [{"check": "open", "result": "FAIL", "detail": why}], "tasks": tasks, "points": 0,
             "max": sum(t["max"] for t in tasks)}
 
@@ -211,12 +237,15 @@ def _cell(v) -> str:
 def gradebook(c: dict, results: list[dict]) -> str:
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
-    w.writerow(["submission", "authors", "verified", "points", "max", *[t["id"] for t in c["task"]], "failed checks"])
+    same = shared(results)
+    w.writerow(["submission", "authors", "verified", "points", "max", *[t["id"] for t in c["task"]], "failed checks",
+                "shares logged tests with"])
     for r in results:
         w.writerow([_cell(x) for x in (r["submission"], " ".join(r["authors"]), "yes" if r["verified"] else "no",
                                        f"{r['points']:g}", f"{r['max']:g}",
                                        *[f"{t['result']}: {t['detail']}" for t in r["tasks"]],
-                                       "; ".join(f"{f['check']}: {f['detail']}" for f in r["failed"]))])
+                                       "; ".join(f"{f['check']}: {f['detail']}" for f in r["failed"]),
+                                       " ".join(same.get(r["submission"], [])))])
     return out.getvalue()
 
 

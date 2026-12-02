@@ -1155,6 +1155,8 @@ def cmd_course(args) -> int:
                 + ("" if r["verified"] else f"; NOT VERIFIED ({len(r['failed'])} check(s) failed), so not graded"))
             for t in r["tasks"]:
                 say(f"  {t['task']}: {t['result']}; {t['detail']}")
+        for sub_, others in cs.shared(results).items():
+            say(f"{sub_} holds logged tests identical, line for line, to {', '.join(others)}'s: one log was copied.")
         if args.out:
             say(f"Written: {proj.write_text(Path(args.out), cs.gradebook(c, results))}")
     return EXIT_OK

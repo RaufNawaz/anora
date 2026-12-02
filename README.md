@@ -11,7 +11,7 @@ analysis log; paper outputs; map figures; pre-registration; referee rounds; a co
 sheet; replication packages that a referee can check with one command; an Explore view (distributions and
 scatters, the outcome blinded); teaching packs graded by referee mode.
 
-To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). The Python scripting API:
+To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teaching a course: [docs/TEACHING.md](docs/TEACHING.md). The Python scripting API:
 [docs/API.md](docs/API.md). The plan and its decisions: [PLAN.md](PLAN.md).
 
 ## Commands

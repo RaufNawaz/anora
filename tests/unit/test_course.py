@@ -114,10 +114,14 @@ def test_cli_gradebook(built, course, tmp_path, capsys):
     out = tmp_path / "grades.csv"
     junk = tmp_path / "not-a-package.txt"
     junk.write_text("=HYPERLINK(1)", encoding="utf-8")
-    assert cli.main(["course", "grade", str(course), str(built[1]), str(junk), "--project", str(built[0]),
+    zp = built[1].with_name("pkg.zip")                  # the same package twice: a copied log
+    assert cli.main(["course", "grade", str(course), str(built[1]), str(junk), str(zp), "--project", str(built[0]),
                      "--out", str(out)]) == 0
     rows = list(csv.DictReader(io.StringIO(out.read_text(encoding="utf-8"))))
     assert rows[0]["verified"] == "yes" and rows[0]["points"] == "2" and rows[0]["t1"].startswith("met")
     assert rows[1]["verified"] == "no" and rows[1]["points"] == "0" and "neither a folder" in rows[1]["failed checks"]
-    assert "2 of 2" in capsys.readouterr().out
+    assert rows[0]["shares logged tests with"] == "pkg.zip" and rows[2]["shares logged tests with"] == "pkg"
+    assert rows[1]["shares logged tests with"] == ""
+    said = capsys.readouterr().out
+    assert "2 of 2" in said and "one log was copied" in said
     assert cs._cell("=1+1") == "'=1+1" and cs._cell("-x") == "'-x" and cs._cell("ok") == "ok"
