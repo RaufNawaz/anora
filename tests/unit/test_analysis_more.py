@@ -727,6 +727,12 @@ def test_spatial_lag_refit(built, se):
     assert r["moran"]["lag"] == resid_moran(y1 - ref["rho"] * _lag(W1, y1) - X1 @ np.asarray(ref["b"]), nb1)
     assert r["moran"]["slx"]["I"] == pytest.approx(resid_moran(m.resid, nb1)["I"], rel=1e-9)
     assert 0 < r["moran"]["error"]["p"] <= 1 and r["moran"]["ols"]["perms"] == 999
+    # Spatial Durbin: the lag model on [X, W x] (spreg's slx_lags=1; tests/unit/test_spatial_lag.py checks that)
+    rd = gm_lag(y1, Xs, nb1, robust=se != "classical")
+    sd = r["sdm"]
+    assert sd["rho"] == rd["rho"] and sd["terms"][0]["b"] == rd["b"][1] and sd["terms"][0]["theta"] == rd["b"][2]
+    assert sd["terms"][0]["total"] == (None if abs(rd["rho"]) >= 1 else pytest.approx((rd["b"][1] + rd["b"][2]) / (1 - rd["rho"])))
+    assert "I" in r["moran"]["sdm"]
     with pytest.raises(ValueError, match="Poisson"):
         more.lag_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
     from anora.spatial.ml import ml_lag

@@ -4,7 +4,8 @@ The spatial lag model y = rho W y + X b + e by spatial two-stage least squares (
 PySAL spreg's GM_Lag fits it with its defaults: W row-standardised (an isolate keeps a zero row), W y instrumented
 by W X (the regressors' lags, the constant left out), the standard errors homoskedastic (sigma² = e'e / n) or
 White's (HC0, spreg's robust="white"), z-tests. With |rho| < 1, b / (1 - rho) is the average change in y per unit
-of x once the feedback through neighbours is counted (spreg's "simple" total, LeSage and Pace 2009).
+of x once the feedback through neighbours is counted (spreg's "simple" total, LeSage and Pace 2009). The Spatial
+Durbin model is this on [X, W x]: spreg's slx_lags=1 gives the same fit (its instruments W² x span the same space).
 
 The spatial error model y = X b + u, u = lambda W u + e, as spreg's GM_Error: lambda from Kelejian and Prucha's
 (1999) three moments of the OLS residuals (minimised here to the end, spreg stops its L-BFGS-B earlier, so they

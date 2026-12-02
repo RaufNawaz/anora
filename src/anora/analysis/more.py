@@ -130,7 +130,9 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     method "ml" fits the lag and error models by maximum likelihood instead (anora.spatial.ml; spreg's ML_Lag and
     ML_Error, GeoDa's), homoskedastic, with each model's log likelihood and AIC beside OLS's. moran: Moran's I of
     each model's residuals (the error model's after filtering by lambda) with a permutation p (anora.spatial.lag),
-    whether the spatial dependence is left in them.
+    whether the spatial dependence is left in them. sdm: the Spatial Durbin model, the lag model with W x added
+    (spreg's GM_Lag or ML_Lag with slx_lags=1): rho, each term's b and theta, and (b + theta) / (1 - rho), or why
+    it failed.
     Not logged. ValueError for a Poisson test, no neighbours, a bad method, or a fit that fails."""
     s = e["spec"]
     if method not in ("gm", "ml"):
@@ -184,6 +186,21 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         slx = {"df": Fs["dfP"]}
     except ValueError as x:
         slx = {"error": str(x)}
+    try:                                               # Spatial Durbin: the lag model on [X, W x]
+        Xd = np.column_stack([X, *wx(d)])
+        rd = ml_lag(yv, Xd, nbw["nb"]) if ml else gm_lag(yv, Xd, nbw["nb"], robust=robust)
+        Vd, kd, nt = np.asarray(rd["V"]), Xd.shape[1], len(terms)
+        sdm = {"rho": rd["rho"], "se_rho": float(np.sqrt(max(Vd[kd, kd], 0.0))), "p_rho": rd["p"][kd], "terms": [
+            {"b": rd["b"][j], "se": float(np.sqrt(max(Vd[j, j], 0.0))), "p": rd["p"][j],
+             "theta": rd["b"][k + j - 1], "se_theta": float(np.sqrt(max(Vd[k + j - 1, k + j - 1], 0.0))),
+             "p_theta": rd["p"][k + j - 1],
+             "total": (rd["b"][j] + rd["b"][k + j - 1]) / (1 - rd["rho"]) if abs(rd["rho"]) < 1 else None}
+            for j in range(1, nt + 1)]}
+        if ml:
+            sdm.update(ll=rd["ll"], aic=-2 * rd["ll"] + 2 * (kd + 1))
+        moran["sdm"] = resid_moran(yv - rd["rho"] * _lag(Wr, yv) - Xd @ np.asarray(rd["b"]), nbw["nb"])
+    except ValueError as x:
+        sdm = {"error": str(x)}
     fit = {}
     if ml:                                             # log likelihoods and AIC (GeoDa's), OLS's from its residuals
         eo = yv - X @ np.linalg.lstsq(X, yv, rcond=None)[0]
@@ -193,7 +210,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "w": nbw["w"], "method": method,
             "isolates": sum(1 for a in nbw["nb"] if not a), "robust": robust, "clustered": d["cl"] is not None,
             "rho": rho, "se_rho": float(np.sqrt(max(Vl[k, k], 0.0))), "p_rho": r["p"][k], "terms": rows,
-            "spatial_error": err, "slx": slx, "moran": moran, **fit}
+            "spatial_error": err, "slx": slx, "sdm": sdm, "moran": moran, **fit}
 
 
 def correlogram_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> dict:

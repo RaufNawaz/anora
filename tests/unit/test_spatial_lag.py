@@ -51,6 +51,24 @@ def test_maximum_likelihood_matches_spreg():
         ml_lag(np.zeros(big), np.ones((big, 1)), [[] for _ in range(big)])
 
 
+def test_spatial_durbin_is_the_lag_model_with_w_x():
+    """spreg's GM_Lag and ML_Lag with slx_lags=1 are the lag model on [1, X, W X] (instruments W² X in GM)."""
+    from anora.spatial.lmtests import _lag, _row_std
+    n = len(REF["y"])
+    X0 = np.array(REF["X"])
+    Wr = _row_std(REF["nb"], n)
+    X = np.column_stack([np.ones(n), X0, *[_lag(Wr, X0[:, j]) for j in range(X0.shape[1])]])
+    for robust, key in ((False, "sdm_gm"), (True, "sdm_white")):
+        r = gm_lag(REF["y"], X, REF["nb"], robust=robust)
+        assert [*r["b"], r["rho"]] == pytest.approx(REF[key]["betas"], rel=1e-10)
+        assert np.array(r["V"]) == pytest.approx(np.array(REF[key]["vm"]), rel=1e-9)
+    m = ml_lag(REF["y"], X, REF["nb"])
+    assert [*m["b"], m["rho"]] == pytest.approx(REF["sdm_ml"]["betas"], abs=1e-7)
+    k = X.shape[1] + 1
+    assert np.array(m["V"]) == pytest.approx(np.array(REF["sdm_ml"]["vm"])[:k, :k], abs=1e-8)
+    assert m["ll"] == pytest.approx(REF["sdm_ml"]["ll"], abs=1e-6)
+
+
 def test_refusals():
     n = 10
     X = np.column_stack([np.ones(n), np.arange(n, dtype=float)])

@@ -714,7 +714,9 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
           {ml ? " Lower AIC is the better fit after a penalty for each parameter." : ""}
           {err.at_bound ? " λ sits at its bound of ±0.99, so the error model does not fit these data well." : ""}</>
           : ` The spatial error model could not be fitted: ${"error" in d.spatial_error ? d.spatial_error.error : ""}.`}
-        {" "}The LM tests above say which of the two the residuals point to. Not logged.</p>
+        {" "}The LM tests above say which of the two the residuals point to.
+        {Math.abs(d.rho) >= 1 ? " ρ lies outside (−1, 1), where the lag model has no stable solution: the neighbours’ averages are weak instruments for these data, so read it as not fitted." : ""}
+        {" "}Not logged.</p>
       {"df" in d.slx ? (
         <div className="cj-table-wrap">
           <table className="cj-table">
@@ -728,8 +730,28 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
           </table>
         </div>
       ) : <p className="note">SLX could not be fitted: {d.slx.error}.</p>}
+      {"rho" in d.sdm ? (
+        <div className="cj-table-wrap">
+          <table className="cj-table">
+            <caption className="note">Spatial Durbin: the spatial lag model with each variable’s neighbour average added (as spreg’s
+              {ml ? " ML_Lag" : " GM_Lag"} with slx_lags=1), ρ = {fn(d.sdm.rho, 3)} ({fn(d.sdm.se_rho, 3)}), p {fp(d.sdm.p_rho)}
+              {d.sdm.ll !== undefined ? `; log likelihood ${fn(d.sdm.ll, 1)}, AIC ${fn(d.sdm.aic, 1)}` : ""}</caption>
+            <thead><tr><th scope="col">Variable</th><th scope="col">Own value</th><th scope="col">p</th><th scope="col">Neighbours’ average</th>
+              <th scope="col">p</th><th scope="col">Both with feedback, (b + θ) / (1 − ρ)</th></tr></thead>
+            <tbody>{d.sdm.terms.map((t, i) => {
+              const v = d.terms[i]!;
+              return (
+                <tr key={`sdm-${v.role}-${v.key}-${v.tf}`}><th scope="row">{termName(props.label(v.key), v.tf)}</th>
+                  <td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td><td className="num">{fp(t.p)}</td>
+                  <td className="num">{fn(t.theta, 3)} ({fn(t.se_theta, 3)})</td><td className="num">{fp(t.p_theta)}</td>
+                  <td className="num">{t.total === null ? "—" : fn(t.total, 3)}</td></tr>);
+            })}</tbody>
+          </table>
+          {Math.abs(d.sdm.rho) >= 1 && <p className="note">ρ lies outside (−1, 1): the Spatial Durbin model is not identified well by these data.</p>}
+        </div>
+      ) : <p className="note">The Spatial Durbin model could not be fitted: {d.sdm.error}.</p>}
       <p className="note">Moran’s I of the residuals, under the same W{d.moran.ols?.perms
-        ? ` (p from ${count(d.moran.ols.perms)} permutations, one-sided for positive dependence)` : " (too many units for permutation p values)"}: {([["ols", "OLS"], ["lag", "spatial lag"], ["error", "spatial error, after filtering by λ"], ["slx", "SLX"]] as const)
+        ? ` (p from ${count(d.moran.ols.perms)} permutations, one-sided for positive dependence)` : " (too many units for permutation p values)"}: {([["ols", "OLS"], ["lag", "spatial lag"], ["error", "spatial error, after filtering by λ"], ["slx", "SLX"], ["sdm", "Spatial Durbin"]] as const)
           .filter(([k]) => d.moran[k]?.I != null)
           .map(([k, name]) => `${name} ${fn(d.moran[k]!.I, 3)}${d.moran[k]!.p != null ? ` (p ${fp(d.moran[k]!.p)})` : ""}`).join("; ")}.
         A model that took up the spatial dependence leaves an I near 0.</p>
