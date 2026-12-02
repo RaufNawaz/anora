@@ -124,6 +124,7 @@ from anora.frame.display import (  # noqa: F401 - re-exported for callers and te
 from anora.frame.io import FILES, META_FILE, frame_meta, read_frame
 from anora.frame.model import Frame
 from anora.server.analysis_more import add_more_analysis_routes
+from anora.server.export_routes import add_export_routes
 
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 DEFAULT_PORT = 8750
@@ -888,6 +889,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     add_dataset_routes(app, proj, index, json_tagged)
     stops.extend(add_analysis_routes(app, proj, index, json_tagged))
     stops.extend(add_more_analysis_routes(app, proj.folder if proj is not None else None))
+    add_export_routes(app, path)
 
     dist = Path(web_dist) if web_dist is not None else DEFAULT_WEB_DIST
     if (dist / "index.html").is_file():

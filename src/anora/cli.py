@@ -20,6 +20,9 @@
                                           run logged test ID's generated code on this machine (300 s
                                           limit) and compare it with the test's estimates to 1e-6; the
                                           result is saved in analyses/runs/<ID>_<lang>.json
+    anora export [--project DIR] OUT_DIR [--zip]
+                                          write a replication package (README, data, code, results; see
+                                          anora.export) into OUT_DIR, new or empty; --zip also OUT_DIR.zip
 
 Exit codes: 0 done; 1 a frame check FAILed (the frame is still written, to be inspected), or a
 dataset check FAILed (an unresolved key, two rows on one unit, a cell that is not a number: its
@@ -587,6 +590,21 @@ def cmd_run(args) -> int:
     return EXIT_FAIL
 
 
+def cmd_export(args) -> int:
+    from anora.export import build_package, manifest, plan
+    p = _project(args)
+    pl = plan(p.folder)          # once: building the project's Context can take a while
+    out = build_package(p.folder, Path(args.out_dir), make_zip=args.zip, _plan=pl)
+    m = manifest(p.folder, _plan=pl)
+    say(f"Replication package written to {out} ({_count(len(m['included']), 'file')})"
+        + (f" and {out.with_name(out.name + '.zip')}" if args.zip else ""))
+    if m["excluded"]:
+        say("Left out:")
+        for x in m["excluded"]:
+            say(f"  {x['what']}: {x['why']}")
+    return EXIT_OK
+
+
 def cmd_open(args) -> int:
     from anora.frame.io import META_FILE
     p = _project(args)
@@ -684,6 +702,10 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("analysis_id", type=int, help="the test's number in the analysis log")
     r.add_argument("--lang", required=True, choices=["stata", "r", "python"])
     r.set_defaults(func=cmd_run)
+    x = with_project(sub.add_parser("export", help="write a replication package: README, data, code, results"))
+    x.add_argument("out_dir", help="the folder to write (new or empty)")
+    x.add_argument("--zip", action="store_true", help="also write OUT_DIR.zip holding the folder")
+    x.set_defaults(func=cmd_export)
     o = with_project(sub.add_parser("open", help="start the local server on the frame"))
     o.add_argument("--port", type=int, default=None)
     o.add_argument("--no-browser", action="store_true", help="do not open a browser")
