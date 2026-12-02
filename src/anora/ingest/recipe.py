@@ -3,9 +3,10 @@
     recipes/<key>.toml          the source file (name, SHA-256, format, rows), how its keys are matched
                                 (level, key column, by code or name, parent-name column) and each value
                                 column with its codebook fields, empty when not given
-    matches/<key>.tsv           source_key, source_parent, unit_id, unit_name, how, decided: one row per
-                                distinct key (and parent) in the file; `how` is exact_code, exact_name,
-                                confirmed, rejected, unmatched or ambiguous
+    matches/<key>.tsv           source_key, source_parent, unit_id, unit_name, how, decided, by: one row
+                                per distinct key (and parent) in the file; `how` is exact_code,
+                                exact_name, confirmed, rejected, unmatched or ambiguous; `by` the author
+                                (anora.author) who decided it ("" in a file written before it existed)
     checks/<key>.csv            the import's checks, in the frame checks' format
     build/layers/<key>.parquet  unit_id and the value columns, one row per matched unit; written only
                                 when no check FAILs (and removed when one does)
@@ -38,6 +39,7 @@ import pandas as pd
 
 from anora import fetch
 from anora import project as proj
+from anora.author import author
 from anora.frame.checks import FAIL, PASS, _listed, _n, _row, any_failed, read_checks, write_checks
 from anora.ingest import match as m
 from anora.ingest.table import (
@@ -52,7 +54,7 @@ from anora.ingest.table import (
     sheet_names,
 )
 
-MATCH_COLUMNS = ["source_key", "source_parent", "unit_id", "unit_name", "how", "decided"]
+MATCH_COLUMNS = ["source_key", "source_parent", "unit_id", "unit_name", "how", "decided", "by"]
 TEXT_FIELDS = ("label", "unit", "direction", "year", "caveat")
 # Written only once stated (as rate is), so a recipe written before they existed reads back unchanged:
 # modelled (true: the value is estimated, not measured on the unit) and method (how it was made).
@@ -212,14 +214,16 @@ def read_matches(project: proj.Project, key: str) -> dict[tuple[str, str], dict]
         return {}
     with path.open("r", encoding="utf-8", newline="") as f:
         rows = list(csv.reader(f, delimiter="\t"))
-    if not rows or rows[0] != MATCH_COLUMNS:
+    # A file written before `by` existed has every column but it: read as by "".
+    if not rows or rows[0] not in (MATCH_COLUMNS, MATCH_COLUMNS[:-1]):
         raise IngestError(f"{path}: the header must be {MATCH_COLUMNS}; it is {rows[0] if rows else []}")
+    head = rows[0]
     out = {}
     for i, r in enumerate(rows[1:], start=2):
-        if len(r) != len(MATCH_COLUMNS) or r[4] not in m.HOW:
-            raise IngestError(f"{path} line {i}: expected {len(MATCH_COLUMNS)} fields with `how` one of "
+        if len(r) != len(head) or r[4] not in m.HOW:
+            raise IngestError(f"{path} line {i}: expected {len(head)} fields with `how` one of "
                               f"{', '.join(m.HOW)}")
-        d = dict(zip(MATCH_COLUMNS, r, strict=True))
+        d = {"by": "", **dict(zip(head, r, strict=True))}
         out[(d["source_key"], d["source_parent"])] = d
     return out
 
@@ -413,13 +417,15 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
 
 
 def save_matches(project: proj.Project, res: ImportResult, saved: dict) -> ImportResult:
-    """Write an add's match rows to matches/<key>.tsv, keeping a verdict's date while it stands,
-    and list the saved verdicts whose key left the file in res.dropped."""
-    now = _now()
+    """Write an add's match rows to matches/<key>.tsv, keeping a verdict's date and author while it
+    stands, and list the saved verdicts whose key left the file in res.dropped."""
+    now, who = _now(), author(project.folder)
     for x in res.rows:
         prev = saved.get((x["source_key"], x["source_parent"]))
         same = prev is not None and prev["how"] == x["how"] and prev["unit_id"] == x["unit_id"]
-        x["decided"] = prev["decided"] if same else (now if x["how"] in m.MATCHED or x["how"] == "rejected" else "")
+        decided = x["how"] in m.MATCHED or x["how"] == "rejected"
+        x["decided"] = prev["decided"] if same else (now if decided else "")
+        x["by"] = prev["by"] if same else (who if decided else "")
     write_matches(project, res.recipe.key, res.rows)
     seen = {(x["source_key"], x["source_parent"]) for x in res.rows}
     res.dropped = [v for k, v in saved.items() if k not in seen and v["how"] in m.VERDICTS]
@@ -467,7 +473,7 @@ def set_verdict(project: proj.Project, key: str, source_key: str, unit_id: str |
         if unit_id not in lu.names:
             raise IngestError(f"no unit {unit_id!r} at level {r.level} ({project.level_names.get(r.level, '')})")
         row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
-    row["decided"] = _now()
+    row["decided"], row["by"] = _now(), author(project.folder)
     saved[hits[0]] = row
     write_matches(project, key, list(saved.values()))
     return row, sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous"))

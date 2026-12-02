@@ -46,10 +46,17 @@
     anora export [--project DIR] OUT_DIR [--zip]
                                           write a replication package (README, data, code, results; see
                                           anora.export) into OUT_DIR, new or empty; --zip also OUT_DIR.zip
+    anora log verify [--anchor HASH] [--project DIR]
+                                          recompute the analysis log's hash chain: the first broken line,
+                                          or "intact: N lines, last hash ..."; with --anchor, whether that
+                                          hash is in the chain and how many lines came after it
+    anora log upgrade [--project DIR]     convert a v1 log (written before the hash chain) to v2 in place,
+                                          keeping it as analyses/log.v1.jsonl
 
 Exit codes: 0 done; 1 a frame check FAILed (the frame is still written, to be inspected), or a
 dataset check FAILed (an unresolved key, two rows on one unit, a cell that is not a number: its
-layer is not written), or `anora run` did not reproduce the test (or could not run the program);
+layer is not written), or `anora run` did not reproduce the test (or could not run the program),
+or `anora log verify` found the chain broken (or the anchor not in it, or a v1 log);
 2 the command could not do its work (no project, a provider or download error, invalid
 boundaries, a source whose hash differs from sources.tsv, a bad argument).
 
@@ -739,6 +746,14 @@ def cmd_status(args) -> int:
 
 # --------------------------------------------------------------------------- open
 
+def _test_id(text: str):
+    from anora.analysis.log import parse_id
+    i = parse_id(text)
+    if i is None:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a test id (a number, or author-number such as rauf-3)")
+    return i
+
+
 def cmd_run(args) -> int:
     from anora.analysis import jobs as jb
     from anora.analysis.log import read_log
@@ -784,6 +799,36 @@ def cmd_export(args) -> int:
         say("Left out:")
         for x in m["excluded"]:
             say(f"  {x['what']}: {x['why']}")
+    return EXIT_OK
+
+
+def cmd_log_verify(args) -> int:
+    from anora.analysis.log import LOG
+    from anora.analysis.verify_log import verify
+    p = _project(args)
+    path = p.folder / LOG
+    if not path.is_file():
+        raise UsageError(f"no analysis log at {p.relative(path)}")
+    ok, out = verify(path, args.anchor)
+    say(f"{p.relative(path)}:")
+    for line in out:
+        say(textwrap.fill(line, _width(), initial_indent="  ", subsequent_indent="  ", break_long_words=False,
+                          break_on_hyphens=False))         # a hash stays whole, to be copied
+    return EXIT_OK if ok else EXIT_FAIL
+
+
+def cmd_log_upgrade(args) -> int:
+    from anora.analysis.log import LOG, upgrade
+    p = _project(args)
+    path = p.folder / LOG
+    if not path.is_file():
+        raise UsageError(f"no analysis log at {p.relative(path)}")
+    r = upgrade(p.folder)
+    if not r["upgraded"]:
+        say(f"{p.relative(path)} is already v2 ({_count(r['tests'], 'test')}); nothing to do.")
+        return EXIT_OK
+    say(f"{p.relative(path)} upgraded to v2: {_count(r['tests'], 'test')}, {r['hidden']} hidden, ids unchanged. "
+        f"The v1 log is kept as {p.relative(r['backup'])}.")
     return EXIT_OK
 
 
@@ -924,13 +969,20 @@ def build_parser() -> argparse.ArgumentParser:
     xs.add_argument("key")
     xs.set_defaults(func=cmd_crosswalk_show)
     r = with_project(sub.add_parser("run", help="run a logged test's code in Stata, R or Python and compare"))
-    r.add_argument("analysis_id", type=int, help="the test's number in the analysis log")
+    r.add_argument("analysis_id", type=_test_id, help="the test's id in the analysis log (rauf-3, or 3 in a v1 log)")
     r.add_argument("--lang", required=True, choices=["stata", "r", "python"])
     r.set_defaults(func=cmd_run)
     x = with_project(sub.add_parser("export", help="write a replication package: README, data, code, results"))
     x.add_argument("out_dir", help="the folder to write (new or empty)")
     x.add_argument("--zip", action="store_true", help="also write OUT_DIR.zip holding the folder")
     x.set_defaults(func=cmd_export)
+    lg = sub.add_parser("log", help="check or upgrade the analysis log's hash chain")
+    lsub = lg.add_subparsers(dest="log_command", required=True, metavar="action")
+    lv = with_project(lsub.add_parser("verify", help="recompute the hash chain; report the first broken line"))
+    lv.add_argument("--anchor", default=None, help="a hash recorded elsewhere: is it in the chain, what came after")
+    lv.set_defaults(func=cmd_log_verify)
+    with_project(lsub.add_parser("upgrade", help="convert a v1 log to v2 in place (keeping analyses/log.v1.jsonl)")
+                 ).set_defaults(func=cmd_log_upgrade)
     o = with_project(sub.add_parser("open", help="start the local server on the frame"))
     o.add_argument("--port", type=int, default=None)
     o.add_argument("--no-browser", action="store_true", help="do not open a browser")

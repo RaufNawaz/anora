@@ -203,14 +203,14 @@ def test_every_unit_is_logged_and_counted(client):
     # Three units cannot carry two coefficients: skipped, as the viewer skips them, and not logged.
     assert by[sp.TOP_KEY]["skipped"].startswith("Too few") and by[sp.TOP_KEY]["id"] is None
     hx = by["hex"]
-    assert res["ids"] == [hx["id"]] == [i + 1] and hx["n"] > 12 and hx["level"] is None and hx["name"] == "hexagon"
+    assert res["ids"] == [hx["id"]] == [sp.after(i)] and hx["n"] > 12 and hx["level"] is None and hx["name"] == "hexagon"
     assert hx["terms"][0]["key"] == "b" and hx["terms"][0]["p"] is not None
     assert res["note"].startswith("Coefficient with its headline p")
     log = read_log(root)
     # A re-run: no correlations or fragility refits, as the viewer's; the weights become the grid's.
     assert len(log) == 2 and log[-1]["maupOf"] == i and log[-1]["unit"] == "hex" and "frag" not in log[-1]
     assert log[-1]["spec"]["weights"] == "h3" and log[-1]["statement"] == log[0]["statement"]
-    assert (root / "analyses" / "units" / f"{i + 1}.json").is_file()
+    assert (root / "analyses" / "units" / f"{sp.after(i)}.json").is_file()
     # The re-run is a further test: Benjamini-Hochberg counts it.
     assert c.get("/api/analyses").json()["m"] == bh(log)["m"] == 2
     assert c.post("/api/analyses/99/every-unit", headers=W).status_code == 404
@@ -257,7 +257,7 @@ def test_export_rerun_and_data(client):
     root, c = client
     i = run(c)
     done(c, c.post("/api/conjectures", headers=W, json=ab()))
-    done(c, c.post(f"/api/analyses/{i + 1}/every-unit", headers=W))
+    done(c, c.post(f"/api/analyses/{sp.after(i)}/every-unit", headers=W))
     log = read_log(root)
     adj = bh(log)["adjusted"]
     r = c.get("/api/analyses/export.csv")
@@ -268,9 +268,9 @@ def test_export_rerun_and_data(client):
     row = dict(zip(head, rows[0]))
     assert float(row["p_bh"]) == pytest.approx(adj[hyp_key(log[0], log[0]["terms"][1])], rel=1e-12)
     assert row["variable"] == "n_shrines" and row["sign_matches"] in ("yes", "no")
-    assert dict(zip(head, rows[2]))["maup_of"] == str(i + 1)
+    assert dict(zip(head, rows[2]))["maup_of"] == sp.after(i)
     md = c.get("/api/analyses/export.md").text
-    assert md.startswith("# Conjectures tested in Anora\n") and f"| {i + 2} (re-run of #{i + 1}) |" in md
+    assert md.startswith("# Conjectures tested in Anora\n") and f"| {sp.after(i, 2)} (re-run of #{sp.after(i)}) |" in md
     assert not _hits(md)
     j = c.get("/api/analyses/export.json").json()
     assert j["format"] == "anora-conjectures" and j["v"] == 2 and len(j["log"]) == 3 and len(j["specs"]) == 2
@@ -279,7 +279,7 @@ def test_export_rerun_and_data(client):
     # Re-run the export: its two first-hand specs are run and logged again, marked reimported.
     body = c.get("/api/analyses/export.json").content
     res = done(c, c.post("/api/analyses/rerun", headers=W, content=body))
-    assert res["ran"] == 2 and res["ids"] == [4, 5] and res["message"] == "2 specs re-run."
+    assert res["ran"] == 2 and res["ids"] == [sp.after(i, 3), sp.after(i, 4)] and res["message"] == "2 specs re-run."
     assert read_log(root)[-1]["ctx"] == {"reimported": True}
     res = done(c, c.post("/api/analyses/rerun", headers=W, content=json.dumps([sp.spec(), sp.spec(x=[])])))
     assert res["ran"] == 1 and res["refused"] == ["no explanatory variable"]

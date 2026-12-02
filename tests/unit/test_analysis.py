@@ -112,14 +112,14 @@ def test_log_and_bh(root):
     assert run_and_log(root, ctx, sp.spec(x=[])) == {"refused": "no explanatory variable"}
     e1 = run_and_log(root, ctx, sp.spec(), now="2026-12-01T00:00:00.000Z")
     e2 = run_and_log(root, ctx, sp.spec(se="classical"))
-    assert (e1["id"], e2["id"]) == (1, 2) and e1["ts"] == "2026-12-01T00:00:00.000Z"
+    assert (e1["id"], e2["id"]) == (sp.tid(root, 1), sp.tid(root, 2)) and e1["ts"] == "2026-12-01T00:00:00.000Z"
     assert "_" not in e1 and e1["dataId"] == data_id(root, ["welfare", "shrines"])
     assert ctx.variables["lights"].layer == "welfare" and ctx.variables["n_shrines"].layer == "shrines"
     log = read_log(root)
-    assert [e["id"] for e in log] == [1, 2]
+    assert [e["id"] for e in log] == [sp.tid(root, 1), sp.tid(root, 2)]
     assert log[0]["terms"][1]["b"] == pytest.approx(e1["terms"][1]["b"], rel=0, abs=0)
     text = (root / LOG).read_bytes()
-    assert b"\r\n" not in text and text.count(b"\n") == 2
+    assert b"\r\n" not in text and text.count(b"\n") == 3          # the v2 header and two tests
     for line in text.decode("utf-8").splitlines():
         json.loads(line, parse_constant=lambda c: pytest.fail(f"non-JSON constant {c}"))
     b = log_bh(root)

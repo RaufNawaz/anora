@@ -156,9 +156,10 @@ def test_layers_units_and_codebook_equal_the_project(built):
 def test_each_test_gets_three_scripts_and_the_failed_one_none(built):
     root, out = built
     code = [x for x in files(out) if x.startswith("code/")]
+    t1, t2 = sp.tid(root, 1), sp.tid(root, 2)
     assert code == sorted([f"code/{lang}/{n}" for lang, ext in (("stata", "do"), ("r", "R"), ("python", "py"))
-                           for n in (f"test_1.{ext}", f"test_2.{ext}", f"run_all.{ext}")])
-    assert "do test_1.do\ndo test_2.do\n" in (out / "code" / "stata" / "run_all.do").read_text(encoding="utf-8")
+                           for n in (f"test_{t1}.{ext}", f"test_{t2}.{ext}", f"run_all.{ext}")])
+    assert f"do test_{t1}.do\ndo test_{t2}.do\n" in (out / "code" / "stata" / "run_all.do").read_text(encoding="utf-8")
     excluded = {x["what"]: x["why"] for x in manifest(root)["excluded"]}
     assert "made-up failure" in excluded["code for test #3"]
 
@@ -189,12 +190,13 @@ def test_the_log_has_the_bh_column_and_the_runs(built):
                                                         if t["role"] == "x"]
     assert next(r for r in rows if r["id"] == "3")["error"] == "made-up failure"
     j = json.loads((out / "results" / "log.json").read_text(encoding="utf-8"))
-    assert [e["id"] for e in j["entries"]] == [1, 2, 3] and j["m"] == 2
+    t1 = sp.tid(root, 1)
+    assert [e["id"] for e in j["entries"]] == [t1, sp.tid(root, 2), 3] and j["m"] == 2
     assert j["entries"][0]["bh"][1] == adj[hyp_key(log[0], log[0]["terms"][1])]
     assert "| test | statement |" in (out / "results" / "log.md").read_text(encoding="utf-8")
-    run = json.loads((out / "results" / "runs" / "1_python.json").read_text(encoding="utf-8"))
+    run = json.loads((out / "results" / "runs" / f"{t1}_python.json").read_text(encoding="utf-8"))
     assert run["ok"] is True
-    assert "| 1 | Python |" in (out / "README.md").read_text(encoding="utf-8")
+    assert f"| {t1} | Python |" in (out / "README.md").read_text(encoding="utf-8")
 
 
 def test_the_zip_holds_the_folder(built):

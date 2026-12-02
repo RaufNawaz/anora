@@ -55,7 +55,9 @@ Conjectures (a project only; anora.analysis, the viewer's "Test a conjecture"):
     GET  /api/analyses                   the log in order, each entry with its terms' names, its
                                          Benjamini-Hochberg-adjusted p per hypothesis (hidden entries
                                          counted), the codebook's caveats and its saved local runs
-    POST /api/analyses/{id}/hide         {hidden: true | false}: hidden from the list, still counted
+    POST /api/analyses/{id}/hide         {hidden: true | false}: hidden from the list, still counted (an
+                                         event appended to the log, which is never rewritten)
+    {id} in every route is a test id: "rauf-3" (anora.analysis.log), or the integer of a v1 log's test
     GET  /api/analyses/{id}/code/{lang}  the generated Stata, R or Python as text (?download=1: a file)
     GET  /api/tools                      Stata and Rscript found or not, where Anora looked, R packages
                                          missing, and the Python modules the generated Python needs
@@ -557,7 +559,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
 
     from anora.analysis import jobs as jb
     from anora.analysis.context import resolve_level_keys
-    from anora.analysis.log import read_log, run_and_log, set_hidden
+    from anora.analysis.log import parse_id, read_log, run_and_log, set_hidden
     from anora.codegen.python import python_code
     from anora.codegen.r import r_code
     from anora.codegen.stata import stata_code
@@ -583,14 +585,15 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
             raise HTTPException(422, detail="not a conjecture spec")
         return body
 
-    def entry(id_: int) -> dict:
+    def entry(id_: str) -> dict:
         context()
-        hit = next((e for e in read_log(proj.folder) if e.get("id") == id_), None)
+        key = parse_id(id_)
+        hit = None if key is None else next((e for e in read_log(proj.folder) if e.get("id") == key), None)
         if hit is None:
             raise HTTPException(404, detail=f"no test #{id_} in the log")
         return hit
 
-    def runnable(id_: int):
+    def runnable(id_: str):
         """The entry and a Context it can be regenerated from: refused when it did not run, or when
         the data changed since (the code would carry other data than the estimates it ends with)."""
         e = entry(id_)
@@ -663,24 +666,24 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         return tagged_response(request, _tagged(_json_bytes(jb._plain(body))), "application/json")
 
     @app.post("/api/analyses/{id_}/hide")
-    def hide(id_: int, body: Annotated[dict | None, Body()] = None):
+    def hide(id_: str, body: Annotated[dict | None, Body()] = None):
         context()
         hidden = (body or {}).get("hidden", True)
         if not isinstance(hidden, bool):
             raise HTTPException(400, detail="hidden must be true or false")
         try:
-            e = set_hidden(proj.folder, id_, hidden)
+            e = set_hidden(proj.folder, parse_id(id_), hidden)
         except KeyError:
             raise HTTPException(404, detail=f"no test #{id_} in the log") from None
         return {"id": e["id"], "hidden": bool(e.get("cleared"))}
 
     @app.get("/api/analyses/{id_}/code/{lang}")
-    def code(id_: int, lang: str, download: bool = False):
+    def code(id_: str, lang: str, download: bool = False):
         gen = {"stata": stata_code, "r": r_code, "python": python_code}.get(lang)
         if gen is None:
             raise HTTPException(404, detail=f"no code in {lang!r}; the languages are stata, r and python")
         e, ctx = runnable(id_)
-        headers = {"Content-Disposition": f'attachment; filename="anora_test_{id_}.{CODE_SUFFIX[lang]}"'} if download else {}
+        headers = {"Content-Disposition": f'attachment; filename="anora_test_{e["id"]}.{CODE_SUFFIX[lang]}"'}             if download else {}
         return Response(gen(ctx, e), media_type="text/plain; charset=utf-8", headers=headers)
 
     @app.get("/api/tools")
@@ -704,7 +707,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         }
 
     @app.post("/api/analyses/{id_}/run/{lang}")
-    def run(id_: int, lang: str):
+    def run(id_: str, lang: str):
         if lang not in jb.LANGS:
             raise HTTPException(404, detail=f"cannot run {lang!r}; the languages are stata, r and python")
         e, ctx = runnable(id_)

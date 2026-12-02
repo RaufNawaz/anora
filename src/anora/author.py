@@ -1,0 +1,38 @@
+"""Who is working: a short slug from `git config user.name` in the project folder, else the OS user
+name. It namespaces log ids ("<author>-<n>", so two co-authors on two branches never make the same
+test id) and is recorded as `by` on log lines and match verdicts."""
+from __future__ import annotations
+
+import getpass
+import re
+import subprocess
+import unicodedata
+from functools import cache
+from pathlib import Path
+
+
+def slug(name: str) -> str:
+    """'Rauf Nawaz' -> 'rauf-nawaz': ASCII lower case, digits and single hyphens, at most 20 characters."""
+    t = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c)).lower()
+    return re.sub(r"[^a-z0-9]+", "-", t).strip("-")[:20].strip("-")
+
+
+@cache
+def _author(folder: str) -> str:
+    try:
+        name = subprocess.run(["git", "config", "user.name"], check=False, cwd=folder, capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        name = ""
+    if not slug(name):
+        try:
+            name = getpass.getuser()
+        except Exception:  # noqa: BLE001 - no user name at all is not an error, only an anonymous author
+            name = ""
+    return slug(name) or "anon"
+
+
+def author(folder) -> str:
+    """The author slug for work in `folder` (cached per folder: one git call per process)."""
+    p = Path(folder)
+    return _author(str(p.resolve() if p.is_dir() else Path.cwd()))

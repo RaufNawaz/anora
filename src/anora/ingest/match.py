@@ -122,19 +122,19 @@ def match_one(lu: LevelUnits, key: str, parent: str, by: str, verdict: dict | No
     """One source row's match (see the module's docstring). `verdict`: a saved row of
     matches/<key>.tsv, used when its `how` is confirmed or rejected."""
     row = {"source_key": key, "source_parent": parent, "how": "unmatched", "unit_id": "", "unit_name": "",
-           "parent_name": "", "suggestions": [], "note": "", "decided": ""}
+           "parent_name": "", "suggestions": [], "note": "", "decided": "", "by": ""}
 
     def landed(how: str, uid: str, note: str = "") -> dict:
         return {**row, "how": how, "unit_id": uid, "unit_name": lu.names.get(uid, ""),
                 "parent_name": lu.parent_names.get(uid, ""), "note": note}
 
     if verdict is not None and verdict.get("how") in VERDICTS:
-        decided = verdict.get("decided", "")
+        decided = {"decided": verdict.get("decided", ""), "by": verdict.get("by", "")}
         if verdict["how"] == "rejected":
-            return {**row, "how": "rejected", "decided": decided}
+            return {**row, "how": "rejected", **decided}
         uid = verdict.get("unit_id", "")
         if uid in lu.names:
-            return {**landed("confirmed", uid), "decided": decided}
+            return {**landed("confirmed", uid), **decided}
         row["note"] = f"confirmed as {uid!r}, which is not a unit at level {lu.level}"
     if by == "code":
         if key.strip() in lu.names:

@@ -107,9 +107,9 @@ def test_a_run_is_logged_and_bh_counts_two_runs_and_a_hidden_one(client):
     assert c.get("/api/analyses").json() == {"entries": [], "m": 0, "runs": 0, "hidden": 0, "n": 0}
     i1 = run(c)
     i2 = run(c, se="classical")
-    assert (i1, i2) == (1, 2)
+    assert (i1, i2) == (sp.tid(root, 1), sp.tid(root, 2))
     log = read_log(root)
-    assert [e["id"] for e in log] == [1, 2] and log[0]["statement"] == "test" and log[0]["n"] == 36
+    assert [e["id"] for e in log] == [i1, i2] and log[0]["statement"] == "test" and log[0]["n"] == 36
     # The logged result is the engine's own run of the same specification.
     ctx = project_context_for(root)
     want = run_spec(ctx, sp.spec(), sp.FINE_KEY, True)
@@ -125,7 +125,7 @@ def test_a_run_is_logged_and_bh_counts_two_runs_and_a_hidden_one(client):
     assert a["entries"][1]["bh"][1] == b["adjusted"][hyp_key(log[1], log[1]["terms"][1])]
     # Hidden: still in the family, still counted.
     r = c.post(f"/api/analyses/{i1}/hide", headers=W, json={"hidden": True})
-    assert r.json() == {"id": 1, "hidden": True}
+    assert r.json() == {"id": i1, "hidden": True}
     a2 = c.get("/api/analyses").json()
     assert a2["hidden"] == 1 and a2["m"] == 2 and a2["entries"][0]["cleared"] is True
     assert a2["entries"][0]["bh"] == e1["bh"]
@@ -133,7 +133,7 @@ def test_a_run_is_logged_and_bh_counts_two_runs_and_a_hidden_one(client):
     assert "cleared" not in read_log(root)[0]
     assert c.post("/api/analyses/99/hide", headers=W, json={}).status_code == 404
     raw = (root / "analyses" / "log.jsonl").read_bytes()
-    assert b"\r" not in raw and raw.count(b"\n") == 2
+    assert b"\r" not in raw and raw.count(b"\n") == 5          # the v2 header, two tests, two hide events
 
 
 def test_the_code_endpoints(client):

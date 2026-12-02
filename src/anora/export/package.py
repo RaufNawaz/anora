@@ -14,6 +14,8 @@
                                       (the generators of anora.codegen: data inline, Anora's estimates at
                                       the end) and run_all.do|.R|.py, which runs them in log order
       results/log.csv|.md|.json       the analysis log with each hypothesis' Benjamini-Hochberg p
+      results/log.jsonl               analyses/log.jsonl copied byte for byte (the hash chain), and
+      results/verify_log.py           its checker (anora.analysis.verify_log; Python standard library only)
       results/runs/<id>_<lang>.json   the runs made on the exporting machine (analyses/runs), if any
 
 Nothing under build/sources/ is copied: a raw download is described (URL, SHA-256, licence) and,
@@ -29,6 +31,7 @@ import json
 import math
 import platform
 import re
+import shutil
 import subprocess
 import tempfile
 import tomllib
@@ -43,8 +46,9 @@ import pandas as pd
 from anora import __version__
 from anora import project as proj
 from anora.analysis import jobs as jb
+from anora.analysis import verify_log
 from anora.analysis.context import _id
-from anora.analysis.log import _plain, read_log
+from anora.analysis.log import LOG, _plain, read_log
 from anora.codegen.python import python_code
 from anora.codegen.r import r_code
 from anora.codegen.stata import stata_code
@@ -190,6 +194,8 @@ def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
     if "results" in pl.include and pl.log:
         for ext in ("csv", "md", "json"):
             add(f"results/log.{ext}", "the analysis log with Benjamini-Hochberg-adjusted p")
+        add("results/log.jsonl", "the analysis log as Anora wrote it, byte for byte (its hash chain)")
+        add("results/verify_log.py", "checks results/log.jsonl's hash chain (Python standard library only)")
         for f in _runs(p):
             add(f"results/runs/{f.name}", "a run of the generated code on the exporting machine")
     for part in PARTS:
@@ -268,7 +274,7 @@ def _write_data(pl: Plan, out: Path) -> None:
         _csv(data / "codebook.csv", CODEBOOK_COLUMNS, rows)
 
 
-def _write_code(pl: Plan, out: Path) -> list[int]:
+def _write_code(pl: Plan, out: Path) -> list:
     ids = []
     for e, why in pl.entries:
         if why:
@@ -347,6 +353,8 @@ def _write_results(pl: Plan, out: Path, b: dict, views: list[dict]) -> None:
                   + " | ".join(_num(d[k]) for k in ("b", "se", "p", "p_headline", "bh_adjusted_p"))
                   + f" | {_cell(d['n'])} | {code} |")
     _text(res / "log.md", "\n".join(md))
+    shutil.copyfile(pl.p.folder / LOG, res / "log.jsonl")         # verbatim: any change breaks the chain
+    _text(res / "verify_log.py", Path(verify_log.__file__).read_text(encoding="utf-8"))
     for f in _runs(pl.p):
         _text(res / "runs" / f.name, f.read_text(encoding="utf-8").replace("\r\n", "\n"))
 
@@ -408,7 +416,7 @@ def r_version() -> dict | None:
 
 # ---- the README -------------------------------------------------------------------------------------
 
-def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], code_ids: list[int]) -> str:
+def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], code_ids: list) -> str:
     p = pl.p
     missing: list[str] = []
 
@@ -570,7 +578,12 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
           "2. R: `cd code/r`, then `Rscript run_all.R`.",
           "3. Python: `pip install pandas numpy statsmodels`, then `python code/python/run_all.py`.",
           ("4. Compare each script's printed estimates with the comment block at its end (Anora's estimates); "
-          "Anora's own comparison is to a relative 1e-6."), ""]
+          "Anora's own comparison is to a relative 1e-6.")]
+    if "results" in pl.include and pl.log:
+        L.append("5. `python results/verify_log.py` recomputes the hash chain of results/log.jsonl, the log as "
+                 "Anora wrote it; `--anchor HASH` checks it against a hash recorded elsewhere (a commit, a "
+                 "registry), without which an intact chain proves nothing.")
+    L.append("")
     L += ["## List of tables and results", ""]
     if views:
         L += [(f"The analysis log: {len(views)} test(s), {b['m']} hypotheses in the Benjamini-Hochberg family "

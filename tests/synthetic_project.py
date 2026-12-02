@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from shapely.geometry import box
 
+from anora.author import author
 from anora.frame.build import build_frame
 from anora.frame.io import write_frame
 from anora.frame.model import BoundaryLevel, BoundarySet
@@ -18,6 +19,17 @@ TOP = "province or territory"
 FINE = "first-level administrative subdivision of the country"
 TOP_KEY = "province_or_territory"
 FINE_KEY = "first_level_administrative_sub"
+
+
+def tid(root, n: int) -> str:
+    """The id run_and_log gives this machine's author's n-th test in the project at root."""
+    return f"{author(root)}-{n}"
+
+
+def after(id_: str, k: int = 1) -> str:
+    """The id k tests after id_ by the same author ("a-3", 1 -> "a-4")."""
+    who, n = id_.rsplit("-", 1)
+    return f"{who}-{int(n) + k}"
 
 
 def _level(level, name, rows, geoms):

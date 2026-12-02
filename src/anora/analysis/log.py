@@ -1,9 +1,23 @@
 """The analysis log: every conjecture run, one JSON object per line in analyses/log.jsonl.
 
-An entry is the viewer's entryOf (viewer_index.html 4433-4446): the run's result without its hidden
-arrays, with an id, a timestamp, the specification and the id of the data it ran on. JSON has no NaN
-or Infinity, so those are written as the strings "NaN", "Infinity", "-Infinity", as the goldens do,
-and read back as numbers. Benjamini-Hochberg runs across the whole log (anora.stats.run.bh).
+A test's entry is the viewer's entryOf (viewer_index.html 4433-4446): the run's result without its
+hidden arrays, with an id, a timestamp, the specification and the id of the data it ran on. JSON has
+no NaN or Infinity, so those are written as the strings "NaN", "Infinity", "-Infinity", as the goldens
+do, and read back as numbers. Benjamini-Hochberg runs across the whole log (anora.stats.run.bh),
+hidden tests included.
+
+Format v2 (3 December 2026) is a hash chain, appended to and never rewritten:
+
+    {"format":"anora-log","v":2,"created":...,"by":...,"prev":"000…0","hash":...}     the header
+    {"type":"test","id":"rauf-1","by":"rauf","dataId":<14 hex>,"dataIdFull":<64 hex>,...,"prev":...,"hash":...}
+    {"type":"event","event":"hide","of":"rauf-1","hidden":true,"ts":...,"by":...,"prev":...,"hash":...}
+
+Each line is canonical JSON (sorted keys, compact) with its SHA-256 appended last as "hash"; "prev" is
+the previous line's hash (anora.analysis.verify_log checks the chain). A new test's id is
+"<author>-<n>" (anora.author), n counting that author's tests, so co-authors never collide; the integer
+ids of a converted v1 log stay as they were. read_log folds the events into each test's view
+("cleared": true while hidden, as the viewer named it). A v1 log (one entry per line, hiding written
+into the entry) is still read; any write upgrades it first, keeping it as analyses/log.v1.jsonl.
 """
 from __future__ import annotations
 
@@ -11,12 +25,16 @@ import hashlib
 import json
 import math
 import os
+import re
+import shutil
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 
+from anora.analysis.verify_log import ZERO, seal
+from anora.author import author
 from anora.stats.context import Context
 from anora.stats.run import bh, run_spec, valid_spec
 
@@ -25,8 +43,13 @@ LOG = Path("analyses") / "log.jsonl"
 # runs of the generated code (anora.export packages every file there as one).
 UNITS = Path("analyses") / "units"
 _NONFINITE = {"NaN": math.nan, "Infinity": math.inf, "-Infinity": -math.inf}
-# One writer at a time: an append and a rewrite (set_hidden) must not interleave, and two queues
-# logging at once must not take the same id. Re-entrant: run_and_log holds it around append.
+_LINE_ONLY = ("type", "prev", "hash")          # a line's own fields, not the test's
+# An id as a URL or the command line gives it: a v1 integer or "<author>-<n>" (also a safe file name).
+_ID = re.compile(r"[0-9]+|[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]+")
+# One writer at a time: two appends must not chain to the same line, and two queues logging at once
+# must not take the same id. Re-entrant: run_and_log holds it around append.
+# shortcut: a thread lock, so two processes (the server and a script) writing at the same moment
+# could fork the chain, which verify then reports; a lock file if that ever happens in practice.
 _WRITE = threading.RLock()
 
 
@@ -72,44 +95,162 @@ def _decode(v):
     return v
 
 
-def append(project_dir, entry: dict) -> Path:
-    """Add one entry to analyses/log.jsonl (created if needed). Returns the log's path."""
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _raw(path: Path) -> list[dict]:
+    """The log's lines as stored (non-finite numbers still their names)."""
+    if not path.is_file():
+        return []
+    with path.open(encoding="utf-8") as f:
+        return [json.loads(s) for s in f if s.strip()]
+
+
+def _is_v2(raw: list[dict]) -> bool:
+    return bool(raw) and raw[0].get("format") == "anora-log"
+
+
+def log_format(project_dir) -> int | None:
+    """2 for a hash-chained log, 1 for one written before (read-only until upgraded), None for none."""
+    path = Path(project_dir) / LOG
+    if not path.is_file():
+        return None
+    with path.open(encoding="utf-8") as f:
+        first = next((s for s in f if s.strip()), None)
+    return None if first is None else 2 if _is_v2([json.loads(first)]) else 1
+
+
+def _header(project_dir, **extra) -> dict:
+    return {"format": "anora-log", "v": 2, "created": _now(), "by": author(project_dir), **extra}
+
+
+def _sealed(objs: list[dict], prev: str) -> str:
+    """The lines for objs, chained from prev."""
+    out = []
+    for o in objs:
+        line = seal({**_plain(o), "prev": prev})
+        prev = line[-66:-2]
+        out.append(line + "\n")
+    return "".join(out)
+
+
+def _append_lines(project_dir, objs: list[dict]) -> Path:
+    """Chain objs onto the end of the log (a v2 log, or none yet: then the header first). The caller
+    holds _WRITE."""
     path = Path(project_dir) / LOG
     path.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps(_plain(entry), ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    with _WRITE, path.open("a", encoding="utf-8", newline="\n") as f:
-        f.write(line + "\n")
+    raw = _raw(path)
+    if raw and not _is_v2(raw):
+        raise ValueError(f"{path} is a v1 log; upgrade it first")
+    if not raw:
+        objs = [_header(project_dir), *objs]
+    prev = str(raw[-1].get("hash") or "") if raw else ZERO
+    if len(prev) != len(ZERO):
+        raise ValueError(f"the last line of {path} has no hash; `anora log verify` shows where the chain breaks")
+    text = _sealed(objs, prev)
+    with path.open("a", encoding="utf-8", newline="\n") as f:
+        f.write(text)
     return path
 
 
-def set_hidden(project_dir, id_: int, hidden: bool = True) -> dict:
-    """Mark one entry hidden (the viewer's "cleared") or shown again, and return it. The entry stays
-    in the log and in the Benjamini-Hochberg family either way. KeyError when there is no such id."""
+def upgrade(project_dir) -> dict:
+    """Convert a v1 log to v2 in place, after copying it to analyses/log.v1.jsonl (or log.v1-2.jsonl,
+    ... when that exists). Each entry becomes a test line with its id unchanged, a hidden one also a
+    hide event. Returns {upgraded, tests, hidden, backup}; upgraded is False when there is nothing to
+    convert (no log, or already v2)."""
     path = Path(project_dir) / LOG
     with _WRITE:
-        log = read_log(project_dir)
-        hit = next((e for e in log if e.get("id") == id_), None)
+        raw = _raw(path)
+        if not raw or _is_v2(raw):
+            return {"upgraded": False, "tests": sum(1 for o in raw if o.get("type") == "test"), "hidden": 0,
+                    "backup": None}
+        data = path.read_bytes()
+        backup, k = path.with_name("log.v1.jsonl"), 1
+        while backup.exists():
+            k += 1
+            backup = path.with_name(f"log.v1-{k}.jsonl")
+        shutil.copyfile(path, backup)
+        now, by = _now(), author(project_dir)
+        objs = [_header(project_dir, upgraded={"from": 1, "lines": len(raw),
+                                               "sha256": hashlib.sha256(data).hexdigest()})]
+        hidden = 0
+        for e in raw:
+            cleared = e.pop("cleared", None)
+            objs.append({"type": "test", **e})
+            if cleared:
+                hidden += 1
+                # When it was hidden was not recorded in v1: the event carries the conversion's time.
+                objs.append({"type": "event", "event": "hide", "of": e.get("id"), "hidden": True, "ts": now,
+                             "by": by, "upgraded": True})
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(_sealed(objs, ZERO), encoding="utf-8", newline="\n")
+        os.replace(tmp, path)
+    return {"upgraded": True, "tests": len(raw), "hidden": hidden, "backup": backup}
+
+
+def _writable(project_dir) -> None:
+    """A write to a v1 log upgrades it first."""
+    if log_format(project_dir) == 1:
+        upgrade(project_dir)
+
+
+def append(project_dir, entry: dict) -> Path:
+    """Add one test to analyses/log.jsonl (created if needed), as given, with `by` when it has none.
+    Returns the log's path."""
+    with _WRITE:
+        _writable(project_dir)
+        e = {k: v for k, v in entry.items() if k not in _LINE_ONLY}
+        return _append_lines(project_dir, [{"type": "test", **e, "by": e.get("by") or author(project_dir)}])
+
+
+def set_hidden(project_dir, id_, hidden: bool = True) -> dict:
+    """Hide one test (the viewer's "cleared") or show it again, by appending an event, and return its
+    view. The test stays in the log and in the Benjamini-Hochberg family either way. KeyError when
+    there is no such id."""
+    with _WRITE:
+        _writable(project_dir)
+        hit = next((e for e in read_log(project_dir) if e.get("id") == id_), None)
         if hit is None:
             raise KeyError(id_)
-        if hidden:
-            hit["cleared"] = True
-        else:
-            hit.pop("cleared", None)
-        tmp = path.with_name(path.name + ".tmp")
-        with tmp.open("w", encoding="utf-8", newline="\n") as f:
-            for e in log:
-                f.write(json.dumps(_plain(e), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n")
-        os.replace(tmp, path)
+        _append_lines(project_dir, [{"type": "event", "event": "hide", "of": hit["id"], "hidden": bool(hidden),
+                                     "ts": _now(), "by": author(project_dir)}])
+    if hidden:
+        hit["cleared"] = True
+    else:
+        hit.pop("cleared", None)
     return hit
 
 
 def read_log(project_dir) -> list[dict]:
-    """Every entry in the log, oldest first; [] when there is none."""
-    path = Path(project_dir) / LOG
-    if not path.is_file():
-        return []
-    with path.open(encoding="utf-8") as f:
-        return [_decode(json.loads(s)) for s in f if s.strip()]
+    """Every test in the log, oldest first, with its events folded in ("cleared": true while hidden);
+    [] when there is none. A v1 log is read as it is (log_format says which)."""
+    raw = _raw(Path(project_dir) / LOG)
+    if not _is_v2(raw):
+        return [_decode(e) for e in raw]
+    views: list[dict] = []
+    by_id: dict = {}
+    for o in raw[1:]:
+        if o.get("type") == "test":
+            v = _decode({k: x for k, x in o.items() if k not in _LINE_ONLY})
+            views.append(v)
+            by_id[json.dumps(v.get("id"))] = v          # 1 and "1" are different ids
+        elif o.get("type") == "event" and o.get("event") == "hide":
+            hit = by_id.get(json.dumps(o.get("of")))
+            if hit is not None and o.get("hidden"):
+                hit["cleared"] = True
+            elif hit is not None:
+                hit.pop("cleared", None)
+    return views
+
+
+def parse_id(text):
+    """A test id from a URL or the command line: an int for a v1 id ("12"), the string for
+    "<author>-<n>", None for anything else (so an id is always safe in a file name)."""
+    if isinstance(text, int) and not isinstance(text, bool):
+        return text
+    s = str(text)
+    return None if not _ID.fullmatch(s) else int(s) if s.isdigit() else s
 
 
 def log_bh(project_dir) -> dict:
@@ -118,10 +259,10 @@ def log_bh(project_dir) -> dict:
     return bh(read_log(project_dir))
 
 
-def data_id(project_dir, keys) -> str:
+def data_id_full(project_dir, keys) -> str:
     """The id of the data a run used: a hash of the recipes of the layers it read (each recipe pins
     its source file's SHA-256, so the sources are in it), line endings normalised so macOS and
-    Windows agree. 14 hex digits, as the viewer's."""
+    Windows agree. 64 hex digits; data_id is its first 14, as the viewer's."""
     root = Path(project_dir)
     h = hashlib.sha256()
     for k in sorted(set(keys)):
@@ -129,11 +270,19 @@ def data_id(project_dir, keys) -> str:
         r = root / "recipes" / f"{k}.toml"
         if r.is_file():
             h.update(r.read_bytes().replace(b"\r\n", b"\n"))
-    return h.hexdigest()[:14]
+    return h.hexdigest()
 
 
-def _next_id(log: list[dict]) -> int:
-    return 1 + max((e["id"] for e in log if isinstance(e.get("id"), int)), default=0)
+def data_id(project_dir, keys) -> str:
+    return data_id_full(project_dir, keys)[:14]
+
+
+def _next_id(log: list[dict], who: str) -> str:
+    """"<who>-<n>", n one more than who's highest so far (another author's ids never count)."""
+    pre = who + "-"
+    n = [int(i[len(pre):]) for e in log if isinstance(i := e.get("id"), str) and i.startswith(pre)
+         and i[len(pre):].isdigit()]
+    return f"{who}-{max(n, default=0) + 1}"
 
 
 def units_path(project_dir, id_) -> Path:
@@ -170,10 +319,12 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, m
     used = [v["key"] for v in [spec["y"], *spec["x"], *spec["c"]]] + list(spec.get("composite") or [])
     if spec.get("exposure"):
         used.append(spec["exposure"])
-    did = data_id(project_dir, [ctx.variables[k].layer or k for k in used if k != "composite"])
-    ts = now or datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    full = data_id_full(project_dir, [ctx.variables[k].layer or k for k in used if k != "composite"])
+    ts = now or _now()
+    who = author(project_dir)
     with _WRITE:
-        e = entry_of(spec, res, _next_id(read_log(project_dir)), ts, did, maup_of, info)
+        e = {**entry_of(spec, res, _next_id(read_log(project_dir), who), ts, full[:14], maup_of, info),
+             "dataIdFull": full, "by": who}
         append(project_dir, e)
     if "_" in res:
         write_units(project_dir, e["id"], ctx, spec["unit"], res["_"])

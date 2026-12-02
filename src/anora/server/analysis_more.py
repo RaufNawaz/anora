@@ -35,7 +35,7 @@ from starlette.concurrency import run_in_threadpool
 
 from anora.analysis import jobs as jb
 from anora.analysis import more
-from anora.analysis.log import read_log
+from anora.analysis.log import parse_id, read_log
 from anora.stats.curve import curve_specs
 from anora.stats.run import valid_spec
 
@@ -65,10 +65,11 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         except (ValueError, OSError) as e:
             raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
 
-    def current(id_: int):
+    def current(id_: str):
         """The entry and a fresh Context, refused when the test did not run or its data changed."""
         ctx, _ = context()
-        e = next((x for x in read_log(project_dir) if x.get("id") == id_), None)
+        key = parse_id(id_)
+        e = None if key is None else next((x for x in read_log(project_dir) if x.get("id") == key), None)
         if e is None:
             raise HTTPException(404, detail=f"no test #{id_} in the log")
         if e.get("error"):
@@ -102,7 +103,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         return {"job": queue.submit("rerun", work)}
 
     @app.get("/api/analyses/{id_}/units")
-    def units(id_: int):
+    def units(id_: str):
         e, ctx = current(id_)
         try:
             out = more.units_of(project_dir, ctx, e)
@@ -112,7 +113,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
                       "std": more.std_resid(out["resid"])})
 
     @app.post("/api/analyses/{id_}/every-unit")
-    def every_unit(id_: int):
+    def every_unit(id_: str):
         e, _ = current(id_)
 
         def work():
@@ -122,7 +123,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         return {"job": queue.submit("every-unit", work)}
 
     @app.post("/api/analyses/{id_}/curve")
-    def curve(id_: int, body: Annotated[Any, Body()] = None):
+    def curve(id_: str, body: Annotated[Any, Body()] = None):
         e, ctx = current(id_)
         body = body or {}
         if not isinstance(body, dict):
@@ -151,17 +152,18 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         return {"job": queue.submit("curve", work), "n_specs": n}
 
     @app.get("/api/analyses/{id_}/curve.csv")
-    def curve_csv(id_: int):
+    def curve_csv(id_: str):
         context()
-        c = more.read_curve(project_dir, id_)
+        key = parse_id(id_)
+        c = None if key is None else more.read_curve(project_dir, key)
         if c is None:
             raise HTTPException(404, detail=f"no specification curve drawn for test #{id_} yet")
-        return _file(more.curve_csv(c), "text/csv; charset=utf-8", f"specification_curve_test_{id_}.csv")
+        return _file(more.curve_csv(c), "text/csv; charset=utf-8", f"specification_curve_test_{key}.csv")
 
     @app.get("/api/analyses/{id_}/data.csv")
-    def data_csv(id_: int):
+    def data_csv(id_: str):
         e, ctx = current(id_)
         u = e["unit"]
-        return _file(more.unit_csv(ctx, u), "text/csv; charset=utf-8", f"anora_test_{id_}_{u}.csv")
+        return _file(more.unit_csv(ctx, u), "text/csv; charset=utf-8", f"anora_test_{e['id']}_{u}.csv")
 
     return [queue.shutdown]
