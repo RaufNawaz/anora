@@ -5,7 +5,7 @@
                                                            no p-value. 422 for an unknown unit, variable or
                                                            transform; 403 for a planned outcome while blinded.
     GET /api/lisa?unit=U&x=K[&tf=TF][&weights=contig|knn][&k=6][&perms=999][&seed=1][&alpha=0.05][&adjust=fdr]
-                                                           local Moran's I clusters (anora.analysis.explore.lisa);
+        [&stat=moran|gi]                                   local Moran's I clusters or Getis-Ord Gi* hot spots (anora.analysis.explore.lisa);
                                                            422 and 403 as above.
 """
 from __future__ import annotations
@@ -39,5 +39,5 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
 
     @app.get("/api/lisa")
     def lisa(unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,
-             seed: int = 1, alpha: float = 0.05, adjust: str = "fdr"):
-        return answer(ex.lisa, unit, x, tf, weights, k, perms, seed, alpha, adjust)
+             seed: int = 1, alpha: float = 0.05, adjust: str = "fdr", stat: str = "moran"):
+        return answer(ex.lisa, unit, x, tf, weights, k, perms, seed, alpha, adjust, stat)

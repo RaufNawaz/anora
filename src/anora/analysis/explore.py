@@ -17,7 +17,7 @@ import math
 
 import numpy as np
 
-from anora.spatial.lisa import ADJUST, local_moran
+from anora.spatial.lisa import ADJUST, getis_ord, local_moran
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.corr import spearman
@@ -31,6 +31,10 @@ NOTE = ("Descriptive only: no p-value is given, because neighbouring units are n
 LISA_NOTE = ("Local Moran's I with pseudo p-values from conditional permutations, adjusted for testing every unit. "
              "It shows where similar values are near each other, not why; a cluster is not a finding until a "
              "conjecture, its sign stated first, is tested.")
+
+GI_NOTE = ("Getis-Ord Gi*: each unit's sum with its neighbours against the whole map's, as a z-score with a normal "
+           "p-value, adjusted for testing every unit. A hot or cold spot shows where values run high or low together, "
+           "not why; it is not a finding until a conjecture, its sign stated first, is tested.")
 
 
 class ExploreError(ValueError):
@@ -101,9 +105,12 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
 
 
 def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,
-         seed: int = 1, alpha: float = 0.05, adjust: str = "fdr") -> dict:
-    """Local Moran's I of one variable at a unit, among the units with a value: per unit its value, spatial lag,
-    I, pseudo p, adjusted p, quadrant and cluster, and how many units fall in each cluster."""
+         seed: int = 1, alpha: float = 0.05, adjust: str = "fdr", stat: str = "moran") -> dict:
+    """Local Moran's I (stat "moran") of one variable at a unit, among the units with a value: per unit its value,
+    spatial lag, I, pseudo p, adjusted p, quadrant and cluster, and how many units fall in each cluster. stat "gi":
+    Getis-Ord Gi* instead, per unit its z, normal p, adjusted p and cluster (hot, cold, ns, isolate)."""
+    if stat not in ("moran", "gi"):
+        raise ExploreError(f"no statistic {stat!r}; the statistics are moran and gi")
     if weights not in ("contig", "knn"):
         raise ExploreError(f"no weights {weights!r}; the weights are contig and knn")
     if adjust not in ADJUST:
@@ -118,15 +125,20 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     if len(idx) < 3:
         raise ExploreError(f"{len(idx)} units have a value; local Moran's I needs at least 3")
     nbw = neighbours(ctx, {"weights": weights, "k": k}, unit, idx)
-    r = local_moran([vals[i] for i in idx], nbw["nb"], perms, seed, alpha, adjust)
-
     def num(v):
         return float(v) if math.isfinite(v) else None
 
+    head = {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
+            "stat": stat, "n": len(idx), "missing": len(vals) - len(idx), "w": nbw["w"], "alpha": alpha, "adjust": adjust}
+    if stat == "gi":
+        g = getis_ord([vals[i] for i in idx], nbw["nb"], alpha, adjust)
+        rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "z": num(g["z"][j]), "p": num(g["p"][j]),
+                 "p_adj": num(g["p_adj"][j]), "cluster": g["cluster"][j]} for j, f in enumerate(idx)]
+        counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("hot", "cold", "ns", "isolate")}
+        return head | {"counts": counts, "rows": rows, "note": GI_NOTE}
+    r = local_moran([vals[i] for i in idx], nbw["nb"], perms, seed, alpha, adjust)
     rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "lag": num(r["lag"][j]), "I": num(r["I"][j]),
              "p": num(r["p"][j]), "p_adj": num(r["p_adj"][j]), "quadrant": r["quadrant"][j], "cluster": r["cluster"][j]}
             for j, f in enumerate(idx)]
     counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("HH", "LL", "HL", "LH", "ns", "isolate")}
-    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
-            "n": len(idx), "missing": len(vals) - len(idx), "w": nbw["w"], "perms": perms, "seed": seed,
-            "alpha": alpha, "adjust": adjust, "counts": counts, "rows": rows, "note": LISA_NOTE}
+    return head | {"perms": perms, "seed": seed, "counts": counts, "rows": rows, "note": LISA_NOTE}

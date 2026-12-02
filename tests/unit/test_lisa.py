@@ -55,3 +55,22 @@ def test_seeded_isolates_and_adjustments():
     for bad in ({"adjust": "holm"}, {"perms": 10}):
         with pytest.raises(ValueError):
             local_moran(x, nb, **bad)
+
+
+def test_gi_star_is_its_definition_and_finds_the_corners():
+    from anora.spatial.lisa import getis_ord
+    w = h = 20
+    rng = np.random.default_rng(5)
+    x = np.array([r + c + rng.normal() for r in range(h) for c in range(w)])
+    nb = rook(w, h)
+    out = getis_ord(x, nb)
+    n, xbar = len(x), x.mean()
+    S = np.sqrt((x ** 2).sum() / n - xbar ** 2)
+    for i in (0, 37, 399):
+        Wi = len(nb[i]) + 1
+        want = (x[i] + x[nb[i]].sum() - xbar * Wi) / (S * np.sqrt((n * Wi - Wi ** 2) / (n - 1)))
+        assert out["z"][i] == pytest.approx(want, rel=1e-12)
+    assert out["cluster"][0] == "cold" and out["cluster"][399] == "hot"
+    nb[0], nb[1], nb[20] = [], [j for j in nb[1] if j], [j for j in nb[20] if j]
+    iso = getis_ord(x, nb, adjust="none")
+    assert iso["cluster"][0] == "isolate" and np.isnan(iso["z"][0]) and np.array_equal(iso["p_adj"][1:], iso["p"][1:])

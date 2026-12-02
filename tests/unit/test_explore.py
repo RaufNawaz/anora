@@ -89,3 +89,12 @@ def test_lisa(built):
                     ({"perms": 5}, "perms"), ({"alpha": 2.0}, "alpha")):
         with pytest.raises(ex.ExploreError, match=msg):
             ex.lisa(ctx, sp.FINE_KEY, "welfare", **kw)
+
+
+def test_hot_spots(built):
+    ctx = project_context_for(built)
+    g = ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="gi")
+    assert g["stat"] == "gi" and set(g["counts"]) == {"hot", "cold", "ns", "isolate"} and "perms" not in g
+    assert sum(g["counts"].values()) == g["n"] and all("z" in r for r in g["rows"])
+    with pytest.raises(ex.ExploreError, match="no statistic"):
+        ex.lisa(ctx, sp.FINE_KEY, "welfare", stat="geary")

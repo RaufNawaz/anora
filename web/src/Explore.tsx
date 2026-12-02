@@ -162,24 +162,33 @@ const LISA_ROWS: { c: LisaCluster; step: number; text: string }[] = [
   { c: "ns", step: 3, text: "Not significant" }, { c: "LH", step: 2, text: "Low among high (LH)" },
   { c: "LL", step: 1, text: "Low among low (LL)" },
 ];
+const GI_ROWS: { c: LisaCluster; step: number; text: string }[] = [
+  { c: "hot", step: 5, text: "Hot spot" }, { c: "ns", step: 3, text: "Not significant" }, { c: "cold", step: 1, text: "Cold spot" },
+];
+const rowsOf = (d: Lisa) => (d.stat === "gi" ? GI_ROWS : LISA_ROWS);
+const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*" };
+const method = (d: Lisa) => d.stat === "gi"
+  ? `${STAT_TEXT.gi} z-scores, ${ADJUST_TEXT[d.adjust]} normal p ≤ ${d.alpha}`
+  : `${STAT_TEXT.moran}, ${count(d.perms ?? 0)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`;
 const ADJUST_TEXT = { fdr: "Benjamini–Hochberg adjusted", bonferroni: "Bonferroni adjusted", none: "unadjusted" };
 
 function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
   const level = u.level!;
   return {
-    key: `lisa:${d.key}:${d.tf}`, level, levelName: u.name,
-    choropleth: { level, steps: LISA_ROWS.map((r) => r.step), palette: "div",
-      units: LISA_ROWS.map((r) => d.rows.filter((x) => x.cluster === r.c).map((x) => x.id)),
+    key: `${d.stat}:${d.key}:${d.tf}`, level, levelName: u.name,
+    choropleth: { level, steps: rowsOf(d).map((r) => r.step), palette: "div",
+      units: rowsOf(d).map((r) => d.rows.filter((x) => x.cluster === r.c).map((x) => x.id)),
       noData: d.rows.filter((x) => x.cluster === "isolate").map((x) => x.id) },
-    legend: { title: `Clusters: ${termName(d.label, d.tf)}`, rows: LISA_ROWS, noData: "No neighbour with a value",
-      kind: `Local Moran's I, ${count(d.perms)} permutations, ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`,
-      source: `${capitalise(d.w)}; seed ${d.seed}. Where like values sit together, not why.` },
+    legend: { title: `${d.stat === "gi" ? "Hot spots" : "Clusters"}: ${termName(d.label, d.tf)}`, rows: rowsOf(d),
+      noData: "No neighbour with a value", kind: method(d),
+      source: `${capitalise(d.w)}. Where like values sit together, not why.` },
   };
 }
 
 /** Local Moran's I of the variable (GET /api/lisa): asked for, not run on every pick (a thousand permutations). */
 function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds?: (k: KindsMap) => void; announce: (t: string) => void }) {
   const [d, setD] = useState<Lisa | null>(null);
+  const [stat, setStat] = useState<"moran" | "gi">("moran");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const asked = useRef(0);
@@ -188,16 +197,17 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds
     setD(null);
     setError(null);
     setBusy(false);
-  }, [props.unit.key, props.x.key, props.x.tf]);
+  }, [props.unit.key, props.x.key, props.x.tf, stat]);
   async function run() {
     const n = ++asked.current;
     setBusy(true);
     setError(null);
     try {
-      const r = await api.lisa({ unit: props.unit.key, x: props.x.key, tf: props.x.tf });
+      const r = await api.lisa({ unit: props.unit.key, x: props.x.key, tf: props.x.tf, stat });
       if (n !== asked.current) return;
       setD(r);
-      props.announce(`Clusters found: ${count(r.counts.HH)} high among high, ${count(r.counts.LL)} low among low.`);
+      props.announce(r.stat === "gi" ? `${count(r.counts.hot ?? 0)} hot spots, ${count(r.counts.cold ?? 0)} cold spots.`
+        : `Clusters found: ${count(r.counts.HH ?? 0)} high among high, ${count(r.counts.LL ?? 0)} low among low.`);
     } catch (e) {
       if (n === asked.current) setError(capitalise((e as Error).message));
     } finally {
@@ -210,23 +220,30 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; onKinds
   } : undefined;
   return (
     <section className="ex-lisa" aria-labelledby="ex-lisa-title">
-      <h4 id="ex-lisa-title">Clusters (local Moran’s I)</h4>
+      <h4 id="ex-lisa-title">Clusters and hot spots</h4>
+      <div className="field">
+        <label htmlFor="ex-lisa-stat">Statistic</label>
+        <select id="ex-lisa-stat" value={stat} onChange={(e) => setStat(e.target.value as "moran" | "gi")}>
+          <option value="moran">Local Moran’s I: clusters and outliers</option>
+          <option value="gi">Getis-Ord Gi*: hot and cold spots</option>
+        </select>
+      </div>
       {error && <Failure text={error} onRetry={() => void run()} />}
       {!d ? (
         <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run()}>
-          {busy ? "Finding clusters…" : "Find clusters"}</button>
+          {busy ? "Finding…" : stat === "gi" ? "Find hot spots" : "Find clusters"}</button>
       ) : (
         <>
           <ul className="ex-lisa-counts">
-            {LISA_ROWS.map((r) => (
+            {rowsOf(d).map((r) => (
               <li key={r.c}><span className="swatch" style={{ background: `var(--div-${r.step})` }} aria-hidden="true" />
-                {r.text}: <span className="num">{count(d.counts[r.c])}</span></li>
+                {r.text}: <span className="num">{count(d.counts[r.c] ?? 0)}</span></li>
             ))}
-            {d.counts.isolate > 0 && <li>No neighbour with a value: <span className="num">{count(d.counts.isolate)}</span></li>}
+            {(d.counts.isolate ?? 0) > 0 && <li>No neighbour with a value: <span className="num">{count(d.counts.isolate ?? 0)}</span></li>}
           </ul>
-          <p className="note">{`${capitalise(d.w)}, ${count(d.perms)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}. `}{d.note}</p>
+          <p className="note">{`${capitalise(d.w)}; ${method(d)}. `}{d.note}</p>
           <div className="ex-actions">
-            {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show the clusters on the map</button>
+            {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button>
               : props.unit.level === null && <p className="note">The map draws clusters at a boundary level, not on hexagons.</p>}
           </div>
         </>

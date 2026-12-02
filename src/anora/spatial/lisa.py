@@ -11,12 +11,18 @@ pseudo p-value is folded: (min(#{I* >= I}, #{I* <= I}) + 1) / (perms + 1). Every
 p-values are adjusted for multiplicity (Benjamini-Hochberg by default; Anselin 2019 discusses why the raw
 0.05 overstates clusters). The smallest pseudo p-value is 1 / (perms + 1).
 
+Getis-Ord Gi* (Getis and Ord 1992; Ord and Getis 1995), the hot-spot statistic: binary weights that
+include the unit itself, W_i = k_i + 1 = S1_i, and
+    Gi*_i = (sum_{j in N(i) + i} x_j - xbar W_i) / (S sqrt((n S1_i - W_i^2) / (n - 1)))
+with xbar and S = sqrt(sum x^2 / n - xbar^2) over all n units. Gi* is a z-score; its two-sided normal p is
+adjusted across the units as above. Positive and significant: a hot spot; negative: a cold spot.
+
 Descriptive: a cluster says where similar values are near each other, not why.
 """
 from __future__ import annotations
 
 import numpy as np
-from scipy.stats import false_discovery_control
+from scipy.stats import false_discovery_control, norm
 
 ADJUST = ("fdr", "bonferroni", "none")
 QUADRANTS = ("HH", "LL", "HL", "LH")
@@ -51,11 +57,38 @@ def local_moran(x, nb: list[list[int]], perms: int = 999, seed: int = 1, alpha: 
             sim = z[i] * z[j].mean(axis=1) / m2
             above = int((sim >= I[i]).sum())
             p[i] = (min(above, perms - above) + 1) / (perms + 1)
+    p_adj, ok = _adjusted(p, adjust)
+    cluster = np.where(~has, "isolate", np.where(ok & (p_adj <= alpha), quad, "ns"))
+    return {"I": I, "lag": lag, "p": p, "p_adj": p_adj, "quadrant": quad, "cluster": cluster}
+
+
+def _adjusted(p, adjust: str):
     ok = ~np.isnan(p)
     p_adj = p.copy()
     if ok.any() and adjust == "fdr":
         p_adj[ok] = false_discovery_control(p[ok])
     elif adjust == "bonferroni":
         p_adj[ok] = np.minimum(p[ok] * ok.sum(), 1.0)
-    cluster = np.where(~has, "isolate", np.where(ok & (p_adj <= alpha), quad, "ns"))
-    return {"I": I, "lag": lag, "p": p, "p_adj": p_adj, "quadrant": quad, "cluster": cluster}
+    return p_adj, ok
+
+
+def getis_ord(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr") -> dict:
+    """Gi* of each unit (NaN for isolates, which have only themselves): z (the statistic), p (two-sided normal),
+    p_adj, and cluster: "hot", "cold", "ns" or "isolate"."""
+    if adjust not in ADJUST:
+        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    x = np.asarray(x, dtype=np.float64)
+    n = len(x)
+    xbar = x.mean()
+    S = np.sqrt(max(float(x @ x) / n - xbar * xbar, 0.0))
+    has = np.array([len(a) > 0 for a in nb])
+    Wi = np.array([len(a) + 1 for a in nb], dtype=np.float64)
+    local = np.array([x[i] + x[a].sum() for i, a in enumerate(nb)])
+    with np.errstate(invalid="ignore", divide="ignore"):
+        z = (local - xbar * Wi) / (S * np.sqrt((n * Wi - Wi * Wi) / (n - 1)))
+    z = np.where(has & np.isfinite(z), z, np.nan)
+    p = 2 * norm.sf(np.abs(z))
+    p_adj, ok = _adjusted(p, adjust)
+    sig = ok & (p_adj <= alpha)
+    cluster = np.where(~has, "isolate", np.where(sig & (z > 0), "hot", np.where(sig & (z < 0), "cold", "ns")))
+    return {"z": z, "p": p, "p_adj": p_adj, "cluster": cluster}
