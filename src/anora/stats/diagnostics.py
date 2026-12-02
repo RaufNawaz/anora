@@ -50,6 +50,11 @@ def qq_points(X, e) -> dict:
     return {"theory": q[pick].tolist(), "resid": r[pick].tolist(), "n": m}
 
 
+def ic(ll: float, k: int, n: int) -> dict:
+    """Stata's estat ic: the log likelihood, AIC = -2 ll + 2 k and BIC = -2 ll + k ln n, k the coefficients."""
+    return {"ll": ll, "k": k, "n": n, "aic": -2 * ll + 2 * k, "bic": -2 * ll + k * math.log(n)}
+
+
 def diagnostics(y, X, named: int) -> dict:
     """y: n values; X: n x k, column 0 the intercept, columns 1..named the variables to report (the rest, such as
     fixed-effect dummies, only conditioned on). Returns {vif: [float | None], bp, jb, reset: {stat, df, p}};
@@ -74,9 +79,11 @@ def diagnostics(y, X, named: int) -> dict:
     jb = n / 6.0 * (skew**2 + (kurt - 3.0) ** 2 / 4.0)
     fit = y - e
     sd = fit.std()
+    ll = -n / 2 * (math.log(2 * math.pi) + math.log(rss / n) + 1)
     out = {"vif": vif, "bp": {"stat": bp, "df": named, "p": float(chi2.sf(bp, named))},
            "jb": {"stat": jb, "df": 2, "p": float(chi2.sf(jb, 2))}, "reset": None,
-           "qq": qq_points(X, e) if n > int(np.linalg.matrix_rank(X)) else None}
+           "qq": qq_points(X, e) if n > int(np.linalg.matrix_rank(X)) else None,
+           "ic": ic(ll, int(np.linalg.matrix_rank(X)), n)}
     if sd > 0:
         z = (fit - fit.mean()) / sd                     # same span as ŷ powers with the intercept; better scaled
         Xu = np.column_stack([X, z**2, z**3, z**4])
@@ -117,7 +124,9 @@ def dispersion(y, mu, k: int) -> dict:
     s2 = float(r @ r) / (n - 1) if n > 1 else 0.0
     z2 = a2 / math.sqrt(s2 / float(mu @ mu)) if s2 > 0 else None
     up = (lambda z: None if z is None else float(norm.sf(z)))
-    return {"n": n, "df": df,
+    from scipy.special import gammaln
+    ll = float((y * np.log(mu) - mu - gammaln(y + 1)).sum())
+    return {"n": n, "df": df, "ic": ic(ll, k, n),
             "pearson": {"stat": pearson, "df": df, "ratio": pearson / df if df > 0 else None,
                         "p": float(chi2.sf(pearson, df)) if df > 0 else None},
             "deviance": {"stat": dev, "df": df, "ratio": dev / df if df > 0 else None,

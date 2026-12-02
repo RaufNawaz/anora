@@ -27,6 +27,7 @@ def test_matches_statsmodels():
     assert r["bp"]["df"] == 2 and r["jb"]["stat"] == pytest.approx(jarque_bera(fit.resid)[0], rel=1e-10)
     ref = linear_reset(fit, power=4, test_type="fitted", use_f=True)
     assert r["reset"]["stat"] == pytest.approx(float(ref.fvalue), rel=1e-8) and r["reset"]["df"] == [3, n - 9]
+    assert [r["ic"][k] for k in ("ll", "aic", "bic")] == pytest.approx([fit.llf, fit.aic, fit.bic], rel=1e-10)
 
 
 def test_collinear_and_exact():
@@ -50,6 +51,8 @@ def test_dispersion_matches_statsmodels_and_aer_formulas():
         d = dispersion(y, g.mu, 3)
         assert d["pearson"]["stat"] == pytest.approx(g.pearson_chi2, rel=1e-10)
         assert d["deviance"]["stat"] == pytest.approx(g.deviance, rel=1e-10)
+        assert [d["ic"][k] for k in ("ll", "aic")] == pytest.approx([g.llf, g.aic], rel=1e-10)
+        assert d["ic"]["bic"] == pytest.approx(-2 * g.llf + 3 * np.log(n), rel=1e-10)     # Stata's BIC, not GLM's
         aux = ((y - g.mu) ** 2 - y) / g.mu
         assert d["nb1"]["dispersion"] == pytest.approx(1 + aux.mean())
         assert d["nb1"]["z"] == pytest.approx(np.sqrt(n) * aux.mean() / aux.std(ddof=1))

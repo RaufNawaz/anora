@@ -564,7 +564,10 @@ export interface Dispersion {
   deviance: { stat: number; df: number; ratio: number | null; p: number | null };
   nb1: { dispersion: number; z: number | null; p: number | null };
   nb2: { alpha: number; z: number | null; p: number | null };
+  ic: InfoCriteria;
 }
+/** Stata's estat ic: the log likelihood, AIC and BIC (k the coefficients). */
+export interface InfoCriteria { ll: number; k: number; n: number; aic: number; bic: number }
 
 export interface Diagnostics {
   id: TestId; unit: string; n: number; k: number; fe: boolean;
@@ -572,6 +575,7 @@ export interface Diagnostics {
   bp: LmTest; jb: LmTest; reset: { stat: number; df: [number, number]; p: number } | null;
   /** Sorted standardised residuals against normal quantiles (at most 1,000, evenly spaced in rank). */
   qq: { theory: number[]; resid: number[]; n: number } | null;
+  ic: InfoCriteria;
 }
 export type LmSet = Record<"lm_error" | "lm_lag" | "rlm_error" | "rlm_lag" | "sarma", LmTest>
 export interface Residuals { unit: string; level: number | null; n: number; ids: string[]; y: Num[]; fitted: Num[]; resid: Num[]; std: Num[] }

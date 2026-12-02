@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type Lincom, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type InfoCriteria, type Lincom, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import { Failure } from "./Panels";
@@ -434,6 +434,7 @@ export function DispersionPart(props: { e: Entry }) {
         {d.fe ? " (the fixed effects in the fit)" : ""}. A ratio well above 1 or a small p says the counts vary more than
         Poisson allows: the coefficients stay consistent, but classical standard errors are too small.
         {d.se === "classical" ? " This test uses classical ones; robust or clustered standard errors allow for it." : " This test's own standard errors already allow for it."}</p>
+      <IcNote ic={d.ic} />
     </>
   );
 }
@@ -484,8 +485,17 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
         test's {count(d.n)} units{d.fe ? "; the fixed effects are in the fit and RESET but not in Breusch–Pagan" : ""}. A VIF above 10 is a common flag for collinearity. A small p says
         an assumption of plain OLS looks strained here; it does not say what to change, and none of these checks
         says why.</p>
+      <IcNote ic={d.ic} />
     </>
   );
+}
+
+/** The log likelihood, AIC and BIC of a fit, as Stata's estat ic. */
+function IcNote(props: { ic: InfoCriteria }) {
+  const { ic } = props;
+  return <p className="note">Log likelihood {fn(ic.ll, 2)}, AIC {fn(ic.aic, 2)}, BIC {fn(ic.bic, 2)} ({ic.k} coefficients,
+    {" "}{count(ic.n)} units; Stata’s estat ic). Lower is better, but only against another model of the same outcome, as
+    transformed, on the same units.</p>;
 }
 
 /** The added-variable plot (GET /api/analyses/{id}/avplot): the outcome against one explanatory variable, both with
