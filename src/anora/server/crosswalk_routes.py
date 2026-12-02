@@ -26,6 +26,7 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
+from anora import graph
 from anora import project as anora_project
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -75,4 +76,5 @@ def add_crosswalk_routes(app: FastAPI, proj) -> None:
                 raise HTTPException(400, detail=f"level must be a number and tolerance a share: {e}") from None
             except anora_project.ProjectError as e:          # IngestError is one
                 raise HTTPException(400, detail=str(e)) from None
+            graph.note_built(p, f"crosswalk:{xw.key}")
         return JSONResponse(jsonable_encoder(cw.describe(p, xw.key, rows=True)))

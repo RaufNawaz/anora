@@ -505,6 +505,14 @@ KIND_TEXT = {"points": "points counted into every unit and hexagon",
              "lines": "lines measured on every unit and hexagon"}
 
 
+def _noted(p: proj.Project, name: str, code: int) -> int:
+    """An import's exit code, after recording the step in build/graph.json when it succeeded (anora.graph)."""
+    if code == EXIT_OK:
+        from anora import graph
+        graph.note_built(p, name)
+    return code
+
+
 def _report_import(p: proj.Project, res, max_shown: int = 50) -> int:
     from anora.ingest import recipe as rc
     r = res.recipe
@@ -645,11 +653,11 @@ def cmd_data_add(args) -> int:
                 f"{p.relative(rc.role_path(p, r, role))}")
     if kind not in ("table", "bridged"):
         say(f"  recipe: {p.relative(rc.recipe_path(p, key))}")
-        return _report_import(p, res)
+        return _noted(p, f"dataset:{res.recipe.key}", _report_import(p, res))
     say(f"  recipe: {p.relative(rc.recipe_path(p, key))}; matches: {p.relative(rc.matches_path(p, key))}")
     if res.left_out:
         say(f"  columns left out (no number in them): {', '.join(res.left_out)}")
-    return _report_import(p, res)
+    return _noted(p, f"dataset:{res.recipe.key}", _report_import(p, res))
 
 
 def _verdict(args, unit_id: str | None) -> int:
@@ -663,7 +671,7 @@ def _verdict(args, unit_id: str | None) -> int:
         say(f"{_count(left, 'key')} still unresolved; the layer is written when none is.")
         return EXIT_OK
     say("No key is unresolved: importing.")
-    return _report_import(p, rc.replay(p, args.dataset))
+    return _noted(p, f"dataset:{args.dataset}", _report_import(p, rc.replay(p, args.dataset)))
 
 
 def cmd_data_confirm(args) -> int:
@@ -738,7 +746,7 @@ def cmd_crosswalk_add(args) -> int:
     m = xw.meta
     say(f"Crosswalk {xw.key}: {m['file']} ({m['format']}, sha256 {m['sha256'][:12]}...), copied to "
         f"{p.relative(cw.source_file(p, xw.key, m))}; recipe crosswalks/{xw.key}.toml")
-    return _report_crosswalk(p, xw)
+    return _noted(p, f"crosswalk:{xw.key}", _report_crosswalk(p, xw))
 
 
 def cmd_crosswalk_show(args) -> int:
@@ -751,7 +759,7 @@ def cmd_crosswalk_show(args) -> int:
     if not xw.checks:
         say("  not built yet (anora rebuild)")
         return EXIT_FAIL
-    return _report_crosswalk(p, xw)
+    return _noted(p, f"crosswalk:{xw.key}", _report_crosswalk(p, xw))
 
 
 # --------------------------------------------------------------------------- status

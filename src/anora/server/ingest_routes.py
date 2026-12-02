@@ -56,6 +56,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
+from anora import graph
 from anora import project as anora_project
 
 SHA256_LEN = 64
@@ -236,6 +237,8 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
                               polygons_filename=pname, layer=body.get("layer") or None, filename=name, sheet=sheet)
         except (KeyError, TypeError, ValueError) as e:
             raise HTTPException(400, detail=f"a {kind} import needs {e}: see the request's fields") from None
+        if res.layer is not None:
+            graph.note_built(p, f"dataset:{key}")
         return JSONResponse(jsonable_encoder(result(res)))
 
     @app.get("/api/datasets/{key}/layer/{column}")

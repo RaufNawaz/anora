@@ -78,8 +78,8 @@ December 2026). The rest wait for the decisions in the last column.
 distances), 5 (crosswalk screens), 6 (pre-registration: `anora plan`, the Plan view, outcome blinding,
 the deviations report, OSF export), 7 (referee mode: `anora verify` on a package folder or zip, with
 `MANIFEST.sha256`; Stata, R and Python re-runs compared to 1e-6), 8 (scripting API), 9 (build graph:
-`build/graph.json`, `anora rebuild --plan`; jobs are not yet graph nodes, and a dataset added from the
-app is recorded at the next rebuild), 15 (teaching packs: `anora course new / task / grade`, graded from
+`build/graph.json`, `anora rebuild --plan`; a dataset or crosswalk is recorded when it is added, from
+the command line or the app; jobs are not yet graph nodes), 15 (teaching packs: `anora course new / task / grade`, graded from
 students' packages by referee mode). From "A day in 2029": 5 (the Explore view: distributions and scatters,
 the outcome blinded), 10 (`anora review`), 11 (referee rounds). The rest wait for the decisions above.
 

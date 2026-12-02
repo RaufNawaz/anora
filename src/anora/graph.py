@@ -147,6 +147,20 @@ def record(p: proj.Project, name: str, node: Node, outs: dict[str, str | None]) 
     return rec[name]
 
 
+def note_built(p: proj.Project, name: str) -> dict | None:
+    """Record a step just built outside `anora rebuild` (a dataset or crosswalk added from the command line or the
+    app), so the next rebuild knows it is up to date. Best effort: an unknown step or an unreadable project records
+    nothing, and the import itself is never failed for it."""
+    try:
+        ns = nodes(p)
+        if name not in ns:
+            return None
+        rec = read_record(p)
+        return record(p, name, ns[name], {n: (rec.get(n) or {}).get("out") for n in ns})
+    except (OSError, ValueError, proj.ProjectError):
+        return None
+
+
 def why_stale(p: proj.Project, node: Node, r: dict | None, outs: dict[str, str | None], pending: set[str]) -> str | None:
     """Why the step must be built now (None: it is up to date). pending: the steps that will be rebuilt before it."""
     before = [x for x in node.needs if x in pending]

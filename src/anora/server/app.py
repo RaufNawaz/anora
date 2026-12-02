@@ -108,6 +108,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from anora import graph
 from anora import project as anora_project
 from anora.frame.checks import read_checks, run_checks
 from anora.frame.display import (  # noqa: F401 - re-exported for callers and tests
@@ -554,7 +555,10 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
     @app.post("/api/datasets/{key}/import")
     def import_(key: str):
         need_dataset(key)
-        return JSONResponse(jsonable_encoder(table(guarded(rc.replay, proj, key))))
+        res = guarded(rc.replay, proj, key)
+        if res.layer is not None:
+            graph.note_built(proj, f"dataset:{key}")
+        return JSONResponse(jsonable_encoder(table(res)))
 
 
 CODE_SUFFIX = {"stata": "do", "r": "R", "python": "py"}

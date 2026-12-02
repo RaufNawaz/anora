@@ -1,8 +1,10 @@
 """The build graph (anora.graph, `anora rebuild [--plan] [--all]`) on test_cli_data's small country with a
 crosswalk and a dataset bridged through it: a second rebuild does nothing; an edited recipe, crosswalk or a
 deleted layer rebuilds only what depends on it, and the plan names why; a step rebuilt to identical bytes
-leaves the steps after it alone; a new dataset does not rebuild the frame."""
+leaves the steps after it alone; a dataset is recorded when it is added."""
 from __future__ import annotations
+
+import json
 
 import geopandas as gpd
 import pytest
@@ -72,12 +74,16 @@ def test_identical_output_stops_there(bridged, capsys):
     assert code == 0 and "1 step rebuilt" in out and "dataset:old: up to date" in out
 
 
-def test_a_new_dataset_does_not_rebuild_the_frame(bridged, capsys, tmp_path):
-    (tmp_path / "more.csv").write_text("district,more\nWest Upland,1\n", encoding="utf-8", newline="\n")
-    run(capsys, "data", "add", str(tmp_path / "more.csv"), "--project", str(bridged), "--level", "2",
-        "--key", "district", "--by", "name")
-    s = stale(bridged)
-    assert "frame" not in s and "dataset:more" in s
+def test_a_new_dataset_is_recorded_when_added(bridged, capsys, tmp_path):
+    (tmp_path / "more.csv").write_text("district,more\nWest Upper,1\n", encoding="utf-8", newline="\n")
+    code, out, err = run(capsys, "data", "add", str(tmp_path / "more.csv"), "--project", str(bridged), "--level", "2",
+                         "--key", "district", "--by", "name")
+    assert code == 0, out + err
+    rec = graph.read_record(proj.load(bridged))
+    assert "dataset:more" in rec and stale(bridged) == {}
+    del rec["dataset:more"]                       # as before a dataset was recorded at import: only it is stale
+    (bridged / "build" / "graph.json").write_text(json.dumps(rec), encoding="utf-8")
+    assert set(stale(bridged)) == {"dataset:more"}
 
 
 def test_all_rebuilds_everything(bridged, capsys):
