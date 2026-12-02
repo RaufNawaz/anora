@@ -507,7 +507,8 @@ INTERACTION_AT = (0.1, 0.25, 0.5, 0.75, 0.9)
 def interaction_of(ctx: Context, e: dict, x: int, m: int) -> dict:
     """Test e refitted with the product of two of its terms (x and m, indices over its explanatory variables then
     its controls), as Stata's c.x##c.m: the product's coefficient with its test, and x's slope where m is at its
-    10th to 90th percentiles in the sample (margins, dydx(x) at(m = ...)), under the test's own standard errors;
+    10th to 90th percentiles in the sample (linear interpolation, R's type 7; margins, dydx(x) at(m = ...) at those
+    values), under the test's own standard errors;
     for Poisson the slope is of the log mean. Not logged. ValueError for a bad pair or a fit that fails."""
     from scipy.stats import norm
     from scipy.stats import t as t_dist
@@ -556,6 +557,8 @@ def joint_of(ctx: Context, e: dict, pick) -> dict:
     from scipy.stats import f as f_dist
     s = e["spec"]
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    if not isinstance(pick, (list, tuple)) or not all(isinstance(i, (int, np.integer)) for i in pick):
+        raise ValueError(f"choose two or more different terms, numbered 0 to {len(terms) - 1}")
     pick = [int(i) for i in pick]
     if len(pick) < 2 or len(set(pick)) != len(pick) or not all(0 <= i < len(terms) for i in pick):
         raise ValueError(f"choose two or more different terms, numbered 0 to {len(terms) - 1}")

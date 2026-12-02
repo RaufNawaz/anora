@@ -888,8 +888,9 @@ def cmd_check(args) -> int:
         if not sep or not key.isidentifier():
             raise UsageError(f"{kv!r}: options are name=value, such as x=0 or w=1,-1")
         opts[key] = _check_value(val)
-    if args.name == "lincom" and "w" in opts and not isinstance(opts["w"], list):
-        opts["w"] = [opts["w"]]
+    for key in ("w", "pick"):                       # a list even when one value is given
+        if key in opts and not isinstance(opts[key], list):
+            opts[key] = [opts[key]]
     p = open_project(_project(args).folder)
     try:
         out = getattr(p, args.name.replace("-", "_"))(args.analysis_id, **opts)

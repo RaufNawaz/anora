@@ -20,5 +20,11 @@ for (const [name, c] of Object.entries(ref.cases)) {
     if (!ok) { bad++; console.error(`${name} ${method}: bins ${got} vs ${want}; counts ${cl.units.map((u) => u.length)} vs ${counts}`); }
   }
 }
+// few distinct values: one class per value, no throw (the trace-back once read past the start)
+for (const y of [[3, 3, 3, 3, 3, 3], [0, 1, 1, 1, 1, 1], [1, 2, 2, 2, 2, 2], [0, 0, 0, 2, 2, 4]]) {
+  const cl = classify(Object.fromEntries(y.map((v, i) => [String(i), v])), "jenks");
+  const want = new Set(y).size;
+  if (cl.units.length !== Math.min(want, 5) || cl.units.flat().length !== y.length) { bad++; console.error(`jenks ${y}: ${cl.units.map((u) => u.length)}`); }
+}
 console.log(bad ? `${bad} mismatches` : "classes match mapclassify");
 process.exit(bad ? 1 : 0);

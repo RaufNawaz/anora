@@ -34,7 +34,8 @@ export const JENKS_MAX = 3000;
  * the least within-class sum of squares. mapclassify's _fisher_jenks_means, in float64. */
 export function fisherJenks(sorted: number[], k: number): number[] {
   const n = sorted.length;
-  if (n <= k) return [...new Set(sorted)];
+  const distinct = [...new Set(sorted)];
+  if (distinct.length <= k) return distinct;          // the trace-back needs more distinct values than classes
   const lower = Array.from({ length: n + 1 }, () => new Int32Array(k + 1));
   const cost = Array.from({ length: n + 1 }, (_, l) => new Float64Array(k + 1).fill(l >= 2 ? Infinity : 0));
   lower[1]!.fill(1, 1);

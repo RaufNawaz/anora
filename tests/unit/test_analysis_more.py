@@ -311,7 +311,7 @@ def test_joint_wald_matches_statsmodels(built, se):
     ft = fit.f_test(R)
     assert r["stat"] == pytest.approx(float(ft.fvalue), rel=1e-6) and r["df"] == [2, int(ft.df_denom)]
     assert r["p"] == pytest.approx(float(ft.pvalue), rel=1e-6)
-    for bad in ([0], [0, 0], [0, k]):
+    for bad in ([0], [0, 0], [0, k], 0, [0.5, 1]):
         with pytest.raises(ValueError, match="two or more"):
             more.joint_of(ctx, {"id": "j", "spec": s}, bad)
 
@@ -649,3 +649,5 @@ def test_the_cli_prints_a_check_as_json(client, capsys):
     assert cli.main(["check", str(i), "interaction", "x=0", "--project", str(root)]) == 2
     assert "missing" in capsys.readouterr().err
     assert cli.main(["check", str(i), "joint", "pick", "--project", str(root)]) == 2
+    assert cli.main(["check", str(i), "joint", "pick=0", "--project", str(root)]) == 2
+    assert "two or more" in capsys.readouterr().err
