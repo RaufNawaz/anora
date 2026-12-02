@@ -3,9 +3,32 @@
 A local-first research workbench: bring up any country's boundaries, join datasets to them,
 analyse on a map, and export the code that reproduces every step.
 
-Status (1 December 2026): the statistics engine and code export are ported and held to recorded
-results (Phase 0); any country's boundaries can be brought up, checked and browsed on a map
-(Phase 1). Loading datasets, choropleths and the analysis screens are not built yet.
+Status (2 December 2026): phases 1 to 9 of [docs/VISION.md](docs/VISION.md) are built. Boundaries
+for any country, checked and browsed on a map; datasets joined by code or name (tables, Excel,
+points, rasters, other polygons, lines, tables on old boundaries through a crosswalk); conjectures
+tested with Stata, R and Python code that reproduces each estimate to 1e-6; a tamper-evident
+analysis log; paper outputs; map figures; pre-registration; referee rounds; a co-author review
+sheet; replication packages that a referee can check with one command.
 
-To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). The plan and its
-decisions: [PLAN.md](PLAN.md).
+To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). The Python scripting API:
+[docs/API.md](docs/API.md). The plan and its decisions: [PLAN.md](PLAN.md).
+
+## Commands
+
+`anora --help` lists them all, with every option. In the order a study uses them:
+
+| Command | What it does |
+|---|---|
+| `anora new FOLDER --country ISO3` | a project: fetch the boundaries, build the frame and hexagons, run the checks |
+| `anora open` | the app in the browser, on this machine only |
+| `anora data add FILE ...` | load a dataset onto the frame; every key matched or listed, never guessed |
+| `anora crosswalk add FILE ...` | old boundaries against the frame, to bridge tables keyed to them |
+| `anora plan new / add / seal / run / report` | pre-registration, sealed into the log's hash chain |
+| `anora run ID --lang stata\|r\|python` | run a test's generated code here and compare it with the log |
+| `anora paper table / appendix / methods / numbers` | tables, the "what was tried" appendix, a methods paragraph, `numbers.tex` |
+| `anora round open / request / answer / close / report` | referee rounds and the response table |
+| `anora review --git REF` | what co-authors added since a commit, and whether the log was rewritten |
+| `anora log verify [--anchor HASH]` | the analysis log's hash chain |
+| `anora export FOLDER [--zip]` | the replication package (AEA/REStud README, data, code, results) |
+| `anora verify PACKAGE` | referee mode: check a package without its project, re-running every script |
+| `anora rebuild [--plan] [--all]` | rebuild what changed since the last build, and say why |
