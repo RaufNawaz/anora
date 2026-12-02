@@ -114,7 +114,7 @@ def gm_error(y, X, nb: list[list[int]]) -> dict:
 
 
 MORAN_PERMS = 999
-MORAN_MAX_WORK = 50_000_000                            # n * permutations: past this, I without a p
+MORAN_MAX_WORK = 20_000_000                            # n * permutations: past this, I without a p
 
 
 def resid_moran(e, nb: list[list[int]], perms: int = MORAN_PERMS, seed: int = 1) -> dict:
@@ -133,14 +133,13 @@ def resid_moran(e, nb: list[list[int]], perms: int = MORAN_PERMS, seed: int = 1)
     if n * perms > MORAN_MAX_WORK:
         return {"I": i0, "p": None, "perms": 0}
     r, c, w = W
+    Ws = _sp.csr_matrix((w, (r, c)), shape=(n, n))
     rng = np.random.default_rng(seed)
     hits = 0
     for start in range(0, perms, 100):
         m = min(100, perms - start)
-        Z = z[np.argsort(rng.random((m, n)), axis=1)]
-        L = np.zeros((m, n))
-        np.add.at(L.T, r, (w * Z[:, c]).T)
-        hits += int((n / s0 * (Z * L).sum(axis=1) / zz >= i0 - 1e-12 * abs(i0)).sum())
+        Z = rng.permuted(np.tile(z, (m, 1)), axis=1).T          # n x m, each column a shuffle
+        hits += int((n / s0 * (Z * (Ws @ Z)).sum(axis=0) / zz >= i0 - 1e-12 * abs(i0)).sum())
     return {"I": i0, "p": (1 + hits) / (perms + 1), "perms": perms}
 
 
