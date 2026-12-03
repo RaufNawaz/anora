@@ -57,7 +57,7 @@ def fit_ppml(X, y, cl=None, ame_cols=()) -> dict:
     its delta-method SE. ValueError for a negative outcome, all 0, collinear columns, or no convergence."""
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
-    n, k = X.shape
+    k = X.shape[1]
     if (y < 0).any():
         raise ValueError("Poisson pseudo-likelihood is of an outcome 0 or above; this one has negative values")
     if y.max() == 0:

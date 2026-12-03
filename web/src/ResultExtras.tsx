@@ -1457,7 +1457,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
             predicting a 1 where the probability is at least 0.5, {fn(100 * d.fit.correct, 1)}% are classified right
             ({fn(100 * (d.fit.sensitivity ?? 0), 1)}% of the 1s, {fn(100 * (d.fit.specificity ?? 0), 1)}% of the 0s; estat classification)
             {d.fit.hl ? <>; Hosmer–Lemeshow over {d.fit.hl.groups} groups of the predicted probability χ²({d.fit.hl.df}) = {fn(d.fit.hl.chi2, 2)}, p = {fn(d.fit.hl.p, 3)}
-              (a small p: the predicted shares miss the observed ones in some groups; estat gof, group(10))</> : ""}.</>}</>}{d.fe ? ` ${ordered ? "An" : "A"} ${LINK_NAME[d.link]} with fixed effects estimates one intercept per group, which biases its coefficients when groups are small.` : ""} Not logged.</p>
+              (a small p: the predicted shares miss the observed ones in some groups; estat gof, group(10))</> : ""}{d.link === "cloglog" ? " (Stata gives these after logit and probit only; here they are computed the same way)" : ""}.</>}</>}{d.fe ? ` ${ordered ? "An" : "A"} ${LINK_NAME[d.link]} with fixed effects estimates one intercept per group, which biases its coefficients when groups are small.` : ""} Not logged.</p>
     </>
   );
 }
