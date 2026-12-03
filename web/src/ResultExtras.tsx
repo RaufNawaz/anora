@@ -1953,15 +1953,85 @@ export function SensitivityPart(props: { e: Entry; label: (key: string) => strin
 
 /** The average prediction as one explanatory variable runs over its range (GET /api/analyses/{id}/predictions). */
 /** An OLS test refitted as a quantile regression (GET /api/analyses/{id}/quantile; Stata's qreg), on request. */
+const QS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+
+/** Each explanatory variable's coefficient across the quantiles (a quantile process plot, as Stata's grqreg after
+ * sqreg): the line and dots the quantile regression's b, the band its 95% interval, the dashed line the OLS b. */
+function QuantileProcess(props: { fits: Quantile[]; label: (key: string) => string; fe: boolean }) {
+  const first = props.fits[0]!;
+  const xs = first.terms.map((t, j) => ({ t, j })).filter(({ t }) => t.role === "x");
+  return (
+    <>
+      {xs.map(({ t, j }) => <ProcessPlot key={`${t.key}-${t.tf}`} name={termName(props.label(t.key), t.tf)} ols={t.ols}
+        pts={props.fits.map((f) => ({ q: f.q, b: f.terms[j]!.b, lo: f.terms[j]!.lo, hi: f.terms[j]!.hi }))} />)}
+      <p className="note">Each explanatory variable’s coefficient in a quantile regression at every 10th percentile of the outcome given the
+        variables{props.fe ? " and the fixed effects" : ""} (Stata’s qreg at each; the picture grqreg draws): the line its estimate, the band its 95% interval
+        (Powell’s kernel standard errors, not clustered), the dashed line the OLS coefficient on the mean. A line that rises or falls means the
+        variable goes with a different spread of the outcome, not only a different level. Not logged and not counted in Benjamini–Hochberg.</p>
+    </>
+  );
+}
+
+function ProcessPlot(props: { name: string; ols: number; pts: { q: number; b: number; lo: number; hi: number }[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const W = useWidth(box);
+  const H = 200;
+  const pad = { l: 56, r: 10, t: 10, b: 30 };
+  const P = props.pts;
+  const vals = [0, props.ols, ...P.flatMap((p) => [p.lo, p.hi])].filter(Number.isFinite);
+  const y0 = Math.min(...vals), y1 = Math.max(...vals);
+  const sx = (q: number) => pad.l + ((q - 0.1) / 0.8) * (W - pad.l - pad.r);
+  const sy = (v: number) => pad.t + ((y1 - v) / (y1 - y0 || 1)) * (H - pad.t - pad.b);
+  const band = [...P.map((p) => `${sx(p.q)},${sy(p.hi)}`), ...[...P].reverse().map((p) => `${sx(p.q)},${sy(p.lo)}`)].join(" ");
+  return (
+    <div className="cj-plot" ref={box}>
+      {W > 0 && (
+        <svg width={W} height={H} role="img" aria-labelledby={`qp-${props.name}`}>
+          <title id={`qp-${props.name}`}>{`${props.name}: the coefficient from the 10th percentile (${fn(P[0]!.b, 3)}) to the 90th (${fn(P[P.length - 1]!.b, 3)}); OLS ${fn(props.ols, 3)}`}</title>
+          <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
+          <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />
+          {y0 < 0 && y1 > 0 && <line className="plot-zero" x1={pad.l} x2={W - pad.r} y1={sy(0)} y2={sy(0)} />}
+          {[y1, y0].map((v, i) => <text key={i} className="plot-tick" x={pad.l - 6} y={sy(v) + 4} textAnchor="end">{fn(v, 2)}</text>)}
+          {[0.1, 0.5, 0.9].map((q) => <text key={q} className="plot-tick" x={sx(q)} y={H - 12} textAnchor="middle">{`${Math.round(100 * q)}th`}</text>)}
+          <text className="plot-label" x={12} y={(pad.t + H - pad.b) / 2} textAnchor="middle" transform={`rotate(-90 12 ${(pad.t + H - pad.b) / 2})`}>{props.name}</text>
+          <polygon className="plot-band" points={band} />
+          <line className="plot-ref" x1={pad.l} x2={W - pad.r} y1={sy(props.ols)} y2={sy(props.ols)} />
+          <polyline className="plot-line" points={P.map((p) => `${sx(p.q)},${sy(p.b)}`).join(" ")} />
+          {P.map((p) => <circle key={p.q} cx={sx(p.q)} cy={sy(p.b)} r={4} className="plot-point">
+            <title>{`${Math.round(100 * p.q)}th percentile: ${fn(p.b, 3)} (95% ${fn(p.lo, 3)} to ${fn(p.hi, 3)})`}</title></circle>)}
+        </svg>
+      )}
+    </div>
+  );
+}
+
 export function QuantilePart(props: { e: Entry; label: (key: string) => string }) {
   const shown = useRef(props.e.id);
   shown.current = props.e.id;
   const [q, setQ] = useState(0.5);
   const [d, setD] = useState<Quantile | null>(null);
+  const [all, setAll] = useState<Quantile[] | null>(null);
+  const last = useRef<() => void>(() => undefined);   // what Retry repeats: one quantile or all of them
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  useEffect(() => { setD(null); setAll(null); setError(null); setBusy(false); }, [props.e.id]);
+  const loadAll = async () => {
+    last.current = () => void loadAll();
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    try {
+      const fits: Quantile[] = [];
+      for (const v of QS) fits.push(await api.quantile(id, v));   // one at a time: nine refits, not nine at once
+      if (id === shown.current) setAll(fits);
+    } catch (err) {
+      if (id === shown.current) setError((err as Error).message);
+    } finally {
+      if (id === shown.current) setBusy(false);
+    }
+  };
   const load = () => {
+    last.current = load;
     setBusy(true);
     setError(null);
     const id = props.e.id;
@@ -1974,8 +2044,11 @@ export function QuantilePart(props: { e: Entry; label: (key: string) => string }
         <label>At the <select className="cj-tf" value={q} onChange={(ev) => { setQ(Number(ev.target.value)); setD(null); }}>
           {[0.1, 0.25, 0.5, 0.75, 0.9].map((v) => <option key={v} value={v}>{at(v)}</option>)}</select></label>
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Computing…" : "Quantile regression"}</button>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={loadAll}
+          title="The coefficient at every 10th percentile, 10th to 90th, with its 95% band">{busy ? "Computing…" : "Across quantiles"}</button>
       </div>
-      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {error && <Failure text={capitalise(error)} onRetry={last.current} />}
+      {all && !error && <QuantileProcess fits={all} label={props.label} fe={props.e.spec.fe ? true : false} />}
       {d && !error && (
         <>
           <div className="cj-table-wrap">

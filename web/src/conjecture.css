@@ -228,6 +228,7 @@
 .plot-line { stroke: var(--text); stroke-width: 2; fill: none; stroke-linejoin: round; }
 .plot-ref { stroke: var(--text-muted); stroke-width: 1.5; stroke-dasharray: 4 3; fill: none; }
 .plot-band { fill: var(--text); fill-opacity: 0.12; stroke: none; }
+.plot-point { fill: var(--text); stroke: var(--surface); stroke-width: 2; }
 .plot-dots { stroke: var(--text); stroke-opacity: 0.55; stroke-width: 5; stroke-linecap: round; fill: none; }
 
 /* --- the specification curve (Curve.tsx) ------------------------------------------------------------ */
