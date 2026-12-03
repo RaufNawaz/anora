@@ -69,8 +69,9 @@ def spreg_code(ctx: Context, e: dict, method: str = "gm") -> str:
           "    print(name, 'standard errors:', np.round(np.sqrt(np.diag(m.vm)), 6))",
           "",
           "# Anora's estimates (" + ("maximum likelihood" if ml else "GMM") + "):",
-          f"#   spatial lag: rho {d['rho']!r} (se {d['se_rho']!r}); "
-          + "; ".join(f"{t} {r['b']!r} (se {r['se']!r})" for t, r in zip(terms, d["terms"], strict=True))]
+          (f"#   spatial lag: not fitted ({one_line(d['lag_error'])})" if d.get("lag_error") else
+           f"#   spatial lag: rho {d['rho']!r} (se {d['se_rho']!r}); "
+           + "; ".join(f"{t} {r['b']!r} (se {r['se']!r})" for t, r in zip(terms, d["terms"], strict=True)))]
     se = d["spatial_error"]
     if "lam" in se:
         L.append(f"#   spatial error: lambda {se['lam']!r}" + (f" (se {se['se_lam']!r})" if "se_lam" in se else "")
