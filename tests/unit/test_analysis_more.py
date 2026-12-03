@@ -463,6 +463,12 @@ def test_mixed_of_a_test(built):
         assert [t["b"] for t in d["terms"]] == r["b"] and [t["b_ols"] for t in d["terms"]] == r["b_pois"]
         assert d["model"] == "poisson" and d["method"] == m and d["ll_ols"] == r["ll_pois"] and d["icc"] is None and d["tests"] is None
     assert more.mixed_of(ctx, {"id": "p", "spec": pois}, sp.TOP_KEY)["method"] == "aghq"
+    # negative binomial counts: fit_menbreg (checked against Stata in test_mixed)
+    from anora.stats.mixed import fit_menbreg
+    r = fit_menbreg(np.asarray(cp["y"])[kp], Xp, [g[int(i)] for i in cp["idx"] if g[int(i)]], off)
+    d = more.mixed_of(ctx, {"id": "p", "spec": pois}, sp.TOP_KEY, "nb")
+    assert [t["b"] for t in d["terms"]] == r["b"] and [t["b_ols"] for t in d["terms"]] == r["b_nb"]
+    assert d["alpha"] == r["alpha"] > 0 and d["sd_u"] > 0 and d["ll_ols"] == r["ll_nb"] and d["method"] == "nb"
     with pytest.raises(ValueError, match="aghq or laplace"):
         more.mixed_of(ctx, {"id": "p", "spec": pois}, sp.TOP_KEY, "reml")
     with pytest.raises(ValueError, match="no random slope"):

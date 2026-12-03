@@ -591,8 +591,9 @@ class Project:
         """A test with a random intercept by province or district. OLS (Stata's mixed, method "reml" or "ml"): the
         share of the unexplained variance between groups (ICC) and its LR test, the within-group b with Hausman's and
         Mundlak's tests; vc="robust" clusters b's errors by group, ML only; x: that explanatory variable's slope random
-        too, with each group's slope. Poisson (Stata's mepoisson, method "aghq", 30 quadrature points, or "laplace"):
-        sd_u on the log scale and the LR test against Poisson (GET /api/analyses/{id}/mixed)."""
+        too, with each group's slope. Poisson (Stata's mepoisson, method "aghq", 30 quadrature points, or "laplace";
+        or negative binomial, "nb", as menbreg, with alpha): sd_u on the log scale and the LR test against the model
+        without it (GET /api/analyses/{id}/mixed)."""
         from anora.analysis import more
         try:
             return more.mixed_of(*reversed(self._open(id_)), group, method, vc, x)

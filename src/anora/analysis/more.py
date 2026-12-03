@@ -537,14 +537,15 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str | None = None, vc: s
     likelihood with 30 adapted quadrature points (the integral to rounding) or the Laplace approximation (glmer's
     default); sd_u on the log scale (a group's expected counts are exp(u) times a group's at u = 0, at the same
     values of the variables); sd_e, icc, slope and tests
-    None, vc model only.
+    None, vc model only. Method nb: negative binomial (NB2) counts instead (Stata's menbreg, 30 points), alpha their
+    overdispersion, b_ols and ll_ols nbreg's.
 
     ValueError for a grouping the unit cannot take, a method that is not the model's, a bad vc or x, robust with REML,
     with x or with Poisson, or fewer than 2 groups."""
-    from anora.stats.mixed import fe_re_tests, fit_mepoisson, fit_mixed, fit_mixed_slope
+    from anora.stats.mixed import fe_re_tests, fit_menbreg, fit_mepoisson, fit_mixed, fit_mixed_slope
     s = e["spec"]
     pois = s["model"] == "poisson"
-    methods = ("aghq", "laplace") if pois else ("reml", "ml")
+    methods = ("aghq", "laplace", "nb") if pois else ("reml", "ml")
     method = method or methods[0]
     if method not in methods:
         raise ValueError(f"method for a{' Poisson' if pois else 'n OLS'} test: {' or '.join(methods)}")
@@ -570,9 +571,13 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str | None = None, vc: s
     slope, tests, fr = None, None, {"b_fe": [None] * p, "se_fe": [None] * p}
     if pois:
         off = None if d.get("off") is None else np.asarray(d["off"], dtype=np.float64)[keep]
-        r = fit_mepoisson(yk, Xk, gk, off, nq=30 if method == "aghq" else 1)
-        r = {**r, "sd_e": None, "icc": None, "ll_ols": r["ll_pois"]}
-        b0 = r["b_pois"]
+        if method == "nb":
+            r = fit_menbreg(yk, Xk, gk, off)
+            r, b0 = {**r, "ll_ols": r["ll_nb"]}, r["b_nb"]
+        else:
+            r = fit_mepoisson(yk, Xk, gk, off, nq=30 if method == "aghq" else 1)
+            r, b0 = {**r, "ll_ols": r["ll_pois"], "alpha": None}, r["b_pois"]
+        r = {**r, "sd_e": None, "icc": None}
     else:
         r = fit_mixed(yk, Xk, gk, reml=method == "reml", robust=vc == "robust")
         b0 = np.linalg.lstsq(Xk, yk, rcond=None)[0].tolist()
@@ -593,7 +598,7 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str | None = None, vc: s
             tests = {"error": str(err)}
     return {"id": e["id"], "unit": s["unit"], "model": s["model"], "n": int(keep.sum()), "no_group": int((~keep).sum()),
             "slope": slope, "fe": bool(d.get("nFe")), "group": group, "plural": ctx.group_label(group, True),
-            "method": method, "vc": vc, "tests": tests,
+            "method": method, "vc": vc, "tests": tests, "alpha": r.get("alpha"),
             "terms": [{**t, "b": r["b"][j], "se": r["se"][j], "p": r["p"][j], "b_ols": float(b0[j]),
                        "b_fe": fr["b_fe"][j], "se_fe": fr["se_fe"][j]}
                       for j, t in enumerate([{"key": "_cons", "tf": "none", "role": "const"}, *terms])],

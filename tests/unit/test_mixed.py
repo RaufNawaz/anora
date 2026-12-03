@@ -190,3 +190,23 @@ def test_mepoisson_refusals():
         fit_mepoisson(c["y"], c["X"], ["a"] * len(c["y"]))
     with pytest.raises(ValueError, match="collinear"):
         fit_mepoisson(c["y"], np.column_stack([c["X"], 2 * np.array(c["X"])[:, 1]]), c["g"])
+
+
+NB = json.loads((Path(__file__).parent / "stata_mixed.json").read_text())["nb"]
+
+
+@pytest.mark.parametrize("case", range(len(NB)), ids=[c["name"] for c in NB])
+def test_menbreg_matches_stata(case):
+    """Stata's menbreg ... || g:, intpoints(30) (one with exposure, one with little variance between groups): the
+    log likelihood, b, its standard errors, alpha and s_u² to Stata's convergence; nbreg's log likelihood to rounding."""
+    from anora.stats.mixed import fit_menbreg
+    c = NB[case]
+    st = c["mc30"]
+    r = fit_menbreg(c["y"], c["X"], c["g"], np.log(c["pop"]) if "pop" in c else None)
+    assert r["ll"] >= st["ll"] - 1e-9 and r["ll"] == pytest.approx(st["ll"], abs=1e-7)
+    assert r["ll_nb"] == pytest.approx(c["nbreg"]["ll"], abs=1e-8)
+    assert [*r["b"][1:], r["b"][0]] == pytest.approx(st["b"][:3], rel=1e-6)
+    assert [*r["se"][1:], r["se"][0]] == pytest.approx(st["se"][:3], rel=1e-6)
+    assert np.log(r["alpha"]) == pytest.approx(st["b"][3], abs=1e-6)
+    assert r["sd_u"] ** 2 == pytest.approx(st["b"][4], rel=1e-4)   # case c's, 0.014, is flat in the likelihood
+    assert r["lr"] == pytest.approx(st["chi2_c"], rel=1e-6, abs=1e-7)

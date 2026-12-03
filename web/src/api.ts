@@ -751,8 +751,9 @@ export interface Lincom {
   w: number[]; est: number; se: number; stat: number | null; df: number | null; p: number | null; few: boolean;
   lo: number | null; hi: number | null;
 }
-/** OLS: REML or ML (Stata's mixed); Poisson: 30 adapted quadrature points or Laplace (Stata's mepoisson). */
-export type MixedMethod = "reml" | "ml" | "aghq" | "laplace";
+/** OLS: REML or ML (Stata's mixed); Poisson: 30 adapted quadrature points or Laplace (Stata's mepoisson), or
+ * negative binomial counts (nb, Stata's menbreg). */
+export type MixedMethod = "reml" | "ml" | "aghq" | "laplace" | "nb";
 /** GET /api/analyses/{id}/boxcox: the Box-Cox power of an OLS test's outcome as recorded (Stata's boxcox,
  * model(lhsonly)), b at that power, LR tests of -1, 0 (log) and 1. */
 export interface BoxCox {
@@ -764,7 +765,7 @@ export interface BoxCox {
  * ll_ols: the test's own model (OLS or Poisson) on the same units. */
 export interface Mixed {
   id: TestId; unit: string; model: "ols" | "poisson"; n: number; no_group: number; fe: boolean; group: string; plural: string;
-  method: MixedMethod; vc: "model" | "robust";
+  method: MixedMethod; vc: "model" | "robust"; alpha: number | null;
   terms: { key: string; tf: string; role: "const" | "x" | "c"; b: number; se: number; p: number; b_ols: number;
     b_fe: number | null; se_fe: number | null }[];
   sd_u: number; sd_e: number | null; icc: number | null; ll: number; ll_ols: number; lr: number; p_lr: number; n_groups: number;

@@ -10,13 +10,14 @@ and s_g = X_g' V_g^-1 r_g the group's score in b (Stata's observed information k
 variances', which is why this closed form is its fixed-effect block). fit_mixed_slope: a random slope too, on one
 variable, the two random effects' covariance unstructured, with each group's slope. fe_re_tests: whether a random
 intercept is enough, Stata's hausman fe re and Mundlak's test robust to clustering. fit_mepoisson: a Poisson test's
-random intercept, as Stata's mepoisson and lme4's glmer(family = poisson).
+random intercept, as Stata's mepoisson and lme4's glmer(family = poisson); fit_menbreg: the same with negative
+binomial counts, as Stata's menbreg.
 """
 from __future__ import annotations
 
 import numpy as np
 from scipy.optimize import minimize, minimize_scalar
-from scipy.special import gammaln, logsumexp
+from scipy.special import digamma, gammaln, logsumexp
 from scipy.stats import chi2, norm
 
 
@@ -385,4 +386,119 @@ def fit_mepoisson(y, X, groups, off=None, nq: int = 30) -> dict:
     return {"b": b.tolist(), "se": se.tolist(), "z": z.tolist(), "p": (2 * norm.sf(np.abs(z))).tolist(),
             "b_pois": bp.tolist(), "sd_u": su, "ll": lv, "ll_pois": llp, "lr": lr,
             "p_lr": float(0.5 * chi2.sf(lr, 1)) if lr > 0 else 1.0, "n_groups": G,
+            "sizes": [int(sizes.min()), float(sizes.mean()), int(sizes.max())], "nq": nq}
+
+
+def _menb(X, y, off, g, G: int, nq: int):
+    """f(th) -> (log L, its gradient) of negative binomial (NB2: var = mu + alpha mu²) counts with a random intercept,
+    th = (b, ln alpha, ln s_u); X, y, off and g sorted by group. Each group's integral by nq-point Gauss-Hermite at
+    its integrand's mode and curvature, as _mep_ll. The mode's score is not concave here, so Newton is kept inside a
+    bracket that holds the root (steps of at most 1, bisecting when one leaves it), warm-started from the last call's
+    modes. The gradient is the posterior mean, over each group's nodes, of the complete-data score: the derivative of
+    the integral itself, exact to the quadrature's error (with 30 points, rounding)."""
+    x, w = np.polynomial.hermite.hermgauss(nq)
+    lw = np.log(w) + x ** 2
+    p = X.shape[1]
+    start = np.r_[0, np.flatnonzero(np.diff(g)) + 1]   # each group's first row
+
+    def gs(a):
+        """Group sums of a's rows (the data sorted by group)."""
+        return np.add.reduceat(a, start, axis=0)
+    lgy = gammaln(y + 1)
+    sy, cnt = gs(y), np.diff(np.r_[start, len(y)]).astype(np.float64)
+    last = {"u": np.zeros(G)}
+
+    def f(th):
+        b, r, s2 = th[:p], np.exp(-th[p]), np.exp(2 * th[p + 1])    # r = 1 / alpha
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):   # a far step: -inf, which the search rejects
+            eta = X @ b + off
+            lo, hi = -s2 * cnt * r, s2 * sy                  # the score sy - sum (y + r) q - u / s2 has its root here
+            u = np.clip(last["u"], lo, hi)
+            for _ in range(300):
+                q = 1 / (1 + r * np.exp(-(eta + u[g])))      # mu / (r + mu)
+                F = sy - gs((y + r) * q) - u / s2
+                D = -gs((y + r) * q * (1 - q)) - 1 / s2
+                lo, hi = np.where(F > 0, u, lo), np.where(F > 0, hi, u)
+                nu = u - np.clip(F / D, -1, 1)
+                out = (nu < lo) | (nu > hi)
+                nu[out] = 0.5 * (lo[out] + hi[out])
+                step, u = nu - u, nu
+                if not np.max(np.abs(step)) > 1e-12 * max(1.0, np.max(np.abs(u))):
+                    break
+            else:
+                return -np.inf, np.zeros(len(th))
+            last["u"] = u
+            q = 1 / (1 + r * np.exp(-(eta + u[g])))
+            tau = 1 / np.sqrt(gs((y + r) * q * (1 - q)) + 1 / s2)
+            v = u[:, None] + np.sqrt(2) * tau[:, None] * x           # G x nq nodes
+            e = eta[:, None] + v[g]                                   # n x nq: log mu at each node
+            t = np.logaddexp(np.log(r), e)                            # log(r + mu)
+            lf = gs(y[:, None] * e - (y + r)[:, None] * t) + r * np.log(r) * cnt[:, None]
+            const = gs(gammaln(y + r) - gammaln(r) - lgy)
+            a = lw + const[:, None] + lf - v ** 2 / (2 * s2) - 0.5 * np.log(2 * np.pi * s2)
+            L = logsumexp(a, axis=1)
+            ll = float(np.sum(np.log(np.sqrt(2) * tau) + L))
+            if not np.isfinite(ll):
+                return -np.inf, np.zeros(len(th))
+            P = np.exp(a - L[:, None])                                # each group's posterior weights on its nodes
+            Pi = P[g]
+            k = (y + r)[:, None] * np.exp(-t)                         # (y + r) / (r + mu)
+            gb = X.T @ (Pi * (y[:, None] - k * np.exp(e))).sum(axis=1)
+            dr = float((Pi * (np.log(r) + 1 - t - k)).sum()) + float((digamma(y + r) - digamma(r)).sum())
+            gsu = float((P * (v ** 2 / s2 - 1)).sum())
+        return ll, np.r_[gb, -r * dr, gsu]
+    return f
+
+
+def fit_menbreg(y, X, groups, off=None, nq: int = 30) -> dict:
+    """Negative binomial (NB2) counts with a random intercept by group, by maximum likelihood with nq adapted
+    quadrature points (30: the integral to rounding), as Stata's menbreg y x, exposure() || group:, intpoints(30).
+    On X's variables centred and scaled (b and its covariance mapped back), from nbreg's fit (anora.stats.negbin),
+    BFGS with _menb's gradient from two starts for s_u; b's standard errors from the Hessian by central differences
+    of that gradient. With no variance between groups (s_u below 1e-6, or a log likelihood gain under 1e-9) it is
+    nbreg's fit. LR test against nbreg: chibar2(01). Returns {b, se, z, p, b_nb, alpha, sd_u, ll, ll_nb, lr, p_lr,
+    n_groups, sizes, nq}. ValueError for fewer than 2 groups, X's first column not the constant, a rank-deficient X,
+    or counts with no overdispersion (nbreg's alpha runs to 0: the Poisson random intercept is the fit)."""
+    from anora.stats.negbin import _ll_scores, fit_nb2
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    p = X.shape[1]
+    off = np.zeros(len(y)) if off is None else np.asarray(off, dtype=np.float64)
+    labels, g = np.unique(np.asarray(groups), return_inverse=True)
+    G = len(labels)
+    if G < 2:
+        raise ValueError("one group: a random intercept needs at least two")
+    if not (X[:, 0] == 1).all():
+        raise ValueError("X's first column must be the constant")
+    if np.linalg.matrix_rank(X) < p:
+        raise ValueError("the variables are collinear")
+    o = np.argsort(g, kind="stable")                   # _menb sums by group over sorted rows
+    y, X, off, g = y[o], X[o], off[o], g[o]
+    m, sd = X[:, 1:].mean(axis=0), X[:, 1:].std(axis=0)
+    Z = np.column_stack([X[:, 0], (X[:, 1:] - m) / sd])
+    C = np.eye(p)                                      # b on X's units = C b on Z's
+    C[0, 1:], C[1:, 1:] = -m / sd, np.diag(1 / sd)
+    bp = _poisson(Z, y, off)[0]
+    nb = fit_nb2(Z, y, bp, off)
+    f = _menb(Z, y, off, g, G, nq)
+    t0 = np.r_[nb["b"], np.log(nb["alpha"])]
+    best = min((minimize(lambda t: tuple(-v for v in f(t)), np.r_[t0, ls], jac=True, method="BFGS",
+                         options={"gtol": 1e-9, "maxiter": 1000}) for ls in (np.log(0.3), 0.0)), key=lambda r: r.fun)
+    th, lv = best.x, -best.fun
+    k = len(th)
+    if th[p + 1] < np.log(1e-6) or lv - nb["ll"] < 1e-9:
+        t = np.r_[nb["b"], np.log(nb["alpha"])]
+        b, V, su, lv, la = np.asarray(nb["b"]), np.linalg.inv(-_ll_scores(t, Z, y, off, hessian=True)[2])[:p, :p], 0.0, nb["ll"], t[p]
+    else:
+        hs = 1e-5 * np.maximum(1, np.abs(th))
+        H = np.array([(f(th + hs[i] * np.eye(k)[i])[1] - f(th - hs[i] * np.eye(k)[i])[1]) / (2 * hs[i]) for i in range(k)])
+        b, V, su, la = th[:p], np.linalg.inv(-(H + H.T) / 2)[:p, :p], float(np.exp(th[p + 1])), th[p]
+    b, V = C @ b, C @ V @ C.T
+    se = np.sqrt(np.diag(V))
+    z = b / se
+    sizes = np.bincount(g, minlength=G)
+    lr = max(2 * (lv - nb["ll"]), 0.0)
+    return {"b": b.tolist(), "se": se.tolist(), "z": z.tolist(), "p": (2 * norm.sf(np.abs(z))).tolist(),
+            "b_nb": (C @ np.asarray(nb["b"])).tolist(), "alpha": float(np.exp(la)), "sd_u": su, "ll": lv,
+            "ll_nb": nb["ll"], "lr": lr, "p_lr": float(0.5 * chi2.sf(lr, 1)) if lr > 0 else 1.0, "n_groups": G,
             "sizes": [int(sizes.min()), float(sizes.mean()), int(sizes.max())], "nq": nq}

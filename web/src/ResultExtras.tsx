@@ -364,7 +364,8 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
         {props.groups.length > 1 && <label>Within <select value={g} onChange={(ev) => { setGroup(ev.target.value); setD(null); }}>
           {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
         <label>Fitted by <select value={method} onChange={(ev) => { const m = ev.target.value as MixedMethod; setMethod(m); if (m === "reml") setVc("model"); setD(null); }}>
-          {pois ? <><option value="aghq">maximum likelihood, 30 quadrature points</option><option value="laplace">Laplace approximation (glmer’s default)</option></>
+          {pois ? <><option value="aghq">maximum likelihood, 30 quadrature points</option><option value="laplace">Laplace approximation (glmer’s default)</option>
+            <option value="nb">negative binomial counts, 30 quadrature points</option></>
             : <><option value="reml">REML</option><option value="ml">maximum likelihood</option></>}</select></label>
         {!pois && <><label>Errors <select value={vc} onChange={(ev) => { const v = ev.target.value as "model" | "robust"; setVc(v); if (v === "robust") { setMethod("ml"); setX(null); } setD(null); }}>
           <option value="model">model-based</option><option value="robust">robust, clustered by group (ML)</option></select></label>
@@ -382,9 +383,10 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
             <table className="cj-table">
               <caption className="note">A random intercept for each of {count(d.n_groups)} {d.plural} ({d.sizes[0] === d.sizes[2] ? `${count(d.sizes[0])} units each`
                 : `${count(d.sizes[0])} to ${count(d.sizes[2])} units, ${fn(d.sizes[1], 1)} on average`}), as Stata’s {d.model === "poisson"
-                ? `mepoisson ${d.method === "laplace" ? "with intmethod(laplace) and lme4’s glmer" : "with 30 adapted quadrature points (intpoints(30)), the integral to rounding"}`
+                ? d.method === "nb" ? "menbreg with 30 adapted quadrature points (intpoints(30)): negative binomial counts, more spread than Poisson allows"
+                  : `mepoisson ${d.method === "laplace" ? "with intmethod(laplace) and lme4’s glmer" : "with 30 adapted quadrature points (intpoints(30)), the integral to rounding"}`
                 : `mixed ${d.method === "reml" ? "with reml" : "(maximum likelihood)"}`}.</caption>
-              <thead><tr><th scope="col">Variable</th><th scope="col">{d.model === "poisson" ? "Poisson" : "OLS"}, same units</th><th scope="col">Random intercept</th><th scope="col">p</th>{within && <th scope="col">Within {d.plural} (fixed effects)</th>}</tr></thead>
+              <thead><tr><th scope="col">Variable</th><th scope="col">{d.method === "nb" ? "Negative binomial" : d.model === "poisson" ? "Poisson" : "OLS"}, same units</th><th scope="col">Random intercept</th><th scope="col">p</th>{within && <th scope="col">Within {d.plural} (fixed effects)</th>}</tr></thead>
               <tbody>
                 {d.terms.map((t) => (
                   <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{t.role === "const" ? "Intercept" : termName(props.label(t.key), t.tf)}</th>
@@ -396,7 +398,8 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
           </div>
           {d.sd_e === null || d.icc === null ? <p className="note">Between {d.plural}: sd {fn(d.sd_u, 3)} on the log scale{d.sd_u > 0 ? `: a group one sd
             above the median group is expected to have ${fn(Math.exp(d.sd_u), 2)} times its counts at the same values of the variables` : ""}. LR test that no variance lies between
-            them, χ̄²(01) = {fn(d.lr, 2)}, p {fp(d.p_lr)}.{d.sd_u === 0 ? " The best fit puts none between them, so it is Poisson’s." : ""} Standard
+            them, χ̄²(01) = {fn(d.lr, 2)}, p {fp(d.p_lr)}.{d.sd_u === 0 ? ` The best fit puts none between them, so it is ${d.method === "nb" ? "nbreg" : "Poisson"}’s.` : ""}{d.alpha === null ? ""
+              : ` Overdispersion α = ${fn(d.alpha, 3)}: the counts’ variance is μ + αμ².`} Standard
             errors are model-based, not clustered.{d.fe ? " The test’s fixed effects are left out: the random intercept stands in for them." : ""}
             {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
           : <p className="note">Between {d.plural}: sd {fn(d.sd_u, 3)}; within: sd {fn(d.sd_e, 3)}. ICC = {fn(d.icc, 3)}: the share of
