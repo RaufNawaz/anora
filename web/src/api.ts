@@ -646,7 +646,9 @@ export interface NegBin {
  *  link ologit / oprobit: an outcome with 3 to 10 ordered values as an ordered logit or probit (cuts, levels, counts set; share and ame null). */
 export interface Logit {
   id: TestId; unit: string; n: number; dropped: number; fe: boolean; se: string; clustered: boolean; share: number | null; frac: boolean;
-  link: "logit" | "probit" | "ologit" | "oprobit" | "firth" | "mlogit"; pseudo_r2: number | null;
+  link: "logit" | "probit" | "ologit" | "oprobit" | "firth" | "mlogit" | "clogit"; pseudo_r2: number | null;
+  /** clogit only: the groups kept (those with both a 0 and a 1). */
+  groups?: number;
   /** mlogit only: the base value (the most frequent), whose coefficients are 0. */
   base?: number;
   /** firth only: whether a plain logit would have no finite fit (a variable separates the outcome). */

@@ -1153,7 +1153,9 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     separation, so no group is left out: b with logistf's model-based SEs whatever the test's, p from penalized
     likelihood-ratio tests, lo and hi the profile 95% interval, odds; ame and pseudo_r2 None; separated: whether a
     plain logit would have no finite fit. link "mlogit": an outcome with 3 to ORDERED_MAX unordered values as a
-    multinomial logit (anora.stats.mlogit, Stata's mlogit, its base the most frequent value): see _mlogit."""
+    multinomial logit (anora.stats.mlogit, Stata's mlogit, its base the most frequent value): see _mlogit. link
+    "clogit": a 0/1 outcome of a test with fixed effects as a conditional logit (anora.stats.clogit, Stata's clogit
+    and xtlogit, fe): see _clogit."""
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the logit refit is of an OLS test of a 0/1 outcome; this test is Poisson")
@@ -1162,14 +1164,16 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
     yv = np.asarray(d["y"], dtype=np.float64)[:n]
     cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
-    if link not in ("logit", "probit", "ologit", "oprobit", "firth", "mlogit"):
-        raise ValueError("link: logit, probit, ologit, oprobit, firth or mlogit")
+    if link not in ("logit", "probit", "ologit", "oprobit", "firth", "mlogit", "clogit"):
+        raise ValueError("link: logit, probit, ologit, oprobit, firth, mlogit or clogit")
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     nt = len(terms)
     if link in ("ologit", "oprobit"):
         return _ordered(e, d, b, V, X, yv, cl, terms, link)
     if link == "mlogit":
         return _mlogit(e, d, b, V, X, yv, cl, terms)
+    if link == "clogit":
+        return _clogit(e, d, b, V, X, yv, cl, terms)
     if not ((yv >= 0) & (yv <= 1)).all():
         raise ValueError("a probit is of an outcome that is 0 or 1 in every unit" if link == "probit"
                          else "a logit is of an outcome that is 0 or 1, or a share from 0 to 1, in every unit")
@@ -1242,6 +1246,33 @@ def _ordered(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict], link: str) ->
     return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": dropped, "fe": bool(d.get("nFe")), "se": s.get("se"),
             "clustered": d["cl"] is not None, "share": None, "terms": rows, "frac": False, "link": link,
             "pseudo_r2": 1 - r["ll"] / r["ll0"], "cuts": cuts, "levels": lv, "counts": r["counts"], "brant": bt}
+
+def _clogit(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict]) -> dict:
+    """logit_of's conditional branch (link clogit), on the test's refitted data: each fixed-effect group's
+    likelihood conditioned on its number of 1s, so the groups' intercepts drop out (no incidental-parameter bias
+    when groups are small); the groups all 0 or all 1 left out (dropped). Standard errors: classical the inverse
+    information; robust the sandwich over groups (Stata's clogit, vce(robust)); clustered over the test's clusters,
+    which must nest the groups. odds exp(b); ame and pseudo_r2 None (no intercepts, so no probabilities)."""
+    from anora.stats.clogit import fit_clogit
+    s = e["spec"]
+    nt = len(terms)
+    if X.shape[1] <= 1 + nt:
+        raise ValueError("a conditional logit is of a test with fixed effects (its groups); this test has none")
+    if not np.isin(yv, (0.0, 1.0)).all():
+        raise ValueError("a conditional logit is of an outcome that is 0 or 1 in every unit")
+    g = np.zeros(len(yv), dtype=np.int64)              # each unit's group: its dummy's column, 0 for the base group
+    for j in range(1 + nt, X.shape[1]):
+        g[X[:, j] == 1] = j
+    r = fit_clogit(X[:, 1:1 + nt], yv, g, cl, robust=s.get("se") != "classical")
+    bc, Vc = np.r_[0.0, r["b"]], np.zeros((nt + 1, nt + 1))
+    Vc[1:, 1:] = r["V"]                                # _beside skips the constant, which the conditional logit has not
+    rows = _beside(terms, b, V, bc, Vc, "lpm")
+    for row in rows:
+        row.update(odds=float(np.exp(row["b"])), ame=None, ame_se=None)
+    return {"id": e["id"], "unit": s["unit"], "n": r["n"], "dropped": r["dropped"], "fe": True, "se": s.get("se"),
+            "clustered": cl is not None, "share": float(np.mean(yv)), "terms": rows, "frac": False, "link": "clogit",
+            "pseudo_r2": None, "groups": r["groups"]}
+
 
 def _mlogit(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict]) -> dict:
     """logit_of's multinomial branch (link mlogit), on the test's refitted data. Each term's row: the OLS coefficient

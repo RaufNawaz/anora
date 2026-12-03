@@ -1651,6 +1651,27 @@ def test_multinomial_logit_refit(built, se):
     assert rc["clustered"] and rc["terms"][0]["joint"] is None and all(v["p"] is not None for v in rc["terms"][0]["by"])
 
 
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_conditional_logit_refit(built, se):
+    """link clogit: anora.stats.clogit (checked against Stata in test_clogit) on the test's terms and its fixed-effect
+    groups; odds exp(b), no AME; a test without fixed effects or with a 0-to-1 share refused."""
+    from anora.stats.clogit import fit_clogit
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "d", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], fe=sp.TOP_KEY, se=se)
+    r = more.logit_of(ctx, {"id": "c", "spec": s}, "clogit")
+    cj = cj_data(ctx, s, s["unit"])
+    X, y = np.column_stack(cj["X"]), np.asarray(cj["y"])
+    g = X[:, 2:] @ np.arange(1, X.shape[1] - 1)         # the group: its dummy's position, 0 for the base group
+    f = fit_clogit(X[:, 1:2], y, g, robust=se != "classical")
+    t = r["terms"][0]
+    assert t["b"] == f["b"][0] and t["se"] == pytest.approx(np.sqrt(f["V"][0][0])) and t["odds"] == pytest.approx(np.exp(f["b"][0]))
+    assert t["ame"] is None and r["link"] == "clogit" and r["groups"] == f["groups"] and r["n"] + r["dropped"] == len(y)
+    with pytest.raises(ValueError, match="fixed effects"):
+        more.logit_of(ctx, {"id": "c", "spec": {**s, "fe": None}}, "clogit")
+    with pytest.raises(ValueError, match="0 or 1"):
+        more.logit_of(ctx, {"id": "f", "spec": {**s, "y": {"key": "f", "tf": "none"}}}, "clogit")
+
+
 def test_logit_leaves_out_groups_whose_outcome_never_varies(built):
     import statsmodels.api as sm
     ctx = project_context_for(built)
