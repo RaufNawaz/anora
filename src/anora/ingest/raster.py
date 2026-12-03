@@ -41,8 +41,9 @@ import shapely
 
 from anora import project as proj
 from anora.frame.checks import FAIL, PASS, WARN, _n, _row, any_failed
+from anora.frame.projection import repaired
 from anora.ingest import recipe as rc
-from anora.ingest.layers import Targets, finish, projected, read_targets, repair
+from anora.ingest.layers import Targets, finish, projected, read_targets
 from anora.ingest.table import (
     FormatError,
     IngestError,
@@ -400,7 +401,7 @@ def compute(project: proj.Project, r: rc.Recipe, targets: Targets) -> rc.ImportR
         extent = shapely.segmentize(shapely.box(b.left, b.bottom, b.right, b.top),
                                     max(b.right - b.left, b.top - b.bottom) / 256)
         extent_m = gpd.GeoSeries([extent], crs=src.crs).to_crs(targets.crs).iloc[0]
-        level0_m = repair(projected(targets.sets[0].geoms, 4326, targets.crs))
+        level0_m = repaired(projected(targets.sets[0].geoms, 4326, targets.crs))
         uncovered = shapely.area(shapely.difference(level0_m, extent_m)).sum() / shapely.area(level0_m).sum()
         checks.append(_row("extent", f"{uncovered:.4%} of the study area's area lies outside the raster's extent",
                            f"FAIL above {UNCOVERED_FAIL_SHARE:g} of the study area (the raster must cover it)",

@@ -51,10 +51,11 @@ import shapely
 
 from anora import project as proj
 from anora.frame.checks import FAIL, PASS, WARN, _listed, _n, _row, any_failed, read_checks, write_checks
+from anora.frame.projection import repaired
 from anora.ingest import match as m
 from anora.ingest import recipe as rc
 from anora.ingest.interpolate import OVERLAP_NOISE, overlaps, polygon_checks, read_polygons
-from anora.ingest.layers import HEX, intersection_areas, projected, read_targets, repair
+from anora.ingest.layers import HEX, intersection_areas, projected, read_targets
 from anora.ingest.table import (
     IngestError,
     check_key,
@@ -190,7 +191,7 @@ def _compute(project: proj.Project, key: str, meta: dict, gdf, targets) -> Cross
     more, ids, geoms = polygon_checks(gdf, meta["id_column"], meta["file"], "a crosswalk needs polygons")
     xw.checks += more
     if not xw.failed:
-        g = repair(projected(geoms, gdf.crs, targets.crs))
+        g = repaired(projected(geoms, gdf.crs, targets.crs))
         old_area = shapely.area(g)
         over = overlaps(ids, g, old_area)
         xw.checks.append(_row("overlaps", f"{_n(len(over), 'pair')} of old polygons overlapping" + (f": {_listed(over)}" if over else ""),

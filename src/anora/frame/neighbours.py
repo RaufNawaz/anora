@@ -15,6 +15,8 @@ import numpy as np
 import pandas as pd
 import shapely
 
+from .projection import repaired
+
 NEIGHBOUR_COLUMNS = ["level", "unit_id", "neighbour_id", "kind"]
 ISLAND_COLUMNS = ["level", "unit_id"]
 
@@ -22,10 +24,7 @@ ISLAND_COLUMNS = ["level", "unit_id"]
 def _pairs_one_level(ids: np.ndarray, geoms: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """(unit_id, neighbour_id) arrays of every intersecting pair at one level, self-pairs dropped."""
     # Repaired copies only: `intersects` on an invalid polygon can raise or miss a touch.
-    bad = ~shapely.is_valid(geoms)
-    if bad.any():
-        geoms = geoms.copy()
-        geoms[bad] = shapely.make_valid(geoms[bad])
+    geoms = repaired(geoms)
     tree = shapely.STRtree(geoms)
     left, right = tree.query(geoms, predicate="intersects")
     a, b = ids[left], ids[right]

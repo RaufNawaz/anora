@@ -21,6 +21,17 @@ LAEA_TEMPLATE = "+proj=laea +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m +no_
 DISTORTION_GRID = 41
 
 
+def repaired(geoms) -> np.ndarray:
+    """Valid copies for measuring (make_valid on the invalid ones only; the stored geometry is never
+    altered); missing geometries stay missing. The input array itself when every one is valid."""
+    geoms = np.asarray(geoms, dtype=object)
+    ok = shapely.is_valid(geoms) | shapely.is_missing(geoms)
+    if not ok.all():
+        geoms = geoms.copy()
+        geoms[~ok] = shapely.make_valid(geoms[~ok])
+    return geoms
+
+
 def _as_geometry(outline) -> BaseGeometry:
     """A single shapely geometry in EPSG:4326 from a geometry, GeoSeries or GeoDataFrame."""
     if isinstance(outline, gpd.GeoDataFrame):

@@ -39,6 +39,7 @@ from pyproj import Proj, Transformer
 
 from .model import Frame
 from .neighbours import islands as find_islands
+from .projection import repaired
 
 PASS, WARN, FAIL = "pass", "warn", "FAIL"
 CHECK_COLUMNS = ["check", "measured", "reference", "result"]
@@ -101,20 +102,10 @@ def _listed(items: list[str]) -> str:
     return shown + (f" and {more} more" if more > 0 else "")
 
 
-def _repaired(geoms: np.ndarray) -> np.ndarray:
-    """Valid copies for measuring (make_valid on the invalid ones); missing geometries stay missing."""
-    geoms = np.asarray(geoms, dtype=object)
-    ok = shapely.is_valid(geoms) | shapely.is_missing(geoms)
-    if not ok.all():
-        geoms = geoms.copy()
-        geoms[~ok] = shapely.make_valid(geoms[~ok])
-    return geoms
-
-
 def _projected(frame: Frame) -> gpd.GeoDataFrame:
     """Units with their geometry repaired (for measuring only) and in the frame's projection."""
     u = frame.units
-    geoms = gpd.GeoSeries(_repaired(u.geometry.values), index=u.index, crs=u.crs or 4326)
+    geoms = gpd.GeoSeries(repaired(u.geometry.values), index=u.index, crs=u.crs or 4326)
     return gpd.GeoDataFrame(u.drop(columns="geometry"), geometry=geoms.to_crs(frame.crs))
 
 
@@ -478,7 +469,7 @@ def study_area_points(frame: Frame) -> tuple[np.ndarray, np.ndarray, int, int]:
     assigned to the nearest unit are left out), then the vertices of the study area's outline
     (every k-th above DISTORTION_MAX_VERTICES)."""
     u = frame.units
-    study_area = shapely.union_all(_repaired(u.loc[u["level"] == 0].geometry.values))
+    study_area = shapely.union_all(repaired(u.loc[u["level"] == 0].geometry.values))
     g, cw = frame.grid, frame.crosswalk
     inside = np.ones(len(g), dtype=bool)
     if "assigned_by_nearest" in cw.columns and len(g):

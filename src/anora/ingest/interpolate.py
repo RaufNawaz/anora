@@ -32,6 +32,7 @@ import shapely
 
 from anora import project as proj
 from anora.frame.checks import FAIL, PASS, WARN, _listed, _n, _row, any_failed, overlapping_pairs
+from anora.frame.projection import repaired
 from anora.ingest import recipe as rc
 from anora.ingest.layers import (
     Targets,
@@ -40,7 +41,6 @@ from anora.ingest.layers import (
     intersection_areas,
     projected,
     read_targets,
-    repair,
 )
 from anora.ingest.table import (
     FormatError,
@@ -235,7 +235,7 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, table: p
     if any_failed(checks):
         return finish(project, r, checks, [])
 
-    g = repair(projected(geoms, gdf.crs, targets.crs))
+    g = repaired(projected(geoms, gdf.crs, targets.crs))
     src_area = shapely.area(g)
     over = overlaps(ids, g, src_area)
     checks.append(_row("overlaps", f"{_n(len(over), 'pair')} of source polygons overlapping" + (f": {_listed(over)}" if over else ""),
