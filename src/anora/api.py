@@ -792,6 +792,12 @@ class Project:
         summclust) and CR2 with Bell-McCaffrey df (clubSandwich), else HC3, beside the test's own (GET /api/analyses/{id}/jackknife)."""
         return self._check(id_, "jackknife_of")
 
+    def ppml(self, id_: int | str) -> dict:
+        """An OLS test refitted by Poisson pseudo-maximum likelihood on its outcome untransformed (Stata's poisson,
+        vce(robust); ppmlhdfe's separated units left out): b, exp(b) and the average slope beside OLS's
+        (GET /api/analyses/{id}/ppml)."""
+        return self._check(id_, "ppml_of")
+
     def gamma(self, id_: int | str) -> dict:
         """An OLS test of an outcome above 0 refitted as a gamma GLM with a log link (Stata's glm, family(gamma)
         link(log)): coefficients, exp(b) and the average slope of the expected outcome beside OLS's, and Pearson's

@@ -1495,6 +1495,41 @@ def gamma_of(ctx: Context, e: dict) -> dict:
             "clustered": cl is not None, "terms": rows, "phi": r["phi"], "mean": r["mean_mu"]}
 
 
+def ppml_of(ctx: Context, e: dict) -> dict:
+    """An OLS test refitted by Poisson pseudo-maximum likelihood (anora.stats.ppml; Santos Silva and Tenreyro 2006,
+    Stata's poisson, vce(robust) and ppmlhdfe) on its outcome untransformed: E[y] = exp(X b) with the same variables
+    and fixed effects (as dummies), so the 0s a log drops are kept and b reads as the log outcome's coefficient does
+    (exp(b) the ratio of the expected outcome per unit of the variable). Always the sandwich, clustered as the test
+    is. Units whose 0 the variables predict exactly are left out first, as ppmlhdfe does (a fixed-effect group whose
+    outcome is 0 throughout, say), and the dummies left empty with them. Each term's OLS coefficient (on the test's own
+    outcome, transformed or not: y_tf) beside the PPML's, exp(b) and the average slope of the expected outcome
+    (margins, dydx) with its SE. Not logged. ValueError for a Poisson test, a negative outcome, collinear columns
+    (a variable constant once the separated units are out) or one cluster."""
+    from anora.stats.ppml import fit_ppml, separated_rows
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the PPML refit is of an OLS test; this test is already Poisson")
+    _, _, _, b, V = _refit(ctx, s)                     # the test's own coefficients, shown beside
+    d = _data(ctx, {**s, "y": {**s["y"], "tf": "none"}})
+    n = d["n"]
+    X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
+    y = np.asarray(d["y"], dtype=np.float64)[:n]
+    cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
+    if (y < 0).any():
+        raise ValueError("PPML is of an outcome 0 or above; this one has negative values")
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    nt = len(terms)
+    out = separated_rows(X, y)
+    X, y, cl = _live_fe(X[~out], nt), y[~out], None if cl is None else cl[~out]
+    r = fit_ppml(X, y, cl, ame_cols=range(1, 1 + nt))
+    rows = _beside(terms, b, V, np.asarray(r["b"]), np.asarray(r["V"]), "ols")
+    for j, row in enumerate(rows):
+        row.update(ratio=float(np.exp(row["b"])), ame=r["ame"][j], ame_se=r["ame_se"][j])
+    return {"id": e["id"], "unit": s["unit"], "n": len(y), "dropped": int(out.sum()), "zeros": int((y == 0).sum()),
+            "fe": bool(d.get("nFe")), "clustered": cl is not None, "y_tf": s["y"]["tf"], "terms": rows,
+            "mean": r["mean_mu"]}
+
+
 def zip_of(ctx: Context, e: dict, inflate: str = "cons", dist: str = "poisson") -> dict:
     """A Poisson test refitted as zero-inflated Poisson (anora.stats.zeroinfl) with the same variables, exposure,
     fixed effects and kind of standard errors, the inflation's logit a constant (inflate "cons", Stata's zip ...

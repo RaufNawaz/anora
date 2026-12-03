@@ -213,7 +213,7 @@ def test_lm_tests_for_spatial_dependence(client):
         open_project(root).compare(j, i)
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "boxcox", "wildboot", "avplot", "dfbeta", "predictive", "dispersion",
                  "correlogram", "dominance", "regimes", "mixed", "lincom", "equivalence", "compare", "spline", "quantile", "residual-lisa", "gwr", "joint",
-                 "interaction", "iv", "weighted", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "gamma", "jackknife", "tobit", "lag",
+                 "interaction", "iv", "weighted", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "gamma", "ppml", "jackknife", "tobit", "lag",
                  "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
@@ -1352,6 +1352,27 @@ def test_weighted_refit_matches_statsmodels(built, fe):
     flat.tables[s["unit"]].columns["f"] = type(col)([2.0] * len(col)) if not isinstance(col, list) else [2.0] * len(col)
     with pytest.raises(ValueError, match="the test itself"):
         more.weighted_of(flat, {"id": "w", "spec": s}, "f")
+
+
+@pytest.mark.parametrize("fe", [None, sp.TOP_KEY])
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_ppml_refit(built, fe, se):
+    """ppml_of: anora.stats.ppml (checked against Stata in test_ppml) on the test's design with the outcome
+    untransformed; b as statsmodels' Poisson GLM; ratio exp(b); a Poisson test or a negative outcome refused."""
+    import statsmodels.api as sm
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "f", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], fe=fe, se=se)
+    r = more.ppml_of(ctx, {"id": "g", "spec": s})
+    cj = cj_data(ctx, s, s["unit"])
+    X, y = np.column_stack(cj["X"]), np.asarray(cj["y"])
+    m = sm.GLM(y, X, family=sm.families.Poisson()).fit(tol=1e-14)
+    t = r["terms"][0]
+    assert t["b"] == pytest.approx(m.params[1], rel=1e-8) and t["ratio"] == pytest.approx(np.exp(t["b"]))
+    hc0 = sm.GLM(y, X, family=sm.families.Poisson()).fit(tol=1e-14, cov_type="HC0").bse[1]
+    assert t["se"] == pytest.approx(hc0 * np.sqrt(len(y) / (len(y) - 1)), rel=1e-6)   # Stata's robust: n / (n - 1)
+    assert r["dropped"] == 0 and r["n"] == len(y) and r["fe"] == bool(fe)
+    with pytest.raises(ValueError, match="already Poisson"):
+        more.ppml_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
 
 
 @pytest.mark.parametrize("fe", [None, sp.TOP_KEY])

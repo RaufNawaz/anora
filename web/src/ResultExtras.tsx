@@ -10,7 +10,7 @@
 // places the Part in one of its sections, gated by the model (OLS or Poisson) and the SE choice.
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Gamma, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type BoxCox, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Gamma, type Ppml, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type BoxCox, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -1271,6 +1271,48 @@ export function GammaPart(props: { e: Entry; label: (key: string) => string }) {
         {" "}{fn(Math.sqrt(d.phi), 2)}, Pearson’s, the same for every unit). exp(b) is the ratio of the expected outcome per unit of the variable; the
         average slope, the change in the expected outcome per unit averaged over the {count(d.n)} units (margins, dydx), is comparable to the OLS column.
         The mean fitted outcome is {fn(d.mean, 3)}. Not logged.</p>
+    </>
+  );
+}
+
+/** An OLS test refitted by Poisson pseudo-maximum likelihood on its outcome untransformed (GET /api/analyses/{id}/ppml). */
+export function PpmlPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<Ppml | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.ppml(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Fitting…" : "Poisson pseudo-likelihood (the outcome untransformed, its 0s kept)"}</button></div>;
+  const logged = d.y_tf === "log1p" || d.y_tf === "log1p_z";
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Variable</th><th scope="col">OLS (the test’s)</th><th scope="col">PPML</th><th scope="col">p</th>
+            <th scope="col">Ratio, exp(b)</th><th scope="col">Average slope</th></tr></thead>
+          <tbody>{d.terms.map((t) => (
+            <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+              <td className="num">{fn(t.b_ols, 3)} ({fn(t.se_ols, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
+              <td className="num">{fp(t.p)}</td><td className="num">{fn(t.ratio, 3)}</td><td className="num">{fn(t.ame, 3)} ({fn(t.ame_se, 3)})</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">The test refitted by Poisson pseudo-maximum likelihood (Santos Silva and Tenreyro 2006; as Stata’s poisson, vce(robust) and ppmlhdfe)
+        {d.fe ? " with its fixed effects" : ""} on the outcome untransformed: the log of the expected outcome is linear in the variables, as in a regression of
+        the log, but the {count(d.zeros)} units at 0 are kept and the fit holds when the spread varies with the variables; the outcome need not be a count.
+        Standard errors in parentheses are {d.clustered ? "clustered as the test’s" : "robust"} (always the sandwich here). exp(b) is the ratio of the expected
+        outcome per unit of the variable{logged ? ", and b is comparable to the test’s coefficient on log(1 + the outcome)" : ", and the average slope, in the outcome’s units, is comparable to the OLS column"}.
+        {d.dropped > 0 ? ` ${count(d.dropped)} units whose 0 the variables predict exactly are left out, as ppmlhdfe leaves them out (with them the fit has no finite maximum).` : ""}
+        {" "}Over {count(d.n)} units, mean fitted outcome {fn(d.mean, 3)}. Not logged.</p>
     </>
   );
 }
