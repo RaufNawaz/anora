@@ -44,3 +44,15 @@ def test_view_route_and_blinding(built, tmp_path):  # noqa: F811
         body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
         assert c.put("/api/plan", headers=W, json=body).status_code == 200
         assert c.get(url + ",welfare").status_code == 403 and c.get(url).status_code == 200
+
+
+def test_alpha_below_zero_and_shares():
+    """alpha below 0 is None (Stata's '.'); with exact rest sums the item-rest r of a constant rest is None, not
+    rounding noise."""
+    rng = np.random.default_rng(2)
+    u = rng.uniform(size=50)
+    neg = sc.stats(np.column_stack([u, -u + 0.1 * rng.normal(size=50), rng.normal(size=50)]))
+    assert neg["alpha"] is None and neg["alpha_std"] is None
+    pc = rng.integers(0, 101, 40).astype(float)
+    r = sc.stats(np.column_stack([pc, 100 - pc, rng.normal(size=40)]))
+    assert r["items"][2]["rest_r"] is None

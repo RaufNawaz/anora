@@ -14,12 +14,15 @@ from anora.stats.context import Context
 MAX_ITEMS = 30
 
 
-def _alpha(C) -> float:
+def _alpha(C) -> float | None:
     """Cronbach's alpha from a covariance (or, for the standardized alpha, correlation) matrix of k items:
     k / (k - 1) (1 - trace C / sum C), the same as k c / (v + (k - 1) c) with c the mean covariance, v the mean
-    variance."""
+    variance. None below 0 (the items covary negatively on average), as Stata's alpha shows '.'; at most 1 (above it
+    only by rounding, where the items' sum barely varies)."""
     k = len(C)
-    return float(k / (k - 1) * (1 - np.trace(C) / C.sum()))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        a = k / (k - 1) * (1 - np.trace(C) / C.sum())
+    return float(min(a, 1.0)) if 0 <= a else None
 
 
 def scale(ctx: Context, unit: str, keys: list[str]) -> dict:
@@ -28,7 +31,7 @@ def scale(ctx: Context, unit: str, keys: list[str]) -> dict:
     correlation with the sum of the others (alpha, item's item-rest); alpha_without: the alpha of the others (None with
     2 items). Loadings: unit-length eigenvectors, each signed so its loadings sum above 0 (an eigenvector's sign is
     arbitrary; Stata's may differ). ExploreError for under 2 or over MAX_ITEMS variables, fewer than 3 units with all
-    of them, or a variable constant over those units."""
+    of them, a variable constant over those units, or variables that add to a constant (shares of a whole)."""
     keys = list(dict.fromkeys(keys))
     if not 2 <= len(keys) <= MAX_ITEMS:
         raise ExploreError(f"name 2 to {MAX_ITEMS} variables")
@@ -41,6 +44,9 @@ def scale(ctx: Context, unit: str, keys: list[str]) -> dict:
     sd = X.std(axis=0, ddof=1)
     if (sd == 0).any():
         raise ExploreError(f"{ctx.variables[keys[int(np.argmin(sd))]].label} does not vary over the units with every variable")
+    if X.sum(axis=1).var() <= 1e-12 * X.var(axis=0).sum():   # u and 1 - u: the sum does not vary, so no index
+        raise ExploreError("these variables add to the same total in every unit (shares of one whole), so they cannot "
+                           "rank the units alike: one rises exactly as the others fall")
     r = stats(X)
     for it, key, rv in zip(r["items"], keys, rev, strict=True):
         it.update(key=key, label=ctx.variables[key].label, reversed=rv)
@@ -49,16 +55,17 @@ def scale(ctx: Context, unit: str, keys: list[str]) -> dict:
 
 def stats(X) -> dict:
     """{items: [{rest_r, alpha_without}], alpha, alpha_std, mean_r, pca} of the items in X's columns (n x k, each
-    varying), as scale() describes."""
+    varying), as scale() describes; an alpha None below 0, rest_r None where the rest is constant."""
     k = X.shape[1]
     C = np.cov(X, rowvar=False)
     sd = np.sqrt(np.diag(C))
     R = C / np.outer(sd, sd)
-    tot = X.sum(axis=1)
     items = []
     for j in range(k):
         rest = np.delete(np.arange(k), j)
-        items.append({"rest_r": float(np.corrcoef(X[:, j], tot - X[:, j])[0, 1]),
+        with np.errstate(divide="ignore", invalid="ignore"):   # the rest's own sum: total - x_j leaves rounding noise
+            r = float(np.corrcoef(X[:, j], X[:, rest].sum(axis=1))[0, 1])
+        items.append({"rest_r": r if np.isfinite(r) else None,
                       "alpha_without": _alpha(C[np.ix_(rest, rest)]) if k > 2 else None})
     ev, vec = np.linalg.eigh(R)
     ev, vec = ev[::-1], vec[:, ::-1]                   # largest first

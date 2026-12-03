@@ -566,8 +566,9 @@ export interface Segregation extends SegIndices {
 }
 /** GET /api/explore/scale: Cronbach's alpha and the principal components of 2 to 30 variables (src/anora/analysis/scale.py). */
 export interface Scale {
-  unit: string; units: string; n: number; missing: number; alpha: number; alpha_std: number; mean_r: number;
-  items: { key: string; label: string; reversed: boolean; rest_r: number; alpha_without: number | null }[];
+  /** alpha and alpha_std null below 0 (the variables covary negatively on average), as Stata's alpha shows '.'. */
+  unit: string; units: string; n: number; missing: number; alpha: number | null; alpha_std: number | null; mean_r: number;
+  items: { key: string; label: string; reversed: boolean; rest_r: number | null; alpha_without: number | null }[];
   pca: { eigenvalues: number[]; share: number[]; cumulative: number[]; loadings: number[][] };
 }
 export interface CorrMatrix { unit: string; units: string; method: "pearson" | "spearman"; keys: string[]; labels: string[]; r: (number | null)[][]; n: number[][]; note: string }
