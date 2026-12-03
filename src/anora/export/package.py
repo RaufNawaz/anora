@@ -277,7 +277,10 @@ def _write_data(pl: Plan, out: Path) -> None:
     import pyproj
 
     p, data = pl.p, out / "data"
-    units = gpd.read_parquet(p.frame_dir / "units.parquet")
+    if p.redistributable:
+        units = gpd.read_parquet(p.frame_dir / "units.parquet")
+    else:   # no geometry goes out: skip reading it (most of the file)
+        units = pd.read_parquet(p.frame_dir / "units.parquet", columns=["unit_id", "parent_id", "level"])
     units["unit_id"] = [_id(x) or "" for x in units["unit_id"]]
     units["parent_id"] = [_id(x) or "" for x in units["parent_id"]]
     if "area_km2" not in units:
