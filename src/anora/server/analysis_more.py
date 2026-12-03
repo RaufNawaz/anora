@@ -39,6 +39,8 @@
                                          survreg), censored at the outcome's lowest and/or highest value
     GET  /api/analyses/{id}/lag[?method=ml]   an OLS test refitted as spatial lag and error models (spreg's GM_*, or ML_*)
     GET  /api/analyses/{id}/lag-code[?method=ml&download=1]  that refit as a PySAL spreg script (text/plain)
+    GET  /api/analyses/{id}/iv?x=0&z=key1,key2   an OLS test by 2SLS (ivregress 2sls), x instrumented by z: first
+                                         stage F, endogeneity and Sargan tests; 422 for a bad x or z
     GET  /api/analyses/{id}/interaction?x=0&m=1   the test refitted with x times m: the product's coefficient
                                          and x's slope at m's 10th to 90th percentiles (Stata's c.x##c.m, margins)
     GET  /api/analyses/{id}/permutation?x=0[&B=9999&seed=1&within=province]   Freedman-Lane permutation p of an
@@ -409,6 +411,19 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail=f"x, m: two different terms, numbered 0 to {k - 1}")
         try:
             return _json(more.interaction_of(ctx, e, x, m))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/iv")
+    def iv(id_: str, x: int, z: str):
+        e, ctx = current(id_)
+        zs = [k for k in z.split(",") if k]
+        if not 0 <= x < len(e["spec"]["x"]):
+            raise HTTPException(422, detail=f"x: one of the test's explanatory variables, numbered 0 to {len(e['spec']['x']) - 1}")
+        if not 1 <= len(zs) <= more.IV_MAX:
+            raise HTTPException(422, detail=f"z: 1 to {more.IV_MAX} instruments, their keys joined by commas")
+        try:
+            return _json(more.iv_of(ctx, e, x, zs))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

@@ -150,7 +150,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr", "joint",
-                 "interaction", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "tobit", "lag", "lag-code"):
+                 "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "tobit", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -818,6 +818,27 @@ def test_huber_refit_matches_statsmodels(built, fe):
     assert r["down"] == int((m.weights < 1).sum())
     with pytest.raises(ValueError, match="Poisson"):
         more.huber_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1", "cl_" + sp.TOP_KEY])
+def test_iv_refit_puts_the_instruments_in_the_first_stage(built, se):
+    from anora.stats.iv import fit_2sls
+    ctx = project_context_for(built)
+    s = sp.spec(se=se)
+    r = more.iv_of(ctx, {"id": "i", "spec": s}, 0, ["population", "b"])
+    s2 = {**s, "c": s["c"] + [{"key": "population", "tf": "none"}, {"key": "b", "tf": "none"}]}
+    cj = cj_data(ctx, s2, s2["unit"])
+    X = np.column_stack(cj["X"])
+    f = fit_2sls(np.asarray(cj["y"]), X[:, :3], 1, X[:, 3:], None if cj["cl"] is None else np.asarray(cj["cl"]), se)
+    assert [t["b"] for t in r["terms"]] == pytest.approx(f["b"][1:], rel=1e-12)
+    assert r["terms"][0]["endogenous"] and not r["terms"][1]["endogenous"] and r["sargan"]["df"] == 1
+    assert r["first"]["F"] == pytest.approx(f["first"]["F"]) and [z["key"] for z in r["first"]["z"]] == ["population", "b"]
+    assert r["terms"][0]["b_ols"] == pytest.approx(float(more._refit(ctx, s)[3][1]), rel=1e-12) and r["n"] == r["n_test"]
+    for x, z, why in ((1, ["b"], "x:"), (0, [], "z:"), (0, ["lights"], "twice"), (0, ["nope"], "unknown variable")):
+        with pytest.raises(ValueError, match=why):
+            more.iv_of(ctx, {"id": "i", "spec": s}, x, z)
+    with pytest.raises(ValueError, match="Poisson"):
+        more.iv_of(ctx, {"id": "i", "spec": {**s, "model": "poisson", "se": "robust", "y": {"key": "value", "tf": "none"}}}, 0, ["b"])
 
 
 @pytest.mark.parametrize("se", ["classical", "hc1"])

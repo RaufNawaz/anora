@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -1369,6 +1369,73 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
           ? `, ${d.model === "poisson" ? "z" : `t(${d.df})`} = ${fn(d.stat, 2)}, two-sided p ${fp(d.p)}` : d.few ? ": too few residual degrees of freedom for a p-value" : ""}.
           Under the test’s own standard errors (Stata’s lincom); a small p says the two coefficients {minus ? "differ" : "do not cancel out"} in this
           sample. It means something only when both are on the same scale. Not logged and not counted in Benjamini–Hochberg: a comparison chosen after seeing the results is exploratory.</p>
+      )}
+    </>
+  );
+}
+
+/** An OLS test by two-stage least squares, x instrumented by one or two variables (GET /api/analyses/{id}/iv). */
+export function IvPart(props: { e: Entry; vars: Variables; label: (key: string) => string }) {
+  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
+  const s = props.e.spec;
+  const used = new Set([s.y?.key, ...s.x.map((v) => v.key), ...s.c.map((v) => v.key)]);
+  const pool = props.vars.variables.filter((v) => v.units.includes(s.unit) && !used.has(v.key) && v.key !== "composite");
+  const [x, setX] = useState(0);
+  const [z1, setZ1] = useState("");
+  const [z2, setZ2] = useState("");
+  const [d, setD] = useState<Iv | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setX(0); setZ1(""); setZ2(""); }, [props.e.id]);
+  if (s.model !== "ols" || pool.length === 0) return null;
+  const reset = () => { asked.current++; setD(null); setError(null); setBusy(false); };
+  const load = () => {
+    const z = [z1, z2].filter((k, i, a) => k && a.indexOf(k) === i);
+    if (!z.length) { setError("choose an instrument"); return; }
+    setBusy(true);
+    setError(null);
+    const ask = ++asked.current;
+    api.iv(props.e.id, x, z).then((r) => { if (ask === asked.current) setD(r); })
+      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
+  };
+  const zPick = (v: string, set: (k: string) => void, label: string, none: string) => (
+    <select className="cj-tf" value={v} aria-label={label} disabled={busy} onChange={(ev) => { set(ev.target.value); reset(); }}>
+      <option value="">{none}</option>
+      {pool.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+    </select>);
+  const weak = d !== null && d.first.F < 10;
+  return (
+    <>
+      <div className="cj-actions">
+        <span>Instrument</span>
+        <select className="cj-tf" value={x} aria-label="Instrumented variable" disabled={busy} onChange={(ev) => { setX(Number(ev.target.value)); reset(); }}>
+          {s.x.map((t, i) => <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
+        </select>
+        <span>with</span>{zPick(z1, setZ1, "Instrument", "choose a variable")}{zPick(z2, setZ2, "Second instrument", "(no second)")}
+        <button type="button" className="btn btn-small" disabled={busy || !z1} onClick={load}>{busy ? "Fitting…" : "Two-stage least squares"}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && (
+        <>
+          <div className="cj-table-wrap">
+            <table className="cj-table">
+              <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">2SLS</th><th scope="col">p</th></tr></thead>
+              <tbody>{d.terms.map((t) => (
+                <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}{t.endogenous ? " (instrumented)" : ""}</th>
+                  <td className="num">{fn(t.b_ols, 3)} ({fn(t.se_ols, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
+                  <td className="num">{fp(t.p)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <p className="note">The test refitted by two-stage least squares (as Stata’s ivregress 2sls, small and R’s fixest):
+            {" "}{termName(props.label(s.x[d.x]?.key ?? ""), s.x[d.x]?.tf ?? "none")} replaced by its prediction from {d.first.z.map((z) => `${props.label(z.key)} (${fn(z.b, 3)}, se ${fn(z.se, 3)})`).join(" and ")}
+            {" "}and the test’s other variables{d.fe ? " and fixed effects" : ""}, on {count(d.n)} units{d.n !== d.n_test ? ` (the test had ${count(d.n_test)}; units missing an instrument are left out)` : ""}.
+            Standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are; OLS’s are the test’s own.
+            {" "}First stage: F({d.first.df1}, {d.first.df2}) = {fn(d.first.F, 2)}{weak ? ", under 10: the instruments are weak, and 2SLS is biased toward OLS with tests that reject too often" : ""}.
+            {" "}Endogeneity test (the first-stage residual added to OLS): F = {fn(d.endog.F, 2)}, p {fp(d.endog.p)}; a small p says OLS and 2SLS differ by more than chance.
+            {d.sargan ? ` Sargan’s test that the instruments agree: χ²(${d.sargan.df}) = ${fn(d.sargan.stat, 2)}, p ${fp(d.sargan.p)} (assumes homoskedastic errors).` : " With one instrument nothing tests whether it belongs outside the equation."}
+            {" "}2SLS is consistent only if each instrument moves the outcome through the instrumented variable alone, which no statistic here can check. Not logged.</p>
+        </>
       )}
     </>
   );

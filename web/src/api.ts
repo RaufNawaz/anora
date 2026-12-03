@@ -337,6 +337,7 @@ export const api = {
   huber: (id: TestId) => get<Huber>(`/api/analyses/${id}/huber`),
   tobit: (id: TestId, limits: "lower" | "upper" | "both" = "lower") => get<Tobit>(`/api/analyses/${id}/tobit?limits=${limits}`),
   lag: (id: TestId, method: "gm" | "ml" = "gm") => get<SpatialLag>(`/api/analyses/${id}/lag?method=${method}`),
+  iv: (id: TestId, x: number, z: string[]) => get<Iv>(`/api/analyses/${id}/iv?x=${x}&z=${z.map(encodeURIComponent).join(",")}`),
   interaction: (id: TestId, x: number, m: number) => get<Interaction>(`/api/analyses/${id}/interaction?x=${x}&m=${m}`),
   joint: (id: TestId, pick: number[]) => get<Joint>(`/api/analyses/${id}/joint?pick=${pick.join(",")}`),
   predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
@@ -626,6 +627,13 @@ export interface Huber {
   id: TestId; unit: string; n: number; singletons: number; fe: boolean; se: string; scale: number; down: number;
   terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null }[];
   low: { id: string; name: string; w: number }[];
+}
+/** GET /api/analyses/{id}/iv: an OLS test by two-stage least squares (Stata's ivregress 2sls, fixest). */
+export interface Iv {
+  id: TestId; unit: string; n: number; n_test: number; fe: boolean; se: string; clustered: boolean; x: number; df: number;
+  terms: { key: string; tf: string; role: "x" | "c"; endogenous: boolean; b_ols: number; se_ols: number; b: number; se: number; p: number | null }[];
+  first: { F: number; df1: number; df2: number; p: number; z: { key: string; b: number; se: number }[] };
+  endog: { F: number; p: number }; sargan: { stat: number; df: number; p: number } | null;
 }
 /** GET /api/analyses/{id}/interaction: the test refitted with x times m (Stata's c.x##c.m and margins). */
 export interface InteractionTest { est: number; se: number; stat: number | null; p: number | null; lo: number | null; hi: number | null }

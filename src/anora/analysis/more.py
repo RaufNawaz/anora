@@ -44,6 +44,7 @@ from anora.stats.dominance import lmg
 from anora.stats.gwr import gwr
 from anora.stats.huber import fit_huber
 from anora.stats.hurdle import fit_truncated_poisson
+from anora.stats.iv import fit_2sls
 from anora.stats.logit import fit_logit
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
@@ -955,6 +956,54 @@ def negbin_of(ctx: Context, e: dict) -> dict:
 
 
 INTERACTION_AT = (0.1, 0.25, 0.5, 0.75, 0.9)
+
+
+IV_MAX = 5                                             # excluded instruments at most
+
+
+def iv_of(ctx: Context, e: dict, x: int, z: list[str]) -> dict:
+    """An OLS test refitted by two-stage least squares (anora.stats.iv; Stata's ivregress 2sls ..., small, R's
+    fixest), its explanatory variable x (an index over them) instrumented by the variables z (keys, untransformed, at
+    the test's unit; not in the test), the other terms and fixed effects exogenous, under the test's own kind of
+    standard errors: each term's OLS coefficient beside the 2SLS one, the first stage's F of the instruments with
+    their coefficients, the endogeneity test, and Sargan's test when there is more than one instrument. Units
+    missing an instrument are left out (n says how many remain). Not logged. ValueError for a Poisson test, a bad x
+    or z, or a fit that fails."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("two-stage least squares is of an OLS test; this test is Poisson")
+    if not 0 <= x < len(s["x"]):
+        raise ValueError(f"x: one of the test's explanatory variables, numbered 0 to {len(s['x']) - 1}")
+    if not 1 <= len(z) <= IV_MAX or len(set(z)) != len(z):
+        raise ValueError(f"z: 1 to {IV_MAX} different instruments")
+    s2 = {**s, "c": list(s["c"]) + [{"key": k, "tf": "none"} for k in z]}
+    why = valid_spec(ctx, s2)
+    if why:
+        raise ValueError(f"the instruments: {why}")
+    d0, _, _, b, V = _refit(ctx, s)
+    d = cj_data(ctx, s2, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    n = d["n"]
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    nt, m = len(terms), len(z)
+    cols = [np.asarray(c, dtype=np.float64)[:n] for c in d["X"]]
+    Zx = np.column_stack(cols[1 + nt:1 + nt + m])
+    X = np.column_stack(cols[:1 + nt] + cols[1 + nt + m:])
+    cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
+    if n - X.shape[1] < ctx.min_df:
+        raise ValueError(f"{n} units leave {n - X.shape[1]} residual degrees of freedom, fewer than {ctx.min_df}")
+    r = fit_2sls(np.asarray(d["y"], dtype=np.float64)[:n], X, 1 + x, Zx, cl, s.get("se"))
+    bi, Vi = np.asarray(r["b"]), np.asarray(r["V"])
+    rows = [{**t, "endogenous": j == x, "b_ols": float(b[j + 1]), "se_ols": float(np.sqrt(max(V[j + 1, j + 1], 0.0))),
+             "b": float(bi[j + 1]), "se": float(np.sqrt(max(Vi[j + 1, j + 1], 0.0))), "p": r["p"][j + 1]}
+            for j, t in enumerate(terms)]
+    first = {**r["first"], "z": [{"key": k, "b": bz, "se": sz} for k, bz, sz in
+                                 zip(z, r["first"]["b"], r["first"]["se"], strict=True)]}
+    del first["b"], first["se"]
+    return {"id": e["id"], "unit": s["unit"], "n": n, "n_test": d0["n"], "fe": bool(d.get("nFe")),
+            "se": s.get("se"), "clustered": cl is not None, "x": x, "df": r["df"], "terms": rows, "first": first,
+            "endog": r["endog"], "sargan": r["sargan"]}
 
 
 def interaction_of(ctx: Context, e: dict, x: int, m: int) -> dict:
