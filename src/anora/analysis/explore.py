@@ -47,7 +47,7 @@ LISA_NOTE = ("Local Moran's I with pseudo p-values from conditional permutations
              "It shows where similar values are near each other, not why; a cluster is not a finding until a "
              "conjecture, its sign stated first, is tested.")
 
-GI_NOTE = ("Getis-Ord Gi*: each unit's sum with its neighbours against the whole map's, as a z-score with a normal "
+GI_NOTE = ("Getis-Ord {}: each unit's sum {} against the whole map's, as a z-score with a normal "
            "p-value, adjusted for testing every unit. A hot or cold spot shows where values run high or low together, "
            "not why; it is not a finding until a conjecture, its sign stated first, is tested.")
 
@@ -448,12 +448,13 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
          tf_y: str = "none", per: str | None = None) -> dict:
     """Local Moran's I (stat "moran") of one variable at a unit, among the units with a value: per unit its value,
     spatial lag, I, pseudo p, adjusted p, quadrant and cluster, and how many units fall in each cluster. stat "gi":
-    Getis-Ord Gi* instead, per unit its z, normal p, adjusted p and cluster (hot, cold, ns, isolate). With y (Moran
+    Getis-Ord Gi* instead, per unit its z, normal p, adjusted p and cluster (hot, cold, ns, isolate); "g": Gi, the
+    unit itself left out (GeoDa's Local G). With y (Moran
     only): the bivariate local Moran's I, each unit's x against its neighbours' y, over the units with both. With per
     (a population column, x a count, untransformed): each statistic of x's Empirical Bayes standardised rate per per
     (Assuncao and Reis 1999, GeoDa's EB Moran), over the units with a positive population."""
-    if stat not in ("moran", "gi", "geary", "join", "match", "losh"):
-        raise ExploreError(f"no statistic {stat!r}; the statistics are moran, gi, geary, join, match and losh")
+    if stat not in ("moran", "gi", "g", "geary", "join", "match", "losh"):
+        raise ExploreError(f"no statistic {stat!r}; the statistics are moran, gi, g, geary, join, match and losh")
     if stat == "match":
         weights = "knn"                   # nearest neighbours on the map against nearest in the variables
     if weights not in ("contig", "knn", "dist"):
@@ -490,7 +491,7 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     if len(idx) < 3:
         raise ExploreError(f"{len(idx)} units have a value; local Moran's I needs at least 3")
     # Gi*, join count, match and LOSH take analytic or exact p-values, so only the rest permute.
-    if stat not in ("gi", "join", "match", "losh") and perms * len(idx) > MAX_DRAWS:
+    if stat not in ("gi", "g", "join", "match", "losh") and perms * len(idx) > MAX_DRAWS:
         raise ExploreError(f"{perms:,} permutations of {len(idx):,} units would take minutes: at most "
                            f"{MAX_DRAWS // len(idx):,} permutations at this unit")
     try:
@@ -546,13 +547,15 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
         return head | {"missing": len(vals) - len(idx), "y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label},
                        "perms": perms, "seed": seed, "global_I": num(r["global_I"]), "counts": counts, "rows": rows,
                        "note": BV_NOTE}
-    if stat == "gi":
-        g = getis_ord([vals[i] for i in idx], nbw["nb"], alpha, adjust)
+    if stat in ("gi", "g"):
+        g = getis_ord([vals[i] for i in idx], nbw["nb"], alpha, adjust, star=stat == "gi")
         rows = [{"id": t.ids[f], "name": t.names[f], "value": vals[f], "z": num(g["z"][j]), "p": num(g["p"][j]),
                  "p_adj": num(g["p_adj"][j]), "cluster": g["cluster"][j]} for j, f in enumerate(idx)]
         counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("hot", "cold", "ns", "isolate")}
         gg = general_g([vals[i] for i in idx], nbw["nb"])
-        return head | {"counts": counts, "rows": rows, "note": GI_NOTE,
+        return head | {"counts": counts, "rows": rows,
+                       "note": GI_NOTE.format(*(("Gi*", "with its neighbours") if stat == "gi"
+                                                else ("Gi", "of its neighbours, itself left out,"))),
                        "global_G": None if gg is None else {k: num(v) if v is not None else None for k, v in gg.items()}}
     if stat == "join":
         try:

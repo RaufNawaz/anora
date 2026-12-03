@@ -634,7 +634,7 @@ export interface Scale {
 }
 export interface CorrMatrix { unit: string; units: string; method: "pearson" | "spearman"; keys: string[]; labels: string[]; r: (number | null)[][]; n: number[][]; note: string }
 export interface ExploreBin { lo: number; hi: number; x: number; y: number; n: number }
-export type LisaStat = "moran" | "gi" | "geary" | "join" | "match" | "losh";
+export type LisaStat = "moran" | "gi" | "g" | "geary" | "join" | "match" | "losh";
 export type LisaCluster = "HH" | "LL" | "HL" | "LH" | "OP" | "NEG" | "POS" | "hot" | "cold" | "join" | "match" | "none" | "volatile" | "zero" | "ns" | "isolate";
 export interface LisaRow { id: string; name: string; value: number; p: number | null; p_adj: number | null; cluster: LisaCluster; lag?: number | null; I?: number | null; quadrant?: string | null; z?: number | null; c?: number | null; joins?: number | null; matches?: number; prob?: number | null; H?: number | null; y?: number }
 export interface Lisa {

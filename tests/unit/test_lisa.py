@@ -233,3 +233,19 @@ def test_lee_l_matches_spdep():
     wz = _lag(_row_std(R["nb"], len(x)), z)
     assert lee_l(x, x, R["nb"]) == pytest.approx(len(x) / sum(1 for a in R["nb"] if a) * (wz @ wz) / (z @ z))
     assert lee_l(x, np.ones(len(x)), R["nb"]) is None and lee_l(x, x, [[] for _ in x]) is None
+
+
+def test_gi_and_gi_star_match_spdep_localG():
+    """Gi (the unit left out) and Gi* against R spdep's localG with binary weights, without and with include.self
+    (spdep_local_g.json: a 12 x 12 rook grid with one isolate, where spdep gives Gi* of the unit alone, Anora none)."""
+    import json
+    from pathlib import Path
+
+    from anora.spatial.lisa import getis_ord
+    d = json.loads((Path(__file__).parent / "spdep_local_g.json").read_text())
+    x, nb = np.array(d["x"]), [a if isinstance(a, list) else [a] for a in d["nb"]]
+    for star, want in ((False, d["gi"]), (True, d["gi_star"])):
+        z = getis_ord(x, nb, star=star)["z"]
+        want = np.array([np.nan if v is None else v for v in want])
+        have = [i for i, a in enumerate(nb) if a]
+        assert np.allclose(z[have], want[have], rtol=0, atol=1e-12) and np.isnan(z[5])

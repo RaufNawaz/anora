@@ -1018,10 +1018,12 @@ const MATCH_ROWS: { c: LisaCluster; step: number; text: string }[] = [
 const LOSH_ROWS: { c: LisaCluster; step: number; text: string }[] = [
   { c: "volatile", step: 5, text: "More uneven than the map (volatile)" }, { c: "ns", step: 3, text: "Not significant" },
 ];
-const rowsOf = (d: Lisa) => (d.stat === "losh" ? LOSH_ROWS : d.stat === "match" ? MATCH_ROWS : d.y && d.stat === "geary" ? GEARY_MV_ROWS : d.stat === "gi" ? GI_ROWS : d.stat === "geary" ? GEARY_ROWS : d.stat === "join" ? JOIN_ROWS : LISA_ROWS);
-const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*", geary: "Local Geary c", join: "Local join counts", match: "Local neighbour match", losh: "Local spatial heteroskedasticity" };
-const method = (d: Lisa) => d.stat === "gi"
-  ? `${STAT_TEXT.gi} z-scores, ${ADJUST_TEXT[d.adjust]} normal p ≤ ${d.alpha}`
+const rowsOf = (d: Lisa) => (d.stat === "losh" ? LOSH_ROWS : d.stat === "match" ? MATCH_ROWS : d.y && d.stat === "geary" ? GEARY_MV_ROWS : hot(d.stat) ? GI_ROWS : d.stat === "geary" ? GEARY_ROWS : d.stat === "join" ? JOIN_ROWS : LISA_ROWS);
+/** Gi* or Gi: hot and cold spots, one view (Gi leaves the unit itself out of its neighbourhood's sum). */
+const hot = (s: LisaStat) => s === "gi" || s === "g";
+const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*", g: "Getis-Ord Gi", geary: "Local Geary c", join: "Local join counts", match: "Local neighbour match", losh: "Local spatial heteroskedasticity" };
+const method = (d: Lisa) => hot(d.stat)
+  ? `${STAT_TEXT[d.stat]} z-scores, ${ADJUST_TEXT[d.adjust]} normal p ≤ ${d.alpha}`
   : d.stat === "join" ? `${STAT_TEXT.join} (binary weights), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
   : d.stat === "match" ? `${STAT_TEXT.match} (${d.w}), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
   : d.stat === "losh" ? `${STAT_TEXT.losh} (each unit with its neighbours), ${ADJUST_TEXT[d.adjust]} chi-square p ≤ ${d.alpha}`
@@ -1036,7 +1038,7 @@ export function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
     choropleth: { level, steps: rowsOf(d).map((r) => r.step), palette: "div",
       units: rowsOf(d).map((r) => d.rows.filter((x) => x.cluster === r.c).map((x) => x.id)),
       noData: d.rows.filter((x) => x.cluster === "isolate").map((x) => x.id) },
-    legend: { title: `${d.stat === "gi" ? "Hot spots" : "Clusters"}: ${termName(d.label, d.tf)}`, rows: rowsOf(d),
+    legend: { title: `${hot(d.stat) ? "Hot spots" : "Clusters"}: ${termName(d.label, d.tf)}`, rows: rowsOf(d),
       noData: "No neighbour with a value", kind: method(d),
       source: `${capitalise(d.w)}. Where like values sit together, not why.` },
   };
@@ -1106,7 +1108,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
         ...(props.y ? { y: props.y.key, ty: props.y.tf } : {}), ...(perNow ? { per: perNow } : {}) });
       if (n !== asked.current) return;
       setD(r);
-      props.announce(r.stat === "gi" ? `${count(r.counts.hot ?? 0)} hot spots, ${count(r.counts.cold ?? 0)} cold spots.`
+      props.announce(hot(r.stat) ? `${count(r.counts.hot ?? 0)} hot spots, ${count(r.counts.cold ?? 0)} cold spots.`
         : r.stat === "join" ? `${count(r.counts.join ?? 0)} units in join clusters.`
         : r.stat === "match" ? `${count(r.counts.match ?? 0)} units whose nearest neighbours are alike.`
         : r.stat === "losh" ? `${count(r.counts.volatile ?? 0)} volatile units.`
@@ -1138,6 +1140,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
         <select id="ex-lisa-stat" value={stat} onChange={(e) => setStat(e.target.value as LisaStat)}>
           <option value="moran">Local Moran’s I: clusters and outliers</option>
           <option value="gi">Getis-Ord Gi*: hot and cold spots</option>
+          <option value="g">Getis-Ord Gi: hot and cold spots, each unit left out of its own</option>
           <option value="geary">Local Geary c: like and unlike neighbours</option>
           <option value="join">Local join counts: 1s beside 1s (a 0/1 variable)</option>
           <option value="match">Neighbour match: nearest on the map also nearest in value</option>
@@ -1170,7 +1173,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
       {error && <Failure text={error} onRetry={() => void run()} />}
       {!d ? (
         <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run()}>
-          {busy ? "Finding…" : stat === "gi" && !props.y ? "Find hot spots" : "Find clusters"}</button>
+          {busy ? "Finding…" : hot(stat) && !props.y ? "Find hot spots" : "Find clusters"}</button>
       ) : (
         <>
           <ul className="ex-lisa-counts">
@@ -1183,7 +1186,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
           {d.stat === "moran" && !d.y && <MoranPlot d={d} />}
           {d.y && d.stat === "moran" && <p className="note">Global bivariate Moran’s I = {fn(d.global_I ?? null, 3)}: {termName(d.label, d.tf)} at a unit against
             {" "}{termName(d.y.label, d.y.tf)} among its neighbours, both standardised (0 when they are unrelated across space).</p>}
-          {d.stat === "gi" && (d.global_G ? <p className="note">Global General G = {fn(d.global_G.G, 4)} against {fn(d.global_G.EG, 4)} expected
+          {hot(d.stat) && (d.global_G ? <p className="note">Global General G = {fn(d.global_G.G, 4)} against {fn(d.global_G.EG, 4)} expected
             without clustering (z = {minus(fn(d.global_G.z, 2))}, two-sided normal p = {fn(d.global_G.p, 3)}; binary weights, Getis and Ord 1992):
             above it, high values sit near each other; below, low ones do.</p>
             : <p className="note">No global General G: it needs no negative value, at least 4 {d.units} and some neighbouring pairs
@@ -1303,11 +1306,11 @@ function binsText(d: Exploration): string {
 
 /** A local statistic's every unit (value, lag, statistic, p, adjusted p, cluster) as CSV. */
 function saveLisa(d: Lisa) {
-  const cols = d.stat === "losh" ? ["lag", "H", "p", "p_adj", "cluster"] as const : d.stat === "match" ? ["matches", "prob", "p", "p_adj", "cluster"] as const : d.stat === "gi" || (d.stat === "geary" && d.y) ? [d.stat === "gi" ? "z" : "c", "p", "p_adj", "cluster"] as const : d.stat === "join" ? ["joins", "p", "p_adj", "cluster"] as const
+  const cols = d.stat === "losh" ? ["lag", "H", "p", "p_adj", "cluster"] as const : d.stat === "match" ? ["matches", "prob", "p", "p_adj", "cluster"] as const : hot(d.stat) || (d.stat === "geary" && d.y) ? [hot(d.stat) ? "z" : "c", "p", "p_adj", "cluster"] as const : d.stat === "join" ? ["joins", "p", "p_adj", "cluster"] as const
     : d.stat === "geary" ? ["lag", "c", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
   const head = ["id", "name", d.per ? `${d.label} per ${d.per.label} (EB standardised)` : termName(d.label, d.tf), ...(d.y ? [termName(d.y.label, d.y.tf)] : []), ...cols].map(csvCell).join(",");
   const rows = d.rows.map((r) => [r.id, r.name, r.value, ...(d.y ? [r.y ?? ""] : []), ...cols.map((c) => r[c] ?? "")].map((v) => csvCell(String(v))).join(","));
-  csvFile(`${d.stat === "gi" ? "hotspots" : d.stat === "geary" ? "geary" : d.stat === "join" ? "joins" : "lisa"}-${d.key}${d.y ? `-${d.y.key}` : ""}-${d.unit}.csv`, [head, ...rows]);
+  csvFile(`${hot(d.stat) ? "hotspots" : d.stat === "geary" ? "geary" : d.stat === "join" ? "joins" : "lisa"}-${d.key}${d.y ? `-${d.y.key}` : ""}-${d.unit}.csv`, [head, ...rows]);
 }
 
 /** Every pair of a scatter (x against y) as CSV. */

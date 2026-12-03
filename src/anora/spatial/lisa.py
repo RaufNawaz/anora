@@ -340,9 +340,12 @@ def local_join_count(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = 
     return {"joins": joins, "p": p, "p_adj": p_adj, "cluster": cluster}
 
 
-def getis_ord(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr") -> dict:
+def getis_ord(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr", star: bool = True) -> dict:
     """Gi* of each unit (NaN for isolates, which have only themselves): z (the statistic), p (two-sided normal),
-    p_adj, and cluster: "hot", "cold", "ns" or "isolate"."""
+    p_adj, and cluster: "hot", "cold", "ns" or "isolate". star=False: Gi, the neighbours' sum without the unit
+    itself, against the mean and sd of the other n - 1 units (Getis and Ord 1992; GeoDa's Local G). Binary weights;
+    both as R spdep's localG (Gi* with include.self) to 1e-14 (tests/unit/spdep_local_g.json), but for isolates,
+    where spdep gives Gi* of the unit alone."""
     if adjust not in ADJUST:
         raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
     x = np.asarray(x, dtype=np.float64)
@@ -353,7 +356,12 @@ def getis_ord(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr") 
     Wi = np.array([len(a) + 1 for a in nb], dtype=np.float64)
     local = np.array([x[i] + x[a].sum() for i, a in enumerate(nb)])
     with np.errstate(invalid="ignore", divide="ignore"):
-        z = (local - xbar * Wi) / (S * np.sqrt((n * Wi - Wi * Wi) / (n - 1)))
+        if star:
+            z = (local - xbar * Wi) / (S * np.sqrt((n * Wi - Wi * Wi) / (n - 1)))
+        else:                                         # the unit left out of the sum, the mean and the sd
+            Wi, m = Wi - 1, (n * xbar - x) / (n - 1)
+            s = np.sqrt(np.maximum((float(x @ x) - x * x) / (n - 1) - m * m, 0.0))
+            z = (local - x - m * Wi) / (s * np.sqrt(((n - 1) * Wi - Wi * Wi) / (n - 2)))
     z = np.where(has & np.isfinite(z), z, np.nan)
     p = 2 * norm.sf(np.abs(z))
     p_adj, ok = _adjusted(p, adjust)
