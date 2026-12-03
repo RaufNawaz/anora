@@ -1506,11 +1506,14 @@ export function ComparePart(props: { e: Entry; others: Entry[]; label: (key: str
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setX(0); setOther(""); }, [props.e.id]);
-  const v = s.x[x];
-  const fits = props.others.filter((o) => o.id !== props.e.id && !o.error && o.unit === props.e.unit && o.spec.model === s.model
-    && o.spec.y?.key === s.y?.key && o.spec.y?.tf === s.y?.tf && v != null && [...o.spec.x, ...o.spec.c].some((t) => t.key === v.key && t.tf === v.tf));
+  const sameComposite = (o: Entry) => JSON.stringify(o.spec.composite ?? null) === JSON.stringify(s.composite ?? null);
+  const fitsFor = (w: (typeof s.x)[number] | undefined) => props.others.filter((o) => o.id !== props.e.id && !o.error && o.unit === props.e.unit
+    && o.spec.model === s.model && o.spec.y?.key === s.y?.key && o.spec.y?.tf === s.y?.tf && w != null
+    && (s.y?.key !== "composite" && w.key !== "composite" || sameComposite(o))
+    && [...o.spec.x, ...o.spec.c].some((t) => t.key === w.key && t.tf === w.tf));
+  const fits = fitsFor(s.x[x]);
   const pick = fits.some((o) => o.id === other) ? other : fits[0]?.id ?? "";
-  if (!fits.length) return null;
+  if (!s.x.some((w) => fitsFor(w).length)) return null;      // no coefficient of this test is in another test
   const reset = () => { asked.current++; setD(null); setError(null); setBusy(false); };
   const load = () => {
     if (pick === "") return;
@@ -1531,15 +1534,16 @@ export function ComparePart(props: { e: Entry; others: Entry[]; label: (key: str
             {s.x.map((t, i) => <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
           </select>
         )}
-        <span>with test</span>
-        <select className="cj-tf" value={String(pick)} aria-label="The other test" disabled={busy}
+        {!fits.length && <span className="muted">no other test of this outcome has it</span>}
+        {fits.length > 0 && <span>with test</span>}
+        {fits.length > 0 && <select className="cj-tf" value={String(pick)} aria-label="The other test" disabled={busy}
           onChange={(ev) => { setOther(fits.find((o) => String(o.id) === ev.target.value)?.id ?? ""); reset(); }}>
           {fits.map((o) => <option key={o.id} value={String(o.id)}>#{o.id}{o.statement ? `: ${o.statement.slice(0, 50)}` : ""}</option>)}
-        </select>
+        </select>}
         <select className="cj-tf" value={std} aria-label="Smallest difference of interest" disabled={busy} onChange={(ev) => { setStd(Number(ev.target.value)); reset(); }}>
           {[0.05, 0.1, 0.2].map((w) => <option key={w} value={w}>same within ±{w} {pois ? "on the log of the expected count" : "SD of the outcome"} per SD</option>)}
         </select>
-        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Comparing…" : "Compare across the two tests (suest)"}</button>
+        <button type="button" className="btn btn-small" disabled={busy || !fits.length} onClick={load}>{busy ? "Comparing…" : "Compare across the two tests (suest)"}</button>
       </div>
       {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && !error && d.se === 0 && (

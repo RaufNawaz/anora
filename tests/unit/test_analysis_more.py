@@ -460,6 +460,32 @@ def test_compare_matches_a_stacked_fit(built, model):
         Gc = len(set(lab.astype(str)))
         assert rc["cluster"] == cl and rc["G"] == Gc
         assert rc["se"] == pytest.approx(float(np.sqrt(c @ fc.cov_params() @ c * Gc / (Gc - 1))), rel=1e-5)
+        # samples that differ by a whole cluster: clustered by the groups' own ids, not each sample's codes
+        cx = copy.deepcopy(ctx)
+        u = a["unit"]
+        gid = cx.group_of(sp.TOP_KEY, u)
+        first = min(g for g in gid if g)
+        t = cx.tables[u]
+        t.columns["lights2"] = [None if gid[i] == first else v for i, v in enumerate(t.columns["lights"])]
+        cx.variables["lights2"] = copy.copy(cx.variables["lights"])
+        cx.variables["lights2"].key = "lights2"
+        sa, sb = sp.spec(se=cl, c=[]), sp.spec(se=cl, c=[{"key": "lights2", "tf": "none"}])
+        rm = more.compare_of(cx, {"id": "a", "spec": sa}, {"id": "b", "spec": sb}, 0, 0.1)
+        da, db = cj_data(cx, sa, u), cj_data(cx, sb, u)
+        Xs = block_diag(np.column_stack(da["X"]), np.column_stack(db["X"]))
+        gs = np.unique(np.r_[[gid[int(i)] for i in da["idx"]], [gid[int(i)] for i in db["idx"]]], return_inverse=True)[1]
+        fm = sm.OLS(np.r_[da["y"], db["y"]], Xs).fit(cov_type="cluster", cov_kwds={"groups": gs, "use_correction": False})
+        cm = np.zeros(Xs.shape[1])
+        cm[1], cm[len(da["X"]) + 1] = 1, -1
+        Gm = len(set(gs))
+        assert rm["G"] == Gm == len({g for g in gid if g}) and rm["n_both"] < rm["n_a"]
+        assert rm["se"] == pytest.approx(float(np.sqrt(cm @ fm.cov_params() @ cm * Gm / (Gm - 1))), rel=1e-5)
+        zs = [sp.spec(x=[{"key": "n_shrines", "tf": "z", "sign": "+"}], c=c_) for c_ in ([], [{"key": "lights2", "tf": "none"}])]
+        with pytest.raises(ValueError, match="standardised"):
+            more.compare_of(cx, {"id": "a", "spec": zs[0]}, {"id": "b", "spec": zs[1]}, 0, 0.1)
+        ya = sp.spec(y={"key": "composite", "tf": "none"}, c=[], composite=["welfare", "n_shrines"])
+        with pytest.raises(ValueError, match="composite"):                 # checked before anything is fitted
+            more.compare_of(ctx, {"id": "a", "spec": ya}, {"id": "b", "spec": {**ya, "composite": ["welfare"]}}, 0, 0.1)
     for bad in ({"id": "a", "spec": a}, {"id": "c", "spec": sp.spec(model="poisson" if model == "ols" else "ols")}):
         with pytest.raises(ValueError):
             more.compare_of(ctx, {"id": "a", "spec": a}, bad, 0, 0.1)

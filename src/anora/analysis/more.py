@@ -38,7 +38,7 @@ from anora.spatial.ml import ML_MAX, ml_error, ml_lag
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
-from anora.stats.design import cj_data
+from anora.stats.design import cj_data, cluster_of
 from anora.stats.diagnostics import diagnostics, dispersion
 from anora.stats.dominance import lmg
 from anora.stats.gwr import gwr
@@ -1445,6 +1445,8 @@ def compare_of(ctx: Context, e: dict, other: dict, x: int = 0, std: float = 0.1)
     terms_o = [(t["key"], t["tf"]) for role in ("x", "c") for t in o[role]]
     if (v["key"], v["tf"]) not in terms_o:
         raise ValueError(f"test #{other['id']} does not have {v['key']} ({v['tf']}) among its variables")
+    if "composite" in (s["y"]["key"], v["key"]) and s.get("composite") != o.get("composite"):
+        raise ValueError(f"test #{other['id']}'s composite is built from other parts; compare tests of the same composite")
     ja, jb = 1 + x, 1 + terms_o.index((v["key"], v["tf"]))
     da, Xa, ua, Ba, ba = _scores(ctx, s)
     db, Xb, ub, Bb, bb = _scores(ctx, o)
@@ -1455,12 +1457,13 @@ def compare_of(ctx: Context, e: dict, other: dict, x: int = 0, std: float = 0.1)
     S = np.zeros((len(units), ka + kb))
     S[[row[u] for u in ia], :ka] = Xa * ua[:, None]
     S[[row[u] for u in ib], ka:] = Xb * ub[:, None]
-    same = s.get("se") == o.get("se") and str(s.get("se", "")).startswith("cl_")
-    if same:
-        lab: dict[int, object] = {}
-        for d_, idx in ((da, ia), (db, ib)):
-            lab.update(zip(idx, list(d_["cl"])[:len(idx)], strict=True))
-        _, gi = np.unique(np.asarray([str(lab[u]) for u in units]), return_inverse=True)
+    if set(ia) != set(ib) and any(t.endswith("z") for t in (s["y"]["tf"], v["tf"])):
+        raise ValueError("a standardised (z) term is scaled within each test's own sample, and the samples differ: the "
+                         "coefficients are per different standard deviations")
+    same = s.get("se") == o.get("se") and cluster_of(s.get("se")) is not None
+    if same:                                           # the groups' own ids: cj_data's codes are per sample
+        of = ctx.group_of(cluster_of(s["se"]), s["unit"])
+        _, gi = np.unique(np.asarray([str(of[u]) for u in units]), return_inverse=True)
     else:
         gi = np.arange(len(units))
     G = int(gi.max()) + 1
