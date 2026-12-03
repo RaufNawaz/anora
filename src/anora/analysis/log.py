@@ -276,6 +276,28 @@ def log_bh(project_dir) -> dict:
     return bh(read_log(project_dir))
 
 
+def log_adjust(project_dir, method: str) -> dict:
+    """Holm, Bonferroni or Benjamini-Yekutieli over the Benjamini-Hochberg family (each distinct explanatory-
+    variable hypothesis once, at its first run's headline p; anora.stats.multiplicity): {method, name, m, adjusted:
+    {test id: [adjusted p per term, None for a term that is not explanatory]}}. Computed on demand, not logged.
+    ValueError for an unknown method."""
+    from anora.stats.multiplicity import METHODS, adjust
+    from anora.stats.run import _truthy, head_p, hyp_key
+    if method not in METHODS:
+        raise ValueError(f"method: one of {', '.join(METHODS)}")
+    log = read_log(project_dir)
+    first: dict[str, float] = {}
+    for e in log:
+        if not _truthy(e.get("error")):
+            for t in e["terms"]:
+                if t["role"] == "x" and head_p(t) is not None:
+                    first.setdefault(hyp_key(e, t), head_p(t))
+    a = dict(zip(first, adjust(list(first.values()), method), strict=True))
+    return {"method": method, "name": METHODS[method], "m": len(first),
+            "adjusted": {str(e["id"]): [a.get(hyp_key(e, t)) if t["role"] == "x" else None for t in e["terms"]]
+                         for e in log if not _truthy(e.get("error"))}}
+
+
 def data_id_full(project_dir, keys) -> str:
     """The id of the data a run used: a hash of the recipes of the layers it read (each recipe pins
     its source file's SHA-256, so the sources are in it), line endings normalised so macOS and

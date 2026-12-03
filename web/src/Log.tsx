@@ -4,7 +4,7 @@
 // in the adjustment's family, and the list says how many are hidden.
 import { useEffect, useRef, useState } from "react";
 import { Download, FileUp, Package } from "lucide-react";
-import { api, logExportUrl, pollJob, type Analyses, type Job, type TestId, type Variables } from "./api";
+import { api, logExportUrl, pollJob, type AdjustMethod, type Adjusted, type Analyses, type Job, type TestId, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
 import { Failure } from "./Panels";
 import { Markdown } from "./Paper";
@@ -29,7 +29,17 @@ export default function Log(props: {
   const [showHidden, setShowHidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(null);
+  const [method, setMethod] = useState<AdjustMethod | "">("");
+  const [adj, setAdj] = useState<Adjusted | null>(null);
+  const [adjError, setAdjError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  useEffect(() => {                                 // again whenever the log changes
+    let live = true;
+    setAdj(null);
+    setAdjError(null);
+    if (method) api.adjust(method).then((r) => { if (live) setAdj(r); }).catch((e) => { if (live) setAdjError((e as Error).message); });
+    return () => { live = false; };
+  }, [method, log]);
   const alive = useRef(true);
   useEffect(() => () => {
     alive.current = false;
@@ -105,6 +115,19 @@ export default function Log(props: {
         p. A JSON file (one specification, a list, or an export) can be run again here: each specification is run and
         logged as a new test.</p>
       {error && <Failure text={error} />}
+      <div className="cj-actions">
+        <label>Beside Benjamini–Hochberg, also adjust by{" "}
+          <select className="cj-tf" value={method} onChange={(ev) => setMethod(ev.target.value as AdjustMethod | "")}>
+            <option value="">nothing else</option>
+            <option value="holm">Holm (any false rejection)</option>
+            <option value="bonferroni">Bonferroni (any false rejection)</option>
+            <option value="by">Benjamini–Yekutieli (false discoveries, any dependence)</option>
+          </select></label>
+      </div>
+      {adjError && <Failure text={capitalise(adjError)} />}
+      {adj && <p className="note">{adj.name} over the same {plural(adj.m, "distinct hypothesis", "distinct hypotheses")}, as R’s p.adjust. {adj.method === "by"
+        ? "It controls the false discovery rate however the tests depend on each other (Benjamini–Hochberg assumes they move together), at the price of larger p."
+        : "It bounds the chance of even one false rejection in the family, stricter than a false discovery rate."} Not logged.</p>}
       {log.hidden > 0 && (
         <label className="choice cj-show-hidden"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> Show
           hidden tests</label>
@@ -120,6 +143,7 @@ export default function Log(props: {
                 <th scope="col" className="num">Coef.</th>
                 <th scope="col" className="num">Headline p</th>
                 <th scope="col" className="num">BH-adjusted</th>
+                {adj && <th scope="col" className="num">{adj.method === "by" ? "BY" : adj.name}-adjusted</th>}
                 <th scope="col">Sign</th>
                 <th scope="col"><span className="visually-hidden">Actions</span></th>
               </tr>
@@ -149,7 +173,7 @@ export default function Log(props: {
               return (
                 <tbody key={e.id} className={e.cleared ? "cj-cleared" : undefined}>
                   {e.error ? (
-                    <tr><th scope="row" className="num">{e.id}</th><td colSpan={6}>{head}<span className="muted">not estimated: {e.error}</span></td>{actions()}</tr>
+                    <tr><th scope="row" className="num">{e.id}</th><td colSpan={adj ? 7 : 6}>{head}<span className="muted">not estimated: {e.error}</span></td>{actions()}</tr>
                   ) : xs.map(({ t, j }, i) => {
                     const g = signVerdict(t);
                     return (
@@ -160,6 +184,7 @@ export default function Log(props: {
                         <td className="num">{fn(t.b)}</td>
                         <td className="num">{fp(t.pH)}</td>
                         <td className="num cj-bh">{fp(e.bh?.[j])}</td>
+                        {adj && <td className="num">{fp(adj.adjusted[String(e.id)]?.[j] ?? null)}</td>}
                         <td>{g.match === null ? "—" : g.match ? "as expected" : "opposite"}</td>
                         {i === 0 ? actions(xs.length) : null}
                       </tr>

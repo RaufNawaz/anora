@@ -87,6 +87,9 @@
                                          standardised coefficient) is saved as analyses/curves/<id>.json.
                                          Exploratory: nothing is logged
     GET  /api/analyses/{id}/curve.csv    the last curve drawn for the test, as the viewer's CSV
+    GET  /api/analyses/adjust?method=holm|bonferroni|by
+                                         {method, name, m, adjusted: {id: [p per term]}}: Holm, Bonferroni or
+                                         Benjamini-Yekutieli over the BH family; 422 for another method
     GET  /api/analyses/export.csv|md|json
                                          the whole log as the viewer exports it, with the BH-adjusted p
     POST /api/analyses/rerun             a JSON file as the body (one spec, a list, or an export): {job}; the
@@ -152,6 +155,15 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         if jb.current_data_id(project_dir, ctx, e["spec"]) != e.get("dataId"):
             raise HTTPException(409, detail=f"the data changed since test #{id_} was run; run it again first")
         return e, ctx
+
+    @app.get("/api/analyses/adjust")
+    def adjust(method: str = "holm"):
+        from anora.analysis.log import log_adjust
+        context()
+        try:
+            return _json(log_adjust(project_dir, method))
+        except ValueError as err:
+            raise HTTPException(422, detail=str(err)) from None
 
     @app.get("/api/analyses/export.{fmt}")
     def export(fmt: str):

@@ -89,6 +89,29 @@ def test_units_are_kept_and_served(client):
     assert r.status_code == 409 and "data changed" in r.json()["detail"]
 
 
+def test_log_adjust_over_the_bh_family(client):
+    from statsmodels.stats.multitest import multipletests
+    root, c = client
+    ids = [run(c), run(c, se="classical"), run(c)]                    # the third repeats the first hypothesis
+    log = read_log(root)
+    first: dict = {}
+    for e in log:
+        for t in e["terms"]:
+            if t["role"] == "x":
+                first.setdefault(hyp_key(e, t), t["pH"])
+    assert len(first) == bh(log)["m"]
+    for method, ref in (("holm", "holm"), ("by", "fdr_by"), ("bonferroni", "bonferroni")):
+        r = c.get(f"/api/analyses/adjust?method={method}")
+        assert r.status_code == 200, r.text
+        d = r.json()
+        want = dict(zip(first, multipletests(list(first.values()), method=ref)[1], strict=True))
+        assert d["m"] == len(first) and set(d["adjusted"]) == {str(i) for i in ids}
+        for e in log:
+            got = d["adjusted"][str(e["id"])]
+            assert got == pytest.approx([want[hyp_key(e, t)] if t["role"] == "x" else None for t in e["terms"]])
+    assert c.get("/api/analyses/adjust?method=hochberg").status_code == 422
+
+
 def test_lm_tests_for_spatial_dependence(client):
     root, c = client
     i = run(c)

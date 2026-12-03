@@ -358,6 +358,15 @@ class Project:
         from anora.analysis.log import log_bh
         return log_bh(self.folder)
 
+    def adjust(self, method: str = "holm") -> dict:
+        """Holm, Bonferroni ("bonferroni") or Benjamini-Yekutieli ("by") over the Benjamini-Hochberg family:
+        {method, name, m, adjusted: {test id: [p per term]}} (GET /api/analyses/adjust)."""
+        from anora.analysis.log import log_adjust
+        try:
+            return log_adjust(self.folder, method)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def hide(self, id_: int | str, hidden: bool = True) -> dict:
         """Hide a test (or show it again) by appending an event; it stays in the log and in the BH family."""
         from anora.analysis.log import parse_id, set_hidden

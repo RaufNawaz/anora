@@ -316,6 +316,7 @@ export const api = {
   conjecture: (spec: Spec) => send<{ job: string }>("POST", "/api/conjectures", spec),
   job: (id: string) => get<Job>(`/api/jobs/${encodeURIComponent(id)}`),
   analyses: () => get<Analyses>("/api/analyses"),
+  adjust: (method: AdjustMethod) => get<Adjusted>(`/api/analyses/adjust?method=${method}`),
   hide: (id: TestId, hidden: boolean) => send<{ id: TestId; hidden: boolean }>("POST", `/api/analyses/${id}/hide`, { hidden }),
   code: (id: TestId, lang: Lang) => request<string>("GET", codeUrl(id, lang), {}, REQUEST_LIMIT_MS, true),
   tools: () => get<Tools>("/api/tools"),
@@ -390,6 +391,9 @@ export const api = {
 };
 
 export type LogFormat = "csv" | "md" | "json";
+export type AdjustMethod = "holm" | "bonferroni" | "by";
+/** GET /api/analyses/adjust: Holm, Bonferroni or Benjamini-Yekutieli over the log's BH family, per test and term. */
+export interface Adjusted { method: AdjustMethod; name: string; m: number; adjusted: Record<string, (number | null)[]> }
 export const logExportUrl = (f: LogFormat) => `/api/analyses/export.${f}`;
 
 export function codeUrl(id: TestId, lang: Lang, download = false): string {
