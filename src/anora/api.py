@@ -419,6 +419,18 @@ class Project:
         from anora.analysis.segregation import segregation
         return self._open_keys(lambda ctx, u, ks: segregation(ctx, u, *ks, group), [a, b], unit)
 
+    def neighbours(self, *, weights: str = "contig", k: int = 6, unit: str | None = None) -> dict:
+        """How the units' neighbours look before a spatial statistic uses them: links per unit, the islands, the
+        connected pieces (anora.analysis.weights; spdep's summary.nb and n.comp.nb). weights: "contig" (shared
+        boundary; H3 ring-1 for hexagons) or "knn" (the k nearest centroids). Reads no variable."""
+        from anora.analysis.explore import ExploreError
+        from anora.analysis.weights import summary
+        ctx, _ = self._cache().get()
+        try:
+            return summary(ctx, unit or next((u for u in ctx.units if u != "hex"), ctx.units[0]), weights, k)
+        except ExploreError as e:
+            raise Refused(str(e)) from None
+
     def oaxaca(self, y, by, x, *, tf: str = "none", unit: str | None = None) -> dict:
         """The gap in y's mean between the units where the 0/1 variable by is 1 and where it is 0, split by
         Oaxaca-Blinder into the part from different levels of the variables x (keys, or (key, tf) pairs) and the part

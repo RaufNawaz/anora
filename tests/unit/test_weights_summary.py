@@ -1,0 +1,45 @@
+"""The neighbour summary (anora.analysis.weights): counts as R spdep's summary.nb and n.comp.nb give them on the
+synthetic project's levels (checked by hand once: 220 links, 3 to 8, one piece at the fine level; k = 6 nearest
+asymmetric), islands and pieces on a hand-made graph, and the route answering while the plan blinds."""
+from types import SimpleNamespace
+
+import pytest
+import synthetic_project as sp
+from fastapi.testclient import TestClient
+from test_explore import built  # noqa: F401  (the module-scoped project)
+from test_server_analysis import W
+
+from anora.analysis import weights as wt
+from anora.analysis.context import project_context_for
+from anora.analysis.explore import ExploreError
+from anora.server.app import create_app
+
+
+def test_levels_match_spdep(built):  # noqa: F811
+    ctx = project_context_for(built)
+    r = wt.summary(ctx, sp.FINE_KEY)
+    assert (r["links"], r["min"], r["max"], r["components"], r["largest"], r["asymmetric"]) == (220, 3, 8, 1, 36, 0)
+    assert r["mean"] == pytest.approx(220 / 36) and sum(h["units"] for h in r["histogram"]) == r["n"] == 36
+    k = wt.summary(ctx, sp.FINE_KEY, "knn", 6)
+    assert (k["links"], k["min"], k["max"], k["components"]) == (216, 6, 6, 1) and k["asymmetric"] > 0
+    with pytest.raises(ExploreError, match="six adjacent"):
+        wt.summary(ctx, "hex", "knn")
+
+
+def test_islands_and_pieces(monkeypatch):
+    """Two pieces (0-1-2 and 3-4) and an island (5): three components, the largest 3, the island listed."""
+    nb = [[1], [0, 2], [1], [4], [3], []]
+    ctx = SimpleNamespace(tables={"u": SimpleNamespace(ids=list("abcdef"), names=list("ABCDEF"))}, unitn={})
+    monkeypatch.setattr(wt, "neighbours", lambda *a: {"nb": nb, "w": "contiguity"})
+    r = wt.summary(ctx, "u")
+    assert (r["components"], r["largest"], r["min"], r["max"], r["links"]) == (3, 3, 0, 2, 6)
+    assert r["islands"] == [{"id": "f", "name": "F"}] and r["most"][0] == {"id": "b", "name": "B", "neighbours": 2}
+    assert r["histogram"] == [{"neighbours": 0, "units": 1}, {"neighbours": 1, "units": 4}, {"neighbours": 2, "units": 1}]
+
+
+def test_route_answers_while_blinded(built, tmp_path):  # noqa: F811
+    with TestClient(create_app(built, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as c:
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        assert c.put("/api/plan", headers=W, json=body).status_code == 200
+        assert c.get(f"/api/explore/weights?unit={sp.FINE_KEY}&weights=knn&k=4").json()["links"] == 36 * 4
+        assert c.get(f"/api/explore/weights?unit={sp.FINE_KEY}&weights=rook").status_code == 422
