@@ -342,7 +342,8 @@ MAX_PATTERNS = 10                                      # the commonest missingne
 
 def describe(ctx: Context, unit: str, keys: list[str]) -> dict:
     """Every named variable's summary at a unit, untransformed (Stata's summarize, detail-lite): n, missing, mean,
-    sd, min, quartiles, max. No histogram and no p-value. 1 to MAX_DESCRIBE distinct variables. With them, how the
+    sd, min, quartiles, max, and skewness and kurtosis from the moments about the mean, as summarize, detail reports
+    them (m3 / m2^1.5 and m4 / m2^2, 3 for a normal; None for a constant). No histogram and no p-value. 1 to MAX_DESCRIBE distinct variables. With them, how the
     gaps fall together (Stata's misstable patterns, R's mice::md.pattern): complete, the units with every variable,
     and patterns, the MAX_PATTERNS commonest sets of variables missing together ({missing: [keys], n}, the most units
     first; the complete pattern left out), and how many units the rest hold."""
@@ -354,7 +355,11 @@ def describe(ctx: Context, unit: str, keys: list[str]) -> dict:
         col = column(ctx, unit, k, "none")
         s = summary(col)
         s.pop("bins")
-        rows.append({"key": k, "label": ctx.variables[k].label, **s})
+        a = np.array([v for v in col if v is not None], dtype=np.float64)
+        d = a - a.mean() if len(a) else a
+        m2 = float((d * d).mean()) if len(a) else 0.0
+        mom = {"skewness": float((d ** 3).mean() / m2 ** 1.5), "kurtosis": float((d ** 4).mean() / m2 ** 2)} if m2 > 0             else {"skewness": None, "kurtosis": None}
+        rows.append({"key": k, "label": ctx.variables[k].label, **s, **mom})
         if s["missing"]:
             gaps[k] = [x is None for x in col]
     n = len(ctx.tables[unit])

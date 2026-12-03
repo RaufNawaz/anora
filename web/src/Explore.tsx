@@ -188,7 +188,7 @@ export default function ExploreView(props: {
 }
 
 const DESC_COLS = [["n", "n"], ["missing", "Missing"], ["mean", "Mean"], ["sd", "SD"], ["min", "Min"], ["q25", "25%"],
-  ["median", "Median"], ["q75", "75%"], ["max", "Max"]] as const;
+  ["median", "Median"], ["q75", "75%"], ["max", "Max"], ["skewness", "Skewness"], ["kurtosis", "Kurtosis"]] as const;
 
 /** Every variable at the unit summarised in one table (Stata's summarize), on request, with a CSV. */
 /** How unevenly two counts (two groups' populations) are spread over the units (GET /api/explore/segregation):
@@ -294,7 +294,7 @@ function Describe(props: { unit: string; vars: { key: string; label: string }[];
       {shown && (
         <div className="cj-table-wrap">
           <table className="cj-table">
-            <caption className="note">Untransformed, over the {shown.units}{props.blinded ? `; ${count(props.blinded)} blinded by the plan not shown` : ""}{props.vars.length > 500 ? `; the first 500 of ${count(props.vars.length)}` : ""}. {shown.note}</caption>
+            <caption className="note">Untransformed, over the {shown.units}{props.blinded ? `; ${count(props.blinded)} blinded by the plan not shown` : ""}{props.vars.length > 500 ? `; the first 500 of ${count(props.vars.length)}` : ""}. Skewness and kurtosis as Stata’s summarize, detail reports them (0 and 3 for a normal variable; a long right tail, skewness well above 0, is the usual case for a log). {shown.note}</caption>
             <thead><tr><th scope="col">Variable</th>{DESC_COLS.map(([k, t]) => <th key={k} scope="col">{t}</th>)}</tr></thead>
             <tbody>{shown.rows.map((x) => (
               <tr key={x.key}><th scope="row">{x.label}</th>{DESC_COLS.map(([k]) => (

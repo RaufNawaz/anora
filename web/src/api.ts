@@ -551,7 +551,9 @@ export interface Correlogram {
 
 export interface Described {
   unit: string; units: string; note: string;
-  rows: { key: string; label: string; n: number; missing: number; mean?: number; sd?: number | null; min?: number; q25?: number; median?: number; q75?: number; max?: number }[];
+  rows: { key: string; label: string; n: number; missing: number; mean?: number; sd?: number | null; min?: number; q25?: number; median?: number; q75?: number; max?: number;
+    /** summarize, detail's: m3 / m2^1.5 and m4 / m2^2 (3 for a normal); null for a constant. */
+    skewness: number | null; kurtosis: number | null }[];
   /** Units with every variable; the commonest sets of variables missing together (misstable patterns); units in the rest. */
   complete: number; patterns: { missing: string[]; n: number }[]; rest: number;
 }

@@ -289,8 +289,12 @@ def test_describe_matches_one_variable(built):
     ctx = project_context_for(built)
     d = ex.describe(ctx, sp.FINE_KEY, ["welfare", "lights", "welfare"])
     one = ex.explore(ctx, sp.FINE_KEY, "welfare")["x"]
+    sk, ku = d["rows"][0].pop("skewness"), d["rows"][0].pop("kurtosis")
     assert len(d["rows"]) == 2 and d["rows"][0] == {"key": "welfare", "label": d["rows"][0]["label"],
                                                     **{k: v for k, v in one.items() if k not in ("bins", "tf")}}
+    from scipy.stats import kurtosis, skew  # summarize, detail's: moments about the mean, divided by n
+    w = [v for v in ex.column(ctx, sp.FINE_KEY, "welfare", "none") if v is not None]
+    assert sk == pytest.approx(skew(w), rel=1e-12) and ku == pytest.approx(kurtosis(w, fisher=False), rel=1e-12)
     with pytest.raises(ex.ExploreError, match="name 1 to"):
         ex.describe(ctx, sp.FINE_KEY, [])
 
