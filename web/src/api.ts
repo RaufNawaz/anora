@@ -382,7 +382,7 @@ export const api = {
   })}`),
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   segregation: (q: { unit: string; a: string; b: string; group?: string }) => get<Segregation>(`/api/explore/segregation?${new URLSearchParams(q)}`),
-  neighbours: (unit: string, weights: "contig" | "knn", k = 6) =>
+  neighbours: (unit: string, weights: "contig" | "knn" | "dist", k = 6) =>
     get<Neighbours>(`/api/explore/weights?${new URLSearchParams({ unit, weights, k: String(k) })}`),
   oaxaca: (q: { unit: string; y: string; by: string; x: string[] }) =>
     get<Oaxaca>(`/api/explore/oaxaca?${new URLSearchParams({ unit: q.unit, y: q.y, by: q.by, x: q.x.join(",") })}`),
@@ -394,7 +394,7 @@ export const api = {
   inequality: (q: { unit: string; x: string; tf: string; w?: string; group?: string }) => get<Inequality>(`/api/explore/inequality?${new URLSearchParams(q)}`),
   rates: (q: { unit: string; x: string; per: string }) => get<Rates>(`/api/explore/rates?${new URLSearchParams(q)}`),
   correlogram: (q: { unit: string; x: string; tf: string }) => get<Correlogram>(`/api/explore/correlogram?${new URLSearchParams(q)}`),
-  lisa: (q: { unit: string; x: string; tf: string; stat: LisaStat; weights: "contig" | "knn"; k: string; y?: string; ty?: string; per?: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
+  lisa: (q: { unit: string; x: string; tf: string; stat: LisaStat; weights: "contig" | "knn" | "dist"; k: string; y?: string; ty?: string; per?: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
   // The co-author review sheet (src/anora/server/review_routes.py; Log.tsx).
   review: (ref: string) => get<{ md: string; diverged: number | null; chain_ok: boolean; added: number; verdicts: number }>(
     `/api/review?git=${encodeURIComponent(ref)}`),

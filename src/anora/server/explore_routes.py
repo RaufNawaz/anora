@@ -16,7 +16,7 @@
     GET /api/explore/scale?unit=U&keys=K1,K2,...          how well the variables hang together as one index:
                                                            Cronbach's alpha (alpha, asis item) and the principal
                                                            components (pca); keys required, as above.
-    GET /api/explore/weights?unit=U[&weights=contig|knn][&k=6]
+    GET /api/explore/weights?unit=U[&weights=contig|knn|dist][&k=6]
                                                            the neighbours of a unit level: links per unit, islands,
                                                            connected pieces (spdep's summary.nb, n.comp.nb); reads
                                                            no variable.
@@ -50,7 +50,7 @@
     GET /api/explore/inequality?unit=U&x=K[&tf=TF][&w=K2][&group=G]   Gini, Theil T and L and CV of x across the
                                                            units, weighted by w, the Theil indices split within and
                                                            between the groups G; blinded like x, and w too.
-    GET /api/lisa?unit=U&x=K[&tf=TF][&weights=contig|knn][&k=6][&perms=999][&seed=1][&alpha=0.05][&adjust=fdr]
+    GET /api/lisa?unit=U&x=K[&tf=TF][&weights=contig|knn|dist][&k=6][&perms=999][&seed=1][&alpha=0.05][&adjust=fdr]
         [&stat=moran|gi|geary|join|match|losh][&y=K2&ty=TF][&per=POP]         local Moran's I (bivariate with y, or the multivariate local Geary c of x and y with stat=geary; of an EB rate with per) or Gi* hot spots (anora.analysis.explore.lisa);
                                                            422 and 403 as above.
 """

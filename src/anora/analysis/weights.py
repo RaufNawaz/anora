@@ -25,10 +25,11 @@ def summary(ctx: Context, unit: str, weights: str = "contig", k: int = 6) -> dic
     from scipy.sparse.csgraph import connected_components
     if unit not in ctx.tables:
         raise ExploreError(f"no unit {unit!r}")
-    if weights not in ("contig", "knn"):
-        raise ExploreError("weights: contig (shared boundary) or knn (nearest centroids)")
-    if weights == "knn" and unit == "hex":
-        raise ExploreError("hexagons' neighbours are their six adjacent cells; k nearest is for a boundary level")
+    if weights not in ("contig", "knn", "dist"):
+        raise ExploreError("weights: contig (shared boundary), knn (nearest centroids) or dist (a distance band)")
+    if weights != "contig" and unit == "hex":
+        raise ExploreError("hexagons' neighbours are their six adjacent cells; nearest centroids and distance bands "
+                           "are for a boundary level")
     if weights == "knn" and k < 1:
         raise ExploreError("k: one or more nearest centroids")
     t = ctx.tables[unit]
@@ -43,7 +44,7 @@ def summary(ctx: Context, unit: str, weights: str = "contig", k: int = 6) -> dic
     links = int(card.sum())
     counts = np.bincount(card)
     top = np.argsort(-card, kind="stable")[:MOST]
-    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "w": nb["w"] if weights == "contig" else
+    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "w": nb["w"] if weights != "knn" else
             f"the {min(k, n - 1)} nearest centroids", "n": n, "links": links, "mean": float(card.mean()) if n else 0.0,
             "median": float(np.median(card)) if n else 0.0, "min": int(card.min()) if n else 0, "max": int(card.max()) if n else 0,
             "nonzero": links / n ** 2 if n else 0.0, "asymmetric": int((A - A.multiply(A.T)).count_nonzero()),

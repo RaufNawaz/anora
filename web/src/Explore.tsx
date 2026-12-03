@@ -996,9 +996,13 @@ export function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
   };
 }
 
+/** The local statistics' neighbours: a shared boundary, the k nearest centroids, or a distance band (the least that
+ * leaves no unit without a neighbour, as GeoDa's default). */
+type LisaWeights = "contig" | "knn4" | "knn6" | "knn8" | "dist";
+
 /** How the chosen neighbours look (GET /api/explore/weights), on request: islands and separate pieces change what a
  * local statistic or a spatial model can say about a unit. */
-function NeighboursCheck(props: { unit: string; weights: "contig" | "knn4" | "knn6" | "knn8" }) {
+function NeighboursCheck(props: { unit: string; weights: LisaWeights }) {
   const [d, setD] = useState<Neighbours | null>(null);
   const [error, setError] = useState<string | null>(null);
   const want = `${props.unit}|${props.weights}`;
@@ -1008,8 +1012,8 @@ function NeighboursCheck(props: { unit: string; weights: "contig" | "knn4" | "kn
   const run = () => {
     const at = want;
     setError(null);
-    const knn = props.weights !== "contig";
-    api.neighbours(props.unit, knn ? "knn" : "contig", knn ? Number(props.weights.slice(3)) : 6)
+    const knn = props.weights.startsWith("knn");
+    api.neighbours(props.unit, knn ? "knn" : props.weights as "contig" | "dist", knn ? Number(props.weights.slice(3)) : 6)
       .then((r) => { if (at === shown.current) setD(r); })
       .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); });
   };
@@ -1033,7 +1037,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
   const [d, setD] = useState<Lisa | null>(null);
   const [stat, setStat] = useState<LisaStat>("moran");
   /** Contiguity, or the k nearest centroids (a polygon level only; hexagons are always ring-1 neighbours). */
-  const [weights, setWeights] = useState<"contig" | "knn4" | "knn6" | "knn8">("contig");
+  const [weights, setWeights] = useState<LisaWeights>("contig");
   const [per, setPer] = useState("");
   const perNow = props.rates.some((r) => r.key === per) ? per : "";
   const [busy, setBusy] = useState(false);
@@ -1052,7 +1056,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
     setError(null);
     try {
       const r = await api.lisa({ unit: props.unit.key, x: props.x.key, tf: props.x.tf, stat: props.y ? (stat === "geary" || stat === "match" ? stat : "moran") : stat,
-        weights: weights === "contig" ? "contig" : "knn", k: weights === "contig" ? "6" : weights.slice(3),
+        weights: weights.startsWith("knn") ? "knn" : weights as "contig" | "dist", k: weights.startsWith("knn") ? weights.slice(3) : "6",
         ...(props.y ? { y: props.y.key, ty: props.y.tf } : {}), ...(perNow ? { per: perNow } : {}) });
       if (n !== asked.current) return;
       setD(r);
@@ -1111,6 +1115,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
             <option value="knn4">4 nearest centroids</option>
             <option value="knn6">6 nearest centroids</option>
             <option value="knn8">8 nearest centroids</option>
+            <option value="dist">Centroids within the least distance that gives each a neighbour</option>
           </select>
           <p className="note">Clusters can move with the neighbours chosen: try more than one before reading much into them.</p>
         </div>

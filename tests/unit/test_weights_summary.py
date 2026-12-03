@@ -57,3 +57,26 @@ def test_knn_never_lists_itself():
     ctx = SimpleNamespace(geometry={"u": SimpleNamespace(centroids=C)}, knn_mean_lat=False)
     nb = neighbours(ctx, {"weights": "knn", "k": 3}, "u", list(C))["nb"]
     assert all(i not in x and len(x) == 3 for i, x in enumerate(nb))
+
+
+def test_distance_band(built):  # noqa: F811
+    """Within d km by haversine (as GWR's distances); by default the least band with no unit alone; the summary and
+    the local statistics take it; hexagons keep their ring."""
+    import numpy as np
+
+    from anora.analysis import explore as ex
+    from anora.spatial.moran import distance_band
+    from anora.stats.gwr import distances
+    r = np.random.default_rng(0)
+    C = np.c_[r.uniform(60, 78, 200), r.uniform(23, 37, 200)]
+    D = distances(C[:, 0], C[:, 1])
+    np.fill_diagonal(D, np.inf)
+    b = distance_band(C)
+    assert b["d"] == pytest.approx(D.min(axis=1).max(), rel=1e-12) and min(map(len, b["nb"])) == 1
+    assert distance_band(C, 80.0)["nb"] == [np.flatnonzero(D[i] <= 80).tolist() for i in range(200)]
+    ctx = project_context_for(built)
+    s = wt.summary(ctx, sp.FINE_KEY, "dist")
+    assert s["islands"] == [] and s["w"].startswith("centroids within")
+    assert ex.lisa(ctx, sp.FINE_KEY, "lights", weights="dist", perms=99)["w"] == s["w"]
+    with pytest.raises(ExploreError, match="boundary level"):
+        wt.summary(ctx, "hex", "dist")

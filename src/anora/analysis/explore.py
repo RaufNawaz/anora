@@ -456,8 +456,9 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
         raise ExploreError(f"no statistic {stat!r}; the statistics are moran, gi, geary, join, match and losh")
     if stat == "match":
         weights = "knn"                   # nearest neighbours on the map against nearest in the variables
-    if weights not in ("contig", "knn"):
-        raise ExploreError(f"no weights {weights!r}; the weights are contig and knn")
+    if weights not in ("contig", "knn", "dist"):
+        raise ExploreError(f"no weights {weights!r}; the weights are contig, knn and dist (the least distance band "
+                           "that gives every unit a neighbour)")
     if adjust not in ADJUST:
         raise ExploreError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
     if not isinstance(perms, int) or not 99 <= perms <= 99999:
