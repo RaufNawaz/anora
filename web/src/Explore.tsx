@@ -8,6 +8,7 @@ import { api, type CjUnit, type ByGroup, type Inequality, type Rates, type Neigh
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { classify, classText } from "./Data";
+import { save as download } from "./figure";
 import { capitalise, count, csvCell } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import { fn, termName } from "./ResultCard";
@@ -101,6 +102,10 @@ export default function ExploreView(props: {
   const cols = data ? [data.x, data.y].filter((s): s is ExploreVar => !!s)
     .map((s) => ({ key: v.variables.find((z) => z.key === s.key)?.layer ?? "", column: s.key })) : [];
   const u = v.units.find((z) => z.key === data?.unit);
+  // the populations an untransformed count drawn alone can be a rate per (the local statistics' EB, smoothed rates)
+  const pops = data && !data.y && data.x.tf === "none" && v.variables.find((z) => z.key === data.x.key)?.count
+    ? here.filter((z) => v.expo.includes(z.key) && z.key !== data.x.key && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))
+    : [];
   const mapIt = props.onMap && u && cols.length && cols.every((c) => c.key)
     ? () => {
       props.onMap!(cols, u.key === "hex" ? "hexagons" : (u.level ?? "hexagons"));
@@ -171,13 +176,8 @@ export default function ExploreView(props: {
           : <>
             <Result d={data} onMap={mapIt} />
             {u && <Clusters unit={u} x={{ key: data.x.key, tf: data.x.tf }} y={data.y ? { key: data.y.key, tf: data.y.tf } : undefined}
-              rates={!data.y && data.x.tf === "none" && v.variables.find((z) => z.key === data.x.key)?.count
-                ? here.filter((z) => v.expo.includes(z.key) && z.key !== data.x.key && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))
-                : []}
-              onKinds={props.onKinds} announce={props.announce} />}
-            {!data.y && u && data.x.tf === "none" && v.variables.find((z) => z.key === data.x.key)?.count && <RatesPart unit={u} x={data.x.key}
-              pers={here.filter((z) => v.expo.includes(z.key) && z.key !== data.x.key && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))}
-              onKinds={props.onKinds} announce={props.announce} />}
+              rates={pops} onKinds={props.onKinds} announce={props.announce} />}
+            {u && pops.length > 0 && <RatesPart unit={u} x={data.x.key} pers={pops} onKinds={props.onKinds} announce={props.announce} />}
             {!data.y && u && <CorrelogramPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }} />}
             {!data.y && u && <ByGroupPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }}
               groups={groupsAt(u.key)} />}
@@ -372,15 +372,8 @@ function Describe(props: { unit: string; vars: { key: string; label: string }[];
       .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); })
       .finally(() => { if (unit === at.current) setBusy(false); });
   };
-  const save = (r: Described) => {
-    const lines = [["key", "label", ...DESC_COLS.map(([k]) => k)].join(","),
-      ...r.rows.map((x) => [csvCell(x.key), csvCell(x.label), ...DESC_COLS.map(([k]) => (x[k] ?? "") + "")].join(","))];
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
-    a.download = `summary-${r.unit}.csv`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
-  };
+  const save = (r: Described) => csvFile(`summary-${r.unit}.csv`, [["key", "label", ...DESC_COLS.map(([k]) => k)].join(","),
+    ...r.rows.map((x) => [csvCell(x.key), csvCell(x.label), ...DESC_COLS.map(([k]) => (x[k] ?? "") + "")].join(","))]);
   if (!props.vars.length) return null;
   const shown = d && d.unit === props.unit ? d : null;
   return (
@@ -562,15 +555,9 @@ function RatesPart(props: { unit: CjUnit; x: string; pers: { key: string; label:
       rest: true });
     props.announce(`The ${c[3]} is drawn on the map.`);
   };
-  const save = () => {
-    if (!d) return;
-    const head = ["id", "name", "events", "population", "raw", "expected", "excess", "eb", "local", "spatial"] as const;   // rates per 1
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([[head.join(","), ...d.rows.map((r) => head.map((h) => csvCell(String(r[h]))).join(","))].join("\n") + "\n"], { type: "text/csv" }));
-    a.download = `rates-${d.key}-${d.per.key}-${d.unit}.csv`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
-  };
+  const head = ["id", "name", "events", "population", "raw", "expected", "excess", "eb", "local", "spatial"] as const;   // rates per 1
+  const save = () => d && csvFile(`rates-${d.key}-${d.per.key}-${d.unit}.csv`,
+    [head.join(","), ...d.rows.map((r) => head.map((h) => csvCell(String(r[h]))).join(","))]);
   return (
     <section className="ex-corr" aria-labelledby="ex-rt-title">
       <h4 id="ex-rt-title">The rate per population, smoothed</h4>
@@ -841,17 +828,16 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
 
 /** Ward's clusters (or SKATER's regions) as a map layer: one categorical colour per cluster, the largest first. */
 function wardKinds(d: WardClusters, u: CjUnit): KindsMap {
-  const level = u.level!;
+  const level = u.level!, sk = d.method === "skater", one = sk ? "Region" : "Cluster";
   const steps = d.groups.map((g) => g.cluster);
   return {
     key: `${d.method}:${d.keys.map((k) => k.key).join(",")}:${d.k}`, level, levelName: u.name,
     choropleth: { level, steps, palette: "cat", units: steps.map((c) => d.members.filter((m) => m.cluster === c).map((m) => m.id)),
       noData: [] },
-    legend: { title: `${d.method === "skater" ? "Regions" : "Clusters"} on ${d.keys.map((k) => k.label).join(", ")}`,
-      kind: d.method === "skater" ? `SKATER regions of the ${d.units}, the variables standardized` : `Ward’s clusters of the ${d.units}, the variables standardized`,
-      rows: d.groups.map((g) => ({ text: `${d.method === "skater" ? "Region" : "Cluster"} ${g.cluster}`, step: g.cluster })),
-      noData: "Without every variable", source: d.method === "skater" ? "Alike on these variables and next to each other; not why."
-        : "Alike on these variables, wherever they lie on the map; not why." },
+    legend: { title: `${one}s on ${d.keys.map((k) => k.label).join(", ")}`,
+      kind: `${sk ? "SKATER regions" : "Ward’s clusters"} of the ${d.units}, the variables standardized`,
+      rows: d.groups.map((g) => ({ text: `${one} ${g.cluster}`, step: g.cluster })), noData: "Without every variable",
+      source: `Alike on these variables${sk ? " and next to each other" : ", wherever they lie on the map"}; not why.` },
     rest: true,
   };
 }
@@ -860,27 +846,23 @@ function wardKinds(d: WardClusters, u: CjUnit): KindsMap {
 function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undefined, min?: number) => void; onKinds?: (k: KindsMap) => void;
   announce: (t: string) => void }) {
   const { d, u } = props;
+  const sk = d.method === "skater", one = sk ? "region" : "cluster";
   const best = d.calinski.reduce((b, r) => ((r.f ?? -1) > (b.f ?? -1) ? r : b), d.calinski[0]!);
   const r2 = d.calinski.find((r) => r.k === d.k)?.r2 ?? 0;
   const map = props.onKinds && u && u.level !== null ? () => {
     props.onKinds!(wardKinds(d, u));
-    props.announce(`The ${d.k} ${d.method === "skater" ? "regions" : "clusters"} are drawn on the map.`);
+    props.announce(`The ${d.k} ${one}s are drawn on the map.`);
   } : undefined;
-  const save = () => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([[`id,name,${d.method === "skater" ? "region" : "cluster"}`, ...d.members.map((m) => [m.id, m.name, m.cluster].map((x) => csvCell(String(x))).join(","))].join("\n") + "\n"], { type: "text/csv" }));
-    a.download = `${d.method === "skater" ? "regions" : "clusters"}-${d.k}-${d.unit}.csv`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
-  };
+  const save = () => csvFile(`${one}s-${d.k}-${d.unit}.csv`,
+    [`id,name,${one}`, ...d.members.map((m) => [m.id, m.name, m.cluster].map((x) => csvCell(String(x))).join(","))]);
   return (
     <div className="cj-table-wrap">
       <div className="ex-actions">
-        <label htmlFor="ex-ward-k">{d.method === "skater" ? "Regions" : "Clusters"}</label>
+        <label htmlFor="ex-ward-k">{capitalise(one)}s</label>
         <select id="ex-ward-k" value={d.k} onChange={(e) => props.onK(Number(e.target.value))}>
           {d.calinski.map((r) => <option key={r.k} value={r.k}>{`${r.k}: pseudo-F ${r.f == null ? "—" : fn(r.f, 1)}, R² ${fn(r.r2, 2)}${r.k === best.k ? " (highest F)" : ""}`}</option>)}
         </select>
-        {d.method === "skater" && <>
+        {sk && <>
           <label htmlFor="ex-ward-min">Smallest region</label>
           {/* a new least size re-cuts the tree, so the number of regions goes back to the highest pseudo-F */}
           <select id="ex-ward-min" value={d.min_size} onChange={(e) => props.onK(undefined, Number(e.target.value))}>
@@ -889,15 +871,15 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undef
       </div>
       <table className="cj-table">
         <caption className="note">{count(d.n)} {d.units} with every variable{d.missing ? ` (${count(d.missing)} lacking one left out)` : ""} in {d.k}
-          {d.method === "skater"
+          {sk
             ? <> regions by SKATER (as R spdep’s skater): each region’s {d.units} are next to each other on the map, cut from the tree that links
               neighbours alike on the variables standardized{d.min_size > 1 ? `, none under ${count(d.min_size)} ${d.units}` : ""}.</>
             : <> clusters by Ward’s method on the variables standardized (as Stata’s cluster wardslinkage and cluster generate). The map is not used,
               so a cluster need not be one region.</>}
           {" "}They hold {fn(100 * r2, 0)}% of the standardized variation between them. The pseudo-F (Calinski and Harabasz, as Stata’s cluster stop)
           is highest at {best.k}; a guide to how many, not a test. Means in each variable’s own units.
-          {d.ties ? ` Some units are equally far apart, so another program may ${d.method === "skater" ? "cut other regions" : "join them in another order and cut other clusters"}.` : ""}</caption>
-        <thead><tr><th scope="col">{d.method === "skater" ? "Region" : "Cluster"}</th><th scope="col">{capitalise(d.units)}</th>
+          {d.ties ? ` Some units are equally far apart, so another program may ${sk ? "cut other regions" : "join them in another order and cut other clusters"}.` : ""}</caption>
+        <thead><tr><th scope="col">{capitalise(one)}</th><th scope="col">{capitalise(d.units)}</th>
           {d.keys.map((k) => <th key={k.key} scope="col">{k.label}</th>)}</tr></thead>
         <tbody>
           {d.groups.map((g) => (
@@ -909,8 +891,8 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undef
       </table>
       <div className="ex-actions">
         {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button>
-          : u?.level === null && <p className="note">The map draws {d.method === "skater" ? "regions" : "clusters"} at a boundary level, not on hexagons.</p>}
-        <button type="button" className="btn btn-small" onClick={save}><Download size={14} aria-hidden="true" /> Every {u?.name.toLowerCase() ?? "unit"}’s {d.method === "skater" ? "region" : "cluster"} (CSV)</button>
+          : u?.level === null && <p className="note">The map draws {one}s at a boundary level, not on hexagons.</p>}
+        <button type="button" className="btn btn-small" onClick={save}><Download size={14} aria-hidden="true" /> Every {u?.name.toLowerCase() ?? "unit"}’s {one} (CSV)</button>
       </div>
     </div>
   );
@@ -1257,29 +1239,24 @@ function binsText(d: Exploration): string {
       + (d.partial_r != null ? ` Partial r given them: ${minus(fn(d.partial_r, 3))} (x and y each with the controls' linear part removed).` : "") : ".");
 }
 
+/** A local statistic's every unit (value, lag, statistic, p, adjusted p, cluster) as CSV. */
 function saveLisa(d: Lisa) {
   const cols = d.stat === "losh" ? ["lag", "H", "p", "p_adj", "cluster"] as const : d.stat === "match" ? ["matches", "prob", "p", "p_adj", "cluster"] as const : d.stat === "gi" || (d.stat === "geary" && d.y) ? [d.stat === "gi" ? "z" : "c", "p", "p_adj", "cluster"] as const : d.stat === "join" ? ["joins", "p", "p_adj", "cluster"] as const
     : d.stat === "geary" ? ["lag", "c", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
   const head = ["id", "name", d.per ? `${d.label} per ${d.per.label} (EB standardised)` : termName(d.label, d.tf), ...(d.y ? [termName(d.y.label, d.y.tf)] : []), ...cols].map(csvCell).join(",");
   const rows = d.rows.map((r) => [r.id, r.name, r.value, ...(d.y ? [r.y ?? ""] : []), ...cols.map((c) => r[c] ?? "")].map((v) => csvCell(String(v))).join(","));
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([[head, ...rows].join("\n") + "\n"], { type: "text/csv" }));
-  a.download = `${d.stat === "gi" ? "hotspots" : d.stat === "geary" ? "geary" : d.stat === "join" ? "joins" : "lisa"}-${d.key}${d.y ? `-${d.y.key}` : ""}-${d.unit}.csv`;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  csvFile(`${d.stat === "gi" ? "hotspots" : d.stat === "geary" ? "geary" : d.stat === "join" ? "joins" : "lisa"}-${d.key}${d.y ? `-${d.y.key}` : ""}-${d.unit}.csv`, [head, ...rows]);
 }
 
+/** Every pair of a scatter (x against y) as CSV. */
 function saveCsv(d: Exploration) {
-  const a = document.createElement("a");
-  a.href = csvUrl(d);
-  a.download = `${d.x.key}-${d.y?.key}-${d.unit}.csv`;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  csvFile(`${d.x.key}-${d.y?.key}-${d.unit}.csv`, [["id", "name", termName(d.x.label, d.x.tf), termName(d.y!.label, d.y!.tf)].map(csvCell).join(","),
+    ...(d.pairs ?? []).map((p) => [p.id, p.name, p.x, p.y].map((c) => csvCell(String(c))).join(","))]);
 }
 
-function csvUrl(d: Exploration): string {
-  const rows = [["id", "name", termName(d.x.label, d.x.tf), termName(d.y!.label, d.y!.tf)].map(csvCell).join(","), ...(d.pairs ?? []).map((p) => [p.id, p.name, p.x, p.y].map((c) => csvCell(String(c))).join(","))];
-  return URL.createObjectURL(new Blob([rows.join("\n") + "\n"], { type: "text/csv" }));
+/** Download CSV lines (the header first, cells already escaped) as name. */
+function csvFile(name: string, lines: string[]) {
+  download(name, new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
 }
 
 // --- the charts ---------------------------------------------------------------------------------

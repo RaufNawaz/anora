@@ -44,7 +44,8 @@ def neighbours(ctx, spec, u, idx) -> dict:
     nb[i] holds positions in idx (not table indices). Contiguity (H3 ring-1 for hexagons) unless the
     specification asks for k-nearest-neighbour weights at a polygon level; then the k nearest
     centroids, distance on longitude scaled by cos(30 degrees) (by the cosine of the sample's mean
-    latitude when ctx.knn_mean_lat), ties broken by position.
+    latitude when ctx.knn_mean_lat), ties broken by position; weights "dist" at a polygon level asks
+    for a distance band instead (distance_band(): spec["d"] km, else least_band() of the whole level).
     """
     n = len(idx)
     pos = {f: j for j, f in enumerate(idx)}
@@ -73,7 +74,7 @@ def neighbours(ctx, spec, u, idx) -> dict:
         with np.errstate(invalid="ignore"):          # a degenerate polygon's inf centroid: inf - inf
             dx = (X[i, 0] - X[:, 0]) * cl
             dy = X[i, 1] - X[:, 1]
-            d = dx * dx + dy * dy                    # the same float operations as before, so the same ties
+            d = dx * dx + dy * dy                    # squared, no sqrt or hypot: equal distances stay tied
         d[i] = np.inf
         cand = np.flatnonzero(~(d > np.partition(d, k - 1)[k - 1]))   # ascending j; NaN kept, as the old sort did
         cand = cand[cand != i]                       # never itself, even when every other distance is inf
@@ -104,6 +105,16 @@ def least_band(C) -> float:
         return 0.0
     chord = cKDTree(P).query(P, k=2)[0][:, 1].max()
     return 2 * EARTH_KM * float(np.arcsin(min(chord / 2, 1.0)))
+
+
+def adjacency(nb):
+    """The neighbour lists nb as a sparse n x n matrix: 1 where j is among i's neighbours (listed twice: still 1)."""
+    from scipy.sparse import csr_matrix
+    card = np.array([len(x) for x in nb], dtype=np.int64)
+    cols = np.fromiter((j for x in nb for j in x), dtype=np.int64, count=int(card.sum()))
+    A = csr_matrix((np.ones(len(cols)), (np.repeat(np.arange(len(nb)), card), cols)), shape=(len(nb), len(nb)))
+    A.data[:] = 1
+    return A
 
 
 def distance_band(C, d: float | None = None) -> dict:

@@ -147,20 +147,8 @@ function placed(sorted: number[], upper: number[]): { breaks: number[]; steps: n
   return { breaks, steps };
 }
 
-/** Lower bounds from inclusive upper bounds: each class starts at its first value above the previous
- * bound; classes with no value are dropped. */
-function lowerBounds(sorted: number[], upper: number[]): number[] {
-  const out: number[] = [];
-  let i = 0;
-  for (const u of upper) {
-    if (i < sorted.length && sorted[i]! <= u) out.push(sorted[i]!);
-    while (i < sorted.length && sorted[i]! <= u) i++;
-  }
-  return out;
-}
-
-/** Quantile classes cut where each fifth begins (equal values stay in one class, so ties can leave
- * fewer than five); equal intervals and natural breaks as mapclassify bins them. */
+/** Quantile classes cut where each fifth begins (equal values stay in one class, so ties can leave fewer than
+ * five); equal intervals, natural breaks, standard deviations, box and percentile maps as mapclassify bins them. */
 export function classify(values: Record<string, number | null>, method: ClassMethod = "quantile"): Classes {
   const have: [string, number][] = [];
   const noData: string[] = [];
@@ -173,15 +161,15 @@ export function classify(values: Record<string, number | null>, method: ClassMet
   const palette = method === "sd" ? "div" : method === "box" || method === "percentile" ? "div6" : "data";
   if (!n) return { breaks: [], max: NaN, steps: [], units: [], noData, method, palette };
   let breaks: number[] = [];
-  let fixed: number[] | null = null;
-  let cuts: number[] = [];                   // sd: each class's own step, so the mean stays the midpoint
+  let fixed: number[] | null = null;         // sd, box, percentile: each class's own step, so the middle stays the middle
+  let cuts: number[] = [];                   // and their upper bounds, for a tie between two
   if (method === "quantile") {
     for (let i = 0; i < CLASSES; i++) {
       const b = sorted[Math.floor((i * n) / CLASSES)]!;
       if (!breaks.length || b > breaks[breaks.length - 1]!) breaks.push(b);
     }
   } else if (method === "equal") {
-    breaks = lowerBounds(sorted, equalIntervals(sorted, CLASSES));
+    breaks = placed(sorted, equalIntervals(sorted, CLASSES)).breaks;
   } else if (PLACES[method]) {
     // one value: one class in the middle (a rounding sd would put 0.7 x 7 a sd below their own mean)
     // (box and percentile: the class above the median, as GeoDa's <= from the median up)
@@ -194,7 +182,7 @@ export function classify(values: Record<string, number | null>, method: ClassMet
     // shortcut: evenly spaced order statistics above JENKS_MAX values; mapclassify samples at random instead
     const fit = n <= JENKS_MAX ? sorted
       : Array.from({ length: JENKS_MAX }, (_, i) => sorted[Math.round((i * (n - 1)) / (JENKS_MAX - 1))]!);
-    breaks = lowerBounds(sorted, fisherJenks(fit, CLASSES));
+    breaks = placed(sorted, fisherJenks(fit, CLASSES)).breaks;
   }
   const m = breaks.length;
   // Fewer than five classes still span steps 1 to 5, so the palette's ends stay ends; one class takes the middle.
@@ -219,7 +207,7 @@ export function classNote(c: Classes): string {
 }
 
 /** A fixed-place class's place in words ("Within 1 sd of the mean", "Upper outliers"), or "" for the others. */
-export function sdName(c: Classes, k: number): string {
+export function placeName(c: Classes, k: number): string {
   return c.breaks.length > 1 ? PLACES[c.method]?.[c.steps[k]! - 1] ?? "" : "";   // one value has no place
 }
 

@@ -16,7 +16,7 @@ import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./for
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import { toast } from "./Toasts";
-import { classify, classNote, CLASS_METHODS, sdName, type ClassMethod, type Classes } from "./classes";
+import { classify, classNote, CLASS_METHODS, placeName, type ClassMethod, type Classes } from "./classes";
 import "./data.css";
 
 /** How many units the "another unit" search lists when the text fits several. */
@@ -39,10 +39,10 @@ function message(e: unknown): string {
 
 export { classify, CLASSES, type Classes } from "./classes";
 
-/** The bounds of class k as words: "10 to under 20", the last "40 to 52" (after its place, for sd classes). */
+/** The bounds of class k as words: "10 to under 20", the last "40 to 52" (after its place, for sd, box and
+ * percentile classes). */
 export function classText(c: Classes, k: number): string {
-  const lo = c.breaks[k]!;
-  const at = sdName(c, k) ? `${sdName(c, k)}: ` : "";
+  const lo = c.breaks[k]!, place = placeName(c, k), at = place && `${place}: `;
   if (k < c.breaks.length - 1) return `${at}${figure(lo)} to under ${figure(c.breaks[k + 1]!)}`;
   return at + (lo === c.max ? figure(lo) : `${figure(lo)} to ${figure(c.max)}`);
 }

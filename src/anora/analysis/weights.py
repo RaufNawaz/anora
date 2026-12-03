@@ -2,15 +2,15 @@
 summary.nb and n.comp.nb, GeoDa's connectivity histogram): how many each unit has, the units with none (islands,
 which every spatial statistic leaves out or treats apart), and how many separate pieces the map falls into (a
 spatial model's lag never crosses between them). Contiguity is the frame's shared boundary point (H3 ring-1 for
-hexagons); k nearest neighbours are the k nearest centroids, as anora.spatial.moran.neighbours builds both for the
-tests and the local statistics. Reads no variable, so it answers while the plan blinds an outcome.
+hexagons); k nearest neighbours are the k nearest centroids; a distance band the centroids within the least distance
+that leaves no unit alone, as anora.spatial.moran.neighbours builds all three for the tests and the local statistics. Reads no variable, so it answers while the plan blinds an outcome.
 """
 from __future__ import annotations
 
 import numpy as np
 
 from anora.analysis.explore import ExploreError
-from anora.spatial.moran import neighbours
+from anora.spatial.moran import adjacency, neighbours
 from anora.stats.context import Context
 
 MOST = 5   # the best-connected units listed
@@ -20,8 +20,8 @@ def summary(ctx: Context, unit: str, weights: str = "contig", k: int = 6) -> dic
     """{unit, units, w (description), n, links (i -> j pairs), mean, median, min, max, nonzero (share of the n x n
     weights that are not 0), asymmetric (links i -> j without j -> i: k nearest only), islands: [{id, name}],
     components (connected pieces, links taken both ways), largest (units in the biggest), histogram: [{neighbours,
-    units}], most: [{id, name, neighbours}]}. ExploreError for an unknown unit or weights, or k nearest at hexagons."""
-    from scipy.sparse import coo_matrix
+    units}], most: [{id, name, neighbours}]}. ExploreError for an unknown unit or weights, k under 1, or k nearest or
+    a distance band at hexagons."""
     from scipy.sparse.csgraph import connected_components
     if unit not in ctx.tables:
         raise ExploreError(f"no unit {unit!r}")
@@ -39,10 +39,7 @@ def summary(ctx: Context, unit: str, weights: str = "contig", k: int = 6) -> dic
     except ValueError as err:                            # a distance band too wide to list
         raise ExploreError(str(err)) from None
     card = np.array([len(x) for x in nb["nb"]], dtype=np.int64)
-    rows = np.repeat(np.arange(n), card)
-    cols = np.fromiter((j for x in nb["nb"] for j in x), dtype=np.int64, count=int(card.sum()))
-    A = coo_matrix((np.ones(len(rows)), (rows, cols)), shape=(n, n)).tocsr()
-    A.data[:] = 1                                        # a neighbour listed twice is still one link
+    A = adjacency(nb["nb"])
     pieces, label = connected_components(A, directed=True, connection="weak")
     links = int(card.sum())
     counts = np.bincount(card)

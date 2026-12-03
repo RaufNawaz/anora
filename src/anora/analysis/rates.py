@@ -30,10 +30,13 @@ def smooth(n, x, nb) -> dict:
     a = max(float((x * (raw - b) ** 2).sum() / x.sum() - b / x.mean()), 0.0)
     out = {"b": float(b), "a": a, "raw": raw, "expected": x * b, "excess": n / (x * b), "eb": b + a * (raw - b) / (a + b / x)}
     m, ai = np.empty(len(n)), np.empty(len(n))
-    for i, js in enumerate(nb):
-        J = np.r_[i, js].astype(int)                  # the unit and its neighbours (spdep's include.self)
-        m[i] = n[J].sum() / x[J].sum()
-        ai[i] = max(float((x[J] * (raw[J] - m[i]) ** 2).sum() / x[J].sum() - m[i] / x[J].mean()), 0.0)
+    size = np.array([len(js) for js in nb])
+    for k in np.unique(size):                         # the units with k neighbours at once, a row each: a row sums
+        I = np.flatnonzero(size == k)                 # as np.sum does, so the same bits as a unit-by-unit loop
+        J = np.array([[i, *nb[i]] for i in I])        # the unit and its neighbours (spdep's include.self)
+        m[I] = n[J].sum(axis=1) / x[J].sum(axis=1)
+        ai[I] = np.maximum((x[J] * (raw[J] - m[I, None]) ** 2).sum(axis=1) / x[J].sum(axis=1)
+                           - m[I] / x[J].mean(axis=1), 0.0)
     d = ai + m / x
     out |= {"spatial": m, "local": np.where(d > 0, m + (raw - m) * ai / np.where(d > 0, d, 1), m)}
     return out

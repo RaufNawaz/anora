@@ -51,34 +51,34 @@ def split(edges, cut: int):
     """Removing edges[cut] (rows (from, to)): (nodes, edges) of the piece holding its from-node, then of the rest,
     each piece's edges in their order in edges (spdep's prunemst)."""
     rest = np.delete(edges, cut, axis=0)
-    a, b = int(edges[cut, 0]), int(edges[cut, 1])
-    adj: dict[int, list[int]] = {}
-    for u, v in rest.astype(int):
-        adj.setdefault(u, []).append(v)
-        adj.setdefault(v, []).append(u)
-    seen, stack = {a}, [a]
+    adj = _adjacent(rest)
+    seen, stack = {int(edges[cut, 0])}, [int(edges[cut, 0])]
     while stack:
         for v in adj.get(stack.pop(), ()):
             if v not in seen:
                 seen.add(v)
                 stack.append(v)
-    nodes = np.unique(edges[:, :2].astype(int))
-    one = np.fromiter(seen, int)
-    inside = np.isin(rest[:, 0].astype(int), one)
-    two = np.setdiff1d(nodes, one) if len(nodes) else np.array([b])
-    return (np.sort(one), rest[inside]), (two if len(two) else np.array([b]), rest[~inside])
+    one = np.sort(np.fromiter(seen, int))
+    inside = np.isin(rest[:, 0], one)
+    return (one, rest[inside]), (np.setdiff1d(edges, one), rest[~inside])   # a tree's cut: the to-node is never in one
+
+
+def _adjacent(edges) -> dict[int, list[int]]:
+    """Each node's neighbours along the edges (int rows (from, to)), in edge order."""
+    adj: dict[int, list[int]] = {}
+    for u, v in edges.tolist():
+        adj.setdefault(u, []).append(v)
+        adj.setdefault(v, []).append(u)
+    return adj
 
 
 def _gains(Z, nodes, edges) -> tuple[np.ndarray, np.ndarray]:
     """Each edge's prunecost (the region's ssw less the sum of its two pieces' ssw once the edge is cut) and the
-    size of its smaller piece. The tree is
-    rooted and laid out in depth-first order, so the piece below an edge is one slice of that order: its mean comes
-    from running sums, and each unit's distance to either piece's mean is one column of a units x edges block."""
+    size of its smaller piece. The tree is rooted and laid out in depth-first order, so the piece below an edge is
+    one slice of that order: its mean comes from running sums, and each unit's distance to either piece's mean is
+    one column of a units x edges block."""
     from scipy.spatial.distance import cdist
-    adj: dict[int, list[int]] = {}
-    for u, v in edges.astype(int):
-        adj.setdefault(u, []).append(v)
-        adj.setdefault(v, []).append(u)
+    adj = _adjacent(edges)
     root = int(edges[0, 0])
     order, parent, stack = [], {root: -1}, [root]
     while stack:                                         # preorder: a subtree is a contiguous run
@@ -92,7 +92,7 @@ def _gains(Z, nodes, edges) -> tuple[np.ndarray, np.ndarray]:
     size = dict.fromkeys(order, 1)
     for u in reversed(order[1:]):
         size[parent[u]] += size[u]
-    below = [b if parent.get(b) == a else a for a, b in edges.astype(int)]   # the endpoint below each edge
+    below = [b if parent.get(b) == a else a for a, b in edges.tolist()]      # the endpoint below each edge
     lo = np.array([pos[c] for c in below])
     hi = lo + np.array([size[c] for c in below])
     S = Z[order]
@@ -111,22 +111,18 @@ def _gains(Z, nodes, edges) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _region(Z, nodes, edges) -> dict:
-    """A region: its nodes, its edges ordered by gain (largest first, ties by position) with the gains and the size
-    of the smaller piece each cut leaves, its ssw."""
-    if not len(edges):
-        return {"nodes": nodes, "edges": np.zeros((0, 2)), "gain": np.zeros(0), "least": np.zeros(0, int),
-                "ssw": ssw(Z, nodes)}
-    g, least = _gains(Z, nodes, edges[:, :2])
+    """A region: its nodes, and its edges (int rows (from, to)) ordered by gain (largest first, ties by position)
+    with the gains and the size of the smaller piece each cut leaves."""
+    g, least = _gains(Z, nodes, edges) if len(edges) else (np.zeros(0), np.zeros(0, int))
     o = np.argsort(-g, kind="stable")
-    return {"nodes": nodes, "edges": edges[o, :2], "gain": g[o], "least": least[o], "ssw": ssw(Z, nodes)}
+    return {"nodes": nodes, "edges": edges[o], "gain": g[o], "least": least[o]}
 
 
 def skater(Z, nb, regions: int, min_size: int = 1) -> list[np.ndarray]:
     """The partitions after each cut, up to `regions` regions: a list whose item r is a label (0-based, in region
     creation order, as spdep's groups less 1) per unit for r + 2 regions; shorter when no allowed cut is left."""
     Z = np.asarray(Z, dtype=np.float64)
-    tree = mst(Z, nb)
-    groups = [_region(Z, np.arange(len(Z)), tree[:, :2])]
+    groups = [_region(Z, np.arange(len(Z)), mst(Z, nb)[:, :2].astype(int))]
     out = []
     while len(groups) < regions:
         # the allowed cuts (both pieces at least min_size), by gain; ties keep region, then edge order (max's first)

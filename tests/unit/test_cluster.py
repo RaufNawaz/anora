@@ -87,22 +87,19 @@ def test_too_many_units_and_a_constant(monkeypatch):
 def test_skater_regions_are_contiguous(built, monkeypatch, tmp_path):  # noqa: F811
     """Every SKATER region is one connected piece of the contiguity graph, none below min_size; a map in pieces and an
     unknown method are refused; the route passes method and min_size."""
-    from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
 
-    from anora.spatial.moran import neighbours
+    from anora.spatial.moran import adjacency, neighbours
     ctx = project_context_for(built)
     keys = ["welfare", "lights", "n_shrines"]
     r = cl.clusters(ctx, sp.FINE_KEY, keys, k=4, method="skater", min_size=3)
     assert r["method"] == "skater" and len(r["groups"]) == 4 and min(g["n"] for g in r["groups"]) >= 3
     ids = ctx.tables[sp.FINE_KEY].ids
     ok = [ids.index(m["id"]) for m in r["members"]]
-    nb = neighbours(ctx, {"weights": "contig"}, sp.FINE_KEY, ok)["nb"]
+    A = adjacency(neighbours(ctx, {"weights": "contig"}, sp.FINE_KEY, ok)["nb"])
     for c in range(1, 5):
         mine = [i for i, m in enumerate(r["members"]) if m["cluster"] == c]
-        rows = [(a, b) for a in mine for b in nb[a] if b in mine]
-        A = coo_matrix(([1] * len(rows), ([a for a, _ in rows], [b for _, b in rows])), shape=(len(nb), len(nb)))
-        assert connected_components(A.tocsr()[mine][:, mine], directed=False)[0] == 1
+        assert connected_components(A[mine][:, mine], directed=False)[0] == 1
     with pytest.raises(ex.ExploreError, match="ward .clusters. or skater"):
         cl.clusters(ctx, sp.FINE_KEY, keys, method="kmeans")
     with TestClient(create_app(built, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as c:

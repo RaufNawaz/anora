@@ -21,7 +21,7 @@ import threading
 import numpy as np
 
 from anora.analysis.explore import ExploreError, column
-from anora.spatial.moran import neighbours
+from anora.spatial.moran import adjacency, neighbours
 from anora.spatial.skater import skater
 from anora.stats.context import Context
 
@@ -57,14 +57,11 @@ def regions(ctx: Context, unit: str, ok: list[int], Z, top: int, min_size: int) 
     """{k: region number (1 = the largest) per row of Z} for k = 2 to top, SKATER's cuts over the contiguity graph
     among the units ok (table rows); fewer when no allowed cut is left. ExploreError when those units are not one
     connected piece of the map (spdep's mstree needs one) or min_size is out of range."""
-    from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     if not 1 <= min_size <= len(Z) // 2:
         raise ExploreError(f"a region's least size: 1 to {len(Z) // 2} units")
     nb = neighbours(ctx, {"weights": "contig"}, unit, ok)["nb"]
-    rows = [i for i, x in enumerate(nb) for _ in x]
-    A = coo_matrix((np.ones(len(rows)), (rows, [j for x in nb for j in x])), shape=(len(nb), len(nb)))
-    if (pieces := connected_components(A, directed=False)[0]) > 1:
+    if (pieces := connected_components(adjacency(nb), directed=False)[0]) > 1:
         lone = sum(not x for x in nb)
         raise ExploreError(f"the {len(nb):,} units with every variable fall into {pieces:,} separate pieces on the map"
                            + (f" ({lone:,} without a neighbour among them)" if lone else "")
@@ -95,12 +92,12 @@ def within(Z, g) -> float:
 
 def clusters(ctx: Context, unit: str, keys: list[str], k: int | None = None, method: str = "ward",
              min_size: int = 1) -> dict:
-    """{unit, units, method, min_size, n, missing, k, ties (tied()), keys: [{key, label}], calinski: [{k, f, r2}] (f None where each
-    cluster's units are alike to rounding), groups: [{cluster, n, means (one per key, in its own units)}], means
-    (overall), members: [{id, name, cluster}]}. k: the clusters wanted, 2 to MAX_K (at most n - 1); None takes the one
-    with the highest pseudo-F. method: "ward" or "skater" (regions, see regions(); min_size its least region).
-    ExploreError for under 2 or over MAX_VARS variables, too few units with all of them,
-    over MAX_UNITS, a variable constant over them, or a k out of range or where the tree cannot be cut (ties)."""
+    """{unit, units, method, min_size, n, missing, k, ties (tied()), keys: [{key, label}], calinski: [{k, f, r2}]
+    (f None where each cluster's units are alike to rounding), groups: [{cluster, n, means (one per key, in its own
+    units)}], means (overall), members: [{id, name, cluster}]}. k: the clusters wanted, 2 to MAX_K (at most n - 1);
+    None takes the one with the highest pseudo-F. method: "ward" or "skater" (regions, see regions(); min_size its
+    least region). ExploreError for under 2 or over MAX_VARS variables, too few units with all of them, over
+    MAX_UNITS, a variable constant over them, or a k out of range or where the tree cannot be cut (ties)."""
     keys = list(dict.fromkeys(keys))
     if method not in ("ward", "skater"):
         raise ExploreError("method: ward (clusters) or skater (contiguous regions)")
