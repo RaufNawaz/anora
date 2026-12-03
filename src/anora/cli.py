@@ -971,6 +971,28 @@ def cmd_log_verify(args) -> int:
     return EXIT_OK if ok else EXIT_FAIL
 
 
+def cmd_log_adjust(args) -> int:
+    from anora.analysis.log import log_adjust, read_log
+    from anora.stats.run import bh, head_p, hyp_key
+    p = _project(args)
+    log = read_log(p.folder)
+    a, b = log_adjust(p.folder, args.method), bh(log)["adjusted"]
+
+    def _p(v):
+        return "-" if v is None else "< 0.0001" if v < 1e-4 else f"{v:.4f}"
+
+    say(f"{a['name']} over the Benjamini-Hochberg family of {a['m']:,} distinct hypotheses (not logged):")
+    for e in log:
+        got = a["adjusted"].get(str(e["id"]))
+        if got is None:
+            continue
+        for t, q in zip(e["terms"], got, strict=True):
+            if t["role"] == "x":
+                say(f"  #{e['id']}  {t['key']}{'' if t['tf'] == 'none' else ':' + t['tf']}  p {_p(head_p(t))}  "
+                    f"BH {_p(b.get(hyp_key(e, t)))}  {args.method} {_p(q)}")
+    return EXIT_OK
+
+
 def cmd_log_upgrade(args) -> int:
     from anora.analysis.log import LOG, upgrade
     p = _project(args)
@@ -1399,6 +1421,9 @@ def build_parser() -> argparse.ArgumentParser:
     lv.set_defaults(func=cmd_log_verify)
     with_project(lsub.add_parser("upgrade", help="convert a v1 log to v2 in place (keeping analyses/log.v1.jsonl)")
                  ).set_defaults(func=cmd_log_upgrade)
+    la = with_project(lsub.add_parser("adjust", help="Holm, Bonferroni or Benjamini-Yekutieli beside BH, per test"))
+    la.add_argument("--method", choices=("holm", "bonferroni", "by"), default="holm")
+    la.set_defaults(func=cmd_log_adjust)
     pa = sub.add_parser("paper", help="a regression table, the what-was-tried appendix, a methods paragraph, "
                                       "numbers.tex")
     psub = pa.add_subparsers(dest="paper_command", required=True, metavar="action")

@@ -219,3 +219,16 @@ def test_match_verdicts_record_who(tmp_path, monkeypatch):
     by = {r["source_key"]: r for r in rc.read_matches(project, "old").values()}
     assert by["A"]["by"] == "" and by["A"]["decided"] == "2026-11-01T00:00:00Z"     # a standing verdict keeps its own
     assert by["B"]["by"] == "alice" and by["C"]["by"] == "" and by["C"]["decided"] == ""
+
+
+def test_log_adjust_prints_each_term(root, capsys):
+    ctx = project_context_for(root)
+    a = lg.run_and_log(root, ctx, sp.spec())
+    lg.run_and_log(root, ctx, sp.spec(se="classical"))
+    assert cli.main(["log", "adjust", "--method", "holm", "--project", str(root)]) == 0
+    out = capsys.readouterr().out
+    want = lg.log_adjust(root, "holm")
+    assert f"Holm over the Benjamini-Hochberg family of {want['m']} distinct hypotheses" in out
+    q = next(v for v in want["adjusted"][str(a["id"])] if v is not None)
+    assert f"#{a['id']}  " in out and f"holm {q:.4f}" in out
+    assert cli.main(["log", "adjust", "--method", "hochberg", "--project", str(root)]) != 0
