@@ -49,7 +49,9 @@ def neighbours(ctx, spec, u, idx) -> dict:
     n = len(idx)
     pos = {f: j for j, f in enumerate(idx)}
     if u != "hex" and spec.get("weights") == "dist":
-        return distance_band([ctx.geometry[u].centroids[f] for f in idx], spec.get("d"))
+        # the band of the whole level (GeoDa's), so it does not move with which units have a value
+        cents = ctx.geometry[u].centroids
+        return distance_band([cents[f] for f in idx], spec.get("d") or least_band(cents))
     if u == "hex" or spec.get("weights") != "knn":
         allnb = ctx.geometry[u].contiguity
         return {
@@ -79,25 +81,52 @@ def neighbours(ctx, spec, u, idx) -> dict:
     return {"nb": nb, "w": f"{k} nearest centroids"}
 
 
+EARTH_KM = 6371.0   # haversine's radius, as GWR's distances (anora.stats.gwr)
+MAX_BAND = 100   # the most neighbours a distance band may give a unit on average: past it, a few remote units set
+                 # a band that links everything to hundreds of others (and permutations crawl)
+
+
+def _sphere(C) -> tuple[np.ndarray, np.ndarray]:
+    """Centroids (lon, lat in degrees) as points on the unit sphere, and which are finite (a degenerate polygon's are
+    not): a chord between two points grows with the arc, so a k-d tree on them searches great-circle distances."""
+    X = np.radians(np.asarray(C, dtype=np.float64).reshape(-1, 2))
+    P = np.column_stack([np.cos(X[:, 1]) * np.cos(X[:, 0]), np.cos(X[:, 1]) * np.sin(X[:, 0]), np.sin(X[:, 1])])
+    return P, np.isfinite(P).all(axis=1)
+
+
+def least_band(C) -> float:
+    """The largest distance (km) from a centroid to its nearest other: the least band that leaves no unit without a
+    neighbour (GeoDa's default distance band). 0 with fewer than 2 finite centroids."""
+    from scipy.spatial import cKDTree
+    P, ok = _sphere(C)
+    P = P[ok]
+    if len(P) < 2:
+        return 0.0
+    chord = cKDTree(P).query(P, k=2)[0][:, 1].max()
+    return 2 * EARTH_KM * float(np.arcsin(min(chord / 2, 1.0)))
+
+
 def distance_band(C, d: float | None = None) -> dict:
     """Each centroid's neighbours within d km (great-circle, haversine with R = 6371 as GWR's distances; spdep's
     dnearneigh(coords, 0, d, longlat = TRUE), GeoDa's distance band; spdep measures on the WGS84 ellipsoid, so a pair
-    within about 0.3% of d can fall the other side): {"nb", "w", "d"}. d None: the largest distance
-    from a unit to its nearest other, the least band that leaves no unit without a neighbour (GeoDa's default).
-    Searched on the unit sphere (a chord grows with the arc), so no n x n matrix."""
+    within about 0.3% of d can fall the other side): {"nb", "w", "d"}. d None: least_band(C). A centroid that is not
+    finite has no neighbours. ValueError when the band would give units over MAX_BAND neighbours on average."""
     from scipy.spatial import cKDTree
-    R = 6371.0
-    X = np.radians(np.asarray(C, dtype=np.float64).reshape(-1, 2))
-    P = np.column_stack([np.cos(X[:, 1]) * np.cos(X[:, 0]), np.cos(X[:, 1]) * np.sin(X[:, 0]), np.sin(X[:, 1])])
-    if len(P) < 2:
-        return {"nb": [[] for _ in P], "w": "no other centroid", "d": 0.0}
-    tree = cKDTree(P)
-    if d is None:
-        chord = tree.query(P, k=2)[0][:, 1].max()
-        d = 2 * R * float(np.arcsin(min(chord / 2, 1.0)))
-    r = 2 * np.sin(min(d / (2 * R), np.pi / 2)) * (1 + 1e-12)   # a hair over: the nearest pair stays in at default
-    nb = [sorted(j for j in js if j != i) for i, js in enumerate(tree.query_ball_point(P, r))]
-    return {"nb": nb, "w": f"centroids within {d:,.0f} km", "d": float(d)}
+    P, ok = _sphere(C)
+    at = np.flatnonzero(ok)
+    nb: list[list[int]] = [[] for _ in P]
+    d = least_band(C) if d is None else d
+    if len(at) < 2:
+        return {"nb": nb, "w": "no other centroid", "d": 0.0}
+    tree = cKDTree(P[at])
+    r = 2 * np.sin(min(d / (2 * EARTH_KM), np.pi / 2)) * (1 + 1e-12)   # a hair over: the nearest pair stays in at default
+    if (links := int(tree.query_ball_point(P[at], r, return_length=True).sum()) - len(at)) > MAX_BAND * len(at):
+        raise ValueError(f"within {d:,.0f} km the units would have {links / len(at):,.0f} neighbours each on average "
+                         f"(a few remote units set the band): use contiguity or nearest centroids")
+    for i, js in zip(at, tree.query_ball_point(P[at], r), strict=True):
+        nb[i] = sorted(int(at[j]) for j in js if at[j] != i)
+    far = f"{d:,.0f} km" if d >= 1 else f"{d * 1000:,.0f} m"
+    return {"nb": nb, "w": f"centroids within {far}", "d": float(d)}
 
 
 class _Padded:

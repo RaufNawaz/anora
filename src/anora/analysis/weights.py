@@ -34,7 +34,10 @@ def summary(ctx: Context, unit: str, weights: str = "contig", k: int = 6) -> dic
         raise ExploreError("k: one or more nearest centroids")
     t = ctx.tables[unit]
     n = len(t.ids)
-    nb = neighbours(ctx, {"weights": weights, "k": k}, unit, list(range(n)))
+    try:
+        nb = neighbours(ctx, {"weights": weights, "k": k}, unit, list(range(n)))
+    except ValueError as err:                            # a distance band too wide to list
+        raise ExploreError(str(err)) from None
     card = np.array([len(x) for x in nb["nb"]], dtype=np.int64)
     rows = np.repeat(np.arange(n), card)
     cols = np.fromiter((j for x in nb["nb"] for j in x), dtype=np.int64, count=int(card.sum()))

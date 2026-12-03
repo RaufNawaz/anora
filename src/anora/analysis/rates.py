@@ -49,8 +49,8 @@ def rates(ctx: Context, unit: str, x: str, per: str, weights: str = "contig", k:
         raise ExploreError(f"{ctx.label(x)} is not a count, so it has no rate")
     if per not in ctx.expo:
         raise ExploreError(f"{per} is not a population column (they are {', '.join(ctx.expo) or 'none'})")
-    if weights not in ("contig", "knn") or k < 1:
-        raise ExploreError("weights: contig (shared boundary) or knn with k of 1 or more")
+    if weights not in ("contig", "knn", "dist") or k < 1:
+        raise ExploreError("weights: contig (shared boundary), knn with k of 1 or more, or dist (a distance band)")
     ev, pop = column(ctx, unit, x, "none"), column(ctx, unit, per, "none")
     idx = [i for i, (v, p) in enumerate(zip(ev, pop, strict=True)) if v is not None and p is not None and p > 0]
     if not idx:
@@ -60,7 +60,10 @@ def rates(ctx: Context, unit: str, x: str, per: str, weights: str = "contig", k:
         raise ExploreError(f"{ctx.label(x)} is below 0 somewhere: a count of events cannot be")
     if n.sum() == 0:
         raise ExploreError(f"{ctx.label(x)} is 0 everywhere: no rate to smooth")
-    nbw = neighbours(ctx, {"weights": weights, "k": k}, unit, idx)
+    try:
+        nbw = neighbours(ctx, {"weights": weights, "k": k}, unit, idx)
+    except ValueError as err:                            # a distance band too wide to list
+        raise ExploreError(str(err)) from None
     s = smooth(n, [pop[i] for i in idx], nbw["nb"])
     t = ctx.tables[unit]
     cols = ("raw", "expected", "excess", "eb", "spatial", "local")

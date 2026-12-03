@@ -493,7 +493,11 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     if stat not in ("gi", "join", "match", "losh") and perms * len(idx) > MAX_DRAWS:
         raise ExploreError(f"{perms:,} permutations of {len(idx):,} units would take minutes: at most "
                            f"{MAX_DRAWS // len(idx):,} permutations at this unit")
-    nbw = neighbours(ctx, {"weights": weights, "k": k}, unit, idx)
+    try:
+        nbw = neighbours(ctx, {"weights": weights, "k": k}, unit, idx)
+    except ValueError as err:                            # a distance band too wide to list
+        raise ExploreError(str(err)) from None
+
     def num(v):
         """A float for JSON: None for NaN or infinity."""
         return float(v) if math.isfinite(v) else None

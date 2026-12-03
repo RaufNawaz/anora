@@ -80,3 +80,19 @@ def test_distance_band(built):  # noqa: F811
     assert ex.lisa(ctx, sp.FINE_KEY, "lights", weights="dist", perms=99)["w"] == s["w"]
     with pytest.raises(ExploreError, match="boundary level"):
         wt.summary(ctx, "hex", "dist")
+
+
+def test_distance_band_limits():
+    """A centroid that is not finite is an island; a band that would give over MAX_BAND neighbours each is refused;
+    a band under 1 km is said in metres."""
+    import numpy as np
+
+    from anora.spatial.moran import MAX_BAND, distance_band
+    C = [(70.0, 30.0), (70.001, 30.0), (float("nan"), 30.0), (70.0, 30.001)]
+    b = distance_band(C)
+    assert b["nb"][2] == [] and all(2 not in x and x for i, x in enumerate(b["nb"]) if i != 2) and b["w"].endswith(" m")
+    r = np.random.default_rng(1)
+    dense = np.r_[np.c_[r.uniform(70, 71, 400), r.uniform(30, 31, 400)], [[80.0, 30.0]]]   # one unit far off
+    with pytest.raises(ValueError, match="neighbours each"):
+        distance_band(dense)
+    assert len(distance_band(dense, 5.0)["nb"]) == 401 and MAX_BAND == 100

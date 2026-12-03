@@ -422,7 +422,8 @@ class Project:
     def neighbours(self, *, weights: str = "contig", k: int = 6, unit: str | None = None) -> dict:
         """How the units' neighbours look before a spatial statistic uses them: links per unit, the islands, the
         connected pieces (anora.analysis.weights; spdep's summary.nb and n.comp.nb). weights: "contig" (shared
-        boundary; H3 ring-1 for hexagons) or "knn" (the k nearest centroids). Reads no variable."""
+        boundary; H3 ring-1 for hexagons), "knn" (the k nearest centroids) or "dist" (centroids within the least
+        distance that gives each a neighbour). Reads no variable."""
         from anora.analysis.explore import ExploreError
         from anora.analysis.weights import summary
         ctx, _ = self._cache().get()
