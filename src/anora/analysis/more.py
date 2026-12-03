@@ -812,6 +812,20 @@ def _refit(ctx: Context, s: dict, extra=None):
     return d, pois, F, b, V
 
 
+def _beside(terms, b, V, b2, V2, base: str, df=None) -> list[dict]:
+    """One row per term: the test's coefficient and SE (b_<base>, se_<base>) beside a refit's (b, se) with its p,
+    from t with df degrees of freedom or, when df is None, the normal; p None when the SE is 0."""
+    from scipy.stats import norm
+    from scipy.stats import t as t_dist
+    rows = []
+    for j, t in enumerate(terms, start=1):
+        se = float(np.sqrt(max(V2[j, j], 0.0)))
+        z = abs(float(b2[j]) / se) if se > 0 else None
+        rows.append({**t, f"b_{base}": float(b[j]), f"se_{base}": float(np.sqrt(max(V[j, j], 0.0))), "b": float(b2[j]),
+                     "se": se, "p": None if z is None else float(2 * (norm.sf(z) if df is None else t_dist.sf(z, df)))})
+    return rows
+
+
 def _live_fe(X, nt):
     """X with only the fixed-effect dummies (after the constant and nt terms) that are 1 somewhere; when the base
     group is gone (the rest sum to 1, as the constant does), another becomes the base."""
@@ -919,7 +933,6 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     run off; for a share, the groups where it is 0 throughout or 1 throughout). link "probit" refits a 0/1 outcome
     as a probit instead (anora.stats.logit.fit_probit, Stata's probit), odds None. Not logged. ValueError for a
     Poisson test, a bad link, an outcome outside 0 to 1 (for probit, not 0/1), separation, or one cluster left."""
-    from scipy.stats import norm
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the logit refit is of an OLS test of a 0/1 outcome; this test is Poisson")
@@ -942,13 +955,9 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     r = (fit_probit(X, yv, cl, robust=s.get("se") != "classical") if link == "probit"
          else fit_logit(X, yv, cl, robust=s.get("se") != "classical", frac=frac))
     bl, Vl = np.asarray(r["b"]), np.asarray(r["V"])
-    rows = []
-    for j, t in enumerate(terms, start=1):
-        se = float(np.sqrt(max(Vl[j, j], 0.0)))
-        rows.append({**t, "b_lpm": float(b[j]), "se_lpm": float(np.sqrt(max(V[j, j], 0.0))), "b": float(bl[j]), "se": se,
-                     "p": float(2 * norm.sf(abs(bl[j] / se))) if se > 0 else None,
-                     "odds": None if link == "probit" else float(np.exp(bl[j])),
-                     "ame": r["ame"][j], "ame_se": r["ame_se"][j]})
+    rows = _beside(terms, b, V, bl, Vl, "lpm")
+    for j, row in enumerate(rows, start=1):
+        row.update(odds=None if link == "probit" else float(np.exp(bl[j])), ame=r["ame"][j], ame_se=r["ame_se"][j])
     return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": dropped, "fe": bool(d.get("nFe")), "se": s.get("se"),
             "clustered": d["cl"] is not None, "share": float(np.mean(yv)), "terms": rows, "frac": frac, "link": link,
             "pseudo_r2": None if frac else 1 - r["ll"] / r["ll0"]}
@@ -985,16 +994,12 @@ def tobit_of(ctx: Context, e: dict, limits: str = "lower") -> dict:
             raise ValueError("every fixed-effect group lies wholly at a limit")
         X, yv, cl = _live_fe(X[keep], nt), yv[keep], None if cl is None else cl[keep]
     r = fit_tobit(X, yv, lower, upper, cl, robust=s.get("se") != "classical")
-    from scipy.stats import t as tdist
     df = (len(np.unique(cl)) - 1) if cl is not None else len(yv) - X.shape[1]
     bt, Vt = np.asarray(r["b"]), np.asarray(r["V"])
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
-    rows = []
-    for j, t in enumerate(terms, start=1):
-        se = float(np.sqrt(max(Vt[j, j], 0.0)))
-        rows.append({**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": float(bt[j]), "se": se,
-                     "p": float(2 * tdist.sf(abs(bt[j] / se), df)) if se > 0 else None,
-                     "ame": r["ame"][j], "ame_se": r["ame_se"][j]})
+    rows = _beside(terms, b, V, bt, Vt, "ols", df)
+    for j, row in enumerate(rows, start=1):
+        row.update(ame=r["ame"][j], ame_se=r["ame_se"][j])
     return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": dropped, "df": df, "fe": bool(d.get("nFe")),
             "se": s.get("se"),
             "clustered": d["cl"] is not None, "lower": lower, "upper": upper, "n_lower": r["n_lower"],
@@ -1041,7 +1046,6 @@ def huber_of(ctx: Context, e: dict) -> dict:
     psi) with its variables and fixed effects: each term's OLS coefficient and the test's own standard error beside
     the robust coefficient with Huber's H1 standard error (independent errors), how many units got a weight under
     1, and the most downweighted; units alone in their fixed-effect group are left out (reghdfe's singletons). Not logged. ValueError for a Poisson test or a fit that fails."""
-    from scipy.stats import norm
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the robust (Huber) refit is of an OLS test; this test is Poisson")
@@ -1058,11 +1062,7 @@ def huber_of(ctx: Context, e: dict) -> dict:
     bh = np.array([np.nan if v is None else v for v in r["b"]])
     Vh = np.array([[np.nan if v is None else v for v in row] for row in r["V"]])
     w = np.asarray(r["weights"])
-    rows = []
-    for j, t in enumerate(terms, start=1):
-        se = float(np.sqrt(max(Vh[j, j], 0.0)))
-        rows.append({**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": float(bh[j]), "se": se,
-                     "p": float(2 * norm.sf(abs(bh[j] / se))) if se > 0 else None})
+    rows = _beside(terms, b, V, bh, Vh, "ols")
     tab = ctx.tables[s["unit"]]
     idx = [int(i) for i, k in zip(d["idx"], r["keep"], strict=True) if k]
     low = [{"id": tab.ids[idx[i]], "name": tab.names[idx[i]], "w": float(w[i])}
@@ -1119,7 +1119,6 @@ def negbin_of(ctx: Context, e: dict) -> dict:
     the same variables, exposure, fixed effects and kind of standard errors (robust or clustered): each term's
     Poisson and NB2 coefficient, alpha, the LR test of alpha = 0, and both AICs. Not logged. ValueError for an OLS
     test or a fit that fails."""
-    from scipy.stats import norm
     s = e["spec"]
     if s["model"] != "poisson":
         raise ValueError("the negative binomial refit is of a Poisson test; this test is OLS")
@@ -1129,11 +1128,7 @@ def negbin_of(ctx: Context, e: dict) -> dict:
     r = fit_nb2(X, d["y"], b, off, d["cl"])
     bn, Vn = np.asarray(r["b"]), np.asarray(r["V"])
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
-    rows = []
-    for j, t in enumerate(terms, start=1):
-        se_n = float(np.sqrt(max(Vn[j, j], 0.0)))
-        rows.append({**t, "b_poisson": float(b[j]), "se_poisson": float(np.sqrt(max(V[j, j], 0.0))),
-                     "b": float(bn[j]), "se": se_n, "p": float(2 * norm.sf(abs(bn[j] / se_n))) if se_n > 0 else None})
+    rows = _beside(terms, b, V, bn, Vn, "poisson")
     k = X.shape[1]
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "clustered": d["cl"] is not None,
             "terms": rows, "alpha": r["alpha"], "se_alpha": r["se_alpha"], "lr": r["lr"],
@@ -1204,7 +1199,6 @@ def weighted_of(ctx: Context, e: dict, by: str) -> dict:
     beside the unweighted one, and Kish's effective number of units (sum w)^2 / sum w^2. Units missing the weight are
     left out (n says how many remain). Not logged. ValueError for a Poisson test, a weight in the test or not
     positive everywhere, or a fit that fails."""
-    from scipy.stats import t as t_dist
 
     from anora.stats.iv import _ols
     s = e["spec"]
@@ -1242,11 +1236,7 @@ def weighted_of(ctx: Context, e: dict, by: str) -> dict:
             b, V, _, _ = _ols(yv, X, cl, s.get("se"))
     except np.linalg.LinAlgError:
         raise ValueError("the weighted fit is singular") from None
-    rows = []
-    for j, t in enumerate(terms, start=1):
-        se = float(np.sqrt(max(Vw[j, j], 0.0)))
-        rows.append({**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": float(bw[j]), "se": se,
-                     "p": float(2 * t_dist.sf(abs(bw[j] / se), df)) if se > 0 else None})
+    rows = _beside(terms, b, V, bw, Vw, "ols", df)
     return {"id": e["id"], "unit": s["unit"], "by": by, "n": n, "n_test": d0["n"], "fe": bool(d.get("nFe")),
             "se": s.get("se"), "clustered": cl is not None, "df": int(df), "n_eff": float(w.sum() ** 2 / (w @ w)),
             "w_ratio": float(w.max() / w.min()), "terms": rows}
