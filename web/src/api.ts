@@ -666,6 +666,10 @@ export interface Logit {
   groups?: number;
   /** mlogit only: the base value (the most frequent), whose coefficients are 0. */
   base?: number;
+  /** logit, probit, cloglog of a 0/1 outcome: the ROC area (lroc), the shares classified right at p >= 0.5 (estat
+   *  classification) and the Hosmer-Lemeshow test over deciles of p (estat gof, group(10); null under 3 groups). */
+  fit?: { auc: number | null; sensitivity: number | null; specificity: number | null; correct: number;
+    hl: { chi2: number; df: number; p: number; groups: number } | null } | null;
   /** firth only: whether a plain logit would have no finite fit (a variable separates the outcome). */
   separated?: boolean;
   terms: { key: string; tf: string; role: "x" | "c"; b_lpm: number; se_lpm: number; b: number | null; se: number | null; p: number | null;

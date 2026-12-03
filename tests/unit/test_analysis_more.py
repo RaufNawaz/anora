@@ -1664,6 +1664,9 @@ def test_cloglog_refit(built, se):
     t = r["terms"][0]
     assert t["b"] == f["b"][1] and t["se"] == pytest.approx(np.sqrt(f["V"][1][1])) and t["odds"] is None
     assert (t["ame"], t["ame_se"]) == (f["ame"][1], f["ame_se"][1]) and r["link"] == "cloglog"
+    from anora.stats.classify import fit_stats  # its fit: the cloglog's own predicted probabilities
+    X = np.column_stack(cj["X"])
+    assert r["fit"] == fit_stats(-np.expm1(-np.exp(X @ np.asarray(f["b"]))), np.asarray(cj["y"]))
     with pytest.raises(ValueError, match="cloglog is of an outcome that is 0 or 1"):
         more.logit_of(ctx, {"id": "f", "spec": {**s, "y": {"key": "f", "tf": "none"}}}, "cloglog")
 

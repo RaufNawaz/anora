@@ -51,6 +51,7 @@ from anora.spatial.lmtests import _lag, _row_std, lm_durbin, lm_tests
 from anora.spatial.ml import ML_MAX, hausman, ml_error, ml_lag, ml_sac
 from anora.spatial.moran import neighbours
 from anora.spatial.moran_exact import moran_exact
+from anora.stats.classify import fit_stats
 from anora.stats.context import Context
 from anora.stats.cr2 import cr2
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
@@ -1157,7 +1158,9 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     "clogit": a 0/1 outcome of a test with fixed effects as a conditional logit (anora.stats.clogit, Stata's clogit
     and xtlogit, fe): see _clogit. link "beta": shares strictly between 0 and 1 as a beta regression
     (anora.stats.betareg, Stata's betareg): see _beta. link "cloglog": a 0/1 outcome as a complementary log-log
-    model (anora.stats.logit.fit_cloglog, Stata's cloglog), the probit's path (odds None, the average slope)."""
+    model (anora.stats.logit.fit_cloglog, Stata's cloglog), the probit's path (odds None, the average slope). For a 0/1
+    outcome (logit, probit, cloglog), fit: how well the predicted probabilities fit it (anora.stats.classify: lroc's
+    area, estat classification at 0.5, estat gof, group(10)); None for a share."""
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the logit refit is of an OLS test of a 0/1 outcome; this test is Poisson")
@@ -1194,9 +1197,13 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     rows = _beside(terms, b, V, bl, Vl, "lpm")
     for j, row in enumerate(rows, start=1):
         row.update(odds=None if fit else float(np.exp(bl[j])), ame=r["ame"][j], ame_se=r["ame_se"][j])
+    from scipy.special import expit
+    from scipy.stats import norm
+    eta = X @ bl
+    p = {"probit": lambda: norm.cdf(eta), "cloglog": lambda: -np.expm1(-np.exp(eta))}.get(link, lambda: expit(eta))()
     return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": dropped, "fe": bool(d.get("nFe")), "se": s.get("se"),
             "clustered": d["cl"] is not None, "share": float(np.mean(yv)), "terms": rows, "frac": frac, "link": link,
-            "pseudo_r2": None if frac else 1 - r["ll"] / r["ll0"]}
+            "pseudo_r2": None if frac else 1 - r["ll"] / r["ll0"], "fit": None if frac else fit_stats(p, yv)}
 
 
 def _firth(e: dict, d: dict, b, V, X, yv, terms: list[dict]) -> dict:

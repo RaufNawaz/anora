@@ -1452,7 +1452,12 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
           {" "}{fn(100 * (d.share ?? 0), 1)}% of the {d.n} units have the outcome 1; McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
           The average slope is the change in the probability per unit of the variable, averaged over the units (margins, dydx(*)),
           comparable to the linear probability column{d.link === "cloglog" ? "; the model is P(1) = 1 − exp(−exp(xb)), whose curve rises slowly from 0 and fast to 1, so it suits a rare 1; exp(b) is a ratio of the hazard when the 1 ends a spell, so read the average slope" : probit ? "; a probit coefficient is on the scale of a standard normal’s quantile, so read the average slope" : "; the odds ratio is exp(b)"}.
-          {d.dropped > 0 ? ` ${count(d.dropped)} units in groups whose outcome is all 0 or all 1 are left out, as Stata’s ${d.link} leaves them out.` : ""}</>}{d.fe ? ` ${ordered ? "An" : "A"} ${LINK_NAME[d.link]} with fixed effects estimates one intercept per group, which biases its coefficients when groups are small.` : ""} Not logged.</p>
+          {d.dropped > 0 ? ` ${count(d.dropped)} units in groups whose outcome is all 0 or all 1 are left out, as Stata’s ${d.link} leaves them out.` : ""}
+          {d.fit && <>{" "}Fit: the area under the ROC curve is {fn(d.fit.auc, 3)} (the chance a unit with a 1 has a higher predicted probability than one with a 0; 0.5 is no better than chance, as lroc);
+            predicting a 1 where the probability is at least 0.5, {fn(100 * d.fit.correct, 1)}% are classified right
+            ({fn(100 * (d.fit.sensitivity ?? 0), 1)}% of the 1s, {fn(100 * (d.fit.specificity ?? 0), 1)}% of the 0s; estat classification)
+            {d.fit.hl ? <>; Hosmer–Lemeshow over {d.fit.hl.groups} groups of the predicted probability χ²({d.fit.hl.df}) = {fn(d.fit.hl.chi2, 2)}, p = {fn(d.fit.hl.p, 3)}
+              (a small p: the predicted shares miss the observed ones in some groups; estat gof, group(10))</> : ""}.</>}</>}{d.fe ? ` ${ordered ? "An" : "A"} ${LINK_NAME[d.link]} with fixed effects estimates one intercept per group, which biases its coefficients when groups are small.` : ""} Not logged.</p>
     </>
   );
 }
