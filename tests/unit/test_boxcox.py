@@ -63,3 +63,13 @@ def test_boxcox_at_the_bound():
     y = np.exp(np.log(np.abs(X @ [5.0, 0.3, -0.2]) * 6) / 9)   # y^9 linear in X: theta beyond 6
     r = fit_boxcox(y, X)
     assert r["at_bound"] and r["se"] is None and r["lo"] is None and r["hi"] is None and r["theta"] > 5.99
+
+
+def test_boxcox_exact_fit_and_overflow():
+    """An exact fit (theta 1, residuals 0) and a scale whose power overflows are refused, not rounding reported."""
+    x = np.arange(8.0)
+    X = np.column_stack([np.ones(8), x])
+    with pytest.raises(ValueError, match="exactly"):
+        fit_boxcox(1 + x, X)
+    with pytest.raises(ValueError, match="floating point"):
+        fit_boxcox(1e60 * (5 + 0.3 * x + 0.01 * np.sin(7 * x)) ** (1 / 9), X)   # theta at 6, gm^6 near 1e360

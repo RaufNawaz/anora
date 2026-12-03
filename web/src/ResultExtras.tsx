@@ -406,7 +406,8 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
               : d.alpha === 0 ? " No overdispersion beyond the groups: α runs to 0, so the fit is mepoisson’s."
               : ` Overdispersion α = ${fn(d.alpha, 3)}: the counts’ variance is μ + αμ².`} Standard
             errors are model-based, not clustered.{d.fe ? " The test’s fixed effects are left out: the random intercept stands in for them." : ""}
-            {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
+            {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}{d.quad_gap != null && d.quad_gap > 1e-6
+              ? ` With 60 quadrature points instead of 30 the log likelihood moves by ${d.quad_gap.toPrecision(2)}: small groups with a large spread between them, so these numbers are approximate to about that order (Stata’s too).` : ""}</p>
           : <p className="note">Between {d.plural}: sd {fn(d.sd_u, 3)}; within: sd {fn(d.sd_e, 3)}. ICC = {fn(d.icc, 3)}: the share of
             what the variables leave unexplained that lies between {d.plural}. LR test that it is none, χ̄²(01) = {fn(d.lr, 2)},
             p {fp(d.p_lr)}.{d.sd_u === 0 ? " The best fit puts no variance between them, so it is OLS’s." : ""} {d.vc === "robust" ? `Standard errors clustered by ${d.plural}, as Stata’s vce(robust).` : "Standard errors are model-based (one variance within, one between), not clustered."}
@@ -1297,22 +1298,25 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
     <select className="cj-tf" value={link} aria-label="Refit as" disabled={busy} onChange={(ev) => setLink(ev.target.value as Logit["link"])}>
       <option value="logit">Logit (a 0/1 outcome or a share)</option><option value="probit">Probit (a 0/1 outcome)</option>
       <option value="ologit">Ordered logit (3 to 10 ordered values)</option><option value="oprobit">Ordered probit (3 to 10 ordered values)</option>
+      <option value="firth">Firth’s logit (a 0/1 outcome, finite under separation)</option>
     </select>
     <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Fitting…" : `Refit as ${LINK_NAME[link]}`}</button></div>;
   const probit = d.link === "probit" || d.link === "oprobit";
   const ordered = d.cuts !== undefined;
+  const firth = d.link === "firth";
   return (
     <>
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">{ordered ? "OLS" : "Linear probability"}</th><th scope="col">{capitalise(LINK_NAME[d.link])}</th><th scope="col">p</th>
-            {!probit && <th scope="col">Odds ratio</th>}{!ordered && <th scope="col">Average slope</th>}
+            {firth && <th scope="col">95% interval (profile)</th>}{!probit && <th scope="col">Odds ratio</th>}{!ordered && !firth && <th scope="col">Average slope</th>}
             {d.brant && "joint" in d.brant && <th scope="col">Same slope at every cutpoint, p</th>}</tr></thead>
           <tbody>{d.terms.map((t) => (
             <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
               <td className="num">{fn(t.b_lpm, 3)} ({fn(t.se_lpm, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
-              <td className="num">{fp(t.p)}</td>{!probit && <td className="num">{fn(t.odds, 3)}</td>}
-              {!ordered && <td className="num">{fn(t.ame, 3)} ({fn(t.ame_se, 3)})</td>}
+              <td className="num">{fp(t.p)}</td>{firth && <td className="num">{t.lo == null || t.hi == null ? "—" : `${fn(t.lo, 3)} to ${fn(t.hi, 3)}`}</td>}
+              {!probit && <td className="num">{fn(t.odds, 3)}</td>}
+              {!ordered && !firth && <td className="num">{fn(t.ame, 3)} ({fn(t.ame_se, 3)})</td>}
               {d.brant && "joint" in d.brant && <td className="num">{t.brant ? fp(t.brant.p) : "—"}</td>}</tr>
           ))}</tbody>
         </table>
@@ -1338,6 +1342,13 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
             ? ` The model assumes one slope for every cutpoint; Brant’s test of that (as Stata’s brant), over every variable${d.brant.fe ? " and fixed effect" : ""}: χ²(${d.brant.joint.df}) = ${fn(d.brant.joint.stat, 2)}, p ${fp(d.brant.joint.p)}. A small p says the slopes differ between cutpoints, so one odds ratio summarises them poorly.${d.brant.fe ? " The joint test includes each group’s dummy, so one small group can carry it: read the variables’ own p’s too." : ""}`
             : ` Brant’s test of one slope for every cutpoint could not be run: ${d.brant.error}.`)}
           {d.dropped > 0 ? ` ${count(d.dropped)} units in groups all at the lowest or all at the highest value are left out (their group’s intercept would run off).` : ""}</>
+        : firth
+        ? <>The test refitted as Firth’s penalized logit (Firth 1993, as R’s logistf) with its variables{d.fe ? " and fixed effects" : ""}: the
+          likelihood times the Jeffreys prior, |I(b)|^½, which keeps the coefficients finite where a variable separates the outcome
+          {d.separated ? " (one does here: a plain logit has no finite fit)" : " (none does here, so it is close to the plain logit, shrunk a little toward 0)"}.
+          {" "}Standard errors are logistf’s, model-based whatever the test’s; p from penalized likelihood-ratio tests and the interval from the
+          profile penalized likelihood, as logistf reports them, since the normal approximation is poor near separation. The odds ratio is exp(b).
+          {" "}{fn(100 * (d.share ?? 0), 1)}% of the {d.n} units have the outcome 1; no unit is left out.</>
         : d.frac
         ? <>The outcome is a share, so the test is refitted as a fractional logit (Papke and Wooldridge 1996, as Stata’s fracreg logit)
           with its variables{d.fe ? " and fixed effects" : ""}, standard errors in parentheses {d.clustered ? "clustered" : "robust"}
@@ -1354,7 +1365,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
   );
 }
 
-const LINK_NAME: Record<Logit["link"], string> = { logit: "logit", probit: "probit", ologit: "ordered logit", oprobit: "ordered probit" };
+const LINK_NAME: Record<Logit["link"], string> = { logit: "logit", probit: "probit", ologit: "ordered logit", oprobit: "ordered probit", firth: "Firth’s logit" };
 
 /** VIFs, Breusch-Pagan, White, Jarque-Bera, RESET and a Q-Q plot of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
 export function DiagnosticsPart(props: { e: Entry; label: (key: string) => string }) {

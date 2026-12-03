@@ -1473,6 +1473,32 @@ def test_logit_refit_of_a_binary_outcome(built, se):
         more.logit_of(ctx, {"id": "o", "spec": sp.spec()}, "probit")
 
 
+def test_firth_refit(built, monkeypatch):
+    """link firth: fit_firth (checked against logistf in test_firth) on the test's design, every unit kept, whatever
+    the test's errors; with the outcome made 1 wherever b is above its median, a plain logit refuses (separation) and
+    Firth's fits, flagged separated."""
+    from anora.stats.logit import fit_firth
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "d", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se="hc1")
+    cj = cj_data(ctx, s, s["unit"])
+    X, y = np.column_stack(cj["X"]), np.asarray(cj["y"], dtype=float)
+    real = more.cj_data
+    for yy, sep in ((y, False), (np.where(X[:, 1] > np.median(X[:, 1]), 1.0, 0.0), True)):
+        monkeypatch.setattr(more, "cj_data", lambda *a, yy=yy, **k: {**real(*a, **k), "y": yy.tolist()})
+        r = more.logit_of(ctx, {"id": "g", "spec": s}, "firth")
+        f = fit_firth(X, yy, [1])
+        t = r["terms"][0]
+        assert t["b"] == f["b"][1] and t["se"] == np.sqrt(f["V"][1][1]) and t["p"] == f["tests"][0]["p"]
+        assert (t["lo"], t["hi"]) == (f["tests"][0]["lo"], f["tests"][0]["hi"]) and t["ame"] is None
+        assert r["link"] == "firth" and r["separated"] is sep and r["n"] == len(yy) and r["dropped"] == 0
+        if sep:
+            with pytest.raises(ValueError, match="separation"):
+                more.logit_of(ctx, {"id": "g", "spec": s})
+        monkeypatch.undo()
+    with pytest.raises(ValueError, match="0 or 1"):
+        more.logit_of(ctx, {"id": "f", "spec": {**s, "y": {"key": "f", "tf": "none"}}}, "firth")
+
+
 @pytest.mark.parametrize("se", ["classical", "hc1"])
 def test_ordered_logit_and_probit_refits(built, se):
     """link ologit / oprobit: anora.stats.ordered (checked against R in test_ordered) on the test's own design

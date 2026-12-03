@@ -480,9 +480,13 @@ def _fit_aghq(y, X, groups, off, nq: int, base, edge=None) -> dict:
     _aghq's gradient from two starts for s_u (0.3 and 1); b's standard errors from the Hessian by central differences
     of that gradient. With no variance between groups (s_u below 1e-6, or a log likelihood gain under 1e-9) it is
     base's fit. edge(extra, ll0, b0): the result to return instead when the extra parameters end at the edge of their
-    range, or None. LR test against base: chibar2(01). Returns {b, se, z, p, b0, extra, sd_u, ll, ll0, lr, p_lr,
-    n_groups, sizes, nq}. ValueError for fewer than 2 groups, X's first column not the constant, a rank-deficient X or
-    a singular information matrix."""
+    range, or None. LR test against base: chibar2(01). quad_gap: how far the log likelihood moves at the fit with 2 nq
+    points: about 0 (1e-7 or less) unless small groups have a large spread between them (groups of 5, s_u near 5: 5e-4,
+    where Stata's answer and this one differ by that order too, both off the integral). Returns {b, se, z, p, b0,
+    extra, sd_u, ll, ll0, lr, p_lr, n_groups, sizes, nq, quad_gap}. ValueError for fewer than 2 groups, X's first
+    column not the constant, a rank-deficient X, a fit with no proper maximum (the Hessian not negative definite: groups
+    all 0 or all 1 with a very large spread, or separation within groups) or quad_gap above 0.01 (nq points do not hold
+    the integral)."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     p = X.shape[1]
@@ -515,10 +519,15 @@ def _fit_aghq(y, X, groups, off, nq: int, base, edge=None) -> dict:
         k = len(th)
         hs = 1e-5 * np.maximum(1, np.abs(th))
         H = np.array([(f(th + hs[i] * np.eye(k)[i])[1] - f(th - hs[i] * np.eye(k)[i])[1]) / (2 * hs[i]) for i in range(k)])
-        try:
-            V, su = np.linalg.inv(-(H + H.T) / 2)[:p, :p], float(np.exp(th[-1]))
-        except np.linalg.LinAlgError:
-            raise ValueError("the information matrix is singular: a parameter is not identified on these data") from None
+        H = (H + H.T) / 2
+        if not np.linalg.eigvalsh(H).max() < 0:        # also nan; inv(-H) would give nan or negative variances
+            raise ValueError("the fit has no proper maximum: a parameter is not identified on these data (groups all 0 or "
+                             "all 1 with a very large spread between them, or separation within groups)")
+        V, su = np.linalg.inv(-H)[:p, :p], float(np.exp(th[-1]))
+    gap = 0.0 if su == 0 else abs(_aghq(fam, bounds, Z, off, g, G, 2 * nq, len(t0) - p)(th)[0] - lv)
+    if gap > 0.01:
+        raise ValueError(f"{nq} quadrature points do not hold the integral here (with {2 * nq} the log likelihood moves by "
+                         f"{gap:.2g}): a very large spread between small groups")
     b, V = C @ th[:p], C @ V @ C.T
     se = np.sqrt(np.diag(V))
     z = b / se
@@ -527,7 +536,7 @@ def _fit_aghq(y, X, groups, off, nq: int, base, edge=None) -> dict:
     return {"b": b.tolist(), "se": se.tolist(), "z": z.tolist(), "p": (2 * norm.sf(np.abs(z))).tolist(),
             "b0": b0, "extra": th[p:-1].tolist(), "sd_u": su, "ll": lv, "ll0": ll0, "lr": lr,
             "p_lr": float(0.5 * chi2.sf(lr, 1)) if lr > 0 else 1.0, "n_groups": G,
-            "sizes": [int(sizes.min()), float(sizes.mean()), int(sizes.max())], "nq": nq}
+            "sizes": [int(sizes.min()), float(sizes.mean()), int(sizes.max())], "nq": nq, "quad_gap": gap}
 
 
 def fit_menbreg(y, X, groups, off=None, nq: int = 30) -> dict:
@@ -549,7 +558,7 @@ def fit_menbreg(y, X, groups, off=None, nq: int = 30) -> dict:
             return None
         rp = fit_mepoisson(y, X, groups, off, nq)
         lr = max(2 * (rp["ll"] - ll0), 0.0)
-        return {**{k: rp[k] for k in ("b", "se", "z", "p", "sd_u", "ll", "n_groups", "sizes", "nq")}, "b0": b0,
+        return {**{k: rp[k] for k in ("b", "se", "z", "p", "sd_u", "ll", "n_groups", "sizes", "nq")}, "quad_gap": None, "b0": b0,
                 "ll0": ll0, "extra": [-np.inf], "lr": lr, "p_lr": float(0.5 * chi2.sf(lr, 1)) if lr > 0 else 1.0}
     r = _fit_aghq(y, X, groups, off, nq, base, edge)
     b0, ll0, ex = r.pop("b0"), r.pop("ll0"), r.pop("extra")
@@ -558,10 +567,10 @@ def fit_menbreg(y, X, groups, off=None, nq: int = 30) -> dict:
 
 def fit_melogit(y, X, groups, nq: int = 30) -> dict:
     """A 0/1 outcome with a random intercept by group, logit P(y_gi = 1) = x_gi b + u_g, u_g ~ N(0, s_u²), by maximum
-    likelihood with nq adapted quadrature points (30: the integral to rounding), as Stata's melogit y x || group:,
-    intpoints(30); _fit_aghq from logit's fit (anora.stats.logit). icc: s_u² / (s_u² + pi² / 3), the share between
-    groups on the latent scale (Stata's estat icc). Returns {b, se, z, p, b_logit, sd_u, icc, ll, ll_logit, lr, p_lr,
-    n_groups, sizes, nq}. ValueError as _fit_aghq's or fit_logit's (an outcome not 0/1 or never varying, separation)."""
+    likelihood with nq adapted quadrature points (30: the integral to 1e-7 or better, unless small groups have a large
+    spread between them: see quad_gap), as Stata's melogit y x || group:, intpoints(30); _fit_aghq from logit's fit
+    (anora.stats.logit). icc: s_u² / (s_u² + pi² / 3), the share between groups on the latent scale (Stata's estat icc). Returns {b, se, z, p, b_logit, sd_u, icc, ll, ll_logit, lr, p_lr,
+    n_groups, sizes, nq, quad_gap}. ValueError as _fit_aghq's or fit_logit's (an outcome not 0/1 or never varying, separation)."""
     from anora.stats.logit import fit_logit
 
     def base(Z, y, off):

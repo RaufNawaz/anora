@@ -640,9 +640,13 @@ export interface NegBin {
  *  link ologit / oprobit: an outcome with 3 to 10 ordered values as an ordered logit or probit (cuts, levels, counts set; share and ame null). */
 export interface Logit {
   id: TestId; unit: string; n: number; dropped: number; fe: boolean; se: string; clustered: boolean; share: number | null; frac: boolean;
-  link: "logit" | "probit" | "ologit" | "oprobit"; pseudo_r2: number | null;
+  link: "logit" | "probit" | "ologit" | "oprobit" | "firth"; pseudo_r2: number | null;
+  /** firth only: whether a plain logit would have no finite fit (a variable separates the outcome). */
+  separated?: boolean;
   terms: { key: string; tf: string; role: "x" | "c"; b_lpm: number; se_lpm: number; b: number; se: number; p: number | null;
     odds: number | null; ame: number | null; ame_se: number | null; brant?: { stat: number; df: number; p: number } | null;
+    /** firth only: the 95% interval from the profile penalized likelihood (null where it does not close). */
+    lo?: number | null; hi?: number | null;
     /** ordered only: per value (as levels), the average slope of its chance and the SE. */
     ame_by?: { ame: number; se: number }[] }[];
   cuts?: { below: number; above: number; cut: number; se: number }[]; levels?: number[]; counts?: number[];
@@ -766,6 +770,8 @@ export interface BoxCox {
 export interface Mixed {
   id: TestId; unit: string; model: "ols" | "poisson"; n: number; no_group: number; fe: boolean; group: string; plural: string;
   method: MixedMethod; vc: "model" | "robust"; alpha: number | null;
+  /** nb and logit: how far the log likelihood moves with 60 quadrature points instead of 30 (null otherwise). */
+  quad_gap?: number | null;
   terms: { key: string; tf: string; role: "const" | "x" | "c"; b: number; se: number; p: number; b_ols: number;
     b_fe: number | null; se_fe: number | null }[];
   sd_u: number; sd_e: number | null; icc: number | null; ll: number; ll_ols: number; lr: number; p_lr: number; n_groups: number;

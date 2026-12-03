@@ -6,6 +6,8 @@ delta-method standard error (margins, dydx(*), every variable treated as continu
 With frac=True the outcome may be any share from 0 to 1: Papke and Wooldridge's (1996) fractional logit, the same
 quasi-likelihood (Stata's fracreg logit, a binomial GLM with a logit link), whose standard errors are always the
 sandwich since the binomial variance need not hold.
+
+fit_firth: Firth's (1993) penalized logit, as R's logistf, finite where a variable separates the outcome.
 """
 from __future__ import annotations
 
@@ -174,3 +176,90 @@ def fit_probit(X, y, cl=None, robust: bool = True) -> dict:
     ll0 = float(n * (ybar * np.log(ybar) + (1 - ybar) * np.log(1 - ybar)))
     return {"b": b.tolist(), "V": V.tolist(), "ame": (mf * b).tolist(),
             "ame_se": np.sqrt(np.maximum(np.diag(Va), 0)).tolist(), "ll": ll, "ll0": ll0, "iter": it}
+
+
+def fit_firth(X, y, cols=()) -> dict:
+    """Firth's (1993) penalized logit, as R's logistf 1.26: the log likelihood plus 1/2 log|X'WX| (the Jeffreys prior),
+    whose maximum is finite even where a variable separates the outcome (Heinze and Schemper 2002). X: n x k (the
+    intercept included), y: 0/1. Newton on the modified score X'(y - p + h (1/2 - p)), h the hat values of W^1/2 X,
+    the information X'WX as the step's matrix, steps capped at 5 and halved until the penalized log likelihood rises,
+    as logistf.fit. V: logistf's covariance, the inverse of X' diag(w (1 + h)) X, the information of its augmented
+    data (not X'WX's inverse, nor the penalized Hessian's: they differ by a few percent). For each column in cols:
+    the penalized likelihood-ratio test that it is 0 (the others refitted, the penalty on the whole design, as
+    logistf's p) and the 95% interval from the profile penalized likelihood (logistf's ci.lower and ci.upper; None
+    where the profile does not fall far enough within 2^30 standard errors). Returns {b, V, ll (penalized), ll0 (the
+    intercept-only model's, the same penalty), tests: [{chi2, p, lo, hi}] in cols' order, iter}. ValueError for an
+    outcome that is not 0/1 or never varies, a rank-deficient X, or no convergence."""
+    from scipy.optimize import brentq
+    from scipy.special import expit
+    from scipy.stats import chi2
+    X = np.asarray(X, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    k = X.shape[1]
+    if not np.isin(y, (0.0, 1.0)).all():
+        raise ValueError("Firth's logit is of an outcome that is 0 or 1 in every unit")
+    if y.min() == y.max():
+        raise ValueError("the outcome never varies")
+    if np.linalg.matrix_rank(X) < k:
+        raise ValueError("the variables are collinear")
+
+    def pll(b):
+        """The penalized log likelihood at b, with p, the weights w and the information X'WX."""
+        eta = X @ b
+        p = expit(eta)
+        w = p * (1 - p)
+        info = X.T @ (X * w[:, None])
+        return float((y * eta - np.logaddexp(0, eta)).sum() + 0.5 * np.linalg.slogdet(info)[1]), p, w, info
+
+    def fit(free, b):
+        """Maximise over the coordinates in free, the rest held at b's: (b, penalized ll, h, iterations)."""
+        l0, p, w, info = pll(b)
+        for it in range(1, 201):
+            h = w * np.einsum("ij,jk,ik->i", X, np.linalg.inv(info), X)
+            U = X.T @ (y - p + h * (0.5 - p))
+            step = np.zeros(k)
+            step[free] = np.linalg.solve(info[np.ix_(free, free)], U[free])
+            step *= min(1.0, 5 / max(np.abs(step).max(), 1e-300))
+            for _ in range(60):                        # halve until the penalized likelihood does not fall
+                l1, p1, w1, i1 = pll(b + step)
+                if l1 >= l0 - 1e-12 * abs(l0):
+                    break
+                step /= 2
+            b, l0, p, w, info = b + step, l1, p1, w1, i1
+            if np.abs(step).max() < 1e-12 * max(1.0, np.abs(b).max()) and np.abs(U[free]).max() < 1e-8:
+                return b, l0, h, it
+        raise ValueError("Firth's logit did not converge")
+
+    every = np.arange(k)
+    b, top, h, it = fit(every, np.zeros(k))
+    w = pll(b)[2]
+    V = np.linalg.inv(X.T @ (X * (w * (1 + h))[:, None]))
+    crit = float(chi2.ppf(0.95, 1)) / 2
+    tests = []
+    for j in cols:
+        free = every[every != j]
+
+        def drop(c, j=j, free=free):
+            """How far the profile at b_j = c falls below the top, less the 95% cut (0 at the interval's ends); inf
+            where b_j is so far out that the weights underflow and no fit exists (past the cut: brentq then closes
+            in on the crossing between it and b_j)."""
+            bb = b.copy()
+            bb[j] = c
+            try:
+                return top - fit(free, bb)[1] - crit
+            except (np.linalg.LinAlgError, ValueError):
+                return np.inf
+        stat = max(2 * (drop(0.0) + crit), 0.0)
+        se = float(np.sqrt(V[j, j]))
+        ends = []
+        for sign in (-1, 1):                           # step out (doubling) until the profile falls past the cut
+            d, e = se, None
+            for _ in range(30):
+                if drop(b[j] + sign * d) > 0:
+                    e = brentq(drop, *sorted((b[j], b[j] + sign * d)), xtol=1e-12)
+                    break
+                d *= 2
+            ends.append(e)
+        tests.append({"chi2": stat, "p": float(chi2.sf(stat, 1)), "lo": ends[0], "hi": ends[1]})
+    return {"b": b.tolist(), "V": V.tolist(), "ll": top, "ll0": fit(np.array([0]), np.zeros(k))[1], "tests": tests,
+            "iter": it}

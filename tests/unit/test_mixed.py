@@ -247,3 +247,21 @@ def test_melogit_matches_stata(case):
     assert r["sd_u"] ** 2 == pytest.approx(st["b"][3], rel=1e-5)
     assert r["icc"] == pytest.approx(st["b"][3] / (st["b"][3] + np.pi ** 2 / 3), rel=1e-5)
     assert r["lr"] == pytest.approx(st["chi2_c"], rel=1e-6, abs=1e-7)
+
+
+def test_melogit_without_a_proper_maximum_or_quadrature():
+    """Groups of 5 with s_u 15 (Stata ends at ll -63.39 with var(u) 1104; 30 points move by 2 with 60): refused, not
+    nan standard errors; separation within every group: refused. On the fixture cases quad_gap is below 1e-7."""
+    from anora.stats.mixed import fit_melogit
+    r = np.random.default_rng(1)
+    G = 60
+    g = np.repeat(np.arange(G), 5)
+    x = r.normal(size=len(g))
+    y = (r.random(len(g)) < 1 / (1 + np.exp(-(0.7 * x + r.normal(0, 15, G)[g])))).astype(float)
+    X = np.column_stack([np.ones(len(g)), x])
+    with pytest.raises(ValueError, match="proper maximum|quadrature points"):
+        fit_melogit(y, X, g)
+    with pytest.raises(ValueError, match="proper maximum|quadrature points|separation"):   # pooled: the logit refuses
+        fit_melogit((x > 0).astype(float), X, g)
+    for c in LOGIT:
+        assert fit_melogit(c["y"], c["X"], c["g"])["quad_gap"] < 1e-7

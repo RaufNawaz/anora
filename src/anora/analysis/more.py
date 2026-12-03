@@ -540,7 +540,7 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str | None = None, vc: s
     None, vc model only. Method nb: negative binomial (NB2) counts instead (Stata's menbreg, 30 points), alpha their
     overdispersion, b_ols and ll_ols nbreg's. Method logit, for an OLS test of a 0/1 outcome: Stata's melogit with 30
     points, sd_u on the log-odds scale, icc on the latent scale (estat icc), b_ols and ll_ols logit's; sd_e, slope and
-    tests None, vc model only.
+    tests None, vc model only. quad_gap (nb and logit; else None): how far the log likelihood moves with 60 points.
 
     ValueError for a grouping the unit cannot take, a method that is not the model's, a bad vc or x, robust with REML,
     with x, with Poisson or with logit, an outcome not 0/1 for logit, or fewer than 2 groups."""
@@ -610,7 +610,7 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str | None = None, vc: s
             tests = {"error": str(err)}
     return {"id": e["id"], "unit": s["unit"], "model": s["model"], "n": int(keep.sum()), "no_group": int((~keep).sum()),
             "slope": slope, "fe": bool(d.get("nFe")), "group": group, "plural": ctx.group_label(group, True),
-            "method": method, "vc": vc, "tests": tests, "alpha": r.get("alpha"),
+            "method": method, "vc": vc, "tests": tests, "alpha": r.get("alpha"), "quad_gap": r.get("quad_gap"),
             "terms": [{**t, "b": r["b"][j], "se": r["se"][j], "p": r["p"][j], "b_ols": float(b0[j]),
                        "b_fe": fr["b_fe"][j], "se_fe": fr["se_fe"][j]}
                       for j, t in enumerate([{"key": "_cons", "tf": "none", "role": "const"}, *terms])],
@@ -1140,7 +1140,11 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     value left out (their dummy would run off); for ologit, brant: Brant's parallel-lines test (anora.stats.ordered.brant,
     Stata's brant), joint over every column (fixed-effect dummies too, fe then True) and per term (each row's brant),
     or {error} when a binary split cannot be fitted. Not logged. ValueError for a Poisson test, a bad link, an outcome
-    outside 0 to 1 (for probit, not 0/1; ordered: not 3 to ORDERED_MAX values), separation, or one cluster left."""
+    outside 0 to 1 (for probit, not 0/1; ordered: not 3 to ORDERED_MAX values), separation, or one cluster left.
+    link "firth": Firth's penalized logit of a 0/1 outcome (anora.stats.logit.fit_firth, R's logistf), finite under
+    separation, so no group is left out: b with logistf's model-based SEs whatever the test's, p from penalized
+    likelihood-ratio tests, lo and hi the profile 95% interval, odds; ame and pseudo_r2 None; separated: whether a
+    plain logit would have no finite fit."""
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the logit refit is of an OLS test of a 0/1 outcome; this test is Poisson")
@@ -1149,8 +1153,8 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
     yv = np.asarray(d["y"], dtype=np.float64)[:n]
     cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
-    if link not in ("logit", "probit", "ologit", "oprobit"):
-        raise ValueError("link: logit, probit, ologit or oprobit")
+    if link not in ("logit", "probit", "ologit", "oprobit", "firth"):
+        raise ValueError("link: logit, probit, ologit, oprobit or firth")
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     nt = len(terms)
     if link in ("ologit", "oprobit"):
@@ -1159,6 +1163,8 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
         raise ValueError("a probit is of an outcome that is 0 or 1 in every unit" if link == "probit"
                          else "a logit is of an outcome that is 0 or 1, or a share from 0 to 1, in every unit")
     frac = not np.isin(yv, (0.0, 1.0)).all()           # shares strictly between 0 and 1: a fractional logit
+    if link == "firth":
+        return _firth(e, d, b, V, X, yv, terms)
     if frac and link == "probit":
         raise ValueError("a probit is of an outcome that is 0 or 1 in every unit; a share is refitted as a fractional logit")
     X, yv, cl, dropped = _flat_groups_out(X, yv, cl, nt)
@@ -1171,6 +1177,21 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": dropped, "fe": bool(d.get("nFe")), "se": s.get("se"),
             "clustered": d["cl"] is not None, "share": float(np.mean(yv)), "terms": rows, "frac": frac, "link": link,
             "pseudo_r2": None if frac else 1 - r["ll"] / r["ll0"]}
+
+
+def _firth(e: dict, d: dict, b, V, X, yv, terms: list[dict]) -> dict:
+    """logit_of's Firth branch (link firth), on the test's refitted data: every unit kept (the estimates are finite)."""
+    from anora.stats.logit import fit_firth, separated
+    s = e["spec"]
+    nt = len(terms)
+    r = fit_firth(X, yv, range(1, 1 + nt))
+    bl = np.asarray(r["b"])
+    rows = _beside(terms, b, V, bl, np.asarray(r["V"]), "lpm")
+    for j, (row, t) in enumerate(zip(rows, r["tests"], strict=True), start=1):
+        row.update(p=t["p"], lo=t["lo"], hi=t["hi"], odds=float(np.exp(bl[j])), ame=None, ame_se=None)
+    return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": 0, "fe": bool(d.get("nFe")), "se": s.get("se"),
+            "clustered": False, "share": float(np.mean(yv)), "terms": rows, "frac": False, "link": "firth",
+            "pseudo_r2": None, "separated": separated(X, yv)}
 
 
 def _ordered(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict], link: str) -> dict:

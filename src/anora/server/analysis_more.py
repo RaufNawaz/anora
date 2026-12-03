@@ -28,7 +28,7 @@
                                          {id, unit, n, q, df, fe, clustered, terms: [{key, tf, role, ols, b, se, p,
                                          lo, hi}]}: an OLS test as a quantile regression at q (R's rq, se "ker");
                                          422 for q outside 0.05 to 0.95, 409 for Poisson
-    GET  /api/analyses/{id}/logit[?link=probit|ologit|oprobit]   an OLS test of a 0/1 outcome refitted as a logit
+    GET  /api/analyses/{id}/logit[?link=probit|ologit|oprobit|firth]   an OLS test of a 0/1 outcome refitted as a logit
                                          (odds ratios, AMEs) or a probit, or of 3 to 10 ordered values as an ordered
                                          logit or probit; 422 for a bad link
     GET  /api/analyses/{id}/negbin       a Poisson test refitted as negative binomial (NB2, Stata's nbreg)
@@ -398,8 +398,8 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
     def logit(id_: str, link: str = "logit"):
         """An OLS test of a 0/1 outcome refitted as a logit or probit, or of 3 to 10 ordered values as an ordered one."""
         e, ctx = current(id_)
-        if link not in ("logit", "probit", "ologit", "oprobit"):
-            raise HTTPException(422, detail="link: logit, probit, ologit or oprobit")
+        if link not in ("logit", "probit", "ologit", "oprobit", "firth"):
+            raise HTTPException(422, detail="link: logit, probit, ologit, oprobit or firth")
         return refit(id_, e, ctx, more.logit_of, link)
 
     @app.get("/api/analyses/{id_}/lag")

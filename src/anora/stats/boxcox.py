@@ -27,7 +27,8 @@ def fit_boxcox(y, X) -> dict:
     (y near 1e6 at l = -3), which flattened the profile and moved theta and its SE; b and sigma are mapped back
     (y(l) = gm^l u(l) + (gm^l - 1) / l). theta's SE from the profile's second difference with step 1e-3 max(1, |l|)
     (1e-4 left rounding of 1e-5 in it). ValueError for a y not all positive or constant, X's first column not the
-    constant, or a rank-deficient X."""
+    constant, a rank-deficient X, variables that fit y(theta) exactly (the likelihood is unbounded there), or y so
+    far from 1 that gm^theta is not a finite number."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     n, p = X.shape
@@ -59,9 +60,13 @@ def fit_boxcox(y, X) -> dict:
     se = float(1 / np.sqrt(-d2)) if d2 < 0 and not at_bound else None
     w = _transform(u, lam)
     k = np.exp(lam * lg)                               # gm^l
+    if not np.isfinite(k) or k == 0:
+        raise ValueError("the outcome's scale raised to theta is beyond floating point; rescale it")
     b = k * np.linalg.solve(R, Q.T @ w)
     b[0] += lg if lam == 0 else np.expm1(lam * lg) / lam
     e = w - Q @ (Q.T @ w)
+    if e @ e <= 1e-12 * float(np.sum((w - w.mean()) ** 2)):   # R² 1 to rounding: every number would be rounding
+        raise ValueError("the variables fit the transformed outcome exactly, so its power is not identified")
     z = float(norm.ppf(0.975))
     tests = []
     for t in (-1.0, 0.0, 1.0):
