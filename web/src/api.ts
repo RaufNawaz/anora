@@ -332,6 +332,7 @@ export const api = {
     get<Permutation>(`/api/analyses/${id}/permutation?x=${x}${within ? `&within=${encodeURIComponent(within)}` : ""}`),
   sensitivity: (id: TestId) => get<Sensitivity>(`/api/analyses/${id}/sensitivity`),
   quantile: (id: TestId, q: number) => get<Quantile>(`/api/analyses/${id}/quantile?q=${q}`),
+  compare: (id: TestId, other: TestId, x: number, std: number) => get<Compare>(`/api/analyses/${id}/compare?with=${encodeURIComponent(String(other))}&x=${x}&std=${std}`),
   spline: (id: TestId, x: number, knots: number) => get<Spline>(`/api/analyses/${id}/spline?x=${x}&knots=${knots}`),
   equivalence: (id: TestId, x: number, std: number) => get<Equivalence>(`/api/analyses/${id}/equivalence?x=${x}&std=${std}`),
   lincom: (id: TestId, w: number[]) => get<Lincom>(`/api/analyses/${id}/lincom?w=${w.join(",")}`),
@@ -678,6 +679,12 @@ export interface Interaction {
 export interface Joint {
   id: TestId; unit: string; n: number; model: "ols" | "poisson"; terms: { key: string; tf: string; role: "x" | "c" }[];
   pick: number[]; stat: number | null; df: number[]; p: number | null; few: boolean;
+}
+/** GET /api/analyses/{id}/compare: one coefficient in two tests, their difference under the joint covariance (suest). */
+export interface Compare {
+  id: TestId; with: TestId; unit: string; model: "ols" | "poisson"; key: string; tf: string; x: number; n_a: number; n_b: number; n_both: number;
+  G: number; cluster: string | null; a: { b: number; se: number }; b: { b: number; se: number }; diff: number; se: number; z: number | null;
+  p: number | null; lo: number | null; hi: number | null; std: number; bound: number | null; p_tost: number | null; lo90: number | null; hi90: number | null;
 }
 /** GET /api/analyses/{id}/spline: x as a restricted cubic spline, tests of linearity and of any association, the curve. */
 export interface Spline {

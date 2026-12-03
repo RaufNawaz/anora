@@ -100,10 +100,14 @@ class Blind:
             return msg.format("every variable at the unit, the planned outcomes among them,")
         if len(parts) == 4 and parts[1] == "analyses" and parts[3] in ("units", "every-unit", "curve", "curve.csv", "lm", "diagnostics",
                                                                    "predictions", "sensitivity", "wildboot", "avplot", "dfbeta", "predictive",
-                                                                   "dispersion", "correlogram", "dominance", "regimes", "lincom", "equivalence", "spline", "joint", "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code", "quantile", "residual-lisa", "gwr"):
+                                                                   "dispersion", "correlogram", "dominance", "regimes", "lincom", "equivalence", "compare", "spline", "joint", "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code", "quantile", "residual-lisa", "gwr"):
             key = parse_id(parts[2])
             e = next((x for x in read_log(self.root) if x.get("id") == key), None)
             asked = set() if e is None else _keys(e["spec"])
+            if parts[3] == "compare":                  # the other test's variables too
+                other = parse_id((query or {}).get("with", ""))
+                o = next((x for x in read_log(self.root) if x.get("id") == other), None)
+                asked |= set() if o is None else _keys(o["spec"])
             if parts[3] == "iv":                       # the instruments are named by the query, not the test
                 asked |= {k for k in (query or {}).get("z", "").split(",") if k}
                 if blinded and "composite" in asked:

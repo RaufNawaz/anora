@@ -1403,6 +1403,96 @@ def equivalence_of(ctx: Context, e: dict, x: int = 0, std: float = 0.1, bound: f
             "lo": lo, "hi": hi}
 
 
+def _scores(ctx: Context, s: dict):
+    """A test refitted: (its data, X, each unit's score residual, the bread X'X or X'WX for Poisson, b)."""
+    d, pois, F, b, _ = _refit(ctx, s)
+    n = d["n"]
+    X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
+    y = np.asarray(d["y"], dtype=np.float64)[:n]
+    if pois:
+        mu = np.asarray(F["fitted"], dtype=np.float64)[:n]
+        return d, X, y - mu, X.T @ (X * mu[:, None]), b
+    return d, X, y - X @ b, X.T @ X, b
+
+
+def compare_of(ctx: Context, e: dict, other: dict, x: int = 0, std: float = 0.1) -> dict:
+    """Is test e's x-th explanatory variable's coefficient the same in test other (a robustness specification: other
+    controls, fixed effects, sample)? Both fits' covariance together, as Stata's suest: each unit's scores
+    stacked (zero where a unit is outside a fit's sample), summed over the clusters both tests share (else each
+    unit alone), (B^-1 M B^-1) G / (G - 1), so the two estimates' dependence on the same units is counted. The
+    difference with its z test and 95% interval, and two one-sided tests that it lies inside ±bound (std standard
+    deviations of e's outcome per standard deviation of x; for Poisson std on the log of the expected count per
+    SD), as the formal comparison of specifications recommends instead of judging by eye. Not logged. ValueError
+    for tests at different units, of different models or outcomes, a variable the other test lacks, or a fit that
+    fails."""
+    from scipy.stats import norm
+    s, o = e["spec"], other["spec"]
+    if not 0 <= x < len(s["x"]):
+        raise ValueError(f"x: one of the test's explanatory variables, numbered 0 to {len(s['x']) - 1}")
+    if not (math.isfinite(std) and std > 0):
+        raise ValueError("std: a positive number")
+    if e["id"] == other["id"]:
+        raise ValueError("choose a different test to compare with")
+    if s["unit"] != o["unit"]:
+        raise ValueError(f"test #{other['id']} is at another unit; suest-style comparison needs the same units")
+    if s["model"] != o["model"]:
+        raise ValueError(f"test #{other['id']} is {o['model']} and this one {s['model']}: their coefficients are on different scales")
+    if (s["y"]["key"], s["y"]["tf"]) != (o["y"]["key"], o["y"]["tf"]):
+        raise ValueError(f"test #{other['id']} has another outcome; compare tests of the same outcome")
+    v = s["x"][x]
+    terms_o = [(t["key"], t["tf"]) for role in ("x", "c") for t in o[role]]
+    if (v["key"], v["tf"]) not in terms_o:
+        raise ValueError(f"test #{other['id']} does not have {v['key']} ({v['tf']}) among its variables")
+    ja, jb = 1 + x, 1 + terms_o.index((v["key"], v["tf"]))
+    da, Xa, ua, Ba, ba = _scores(ctx, s)
+    db, Xb, ub, Bb, bb = _scores(ctx, o)
+    ia, ib = [int(i) for i in da["idx"]][:da["n"]], [int(i) for i in db["idx"]][:db["n"]]
+    units = sorted(set(ia) | set(ib))
+    row = {u: r for r, u in enumerate(units)}
+    ka, kb = Xa.shape[1], Xb.shape[1]
+    S = np.zeros((len(units), ka + kb))
+    S[[row[u] for u in ia], :ka] = Xa * ua[:, None]
+    S[[row[u] for u in ib], ka:] = Xb * ub[:, None]
+    same = s.get("se") == o.get("se") and str(s.get("se", "")).startswith("cl_")
+    if same:
+        lab: dict[int, object] = {}
+        for d_, idx in ((da, ia), (db, ib)):
+            lab.update(zip(idx, list(d_["cl"])[:len(idx)], strict=True))
+        _, gi = np.unique(np.asarray([str(lab[u]) for u in units]), return_inverse=True)
+    else:
+        gi = np.arange(len(units))
+    G = int(gi.max()) + 1
+    if G < 2:
+        raise ValueError("one cluster: the two fits' joint covariance needs at least two")
+    Sg = np.zeros((G, ka + kb))
+    np.add.at(Sg, gi, S)
+    Binv = np.zeros((ka + kb, ka + kb))
+    Binv[:ka, :ka], Binv[ka:, ka:] = np.linalg.inv(Ba), np.linalg.inv(Bb)
+    V = Binv @ (Sg.T @ Sg) @ Binv * G / (G - 1)
+    c = np.zeros(ka + kb)
+    c[ja], c[ka + jb] = 1.0, -1.0
+    diff, se = float(ba[ja] - bb[jb]), float(np.sqrt(max(c @ V @ c, 0.0)))
+    pois = s["model"] == "poisson"
+    xs = float(np.std(Xa[:, ja], ddof=1))
+    ys = 1.0 if pois else float(np.std(np.asarray(da["y"], dtype=np.float64)[:da["n"]], ddof=1))
+    bound = std * ys / xs if xs > 0 and ys > 0 else None
+    z = p = lo = hi = p_tost = lo90 = hi90 = None
+    if se > 0:
+        z = diff / se
+        p = float(2 * norm.sf(abs(z)))
+        lo, hi = diff - 1.959963984540054 * se, diff + 1.959963984540054 * se
+        lo90, hi90 = diff - 1.6448536269514722 * se, diff + 1.6448536269514722 * se
+        if bound is not None:
+            p_tost = max(float(norm.sf((diff + bound) / se)), float(norm.sf((bound - diff) / se)))
+    return {"id": e["id"], "with": other["id"], "unit": s["unit"], "model": s["model"], "key": v["key"], "tf": v["tf"],
+            "x": x, "n_a": da["n"], "n_b": db["n"], "n_both": len(set(ia) & set(ib)), "G": G,
+            "cluster": s["se"] if same else None,
+            "a": {"b": float(ba[ja]), "se": float(np.sqrt(max(V[ja, ja], 0.0)))},
+            "b": {"b": float(bb[jb]), "se": float(np.sqrt(max(V[ka + jb, ka + jb], 0.0)))},
+            "diff": diff, "se": se, "z": z, "p": p, "lo": lo, "hi": hi, "std": std, "bound": bound, "p_tost": p_tost,
+            "lo90": lo90, "hi90": hi90}
+
+
 def std_resid(resid: list) -> list:
     """Each residual over their standard deviation, as the viewer's residual map colours them."""
     n = len(resid)

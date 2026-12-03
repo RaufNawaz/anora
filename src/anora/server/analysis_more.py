@@ -52,6 +52,9 @@
                                          inside the bounds; 422 for a bad x or bound
     GET  /api/analyses/{id}/spline?x=0&knots=4  x as a restricted cubic spline (rms's rcs): Wald tests of
                                          linearity and of any association, the curve; 422 for a bad x or knots
+    GET  /api/analyses/{id}/compare?with=ID&x=0[&std=0.1]  the difference of x's coefficient between two tests
+                                         of the same unit, model and outcome under their joint covariance (as
+                                         suest), and TOST that it is inside ±bound; 422 for a bad x or std
     GET  /api/analyses/{id}/lincom?w=1,-1
                                          {id, unit, n, model, terms, w, est, se, stat, df, p, few, lo, hi}: a weighted
                                          sum of the coefficients (w over the explanatory variables then the
@@ -111,7 +114,7 @@ import math
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
@@ -482,6 +485,17 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail="x: one of the test's explanatory variables, from 0; knots: 3, 4 or 5")
         try:
             return _json(more.spline_of(ctx, e, x, knots))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/compare")
+    def compare(id_: str, with_: Annotated[str, Query(alias="with")], x: int = 0, std: float = 0.1):
+        e, ctx = current(id_)
+        o, _ = current(with_)
+        if not 0 <= x < len(e["spec"]["x"]) or not (math.isfinite(std) and std > 0):
+            raise HTTPException(422, detail="x: one of the test's explanatory variables, from 0; std: a positive number")
+        try:
+            return _json(more.compare_of(ctx, e, o, x, std))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

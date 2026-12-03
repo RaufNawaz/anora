@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -1469,6 +1469,70 @@ export function QuantilePart(props: { e: Entry; label: (key: string) => string }
 
 /** Two of a test's coefficients compared, their difference or sum with its standard error under the test's own
  * covariance (GET /api/analyses/{id}/lincom; Stata's lincom), on request. */
+/** One coefficient in this test and another (a robustness specification), compared formally (GET /api/analyses/{id}/compare). */
+export function ComparePart(props: { e: Entry; others: Entry[]; label: (key: string) => string }) {
+  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
+  const s = props.e.spec;
+  const [x, setX] = useState(0);
+  const [other, setOther] = useState<TestId | "">("");
+  const [std, setStd] = useState(0.1);
+  const [d, setD] = useState<Compare | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setX(0); setOther(""); }, [props.e.id]);
+  const v = s.x[x];
+  const fits = props.others.filter((o) => o.id !== props.e.id && !o.error && o.unit === props.e.unit && o.spec.model === s.model
+    && o.spec.y?.key === s.y?.key && o.spec.y?.tf === s.y?.tf && v != null && [...o.spec.x, ...o.spec.c].some((t) => t.key === v.key && t.tf === v.tf));
+  const pick = fits.some((o) => o.id === other) ? other : fits[0]?.id ?? "";
+  if (!fits.length) return null;
+  const reset = () => { asked.current++; setD(null); setError(null); setBusy(false); };
+  const load = () => {
+    if (pick === "") return;
+    setBusy(true);
+    setError(null);
+    const ask = ++asked.current;
+    api.compare(props.e.id, pick, x, std).then((r) => { if (ask === asked.current) setD(r); })
+      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
+  };
+  const pois = s.model === "poisson";
+  const name = d ? termName(props.label(d.key), d.tf) : "";
+  return (
+    <>
+      <div className="cj-actions">
+        <span>Compare</span>
+        {s.x.length > 1 && (
+          <select className="cj-tf" value={x} aria-label="Coefficient" disabled={busy} onChange={(ev) => { setX(Number(ev.target.value)); reset(); }}>
+            {s.x.map((t, i) => <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
+          </select>
+        )}
+        <span>with test</span>
+        <select className="cj-tf" value={String(pick)} aria-label="The other test" disabled={busy}
+          onChange={(ev) => { setOther(fits.find((o) => String(o.id) === ev.target.value)?.id ?? ""); reset(); }}>
+          {fits.map((o) => <option key={o.id} value={String(o.id)}>#{o.id}{o.statement ? `: ${o.statement.slice(0, 50)}` : ""}</option>)}
+        </select>
+        <select className="cj-tf" value={std} aria-label="Smallest difference of interest" disabled={busy} onChange={(ev) => { setStd(Number(ev.target.value)); reset(); }}>
+          {[0.05, 0.1, 0.2].map((w) => <option key={w} value={w}>same within ±{w} {pois ? "on the log of the expected count" : "SD of the outcome"} per SD</option>)}
+        </select>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Comparing…" : "Compare the coefficients"}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && d.se === 0 && (
+        <p className="note">The coefficient of {name} is {fn(d.a.b, 3)} in both tests: they fit the same model to the same units (differing only in
+          their standard errors, say), so there is nothing to compare. Not logged.</p>
+      )}
+      {d && !error && d.se > 0 && (
+        <p className="note">The coefficient of {name} is {fn(d.a.b, 3)} here and {fn(d.b.b, 3)} in test #{d.with}: a difference of {fn(d.diff, 3)} (se {fn(d.se, 3)}
+          {d.lo != null && d.hi != null ? `, 95% interval ${fn(d.lo, 3)} to ${fn(d.hi, 3)}` : ""}), p {fp(d.p)} against its being 0.
+          {" "}Both fits’ covariance is estimated together, as Stata’s suest, over {count(d.n_a)} and {count(d.n_b)} units ({count(d.n_both)} in both),
+          {d.cluster ? ` clustered as both tests are (${count(d.G)} clusters)` : " each unit on its own"}, so the two estimates’ dependence on the same units is
+          counted; the standard errors here are suest’s, not the tests’ own.{d.p_tost != null && d.bound != null
+            ? ` That the difference lies within ±${fn(d.bound, 3)} (two one-sided tests): p ${fp(d.p_tost)}${d.p_tost < 0.05 ? ", so the two specifications agree to within that" : ", so agreement to within that is not shown"}.`
+            : ""} Similar-looking coefficients are not by themselves evidence that a result is robust (Lu and White 2014). Not logged.</p>
+      )}
+    </>
+  );
+}
+
 /** A test's variable as a restricted cubic spline: is the relation linear? (GET /api/analyses/{id}/spline; rms's rcs). */
 export function SplinePart(props: { e: Entry; label: (key: string) => string }) {
   const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped

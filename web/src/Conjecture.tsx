@@ -175,7 +175,7 @@ export function ConjectureSheet(props: {
                   void loadLog().then(() => open(id));
                 }} />)}
           {view === "result" && entry && vars && log && (
-            <ResultCard entry={entry} vars={vars} m={log.m} tools={tools} fresh={fresh === entry.id}
+            <ResultCard entry={entry} vars={vars} m={log.m} others={log.entries} tools={tools} fresh={fresh === entry.id}
               announce={props.announce} onChanged={() => void loadLog()} onOpen={(id) => { setFresh(null); open(id); }}
               mapped={props.mapped} onMap={props.onMap} onKinds={props.onKinds} action={action} />
           )}

@@ -180,8 +180,12 @@ def test_lm_tests_for_spatial_dependence(client):
     from anora.api import Refused, open_project
     with pytest.raises(Refused, match="welfare is blinded"):
         open_project(root).iv(j, 0, "welfare")
+    # nor through the other test of a comparison
+    assert c.get(f"/api/analyses/{j}/compare?with={i}").status_code == 403
+    with pytest.raises(Refused, match="blinded"):
+        open_project(root).compare(j, i)
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dfbeta", "predictive", "dispersion",
-                 "correlogram", "dominance", "regimes", "lincom", "equivalence", "spline", "quantile", "residual-lisa", "gwr", "joint",
+                 "correlogram", "dominance", "regimes", "lincom", "equivalence", "compare", "spline", "quantile", "residual-lisa", "gwr", "joint",
                  "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
@@ -416,6 +420,49 @@ def test_predictive_press_and_block_cv(built):
     assert more.predictive_of(ctx, {"id": "o", "spec": s})["block"] is None
     with pytest.raises(ValueError):
         more.predictive_of(ctx, {"id": "o", "spec": s}, "nowhere")
+
+
+@pytest.mark.parametrize("model", ["ols", "poisson"])
+def test_compare_matches_a_stacked_fit(built, model):
+    """suest's covariance of two fits is the clustered (by unit) covariance of the two stacked as one fit."""
+    import statsmodels.api as sm
+    from scipy.linalg import block_diag
+    ctx = project_context_for(built)
+    if model == "ols":
+        a = sp.spec()
+        o = sp.spec(c=[], se="classical")
+    else:
+        kw = {"model": "poisson", "y": {"key": "n_shrines", "tf": "none"}, "x": [{"key": "lights", "tf": "none", "sign": "+"}]}
+        a = sp.spec(**kw, c=[])
+        o = sp.spec(**kw, c=[{"key": "welfare", "tf": "none"}])
+    r = more.compare_of(ctx, {"id": "a", "spec": a}, {"id": "b", "spec": o}, 0, 0.1)
+    ca, cb = cj_data(ctx, a, a["unit"]), cj_data(ctx, o, o["unit"])
+    Xa, Xb = np.column_stack(ca["X"]), np.column_stack(cb["X"])
+    y = np.r_[np.asarray(ca["y"]), np.asarray(cb["y"])]
+    X = block_diag(Xa, Xb)
+    groups = np.r_[[int(i) for i in ca["idx"]], [int(i) for i in cb["idx"]]]
+    kw = {"cov_type": "cluster", "cov_kwds": {"groups": groups, "use_correction": False}}
+    fit = (sm.OLS(y, X).fit(**kw) if model == "ols" else sm.GLM(y, X, family=sm.families.Poisson()).fit(**kw))
+    G = len(set(groups))
+    c = np.zeros(X.shape[1])
+    c[1], c[Xa.shape[1] + 1] = 1, -1
+    assert r["diff"] == pytest.approx(float(c @ fit.params), rel=1e-6)
+    assert r["se"] == pytest.approx(float(np.sqrt(c @ fit.cov_params() @ c * G / (G - 1))), rel=1e-5)
+    assert r["G"] == G and r["cluster"] is None and r["n_both"] == len(set(ca["idx"]) & set(cb["idx"]))
+    assert r["p_tost"] is None or 0 <= r["p_tost"] <= 1
+    if model == "ols":                                         # both clustered alike: summed over their clusters
+        cl = f"cl_{sp.TOP_KEY}"
+        rc = more.compare_of(ctx, {"id": "a", "spec": sp.spec(se=cl)}, {"id": "b", "spec": sp.spec(c=[], se=cl)}, 0, 0.1)
+        lab = np.r_[list(ca["cl"] if ca["cl"] is not None else cj_data(ctx, sp.spec(se=cl), a["unit"])["cl"]),
+                    list(cj_data(ctx, sp.spec(c=[], se=cl), a["unit"])["cl"])]
+        fc = sm.OLS(y, X).fit(cov_type="cluster", cov_kwds={"groups": np.unique(lab.astype(str), return_inverse=True)[1],
+                                                           "use_correction": False})
+        Gc = len(set(lab.astype(str)))
+        assert rc["cluster"] == cl and rc["G"] == Gc
+        assert rc["se"] == pytest.approx(float(np.sqrt(c @ fc.cov_params() @ c * Gc / (Gc - 1))), rel=1e-5)
+    for bad in ({"id": "a", "spec": a}, {"id": "c", "spec": sp.spec(model="poisson" if model == "ols" else "ols")}):
+        with pytest.raises(ValueError):
+            more.compare_of(ctx, {"id": "a", "spec": a}, bad, 0, 0.1)
 
 
 def test_dfbeta_matches_statsmodels(built):
