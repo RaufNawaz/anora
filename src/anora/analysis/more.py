@@ -707,6 +707,20 @@ def _live_fe(X, nt):
     return X[:, list(range(1 + nt)) + fe]
 
 
+def _whole_groups(X, nt, *masks) -> np.ndarray:
+    """With fixed effects (dummies after the constant and nt terms), False for the units of each group whose units
+    all satisfy one of the masks (a group all censored at one limit, say: its dummy would run off); else True."""
+    keep = np.ones(X.shape[0], dtype=bool)
+    if X.shape[1] <= 1 + nt:
+        return keep
+    g = np.zeros(X.shape[0], dtype=np.int64)
+    for j in range(1 + nt, X.shape[1]):
+        g[X[:, j] == 1] = j
+    for mk in masks:
+        keep &= (np.bincount(g, weights=~mk, minlength=X.shape[1]) > 0)[g]
+    return keep
+
+
 def _flat_groups_out(X, yv, cl, nt):
     """With fixed effects, leave out the units of the groups where a 0-to-1 outcome is all 0 or all 1 (their dummy
     would run off, as Stata's logit drops them). Returns (X, yv, cl, how many units left out)."""
@@ -729,7 +743,8 @@ def hurdle_of(ctx: Context, e: dict) -> dict:
     has any count, and a zero-truncated Poisson (anora.stats.hurdle) of the positive counts, both with the test's
     variables, exposure (the count part), fixed effects and kind of standard errors (robust or clustered): each
     term's Poisson coefficient beside its count-part and any-count coefficients. With fixed effects the any-count
-    logit leaves out the groups with no zero or no positive count, and the count part the groups with none positive.
+    logit leaves out the groups with no zero or no positive count, and the count part the groups with none positive
+    or whose positive counts are all 1 (dropped_count). Refused when every positive count is 1.
     The two parts' log likelihoods add up to the hurdle's, so AIC is given beside Poisson's when no unit is left out.
     Not logged. ValueError for an OLS test, no zeros, or a part that cannot be fitted."""
     from scipy.special import gammaln
@@ -752,8 +767,14 @@ def hurdle_of(ctx: Context, e: dict) -> dict:
     Xz, yz, clz, dropped = _flat_groups_out(X, any_y, cl, nt)
     rz = fit_logit(Xz, yz, clz, robust=True)
     pos = y > 0
-    Xp = _live_fe(X[pos], nt)
-    rc = fit_truncated_poisson(Xp, y[pos], None if off is None else off[pos], None if cl is None else cl[pos])
+    if y[pos].max() == 1:
+        raise ValueError("every positive count is 1, so there is no 'how many' to fit; the logit of any count is the model")
+    Xp, yp = X[pos], y[pos]
+    keep = _whole_groups(Xp, nt, yp == 1)              # a group whose counts are all 1: its dummy runs off
+    dropped_count = int((~keep).sum())
+    Xp = _live_fe(Xp[keep], nt)
+    rc = fit_truncated_poisson(Xp, yp[keep], None if off is None else off[pos][keep],
+                               None if cl is None else cl[pos][keep])
     gz, Vz, bc, Vc = (np.asarray(r[key]) for r in (rz, rc) for key in ("b", "V"))
 
     def sp(v, var):
@@ -769,9 +790,9 @@ def hurdle_of(ctx: Context, e: dict) -> dict:
     ll_p = float((y * np.log(mu0) - mu0 - gammaln(y + 1)).sum())
     ll = rz["ll"] + rc["ll"]
     return {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "clustered": cl is not None,
-            "zeros": zeros, "positive": int(pos.sum()), "dropped": dropped, "terms": rows,
+            "zeros": zeros, "positive": int(pos.sum()), "dropped": dropped, "dropped_count": dropped_count, "terms": rows,
             "aic_poisson": -2 * ll_p + 2 * X.shape[1],
-            "aic": None if dropped else -2 * ll + 2 * (Xz.shape[1] + Xp.shape[1])}
+            "aic": None if dropped or dropped_count else -2 * ll + 2 * (Xz.shape[1] + Xp.shape[1])}
 
 
 def logit_of(ctx: Context, e: dict) -> dict:
@@ -816,9 +837,9 @@ def tobit_of(ctx: Context, e: dict, limits: str = "lower") -> dict:
     outcome censored at its lowest value in the sample (limits "lower"), its highest ("upper") or both, with the same
     variables, fixed effects (as dummies) and kind of standard errors: each term's OLS coefficient beside the
     latent one and its average slope of E[y | x] (margins, dydx(*) predict(ystar(L, U))), sigma, and how many units
-    sit at each limit. Not logged. ValueError for a Poisson test, bad limits, fewer than two units at a limit, or a
-    fit that fails."""
-    from scipy.stats import norm
+    sit at each limit; p from t with n - k or G - 1 degrees of freedom, as Stata's tobit. With fixed effects, the
+    groups whose units all sit at one limit are left out (dropped says how many units). Not logged. ValueError for
+    a Poisson test, bad limits, fewer than two units at a limit, or a fit that fails."""
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the Tobit refit is of an OLS test; this test is Poisson")
@@ -833,17 +854,27 @@ def tobit_of(ctx: Context, e: dict, limits: str = "lower") -> dict:
     for side, v in (("lowest", lower), ("highest", upper)):
         if v is not None and int((yv == v).sum()) < 2:
             raise ValueError(f"one unit has the {side} value ({v:g}), so nothing piles up there to be censored")
-    r = fit_tobit(X, yv, lower, upper, None if d["cl"] is None else np.asarray(d["cl"])[:n],
-                  robust=s.get("se") != "classical")
+    nt = len(s["x"]) + len(s["c"])
+    cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
+    keep = _whole_groups(X, nt, *[yv == v for v in (lower, upper) if v is not None])
+    dropped = int((~keep).sum())
+    if dropped:                                        # a fixed-effect group all at one limit: its dummy runs off
+        if not keep.any():
+            raise ValueError("every fixed-effect group lies wholly at a limit")
+        X, yv, cl = _live_fe(X[keep], nt), yv[keep], None if cl is None else cl[keep]
+    r = fit_tobit(X, yv, lower, upper, cl, robust=s.get("se") != "classical")
+    from scipy.stats import t as tdist
+    df = (len(np.unique(cl)) - 1) if cl is not None else len(yv) - X.shape[1]
     bt, Vt = np.asarray(r["b"]), np.asarray(r["V"])
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     rows = []
     for j, t in enumerate(terms, start=1):
         se = float(np.sqrt(max(Vt[j, j], 0.0)))
         rows.append({**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": float(bt[j]), "se": se,
-                     "p": float(2 * norm.sf(abs(bt[j] / se))) if se > 0 else None,
+                     "p": float(2 * tdist.sf(abs(bt[j] / se), df)) if se > 0 else None,
                      "ame": r["ame"][j], "ame_se": r["ame_se"][j]})
-    return {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "se": s.get("se"),
+    return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": dropped, "df": df, "fe": bool(d.get("nFe")),
+            "se": s.get("se"),
             "clustered": d["cl"] is not None, "lower": lower, "upper": upper, "n_lower": r["n_lower"],
             "n_upper": r["n_upper"], "sigma": r["sigma"], "se_sigma": r["se_sigma"], "p_between": r["p_between"],
             "terms": rows}

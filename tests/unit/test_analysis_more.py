@@ -452,6 +452,12 @@ def test_poisson_dispersion(built):
     assert hu["aic"] == pytest.approx(-2 * (lg.llf + tp["ll"]) + 2 * 2 * Xh.shape[1], rel=1e-8)
     with pytest.raises(ValueError, match="OLS"):
         more.hurdle_of(ctx, {"id": "o", "spec": sp.spec()})
+    more.cj_data = lambda *a, **k: {**real(*a, **k), "y": np.minimum(yh, 1.0)}
+    try:
+        with pytest.raises(ValueError, match="every positive count is 1"):
+            more.hurdle_of(ctx, {"id": "p", "spec": s})
+    finally:
+        more.cj_data = real
     with pytest.raises(ValueError, match="inflate"):
         more.zip_of(ctx, {"id": "p", "spec": s}, inflate="x")
 
@@ -908,6 +914,17 @@ def test_tobit_refit_of_a_piled_outcome(built, se, monkeypatch):
     assert r["n_lower"] == int((y == y.min()).sum()) and abs(t["ame"]) < abs(t["b"])
     with pytest.raises(ValueError, match="limits"):
         more.tobit_of(ctx, {"id": "t", "spec": s}, "middle")
+    sf = {**s, "fe": sp.TOP_KEY}                         # one province wholly at the lower limit: left out
+    cf = real(ctx, sf, sf["unit"])
+    Xf = np.column_stack(cf["X"])
+    whole = Xf[:, 3] == 1                              # P2: columns constant, b, then the dummies of P1 and P2
+    yf = y.copy()
+    yf[whole] = y.min()
+    monkeypatch.setattr(more, "cj_data", lambda *a, **k: {**real(*a, **k), "y": yf})
+    rf = more.tobit_of(ctx, {"id": "t", "spec": sf})
+    ff = fit_tobit(np.delete(Xf[~whole], 3, axis=1), yf[~whole], float(y.min()), None, robust=se != "classical")
+    assert rf["dropped"] == int(whole.sum()) and rf["n"] == int((~whole).sum())
+    assert rf["terms"][0]["b"] == pytest.approx(ff["b"][1], rel=1e-10) and rf["df"] == rf["n"] - 3   # constant, b, P1
     with pytest.raises(ValueError, match="Poisson"):
         more.tobit_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
 

@@ -573,7 +573,7 @@ export interface Quantile {
 }
 /** GET /api/analyses/{id}/hurdle: a Poisson test refitted as a hurdle model (pscl's hurdle). */
 export interface Hurdle {
-  id: TestId; unit: string; n: number; fe: boolean; clustered: boolean; zeros: number; positive: number; dropped: number;
+  id: TestId; unit: string; n: number; fe: boolean; clustered: boolean; zeros: number; positive: number; dropped: number; dropped_count: number;
   terms: { key: string; tf: string; role: "x" | "c"; b_poisson: number; se_poisson: number; b: number; se: number; p: number | null;
     g: number; se_g: number; p_g: number | null }[];
   aic_poisson: number; aic: number | null;
@@ -619,7 +619,7 @@ export interface SpatialLag {
 }
 /** GET /api/analyses/{id}/tobit: an OLS test refitted as Tobit (Stata's tobit, R's survreg). */
 export interface Tobit {
-  id: TestId; unit: string; n: number; fe: boolean; se: string; clustered: boolean;
+  id: TestId; unit: string; n: number; dropped: number; df: number; fe: boolean; se: string; clustered: boolean;
   lower: number | null; upper: number | null; n_lower: number; n_upper: number; sigma: number; se_sigma: number; p_between: number;
   terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null; ame: number; ame_se: number }[];
 }

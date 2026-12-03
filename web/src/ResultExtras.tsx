@@ -599,7 +599,7 @@ export function HurdlePart(props: { e: Entry; label: (key: string) => string }) 
       </div>
       <p className="note">The test refitted as a hurdle model (as R’s pscl::hurdle): a logit of whether a unit has any count
         ({count(d.zeros)} of {count(d.n)} have none), and a zero-truncated Poisson of how many among the {count(d.positive)} that
-        have some{d.fe ? ", both with the fixed effects" : ""}{d.dropped > 0 ? `; the logit leaves out ${count(d.dropped)} units in groups with no zero or no positive count` : ""}.
+        have some{d.fe ? ", both with the fixed effects" : ""}{d.dropped > 0 ? `; the logit leaves out ${count(d.dropped)} units in groups with no zero or no positive count` : ""}{d.dropped_count > 0 ? `; the count part leaves out ${count(d.dropped_count)} units in groups whose counts are all 1` : ""}.
         Standard errors in parentheses {d.clustered ? "clustered" : "robust"} as the test’s are. A variable can go with whether there is
         any count and not with how many, or the reverse. {d.aic !== null ? `AIC ${fn(d.aic_poisson, 1)} for Poisson, ${fn(d.aic, 1)} for the hurdle (lower is better).` : ""} Not logged.</p>
     </>
@@ -930,11 +930,11 @@ export function TobitPart(props: { e: Entry; label: (key: string) => string }) {
         </table>
       </div>
       <p className="note">The test refitted as a Tobit model (as Stata’s tobit and R’s survreg){d.fe ? " with its fixed effects as dummies, which can bias a nonlinear model when the groups are small" : ""}:
-        the outcome is read as a normal latent value cut off at the limits, {at} of {count(d.n)} units. The latent coefficients are
+        the outcome is read as a normal latent value cut off at the limits, {at} of {count(d.n)} units{d.dropped > 0 ? ` (${count(d.dropped)} more left out, in fixed-effect groups lying wholly at a limit, whose dummies would run off)` : ""}. The latent coefficients are
         on that uncut value; the average slope is of the outcome itself (as margins, dydx(*) predict(ystar())), the latent coefficient
         times the average chance, {fn(d.p_between, 3)}, of a unit lying between the limits. σ = {fn(d.sigma, 3)} ({fn(d.se_sigma, 3)}).
         Standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical (the inverse information)" : "robust"} as the
-        test’s are. Tobit assumes normal errors with one variance; a pile of units at a value may be a choice rather than a cut. Not logged.</p>
+        test’s are, p from t with {d.df} degrees of freedom (as Stata’s tobit). Tobit assumes normal errors with one variance; a pile of units at a value may be a choice rather than a cut. Not logged.</p>
     </>
   );
 }
