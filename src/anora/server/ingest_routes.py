@@ -285,5 +285,5 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
             raise HTTPException(404, detail=f"dataset {key} has no layer: it is not imported or a check FAILed")
         df = pd.read_parquet(path, columns=["unit_id", column])
         have = {str(u): _f(v) for u, v in zip(df["unit_id"], df[column], strict=True)}
-        body = _json_bytes(jsonable_encoder({u: have.get(u) for u in ids}))
+        body = _json_bytes({u: have.get(u) for u in ids})   # str keys, float or None values: already JSON
         return tagged_response(request, (body, etag_of(body)), "application/json")
