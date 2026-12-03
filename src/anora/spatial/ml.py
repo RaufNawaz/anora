@@ -15,7 +15,7 @@ import scipy.sparse as sp
 from scipy.optimize import minimize_scalar
 from scipy.stats import norm
 
-from anora.spatial.lmtests import _lag, _row_std
+from anora.spatial.lmtests import _check_fit, _lag, _row_std
 
 ML_MAX = 3000
 
@@ -35,7 +35,7 @@ def _sparse(nb, n):
 
 def _setup(y, X, nb):
     """The checked inputs (y, X, n, dense W, W's eigenvalues) shared by every ML fit; ValueError over ML_MAX units,
-    with no neighbours, collinear columns, or an exact fit (zero residuals leave the likelihood unbounded)."""
+    with no neighbours, collinear columns, a constant outcome, or an exact fit (zero residuals leave the likelihood unbounded)."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     n = len(y)
@@ -45,10 +45,7 @@ def _setup(y, X, nb):
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial process")
     if np.linalg.matrix_rank(X) < X.shape[1]:
         raise ValueError("the columns are collinear")
-    e = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
-    yc = y - y.mean()
-    if float(e @ e) <= 1e-20 * max(float(yc @ yc), 1e-300):
-        raise ValueError("the fit is exact (every residual is zero), so the spatial models are undefined")
+    _check_fit(y, X)
     W = _dense(nb, n)
     return y, X, n, W, _eigvals(tuple(tuple(int(j) for j in a) for a in nb))
 

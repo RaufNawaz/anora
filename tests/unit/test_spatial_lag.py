@@ -221,9 +221,12 @@ def test_refusals():
     with pytest.raises(ValueError, match="not identified"):
         gm_lag(np.arange(n, dtype=float), X[:, :1], everyone)        # the constant alone has no lag to use
     ring = [[(i - 1) % n, (i + 1) % n] for i in range(n)]
-    for f in (ml_lag, ml_error, ml_sac):                               # zero residuals: the likelihood is unbounded
+    for f in (ml_lag, ml_error, ml_sac, gm_lag, gm_error, gm_error_het):   # ML: unbounded likelihood; GM: 0 variance
         with pytest.raises(ValueError, match="exact"):
             f(X @ [1.0, 2.0], X, ring)
+        for c in (0.0, 1e6 + 0.1):                                     # a constant outcome: rho runs to 1 (lag), sigma to 0
+            with pytest.raises(ValueError, match="does not vary"):
+                f(np.full(n, c), X, ring)
 
 
 def test_a_link_listed_twice_counts_once():

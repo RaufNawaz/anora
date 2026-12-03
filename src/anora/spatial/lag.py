@@ -20,7 +20,7 @@ import scipy.sparse as _sp
 from scipy.optimize import minimize_scalar
 from scipy.stats import chi2, norm
 
-from anora.spatial.lmtests import _lag, _row_std
+from anora.spatial.lmtests import _check_fit, _lag, _row_std
 
 
 def gm_lag(y, X, nb: list[list[int]], robust: bool = False, coords=None, cuts=()) -> dict:
@@ -33,6 +33,7 @@ def gm_lag(y, X, nb: list[list[int]], robust: bool = False, coords=None, cuts=()
     n, k = X.shape
     if not any(nb):
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial lag")
+    _check_fit(y, X)
     W = _row_std(nb, n)
     Wy = _lag(W, y)
     WX = np.column_stack([_lag(W, X[:, j]) for j in range(1, k)]) if k > 1 else np.empty((n, 0))
@@ -87,6 +88,7 @@ def gm_error(y, X, nb: list[list[int]]) -> dict:
     n, k = X.shape
     if not any(nb):
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial error process")
+    _check_fit(y, X)
     W = _row_std(nb, n)
     u = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
     wu = _lag(W, u)
@@ -236,6 +238,7 @@ def gm_error_het(y, X, nb: list[list[int]]) -> dict:
     n, k = X.shape
     if not any(nb):
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial error process")
+    _check_fit(y, X)
     r, c, w = _row_std(nb, n)
     W = _sp.csr_matrix((w, (r, c)), shape=(n, n))
     u = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]

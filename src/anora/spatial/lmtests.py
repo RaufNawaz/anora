@@ -33,6 +33,17 @@ def _lag(W, v):
     return out
 
 
+def _check_fit(y, X) -> None:
+    """ValueError when y is constant or X fits it exactly: every spatial model is then undefined (the ML likelihood
+    is unbounded, the GM moments divide by a zero variance). Rounding leaves ~1e-16 |y|, hence the 1e-20 scales."""
+    yc = y - y.mean()
+    if float(yc @ yc) <= 1e-20 * float(y @ y):
+        raise ValueError("the outcome does not vary, so the spatial models are undefined")
+    e = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+    if float(e @ e) <= 1e-20 * float(yc @ yc):
+        raise ValueError("the fit is exact (every residual is zero), so the spatial models are undefined")
+
+
 def lm_tests(y, X, nb: list[list[int]]) -> dict:
     """y: n values; X: n x k regressors (the constant included); nb[i]: positions of unit i's neighbours.
     Returns {name: {"stat", "df", "p"}} for lm_error, lm_lag, rlm_error, rlm_lag and sarma. ValueError when no
