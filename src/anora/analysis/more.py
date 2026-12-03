@@ -90,14 +90,7 @@ def units_of(project_dir, ctx: Context, e: dict) -> dict:
     if p.is_file():
         return _decode(json.loads(p.read_text(encoding="utf-8")))
     s = e["spec"]
-    valid_spec(ctx, s)                      # registers a composite's parts
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
-    F = (fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"]) if s["model"] == "poisson"
-         else fit_ols(d["X"], d["y"], d["n"], d["cl"]))
-    if "error" in F:
-        raise ValueError(f"the fit failed ({F['error']})")
+    d, _, F, _, _ = _refit(ctx, s)
     return write_units(project_dir, e["id"], ctx, s["unit"],
                        {"idx": d["idx"], "y": d["y"], "fitted": F["fitted"], "resid": F["resid"]})
 
@@ -113,10 +106,7 @@ def lm_of(ctx: Context, e: dict) -> dict:
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the LM tests for spatial dependence are for OLS; this test is Poisson")
-    valid_spec(ctx, s)                      # registers a composite's parts
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
+    d = _data(ctx, s)
     nbw = neighbours(ctx, s, s["unit"], d["idx"])
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     others = []
@@ -332,14 +322,7 @@ def correlogram_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> di
 
 def _residuals(ctx: Context, s: dict):
     """(cj_data, residuals) of a test refitted on its own units: OLS's, or Poisson's Pearson residuals."""
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
-    pois = s["model"] == "poisson"
-    F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"]) if pois else fit_ols(d["X"], d["y"], d["n"], d["cl"])
-    if "error" in F:
-        raise ValueError(f"the fit failed ({F['error']})")
+    d, pois, F, _, _ = _refit(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     y = np.asarray(d["y"], dtype=np.float64)
     off = np.asarray(d["off"], dtype=np.float64) if pois and d["off"] is not None else 0.0
@@ -383,10 +366,7 @@ def dominance_of(ctx: Context, e: dict) -> dict:
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the R² shares are for OLS; this test is Poisson")
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
+    d = _data(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     p = len(terms)
@@ -409,10 +389,7 @@ def gwr_of(ctx: Context, e: dict) -> dict:
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("geographically weighted regression is of an OLS test; this test is Poisson")
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
+    d = _data(ctx, s)
     terms = [{"key": "_cons", "tf": "none", "role": "const"}] + [
         {"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"][:len(terms)]])
@@ -440,10 +417,7 @@ def quantile_of(ctx: Context, e: dict, q: float = 0.5) -> dict:
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the quantile regression is of an OLS test; this test is Poisson")
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
+    d = _data(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     y = np.asarray(d["y"], dtype=np.float64)
     r = rq(y, X, q)
@@ -468,10 +442,7 @@ def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict
         raise ValueError("the regimes are for OLS; this test is Poisson")
     if group not in ctx.groups or s["unit"] not in ctx.groups[group]:
         raise ValueError(f"no {group} groups at the {ctx.unitn.get(s['unit'], s['unit'])}")
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
+    d = _data(ctx, s)
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"][:1 + len(terms)]])
     of = ctx.group_of(group, s["unit"])
@@ -572,10 +543,7 @@ def diagnostics_of(ctx: Context, e: dict) -> dict:
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the specification checks are for OLS; this test is Poisson")
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
+    d = _data(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     r = diagnostics(d["y"], X, len(terms))
@@ -590,13 +558,7 @@ def dispersion_of(ctx: Context, e: dict) -> dict:
     s = e["spec"]
     if s["model"] != "poisson":
         raise ValueError("the dispersion checks are for Poisson; this test is OLS")
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
-    F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"])
-    if "error" in F:
-        raise ValueError(f"the fit failed ({F['error']})")
+    d, _, F, _, _ = _refit(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     off = np.asarray(d["off"], dtype=np.float64) if d["off"] is not None else 0.0
     mu = np.exp(X @ np.asarray(F["beta"], dtype=np.float64) + off)
@@ -626,10 +588,7 @@ def sensitivity_of(ctx: Context, e: dict) -> dict:
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the omitted-variable sensitivity is for OLS; this test is Poisson")
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
+    d = _data(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     y = np.asarray(d["y"], dtype=np.float64)
     b, se, df = _classical(X, y)
@@ -670,10 +629,7 @@ def avplot_of(ctx: Context, e: dict, x: int = 0) -> dict:
         raise ValueError("the added-variable plot is for OLS; this test is Poisson")
     if not 0 <= x < len(s["x"]):
         raise ValueError(f"the test has {len(s['x'])} explanatory variable(s); there is no number {x + 1}")
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
+    d = _data(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     y = np.asarray(d["y"], dtype=np.float64)
     others = np.delete(X, 1 + x, axis=1)
@@ -748,10 +704,7 @@ def wildboot_of(ctx: Context, e: dict, x: int = 0, B: int = WILD_B, seed: int = 
         raise ValueError("the test's standard errors are not clustered, so there are no clusters to resample")
     if not 0 <= x < len(s["x"]):
         raise ValueError(f"the test has {len(s['x'])} explanatory variable(s); there is no number {x + 1}")
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
+    d = _data(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     r = wild_cluster_p(X, d["y"], d["cl"], 1 + x, B, seed)
     ci = wild_cluster_ci(X, d["y"], d["cl"], 1 + x, B, seed)
@@ -770,10 +723,7 @@ def permutation_of(ctx: Context, e: dict, x: int = 0, B: int = PERM_B, seed: int
         raise ValueError("the permutation test here is for OLS; this test is Poisson")
     if not 0 <= x < len(s["x"]):
         raise ValueError(f"the test has {len(s['x'])} explanatory variable(s); there is no number {x + 1}")
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
+    d = _data(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     se = str(s.get("se") or "classical")
     vc = "cluster" if se.startswith("cl_") else "hc1" if se == "hc1" else "classical"
@@ -804,18 +754,9 @@ def predictions_of(ctx: Context, e: dict, x: int = 0, points: int = PRED_POINTS)
         raise ValueError(f"the test has {len(s['x'])} explanatory variable(s); there is no number {x + 1}")
     if not 2 <= points <= 200:
         raise ValueError("points must be between 2 and 200")
-    valid_spec(ctx, s)
-    d = cj_data(ctx, s, s["unit"])
-    if "error" in d:
-        raise ValueError(d["error"])
-    pois = s["model"] == "poisson"
-    F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"]) if pois else fit_ols(d["X"], d["y"], d["n"], d["cl"])
-    if "error" in F:
-        raise ValueError(f"the fit failed ({F['error']})")
+    d, pois, F, b, V = _refit(ctx, s)
     n = d["n"]
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
-    b = np.asarray(F["beta"], dtype=np.float64)
-    V = np.asarray(F["Vc"] if not pois and s.get("se") == "classical" else F["Vr"], dtype=np.float64)
     off = np.asarray(d["off"], dtype=np.float64) if pois and d["off"] is not None else np.zeros(n)
     few = n - d["k"] < ctx.min_df
     q = None if few else float(t_dist.ppf(0.975, F["dfP"])) if not pois else 1.959963984540054
@@ -847,13 +788,20 @@ def predictions_of(ctx: Context, e: dict, x: int = 0, points: int = PRED_POINTS)
             "y": {"key": s["y"]["key"], "tf": s["y"]["tf"]}, "rows": rows, "few": few, "slope": slope}
 
 
-def _refit(ctx: Context, s: dict, extra=None):
-    """Test spec s refitted: (its data, Poisson or not, the fit, b, V under the test's own standard errors).
-    extra(d): columns to append to the design (after any fixed-effect dummies)."""
+def _data(ctx: Context, s: dict) -> dict:
+    """Test spec s's data at its unit (cj_data; valid_spec first, which registers a composite's parts), its error a
+    ValueError."""
     valid_spec(ctx, s)
     d = cj_data(ctx, s, s["unit"])
     if "error" in d:
         raise ValueError(d["error"])
+    return d
+
+
+def _refit(ctx: Context, s: dict, extra=None):
+    """Test spec s refitted: (its data, Poisson or not, the fit, b, V under the test's own standard errors).
+    extra(d): columns to append to the design (after any fixed-effect dummies)."""
+    d = _data(ctx, s)
     pois = s["model"] == "poisson"
     X = list(d["X"]) + (extra(d) if extra else [])
     F = fit_poisson(X, d["y"], d["off"], d["n"], d["cl"]) if pois else fit_ols(X, d["y"], d["n"], d["cl"])
