@@ -88,7 +88,7 @@ hexagons, 578 district dummies, a test with every check 53 s (the fit alone took
 absorbing fixed effects (the design is still n x k: at India's size, 600,000 x 700, 3.4 GB; at the default
 60,000-cell cap, 340 MB). The grid needs no parallel build (`tools/perf/frame_scale.py`: 125,120 cells in 6 s).
 `ANORA_SCALE=1` runs an India-sized end-to-end test (tests/unit/test_scale.py). From "A day in 2029": 5 (the Explore view: distributions and scatters,
-the outcome blinded; since 2026-12-02 also local Moran's I clusters, Gi* hot spots, the Moran scatterplot and a binned
+the outcome blinded; since 2026-12-02 also local Moran's I clusters, Gi* (and, since 2026-12-03, Gi) hot spots, the Moran scatterplot and a binned
 scatter adjusted as Cattaneo et al. 2024 show), 10 (`anora review`), 11 (referee rounds). After an OLS test, LM tests
 for a spatial lag or error (checked against spreg on Columbus) say which spatial model to try; estimating one (lag,
 error, Durbin, with impacts) is not built: it is a new model in the log, a decision. VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET (as Stata's estat; checked against statsmodels) are on request too, outside the logged result, as are the omitted-variable sensitivity of Cinelli and Hazlett 2020 (checked against sensemakr on its Darfur example) and the average prediction across one explanatory variable (margins, at(); checked against statsmodels and a numeric delta method). The rest wait for the decisions above.

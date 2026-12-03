@@ -39,14 +39,30 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `unit_scale` (fit columns in large or small units rescaled, then map b and V back) — a new likelihood model should
   use these rather than its own copies. `classify.py`: the fit of a 0/1 model (ROC area, classification, Hosmer-Lemeshow).
 - `src/anora/spatial/`: neighbours, Moran's I, LM tests, the spatial lag, error, Durbin and SAC models (GM and ML),
-  local statistics (LISA, Gi*, Lee's L).
+  local statistics (LISA, Gi* and Gi, local Geary, join counts, LOSH, Lee's L), SKATER regions (`skater.py`).
 - `src/anora/analysis/explore.py` and its siblings: the Explore views, descriptive, no p-values, each with a route in
   `server/explore_routes.py` whose variables `server/plan_routes.py` blinds: `bygroup.py` (a variable within each
   group), `inequality.py` (Gini, Theil, CV, the Theil split), `segregation.py` (dissimilarity, isolation, exposure,
   Theil's H of two counts), `scale.py` (Cronbach's alpha and principal components of several variables), `decompose.py` (the Oaxaca-Blinder split of a gap between two sets of units), `rates.py` (a count's rate per population, smoothed by Empirical Bayes), `cluster.py` (Ward's clusters of the
-  units on several variables, or SKATER's contiguous regions via `src/anora/spatial/skater.py`, drawn on the map in the categorical `--cat-*` palette).
+  units on several variables, SKATER's contiguous regions via `src/anora/spatial/skater.py`, k-medoids (PAM, as R's
+  pam) or k-means started from Ward's (as Stata's cluster kmeans, start(group())), each with the pseudo-F, silhouette
+  widths and a profile chart of each cluster's means in SDs, drawn on the map in the categorical `--cat-*` palette;
+  parity fixtures `stata_ward.json`, `stata_kmeans.json`, `r_pam.json`, `r_silhouette.json`, `spdep_skater.json`).
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
+
+## Open decisions for Rauf (3 December 2026, when the build loop stopped)
+
+1. Light-mode `--div-3` neutral (#e7e2d8, 1.15:1 against land): darken to #d9d1c3? It also changes the residual map.
+2. k-medoids ties: about 45 of 17,000 integer-data cases pick other medoids than R's pam (summation order); full
+   parity would cost about 8x the time.
+3. Distance bands: sphere (now) or the WGS84 ellipsoid as spdep (about 0.3% apart at the edge); keep the cap of 100
+   neighbours a unit on average, or let the user set the band.
+4. Gi*: a unit with no neighbour is left out; spdep gives Gi* of it alone.
+5. Box and percentile map ties: mapclassify's rule (now) or GeoDa's.
+
+Known limits: the Explore charts added on 2-3 December (rates, map classes, clusters' profile) were checked by `tsc`
+and the build, not yet in a browser; the full test suite was last run before them (only the touched test files since).
