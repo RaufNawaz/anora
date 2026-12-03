@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from anora.spatial.lag import gm_error, gm_error_het, gm_lag
-from anora.spatial.ml import ML_MAX, ml_error, ml_lag
+from anora.spatial.ml import ML_MAX, _dense, hausman, ml_error, ml_lag
 
 REF = json.loads((Path(__file__).parent / "spreg_gm_lag.json").read_text())
 
@@ -84,6 +84,28 @@ def test_spatial_durbin_error_matches_spatialreg():
     assert np.sqrt(np.diag(V)[:X.shape[1]]) == pytest.approx(ref["se"], abs=1e-7)
     assert np.sqrt(V[-1, -1]) == pytest.approx(ref["lambda_se"], abs=1e-6)
     assert m["ll"] == pytest.approx(ref["ll"], abs=1e-6)
+
+
+def test_spatial_hausman_matches_spatialreg():
+    """R spatialreg's Hausman.test(errorsarlm(..., method = "eigen")) on a 10 x 12 rook torus, where every unit has 4
+    neighbours and the row-standardised W is symmetric (spatialreg_hausman.json). V_ols - V_sem is near singular along
+    the constant (condition about 1e14), so the two agree to 5 digits, not more. Off a regular grid it is checked
+    against the dense formula with A A'."""
+    ref = json.loads((Path(__file__).parent / "spatialreg_hausman.json").read_text())
+    n = len(ref["y"])
+    X = np.column_stack([np.ones(n), np.array(ref["X"])])
+    e = ml_error(ref["y"], X, ref["nb"])
+    assert [e["lam"], *e["b"]] == pytest.approx(ref["b"], abs=1e-7)
+    h = hausman(ref["y"], X, ref["nb"], e)
+    assert h["df"] == ref["df"] and h["stat"] == pytest.approx(ref["stat"], rel=1e-4) and h["p"] == pytest.approx(ref["p"], rel=1e-4)
+    X = np.column_stack([np.ones(len(REF["y"])), np.array(REF["X"])])
+    y = np.asarray(REF["y"])
+    e = ml_error(y, X, REF["nb"])
+    A = np.linalg.inv(np.eye(len(y)) - e["lam"] * _dense(REF["nb"], len(y)))
+    R = np.linalg.inv(X.T @ X)
+    Vo = e["sig2"] * R @ X.T @ A @ A.T @ X @ R
+    d = R @ X.T @ y - np.asarray(e["b"])
+    assert hausman(y, X, REF["nb"], e)["stat"] == pytest.approx(d @ np.linalg.inv(Vo - np.asarray(e["V"])[:X.shape[1], :X.shape[1]]) @ d, rel=1e-6)
 
 
 def test_mean_direct_matches_spreg_full_impacts():

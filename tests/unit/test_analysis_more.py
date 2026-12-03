@@ -1021,6 +1021,10 @@ def test_spatial_lag_refit(built, se):
     assert "ak" not in rm
     assert rm["aic"] == pytest.approx(-2 * rm["ll"] + 2 * (len(cj["X"]) + 1)) and "se_lam" in rm["spatial_error"]
     assert rm["sdem"]["aic"] == pytest.approx(-2 * rm["sdem"]["ll"] + 2 * (len(cj["X"]) + 2))
+    from anora.spatial.ml import hausman, ml_error
+    X1 = np.column_stack(cj["X"])
+    assert rm["spatial_error"]["hausman"] == hausman(cj["y"], X1, nb, ml_error(cj["y"], X1, nb))
+    assert "hausman" not in r["spatial_error"]
     with pytest.raises(ValueError, match="method"):
         more.lag_of(ctx, {"id": "l", "spec": s}, "ols")
 

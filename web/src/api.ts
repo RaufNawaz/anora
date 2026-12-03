@@ -636,7 +636,9 @@ export interface SpatialLag {
     direct: number | null; indirect: number | null;
     b_err?: number; se_err?: number; p_err?: number;
     b_slx?: number; se_slx?: number; theta?: number; se_theta?: number; p_theta?: number | null }[];
-  spatial_error: { lam: number; at_bound: boolean; se_lam?: number; p_lam?: number; ll?: number; aic?: number } | { error: string };
+  spatial_error: { lam: number; at_bound: boolean; se_lam?: number; p_lam?: number; ll?: number; aic?: number;
+    /** ML only: Pace and LeSage's spatial Hausman test (spatialreg's Hausman.test). */
+    hausman?: { stat: number; df: number; p: number } | { error: string } } | { error: string };
   /** Moran's I of each model's residuals (the error model's filtered by λ), p from permutations (null when too many units). */
   /** The Spatial Durbin model: the lag model with W x added (spreg's slx_lags=1). */
   sdm: { rho: number; se_rho: number; p_rho: number | null; ll?: number; aic?: number; comfac: number | null; p_comfac: number | null;

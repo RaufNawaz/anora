@@ -138,3 +138,24 @@ def ml_error(y, X, nb) -> dict:
     ll = -nll(lam) - n / 2 * np.log(2 * np.pi) - n / 2
     return {"b": b.tolist(), "lam": lam, "V": V.tolist(), "z": z.tolist(), "p": [float(2 * norm.sf(abs(v))) for v in z],
             "sig2": sig2, "ll": float(ll)}
+
+
+def hausman(y, X, nb, er: dict) -> dict:
+    """Pace and LeSage's (2008) spatial Hausman test of an ML error fit er (ml_error's): if the error model is right, OLS
+    and it estimate the same b, and OLS's variance under that model is sig2 (X'X)^-1 X' A A' X (X'X)^-1 with A =
+    (I - lambda W)^-1. H = d' (V_ols - V_sem)^-1 d over every coefficient, d = b_ols - b_sem, chi2(k) on |H|, as R
+    spatialreg's Hausman.test. That uses A A in place of A A', so the two agree when W is symmetric (every unit with
+    the same number of neighbours) and differ a little otherwise. Returns {stat, df, p}, or {error} when V_ols - V_sem
+    cannot be inverted."""
+    from scipy.stats import chi2
+    y, X = np.asarray(y, dtype=np.float64), np.asarray(X, dtype=np.float64)
+    n, k = X.shape
+    R = np.linalg.inv(X.T @ X)
+    M = np.linalg.solve((np.eye(n) - er["lam"] * _dense(nb, n)).T, X)        # A' X
+    Vo = er["sig2"] * R @ (M.T @ M) @ R
+    d = R @ X.T @ y - np.asarray(er["b"])
+    try:
+        H = float(d @ np.linalg.solve(Vo - np.asarray(er["V"])[:k, :k], d))
+    except np.linalg.LinAlgError:
+        return {"error": "the difference of the two variances cannot be inverted"}
+    return {"stat": H, "df": k, "p": float(chi2.sf(abs(H), k))}

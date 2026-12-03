@@ -34,7 +34,7 @@ from anora.spatial.lag import (
     resid_moran,
 )
 from anora.spatial.lmtests import _lag, _row_std, lm_tests
-from anora.spatial.ml import ML_MAX, ml_error, ml_lag
+from anora.spatial.ml import ML_MAX, hausman, ml_error, ml_lag
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
@@ -156,7 +156,9 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     Pace 2009, from tr((I - rho W)^-1); spreg's "full"; None over ML_MAX units), the Durbin's with theta's share.
     sdem: the Spatial Durbin error model, the error model with the same W x added (spatialreg's errorsarlm with
     Durbin = TRUE, spreg's GM_Error or ML_Error with slx_lags=1): lambda, b and theta, no feedback, so b is the own
-    unit's association and theta the neighbours'. lag_error: why the lag model could not be fitted, its fields then None, the other models fitted all the same.
+    unit's association and theta the neighbours'.
+    spatial_error.hausman (ML only): Pace and LeSage's spatial Hausman test that OLS and the error model estimate the
+    same b, as spatialreg's Hausman.test. lag_error: why the lag model could not be fitted, its fields then None, the other models fitted all the same.
     Not logged. ValueError for a Poisson test, no unit with a neighbour, a bad method, or ML over ML_MAX units."""
     s = e["spec"]
     if method not in ("gm", "ml"):
@@ -209,7 +211,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         if ml or robust:
             err.update(se_lam=float(np.sqrt(max(Ve[k, k], 0.0))), p_lam=er["p"][k])
         if ml:
-            err.update(ll=er["ll"], aic=-2 * er["ll"] + 2 * (k + 1))
+            err.update(ll=er["ll"], aic=-2 * er["ll"] + 2 * (k + 1), hausman=hausman(yv, X, nbw["nb"], er))
     except ValueError as x:
         err = {"error": str(x)}
     from scipy.stats import t as t_dist

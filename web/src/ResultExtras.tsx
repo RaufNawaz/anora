@@ -794,7 +794,10 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
             : d.robust ? " its standard errors robust to heteroskedasticity (Arraiz, Drukker, Kelejian and Prucha 2010), λ’s from its moments."
             : " λ from Kelejian and Prucha’s moments (no standard error), b with homoskedastic standard errors."}
           {ml ? " Lower AIC is the better fit after a penalty for each parameter." : ""}
-          {err.at_bound ? " λ sits at its bound of ±0.99, so the error model does not fit these data well." : ""}</>
+          {err.at_bound ? " λ sits at its bound of ±0.99, so the error model does not fit these data well." : ""}
+          {err.hausman && ("stat" in err.hausman
+            ? ` Spatial Hausman test (Pace and LeSage 2008, as spatialreg’s Hausman.test) that OLS and the error model estimate the same coefficients, as they should if the error model is right: ${fn(err.hausman.stat, 2)}, χ²(${err.hausman.df}), p ${fp(err.hausman.p)}; a small p says the two differ, so something beyond correlated residuals is missing.`
+            : ` The spatial Hausman test could not be computed: ${err.hausman.error}.`)}</>
           : ` The spatial error model could not be fitted: ${"error" in d.spatial_error ? d.spatial_error.error : ""}.`}
         {" "}The LM tests above say which of the two the residuals point to.
         {d.lag_error ? ` The spatial lag model could not be fitted: ${d.lag_error}.` : ""}
