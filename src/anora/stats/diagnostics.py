@@ -20,10 +20,12 @@ from scipy.stats import chi2, f, norm
 
 
 def _resid(X, v):
+    """The residuals of v regressed on X."""
     return v - X @ np.linalg.lstsq(X, v, rcond=None)[0]
 
 
 def _r2(X, v) -> float:
+    """The R² of v regressed on X; 0 when v is constant."""
     vc = v - v.mean()
     tss = float(vc @ vc)
     if tss == 0.0:

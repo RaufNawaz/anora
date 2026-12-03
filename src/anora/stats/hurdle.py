@@ -12,6 +12,7 @@ MAX_ITER = 100
 
 
 def _parts(b, X, y, off):
+    """The zero-truncated Poisson log-likelihood, each unit's score and the Hessian at b."""
     mu = np.exp(X @ b + off)
     q = -np.expm1(-mu)                                 # 1 - exp(-mu), accurate for small mu
     h = mu / q                                         # E[y | y > 0]

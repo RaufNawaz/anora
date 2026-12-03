@@ -23,6 +23,8 @@ def distances(lon, lat) -> np.ndarray:
 
 
 def _fit(y, X, D, bw: int, full: bool):
+    """GWR with an adaptive bisquare kernel over the bw nearest units: each unit's coefficients, its influence
+    (the hat matrix's diagonal), the residuals and, with full, each unit's diagonal of C C'."""
     n, k = X.shape
     b_i = np.partition(D, bw - 1, axis=1)[:, bw - 1] * 1.0000001
     beta = np.empty((n, k))
@@ -42,6 +44,7 @@ def _fit(y, X, D, bw: int, full: bool):
 
 
 def _aicc(resid, influ) -> float:
+    """The AICc of a GWR fit from its residuals and influence; infinite when n - tr(S) - 2 is not positive."""
     n = len(resid)
     tr = float(influ.sum())
     rss = float(resid @ resid)
@@ -67,6 +70,7 @@ def gwr(y, X, lon, lat, bw: int | None = None) -> dict:
     searched: dict[int, float] = {}
 
     def score(b):
+        """The AICc at bandwidth b, each computed once; infinite when a local fit is singular."""
         b = int(b)
         if b not in searched:
             try:

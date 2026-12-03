@@ -32,6 +32,7 @@ def mulberry32(seed):
     state = _to_uint32(seed)
 
     def rnd() -> float:
+        """The next number in [0, 1)."""
         nonlocal state
         a = (state + 0x6D2B79F5) & _M  # mulberry32's Weyl increment (Tommy Ettinger's constants)
         state = a
@@ -41,6 +42,7 @@ def mulberry32(seed):
         return ((t ^ (t >> 14)) & _M) / 4294967296  # / 2^32 maps the uint32 into [0, 1)
 
     def take(m: int) -> np.ndarray:
+        """The next m numbers at once: the same as m calls of rnd()."""
         nonlocal state
         M = np.uint64(_M)
         a = (np.uint64(state) + np.arange(1, m + 1, dtype=np.uint64) * np.uint64(0x6D2B79F5)) & M

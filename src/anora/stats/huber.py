@@ -46,6 +46,8 @@ def fit_huber(X, y, t: float = TUNE, groups=None) -> dict:
         raise ValueError("no residual degrees of freedom")
 
     def fit(w):
+        """The weighted least-squares coefficients and residuals with weights w, within groups when they are
+        given."""
         if groups is None:
             sw = np.sqrt(w)
             b = np.linalg.lstsq(X * sw[:, None], y * sw, rcond=None)[0]

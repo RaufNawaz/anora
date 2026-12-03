@@ -49,6 +49,7 @@ class UnitTable:
     columns: dict[str, list] = field(default_factory=dict)
 
     def __len__(self) -> int:
+        """The number of units."""
         return len(self.ids)
 
     def value(self, key: str, i: int):

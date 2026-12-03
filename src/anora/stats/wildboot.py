@@ -31,6 +31,7 @@ def wild_cluster_p(X, y, cl, j: int, B: int = 9999, seed: int = 1, b0: float = 0
     adj = G / (G - 1) * (n - 1) / (n - k)
 
     def t_of(Y):                                      # Y: n x m outcomes -> the m t-statistics of b_j
+        """Each column of Y's clustered t-statistic of b_j."""
         E = Y - X @ (XtXi @ (X.T @ Y))
         S = C.T @ (w[:, None] * E)                    # each cluster's score for b_j
         return (w @ Y) / np.sqrt(adj * (S * S).sum(axis=0))
@@ -55,6 +56,7 @@ def wild_cluster_p(X, y, cl, j: int, B: int = 9999, seed: int = 1, b0: float = 0
 
 
 def _se_of(X, XtXi, w, C, adj, Y):
+    """Each column of Y's clustered standard error of b_j."""
     E = Y - X @ (XtXi @ (X.T @ Y))
     S = C.T @ (w[:, None] * E)
     return np.sqrt(adj * (S * S).sum(axis=0))
@@ -85,6 +87,7 @@ def wild_cluster_ci(X, y, cl, j: int, B: int = 9999, seed: int = 1, level: float
     Xr = np.delete(X, j, axis=1)
 
     def resid_r(v):
+        """The residuals of v regressed on every column but j."""
         return v - Xr @ np.linalg.lstsq(Xr, v, rcond=None)[0]
     uy, ux = resid_r(y), resid_r(xj)                   # u(b0) = uy - b0 ux; fit(b0) = (y - uy) + b0 ux
     if 2**G <= min(B, MAX_ENUM):
@@ -107,11 +110,14 @@ def wild_cluster_ci(X, y, cl, j: int, B: int = 9999, seed: int = 1, level: float
     alpha = 1 - level
 
     def p_of(b0):
+        """The wild bootstrap p-value of b_j = b0."""
         ts = (na + b0 * nb_ - b0) / np.sqrt(adj * np.maximum(qa + 2 * b0 * qb + b0 * b0 * qc, 1e-300))
         t = (b - b0) / se
         return float(np.mean(np.abs(ts) >= abs(t) - 1e-12 * max(1.0, abs(t))))
 
     def bound(sign):
+        """The interval's end on one side (sign +1 or -1): the step doubles until p falls to alpha, then
+        bisection; None beyond 1000 standard errors."""
         inside, step = b, se
         while p_of(b + sign * step) > alpha:
             inside, step = b + sign * step, 2 * step

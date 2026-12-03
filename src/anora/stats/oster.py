@@ -17,6 +17,7 @@ RMAX_FACTOR = 1.3
 
 
 def _r2(y, X):
+    """The R² of y regressed on X, and the residuals."""
     r = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
     return 1 - float(r @ r) / float(((y - y.mean()) ** 2).sum()), r
 

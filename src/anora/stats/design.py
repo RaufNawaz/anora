@@ -181,6 +181,7 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
         cols[ex] = t.columns.get(ex)
 
     def val(key, i):
+        """Column key's value in row i, None when the table has no such column."""
         c = cols[key]
         return None if c is None else c[i]
 
