@@ -588,7 +588,10 @@ export interface Oaxaca {
 /** GET /api/explore/clusters: Ward's clusters of the units on 2 to 10 variables standardized (src/anora/analysis/cluster.py). */
 export interface WardClusters {
   unit: string; units: string; n: number; missing: number; k: number; keys: { key: string; label: string }[];
-  /** The Calinski-Harabasz pseudo-F (null where every cluster is one point) and R² for each k from 2 to 8. */
+  /** Some units equally far apart: another program may break the ties otherwise and cut other clusters. */
+  ties: boolean;
+  /** The Calinski-Harabasz pseudo-F (null where each cluster's units are alike) and R² for each k from 2 to 8 that
+   * the tree can be cut at (a k where joins tie is left out). */
   calinski: { k: number; f: number | null; r2: number }[];
   /** Cluster 1 the largest; means in each variable's own units, in keys' order. */
   groups: { cluster: number; n: number; means: number[] }[]; means: number[];

@@ -688,11 +688,12 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
     api.scale(unit, keys).then((r) => { if (unit === at.current) setSc(r); })
       .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); });
   };
-  const runWard = (k?: number) => {
-    last.current = () => runWard(k);
+  const wardSeq = useRef(0);                         // only the latest request's answer is shown
+  const runWard = (k?: number, ks = keys) => {
+    last.current = () => runWard(k, ks);
     setError(null);
-    const unit = props.unit;
-    api.clusters(unit, keys, k).then((r) => { if (unit === at.current) setWd(r); })
+    const unit = props.unit, me = ++wardSeq.current;
+    api.clusters(unit, ks, k).then((r) => { if (unit === at.current && me === wardSeq.current) setWd(r); })
       .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); });
   };
   if (props.vars.length < 2) return null;
@@ -735,7 +736,7 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
         </div>
       )}
       {sc && <ScaleTable d={sc} />}
-      {wd && <WardTable d={wd} u={props.u} onK={runWard} onKinds={props.onKinds} announce={props.announce} />}
+      {wd && <WardTable d={wd} u={props.u} onK={(k) => runWard(k, wd.keys.map((x) => x.key))} onKinds={props.onKinds} announce={props.announce} />}
     </section>
   );
 }
@@ -749,8 +750,8 @@ function wardKinds(d: WardClusters, u: CjUnit): KindsMap {
     choropleth: { level, steps, palette: "cat", units: steps.map((c) => d.members.filter((m) => m.cluster === c).map((m) => m.id)),
       noData: [] },
     legend: { title: `Clusters on ${d.keys.map((k) => k.label).join(", ")}`, kind: `Ward’s clusters of the ${d.units}, the variables standardized`,
-      rows: d.groups.map((g) => ({ text: `Cluster ${g.cluster} (${count(g.n)})`, step: g.cluster })),
-      noData: "Without every variable", source: "Alike on these variables, not near each other; not why." },
+      rows: d.groups.map((g) => ({ text: `Cluster ${g.cluster}`, step: g.cluster })),
+      noData: "Without every variable", source: "Alike on these variables, wherever they lie on the map; not why." },
     rest: true,
   };
 }
@@ -766,7 +767,8 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => voi
     props.announce(`The ${d.k} clusters are drawn on the map.`);
   } : undefined;
   const save = () => {
-    const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+    // Quoted where it holds a comma, quote or line break; a leading = + - @ gets a ' so a spreadsheet shows it, not runs it.
+    const q = (s: string) => { const t = /^[=+\-@]/.test(s) ? `'${s}` : s; return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([["id,name,cluster", ...d.members.map((m) => [m.id, m.name, m.cluster].map((x) => q(String(x))).join(","))].join("\n") + "\n"], { type: "text/csv" }));
     a.download = `clusters-${d.k}-${d.unit}.csv`;
@@ -785,7 +787,8 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => voi
         <caption className="note">{count(d.n)} {d.units} with every variable{d.missing ? ` (${count(d.missing)} lacking one left out)` : ""} in {d.k} clusters by Ward’s method
           on the variables standardized (as Stata’s cluster wardslinkage and cluster generate): the clusters hold {fn(100 * r2, 0)}% of the standardized
           variation between them. The pseudo-F (Calinski and Harabasz, as cluster stop) is highest at {best.k}; a guide to how many, not a test.
-          The map is not used, so a cluster need not be one region. Means in each variable’s own units.</caption>
+          The map is not used, so a cluster need not be one region. Means in each variable’s own units.
+          {d.ties ? " Some units are equally far apart, so another program (Stata among them) may join them in another order and cut other clusters." : ""}</caption>
         <thead><tr><th scope="col">Cluster</th><th scope="col">{capitalise(d.units)}</th>
           {d.keys.map((k) => <th key={k.key} scope="col">{k.label}</th>)}</tr></thead>
         <tbody>
@@ -799,7 +802,7 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => voi
       <div className="ex-actions">
         {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button>
           : u?.level === null && <p className="note">The map draws clusters at a boundary level, not on hexagons.</p>}
-        <button type="button" className="btn btn-small" onClick={save}><Download size={14} aria-hidden="true" /> Every {d.units.replace(/s$/, "")}’s cluster (CSV)</button>
+        <button type="button" className="btn btn-small" onClick={save}><Download size={14} aria-hidden="true" /> Every {u?.name.toLowerCase() ?? "unit"}’s cluster (CSV)</button>
       </div>
     </div>
   );

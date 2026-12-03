@@ -56,6 +56,20 @@ def test_view_route_and_blinding(built, tmp_path):  # noqa: F811
         assert c.get(url + ",welfare").status_code == 403 and c.get(url).status_code == 200
 
 
+def test_ties_at_the_cut_and_alike_clusters():
+    """A 3 x 3 grid ties: the k the tree cannot be cut at are left out (Stata's cluster generate refuses them), ties
+    is flagged, and clusters of identical units give no pseudo-F rather than ~1e16."""
+    Z = np.array([[i, j] for i in range(3) for j in range(3)], dtype=float)
+    parts = cl.ward(Z, range(2, 9))
+    assert all(len(set(g)) == k for k, g in parts.items()) and len(parts) < 7 and cl.tied(Z)
+    r = np.random.default_rng(0)
+    assert not cl.tied(r.normal(size=(50, 3)))
+    twins = np.repeat(r.normal(size=(3, 2)), 4, axis=0)
+    g = cl.ward(twins, [3])[3]
+    T = (twins - twins.mean(0)) ** 2
+    assert cl.within(twins - twins.mean(0), g) <= 1e-12 * T.sum()
+
+
 def test_too_many_units_and_a_constant(monkeypatch):
     """Over MAX_UNITS is refused before any distance is computed; a constant variable is named."""
     from types import SimpleNamespace
