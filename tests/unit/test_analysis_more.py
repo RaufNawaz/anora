@@ -417,12 +417,18 @@ def test_poisson_dispersion(built):
     more.cj_data = inflated
     try:
         zp = more.zip_of(ctx, {"id": "p", "spec": s})
+        zv = more.zip_of(ctx, {"id": "p", "spec": s}, inflate="vars")
     finally:
         more.cj_data = real
     assert 0.05 < zp["pi"] < 0.6 and zp["pi_lo"] < zp["pi"] < zp["pi_hi"] and zp["aic"] < zp["aic_poisson"]
     assert zp["zeros"]["predicted_poisson"] < zp["zeros"]["predicted"] <= zp["zeros"]["observed"] + 1
     with pytest.raises(ValueError, match="OLS"):
         more.zip_of(ctx, {"id": "o", "spec": sp.spec()})
+    assert zv["inflate"] == "vars" and zv["pi_lo"] is None and all("g" in t and t["se_g"] > 0 for t in zv["terms"])
+    assert zv["aic"] - zp["aic"] <= 2 * len(zv["terms"]) + 1e-6   # the larger inflation fits at least as well
+    assert zv["terms"][0]["b"] != zp["terms"][0]["b"] and "g" not in zp["terms"][0]
+    with pytest.raises(ValueError, match="inflate"):
+        more.zip_of(ctx, {"id": "p", "spec": s}, inflate="x")
 
 
 # ---- the flags ------------------------------------------------------------------------------------

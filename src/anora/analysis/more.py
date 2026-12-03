@@ -782,32 +782,47 @@ def huber_of(ctx: Context, e: dict) -> dict:
             "se": s.get("se"), "terms": rows, "scale": r["scale"], "down": int((w < 1).sum()), "low": low}
 
 
-def zip_of(ctx: Context, e: dict) -> dict:
-    """A Poisson test refitted as zero-inflated Poisson with a constant inflation (anora.stats.zeroinfl; Stata's
-    zip ... inflate(_cons)) with the same variables, exposure, fixed effects and kind of standard errors: each term's
-    Poisson and ZIP coefficient, the share of excess zeros pi with its 95% interval, the zeros observed and predicted
-    by each model, and both AICs. Not logged. ValueError for an OLS test or a fit that fails."""
+def zip_of(ctx: Context, e: dict, inflate: str = "cons") -> dict:
+    """A Poisson test refitted as zero-inflated Poisson (anora.stats.zeroinfl) with the same variables, exposure,
+    fixed effects and kind of standard errors, the inflation's logit a constant (inflate "cons", Stata's zip ...
+    inflate(_cons)) or on the test's variables too ("vars", inflate(varlist); not the fixed effects): each term's
+    Poisson and ZIP coefficient, the share of excess zeros pi (the average over units) with its 95% interval when
+    constant, each term's inflation coefficient when not, the zeros observed and predicted by each model, and both
+    AICs. Not logged. ValueError for an OLS test, a bad inflate or a fit that fails."""
     from scipy.stats import norm
     s = e["spec"]
     if s["model"] != "poisson":
         raise ValueError("the zero-inflated refit is of a Poisson test; this test is OLS")
+    if inflate not in ("cons", "vars"):
+        raise ValueError("inflate: cons (a constant) or vars (the test's variables)")
     d, _, _, b, V = _refit(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     off = None if d["off"] is None else np.asarray(d["off"], dtype=np.float64)
-    r = fit_zip(X, d["y"], b, off, d["cl"])
-    bz, Vz = np.asarray(r["b"]), np.asarray(r["V"])
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    Z = X[:, :len(terms) + 1] if inflate == "vars" else None   # the constant and the terms come first in X
+    r = fit_zip(X, d["y"], b, off, d["cl"], Z=Z)
+    bz, Vz = np.asarray(r["b"]), np.asarray(r["V"])
+    g, Vg = np.atleast_1d(r["g"]), np.asarray(r["Vg"])
+
+    def zp(v, var):
+        se = float(np.sqrt(max(var, 0.0)))
+        return se, (float(2 * norm.sf(abs(v / se))) if se > 0 else None)
     rows = []
     for j, t in enumerate(terms, start=1):
-        se_z = float(np.sqrt(max(Vz[j, j], 0.0)))
+        se_z, p_z = zp(bz[j], Vz[j, j])
         rows.append({**t, "b_poisson": float(b[j]), "se_poisson": float(np.sqrt(max(V[j, j], 0.0))),
-                     "b": float(bz[j]), "se": se_z, "p": float(2 * norm.sf(abs(bz[j] / se_z))) if se_z > 0 else None})
-    k = X.shape[1]
-    sg = r["se_pi"] / (r["pi"] * (1 - r["pi"]))         # the interval on the logit scale, mapped back
-    lo, hi = (float(1 / (1 + np.exp(-(r["g"] + z * 1.959963984540054 * sg)))) for z in (-1, 1))
+                     "b": float(bz[j]), "se": se_z, "p": p_z})
+        if Z is not None:
+            rows[-1]["g"] = float(g[j])
+            rows[-1]["se_g"], rows[-1]["p_g"] = zp(g[j], Vg[j, j])
+    k, m = X.shape[1], len(g)
+    lo = hi = None
+    if Z is None:
+        sg = r["se_pi"] / (r["pi"] * (1 - r["pi"]))     # the interval on the logit scale, mapped back
+        lo, hi = (float(1 / (1 + np.exp(-(g[0] + z * 1.959963984540054 * sg)))) for z in (-1, 1))
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "clustered": d["cl"] is not None,
-            "terms": rows, "pi": r["pi"], "pi_lo": lo, "pi_hi": hi, "zeros": r["zeros"],
-            "aic_poisson": -2 * r["ll_poisson"] + 2 * k, "aic": -2 * r["ll"] + 2 * (k + 1)}
+            "inflate": inflate, "terms": rows, "pi": r["pi"], "pi_lo": lo, "pi_hi": hi, "zeros": r["zeros"],
+            "aic_poisson": -2 * r["ll_poisson"] + 2 * k, "aic": -2 * r["ll"] + 2 * (k + m)}
 
 
 def negbin_of(ctx: Context, e: dict) -> dict:

@@ -60,3 +60,28 @@ def test_refusals():
         assert "runs to 0" in str(err)
     with pytest.raises(ValueError, match="no unit has a count of 0"):
         fit_zip(X, y + 1, p.params)
+
+
+def test_inflation_covariates_match_statsmodels(data):
+    """inflate(varlist): the inflation's logit on Z = [1, x1], as statsmodels' exog_infl and Stata's zip."""
+    X, y, off, _ = data
+    n = len(y)
+    rng = np.random.default_rng(9)
+    Z = np.column_stack([np.ones(n), X[:, 1]])
+    y = y.copy()
+    y[rng.random(n) < 1 / (1 + np.exp(-(-1.5 + 1.0 * X[:, 1])))] = 0.0
+    p = sm.GLM(y, X, family=sm.families.Poisson(), offset=off).fit()
+    r = fit_zip(X, y, p.params, off, Z=Z)
+    mod = ZeroInflatedPoisson(y, X, exog_infl=Z, offset=off, inflation="logit")
+    m = mod.fit(start_params=np.r_[r["g"], r["b"]], method="newton", maxiter=200, tol=1e-14, disp=0)
+    assert r["g"] == pytest.approx(m.params[:2], rel=1e-7) and r["b"] == pytest.approx(m.params[2:], rel=1e-7)
+    assert r["ll"] == pytest.approx(m.llf, rel=1e-12) and r["se_pi"] is None
+    order = [2, 3, 4, 0, 1]
+    S = mod.score_obs(m.params)[:, order]
+    H = approx_fprime(m.params, mod.score, centered=True)[np.ix_(order, order)]
+    Hi = np.linalg.inv(-H)
+    full = Hi @ S.T @ S @ Hi * n / (n - 1)
+    assert np.array(r["V"]) == pytest.approx(full[:3, :3], rel=1e-6)
+    assert np.array(r["Vg"]) == pytest.approx(full[3:, 3:], rel=1e-6)
+    pis = 1 / (1 + np.exp(-(Z @ r["g"])))
+    assert r["pi"] == pytest.approx(pis.mean())

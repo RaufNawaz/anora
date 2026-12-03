@@ -1,6 +1,6 @@
-"""The zero-inflated Poisson model with a constant inflation probability, as Stata's zip ... inflate(_cons) and
-statsmodels' ZeroInflatedPoisson (exog_infl a constant, logit link) fit it: a share pi of the units is 0 whatever
-the variables (log(pi / (1 - pi)) = g), the rest Poisson with log mu = X b + offset. Newton-Raphson with the analytic
+"""The zero-inflated Poisson model, as Stata's zip ... inflate(_cons) or inflate(varlist) and statsmodels'
+ZeroInflatedPoisson (logit link) fit it: a unit is 0 whatever else with probability pi_i, log(pi_i / (1 - pi_i)) =
+Z_i g (Z a constant by default, so one share pi for every unit), and otherwise Poisson with log mu = X b + offset. Newton-Raphson with the analytic
 Hessian and step halving (BFGS when a step does not climb); the covariance is the sandwich, robust (times n / (n - 1),
 vce(robust)) or clustered (times G / (G - 1)), as a Poisson test's.
 """
@@ -13,11 +13,14 @@ from scipy.special import expit, gammaln, logit
 MAX_ITER = 200
 
 
-def _parts(theta, X, y, off, hessian=False):
-    """The log likelihood, each unit's score (n x (k + 1)) and, if asked, the Hessian at theta = (b, g)."""
-    b, g = theta[:-1], theta[-1]
+def _parts(theta, X, y, off, hessian=False, Z=None):
+    """The log likelihood, each unit's score (n x (k + m)) and, if asked, the Hessian at theta = (b, g), g the m
+    inflation coefficients on Z (None: a constant)."""
+    k = X.shape[1]
+    Z = np.ones((len(y), 1)) if Z is None else Z
+    b, g = theta[:k], theta[k:]
     mu = np.exp(X @ b + off)
-    pi = expit(g)
+    pi = expit(Z @ g)
     z = y == 0
     e = np.exp(-mu)
     q = (1 - pi) * e
@@ -27,28 +30,34 @@ def _parts(theta, X, y, off, hessian=False):
     A = pp * (1 - e)
     sg = np.where(z, A / L0, -pi)
     sb = np.where(z, -mu * q / L0, y - mu)
-    S = np.column_stack([X * sb[:, None], sg])
+    S = np.column_stack([X * sb[:, None], Z * sg[:, None]])
     if not hessian:
         return float(ll.sum()), S
-    k = X.shape[1]
+    m = Z.shape[1]
     hbb = np.where(z, -mu * q * (1 - mu) / L0 - (mu * q / L0) ** 2, -mu)
     hbg = np.where(z, pp * mu * e / L0 + sg * mu * q / L0, 0.0)
     hgg = np.where(z, (1 - 2 * pi) * sg - sg ** 2, -pp)
-    H = np.empty((k + 1, k + 1))
+    H = np.empty((k + m, k + m))
     H[:k, :k] = (X * hbb[:, None]).T @ X
-    H[:k, k] = H[k, :k] = X.T @ hbg
-    H[k, k] = float(hgg.sum())
+    H[:k, k:] = (X * hbg[:, None]).T @ Z
+    H[k:, :k] = H[:k, k:].T
+    H[k:, k:] = (Z * hgg[:, None]).T @ Z
     return float(ll.sum()), S, H
 
 
-def fit_zip(X, y, b_poisson, off=None, cl=None) -> dict:
+def fit_zip(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     """X: n x k (the intercept included), y: counts, b_poisson: the Poisson fit's coefficients (the start, and the
-    likelihood compared with), off: offset or None, cl: cluster labels or None. Returns {b, V (k x k), pi, se_pi
-    (delta method), g, ll, ll_poisson, zeros: {observed, predicted}}. ValueError when there are no zeros, the
-    inflation runs to 0 (no excess zeros) or the fit does not converge."""
+    likelihood compared with), off: offset or None, cl: cluster labels or None, Z: the inflation's n x m design (its
+    constant first; None: the constant alone). Returns {b, V (k x k), g (m), Vg (m x m), pi (the average share),
+    se_pi (delta method, constant inflation only, else None), ll, ll_poisson, zeros: {observed, predicted}}.
+    ValueError when there are no zeros, a constant inflation runs to 0 (no excess zeros) or the fit does not
+    converge."""
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     n, k = X.shape
+    cons = Z is None
+    Z = np.ones((n, 1)) if cons else np.asarray(Z, dtype=np.float64)
+    m = Z.shape[1]
     off = np.zeros(n) if off is None else np.asarray(off, dtype=np.float64)[:n]
     b0 = np.asarray(b_poisson, dtype=np.float64)
     mu0 = np.exp(X @ b0 + off)
@@ -57,10 +66,10 @@ def fit_zip(X, y, b_poisson, off=None, cl=None) -> dict:
     if obs0 == 0:
         raise ValueError("no unit has a count of 0, so there are no zeros to inflate")
     excess = (obs0 - float(np.exp(-mu0).sum())) / n
-    t = np.r_[b0, logit(min(max(excess, 0.02), 0.9))]
+    t = np.r_[b0, logit(min(max(excess, 0.02), 0.9)), np.zeros(m - 1)]
     converged = False
     for _ in range(MAX_ITER):
-        ll, S, H = _parts(t, X, y, off, hessian=True)
+        ll, S, H = _parts(t, X, y, off, hessian=True, Z=Z)
         grad = S.sum(axis=0)
         try:
             step = np.linalg.solve(-H, grad)
@@ -71,7 +80,7 @@ def fit_zip(X, y, b_poisson, off=None, cl=None) -> dict:
         lam = 1.0
         while lam > 1e-8:
             tn = t + lam * step
-            if tn[-1] > -30 and _parts(tn, X, y, off)[0] >= ll - 1e-12 * abs(ll):
+            if (not cons or tn[-1] > -30) and _parts(tn, X, y, off, Z=Z)[0] >= ll - 1e-12 * abs(ll):
                 break
             lam /= 2
         else:
@@ -82,16 +91,16 @@ def fit_zip(X, y, b_poisson, off=None, cl=None) -> dict:
             break
 
     def scores_ok(u):
-        v, s = _parts(u, X, y, off)
+        v, s = _parts(u, X, y, off, Z=Z)
         return np.isfinite(v) and np.abs(s.sum(axis=0)).max() <= 1e-4 * max(1.0, np.abs(s).sum() / n)
 
     if not converged or not scores_ok(t):
         def f(u):
-            v, s = _parts(u, X, y, off)
+            v, s = _parts(u, X, y, off, Z=Z)
             return -v, -s.sum(axis=0)
         t = minimize(f, t, jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": 5000}).x
-    ll, S, H = _parts(t, X, y, off, hessian=True)
-    if t[-1] < -15:
+    ll, S, H = _parts(t, X, y, off, hessian=True, Z=Z)
+    if cons and t[-1] < -15:
         raise ValueError("the share of excess zeros runs to 0: the Poisson zeros are not too many, and Poisson is the fit")
     if not scores_ok(t):
         raise ValueError("the zero-inflated fit did not converge")
@@ -101,13 +110,15 @@ def fit_zip(X, y, b_poisson, off=None, cl=None) -> dict:
     else:
         _, gi = np.unique(np.asarray(cl), return_inverse=True)
         G = int(gi.max()) + 1
-        Sg = np.zeros((G, k + 1))
+        Sg = np.zeros((G, k + m))
         np.add.at(Sg, gi, S)
         meat = Sg.T @ Sg * G / (G - 1)
     V = Hi @ meat @ Hi
-    pi = float(expit(t[-1]))
-    mu = np.exp(X @ t[:-1] + off)
-    return {"b": t[:-1].tolist(), "V": V[:k, :k].tolist(), "g": float(t[-1]), "pi": pi,
-            "se_pi": float(pi * (1 - pi) * np.sqrt(max(V[k, k], 0.0))), "ll": ll, "ll_poisson": ll_p,
-            "zeros": {"observed": obs0, "predicted": float((pi + (1 - pi) * np.exp(-mu)).sum()),
+    pis = expit(Z @ t[k:])
+    pi = float(pis.mean())
+    mu = np.exp(X @ t[:k] + off)
+    return {"b": t[:k].tolist(), "V": V[:k, :k].tolist(), "g": float(t[k]) if cons else t[k:].tolist(),
+            "Vg": V[k:, k:].tolist(), "pi": pi,
+            "se_pi": float(pi * (1 - pi) * np.sqrt(max(V[k, k], 0.0))) if cons else None, "ll": ll, "ll_poisson": ll_p,
+            "zeros": {"observed": obs0, "predicted": float((pis + (1 - pis) * np.exp(-mu)).sum()),
                       "predicted_poisson": float(np.exp(-mu0).sum())}}

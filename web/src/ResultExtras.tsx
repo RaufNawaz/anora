@@ -568,37 +568,52 @@ export function DispersionPart(props: { e: Entry }) {
 
 /** A Poisson test refitted as zero-inflated Poisson (GET /api/analyses/{id}/zip; Stata's zip). */
 export function ZeroInflatedPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
+  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
+  const [inflate, setInflate] = useState<"cons" | "vars">("cons");
   const [d, setD] = useState<ZeroInflated | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); }, [props.e.id]);
   const load = () => {
     setBusy(true);
     setError(null);
-    const id = props.e.id;
-    api.zip(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+    const ask = ++asked.current;
+    api.zip(props.e.id, inflate).then((r) => { if (ask === asked.current) setD(r); })
+      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
   };
-  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
-  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
-    {busy ? "Fitting…" : "Refit as zero-inflated Poisson"}</button></div>;
+  const pick = (
+    <div className="cj-actions">
+      <select className="cj-tf" value={inflate} aria-label="Excess zeros" disabled={busy}
+        onChange={(ev) => { asked.current++; setInflate(ev.target.value as "cons" | "vars"); setD(null); setError(null); setBusy(false); }}>
+        <option value="cons">Excess zeros a constant share (inflate(_cons))</option>
+        <option value="vars">Excess zeros on the test’s variables (inflate(varlist))</option>
+      </select>
+      <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+        {busy ? "Fitting…" : "Refit as zero-inflated Poisson"}</button>
+    </div>);
+  if (error) return <>{pick}<Failure text={capitalise(error)} onRetry={load} /></>;
+  if (!d) return pick;
+  const vars = d.inflate === "vars";
   return (
     <>
+      {pick}
       <div className="cj-table-wrap">
         <table className="cj-table">
-          <thead><tr><th scope="col">Variable</th><th scope="col">Poisson</th><th scope="col">Zero-inflated</th><th scope="col">p</th></tr></thead>
+          <thead><tr><th scope="col">Variable</th><th scope="col">Poisson</th><th scope="col">Zero-inflated</th><th scope="col">p</th>
+            {vars && <><th scope="col">Excess zeros (log odds)</th><th scope="col">p</th></>}</tr></thead>
           <tbody>{d.terms.map((t) => (
             <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
               <td className="num">{fn(t.b_poisson, 3)} ({fn(t.se_poisson, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
-              <td className="num">{fp(t.p)}</td></tr>
+              <td className="num">{fp(t.p)}</td>
+              {vars && <><td className="num">{fn(t.g ?? null, 3)} ({fn(t.se_g ?? null, 3)})</td><td className="num">{fp(t.p_g ?? null)}</td></>}</tr>
           ))}</tbody>
         </table>
       </div>
-      <p className="note">The test refitted as zero-inflated Poisson (as Stata’s zip with inflate(_cons)): a share π of the
-        units is 0 whatever the variables, the rest Poisson with the test’s variables{d.fe ? ", fixed effects" : ""} and exposure;
-        standard errors in parentheses {d.clustered ? "clustered" : "robust"} as the test’s are. π = {fn(d.pi, 3)}
-        (95% interval {fn(d.pi_lo, 3)} to {fn(d.pi_hi, 3)}). Zeros: {count(d.zeros.observed)} observed,
+      <p className="note">The test refitted as zero-inflated Poisson (as Stata’s zip with {vars ? "inflate(varlist)" : "inflate(_cons)"}): a unit is 0
+        whatever else with probability π{vars ? ", its log odds linear in the test’s variables (not the fixed effects)" : ", the same for every unit"};
+        the rest Poisson with the test’s variables{d.fe ? ", fixed effects" : ""} and exposure;
+        standard errors in parentheses {d.clustered ? "clustered" : "robust"} as the test’s are. π = {fn(d.pi, 3)}{vars ? " on average"
+          : <> (95% interval {fn(d.pi_lo, 3)} to {fn(d.pi_hi, 3)})</>}. Zeros: {count(d.zeros.observed)} observed,
         {" "}{fn(d.zeros.predicted_poisson, 1)} predicted by Poisson and {fn(d.zeros.predicted, 1)} by the zero-inflated model.
         AIC {fn(d.aic_poisson, 1)} for Poisson, {fn(d.aic, 1)} zero-inflated (lower is better). The zero-inflated model is another
         account of the same counts; Poisson’s coefficients stay consistent when its mean is right. Not logged.</p>
