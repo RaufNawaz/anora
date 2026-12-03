@@ -1156,9 +1156,12 @@ def test_jackknife_of_a_test(built, se):
     assert t["se"] == pytest.approx(np.sqrt(f["V"][1, 1]), rel=1e-12) and r["df"] == f["df"]
     assert t["b"] == pytest.approx(float(more._refit(ctx, s)[3][1]), rel=1e-12)
     if se == "hc1":
-        assert r["kind"] == "HC3" and r["G"] is None and "lo_g" not in t
+        assert r["kind"] == "HC3" and r["G"] is None and "lo_g" not in t and "se_cr2" not in t
     else:
         assert r["kind"] == "CV3" and r["G"] == 3 and t["lo_g"] <= t["b"] <= t["hi_g"]
+        from anora.stats.cr2 import cr2
+        c2 = cr2(np.column_stack(cj["X"]), np.asarray(cj["y"]), np.asarray(cj["cl"]))
+        assert t["se_cr2"] == pytest.approx(np.sqrt(c2["V"][1, 1]), rel=1e-12) and t["df_cr2"] == c2["df"][1]
     sp_ = sp.spec(model="poisson", se="robust", y={"key": "n_shrines", "tf": "none"},
                   x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[])
     with pytest.raises(ValueError, match="not clustered"):
@@ -1168,7 +1171,7 @@ def test_jackknife_of_a_test(built, se):
     from anora.stats.jackknife import jackknife_poisson
     cp = cj_data(ctx, sc, sc["unit"])
     fp_ = jackknife_poisson(np.column_stack(cp["X"]), np.asarray(cp["y"], dtype=float), None, np.asarray(cp["cl"]))
-    assert rp["model"] == "poisson" and rp["kind"] == "CV3" and rp["df"] == 2
+    assert rp["model"] == "poisson" and rp["kind"] == "CV3" and rp["df"] == 2 and "se_cr2" not in rp["terms"][0]
     assert rp["terms"][0]["se"] == pytest.approx(np.sqrt(fp_["V"][1, 1]), rel=1e-8)
 
 

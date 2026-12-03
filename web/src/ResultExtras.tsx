@@ -935,22 +935,26 @@ export function JackknifePart(props: { e: Entry; label: (key: string) => string 
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Refitting…" : "Jackknife standard errors (leave one out)"}</button></div>;
   const cv3 = d.kind === "CV3";
+  const cr2 = d.terms.some((t) => t.se_cr2 !== undefined);
   return (
     <>
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">Coefficient</th><th scope="col">Test’s SE</th><th scope="col">{d.kind} SE</th><th scope="col">p</th>
-            {cv3 && <th scope="col">Range leaving one cluster out</th>}</tr></thead>
+            {cv3 && <th scope="col">Range leaving one cluster out</th>}
+            {cr2 && <><th scope="col">CR2 SE</th><th scope="col">CR2 df</th><th scope="col">CR2 p</th></>}</tr></thead>
           <tbody>{d.terms.map((t) => (
             <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
               <td className="num">{fn(t.b, 3)}</td><td className="num">{fn(t.se_test, 3)}</td><td className="num">{fn(t.se, 3)}</td>
-              <td className="num">{fp(t.p)}</td>{cv3 && <td className="num">{fn(t.lo_g ?? null, 3)} to {fn(t.hi_g ?? null, 3)}</td>}</tr>
+              <td className="num">{fp(t.p)}</td>{cv3 && <td className="num">{fn(t.lo_g ?? null, 3)} to {fn(t.hi_g ?? null, 3)}</td>}
+              {cr2 && <><td className="num">{fn(t.se_cr2 ?? null, 3)}</td><td className="num">{fn(t.df_cr2 ?? null, 1)}</td><td className="num">{fp(t.p_cr2 ?? null)}</td></>}</tr>
           ))}</tbody>
         </table>
       </div>
       <p className="note">{cv3
         ? `CV3: the ${d.model === "poisson" ? "Poisson " : ""}coefficients refitted ${count(d.G ?? 0)} times, each time without one cluster, and their spread taken as the standard error (as Stata’s summclust and R’s sandwich::vcovJK; MacKinnon, Nielsen and Webb 2023), p from t with ${d.df} degrees of freedom. It is more reliable than the usual clustered standard error when the clusters are few or of unequal size; the last column shows how far one cluster moves each coefficient.`
         : `HC3: each unit’s residual scaled up by its leverage (as Stata’s vce(hc3)), close to leaving each unit out in turn; p from t with ${d.df} degrees of freedom. It is more reliable than the usual robust standard error in small samples.`}
+        {cr2 && " CR2: each cluster’s residuals scaled by the inverse square root of one minus its leverage (Bell and McCaffrey 2002; R’s clubSandwich), p from t with each coefficient’s own Satterthwaite degrees of freedom, which fall well below the number of clusters when a few clusters hold most of the information about a coefficient (Imbens and Kolesár 2016)."}
         {" "}Same coefficients as the test. Not logged.</p>
     </>
   );

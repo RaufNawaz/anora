@@ -898,7 +898,7 @@ CHECKS = {
     "diagnostics": "VIF, Breusch-Pagan, White, Jarque-Bera, RESET, condition number, AIC/BIC of an OLS test",
     "dispersion": "overdispersion and zero counts of a Poisson test", "negbin": "a Poisson test refitted as NB2", "zip": "a Poisson test refitted as zero-inflated Poisson (inflate=cons or vars)",
     "hurdle": "a Poisson test refitted as a hurdle model",
-    "huber": "an OLS test refitted by Huber's M-estimator", "jackknife": "jackknife SEs (CV3 over clusters, else HC3)", "tobit": "an OLS test refitted as Tobit (limits=lower, upper or both)", "lag": "an OLS test refitted as spatial lag and error models (method=gm or ml) and SLX",
+    "huber": "an OLS test refitted by Huber's M-estimator", "jackknife": "jackknife SEs (CV3 and CR2 over clusters, else HC3)", "tobit": "an OLS test refitted as Tobit (limits=lower, upper or both)", "lag": "an OLS test refitted as spatial lag and error models (method=gm or ml) and SLX",
     "logit": "an OLS test of a 0/1 outcome refitted as a logit (link=probit for a probit)", "lm": "LM tests for a spatial lag or error",
     "dominance": "Shapley shares of R² and beta coefficients", "sensitivity": "omitted-variable bounds",
     "residual-correlogram": "Moran's I of the residuals by distance band (perms=)",

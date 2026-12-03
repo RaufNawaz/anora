@@ -669,7 +669,9 @@ export interface Tobit {
 /** GET /api/analyses/{id}/jackknife: an OLS test's jackknife SEs, CV3 over its clusters (summclust) or HC3. */
 export interface Jackknife {
   id: TestId; unit: string; n: number; fe: boolean; se: string; model: "ols" | "poisson"; kind: "CV3" | "HC3"; G: number | null; df: number;
-  terms: { key: string; tf: string; role: "x" | "c"; b: number; se_test: number; se: number; p: number | null; lo_g?: number; hi_g?: number }[];
+  /** se_cr2, df_cr2, p_cr2: CR2 with Bell-McCaffrey degrees of freedom (clubSandwich), a clustered OLS test only. */
+  terms: { key: string; tf: string; role: "x" | "c"; b: number; se_test: number; se: number; p: number | null; lo_g?: number; hi_g?: number;
+    se_cr2?: number; df_cr2?: number; p_cr2?: number | null }[];
 }
 /** GET /api/analyses/{id}/weighted?by=: an OLS test by weighted least squares (regress [aweight=], lm(weights=)). */
 export interface Weighted {

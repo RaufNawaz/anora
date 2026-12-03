@@ -49,6 +49,7 @@ from anora.spatial.lmtests import _lag, _row_std, lm_tests
 from anora.spatial.ml import ML_MAX, hausman, ml_error, ml_lag, ml_sac
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
+from anora.stats.cr2 import cr2
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
 from anora.stats.design import cj_data, cluster_of
 from anora.stats.diagnostics import diagnostics, dispersion
@@ -1035,8 +1036,9 @@ def jackknife_of(ctx: Context, e: dict) -> dict:
     """An OLS test's jackknife standard errors (anora.stats.jackknife): CV3 over its clusters when clustered
     (MacKinnon, Nielsen and Webb 2023; Stata's summclust), with each coefficient's lowest and highest value when one
     cluster is left out, else HC3 (vce(hc3)); p from t with G - 1 or n - k degrees of freedom. A Poisson test's is
-    CV3 over its clusters (sandwich::vcovJK of a glm), p from t with G - 1. Beside the test's own standard errors.
-    Not logged. ValueError for an unclustered Poisson test or one it cannot refit."""
+    CV3 over its clusters (sandwich::vcovJK of a glm), p from t with G - 1. A clustered OLS test also gets CR2
+    (anora.stats.cr2; clubSandwich's vcovCR "CR2") with each coefficient's Bell-McCaffrey degrees of freedom and p.
+    Beside the test's own standard errors. Not logged. ValueError for an unclustered Poisson test or one it cannot refit."""
     from scipy.stats import t as tdist
     s = e["spec"]
     d, pois, _, b, V = _refit(ctx, s)
@@ -1049,6 +1051,7 @@ def jackknife_of(ctx: Context, e: dict) -> dict:
     else:
         r = jackknife(X, yv, cl)
     Vj, df = r["V"], r["df"]
+    c2 = cr2(X, yv, cl) if cl is not None and not pois else None
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     rows = []
     for j, t in enumerate(terms, start=1):
@@ -1057,6 +1060,9 @@ def jackknife_of(ctx: Context, e: dict) -> dict:
                "p": float(2 * tdist.sf(abs(b[j] / se), df)) if se > 0 else None}
         if r["b_minus"] is not None:
             row["lo_g"], row["hi_g"] = float(r["b_minus"][:, j].min()), float(r["b_minus"][:, j].max())
+        if c2 is not None:
+            s2, df2 = float(np.sqrt(max(c2["V"][j, j], 0.0))), c2["df"][j]
+            row.update(se_cr2=s2, df_cr2=df2, p_cr2=float(2 * tdist.sf(abs(b[j] / s2), df2)) if s2 > 0 else None)
         rows.append(row)
     return {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "se": s.get("se"), "model": s["model"],
             "kind": "CV3" if cl is not None else "HC3", "G": r["G"], "df": int(df), "terms": rows}

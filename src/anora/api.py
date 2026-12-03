@@ -729,7 +729,7 @@ class Project:
 
     def jackknife(self, id_: int | str) -> dict:
         """An OLS test's jackknife standard errors: CV3 over its clusters (MacKinnon, Nielsen and Webb 2023,
-        summclust), else HC3, beside the test's own (GET /api/analyses/{id}/jackknife)."""
+        summclust) and CR2 with Bell-McCaffrey df (clubSandwich), else HC3, beside the test's own (GET /api/analyses/{id}/jackknife)."""
         return self._check(id_, "jackknife_of")
 
     def huber(self, id_: int | str) -> dict:
