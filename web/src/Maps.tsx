@@ -255,7 +255,7 @@ export function singleFigureKey(d: Dataset, column: string, c: Classes, colour: 
   return {
     title: columnTitle(d.columns.find((x) => x.name === column), column),
     kind: classKind(c),
-    rows: c.breaks.map((_, k) => ({ color: colour(`--data-${c.steps[k]}`), text: classText(c, k), n: c.units[k]!.length })),
+    rows: c.breaks.map((_, k) => ({ color: colour(`--${c.palette}-${c.steps[k]}`), text: classText(c, k), n: c.units[k]!.length })),
     noData: { text: "No data", n: c.noData.length },
     notes: [],
     source: `Source: ${d.file}`,

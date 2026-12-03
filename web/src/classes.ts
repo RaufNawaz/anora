@@ -1,18 +1,22 @@
-// The choropleth's classes of one column: quantiles (the default), equal intervals or natural breaks
-// (Fisher–Jenks), as GeoDa and PySAL's mapclassify draw them. Pure: no React, so node can run it
+// The choropleth's classes of one column: quantiles (the default), equal intervals, natural breaks
+// (Fisher–Jenks) or standard deviations from the mean, as GeoDa and PySAL's mapclassify draw them. Pure: no React, so node can run it
 // (web/scripts/classes.check.ts checks it against mapclassify).
 
 /** The number of classes the map draws. */
 export const CLASSES = 5;
 
-export type ClassMethod = "quantile" | "equal" | "jenks";
+export type ClassMethod = "quantile" | "equal" | "jenks" | "sd";
 
 /** The methods in the order and words the class picker shows them. */
 export const CLASS_METHODS: { value: ClassMethod; label: string }[] = [
   { value: "quantile", label: "Quantiles" },
   { value: "equal", label: "Equal intervals" },
   { value: "jenks", label: "Natural breaks (Fisher–Jenks)" },
+  { value: "sd", label: "Standard deviations from the mean" },
 ];
+
+/** The standard-deviation classes in words, lowest first (each keeps its place on the diverging palette). */
+const SD_NAMES = ["2 sd or more below the mean", "1 to 2 sd below", "Within 1 sd of the mean", "1 to 2 sd above", "2 sd or more above"];
 
 export interface Classes {
   /** Each class's lower bound (a value in the data), lowest first; a class runs to the next bound. */
@@ -25,6 +29,8 @@ export interface Classes {
   /** Units at the level with no value (no row, a row left out, or an empty cell). */
   noData: string[];
   method: ClassMethod;
+  /** The tokens steps index: --data-<n>, or --div-<n> for standard deviations (below and above the mean). */
+  palette: "data" | "div";
 }
 
 /** Above this many values natural breaks are fitted to this many evenly spaced order statistics
@@ -80,6 +86,17 @@ export function equalIntervals(sorted: number[], k: number): number[] {
   return Array.from({ length: k }, (_, i) => (i === k - 1 ? hi : lo + width + i * width));   // as np.arange steps
 }
 
+/** Upper bounds (inclusive) of mapclassify's StdMean: the mean -2, -1, +1 and +2 sample sds (ddof 1), then the
+ * maximum when it lies above the last. */
+export function stdMean(sorted: number[]): number[] {
+  const n = sorted.length;
+  const m = sorted.reduce((a, v) => a + v, 0) / n;
+  const s = Math.sqrt(sorted.reduce((a, v) => a + (v - m) ** 2, 0) / (n - 1));
+  const cuts = [-2, -1, 1, 2].map((w) => m + s * w);
+  if (cuts[3]! < sorted[n - 1]!) cuts.push(sorted[n - 1]!);
+  return cuts;
+}
+
 /** Lower bounds from inclusive upper bounds: each class starts at its first value above the previous
  * bound; classes with no value are dropped. */
 function lowerBounds(sorted: number[], upper: number[]): number[] {
@@ -103,8 +120,10 @@ export function classify(values: Record<string, number | null>, method: ClassMet
   }
   const sorted = have.map(([, v]) => v).sort((a, b) => a - b);
   const n = sorted.length;
-  if (!n) return { breaks: [], max: NaN, steps: [], units: [], noData, method };
+  const palette = method === "sd" ? "div" : "data";
+  if (!n) return { breaks: [], max: NaN, steps: [], units: [], noData, method, palette };
   let breaks: number[] = [];
+  let fixed: number[] | null = null;                   // sd: each class's own step, so the mean stays the midpoint
   if (method === "quantile") {
     for (let i = 0; i < CLASSES; i++) {
       const b = sorted[Math.floor((i * n) / CLASSES)]!;
@@ -112,6 +131,17 @@ export function classify(values: Record<string, number | null>, method: ClassMet
     }
   } else if (method === "equal") {
     breaks = lowerBounds(sorted, equalIntervals(sorted, CLASSES));
+  } else if (method === "sd") {
+    const up = n > 1 ? stdMean(sorted) : [];
+    if (!(up[3]! > up[0]!)) { breaks = [sorted[0]!]; fixed = [3]; }   // one value or all equal: all within 1 sd
+    else {
+      fixed = [];
+      let i = 0;
+      up.forEach((u, j) => {                           // as lowerBounds, keeping which class each bound opens
+        if (i < n && sorted[i]! <= u) { breaks.push(sorted[i]!); fixed!.push(j + 1); }
+        while (i < n && sorted[i]! <= u) i++;
+      });
+    }
   } else {
     // shortcut: evenly spaced order statistics above JENKS_MAX values; mapclassify samples at random instead
     const fit = n <= JENKS_MAX ? sorted
@@ -120,24 +150,30 @@ export function classify(values: Record<string, number | null>, method: ClassMet
   }
   const m = breaks.length;
   // Fewer than five classes still span steps 1 to 5, so the palette's ends stay ends; one class takes the middle.
-  const steps = m === 1 ? [3] : breaks.map((_, i) => Math.round(1 + (i * (CLASSES - 1)) / (m - 1)));
+  const steps = fixed ?? (m === 1 ? [3] : breaks.map((_, i) => Math.round(1 + (i * (CLASSES - 1)) / (m - 1))));
   const units = breaks.map(() => [] as string[]);
   for (const [id, v] of have) {
     let k = m - 1;
     while (k > 0 && v < breaks[k]!) k--;
     units[k]!.push(id);
   }
-  return { breaks, max: sorted[n - 1]!, steps, units, noData, method };
+  return { breaks, max: sorted[n - 1]!, steps, units, noData, method, palette };
 }
 
 /** Why there are fewer than five classes, or "". */
 export function classNote(c: Classes): string {
+  if (c.method === "sd") return "";                  // fewer than five is the rule: no unit 2 sd out
   const why = c.method === "quantile" ? "equal values share a class" : "an interval with no value is left out";
   return c.breaks.length < CLASSES && c.breaks.length > 0 ? `${c.breaks.length}: ${why}` : "";
 }
 
 /** How the classes were cut, as the figure's key says it. */
+/** A standard-deviation class's place in words ("Within 1 sd of the mean"), or "" for the other methods. */
+export function sdName(c: Classes, k: number): string {
+  return c.method === "sd" ? SD_NAMES[c.steps[k]! - 1]! : "";
+}
+
 export function classKind(c: Classes): string {
-  const name = c.method === "equal" ? "Equal intervals" : c.method === "jenks" ? "Natural breaks (Fisher–Jenks)" : "Quantile classes";
+  const name = c.method === "sd" ? "Standard deviations from the mean (sample sd; diverging)" : c.method === "equal" ? "Equal intervals" : c.method === "jenks" ? "Natural breaks (Fisher–Jenks)" : "Quantile classes";
   return classNote(c) ? `${name} (${classNote(c)})` : name;
 }

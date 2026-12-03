@@ -16,7 +16,7 @@ import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./for
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import { toast } from "./Toasts";
-import { classify, classNote, CLASS_METHODS, type ClassMethod, type Classes } from "./classes";
+import { classify, classNote, CLASS_METHODS, sdName, type ClassMethod, type Classes } from "./classes";
 import "./data.css";
 
 /** How many units the "another unit" search lists when the text fits several. */
@@ -39,11 +39,12 @@ function message(e: unknown): string {
 
 export { classify, CLASSES, type Classes } from "./classes";
 
-/** The bounds of class k as words: "10 to under 20", the last "40 to 52". */
+/** The bounds of class k as words: "10 to under 20", the last "40 to 52" (after its place, for sd classes). */
 export function classText(c: Classes, k: number): string {
   const lo = c.breaks[k]!;
-  if (k < c.breaks.length - 1) return `${figure(lo)} to under ${figure(c.breaks[k + 1]!)}`;
-  return lo === c.max ? figure(lo) : `${figure(lo)} to ${figure(c.max)}`;
+  const at = sdName(c, k) ? `${sdName(c, k)}: ` : "";
+  if (k < c.breaks.length - 1) return `${at}${figure(lo)} to under ${figure(c.breaks[k + 1]!)}`;
+  return at + (lo === c.max ? figure(lo) : `${figure(lo)} to ${figure(c.max)}`);
 }
 
 /** A column's name as the codebook labels it, with its unit when one is recorded. */
@@ -140,7 +141,7 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   }, []);
   const classes = useMemo(() => (values ? classify(values, method) : null), [values, method]);
   const choropleth: Choropleth | null = useMemo(() => (classes && dataset
-    ? { level: dataset.level, steps: classes.steps, units: classes.units, noData: classes.noData }
+    ? { level: dataset.level, steps: classes.steps, units: classes.units, noData: classes.noData, palette: classes.palette }
     : null), [classes, dataset]);
 
   /** Choose a column to draw (key null: none); returns its dataset. */
@@ -241,7 +242,7 @@ export function Legend(props: {
       <ul className="legend-rows">
         {c.breaks.map((_, k) => (
           <li key={k}>
-            <span className="swatch" style={{ background: `var(--data-${c.steps[k]})` }} aria-hidden="true" />
+            <span className="swatch" style={{ background: `var(--${c.palette}-${c.steps[k]})` }} aria-hidden="true" />
             <span className="legend-bounds">{classText(c, k)}</span>
             <span className="legend-n num">{count(c.units[k]!.length)}</span>
           </li>

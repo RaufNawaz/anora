@@ -1,7 +1,8 @@
 // node web/scripts/classes.check.ts — the map's equal intervals and natural breaks against PySAL's
-// mapclassify (mapclassify_bins.json, made with mapclassify 2.11: EqualInterval and FisherJenks, k = 5).
+// mapclassify (mapclassify_bins.json, made with mapclassify 2.11: EqualInterval and FisherJenks, k = 5), and standard
+// deviations as StdMean bins them (stdmean_bins.json).
 import { readFileSync } from "node:fs";
-import { classify, equalIntervals, fisherJenks, type ClassMethod } from "../src/classes.ts";
+import { classify, equalIntervals, fisherJenks, stdMean, type ClassMethod } from "../src/classes.ts";
 
 const ref = JSON.parse(readFileSync(new URL("./mapclassify_bins.json", import.meta.url), "utf8")) as {
   k: number; cases: Record<string, { y: number[]; equal: number[]; jenks: number[] }>;
@@ -26,5 +27,20 @@ for (const y of [[3, 3, 3, 3, 3, 3], [0, 1, 1, 1, 1, 1], [1, 2, 2, 2, 2, 2], [0,
   const want = new Set(y).size;
   if (cl.units.length !== Math.min(want, 5) || cl.units.flat().length !== y.length) { bad++; console.error(`jenks ${y}: ${cl.units.map((u) => u.length)}`); }
 }
+// standard deviations from the mean: mapclassify's StdMean bins (stdmean_bins.json), each class on its own palette step
+const sd = JSON.parse(readFileSync(new URL("./stdmean_bins.json", import.meta.url), "utf8")) as {
+  cases: Record<string, { y: number[]; bins: number[] }>;
+};
+for (const [name, c] of Object.entries(sd.cases)) {
+  const sorted = [...c.y].sort((a, b) => a - b);
+  const want = c.bins.map((u, i) => c.y.filter((v) => v <= u && (i === 0 || v > c.bins[i - 1]!)).length);
+  const cl = classify(Object.fromEntries(c.y.map((v, i) => [String(i), v])), "sd");
+  const placed = want.map((n, i) => [n, Math.min(i, 4) + 1] as const).filter(([n]) => n > 0);
+  const ok = close(stdMean(sorted), c.bins) && close(cl.units.map((u) => u.length), placed.map(([n]) => n))
+    && cl.steps.join() === placed.map(([, s]) => s).join() && cl.palette === "div";
+  if (!ok) { bad++; console.error(`${name} sd: bins ${stdMean(sorted)} vs ${c.bins}; steps ${cl.steps} vs ${placed.map(([, s]) => s)}`); }
+}
+const flat = classify({ a: 2, b: 2, c: 2 }, "sd");
+if (flat.steps.join() !== "3" || flat.units[0]!.length !== 3) { bad++; console.error(`sd all equal: ${flat.steps}`); }
 console.log(bad ? `${bad} mismatches` : "classes match mapclassify");
 process.exit(bad ? 1 : 0);
