@@ -1,9 +1,9 @@
 """The zero-inflated Poisson model, as Stata's zip ... inflate(_cons) or inflate(varlist) and statsmodels'
 ZeroInflatedPoisson (logit link) fit it: a unit is 0 whatever else with probability pi_i, log(pi_i / (1 - pi_i)) =
-Z_i g (Z a constant by default, so one share pi for every unit), and otherwise Poisson with log mu = X b + offset. Newton-Raphson with the analytic
-Hessian and step halving (BFGS when a step does not climb); the covariance is the sandwich, robust (times n / (n - 1),
-vce(robust)) or clustered (times G / (G - 1)), as a Poisson test's. fit_zinb: the same with negative binomial (NB2)
-counts, as Stata's zinb.
+Z_i g (Z a constant by default, so one share pi for every unit), and otherwise Poisson with log mu = X b + offset.
+Newton-Raphson with the analytic Hessian and step halving (BFGS when a step does not climb); the covariance is the
+sandwich, robust (times n / (n - 1), vce(robust)) or clustered (times G / (G - 1)), as a Poisson test's. fit_zinb:
+the same with negative binomial (NB2) counts, as Stata's zinb.
 """
 from __future__ import annotations
 
@@ -11,25 +11,22 @@ import numpy as np
 from scipy.optimize import minimize
 from scipy.special import digamma, expit, gammaln, logit
 
-from anora.stats.mle import score_sandwich, unit_scale
+from anora.stats.mle import fit_ml, score_sandwich, unit_scale
 
 MAX_ITER = 200
+SEPARATES = ("a variable separates the excess zeros from the positive counts (every unit with some of its values has "
+             "a count of 0, or every one a count above 0): the inflation's coefficients run off; drop it from inflate")
 
 
 def _separates_up_front(Z, y, cons):
     """ValueError where an inflation variable separates the zeros from the positive counts (logit.separated on Z and
     y == 0: a direction with Z d >= 0 at every zero and <= 0 at every positive count): log L then rises without bound
-    along it, one coefficient running off (a dummy that is 1 only where the count is 0, or only where it is above 0,
-    pi then running to 0 where it is 1, as a rare dummy does: Stata reports converged with an SE of 1e4), which the fitted share
-    stops short of rounding to 1 and the scaled Hessian, flat along that one axis, does not show."""
+    along it, one coefficient running off (a dummy that is 1 only where the count is 0, or only where it is above
+    0, pi then running to 0 where it is 1, as a rare dummy does: Stata reports converged with an SE of 1e4), which
+    the fitted share stops short of rounding to 1 and the scaled Hessian, flat along that one axis, does not show."""
     from anora.stats.logit import separated
     if not cons and separated(Z, (y == 0).astype(float)):
         raise ValueError(SEPARATES)
-
-
-SEPARATES = ("a variable separates the excess zeros from the positive counts (every unit with some of its values has "
-             "a count of 0, or every one a count above 0): the "
-             "inflation's coefficients run off; drop it from inflate")
 
 
 def _separates(Z, g, cons):
@@ -155,7 +152,8 @@ def _nb_parts(theta, X, y, off, Z, full: bool = True):
     """The zero-inflated negative binomial (NB2) log likelihood and each unit's score (n x (k + m + 1)) at theta =
     (b, g, ln alpha): a unit is 0 whatever else with probability pi = expit(Z g), else NB2 with mean mu = exp(X b +
     off) and variance mu + alpha mu². With r = 1 / alpha and q = mu / (r + mu): log f(y) = lgamma(y + r) - lgamma(r)
-    - lgamma(y + 1) + r log(1 - q) + y log q; a zero's likelihood pi + (1 - pi) f(0)."""
+    - lgamma(y + 1) + r log(1 - q) + y log q; a zero's likelihood pi + (1 - pi) f(0). full False: the scores' sums
+    (the gradient) instead."""
     k, m = X.shape[1], Z.shape[1]
     b, g, la = theta[:k], theta[k:k + m], theta[-1]
     r = np.exp(-la)
@@ -182,11 +180,11 @@ def fit_zinb(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     zeroinfl(dist = "negbin") fit it: fit_zip's model with the counts NB2 instead of Poisson. From nbreg's fit
     (anora.stats.negbin) and the excess zeros it leaves, BFGS with _nb_parts' analytic gradient, then Newton on that
     gradient's central differences (anora.stats.mle.fit_ml); the covariance the same sandwich as fit_zip's
-    (mle.score_sandwich: robust n / (n - 1), or clustered G / (G - 1)), over (b, g, ln alpha). Returns fit_zip's keys and alpha, se_alpha (delta method), ll_nb (nbreg's),
-    zeros.predicted_nb (both absent, None and missing, where nbreg itself refuses: the fit then starts at alpha 0.1).
-    ValueError when there are no zeros, the inflation runs to 0 (nbreg is the fit), alpha runs to
-    0 (the zero-inflated Poisson is the fit), no proper maximum, or the fit does not converge."""
-    from anora.stats.mle import fit_ml, score_sandwich, unit_scale
+    (mle.score_sandwich: robust n / (n - 1), or clustered G / (G - 1)), over (b, g, ln alpha). Returns fit_zip's
+    keys and alpha, se_alpha (delta method), ll_nb (nbreg's; None where nbreg itself refuses, the fit then starting
+    at alpha 0.1) and zeros.predicted_nb (absent then). ValueError when there are no zeros, the inflation runs to 0
+    (nbreg is the fit), alpha runs to 0 (the zero-inflated Poisson is the fit), no proper maximum, or the fit does
+    not converge."""
     from anora.stats.negbin import fit_nb2
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)

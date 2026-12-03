@@ -1033,15 +1033,20 @@ def _live_fe(X, nt):
     return X[:, list(range(1 + nt)) + fe]
 
 
+def _fe_group(X, nt) -> np.ndarray:
+    """Each unit's fixed-effect group code: the column of its dummy (the dummies follow the constant and nt terms;
+    X has at least one), the last that is 1 should several be, 0 for the base group."""
+    D = X[:, :nt:-1] == 1                              # the dummies, last first, so argmax finds the last that is 1
+    return np.where(D.any(axis=1), X.shape[1] - 1 - D.argmax(axis=1), 0)
+
+
 def _whole_groups(X, nt, *masks) -> np.ndarray:
     """With fixed effects (dummies after the constant and nt terms), False for the units of each group whose units
     all satisfy one of the masks (a group all censored at one limit, say: its dummy would run off); else True."""
     keep = np.ones(X.shape[0], dtype=bool)
     if X.shape[1] <= 1 + nt:
         return keep
-    g = np.zeros(X.shape[0], dtype=np.int64)          # group code: its dummy's column, 0 for the base group
-    for j in range(1 + nt, X.shape[1]):
-        g[X[:, j] == 1] = j
+    g = _fe_group(X, nt)
     for mk in masks:                                   # a group stays if any of its units is outside the mask
         keep &= (np.bincount(g, weights=~mk, minlength=X.shape[1]) > 0)[g]
     return keep
@@ -1052,9 +1057,7 @@ def _flat_groups_out(X, yv, cl, nt):
     would run off, as Stata's logit drops them). Returns (X, yv, cl, how many units left out)."""
     if X.shape[1] <= 1 + nt:
         return X, yv, cl, 0
-    g = np.zeros(len(yv), dtype=np.int64)             # group code: its dummy's column, 0 for the base group
-    for j in range(1 + nt, X.shape[1]):
-        g[X[:, j] == 1] = j
+    g = _fe_group(X, nt)
     with np.errstate(invalid="ignore"):              # indices no group uses are 0 / 0, never read
         m = np.bincount(g, weights=yv) / np.bincount(g)
     keep = (m[g] > 0) & (m[g] < 1)
@@ -1290,10 +1293,7 @@ def _clogit(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict]) -> dict:
         raise ValueError("a conditional logit is of a test with fixed effects (its groups); this test has none")
     if not np.isin(yv, (0.0, 1.0)).all():
         raise ValueError("a conditional logit is of an outcome that is 0 or 1 in every unit")
-    g = np.zeros(len(yv), dtype=np.int64)              # each unit's group: its dummy's column, 0 for the base group
-    for j in range(1 + nt, X.shape[1]):
-        g[X[:, j] == 1] = j
-    r = fit_clogit(X[:, 1:1 + nt], yv, g, cl, robust=s.get("se") != "classical")
+    r = fit_clogit(X[:, 1:1 + nt], yv, _fe_group(X, nt), cl, robust=s.get("se") != "classical")
     bc, Vc = np.r_[0.0, r["b"]], np.zeros((nt + 1, nt + 1))
     Vc[1:, 1:] = r["V"]                                # _beside skips the constant, which the conditional logit has not
     rows = _beside(terms, b, V, bc, Vc, "lpm")
@@ -1320,10 +1320,8 @@ def _mlogit(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict]) -> dict:
         raise ValueError(f"a multinomial logit is of an outcome with 3 to {ORDERED_MAX} values; this one takes {m}"
                          + (": refit it as a logit or probit" if m == 2 else ""))
     nt = len(terms)
-    if X.shape[1] > 1 + nt:                            # the groups: each dummy's column, 0 for the base group
-        g = np.zeros(len(yv), dtype=np.int64)
-        for j in range(1 + nt, X.shape[1]):
-            g[X[:, j] == 1] = j
+    if X.shape[1] > 1 + nt:                            # with fixed effects: units at every value in every group
+        g = _fe_group(X, nt)
         _, vi = np.unique(yv, return_inverse=True)
         seen = np.zeros((X.shape[1], m), dtype=bool)
         seen[g, vi] = True

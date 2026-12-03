@@ -7,9 +7,9 @@ the conditional logit does not. A group whose outcome is all 0 or all 1 carries 
 P(the group's 1s are where they are | s of them) = exp(sum_{y=1} x'b) / sum over every set S of s units of
 exp(sum_S x'b). The denominator, its gradient and Hessian by the recursion over units of Gail, Lubin and Rubinstein
 (1981) in logs, so large groups neither over- nor underflow (one shared rescaling lost the largest sets of a group of
-1000 below 1e-308), over groups of one size at once, counting the 0s where they are fewer. Newton-Raphson on the analytic Hessian (log L is
-concave); the covariance the inverse information, or the sandwich over groups (Stata's clogit, vce(robust): the
-groups are the units, times G / (G - 1)) or over clusters that nest the groups.
+1000 below 1e-308), over groups of one size at once, counting the 0s where they are fewer. Newton-Raphson on the
+analytic Hessian (log L is concave); the covariance the inverse information, or the sandwich over groups (Stata's
+clogit, vce(robust): the groups are the units, times G / (G - 1)) or over clusters that nest the groups.
 """
 from __future__ import annotations
 
@@ -96,7 +96,8 @@ def fit_clogit(X, y, groups, cl=None, robust: bool = False) -> dict:
     k = X.shape[1]
     means = np.zeros((G, k))
     np.add.at(means, gi, X)
-    Xd = X - (means / np.bincount(gi)[:, None])[gi]    # within groups: what the conditional logit identifies
+    sizes = np.bincount(gi)
+    Xd = X - (means / sizes[:, None])[gi]              # within groups: what the conditional logit identifies
     if not full_rank(Xd):
         raise ValueError("a variable is constant within every group, or the variables are collinear within groups: "
                          "the groups absorb it")
@@ -104,12 +105,11 @@ def fit_clogit(X, y, groups, cl=None, robust: bool = False) -> dict:
         raise ValueError(SEPARATED)
     if cl is not None:
         cl = np.asarray(cl)[keep]
-        first = {}
-        for g_, c_ in zip(gi.tolist(), cl.tolist(), strict=True):
-            if first.setdefault(g_, c_) != c_:
-                raise ValueError("the clusters must nest the groups (every unit of a group in one cluster)")
-        cl = np.array([first[g_] for g_ in range(G)])
-    sizes, s_of = np.bincount(gi), np.bincount(gi, weights=y).astype(int)
+        first = cl[np.unique(gi, return_index=True)[1]]   # each group's cluster: its first unit's
+        if (first[gi] != cl).any():
+            raise ValueError("the clusters must nest the groups (every unit of a group in one cluster)")
+        cl = first                                     # the sandwich is over groups: one cluster label each
+    s_of = np.bincount(gi, weights=y).astype(int)
     sx = np.zeros((G, k))
     np.add.at(sx, gi[y == 1], X[y == 1])                # each group's sum of x over its 1s
     order, starts = np.argsort(gi, kind="stable"), np.r_[0, np.cumsum(sizes)[:-1]]

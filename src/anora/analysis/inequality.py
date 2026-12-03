@@ -76,17 +76,17 @@ def inequality(ctx: Context, unit: str, x: str, tf: str = "none", weight: str | 
     gid = ctx.group_of(group, unit)
     g = np.array([gid[i] or "" for i in keep], dtype=object)
     inside = g != ""                                   # a unit outside every group is counted, not silently split
-    labels = sorted(set(g[inside]))
+    labels, gi = np.unique(g[inside], return_inverse=True)   # sorted; == on int codes, not per-item object compares
     if len(labels) > MAX_GROUPS:
         raise ExploreError(f"{len(labels):,} {ctx.group_label(group, True)}: a split here is limited to {MAX_GROUPS}")
-    yg, wg, gg = y[inside], w[inside], g[inside]
+    yg, wg = y[inside], w[inside]
     if not len(yg) or yg.max() == 0:
         raise ExploreError(f"every value inside the {ctx.group_label(group, True)} is 0" if len(yg)
                            else f"no unit with a value lies in a {ctx.group_label(group)}")
     W, mu = wg.sum(), float(wg @ yg / wg.sum())
     rows = []
-    for lab in labels:
-        m = gg == lab
+    for j, lab in enumerate(labels.tolist()):
+        m = gi == j
         r = measures(yg[m], wg[m])
         v = float(wg[m].sum() / W)
         rows.append({"id": lab, "name": names.get(lab, lab), **r, "pop_share": v, "value_share": v * r["mean"] / mu})

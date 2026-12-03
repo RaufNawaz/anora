@@ -17,7 +17,8 @@ MAX_ITER = 100
 def fit_gamma(X, y, cl=None, robust: bool = True, ame_cols=()) -> dict:
     """X: n x k with the constant, y: above 0, cl: cluster labels or None, robust: the sandwich (else classical).
     ame_cols: the columns whose average slope of E[y] is wanted, mean(mu) b_c (Stata's margins, dydx(x)), with its
-    delta-method SE. Returns {b, V, phi (Pearson's dispersion), mean_mu, ame, ame_se, iter}. ValueError for an outcome not above 0, collinear columns, or no convergence."""
+    delta-method SE. Returns {b, V, phi (Pearson's dispersion), mean_mu, ame, ame_se, iter}. ValueError for an
+    outcome not above 0, collinear columns, no more units than columns, or no convergence."""
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     n, k = X.shape
@@ -57,7 +58,7 @@ def fit_gamma(X, y, cl=None, robust: bool = True, ame_cols=()) -> dict:
     cols = list(ame_cols)
     mm = float(mu.mean())
     ame = [mm * b[c] for c in cols]
-    G = np.array([(mu[:, None] * X).mean(axis=0) * b[c] + mm * (np.arange(k) == c) for c in cols]).reshape(len(cols), k)
+    G = np.outer(b[cols], mu @ X / n) + mm * np.eye(k)[cols]   # d ame_c / d b = mean(mu x) b_c + mean(mu) e_c
     ame_se = np.sqrt(np.maximum(np.einsum("ij,jk,ik->i", G, V, G), 0.0)).tolist()
     return {"b": b.tolist(), "V": V.tolist(), "phi": phi, "mean_mu": mm, "ame": ame, "ame_se": ame_se,
             "iter": it}

@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.special import digamma, expit, gammaln
 
-from anora.stats.mle import full_rank, score_sandwich
+from anora.stats.mle import fit_ml, full_rank, score_sandwich, unit_scale
 
 MAX_ITER = 100
 
@@ -59,7 +59,8 @@ def fit_truncated_poisson(X, y, off=None, cl=None) -> dict:
 def _tnb_parts(theta, X, y, off, full: bool = True):
     """The zero-truncated NB2 log likelihood and each unit's score (n x (k + 1)) at theta = (b, ln alpha):
     P(y | y > 0) = f(y) / (1 - f(0)), f NB2 with mean mu = exp(X b + off) and variance mu + alpha mu². With r = 1 /
-    alpha and q = mu / (r + mu): log f(y) = lgamma(y + r) - lgamma(r) - lgamma(y + 1) + r log(1 - q) + y log q."""
+    alpha and q = mu / (r + mu): log f(y) = lgamma(y + r) - lgamma(r) - lgamma(y + 1) + r log(1 - q) + y log q.
+    full False: the scores' sums (the gradient) instead."""
     k = X.shape[1]
     la = theta[-1]
     r = np.exp(-la)
@@ -82,7 +83,6 @@ def fit_truncated_nb(X, y, off=None, cl=None) -> dict:
     by anora.stats.mle.fit_ml; the sandwich over (b, ln alpha). Returns {b, V (b's), ll, alpha, se_alpha (delta
     method)}. ValueError as fit_truncated_poisson's, alpha running to 0 (the truncated Poisson is the fit), no proper
     maximum, or no convergence."""
-    from anora.stats.mle import fit_ml, score_sandwich, unit_scale
     X = np.asarray(X, dtype=np.float64)
     cx = unit_scale(X)                                 # columns in large or small units: fitted rescaled
     X = X / cx
@@ -98,6 +98,7 @@ def fit_truncated_nb(X, y, off=None, cl=None) -> dict:
         raise ValueError("the truncated negative binomial fit did not converge")
     V = score_sandwich(H, S, cl)
     alpha = float(np.exp(t[-1]))
-    t, V = t / np.r_[cx, 1.0], V / np.outer(np.r_[cx, 1.0], np.r_[cx, 1.0])
+    c = np.r_[cx, 1.0]                                 # back to the original units (ln alpha has none)
+    t, V = t / c, V / np.outer(c, c)
     return {"b": t[:k].tolist(), "V": V[:k, :k].tolist(), "ll": ll, "alpha": alpha,
             "se_alpha": alpha * float(np.sqrt(V[-1, -1]))}

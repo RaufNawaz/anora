@@ -77,18 +77,19 @@ def segregation(ctx: Context, unit: str, a: str, b: str, group: str | None = Non
     names = group_names(ctx, unit, group)
     gid = ctx.group_of(group, unit)
     g = np.array([gid[i] or "" for i in keep], dtype=object)
-    labels = sorted(set(g) - {""})
+    inside = g != ""
+    labels, gi = np.unique(g[inside], return_inverse=True)   # sorted; == on int codes, not per-item object compares
     if len(labels) > MAX_GROUPS:
         raise ExploreError(f"{len(labels):,} {ctx.group_label(group, True)}: a split here is limited to {MAX_GROUPS}")
     rows, without = [], 0
-    for lab in labels:
-        m = g == lab
-        ri = indices(ya[m], yb[m])
+    ya, yb = ya[inside], yb[inside]                    # the units in a group, as gi counts them
+    for j, lab in enumerate(labels.tolist()):
+        ri = indices(ya[gi == j], yb[gi == j])
         if ri is None:                               # one of the two absent from the whole group: no index
             without += 1
             continue
         rows.append({"id": lab, "name": names.get(lab, lab), **ri})
     rows.sort(key=lambda x: str(x["name"]))
     out["groups"] = {"group": group, "name": ctx.group_label(group), "plural": ctx.group_label(group, True),
-                     "no_group": int((g == "").sum()), "rows": rows, "without": without}
+                     "no_group": int((~inside).sum()), "rows": rows, "without": without}
     return out

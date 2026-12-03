@@ -1,5 +1,6 @@
-"""Shared pieces of the maximum-likelihood count models (zeroinfl.fit_zinb, hurdle.fit_truncated_nb): the search
-for the maximum from an analytic gradient, and the sandwich covariance from each unit's scores.
+"""Shared pieces of the likelihood models: the rank and unit-size checks of a design (full_rank, unit_scale), the
+search for the maximum from an analytic gradient (fit_ml: zeroinfl.fit_zinb, hurdle.fit_truncated_nb), and the
+covariance from the Hessian and each unit's scores (score_sandwich: every model here).
 """
 from __future__ import annotations
 
@@ -26,10 +27,11 @@ def unit_scale(M):
 
 
 def fit_ml(f, t):
-    """Maximise log L from t, f(t) -> (log L, its gradient or each unit's scores, summed here): BFGS on the analytic gradient, then Newton steps on that
-    gradient's central differences, halved until log L does not fall (BFGS's own stop is short of rounding). A
-    non-finite log L counts as -inf. Returns (t, log L, gradient, Hessian), the Hessian by central differences of
-    the gradient (step 1e-6 max(1, |t_i|)), symmetrised."""
+    """Maximise log L from t, f(t) -> (log L, its gradient or each unit's scores, summed here): BFGS on the
+    analytic gradient, then Newton steps on that gradient's central differences, halved until log L does not fall
+    (BFGS's own stop is short of rounding). A non-finite log L counts as -inf. Returns (t, log L, gradient, Hessian),
+    the Hessian by central differences of the gradient (step 1e-6 max(1, |t_i|)), symmetrised. No refusal of its
+    own: the callers judge convergence and the Hessian."""
     def neg(u):
         """-log L and its gradient; +inf where log L is not finite."""
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
@@ -44,23 +46,23 @@ def fit_ml(f, t):
         H = np.array([(neg(u - h[i] * E[i])[1] - neg(u + h[i] * E[i])[1]) / (2 * h[i]) for i in range(len(u))])
         return (H + H.T) / 2
     t = minimize(neg, np.asarray(t, dtype=np.float64), jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": 5000}).x
-    for _ in range(20):
-        v, gr = neg(t)
-        H = hess(t)
+    v, gr = neg(t)
+    H = hess(t)
+    for _ in range(20):                                # v, gr, H stay those at t: a failed step leaves them as they are
         try:
             step = np.linalg.solve(-H, -gr)
         except np.linalg.LinAlgError:
             break
         lam = 1.0
-        while lam > 1e-6 and not neg(t + lam * step)[0] <= v:
+        while lam > 1e-6 and not (new := neg(t + lam * step))[0] <= v:
             lam /= 2
         if lam <= 1e-6 or not np.all(np.isfinite(step)):
             break
-        t = t + lam * step
+        t, (v, gr) = t + lam * step, new
+        H = hess(t)
         if np.abs(lam * step).max() < 1e-11 * (1 + np.abs(t).max()):
             break
-    v, gr = neg(t)
-    return t, -v, -gr, hess(t)
+    return t, -v, -gr, H
 
 
 def score_sandwich(H, S, cl=None, robust: bool = True):

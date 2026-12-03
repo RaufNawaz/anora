@@ -191,25 +191,22 @@ def fit_cloglog(X, y, cl=None, robust: bool = True) -> dict:
 
     b = np.zeros(k)
     b[0] = np.log(-np.log1p(-ybar))                    # start: every unit at the share of 1s
-    ll = parts(b)[0]
+    ll, s, h = parts(b)
     for it in range(1, MAX_ITER + 1):
-        _, s, h = parts(b)
         try:
             step = np.linalg.solve((X * h[:, None]).T @ X, -X.T @ s)
         except np.linalg.LinAlgError:
             raise ValueError("the information matrix is singular: a variable is collinear or predicts the outcome "
                              "perfectly") from None
         t = 1.0
-        while parts(b + t * step)[0] < ll - 1e-12 * abs(ll) and t > 1e-8:
+        while (new := parts(b + t * step))[0] < ll - 1e-12 * abs(ll) and t > 1e-8:   # halve until log L holds
             t /= 2
-        b, old = b + t * step, ll
-        ll = parts(b)[0]
+        b, old, (ll, s, h) = b + t * step, ll, new     # the accepted point's parts, reused by the next step
         if abs(ll - old) <= 1e-12 * (abs(ll) + 1e-12) and np.abs(t * step).max() < 1e-9 * (1 + np.abs(b).max()):
             break
     else:
         raise ValueError("the complementary log-log model did not converge (a variable may predict the outcome "
                          "perfectly)")
-    ll, s, h = parts(b)
     V = score_sandwich((X * h[:, None]).T @ X, X * s[:, None], cl, robust)
     eta = X @ b
     with np.errstate(over="ignore", invalid="ignore"):

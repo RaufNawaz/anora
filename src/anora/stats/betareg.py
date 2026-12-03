@@ -13,7 +13,7 @@ from scipy.special import digamma, expit, gammaln, polygamma
 from anora.stats.mle import full_rank, score_sandwich
 
 
-def _parts(theta, X, y, ly, l1y, full=True):
+def _parts(theta, X, ly, l1y, full=True):
     """log L and the scores at theta = (b, ln phi): log f = lgamma(phi) - lgamma(mu phi) - lgamma((1 - mu) phi) +
     (mu phi - 1) log y + ((1 - mu) phi - 1) log(1 - y). With y* = log(y / (1 - y)) and mu* = psi(mu phi) -
     psi((1 - mu) phi): d/d eta = phi (y* - mu*) mu (1 - mu); d/d ln phi = phi (mu (y* - mu*) + log(1 - y) -
@@ -73,7 +73,7 @@ def fit_beta(X, y, cl=None, robust: bool = False, ame_cols=()) -> dict:
     m = expit(X @ b0)
     v = float(np.mean((y - m) ** 2 / (m * (1 - m))))
     t = np.r_[b0, np.log(max(1 / max(v, 1e-12) - 1, 0.1))]
-    ll, g = _parts(t, X, y, ly, l1y, full=False)
+    ll, g = _parts(t, X, ly, l1y, full=False)
     for _ in range(200):
         H = _hess(t, X, ly, l1y)
         try:
@@ -84,7 +84,7 @@ def fit_beta(X, y, cl=None, robust: bool = False, ame_cols=()) -> dict:
             step = g
         lam = 1.0
         while lam > 1e-10:                             # halve until log L does not fall
-            ll1, g1 = _parts(t + lam * step, X, y, ly, l1y, full=False)
+            ll1, g1 = _parts(t + lam * step, X, ly, l1y, full=False)
             if ll1 >= ll:
                 break
             lam /= 2
@@ -94,7 +94,7 @@ def fit_beta(X, y, cl=None, robust: bool = False, ame_cols=()) -> dict:
         if np.abs(lam * step).max() < 1e-11 * (1 + np.abs(t).max()):
             break
     H = _hess(t, X, ly, l1y)
-    S = _parts(t, X, y, ly, l1y)[1]
+    S = _parts(t, X, ly, l1y)[1]
     if not np.abs(S.sum(axis=0)).max() <= 1e-4 * max(1.0, np.abs(S).sum() / n):
         raise ValueError("the beta regression did not converge")
     V = score_sandwich(H, S, cl, robust)
@@ -104,9 +104,8 @@ def fit_beta(X, y, cl=None, robust: bool = False, ame_cols=()) -> dict:
     ame = [float(w.mean() * t[c]) for c in cols]
     # d ame_c / d b_d = mean(w (1 - 2 mu) x_d) b_c + [c = d] mean(w); nothing in ln phi
     G = np.zeros((len(cols), k + 1))
-    for i, c in enumerate(cols):
-        G[i, :k] = (w * (1 - 2 * mu)) @ X / n * t[c]
-        G[i, c] += w.mean()
+    G[:, :k] = np.outer(t[cols], (w * (1 - 2 * mu)) @ X / n)
+    G[np.arange(len(cols)), cols] += w.mean()
     ame_se = np.sqrt(np.maximum(np.einsum("ij,jk,ik->i", G, V, G), 0.0)).tolist()
     return {"b": t[:k].tolist(), "V": V[:k, :k].tolist(), "ln_phi": float(t[k]), "se_ln_phi": float(np.sqrt(V[k, k])),
             "phi": float(np.exp(t[k])), "ll": ll, "ame": ame, "ame_se": ame_se}

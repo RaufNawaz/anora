@@ -21,8 +21,8 @@ def fit_mlogit(X, y, cl=None, robust: bool = True, ame_cols=()) -> dict:
     or None, robust: the sandwich (else the inverse information, when cl is None). ame_cols: the columns whose
     average slope of each value's chance is wanted (Stata's margins, dydx(x) predict(outcome(#)), x continuous).
     Returns {levels, counts, base (the base level's index), B (J x k, the base's row 0), V ((J - 1) k square, the
-    non-base equations in level order, k coefficients each, as Stata's e(V)), ll, ll0, ame (J x len(ame_cols)), ame_se,
-    iter}. ValueError for fewer than 3 levels, one cluster, or no finite maximum (a variable predicts some value
+    non-base equations in level order, k coefficients each, as Stata's e(V)), ll, ll0, ame (J x len(ame_cols)),
+    ame_se, iter}. ValueError for fewer than 3 levels, one cluster, or no finite maximum (a variable predicts some value
     perfectly, so a coefficient runs off, or the columns are collinear)."""
     X = np.asarray(X, dtype=np.float64)
     levels, yi, counts = np.unique(np.asarray(y, dtype=np.float64), return_inverse=True, return_counts=True)
@@ -44,6 +44,7 @@ def fit_mlogit(X, y, cl=None, robust: bool = True, ame_cols=()) -> dict:
         return B
 
     def ll_of(th):
+        """log L at th."""
         return float((Y * log_softmax(X @ B_of(th).T, axis=1)).sum())
 
     def derivs(th):
@@ -77,11 +78,10 @@ def fit_mlogit(X, y, cl=None, robust: bool = True, ame_cols=()) -> dict:
     else:
         raise ValueError(NOT_FINITE)
     S, H = derivs(th)
-    sc = 1 / np.sqrt(np.abs(np.diag(H)))               # unit diagonal: X's units alone do not make it singular
-    ev = np.linalg.eigvalsh(-H * np.outer(sc, sc))
-    if ev[0] <= 1e-10 * ev[-1]:                        # quasi-separation: steps shrink to rounding while b runs off
-        raise ValueError(NOT_FINITE)
-    V = score_sandwich(H, S, cl, robust)
+    try:                                               # a near-singular H (judged on a unit diagonal) is
+        V = score_sandwich(H, S, cl, robust)           # quasi-separation: steps shrink to rounding while b runs off
+    except ValueError:                                 # (one cluster is refused above)
+        raise ValueError(NOT_FINITE) from None
     B = B_of(th)
     ame, ame_se = _ame(X, B, V, rest, list(ame_cols))
     return {"levels": levels.tolist(), "counts": counts.tolist(), "base": base, "B": B.tolist(), "V": V.tolist(),
