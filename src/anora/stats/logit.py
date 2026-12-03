@@ -157,6 +157,69 @@ def fit_probit(X, y, cl=None, robust: bool = True) -> dict:
             "ame_se": np.sqrt(np.maximum(np.diag(Va), 0)).tolist(), "ll": ll, "ll0": ll0, "iter": it}
 
 
+def fit_cloglog(X, y, cl=None, robust: bool = True) -> dict:
+    """As fit_probit for a complementary log-log model of a 0/1 outcome (Stata's cloglog, R's glm(binomial("cloglog"))):
+    P(y = 1) = 1 - exp(-exp(eta)), asymmetric, so suited to a rare 1 (exp(b) is the ratio of the hazard when the 1
+    is the end of a spell). With w = exp(eta): log L = sum y log(1 - e^-w) - (1 - y) w; the score in eta w / expm1(w)
+    for a 1 and -w for a 0; log L is concave in eta, so Newton on the observed Hessian. The covariance its inverse or
+    the sandwich (anora.stats.mle.score_sandwich); the average slope of the probability mean(w e^-w) b_j. Same
+    returns and refusals as fit_probit."""
+    X = np.asarray(X, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    n, k = X.shape
+    if not np.isin(y, (0.0, 1.0)).all():
+        raise ValueError("a complementary log-log model is of an outcome that is 0 or 1 in every unit")
+    ybar = float(y.mean())
+    if ybar in (0.0, 1.0):
+        raise ValueError("the outcome never varies")
+    if cl is not None and len(np.unique(np.asarray(cl))) < 2:
+        raise ValueError("the units left are all in one cluster, so clustered standard errors are not defined")
+    if separated(X, y):
+        raise ValueError("a variable predicts the outcome perfectly for some units (separation), so the "
+                         "complementary log-log coefficients are not finite")
+    one = y > 0.5
+
+    def parts(b):
+        """log L, each unit's score in eta and its second derivative in eta, at b."""
+        w = np.exp(X @ b)
+        em = np.expm1(w)
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            g1 = np.where(w < 700, w / em, 0.0)            # w / (e^w - 1); 0 once e^w overflows
+            d1 = g1 - np.where(w < 700, g1 * g1 * (em + 1), 0.0)   # d/d eta: g - g^2 e^w
+        ll = float(np.where(one, np.log(-np.expm1(-w)), -w).sum())
+        return ll, np.where(one, g1, -w), np.where(one, d1, -w)
+
+    b = np.zeros(k)
+    b[0] = np.log(-np.log1p(-ybar))                    # start: every unit at the share of 1s
+    ll = parts(b)[0]
+    for it in range(1, MAX_ITER + 1):
+        _, s, h = parts(b)
+        try:
+            step = np.linalg.solve((X * h[:, None]).T @ X, -X.T @ s)
+        except np.linalg.LinAlgError:
+            raise ValueError("the information matrix is singular: a variable is collinear or predicts the outcome "
+                             "perfectly") from None
+        t = 1.0
+        while parts(b + t * step)[0] < ll - 1e-12 * abs(ll) and t > 1e-8:
+            t /= 2
+        b, old = b + t * step, ll
+        ll = parts(b)[0]
+        if abs(ll - old) <= 1e-12 * (abs(ll) + 1e-12) and np.abs(t * step).max() < 1e-9 * (1 + np.abs(b).max()):
+            break
+    else:
+        raise ValueError("the complementary log-log model did not converge (a variable may predict the outcome "
+                         "perfectly)")
+    ll, s, h = parts(b)
+    V = score_sandwich((X * h[:, None]).T @ X, X * s[:, None], cl, robust)
+    w = np.exp(X @ b)
+    f = w * np.exp(-w)                                 # the density in eta; d f / d eta = f (1 - w)
+    mf = float(f.mean())
+    J = mf * np.eye(k) + np.outer(b, (X * (f * (1 - w))[:, None]).mean(axis=0))
+    ll0 = float(n * (ybar * np.log(ybar) + (1 - ybar) * np.log(1 - ybar)))
+    return {"b": b.tolist(), "V": V.tolist(), "ame": (mf * b).tolist(),
+            "ame_se": np.sqrt(np.maximum(np.diag(J @ V @ J.T), 0)).tolist(), "ll": ll, "ll0": ll0, "iter": it}
+
+
 def fit_firth(X, y, cols=()) -> dict:
     """Firth's (1993) penalized logit, as R's logistf 1.26: the log likelihood plus 1/2 log|X'WX| (the Jeffreys prior),
     whose maximum is finite even where a variable separates the outcome (Heinze and Schemper 2002). X: n x k (the

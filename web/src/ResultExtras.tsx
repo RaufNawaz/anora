@@ -1349,7 +1349,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions">
     <select className="cj-tf" value={link} aria-label="Refit as" disabled={busy} onChange={(ev) => setLink(ev.target.value as Logit["link"])}>
-      <option value="logit">Logit (a 0/1 outcome or a share)</option><option value="probit">Probit (a 0/1 outcome)</option>
+      <option value="logit">Logit (a 0/1 outcome or a share)</option><option value="probit">Probit (a 0/1 outcome)</option><option value="cloglog">Complementary log-log (a 0/1 outcome, a rare 1)</option>
       <option value="ologit">Ordered logit (3 to 10 ordered values)</option><option value="oprobit">Ordered probit (3 to 10 ordered values)</option>
       <option value="firth">Firth’s logit (a 0/1 outcome, finite under separation)</option>
       <option value="beta">Beta regression (shares strictly between 0 and 1)</option>
@@ -1357,7 +1357,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
       {props.e.spec.fe && <option value="clogit">Conditional logit (a 0/1 outcome, the groups’ intercepts conditioned out)</option>}
     </select>
     <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Fitting…" : `Refit as ${LINK_NAME[link]}`}</button></div>;
-  const probit = d.link === "probit" || d.link === "oprobit";
+  const probit = d.link === "probit" || d.link === "oprobit" || d.link === "cloglog";
   const ordered = d.cuts !== undefined;
   const firth = d.link === "firth";
   const multi = d.link === "mlogit";
@@ -1447,17 +1447,17 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
           (always the sandwich: the binomial variance need not hold). The mean share over the {d.n} units is {fn(d.share, 3)}.
           The average slope is the change in the expected share per unit of the variable, averaged over the units (margins, dydx(*)),
           comparable to the linear column; exp(b) is a ratio of the odds of the share.</>
-        : <>The test refitted as a {d.link} (as Stata’s {d.link}) with its variables{d.fe ? " and fixed effects" : ""},
+        : <>The test refitted as a {LINK_NAME[d.link]} (as Stata’s {d.link}) with its variables{d.fe ? " and fixed effects" : ""},
           standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are.
           {" "}{fn(100 * (d.share ?? 0), 1)}% of the {d.n} units have the outcome 1; McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
           The average slope is the change in the probability per unit of the variable, averaged over the units (margins, dydx(*)),
-          comparable to the linear probability column{probit ? "; a probit coefficient is on the scale of a standard normal’s quantile, so read the average slope" : "; the odds ratio is exp(b)"}.
+          comparable to the linear probability column{d.link === "cloglog" ? "; the model is P(1) = 1 − exp(−exp(xb)), whose curve rises slowly from 0 and fast to 1, so it suits a rare 1; exp(b) is a ratio of the hazard when the 1 ends a spell, so read the average slope" : probit ? "; a probit coefficient is on the scale of a standard normal’s quantile, so read the average slope" : "; the odds ratio is exp(b)"}.
           {d.dropped > 0 ? ` ${count(d.dropped)} units in groups whose outcome is all 0 or all 1 are left out, as Stata’s ${d.link} leaves them out.` : ""}</>}{d.fe ? ` ${ordered ? "An" : "A"} ${LINK_NAME[d.link]} with fixed effects estimates one intercept per group, which biases its coefficients when groups are small.` : ""} Not logged.</p>
     </>
   );
 }
 
-const LINK_NAME: Record<Logit["link"], string> = { logit: "logit", probit: "probit", ologit: "ordered logit", oprobit: "ordered probit", firth: "Firth’s logit", mlogit: "multinomial logit", clogit: "conditional logit", beta: "beta regression" };
+const LINK_NAME: Record<Logit["link"], string> = { logit: "logit", probit: "probit", cloglog: "complementary log-log model", ologit: "ordered logit", oprobit: "ordered probit", firth: "Firth’s logit", mlogit: "multinomial logit", clogit: "conditional logit", beta: "beta regression" };
 
 /** VIFs, Breusch-Pagan, White, Jarque-Bera, RESET and a Q-Q plot of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
 export function DiagnosticsPart(props: { e: Entry; label: (key: string) => string }) {

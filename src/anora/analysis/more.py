@@ -63,7 +63,7 @@ from anora.stats.huber import fit_huber
 from anora.stats.hurdle import fit_truncated_poisson
 from anora.stats.iv import fit_2sls
 from anora.stats.jackknife import jackknife, jackknife_poisson
-from anora.stats.logit import fit_logit, fit_probit
+from anora.stats.logit import fit_cloglog, fit_logit, fit_probit
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
 from anora.stats.ordered import brant, fit_ordered
@@ -1156,7 +1156,8 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     multinomial logit (anora.stats.mlogit, Stata's mlogit, its base the most frequent value): see _mlogit. link
     "clogit": a 0/1 outcome of a test with fixed effects as a conditional logit (anora.stats.clogit, Stata's clogit
     and xtlogit, fe): see _clogit. link "beta": shares strictly between 0 and 1 as a beta regression
-    (anora.stats.betareg, Stata's betareg): see _beta."""
+    (anora.stats.betareg, Stata's betareg): see _beta. link "cloglog": a 0/1 outcome as a complementary log-log
+    model (anora.stats.logit.fit_cloglog, Stata's cloglog), the probit's path (odds None, the average slope)."""
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the logit refit is of an OLS test of a 0/1 outcome; this test is Poisson")
@@ -1165,8 +1166,8 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
     yv = np.asarray(d["y"], dtype=np.float64)[:n]
     cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
-    if link not in ("logit", "probit", "ologit", "oprobit", "firth", "mlogit", "clogit", "beta"):
-        raise ValueError("link: logit, probit, ologit, oprobit, firth, mlogit, clogit or beta")
+    if link not in ("logit", "probit", "ologit", "oprobit", "firth", "mlogit", "clogit", "beta", "cloglog"):
+        raise ValueError("link: logit, probit, ologit, oprobit, firth, mlogit, clogit, beta or cloglog")
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     nt = len(terms)
     if link in ("ologit", "oprobit"):
@@ -1178,20 +1179,21 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     if link == "beta":
         return _beta(e, d, b, V, X, yv, cl, terms)
     if not ((yv >= 0) & (yv <= 1)).all():
-        raise ValueError("a probit is of an outcome that is 0 or 1 in every unit" if link == "probit"
+        raise ValueError(f"a {link} is of an outcome that is 0 or 1 in every unit" if link in ("probit", "cloglog")
                          else "a logit is of an outcome that is 0 or 1, or a share from 0 to 1, in every unit")
     frac = not np.isin(yv, (0.0, 1.0)).all()           # shares strictly between 0 and 1: a fractional logit
     if link == "firth":
         return _firth(e, d, b, V, X, yv, terms)
-    if frac and link == "probit":
-        raise ValueError("a probit is of an outcome that is 0 or 1 in every unit; a share is refitted as a fractional logit")
+    if frac and link in ("probit", "cloglog"):
+        raise ValueError(f"a {link} is of an outcome that is 0 or 1 in every unit; a share is refitted as a fractional logit")
     X, yv, cl, dropped = _flat_groups_out(X, yv, cl, nt)
-    r = (fit_probit(X, yv, cl, robust=s.get("se") != "classical") if link == "probit"
+    fit = {"probit": fit_probit, "cloglog": fit_cloglog}.get(link)
+    r = (fit(X, yv, cl, robust=s.get("se") != "classical") if fit
          else fit_logit(X, yv, cl, robust=s.get("se") != "classical", frac=frac))
     bl, Vl = np.asarray(r["b"]), np.asarray(r["V"])
     rows = _beside(terms, b, V, bl, Vl, "lpm")
     for j, row in enumerate(rows, start=1):
-        row.update(odds=None if link == "probit" else float(np.exp(bl[j])), ame=r["ame"][j], ame_se=r["ame_se"][j])
+        row.update(odds=None if fit else float(np.exp(bl[j])), ame=r["ame"][j], ame_se=r["ame_se"][j])
     return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": dropped, "fe": bool(d.get("nFe")), "se": s.get("se"),
             "clustered": d["cl"] is not None, "share": float(np.mean(yv)), "terms": rows, "frac": frac, "link": link,
             "pseudo_r2": None if frac else 1 - r["ll"] / r["ll0"]}

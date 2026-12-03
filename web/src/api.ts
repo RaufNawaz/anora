@@ -646,7 +646,7 @@ export interface NegBin {
  *  link ologit / oprobit: an outcome with 3 to 10 ordered values as an ordered logit or probit (cuts, levels, counts set; share and ame null). */
 export interface Logit {
   id: TestId; unit: string; n: number; dropped: number; fe: boolean; se: string; clustered: boolean; share: number | null; frac: boolean;
-  link: "logit" | "probit" | "ologit" | "oprobit" | "firth" | "mlogit" | "clogit" | "beta"; pseudo_r2: number | null;
+  link: "logit" | "probit" | "cloglog" | "ologit" | "oprobit" | "firth" | "mlogit" | "clogit" | "beta"; pseudo_r2: number | null;
   /** beta only: the precision phi (the share's variance mu (1 - mu) / (1 + phi)) and the SE of ln phi. */
   phi?: number; se_ln_phi?: number;
   /** clogit only: the groups kept (those with both a 0 and a 1). */

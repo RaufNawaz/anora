@@ -147,7 +147,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.get(f"/api/analyses/{i}/dispersion").status_code == 409                # OLS
     ro = c.get(f"/api/analyses/{i}/logit?link=ologit")                              # a continuous outcome
     assert ro.status_code == 409 and "3 to 10" in ro.json()["detail"]
-    assert c.get(f"/api/analyses/{i}/logit?link=cloglog").status_code == 422
+    assert c.get(f"/api/analyses/{i}/logit?link=loglog").status_code == 422
     rml = c.get(f"/api/analyses/{i}/logit?link=mlogit")                             # the same continuous outcome
     assert rml.status_code == 409 and "3 to 10" in rml.json()["detail"]
     assert c.get(f"/api/analyses/{i}/mixed?group={sp.TOP_KEY}&vc=cluster").status_code == 422
@@ -1535,7 +1535,7 @@ def test_logit_refit_of_a_binary_outcome(built, se):
     with pytest.raises(ValueError, match="fractional logit"):
         more.logit_of(ctx, {"id": "f", "spec": sf}, "probit")
     with pytest.raises(ValueError, match="link"):
-        more.logit_of(ctx, {"id": "g", "spec": s}, "cloglog")
+        more.logit_of(ctx, {"id": "g", "spec": s}, "loglog")
     with pytest.raises(ValueError, match="a probit is of"):
         more.logit_of(ctx, {"id": "o", "spec": sp.spec()}, "probit")
 
@@ -1649,6 +1649,23 @@ def test_multinomial_logit_refit(built, se):
         more.logit_of(ctx, {"id": "d", "spec": {**s, "y": {"key": "d", "tf": "none"}}}, "mlogit")
     rc = more.logit_of(ctx, {"id": "o", "spec": {**s, "se": f"cl_{sp.TOP_KEY}"}}, "mlogit")   # 3 clusters, 4 values
     assert rc["clustered"] and rc["terms"][0]["joint"] is None and all(v["p"] is not None for v in rc["terms"][0]["by"])
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_cloglog_refit(built, se):
+    """link cloglog: anora.stats.logit.fit_cloglog (checked against Stata in test_cloglog) on the test's own design;
+    the probit's path: odds None, the average slope; a share refused."""
+    from anora.stats.logit import fit_cloglog
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "d", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se=se)
+    r = more.logit_of(ctx, {"id": "d", "spec": s}, "cloglog")
+    cj = cj_data(ctx, s, s["unit"])
+    f = fit_cloglog(np.column_stack(cj["X"]), np.asarray(cj["y"]), robust=se != "classical")
+    t = r["terms"][0]
+    assert t["b"] == f["b"][1] and t["se"] == pytest.approx(np.sqrt(f["V"][1][1])) and t["odds"] is None
+    assert (t["ame"], t["ame_se"]) == (f["ame"][1], f["ame_se"][1]) and r["link"] == "cloglog"
+    with pytest.raises(ValueError, match="cloglog is of an outcome that is 0 or 1"):
+        more.logit_of(ctx, {"id": "f", "spec": {**s, "y": {"key": "f", "tf": "none"}}}, "cloglog")
 
 
 @pytest.mark.parametrize("se", ["classical", "hc1"])
