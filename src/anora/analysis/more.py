@@ -45,6 +45,7 @@ from anora.stats.gwr import gwr
 from anora.stats.huber import fit_huber
 from anora.stats.hurdle import fit_truncated_poisson
 from anora.stats.iv import fit_2sls
+from anora.stats.jackknife import jackknife
 from anora.stats.logit import fit_logit
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
@@ -849,6 +850,34 @@ def tobit_of(ctx: Context, e: dict, limits: str = "lower") -> dict:
 
 
 HUBER_LOW = 5                                          # the most downweighted units listed
+
+
+def jackknife_of(ctx: Context, e: dict) -> dict:
+    """An OLS test's jackknife standard errors (anora.stats.jackknife): CV3 over its clusters when clustered
+    (MacKinnon, Nielsen and Webb 2023; Stata's summclust), with each coefficient's lowest and highest value when one
+    cluster is left out, else HC3 (vce(hc3)); p from t with G - 1 or n - k degrees of freedom. Beside the test's own
+    standard errors. Not logged. ValueError for a Poisson test or one it cannot refit."""
+    from scipy.stats import t as tdist
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the jackknife here is for OLS; this test is Poisson")
+    d, _, _, b, V = _refit(ctx, s)
+    n = d["n"]
+    X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
+    cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
+    r = jackknife(X, np.asarray(d["y"], dtype=np.float64)[:n], cl)
+    Vj, df = r["V"], r["df"]
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    rows = []
+    for j, t in enumerate(terms, start=1):
+        se = float(np.sqrt(max(Vj[j, j], 0.0)))
+        row = {**t, "b": float(b[j]), "se_test": float(np.sqrt(max(V[j, j], 0.0))), "se": se,
+               "p": float(2 * tdist.sf(abs(b[j] / se), df)) if se > 0 else None}
+        if r["b_minus"] is not None:
+            row["lo_g"], row["hi_g"] = float(r["b_minus"][:, j].min()), float(r["b_minus"][:, j].max())
+        rows.append(row)
+    return {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "se": s.get("se"),
+            "kind": "CV3" if cl is not None else "HC3", "G": r["G"], "df": int(df), "terms": rows}
 
 
 def huber_of(ctx: Context, e: dict) -> dict:

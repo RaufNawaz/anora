@@ -696,6 +696,16 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def jackknife(self, id_: int | str) -> dict:
+        """An OLS test's jackknife standard errors: CV3 over its clusters (MacKinnon, Nielsen and Webb 2023,
+        summclust), else HC3, beside the test's own (GET /api/analyses/{id}/jackknife)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.jackknife_of(ctx, e)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def huber(self, id_: int | str) -> dict:
         """An OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm): robust coefficients with H1
         standard errors beside OLS's, and the units downweighted (GET /api/analyses/{id}/huber)."""

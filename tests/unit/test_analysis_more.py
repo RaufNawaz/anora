@@ -150,7 +150,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr", "joint",
-                 "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "tobit", "lag", "lag-code"):
+                 "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -818,6 +818,25 @@ def test_huber_refit_matches_statsmodels(built, fe):
     assert r["down"] == int((m.weights < 1).sum())
     with pytest.raises(ValueError, match="Poisson"):
         more.huber_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
+
+
+@pytest.mark.parametrize("se", ["hc1", "cl_" + sp.TOP_KEY])
+def test_jackknife_of_a_test(built, se):
+    from anora.stats.jackknife import jackknife
+    ctx = project_context_for(built)
+    s = sp.spec(se=se, fe=sp.TOP_KEY if se == "hc1" else None)
+    r = more.jackknife_of(ctx, {"id": "j", "spec": s})
+    cj = cj_data(ctx, s, s["unit"])
+    f = jackknife(np.column_stack(cj["X"]), np.asarray(cj["y"]), None if cj["cl"] is None else np.asarray(cj["cl"]))
+    t = r["terms"][0]
+    assert t["se"] == pytest.approx(np.sqrt(f["V"][1, 1]), rel=1e-12) and r["df"] == f["df"]
+    assert t["b"] == pytest.approx(float(more._refit(ctx, s)[3][1]), rel=1e-12)
+    if se == "hc1":
+        assert r["kind"] == "HC3" and r["G"] is None and "lo_g" not in t
+    else:
+        assert r["kind"] == "CV3" and r["G"] == 3 and t["lo_g"] <= t["b"] <= t["hi_g"]
+    with pytest.raises(ValueError, match="Poisson"):
+        more.jackknife_of(ctx, {"id": "p", "spec": {**s, "model": "poisson", "se": "robust", "y": {"key": "value", "tf": "none"}}})
 
 
 @pytest.mark.parametrize("se", ["classical", "hc1", "cl_" + sp.TOP_KEY])

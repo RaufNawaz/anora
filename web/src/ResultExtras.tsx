@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -842,6 +842,45 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
           .map(([k, name]) => `${name} ${fn(d.moran[k]!.I, 3)}${d.moran[k]!.p != null ? ` (p ${fp(d.moran[k]!.p)})` : ""}`).join("; ")}.
         A model that took up the spatial dependence leaves an I near 0.{d.ak !== undefined
           ? ` For the lag model, Anselin and Kelejian’s test, which allows for Wy being instrumented (as spreg’s): ${fn(d.ak, 3)}, p ${fp(d.p_ak ?? null)}.` : ""}</p>
+    </>
+  );
+}
+
+/** An OLS test's jackknife standard errors (GET /api/analyses/{id}/jackknife; summclust's CV3, or HC3). */
+export function JackknifePart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<Jackknife | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.jackknife(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Refitting…" : "Jackknife standard errors (leave one out)"}</button></div>;
+  const cv3 = d.kind === "CV3";
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Variable</th><th scope="col">Coefficient</th><th scope="col">Test’s SE</th><th scope="col">{d.kind} SE</th><th scope="col">p</th>
+            {cv3 && <th scope="col">Range leaving one cluster out</th>}</tr></thead>
+          <tbody>{d.terms.map((t) => (
+            <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+              <td className="num">{fn(t.b, 3)}</td><td className="num">{fn(t.se_test, 3)}</td><td className="num">{fn(t.se, 3)}</td>
+              <td className="num">{fp(t.p)}</td>{cv3 && <td className="num">{fn(t.lo_g ?? null, 3)} to {fn(t.hi_g ?? null, 3)}</td>}</tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">{cv3
+        ? `CV3: the coefficients refitted ${count(d.G ?? 0)} times, each time without one cluster, and their spread taken as the standard error (as Stata’s summclust and R’s sandwich::vcovJK; MacKinnon, Nielsen and Webb 2023), p from t with ${d.df} degrees of freedom. It is more reliable than the usual clustered standard error when the clusters are few or of unequal size; the last column shows how far one cluster moves each coefficient.`
+        : `HC3: each unit’s residual scaled up by its leverage (as Stata’s vce(hc3)), close to leaving each unit out in turn; p from t with ${d.df} degrees of freedom. It is more reliable than the usual robust standard error in small samples.`}
+        {" "}Same coefficients as the test. Not logged.</p>
     </>
   );
 }

@@ -335,6 +335,7 @@ export const api = {
   zip: (id: TestId, inflate: "cons" | "vars" = "cons") => get<ZeroInflated>(`/api/analyses/${id}/zip?inflate=${inflate}`),
   logit: (id: TestId) => get<Logit>(`/api/analyses/${id}/logit`),
   huber: (id: TestId) => get<Huber>(`/api/analyses/${id}/huber`),
+  jackknife: (id: TestId) => get<Jackknife>(`/api/analyses/${id}/jackknife`),
   tobit: (id: TestId, limits: "lower" | "upper" | "both" = "lower") => get<Tobit>(`/api/analyses/${id}/tobit?limits=${limits}`),
   lag: (id: TestId, method: "gm" | "ml" = "gm") => get<SpatialLag>(`/api/analyses/${id}/lag?method=${method}`),
   iv: (id: TestId, x: number, z: string[]) => get<Iv>(`/api/analyses/${id}/iv?x=${x}&z=${z.map(encodeURIComponent).join(",")}`),
@@ -621,6 +622,11 @@ export interface Tobit {
   id: TestId; unit: string; n: number; fe: boolean; se: string; clustered: boolean;
   lower: number | null; upper: number | null; n_lower: number; n_upper: number; sigma: number; se_sigma: number; p_between: number;
   terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null; ame: number; ame_se: number }[];
+}
+/** GET /api/analyses/{id}/jackknife: an OLS test's jackknife SEs, CV3 over its clusters (summclust) or HC3. */
+export interface Jackknife {
+  id: TestId; unit: string; n: number; fe: boolean; se: string; kind: "CV3" | "HC3"; G: number | null; df: number;
+  terms: { key: string; tf: string; role: "x" | "c"; b: number; se_test: number; se: number; p: number | null; lo_g?: number; hi_g?: number }[];
 }
 /** GET /api/analyses/{id}/huber: an OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm). */
 export interface Huber {
