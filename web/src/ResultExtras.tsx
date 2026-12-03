@@ -714,7 +714,7 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
         {d.clustered ? ", not clustered as the test’s are" : ""}. In a lag model b is the association with the neighbours’
         outcomes held fixed; b / (1 − ρ) averages it with the feedback through them counted (LeSage and Pace’s total), split
         into the part at the unit’s own outcome and the part through its neighbours’ (their direct and indirect, from the trace of
-        (I − ρW)⁻¹ as spreg’s “full”; — over 3,000 units).
+        (I − ρW)⁻¹ as spreg’s “full”; — over 3,000 units){d.isolates > 0 ? "; the total averages (I − ρW)⁻¹ b over the units, which the units without neighbours bring below b / (1 − ρ), where spreg keeps b / (1 − ρ)" : ""}.
         {err ? <> The spatial error model ({ml ? "by maximum likelihood, as spreg’s ML_Error" : d.robust ? "as spreg’s GM_Error_Het" : "as spreg’s GM_Error"}) keeps y = Xb but lets the residuals follow their neighbours’,
           {ml ? " with homoskedastic standard errors throughout."
             : d.robust ? " its standard errors robust to heteroskedasticity (Arraiz, Drukker, Kelejian and Prucha 2010), λ’s from its moments."
@@ -756,14 +756,16 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
                   <td className="num">{t.direct === null ? "—" : fn(t.direct, 3)}</td><td className="num">{t.indirect === null ? "—" : fn(t.indirect, 3)}</td></tr>);
             })}</tbody>
           </table>
-          <p className="note">Common factor test that each θ = −ρ b, when the Spatial Durbin model is the spatial error model
+          {d.sdm.comfac !== null ? <p className="note">Common factor test that each θ = −ρ b, when the Spatial Durbin model is the spatial error model
             in another form (Burridge 1981, as spreg’s): χ² = {fn(d.sdm.comfac, 3)} on {d.sdm.terms.length} df, p {fp(d.sdm.p_comfac)}.
             A small p says the neighbours’ averages carry more than the error model allows.</p>
+            : <p className="note">No common factor test: with fixed effects the error model would also need the dummies’ neighbour
+            averages, which this Durbin model leaves out (spreg declines it too).</p>}
           {Math.abs(d.sdm.rho) >= 1 && <p className="note">ρ lies outside (−1, 1): the Spatial Durbin model is not identified well by these data.</p>}
         </div>
       ) : <p className="note">The Spatial Durbin model could not be fitted: {d.sdm.error}.</p>}
       <p className="note">Moran’s I of the residuals, under the same W{d.moran.ols?.perms
-        ? ` (p from ${count(d.moran.ols.perms)} permutations, one-sided for positive dependence)` : " (too many units for permutation p values)"}: {([["ols", "OLS"], ["lag", "spatial lag"], ["error", "spatial error, after filtering by λ"], ["slx", "SLX"], ["sdm", "Spatial Durbin"]] as const)
+        ? ` (p from ${count(d.moran.ols.perms)} permutations, on the side I lies, as esda and GeoDa)` : " (too many units for permutation p values)"}: {([["ols", "OLS"], ["lag", "spatial lag"], ["error", "spatial error, after filtering by λ"], ["slx", "SLX"], ["sdm", "Spatial Durbin"]] as const)
           .filter(([k]) => d.moran[k]?.I != null)
           .map(([k, name]) => `${name} ${fn(d.moran[k]!.I, 3)}${d.moran[k]!.p != null ? ` (p ${fp(d.moran[k]!.p)})` : ""}`).join("; ")}.
         A model that took up the spatial dependence leaves an I near 0.{d.ak !== undefined

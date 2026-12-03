@@ -8,6 +8,8 @@ to the end and solves exactly, so the two agree to about 1e-6.
 """
 from __future__ import annotations
 
+import functools
+
 import numpy as np
 from scipy.optimize import minimize_scalar
 from scipy.stats import norm
@@ -35,8 +37,22 @@ def _setup(y, X, nb):
     if np.linalg.matrix_rank(X) < X.shape[1]:
         raise ValueError("the columns are collinear")
     W = _dense(nb, n)
-    ev = np.linalg.eigvals(W)
-    return y, X, n, W, ev
+    return y, X, n, W, _eigvals(tuple(tuple(int(j) for j in a) for a in nb))
+
+
+@functools.lru_cache(maxsize=2)
+def _eigvals(nb: tuple) -> np.ndarray:
+    """W's eigenvalues, once per neighbour list: the lag, error and Durbin fits of one refit share them (O(n³)).
+    Symmetric when every link goes both ways, then from D^-1/2 A D^-1/2, which has the same eigenvalues."""
+    n = len(nb)
+    A = np.zeros((n, n))
+    for i, a in enumerate(nb):
+        A[i, list(a)] = 1.0
+    if np.array_equal(A, A.T):
+        d = A.sum(axis=1)
+        s = np.where(d > 0, 1 / np.sqrt(np.where(d > 0, d, 1)), 0.0)
+        return np.linalg.eigvalsh(A * s[:, None] * s[None, :]).astype(complex)
+    return np.linalg.eigvals(_dense(list(nb), n))
 
 
 def _logdet(rho, ev) -> float:

@@ -113,6 +113,46 @@ def test_common_factor_matches_spreg(key):
         assert common_factor(r["b"][1:3], r["b"][3:5], r["rho"], V) == pytest.approx(REF["comfac"][name], rel=tol)
 
 
+def test_totals_count_isolates():
+    """The fixture's unit 7 has no neighbours: the average total is mean((I - rho W)^-1 1), below 1 / (1 - rho)."""
+    from anora.spatial.lag import mean_total
+    from anora.spatial.ml import _dense
+    n = len(REF["y"])
+    Wd = _dense(REF["nb"], n)
+    S = np.linalg.inv(np.eye(n) - 0.6 * Wd)
+    t1, tw = mean_total(REF["nb"], 0.6)
+    assert t1 == pytest.approx(S.sum() / n, rel=1e-10) and tw == pytest.approx((S @ Wd).sum() / n, rel=1e-10)
+    assert t1 < 1 / (1 - 0.6)
+    nb = [[j for j in a if j != 7] for a in REF["nb"]]     # no link to or from an isolate: still unit 7 alone
+    full = [a if a else [(i + 1) % n] for i, a in enumerate(nb)]
+    assert mean_total(full, 0.6)[0] == pytest.approx(1 / (1 - 0.6), rel=1e-10) and mean_total(full, 1.0) is None
+
+
+def test_residual_moran_folds_its_p():
+    """A negative I gets a small p from the lower tail, as esda's p_sim."""
+    from anora.spatial.lag import resid_moran
+    n = 200
+    nb = [[(i - 1) % n, (i + 1) % n] for i in range(n)]
+    alt = np.where(np.arange(n) % 2 == 0, 1.0, -1.0) + np.random.default_rng(0).normal(0, 0.3, n)
+    r = resid_moran(alt, nb)
+    assert r["I"] < -0.5 and r["p"] == pytest.approx(1 / 1000)
+    assert resid_moran(-alt[::-1].cumsum(), nb)["p"] == pytest.approx(1 / 1000)       # a trend: positive I
+
+
+def test_heteroskedastic_lambda_at_its_bound_is_flagged():
+    from anora.spatial.lag import _het_lambda
+    assert _het_lambda(np.eye(2), np.array([2.0, 4.0])) > 0.99 - 1e-6
+
+
+def test_eigenvalues_symmetric_and_not():
+    from anora.spatial.ml import _dense, _eigvals
+    n = len(REF["nb"])
+    sym = [sorted(set(a) | {i2 for i2, b in enumerate(REF["nb"]) if i in b}) for i, a in enumerate(REF["nb"])]
+    for nb in (REF["nb"], sym):
+        ev = _eigvals(tuple(tuple(a) for a in nb))
+        assert np.sort_complex(ev) == pytest.approx(np.sort_complex(np.linalg.eigvals(_dense(nb, n))), abs=1e-9)
+
+
 def test_refusals():
     n = 10
     X = np.column_stack([np.ones(n), np.arange(n, dtype=float)])

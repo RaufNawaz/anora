@@ -24,7 +24,15 @@ from anora import __version__
 from anora.analysis.flags import fn
 from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_units
 from anora.codegen.jsnum import js_str, to_fixed
-from anora.spatial.lag import common_factor, gm_error, gm_error_het, gm_lag, mean_direct, resid_moran
+from anora.spatial.lag import (
+    common_factor,
+    gm_error,
+    gm_error_het,
+    gm_lag,
+    mean_direct,
+    mean_total,
+    resid_moran,
+)
 from anora.spatial.lmtests import _lag, _row_std, lm_tests
 from anora.spatial.ml import ml_error, ml_lag
 from anora.spatial.moran import neighbours
@@ -132,10 +140,14 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     ML_Error, GeoDa's), homoskedastic, with each model's log likelihood and AIC beside OLS's. moran: Moran's I of
     each model's residuals (the error model's after filtering by lambda) with a permutation p (anora.spatial.lag),
     whether the spatial dependence is left in them; for GM, ak and p_ak: Anselin and Kelejian's test of the lag
-    model's residuals (spreg's ak_test), which allows for Wy being instrumented. sdm: the Spatial Durbin model, the lag model with W x added
-    (spreg's GM_Lag or ML_Lag with slx_lags=1): rho, each term's b and theta, and (b + theta) / (1 - rho), or why
-    it failed, with the common factor test that theta = -rho b (spreg's cfh_test). direct and indirect: the total split into the unit's own and through its neighbours (LeSage and Pace
-    2009, from tr((I - rho W)^-1); spreg's "full"; None over ML_MAX units), the Durbin's with theta's own share.
+    model's residuals (spreg's ak_test), which allows for Wy being instrumented. sdm: the Spatial Durbin model, the
+    lag model with the test's variables' W x added (spreg's GM_Lag or ML_Lag with slx_lags=1 when there are no
+    fixed effects; with them its instruments include the dummies' lags, which spreg's slx_vars leaves out): rho,
+    each term's b and theta, and its total, or why it failed, with the common factor test that theta = -rho b
+    (spreg's cfh_test; None with fixed effects, where the error model would also need the dummies' lags). total:
+    the average of (I - rho W)^-1 (b 1 + theta W 1) (anora.spatial.lag.mean_total), b / (1 - rho) without
+    isolates. direct and indirect: the total split into the unit's own and through its neighbours (LeSage and
+    Pace 2009, from tr((I - rho W)^-1); spreg's "full"; None over ML_MAX units), the Durbin's with theta's share.
     Not logged. ValueError for a Poisson test, no neighbours, a bad method, or a fit that fails."""
     s = e["spec"]
     if method not in ("gm", "ml"):
@@ -156,9 +168,10 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     moran = {"ols": resid_moran(yv - X @ np.asarray(b, dtype=np.float64)[:k], nbw["nb"]),
              "lag": resid_moran(yv - rho * _lag(Wr, yv) - X @ np.asarray(r["b"]), nbw["nb"])}
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    mt = mean_total(nbw["nb"], rho)
     rows = [{**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": r["b"][j],
              "se": float(np.sqrt(max(Vl[j, j], 0.0))), "p": r["p"][j],
-             "total": r["b"][j] / (1 - rho) if abs(rho) < 1 else None} for j, t in enumerate(terms, start=1)]
+             "total": None if mt is None else r["b"][j] * mt[0]} for j, t in enumerate(terms, start=1)]
     a = mean_direct(nbw["nb"], rho)
     for row in rows:
         row.update(direct=None if a is None else a * row["b"], indirect=None if a is None else row["total"] - a * row["b"])
@@ -198,16 +211,20 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     try:                                               # Spatial Durbin: the lag model on [X, W x]
         Xd = np.column_stack([X, *wx(d)])
         rd = ml_lag(yv, Xd, nbw["nb"]) if ml else gm_lag(yv, Xd, nbw["nb"], robust=robust)
+        mtd = mean_total(nbw["nb"], rd["rho"])
         Vd, kd, nt = np.asarray(rd["V"]), Xd.shape[1], len(terms)
         sdm = {"rho": rd["rho"], "se_rho": float(np.sqrt(max(Vd[kd, kd], 0.0))), "p_rho": rd["p"][kd], "terms": [
             {"b": rd["b"][j], "se": float(np.sqrt(max(Vd[j, j], 0.0))), "p": rd["p"][j],
              "theta": rd["b"][k + j - 1], "se_theta": float(np.sqrt(max(Vd[k + j - 1, k + j - 1], 0.0))),
              "p_theta": rd["p"][k + j - 1],
-             "total": (rd["b"][j] + rd["b"][k + j - 1]) / (1 - rd["rho"]) if abs(rd["rho"]) < 1 else None}
+             "total": None if mtd is None else rd["b"][j] * mtd[0] + rd["b"][k + j - 1] * mtd[1]}
             for j in range(1, nt + 1)]}
-        ix = [*range(1, nt + 1), *range(k, k + nt), kd]      # b, theta, rho
-        cf, p_cf = common_factor(rd["b"][1:nt + 1], rd["b"][k:k + nt], rd["rho"], Vd[np.ix_(ix, ix)])
-        sdm.update(comfac=cf, p_comfac=p_cf)
+        if k == 1 + nt:                                # no fixed effects: the common factor test is the error model's
+            ix = [*range(1, nt + 1), *range(k, k + nt), kd]      # b, theta, rho
+            cf, p_cf = common_factor(rd["b"][1:nt + 1], rd["b"][k:k + nt], rd["rho"], Vd[np.ix_(ix, ix)])
+            sdm.update(comfac=cf, p_comfac=p_cf)
+        else:
+            sdm.update(comfac=None, p_comfac=None)
         ad = mean_direct(nbw["nb"], rd["rho"])
         for t in sdm["terms"]:                         # tr((I - rho W)^-1 W) / n = (ad - 1) / rho, and 0 at rho = 0
             dt = None if ad is None else ad * t["b"] + ((ad - 1) / rd["rho"] if rd["rho"] else 0.0) * t["theta"]
@@ -218,7 +235,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     except ValueError as x:
         sdm = {"error": str(x)}
     fit = {}
-    if ml:                                             # log likelihoods and AIC (GeoDa's), OLS's from its residuals
+    if ml:                                             # log likelihoods and AIC counting rho or lambda (spreg's ML_Error leaves lambda out)
         eo = yv - X @ np.linalg.lstsq(X, yv, rcond=None)[0]
         n = d["n"]
         ll_ols = float(-n / 2 * (np.log(2 * np.pi) + np.log(float(eo @ eo) / n) + 1))

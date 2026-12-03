@@ -63,6 +63,10 @@ def build(pp: c.Paper, ids) -> dict:
               "The Spatial Durbin model is the lag model with the W · terms added (as GM_Lag with slx_lags=1), its "
               "standard errors as the lag model's."),
              "Computed from the project's data, which match the test's recorded data id."]
+    off = [name for name, r in (("spatial lag", d["rho"]), ("Spatial Durbin", d["sdm"].get("rho"))) if r is not None and abs(r) >= 1]
+    if off:
+        notes.insert(2, f"ρ lies outside (−1, 1) in the {' and '.join(off)} model, which then has no stable solution: "
+                        "read it as not fitted.")
     if not err:
         notes.insert(2, f"The spatial error model could not be fitted: {d['spatial_error']['error']}.")
     if not slx:

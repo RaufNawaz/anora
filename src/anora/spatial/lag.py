@@ -57,7 +57,12 @@ def gm_lag(y, X, nb: list[list[int]], robust: bool = False) -> dict:
     t = float(w_ @ w_) + float(_sp.csr_matrix((w_, (r_, c_)), shape=(n, n)).multiply(
         _sp.csr_matrix((w_, (c_, r_)), shape=(n, n))).sum())          # tr((W' + W) W)
     we = _lag(W, e)
-    mi = n * float(e @ we) / (s0 * float(e @ e))
+    ee = float(e @ e)
+    if ee == 0 or s0 == 0:                             # a perfect fit: nothing left to test
+        return {"b": d[:k].tolist(), "rho": float(d[k]), "V": V.tolist(), "z": z.tolist(),
+                "p": [float(2 * norm.sf(abs(v))) if np.isfinite(v) else None for v in z], "sig2": sig2,
+                "ak": None, "p_ak": None}
+    mi = n * float(e @ we) / (s0 * ee)
     etwz = np.bincount(c_, weights=w_ * e[r_], minlength=n) @ Z      # e' W Z = (W' e)' Z
     phi2 = (t + 4 / sig2 * float(etwz @ Ai @ etwz)) / ((s0 / n) ** 2 * n)
     ak = n * mi * mi / phi2
@@ -119,7 +124,8 @@ MORAN_MAX_WORK = 20_000_000                            # n * permutations: past 
 
 def resid_moran(e, nb: list[list[int]], perms: int = MORAN_PERMS, seed: int = 1) -> dict:
     """Moran's I of a model's residuals e under row-standardised W (isolates contribute nothing), with a
-    permutation pseudo p, (1 + #{I* >= I}) / (perms + 1), one-sided for positive dependence as GeoDa's; p is None
+    permutation pseudo p folded to the side I lies on, as esda's p_sim and GeoDa's: (1 + the smaller of #{I* >= I}
+    and #{I* < I}) / (perms + 1); p is None
     when n times perms passes MORAN_MAX_WORK. The analytic moments for OLS residuals do not hold for these."""
     e = np.asarray(e, dtype=np.float64)
     n = len(e)
@@ -140,19 +146,36 @@ def resid_moran(e, nb: list[list[int]], perms: int = MORAN_PERMS, seed: int = 1)
         m = min(100, perms - start)
         Z = rng.permuted(np.tile(z, (m, 1)), axis=1).T          # n x m, each column a shuffle
         hits += int((n / s0 * (Z * (Ws @ Z)).sum(axis=0) / zz >= i0 - 1e-12 * abs(i0)).sum())
-    return {"I": i0, "p": (1 + hits) / (perms + 1), "perms": perms}
+    return {"I": i0, "p": (1 + min(hits, perms - hits)) / (perms + 1), "perms": perms}
 
 
 def mean_direct(nb: list[list[int]], rho: float) -> float | None:
     """tr((I - rho W)^-1) / n, the average own-unit multiplier of a lag model (LeSage and Pace 2009; spreg's "full"
-    spat_impacts), with W row-standardised. A unit's own y moves by it per unit of its own x b; the rest of
-    1 / (1 - rho) is through its neighbours. None when |rho| >= 1 or there are more than ML_MAX units (a dense
-    n x n solve). For the Spatial Durbin model, tr((I - rho W)^-1 W) / n = (mean_direct - 1) / rho."""
+    spat_impacts), with W row-standardised: the part of the average association b that sits at a unit's own
+    outcome, the rest of the total (mean_total) running through its neighbours'. None when |rho| >= 1 or there are
+    more than ML_MAX units (a dense n x n solve). For the Spatial Durbin model, tr((I - rho W)^-1 W) / n =
+    (mean_direct - 1) / rho, which holds with isolates too."""
     from anora.spatial.ml import ML_MAX, _dense
     n = len(nb)
     if abs(rho) >= 1 or n > ML_MAX:
         return None
     return float(np.trace(np.linalg.inv(np.eye(n) - rho * _dense(nb, n)))) / n
+
+
+def mean_total(nb: list[list[int]], rho: float) -> tuple[float, float] | None:
+    """(mean((I - rho W)^-1 1), mean((I - rho W)^-1 W 1)): the average totals per unit of b and of theta, by a
+    sparse solve at any n. Without isolates both are 1 / (1 - rho), spreg's total; an isolate's zero row makes them
+    smaller (spreg keeps 1 / (1 - rho) and so overstates the part through neighbours). None when |rho| >= 1."""
+    from scipy.sparse.linalg import spsolve
+    n = len(nb)
+    if abs(rho) >= 1:
+        return None
+    r, c, w = _row_std(nb, n)
+    W = _sp.csr_matrix((w, (r, c)), shape=(n, n))
+    A = (_sp.identity(n, format="csc") - rho * W).tocsc()
+    w1 = np.asarray(W.sum(axis=1)).ravel()
+    s1, sw = spsolve(A, np.ones(n)), spsolve(A, w1)
+    return float(s1.mean()), float(sw.mean())
 
 
 def _het_parts(W, u):
@@ -196,7 +219,9 @@ def gm_error_het(y, X, nb: list[list[int]]) -> dict:
     defaults (Arraiz, Drukker, Kelejian and Prucha 2010; one iteration, no step 1c): lambda from the OLS residuals'
     two moments, b by OLS on y and X filtered by it, lambda again from those residuals' moments weighted by the
     inverse of their heteroskedasticity-robust covariance, b's covariance a sandwich and lambda's from the moments
-    (z-tests). Returns {b (k), lam, V ((k + 1) x (k + 1), b then lambda), z, p, at_bound}."""
+    (z-tests). Returns {b (k), lam, V ((k + 1) x (k + 1), b then lambda), z, p, at_bound}. lambda is searched to
+    the end (a grid, then a bounded search); spreg's L-BFGS-B agrees to about 1e-7 but can stop short or at
+    ±0.99 in small samples, where this lambda has the lower objective."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     n, k = X.shape
@@ -226,7 +251,7 @@ def gm_error_het(y, X, nb: list[list[int]]) -> dict:
     d = np.r_[b, lam]
     z = d / np.sqrt(np.maximum(np.diag(V), 1e-300))
     return {"b": b.tolist(), "lam": lam, "V": V.tolist(), "z": z.tolist(), "p": [float(2 * norm.sf(abs(v))) for v in z],
-            "at_bound": abs(lam) >= LAMBDA_BOUND - 1e-9}
+            "at_bound": abs(lam) >= LAMBDA_BOUND - 1e-6}
 
 
 def common_factor(b, theta, rho: float, V) -> tuple[float, float]:

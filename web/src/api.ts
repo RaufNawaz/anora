@@ -598,7 +598,7 @@ export interface SpatialLag {
   spatial_error: { lam: number; at_bound: boolean; se_lam?: number; p_lam?: number; ll?: number; aic?: number } | { error: string };
   /** Moran's I of each model's residuals (the error model's filtered by λ), p from permutations (null when too many units). */
   /** The Spatial Durbin model: the lag model with W x added (spreg's slx_lags=1). */
-  sdm: { rho: number; se_rho: number; p_rho: number | null; ll?: number; aic?: number; comfac: number; p_comfac: number;
+  sdm: { rho: number; se_rho: number; p_rho: number | null; ll?: number; aic?: number; comfac: number | null; p_comfac: number | null;
     terms: { b: number; se: number; p: number | null; theta: number; se_theta: number; p_theta: number | null; total: number | null;
       direct: number | null; indirect: number | null }[] } | { error: string };
   moran: Partial<Record<"ols" | "lag" | "error" | "slx" | "sdm", { I: number | null; p: number | null; perms: number }>>;
