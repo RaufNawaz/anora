@@ -409,10 +409,10 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
               <div className="cj-table-wrap">
                 <table className="cj-table">
                   <caption className="note">With the slope on {xn} free to differ by {d.plural} as well (Stata’s cov(unstructured)): its mean
-                    {" "}{fn(s.terms[1 + s.x]!.b, 3)} ({fn(s.terms[1 + s.x]!.se, 3)}), its sd across them {fn(s.sd_u1, 3)}, the intercepts’ sd {fn(s.sd_u0, 3)}
+                    {" "}{fn(s.terms[1 + s.x]!.b, 3)} ({fn(s.terms[1 + s.x]!.se, 3)}), its sd across them {fn(s.sd_u1, 3)}, the intercepts’ sd {fn(s.sd_u0, 3)} (where {xn} is 0)
                     {s.corr === null ? "" : `, their correlation ${fn(s.corr, 2)}`}. LR test against a random intercept alone, χ²(2) = {fn(s.lr, 2)},
-                    p {fp(s.p_lr)} (conservative: a variance cannot be below 0). The slopes below are best linear unbiased
-                    predictions (Stata’s predict, reffects), pulled toward the mean where a group has few units.{s.corr !== null && Math.abs(s.corr) >= 0.999
+                    p {fp(s.p_lr)} (conservative: a variance cannot be below 0). The slopes below are the mean plus each group’s best linear
+                    unbiased prediction (Stata’s predict, reffects), pulled toward the mean where a group has few units or little spread in {xn}.{s.corr !== null && Math.abs(s.corr) >= 0.999
                     ? " The correlation sits at ±1, the edge of its range: these data do not separate the slope’s spread from the intercepts’." : ""}</caption>
                   <thead><tr><th scope="col">{capitalise(d.plural)}</th><th scope="col">Slope on {xn}</th></tr></thead>
                   <tbody>{s.groups.map((z) => <tr key={z.id}><th scope="row">{z.name}</th><td className="num">{fn(z.slope, 3)}</td></tr>)}</tbody>

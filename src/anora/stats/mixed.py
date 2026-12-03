@@ -108,8 +108,8 @@ def _profile_slope(theta, X, y, S, reml: bool):
     L = np.zeros((q, q))
     L[np.tril_indices(q)] = theta
     M = np.eye(q) + L.T @ ZZ @ L                       # G x q x q
-    Mc = np.linalg.cholesky(M)
-    U = np.linalg.solve(Mc, np.concatenate([L.T @ ZX, L.T @ Zy[:, :, None]], axis=2))
+    Mc = np.linalg.cholesky(M)                         # one factor gives log|V_g| (its diagonal) and, by Woodbury,
+    U = np.linalg.solve(Mc, np.concatenate([L.T @ ZX, L.T @ Zy[:, :, None]], axis=2))   # V^-1 = I - Z L M^-1 L' Z'
     W = np.column_stack([X, y])
     C = W.T @ W - np.einsum("gqi,gqj->ij", U, U)      # [X y]' V^-1 [X y] * s_e²
     A, c = C[:p, :p], C[:p, p]
@@ -139,18 +139,23 @@ def fit_mixed_slope(y, X, j: int, groups, reml: bool = True) -> dict:
     G = len(labels)
     if G < 3:
         raise ValueError("a random slope needs at least three groups")
-    S = _sums(X, X[:, [0, j]], y, g, G)
+    # the random part is fitted on [1, (x_j - m) / sd] so that the starts below are on a fixed scale whatever x_j's
+    # units (on x_j itself, a tiny or huge x_j left the search far from its optimum); the likelihood is the same,
+    # and the covariance and each group's effects are mapped back to x_j by C below
+    m, sd = X[:, j].mean(), X[:, j].std()
+    C = np.array([[1.0, -m / sd], [0.0, 1 / sd]])     # (u0, u1) on x_j = C (u0, u1) on the standardized x_j
+    S = _sums(X, np.column_stack([np.ones(len(y)), (X[:, j] - m) / sd]), y, g, G)
     f = lambda th: _profile_slope(th, X, y, S, reml)[0]
-    bounds = [(0, None), (None, None), (0, None)]      # L's diagonal >= 0
+    bounds = [(0, None), (None, None), (0, None)]      # L's diagonal >= 0: one Cholesky factor for each covariance
     t0 = ri["sd_u"] / ri["sd_e"]                       # start from the random intercept's fit, and from a slope too
     best = min((minimize(f, s0, method="L-BFGS-B", bounds=bounds, options={"ftol": 1e-15, "gtol": 1e-10, "maxiter": 2000})
                 for s0 in ([t0, 0.0, 0.1], [max(t0, 0.3), 0.0, 0.3])), key=lambda r: r.fun)
     dev, b, s2, A, L, M = _profile_slope(best.x, X, y, S, reml)
-    Sig = s2 * L @ L.T
+    Sig = s2 * C @ L @ L.T @ C.T
     se = np.sqrt(np.diag(s2 * np.linalg.inv(A)))
     z = b / se
     _, ZX, Zy = S
-    u = L @ np.linalg.solve(M, (L.T @ (Zy - ZX @ b)[:, :, None]))[:, :, 0].T   # q x G: L M_g^-1 L' Z_g'(y_g - X_g b)
+    u = C @ L @ np.linalg.solve(M, (L.T @ (Zy - ZX @ b)[:, :, None]))[:, :, 0].T   # q x G: L M_g^-1 L' Z_g'(y_g - X_g b)
     sd0, sd1 = np.sqrt(np.diag(Sig))
     lr = max(ri["ll"] * -2 - dev, 0.0)
     return {"b": b.tolist(), "se": se.tolist(), "z": z.tolist(), "p": (2 * norm.sf(np.abs(z))).tolist(),

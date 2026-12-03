@@ -124,3 +124,20 @@ def test_fe_re_tests_drop_what_does_not_vary_and_refuse():
         fe_re_tests(y, np.column_stack([X[:, 0], z]), g)
     with pytest.raises(ValueError, match="too few groups"):
         fe_re_tests(y, X, np.where(gi < 3, gi, 0))
+
+
+@pytest.mark.parametrize("case", range(3))
+@pytest.mark.parametrize("m", ["ml", "reml"])
+def test_mixed_slope_whatever_the_scale(case, m):
+    """The slope's variable on a tiny, a large negative and a large scale (Stata's results): on x_j itself the search
+    stopped far short (57 below Stata's log likelihood), crashed, or stopped 3e-7 short; fitted on x_j standardized
+    and mapped back, all agree to Stata's convergence."""
+    from anora.stats.mixed import fit_mixed_slope
+    c = json.loads((Path(__file__).parent / "stata_mixed.json").read_text())["scale"][case]
+    st = c[f"{m}_slope"]
+    r = fit_mixed_slope(c["y"], c["X"], 1, c["g"], reml=m == "reml")
+    assert r["ll"] == pytest.approx(st["ll"], abs=1e-8)
+    assert [*r["b"][1:], r["b"][0]] == pytest.approx(st["b"][:3], rel=1e-5)
+    assert [r["sd_u1"], r["sd_u0"], r["sd_e"]] == pytest.approx(np.exp([st["b"][3], st["b"][4], st["b"][6]]), rel=1e-4)
+    assert r["corr"] == pytest.approx(np.tanh(st["b"][5]), abs=1e-5)
+    assert r["slopes"] == pytest.approx((st["b"][0] + np.array(st["u1"])).tolist(), rel=1e-5, abs=1e-5 * np.std(st["u1"]))

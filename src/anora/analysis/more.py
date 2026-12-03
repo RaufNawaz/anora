@@ -551,9 +551,9 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str = "reml", vc: str = 
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"][:1 + len(terms)]])   # FE dummies cut off
     of = ctx.group_of(group, s["unit"])
     g = [of[int(i)] for i in d["idx"]]
-    keep = np.array([bool(x) for x in g])               # a unit in no group has no intercept of its own
+    keep = np.array([bool(v) for v in g])               # a unit in no group has no intercept of its own
     yk, Xk = np.asarray(d["y"], dtype=np.float64)[keep], X[keep]
-    r = fit_mixed(yk, Xk, [x for x in g if x], reml=method == "reml", robust=vc == "robust")
+    r = fit_mixed(yk, Xk, [v for v in g if v], reml=method == "reml", robust=vc == "robust")
     ols = np.linalg.lstsq(Xk, yk, rcond=None)[0]
     slope = None
     if x is not None:                                  # the slope may fail (fewer than 3 groups) while the intercept fits
