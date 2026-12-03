@@ -1725,8 +1725,8 @@ export function SplinePart(props: { e: Entry; label: (key: string) => string }) 
         <>
           <PredictionPlot d={{ rows: d.rows }} ref_={d.rows.map((r) => r.linear)} xName={name}
             yName={pois ? "Ratio to the median" : "Difference from the median"} />
-          <p className="note">{name} as a restricted cubic spline with {d.knots.length} knots (at {d.knots.map((v) => fn(v, 3)).join(", ")}; Harrell’s
-            recommended quantiles; rms’s rcs moves the outer ones in samples under 100 or with many ties), every other term as in the test. That the relation is a straight line: {stat(d.nonlinear)};
+          <p className="note">{name} as a restricted cubic spline with {d.knots.length} knots (at {d.knots.map((v) => fn(v, 3)).join(", ")}; where rms’s rcs puts them: Harrell’s
+            recommended quantiles, the outer two 5 values in from each end in samples under 100, and a heavily tied end its own knot), every other term as in the test. That the relation is a straight line: {stat(d.nonlinear)};
             {" "}that there is none: {stat(d.overall)}, under the test’s own standard errors. The solid curve is the spline
             {pois ? " (as a ratio of expected counts)" : ""} relative to the median, {fn(d.median, 3)}, with a 95% band; the dashed line is the test’s
             {" "}straight line. A small p for the first says the straight line misses a bend; a large one does not show the line is right. Not logged.</p>

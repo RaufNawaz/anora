@@ -44,3 +44,20 @@ def test_knots_refuse_ties():
         knots_for([0.0] * 50 + [1.0] * 3, 4)
     with pytest.raises(ValueError, match="3, 4 or 5"):
         knots_for(range(100), 6)
+
+
+HMISC = json.loads((Path(__file__).parent / "hmisc_knots.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("c", HMISC, ids=lambda c: f"n{len(c['v'])}-k{c['k']}")
+def test_knots_where_hmisc_puts_them(c):
+    """Hmisc 5.3.1's rcspline.eval(v, nk = k, knots.only = TRUE) on 80 samples of 8 to 101 values: continuous,
+    rounded, one or both ends heavily tied, a few integers. Where Hmisc fails or falls back to other than k knots,
+    knots_for refuses."""
+    r = c["hmisc"]
+    if r is None or len(r) != c["k"]:
+        with pytest.raises(ValueError, match="distinct"):
+            knots_for(c["v"], c["k"])
+    else:
+        assert knots_for(c["v"], c["k"]) == pytest.approx(r, rel=0, abs=1e-12)
+

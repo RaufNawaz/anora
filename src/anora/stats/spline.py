@@ -6,25 +6,54 @@ rcs; Stata's mkspline, cubic): with knots t_1 < ... < t_k the variable itself an
 
 cubic between the knots and linear beyond the outer two, so the fit is linear in v exactly when the k - 2
 terms' coefficients are all 0. The same space as R's splines::ns(v, knots = t_2..t_{k-1}, Boundary.knots =
-c(t_1, t_k)) with v. Knots at Harrell's recommended quantiles (Regression Modeling Strategies, table 2.3), type 7; rms's rcs places
-them so too except in samples under 100 or with heavily tied ends (Hmisc's rcspline.eval moves the outer knots),
-so its knots, and with them the curve, can differ there.
+c(t_1, t_k)) with v. Knots placed as rms's rcs places them by default (Hmisc's rcspline.eval, checked against Hmisc
+5.3.1): at Harrell's recommended quantiles (Regression Modeling Strategies, table 2.3; R's type 7), the outer two
+moved to the 5th smallest and 5th largest values in samples under 100, and a heavily tied end (5% or more of the
+units, when no interior value is) given its own knot at the next value in. Where Hmisc would fall back to fewer
+knots (too few distinct values), this refuses instead, so k knots always mean k - 2 nonlinear terms.
 """
 from __future__ import annotations
 
 import numpy as np
 
-QUANTILES = {3: (0.10, 0.50, 0.90), 4: (0.05, 0.35, 0.65, 0.95), 5: (0.05, 0.275, 0.50, 0.725, 0.95)}
+OUTER = {3: 0.10, 4: 0.05, 5: 0.05}                    # Hmisc: k quantiles evenly from OUTER to 1 - OUTER
+TIED = 0.05                                            # Hmisc's fractied: an end this frequent gets its own knot
 
 
 def knots_for(v, k: int) -> list[float]:
-    """k knots at Harrell's quantiles of v. ValueError for k not 3 to 5 or knots that are not all different."""
-    if k not in QUANTILES:
+    """k knots where Hmisc's rcspline.eval(v, nk = k) puts them (the module docstring). ValueError for k not 3 to 5
+    or when they would not be k different values."""
+    if k not in OUTER:
         raise ValueError("knots: 3, 4 or 5")
-    t = np.quantile(np.asarray(v, dtype=np.float64), QUANTILES[k])
-    if np.any(np.diff(t) <= 0):
-        raise ValueError(f"the variable takes too few distinct values for {k} knots at its quantiles")
-    return t.tolist()
+    xx = np.sort(np.asarray(v, dtype=np.float64))
+    few = ValueError(f"the variable takes too few distinct values for {k} knots at its quantiles")
+    xu, cnt = np.unique(xx, return_counts=True)
+    if len(xu) - 2 <= k:                               # Hmisc: the interior distinct values as the knots
+        if len(xu) - 2 < k:
+            raise few
+        return xu[1:-1].tolist()
+    first, last, m = [], [], k
+    f = cnt / len(xx)
+    if f[1:-1].max() < TIED:                           # a tied end gets the next value in as its own knot
+        if f[0] >= TIED:
+            first = [float(xu[1])]
+            xx, m = xx[xx > xu[1]], m - 1
+        if f[-1] >= TIED:
+            last = [float(xx[xx < xx[-1]].max())]
+            xx, m = xx[xx < last[0]], m - 1
+    if len(xx) < 5:
+        raise few
+    lo = 0.5 if m == 2 else OUTER[k]                  # Hmisc: two knots left (both ends tied) start at the median
+    t = [float(np.median(xx))] if m == 1 else np.quantile(xx, np.linspace(lo, 1 - OUTER[k], m)).tolist()
+    if m > 1 and len(xx) < 100:                        # small samples: the outer knots 5 values in from each end
+        if not first:
+            t[0] = float(xx[4])
+        if not last:
+            t[-1] = float(xx[-5])
+    t = sorted(set(first + t + last))                  # Hmisc sorts and drops repeats (a moved outer knot can pass one)
+    if len(t) != k:
+        raise few
+    return t
 
 
 def rcs_terms(v, t) -> np.ndarray:
