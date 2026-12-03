@@ -809,12 +809,26 @@ def predictions_of(ctx: Context, e: dict, x: int = 0, points: int = PRED_POINTS)
 
 def _data(ctx: Context, s: dict) -> dict:
     """Test spec s's data at its unit (cj_data; valid_spec first, which registers a composite's parts), its error a
-    ValueError."""
-    valid_spec(ctx, s)
+    ValueError. A logged spec passed valid_spec when logged, but a variable removed since would fail it now."""
+    if (why := valid_spec(ctx, s)) is not None:
+        raise ValueError(why)
     d = cj_data(ctx, s, s["unit"])
     if "error" in d:
         raise ValueError(d["error"])
     return d
+
+
+def _plus(ctx: Context, s: dict, keys, what: str) -> dict:
+    """Spec s with the variables keys (untransformed) appended as controls, so cj_data builds one sample where all
+    are present. Only the new ones are validated: the test's own passed when it was logged, and the cap of 20
+    controls is the logged test's, not a refit's. ValueError "<what>: <why>" when one cannot be used."""
+    new = [{"key": k, "tf": "none"} for k in keys]
+    why = valid_spec(ctx, {**s, "c": new})
+    if why is None and {v["key"] for v in s["c"]} & set(keys):
+        why = "a variable appears twice"
+    if why:
+        raise ValueError(f"{what}: {why}")
+    return {**s, "c": [*s["c"], *new]}
 
 
 def _refit(ctx: Context, s: dict, extra=None):
@@ -1186,11 +1200,7 @@ def iv_of(ctx: Context, e: dict, x: int, z: list[str]) -> dict:
         raise ValueError(f"x: one of the test's explanatory variables, numbered 0 to {len(s['x']) - 1}")
     if not 1 <= len(z) <= IV_MAX or len(set(z)) != len(z):
         raise ValueError(f"z: 1 to {IV_MAX} different instruments")
-    # instruments as extra controls: cj_data then builds their columns on the one sample where all are present
-    s2 = {**s, "c": list(s["c"]) + [{"key": k, "tf": "none"} for k in z]}
-    why = valid_spec(ctx, s2)
-    if why:
-        raise ValueError(f"the instruments: {why}")
+    s2 = _plus(ctx, s, z, "the instruments")
     d0, _, _, b, V = _refit(ctx, s)
     d = cj_data(ctx, s2, s["unit"])
     if "error" in d:
@@ -1236,10 +1246,7 @@ def weighted_of(ctx: Context, e: dict, by: str) -> dict:
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     if by in {t["key"] for t in terms} | {s["y"]["key"]}:
         raise ValueError("the weight: a variable not in the test")
-    s2 = {**s, "c": [*s["c"], {"key": by, "tf": "none"}]}      # the weight as a control: one sample, as iv_of
-    why = valid_spec(ctx, s2)
-    if why:
-        raise ValueError(f"the weight: {why}")
+    s2 = _plus(ctx, s, [by], "the weight")
     d0, _, _, b, V = _refit(ctx, s)
     raw = ctx.tables[s["unit"]].columns.get(by)
     seen = {float(raw[i]) for i in d0["idx"] if raw is not None and raw[i] is not None and math.isfinite(float(raw[i]))}
@@ -1323,7 +1330,7 @@ SPLINE_POINTS = 50
 
 def spline_of(ctx: Context, e: dict, x: int = 0, knots: int = 4) -> dict:
     """Test e refitted with its x-th explanatory variable as a restricted cubic spline (anora.stats.spline, the
-    basis of rms's rcs) with knots at Harrell's recommended quantiles in the sample (knots_for), every other term as in the
+    basis of rms's rcs) with knots where rms's rcs puts them in the sample (knots_for), every other term as in the
     test: Wald tests under the test's own covariance that the k - 2 nonlinear terms are all 0 (the relation is
     linear: rms's anova "Nonlinear") and that every spline term is (no association), F after OLS, chi2 after
     Poisson; and the fitted curve relative to the variable's median (for Poisson, the ratio of expected counts)

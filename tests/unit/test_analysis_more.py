@@ -277,7 +277,7 @@ def test_poisson_predictions_by_the_delta_method(built):
     import statsmodels.api as sm
 
     ctx = project_context_for(built)
-    s = sp.spec(model="poisson", y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}],
+    s = sp.spec(model="poisson", se="robust", y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}],
                 c=[])
     d = more.predictions_of(ctx, {"id": "p", "spec": s}, points=3)
     cj = cj_data(ctx, s, sp.FINE_KEY)
@@ -307,7 +307,7 @@ def test_residual_correlogram_is_moran_of_the_residuals(built):
     want = band_moran(ctx, sp.FINE_KEY, [int(i) for i in cj["idx"]], resid.tolist(), ctx.cuts_for(sp.FINE_KEY), 99, 1)
     nanify = (lambda rows: [float("nan") if b["I"] is None else b["I"] for b in rows])
     assert nanify(d["rows"]) == pytest.approx(nanify(want), rel=1e-9, nan_ok=True)
-    pois = sp.spec(model="poisson", y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[])
+    pois = sp.spec(model="poisson", se="robust", y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[])
     assert more.correlogram_of(ctx, {"id": "p", "spec": pois}, perms=99)["model"] == "poisson"
 
 
@@ -443,7 +443,7 @@ def test_compare_matches_a_stacked_fit(built, model):
         a = sp.spec()
         o = sp.spec(c=[], se="classical")
     else:
-        kw = {"model": "poisson", "y": {"key": "n_shrines", "tf": "none"}, "x": [{"key": "lights", "tf": "none", "sign": "+"}]}
+        kw = {"model": "poisson", "se": "robust", "y": {"key": "n_shrines", "tf": "none"}, "x": [{"key": "lights", "tf": "none", "sign": "+"}]}
         a = sp.spec(**kw, c=[])
         o = sp.spec(**kw, c=[{"key": "welfare", "tf": "none"}])
     r = more.compare_of(ctx, {"id": "a", "spec": a}, {"id": "b", "spec": o}, 0, 0.1)
@@ -522,6 +522,26 @@ def test_dfbeta_matches_statsmodels(built):
     assert r["rows"][0]["b_without"] == pytest.approx(float(np.linalg.lstsq(X[keep], y[keep], rcond=None)[0][1]), rel=1e-9)
     with pytest.raises(ValueError):
         more.dfbeta_of(ctx, {"id": "f", "spec": s}, len(s["x"]))
+
+
+def test_a_check_refuses_a_spec_that_no_longer_validates(built):
+    """A logged test whose variable was removed since is refused by name, not a KeyError deep in the refit."""
+    s = {**sp.spec(), "x": [{"key": "gone", "tf": "none", "sign": "+"}]}
+    with pytest.raises(ValueError, match="unknown variable gone"):
+        more.diagnostics_of(project_context_for(built), {"id": "z", "spec": s})
+
+
+def test_added_controls_are_validated_alone(built):
+    """IV's instruments and the WLS weight join as controls; the cap of 20 is the logged test's, so a test with 20
+    controls can still take one more, while a repeat or unknown variable is refused."""
+    ctx = project_context_for(built)
+    s = sp.spec()
+    many = {**s, "c": [{"key": f"k{i}", "tf": "none"} for i in range(20)]}     # its own controls are not rechecked
+    assert len(more._plus(ctx, many, ["f"], "the weight")["c"]) == 21
+    with pytest.raises(ValueError, match="the weight: a variable appears twice"):
+        more._plus(ctx, s, ["lights"], "the weight")
+    with pytest.raises(ValueError, match="the instruments: unknown variable"):
+        more._plus(ctx, s, ["nowhere"], "the instruments")
 
 
 def test_a_leverage_one_unit_is_left_out(built):
@@ -661,7 +681,7 @@ def test_quantile_of_a_test(built):
 
 def test_poisson_dispersion(built):
     ctx = project_context_for(built)
-    s = sp.spec(model="poisson", y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}],
+    s = sp.spec(model="poisson", se="robust", y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}],
                 c=[])
     d = more.dispersion_of(ctx, {"id": "p", "spec": s})
     assert d["k"] == 2 and d["df"] == d["n"] - 2 and d["pearson"]["ratio"] == pytest.approx(d["pearson"]["stat"] / d["df"])
