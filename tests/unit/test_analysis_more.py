@@ -184,6 +184,11 @@ def test_lm_tests_for_spatial_dependence(client):
     from anora.api import Refused, open_project
     with pytest.raises(Refused, match="welfare is blinded"):
         open_project(root).weighted(j, "welfare")
+    with pytest.raises(Refused, match="blinded"):                # blinding is checked before a bad number
+        open_project(root).dfbeta(i, "abc")
+    for call in (lambda p: p.dfbeta(j, "abc"), lambda p: p.spline(j, knots="four"), lambda p: p.equivalence(j, std="wide")):
+        with pytest.raises(Refused):
+            call(open_project(root))
     with pytest.raises(Refused, match="welfare is blinded"):
         open_project(root).iv(j, 0, "welfare")
     # nor through the other test of a comparison

@@ -610,7 +610,12 @@ class Project:
     def dfbeta(self, id_: int | str, x: int = 0) -> dict:
         """DFBETAS of an OLS test's explanatory variable x: the units that move its coefficient most when left out
         (GET /api/analyses/{id}/dfbeta)."""
-        return self._check(id_, "dfbeta_of", int(x))
+        from anora.analysis import more
+        e, ctx = self._open(id_)                       # blinding first; a bad number is then refused, not raised
+        try:
+            return more.dfbeta_of(ctx, e, int(x))
+        except ValueError as err:
+            raise Refused(str(err)) from None
 
     def wildboot(self, id_: int | str, x: int = 0, B: int = 9999, seed: int = 1) -> dict:
         """The wild cluster bootstrap p (WCR, Rademacher; exact by enumeration when 2^G <= B) of a clustered OLS
@@ -655,13 +660,23 @@ class Project:
         """A test refitted with its x-th explanatory variable as a restricted cubic spline (rms's rcs) with 3 to 5
         knots: Wald tests that the relation is linear and that there is none, and the fitted curve
         (GET /api/analyses/{id}/spline)."""
-        return self._check(id_, "spline_of", int(x), int(knots))
+        from anora.analysis import more
+        e, ctx = self._open(id_)                       # blinding first; a bad number is then refused, not raised
+        try:
+            return more.spline_of(ctx, e, int(x), int(knots))
+        except ValueError as err:
+            raise Refused(str(err)) from None
 
     def equivalence(self, id_: int | str, x: int = 0, std: float = 0.1, bound: float | None = None) -> dict:
         """Two one-sided tests (TOST) that a test's x-th explanatory variable's coefficient lies inside (-bound,
         bound), by default std standard deviations of the outcome per standard deviation of x, under the test's own
         covariance (GET /api/analyses/{id}/equivalence)."""
-        return self._check(id_, "equivalence_of", int(x), float(std), None if bound is None else float(bound))
+        from anora.analysis import more
+        e, ctx = self._open(id_)                       # blinding first; a bad number is then refused, not raised
+        try:
+            return more.equivalence_of(ctx, e, int(x), float(std), None if bound is None else float(bound))
+        except ValueError as err:
+            raise Refused(str(err)) from None
 
     def lincom(self, id_: int | str, w) -> dict:
         """A weighted sum of a test's coefficients (w over its explanatory variables then its controls), its

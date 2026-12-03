@@ -18,7 +18,8 @@ from scipy.stats import chi2
 
 
 def _row_std(nb: list[list[int]], n: int):
-    """W as (rows, cols, weights) for the sparse products, row-standardised."""
+    """W as (rows, cols, weights) for the sparse products, row-standardised; a link listed twice counts once."""
+    nb = [list(dict.fromkeys(a)) for a in nb]
     r = np.array([i for i, a in enumerate(nb) for _ in a], dtype=np.intp)
     c = np.array([j for a in nb for j in a], dtype=np.intp)
     w = np.array([1.0 / len(a) for a in nb for _ in a])

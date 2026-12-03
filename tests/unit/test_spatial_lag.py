@@ -224,3 +224,15 @@ def test_refusals():
     for f in (ml_lag, ml_error, ml_sac):                               # zero residuals: the likelihood is unbounded
         with pytest.raises(ValueError, match="exact"):
             f(X @ [1.0, 2.0], X, ring)
+
+
+def test_a_link_listed_twice_counts_once():
+    """The app removes duplicate links upstream; the library calls must agree when one slips through (review #14)."""
+    from anora.spatial.lag import mean_direct
+    nb2 = [a + a[:1] for a in REF["nb"]]
+    n = len(REF["y"])
+    X = np.column_stack([np.ones(n), np.array(REF["X"])])
+    assert mean_direct(nb2, 0.4) == pytest.approx(mean_direct(REF["nb"], 0.4), rel=1e-12)
+    e1, e2 = ml_error(REF["y"], X, REF["nb"]), ml_error(REF["y"], X, nb2)
+    assert e2["lam"] == pytest.approx(e1["lam"], abs=1e-10)
+    assert hausman(REF["y"], X, nb2, e2)["stat"] == pytest.approx(hausman(REF["y"], X, REF["nb"], e1)["stat"], rel=1e-6)
