@@ -21,38 +21,52 @@ def _transform(y, lam: float):
 def fit_boxcox(y, X) -> dict:
     """y: n positive values; X: n x p (the constant first). Returns {theta, se, lo, hi (its 95% interval), ll, b, sigma
     (OLS on y(theta), sigma the ML s), tests: [{theta, ll, chi2, p}] for -1, 0 and 1, at_bound}. at_bound: theta at the
-    search's edge, -6 or 6, where the likelihood may still rise. ValueError for a y not all positive or constant, or
-    a rank-deficient X."""
+    search's edge, -6 or 6, where the likelihood may still rise: se, lo and hi are then None and each chi2 a lower
+    bound. Fitted on u = y / gm, gm y's geometric mean: theta is the same and log L only shifts by -n log gm (sum log
+    u = 0, so the Jacobian term drops), but on y's own units y^l can fall below rounding beside the 1 in (y^l - 1) / l
+    (y near 1e6 at l = -3), which flattened the profile and moved theta and its SE; b and sigma are mapped back
+    (y(l) = gm^l u(l) + (gm^l - 1) / l). theta's SE from the profile's second difference with step 1e-3 max(1, |l|)
+    (1e-4 left rounding of 1e-5 in it). ValueError for a y not all positive or constant, X's first column not the
+    constant, or a rank-deficient X."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     n, p = X.shape
     if not (y > 0).all():
-        raise ValueError("Box-Cox needs an outcome above 0 everywhere")
+        raise ValueError("Box-Cox needs an outcome above 0 everywhere; this one has zeros or negative values")
     if np.ptp(y) == 0:
         raise ValueError("the outcome is constant")
+    if not (X[:, 0] == 1).all():
+        raise ValueError("X's first column must be the constant")
     Q, R = np.linalg.qr(X)
     if np.linalg.matrix_rank(R) < p:
         raise ValueError("the variables are collinear")
-    slog = float(np.log(y).sum())
+    ly = np.log(y)
+    lg = float(ly.mean())                              # log of the geometric mean
+    u = np.exp(ly - lg)
 
     def ll(lam: float) -> float:
-        w = _transform(y, lam)
+        w = _transform(u, lam)
         e = w - Q @ (Q.T @ w)
-        return -n / 2 * (np.log(2 * np.pi * float(e @ e) / n) + 1) + (lam - 1) * slog
+        return -n / 2 * (np.log(2 * np.pi * float(e @ e) / n) + 1) - n * lg
 
     grid = np.linspace(-6, 6, 121)                     # the profile can have more than one bump: a grid first
     i = int(np.argmax([ll(v) for v in grid]))
     lam = float(minimize_scalar(lambda v: -ll(v), bounds=(grid[max(i - 1, 0)], grid[min(i + 1, len(grid) - 1)]),
                                 method="bounded", options={"xatol": 1e-12}).x)
-    h = 1e-4
-    d2 = (ll(lam + h) - 2 * ll(lam) + ll(lam - h)) / h ** 2
-    se = float(1 / np.sqrt(-d2)) if d2 < 0 else None
-    w = _transform(y, lam)
-    b = np.linalg.lstsq(X, w, rcond=None)[0]
-    e = w - X @ b
-    top = ll(lam)
+    top, at_bound = ll(lam), abs(lam) >= 6 - 1e-6
+    h = 1e-3 * max(1.0, abs(lam))
+    d2 = (ll(lam + h) - 2 * top + ll(lam - h)) / h ** 2
+    se = float(1 / np.sqrt(-d2)) if d2 < 0 and not at_bound else None
+    w = _transform(u, lam)
+    k = np.exp(lam * lg)                               # gm^l
+    b = k * np.linalg.solve(R, Q.T @ w)
+    b[0] += lg if lam == 0 else np.expm1(lam * lg) / lam
+    e = w - Q @ (Q.T @ w)
     z = float(norm.ppf(0.975))
+    tests = []
+    for t in (-1.0, 0.0, 1.0):
+        lt = ll(t)
+        c = max(2 * (top - lt), 0.0)
+        tests.append({"theta": t, "ll": lt, "chi2": c, "p": float(chi2.sf(c, 1))})
     return {"theta": lam, "se": se, "lo": None if se is None else lam - z * se, "hi": None if se is None else lam + z * se,
-            "ll": top, "b": b.tolist(), "sigma": float(np.sqrt(e @ e / n)), "at_bound": abs(lam) >= 6 - 1e-6,
-            "tests": [{"theta": t, "ll": ll(t), "chi2": max(2 * (top - ll(t)), 0.0),
-                       "p": float(chi2.sf(max(2 * (top - ll(t)), 0.0), 1))} for t in (-1.0, 0.0, 1.0)]}
+            "ll": top, "b": b.tolist(), "sigma": float(k * np.sqrt(e @ e / n)), "at_bound": at_bound, "tests": tests}

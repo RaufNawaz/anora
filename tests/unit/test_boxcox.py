@@ -35,3 +35,31 @@ def test_boxcox_refusals():
         fit_boxcox(np.ones(len(y)), X)
     with pytest.raises(ValueError, match="collinear"):
         fit_boxcox(y, np.column_stack([X, 2 * X[:, 1]]))
+
+
+def test_boxcox_whatever_the_units():
+    """theta and its SE do not depend on y's units (on y's own units y^theta fell below rounding beside the 1 near
+    1e6 at theta -3, and theta moved to -2); log L shifts by -n log c; b and sigma map as y(theta) does."""
+    c = CASES[0]
+    y, X = np.array(c["y"]), np.array(c["X"])
+    r = np.random.default_rng(3)
+    yn = np.exp(-np.log(np.abs(X @ [2.0, 0.3, -0.2] + r.normal(0, 0.15, len(y)))) / 3)   # theta near -3
+    for v in (y, yn):
+        a = fit_boxcox(v, X)
+        for k in (1e3, 1e6):
+            s = fit_boxcox(v * k, X)
+            assert s["theta"] == pytest.approx(a["theta"], abs=1e-6) and s["se"] == pytest.approx(a["se"], rel=1e-5)
+            assert s["ll"] == pytest.approx(a["ll"] - len(v) * np.log(k), rel=1e-12)
+            assert [t["chi2"] for t in s["tests"]] == pytest.approx([t["chi2"] for t in a["tests"]], rel=1e-7, abs=1e-9)
+            m = k ** s["theta"]
+            assert s["sigma"] == pytest.approx(m * a["sigma"], rel=1e-6)
+            assert s["b"][1:] == pytest.approx([m * b for b in a["b"][1:]], rel=1e-6)
+
+
+def test_boxcox_at_the_bound():
+    """theta at the search's edge: no SE or interval (the curvature there is not the maximum's)."""
+    c = CASES[0]
+    X = np.array(c["X"])
+    y = np.exp(np.log(np.abs(X @ [5.0, 0.3, -0.2]) * 6) / 9)   # y^9 linear in X: theta beyond 6
+    r = fit_boxcox(y, X)
+    assert r["at_bound"] and r["se"] is None and r["lo"] is None and r["hi"] is None and r["theta"] > 5.99

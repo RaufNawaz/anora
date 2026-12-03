@@ -1726,7 +1726,8 @@ export function BoxCoxPart(props: { e: Entry }) {
         <caption className="note">Box-Cox, as Stata’s boxcox with model(lhsonly): the outcome as recorded{d.tf === "none" ? "" : " (the test’s own transformation undone)"},
           raised to the power θ that fits the test’s variables{d.fe ? " and fixed effects" : ""} best under normal errors. θ = {fn(d.theta, 3)}
           {d.se === null || d.lo === null || d.hi === null ? "" : ` (${fn(d.se, 3)}; 95% interval ${fn(d.lo, 2)} to ${fn(d.hi, 2)})`}.{d.at_bound
-          ? " θ sits at the search’s edge, ±6: the likelihood may still rise beyond it." : ""} Each row: the LR test that θ is that value.</caption>
+          ? " θ sits at the search’s edge, ±6: the likelihood may still rise beyond it, so no interval is given and each χ² below is a lower bound." : ""} Each
+          row: the LR test that θ is that value.{d.tf.startsWith("log1p") ? " The row θ = 0 is log y, not the log(1 + y) the test uses." : ""}</caption>
         <thead><tr><th scope="col">θ</th><th scope="col">χ²(1)</th><th scope="col">p</th></tr></thead>
         <tbody>{d.tests.map((t) => <tr key={t.theta}><th scope="row">{fn(t.theta, 0)}: {named[String(t.theta)]}</th>
           <td className="num">{fn(t.chi2, 2)}</td><td className="num">{fp(t.p)}</td></tr>)}</tbody>

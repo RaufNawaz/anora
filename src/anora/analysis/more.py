@@ -739,8 +739,8 @@ BENCH_K = (1, 2, 3)
 
 def boxcox_of(ctx: Context, e: dict) -> dict:
     """Which power of an OLS test's outcome fits best (anora.stats.boxcox, Stata's boxcox y x, model(lhsonly)): the
-    outcome as recorded (the test's own transformation undone, so a logged outcome is checked against the log), on
-    the test's variables and fixed effects. Returns {id, unit, n, tf (the test's transformation of the outcome),
+    outcome as recorded (the test's own transformation undone; theta 0 is log y, not the log(1 + y) of a log1p
+    outcome), on the test's variables and fixed effects. At the search's edge (at_bound) se, lo and hi are None. Returns {id, unit, n, tf (the test's transformation of the outcome),
     theta, se, lo, hi, ll, at_bound, sigma, tests: [{theta, ll, chi2, p}] for -1, 0 and 1, terms: [{key, tf, role,
     b}] at theta}. ValueError for a Poisson test, an outcome not above 0 everywhere, or one that cannot be refitted."""
     from anora.stats.boxcox import fit_boxcox

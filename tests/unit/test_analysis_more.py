@@ -377,22 +377,22 @@ def test_boxcox_of_a_test(built):
     from anora.stats.boxcox import fit_boxcox
     ctx = project_context_for(built)
     s = sp.spec(fe=sp.TOP_KEY)
-    y = np.asarray(cj_data(ctx, s, s["unit"])["y"])
-    y = y - y.min() + 1                                 # an outcome above 0: the same column, shifted
     cj = cj_data(ctx, s, s["unit"])
+    y0 = np.asarray(cj["y"])
+    y = y0 - y0.min() + 1                               # an outcome above 0: the same column, shifted
     orig = more._data
 
     def shifted(c, spec):                               # the outcome as recorded, shifted above 0
         assert spec["y"]["tf"] == "none", "the test's transformation not undone"
         return {**orig(c, spec), "y": y.tolist()}
     r = fit_boxcox(y, np.column_stack(cj["X"]))
-    for tf in ("none", "log"):
+    for tf in ("none", "log1p", "z", "asinh"):
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(more, "_data", shifted)
             d = more.boxcox_of(ctx, {"id": "b", "spec": {**s, "y": {**s["y"], "tf": tf}}})
         assert d["theta"] == r["theta"] and d["tests"] == r["tests"] and d["tf"] == tf and d["fe"]
         assert [t["b"] for t in d["terms"]] == r["b"][:len(d["terms"])] and d["terms"][0]["role"] == "const"
-    if (np.asarray(cj_data(ctx, s, s["unit"])["y"]) <= 0).any():
+    if (y0 <= 0).any():
         with pytest.raises(ValueError, match="above 0"):
             more.boxcox_of(ctx, {"id": "b", "spec": s})
     with pytest.raises(ValueError, match="Poisson"):
