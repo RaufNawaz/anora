@@ -51,6 +51,7 @@ function parseCols(v: string | null): Col[] | null {
   return out;
 }
 
+/** Whether two map choices would write the same hash (undefined and null differ). */
 export function sameMap(a: MapKey | null | undefined, b: MapKey | null | undefined): boolean {
   return formatMap(a) === formatMap(b);
 }
@@ -62,6 +63,7 @@ function formatMap(m: MapKey | null | undefined): string {
   return `mode=${m.mode}&cols=${m.cols.map(colText).join(",")}`;
 }
 
+/** The state in a hash; a field that is malformed or out of range is left out, not guessed. */
 export function parseHash(raw: string): HashState {
   const out: HashState = {};
   const p = new URLSearchParams(raw.replace(/^#/, ""));
@@ -91,10 +93,12 @@ export function parseHash(raw: string): HashState {
   return out;
 }
 
+/** The state in the address bar now. */
 export function readHash(): HashState {
   return parseHash(window.location.hash);
 }
 
+/** The hash for a state, read back by parseHash (centre to 4 decimals, zoom to 2). */
 export function formatHash(s: HashState): string {
   const parts: string[] = [];
   if (s.level !== undefined) parts.push(`level=${s.level}`);

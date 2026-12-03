@@ -15,6 +15,7 @@ export function toast(text: string, ok = true) {
   for (const l of listeners) l(t);
 }
 
+/** Where toast() messages show: the last three, each for SHOWN_MS. */
 export default function Toasts() {
   const [list, setList] = useState<Toast[]>([]);
   useEffect(() => {

@@ -7,6 +7,7 @@ export const CLASSES = 5;
 
 export type ClassMethod = "quantile" | "equal" | "jenks";
 
+/** The methods in the order and words the class picker shows them. */
 export const CLASS_METHODS: { value: ClassMethod; label: string }[] = [
   { value: "quantile", label: "Quantiles" },
   { value: "equal", label: "Equal intervals" },
@@ -118,6 +119,7 @@ export function classify(values: Record<string, number | null>, method: ClassMet
     breaks = lowerBounds(sorted, fisherJenks(fit, CLASSES));
   }
   const m = breaks.length;
+  // Fewer than five classes still span steps 1 to 5, so the palette's ends stay ends; one class takes the middle.
   const steps = m === 1 ? [3] : breaks.map((_, i) => Math.round(1 + (i * (CLASSES - 1)) / (m - 1)));
   const units = breaks.map(() => [] as string[]);
   for (const [id, v] of have) {

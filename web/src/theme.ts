@@ -33,6 +33,7 @@ function apply(theme: Theme) {
 // At module start, in case index.html's script did not run.
 apply(stored() ?? system());
 
+/** The theme in use and a toggle: the stored choice if any, else the system's, followed live. */
 export function useTheme(): [Theme, () => void] {
   const [choice, setChoice] = useState<Theme | null>(stored);
   const [sys, setSys] = useState<Theme>(system);
@@ -60,6 +61,7 @@ export function useTheme(): [Theme, () => void] {
   return [theme, toggle];
 }
 
+/** Whether the user asked for less motion: the map then moves without animating. */
 export function prefersReducedMotion(): boolean {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }

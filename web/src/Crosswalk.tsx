@@ -41,6 +41,7 @@ export interface KindsMap {
   rest?: boolean;
 }
 
+/** A crosswalk as a map layer: each frame unit takes the kind of the old unit holding most of it (slivers and no-match left out). */
 export function kindsMap(xw: Crosswalk): KindsMap {
   const best = new Map<string, Row>();
   for (const r of xw.rows ?? []) {
@@ -102,6 +103,7 @@ type View =
   | { kind: "summary"; xw: Crosswalk }
   | { kind: "bridge"; xw: Crosswalk; preview: Preview };
 
+/** The boundary-years step of the data sheet: the list (GET /api/crosswalks), a new one (POST /api/crosswalks), its summary, and a bridged table. */
 export function BoundaryYears(props: {
   levels: LevelInfo[];
   datasets: Dataset[] | null;

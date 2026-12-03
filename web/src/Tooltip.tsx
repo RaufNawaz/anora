@@ -15,6 +15,7 @@ const MARGIN = 8;
 /** After a touch, hover reports are ignored for this long. */
 const TOUCH_QUIET_MS = 800;
 
+/** The map's hover box; callers set it through handle.show (null hides it). */
 export default function Tooltip(props: { handle: Ref<TooltipHandle>; stage: RefObject<HTMLElement | null> }) {
   const [hover, setHover] = useState<HoverInfo | null>(null);
   const el = useRef<HTMLDivElement>(null);

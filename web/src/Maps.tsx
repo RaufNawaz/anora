@@ -14,6 +14,7 @@ import { count, plural } from "./format";
 
 export type Values = Record<string, number | null>;
 const ok = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
+/** A column's id as one string; NUL separates the parts, so no key and column pair reads as another. */
 export const colId = (c: Col) => `${c.key}\u0000${c.column}`;
 
 /** The codebook's direction as the analysis reads it (src/anora/analysis/context.py, _GOOD):
@@ -22,6 +23,7 @@ const GOOD: Record<string, boolean> = {
   "higher is better": true, higher_is_better: true, higher: true, up: true, "+": true, positive: true, good: true,
   "lower is better": false, lower_is_better: false, lower: false, down: false, "-": false, negative: false, bad: false,
 };
+/** The codebook's direction: true higher is better, false lower is better, null not stated. */
 export function goodOf(c: Codebook | undefined): boolean | null {
   return GOOD[(c?.direction ?? "").trim().toLowerCase()] ?? null;
 }
@@ -97,6 +99,7 @@ function compare(level: number, a: Part, b: Part): Multi {
     }
     const c: [number, number] = [Math.min(klass(x, cuts[0]), 2), Math.min(klass(y, cuts[1]), 2)];
     cls[id] = c;
+    // Index 3 x b's tertile + a's tertile: drawn as --biv-<index + 1> (see Choropleth in MapView).
     units[c[1] * 3 + c[0]]!.push(id);
   }
   return { mode: "compare", level, parts: [a, b], cuts, ids, cls,
@@ -190,6 +193,7 @@ export function defaultKey(datasets: Dataset[] | null, mode: "compare" | "compos
 
 // --- the words -----------------------------------------------------------------------------------
 
+/** The tertiles' names, low to high. */
 export const THIRDS = ["low", "middle", "high"] as const;
 
 /** A tertile's bounds in words. */
@@ -216,6 +220,7 @@ export interface FigureKey {
   source: string;
 }
 
+/** The figure's key for compare two or composite; `colour` resolves a CSS token to a colour. */
 export function multiFigureKey(m: Multi, colour: (v: string) => string): FigureKey {
   const files = [...new Set(m.parts.map((p) => p.dataset.file))].join(", ");
   if (m.mode === "compare") {
@@ -347,6 +352,7 @@ function BivKey(props: { m: Extract<Multi, { mode: "compare" }> }) {
               <tr key={y}>
                 <th scope="row" className="visually-hidden">{b.title} {THIRDS[y]}</th>
                 {[0, 1, 2].map((x) => {
+                  // Same index as compare(); rows run high to low so the grid reads like a plot.
                   const step = y * 3 + x + 1;
                   return (
                     <td key={x} className="biv-cell" data-step={step} style={{ background: `var(--biv-${step})` }}

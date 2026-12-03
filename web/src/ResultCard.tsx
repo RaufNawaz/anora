@@ -43,6 +43,7 @@ export function termName(label: string, tf: string): string {
   return tf === "log1p" ? `log(1 + ${label})` : tf === "z" ? `z(${label})` : tf === "log1p_z" ? `z(log(1 + ${label}))` : label;
 }
 
+/** The expected sign in words, as the card states it. */
 export function signText(sign: string | undefined): string {
   return sign === "+" ? "+ (positive)" : sign === "-" ? "− (negative)" : "none (exploratory)";
 }
@@ -73,6 +74,7 @@ function moranText(M: Moran | null): string {
   return `${head} No clear spatial pattern in the residuals at this weighting. That does not make the independent-unit p-values safe: the test has little power against correlation at other scales, so the Conley p remains part of the headline.`;
 }
 
+/** One logged test as a card: the result from the log, then each check in ResultExtras, asked for on request. */
 export default function ResultCard(props: {
   entry: Entry;
   vars: Variables;
@@ -415,6 +417,7 @@ function Fragility(props: { e: Entry; names: string[]; cls: boolean; unitName: s
 
 // --- the code, and running it here ------------------------------------------------------------------
 
+/** The generated Stata, R and Python (GET /api/analyses/{id}/code/{lang}), with copy, download and runs. */
 function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: string) => void; onChanged: () => void }) {
   const { e } = props;
   const [lang, setLang] = useState<Lang>("stata");
@@ -480,6 +483,7 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
   );
 }
 
+/** Running the code on this machine (POST /api/analyses/{id}/run/{lang}, a job) and its agreement with the log. */
 function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => void; onChanged: () => void }) {
   const { e, tools } = props;
   const [jobs, setJobs] = useState<Partial<Record<Lang, Job>>>({});

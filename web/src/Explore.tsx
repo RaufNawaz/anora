@@ -34,6 +34,7 @@ function tick(t: number, top: number): string {
   return minus((Math.abs(top) >= 1e4 ? tickFmtBig : tickFmt).format(t));
 }
 
+/** The explore view: one variable, or two, at a unit (GET /api/explore), and the describe, correlation, correlogram, by-group and cluster panes. */
 export default function ExploreView(props: {
   vars: Variables; announce: (t: string) => void;
   /** Draw the variables on the map at the unit's level (App): one as a layer, two compared. */
@@ -52,7 +53,7 @@ export default function ExploreView(props: {
   const [blinded, setBlinded] = useState<string[]>([]);
   const [data, setData] = useState<Exploration | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const asked = useRef(0);
+  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const label = (k: string) => v.variables.find((z) => z.key === k)?.label ?? k;
 
   useEffect(() => {
@@ -486,6 +487,7 @@ const method = (d: Lisa) => d.stat === "gi"
   : `${d.y ? (d.stat === "geary" ? "Multivariate local Geary c" : "Bivariate local Moran’s I") : STAT_TEXT[d.stat]}, ${count(d.perms ?? 0)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`;
 const ADJUST_TEXT = { fdr: "Benjamini–Hochberg adjusted", bonferroni: "Bonferroni adjusted", none: "unadjusted" };
 
+/** Local clusters as a map layer of kinds, in the diverging palette of the rows above. */
 export function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
   const level = u.level!;
   return {
@@ -511,7 +513,8 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
   const perNow = props.rates.some((r) => r.key === per) ? per : "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const asked = useRef(0);
+  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
+  // Any choice changed: the clusters shown no longer match it, so clear them and drop the answer in flight.
   useEffect(() => {
     asked.current++;
     setD(null);

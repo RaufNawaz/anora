@@ -3,6 +3,11 @@
 // warnings as it words them, the correlations, the data at the test's unit as CSV, the standardised
 // residuals as a diverging map and against the fitted values, and the same test at every unit.
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
+//
+// Wiring a check: api.ts gets a method (its route) and the answer's interface; an XPart here asks on
+// a button press, drops late answers (`shown` or `asked`) and clears itself when props.e.id changes,
+// since ResultCard is not keyed by test and so keeps each Part mounted across tests; ResultCard.tsx
+// places the Part in one of its sections, gated by the model (OLS or Poisson) and the SE choice.
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
 import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
@@ -130,6 +135,7 @@ export function ReadWithCare(props: { e: Entry }) {
   );
 }
 
+/** Each term's Pearson and Spearman correlation with the outcome, as logged with the test (no request). */
 export function Correlations(props: { e: Entry }) {
   const { e } = props;
   if (!e.corr?.length) return null;
@@ -157,6 +163,7 @@ export function Correlations(props: { e: Entry }) {
 
 // --- the residuals --------------------------------------------------------------------------------
 
+/** The residuals (GET /api/analyses/{id}/units) as a plot, and as a map at the test's level on request. */
 export function ResidualsSection(props: {
   e: Entry;
   unitPlural: string;
@@ -192,6 +199,7 @@ export function ResidualsSection(props: {
     }
   };
   useEffect(() => {
+    // A palette request may arrive before the residuals: it waits for canMap, and fresh() runs it once.
     if (!canMap || !fresh(props.action, "residual")) return;
     toggle();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -228,6 +236,7 @@ export function LmTestsPart(props: { e: Entry }) {
   const [d, setD] = useState<LmTests | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Another test opened in the same card: clear this one's answer (the pattern every Part repeats).
   useEffect(() => { setD(null); setError(null); }, [props.e.id]);
   const load = () => {
     setBusy(true);
@@ -1148,6 +1157,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
   );
 }
 
+/** VIFs, Breusch-Pagan, White, Jarque-Bera, RESET and a Q-Q plot of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
 export function DiagnosticsPart(props: { e: Entry; label: (key: string) => string }) {
   const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
   shown.current = props.e.id;
@@ -1324,8 +1334,9 @@ export function DfbetaPart(props: { e: Entry; label: (key: string) => string; un
   );
 }
 
+/** The added-variable plot of one regressor (GET /api/analyses/{id}/avplot?x=), on request. */
 export function AvPlotPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
+  const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
   shown.current = props.e.id;
   const xs = props.e.spec.x;
   const [x, setX] = useState(0);
@@ -1361,6 +1372,7 @@ export function AvPlotPart(props: { e: Entry; label: (key: string) => string }) 
   );
 }
 
+/** The partialled-out scatter with the slope through the origin, drawn at the box's width. */
 function AvScatter(props: { d: AvPlot; xName: string; yName: string }) {
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
@@ -1371,12 +1383,14 @@ function AvScatter(props: { d: AvPlot; xName: string; yName: string }) {
   const x0 = Math.min(...xsv), x1 = Math.max(...xsv), y0 = Math.min(...ysv), y1 = Math.max(...ysv);
   const sx = (v: number) => pad.l + ((v - x0) / (x1 - x0 || 1)) * (W - pad.l - pad.r);
   const sy = (v: number) => pad.t + ((y1 - v) / (y1 - y0 || 1)) * (H - pad.t - pad.b);
+  // One path of zero-length segments: the round caps in .plot-dots draw each dot, with no element per point.
   const dots = P.map((p) => `M${sx(p.x).toFixed(1)} ${sy(p.y).toFixed(1)}h0`).join("");
   const clampY = (v: number) => Math.max(y0, Math.min(y1, v));
   return (
     <div className="cj-plot" ref={box}>
       {W > 0 && P.length > 0 && (
         <svg width={W} height={H} role="img" aria-labelledby="cj-av-title cj-av-desc">
+          {/* role="img" with a title and desc: a screen reader hears one summary, not every dot. */}
           <title id="cj-av-title">{`${props.yName} against ${props.xName}, the other regressors partialled out`}</title>
           <desc id="cj-av-desc">{`${P.length} points; the fitted line has slope ${fn(props.d.b, 3)}.`}</desc>
           <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
@@ -1766,8 +1780,9 @@ export function EquivalencePart(props: { e: Entry; label: (key: string) => strin
   );
 }
 
+/** A sum or difference of two coefficients with its test (GET /api/analyses/{id}/lincom?w=), on request. */
 export function LincomPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
+  const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
   shown.current = props.e.id;
   const terms = [...props.e.spec.x, ...props.e.spec.c];
   const [a, setA] = useState(0);
@@ -1984,6 +1999,7 @@ export function JointPart(props: { e: Entry; label: (key: string) => string }) {
   );
 }
 
+/** The average prediction across one regressor's range with a 95% band (GET /api/analyses/{id}/predictions?x=), on request. */
 export function PredictionsPart(props: { e: Entry; label: (key: string) => string }) {
   const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
   shown.current = props.e.id;
@@ -2024,6 +2040,7 @@ export function PredictionsPart(props: { e: Entry; label: (key: string) => strin
   );
 }
 
+/** A prediction line with its band; `ref_` is a second line on the same scale (the spline's straight-line fit). */
 function PredictionPlot(props: { d: Pick<Predictions, "rows">; xName: string; yName: string; ref_?: number[] }) {
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
@@ -2135,6 +2152,7 @@ function QQPlot(props: { qq: { theory: number[]; resid: number[]; n: number } })
 
 // --- the data at the test's unit ------------------------------------------------------------------
 
+/** A link to the test's data at its unit (GET /api/analyses/{id}/data.csv); none for a stale test. */
 export function DataDownload(props: { e: Entry }) {
   if (props.e.stale) return null;
   return (
@@ -2148,6 +2166,7 @@ export function DataDownload(props: { e: Entry }) {
 /** Kept while the page is open: a result card unmounts when another test is opened. */
 const everyDone = new Map<TestId, EveryUnit>();
 
+/** The test re-run at each unit as a background job (POST /api/analyses/{id}/every-unit), each run logged. */
 export function EveryUnitSection(props: {
   e: Entry;
   vars: Variables;
@@ -2160,6 +2179,7 @@ export function EveryUnitSection(props: {
   const [result, setResult] = useState<EveryUnit | null>(everyDone.get(e.id) ?? null);
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // False once unmounted: pollJob stops asking and no state is set on a card no longer shown.
   const alive = useRef(true);
   useEffect(() => () => {
     alive.current = false;

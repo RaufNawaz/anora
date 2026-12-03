@@ -77,6 +77,7 @@ export async function exportFigure(src: FigureSource, format: Format, preset: Pr
   return { file, w: L.W, h: L.H };
 }
 
+/** The figure sheet: size, format and title; the file is drawn and saved in the browser (no request). */
 export function FigureSheet(props: {
   titleRef: Ref<HTMLHeadingElement>;
   size?: SheetSize;

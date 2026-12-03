@@ -18,6 +18,7 @@ export interface PaletteItem {
 }
 
 const LIMIT = 40;
+/** Whether the shortcut is shown as Cmd+K rather than Ctrl+K. */
 export const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** Matches by the start of the label (or of a word in it) first, then anywhere; accents and case ignored. */
@@ -37,6 +38,7 @@ function search(items: PaletteItem[], q: string): PaletteItem[] {
   return [...starts, ...words, ...inside].slice(0, LIMIT);
 }
 
+/** The command palette: a modal list of `items` filtered as one types; no request. */
 export default function Palette(props: { open: boolean; onClose: () => void; items: PaletteItem[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLUListElement>(null);

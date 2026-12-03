@@ -280,6 +280,7 @@ function send<T>(method: "POST" | "PUT", path: string, body?: unknown, raw?: Blo
 
 const REQUEST_LIMIT_MS = 60_000;
 
+/** Every server call by name: each method is one /api route; a change goes through send (the X-Anora guard). */
 export const api = {
   project: () => get<Project>("/api/project"),
   units: (level: number) => get<UnitRow[]>(`/api/levels/${level}/units`),
@@ -398,12 +399,15 @@ export type LogFormat = "csv" | "md" | "json";
 export type AdjustMethod = "holm" | "bonferroni" | "by";
 /** GET /api/analyses/adjust: Holm, Bonferroni or Benjamini-Yekutieli over the log's BH family, per test and term. */
 export interface Adjusted { method: AdjustMethod; name: string; m: number; adjusted: Record<string, (number | null)[]> }
+/** The whole log as a download (GET /api/analyses/export.{f}): a link, not a fetch. */
 export const logExportUrl = (f: LogFormat) => `/api/analyses/export.${f}`;
 
+/** A test's generated Stata, R or Python (GET /api/analyses/{id}/code/{lang}); download=1 saves it as a file. */
 export function codeUrl(id: TestId, lang: Lang, download = false): string {
   return `/api/analyses/${id}/code/${lang}${download ? "?download=1" : ""}`;
 }
 
+/** The pre-analysis plan as a report or export file (GET /api/plan/{what}?format=), for a link. */
 export function planUrl(what: "report" | "export", format: string): string {
   return `/api/plan/${what}?format=${format}`;
 }

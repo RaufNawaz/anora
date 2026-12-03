@@ -398,6 +398,7 @@ function whenIdle(fn: () => void): () => void {
 
 // --- the component ----------------------------------------------------------------------------
 
+/** The MapLibre map with a deck.gl overlay: basemap, levels, hexagons, choropleth and selection, set by props and the `handle` ref. */
 export default function MapView(p: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
@@ -409,7 +410,7 @@ export default function MapView(p: Props) {
   const styleReady = useRef(false);
   /** The basemap as now applied to the map. */
   const applied = useRef<BasemapParts | null>(null);
-  const basemapGen = useRef(0);
+  const basemapGen = useRef(0);   // bumped per basemap request: a style arriving after a newer request is dropped
   const tileSeen = useRef(false);
   const hovered = useRef<{ source: string; id: string | number } | null>(null);
   const levels = useRef(new Map<number, LevelData>());
@@ -1244,7 +1245,7 @@ export default function MapView(p: Props) {
     const t0 = performance.now();
     const step = () => {
       const k = Math.min(1, (performance.now() - t0) / 300);
-      dataFade.current = 1 - (1 - k) ** 3;
+      dataFade.current = 1 - (1 - k) ** 3;   // ease-out cubic over 300 ms
       if (mapRef.current === map && styleReady.current && map.getLayer(fillOf(ch.level))) paintFill(map, ch.level);
       if (k < 1) fadeFrame.current = requestAnimationFrame(step);
     };

@@ -32,6 +32,7 @@ export async function addToPlan(spec: Spec): Promise<string> {
   return plan.tests[plan.tests.length - 1]!.id;
 }
 
+/** The plan view: draft (PUT /api/plan), seal, amend, run the planned tests (POST /api/plan/run) and the reports. */
 export default function PlanView(props: { log: Analyses; vars: Variables | null; announce: (t: string) => void; onChanged: () => void }) {
   const [data, setData] = useState<PlanData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -256,6 +257,7 @@ function Anchor(props: { hash: string; announce: (t: string) => void }) {
   );
 }
 
+/** The deviations report, fetched when first shown (GET /api/plan/report?format=md). */
 function Report(props: { sealed: boolean; version: string; announce: (t: string) => void }) {
   const [shown, setShown] = useState(false);
   const [text, setText] = useState<string | null>(null);

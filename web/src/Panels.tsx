@@ -164,6 +164,7 @@ export function Skeleton(props: { rows?: number }) {
   );
 }
 
+/** A sheet's header: kicker, title (focused on open through titleRef), the size toggle on a phone, and close. */
 export function SheetHead(props: {
   kicker: string;
   title: string;
@@ -184,6 +185,7 @@ export function SheetHead(props: {
     <div className="sheet-head">
       <div className="sheet-title">
         <p className="kicker">{props.kicker}</p>
+        {/* tabIndex -1: focusable by script only, so focus can land on the title without adding a tab stop. */}
         <h2 id={props.titleId} tabIndex={-1} ref={props.titleRef} className={props.loading ? "is-loading" : undefined}>{props.title}</h2>
         {props.extra}
       </div>
@@ -286,6 +288,7 @@ function sharedIdNote(levels: number[], levelName: (n: number) => string | null)
   return `This identifier is also used ${list}.`;
 }
 
+/** A unit's card (App fetches it, GET /api/units/{id}): its facts and lineage, with links to related units. */
 export function UnitCardView(props: {
   card: UnitCard | null;
   loading: boolean;
@@ -369,6 +372,7 @@ export function UnitCardView(props: {
   );
 }
 
+/** A hexagon's card: the frame units it lies in, from the grid App loaded (no request of its own). */
 export function CellCardView(props: {
   id: string;
   res: number;
@@ -417,6 +421,7 @@ export function StatusIcon(props: { result: CheckResult }) {
   );
 }
 
+/** A check's result as an icon and its word, so it never rests on colour alone. */
 export function Status(props: { result: CheckResult }) {
   const Icon = RESULT_ICON[props.result] ?? TriangleExclamationPoint;
   return (
@@ -562,6 +567,7 @@ export function CheckList(props: { rows: CheckRow[] }) {
   );
 }
 
+/** The frame checks sheet: the rows from GET /api/checks (App loads them), the study area and the boundaries. */
 export function ChecksPanel(props: {
   rows: CheckRow[] | null;
   error: string | null;

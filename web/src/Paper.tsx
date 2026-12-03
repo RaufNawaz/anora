@@ -13,6 +13,7 @@ type Fmt = "tex" | "md" | "docx" | "csv" | "svg";
 const FMT_NAME: Record<Fmt, string> = { tex: "LaTeX", md: "Markdown", docx: "Word", csv: "CSV", svg: "SVG figure" };
 type Params = Record<string, string | boolean | undefined>;
 
+/** The paper outputs view: pick tests and options, then preview or download each part (GET /api/paper/{part}). */
 export default function PaperView(props: { log: Analyses; announce: (t: string) => void }) {
   const ran = props.log.entries.filter((e) => !e.error);
   const [picked, setPicked] = useState<TestId[]>(() => ran.filter((e) => !e.cleared).map((e) => e.id));
@@ -96,6 +97,7 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
   );
 }
 
+/** One output: its options, a preview fetched on request (GET /api/paper/{part}?format=), and its downloads. */
 function Part(props: {
   what: PaperPart;
   title: string;
@@ -189,6 +191,7 @@ function inline(s: string): ReactNode {
     ? <b key={i}>{part.slice(2, -2)}</b> : <Fragment key={i}>{part}</Fragment>));
 }
 
+/** The server's small Markdown (headings, tables, lists, **bold**) as React elements: no HTML is injected. */
 export function Markdown(props: { text: string }) {
   const out: ReactNode[] = [];
   const lines = props.text.split(/\r?\n/);
