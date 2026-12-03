@@ -34,6 +34,7 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
+import numpy as np
 import pandas as pd
 
 from anora import fetch
@@ -246,8 +247,8 @@ def numeric_column(series: pd.Series) -> tuple[pd.Series, list[tuple[int, str]]]
                       for v in s], dtype=object)
     missing = text.isin(MISSING_TOKENS)
     values = pd.to_numeric(text.where(~missing, None), errors="coerce").astype(float)
-    finite = values.map(math.isfinite)
-    bad = [(i + 1, text[i]) for i in range(len(text)) if not missing[i] and not finite[i]]
+    finite = np.isfinite(values)
+    bad = [(int(i) + 1, text.iat[i]) for i in np.flatnonzero(~missing.to_numpy() & ~finite.to_numpy())]
     return values.where(finite), bad
 
 
