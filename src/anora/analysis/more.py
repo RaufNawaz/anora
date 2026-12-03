@@ -1298,7 +1298,7 @@ def spline_of(ctx: Context, e: dict, x: int = 0, knots: int = 4) -> dict:
         lin = float(b0[1 + x] * (g - med))
         if pois:
             est, lin = math.exp(est), math.exp(lin)
-            lo, hi = (None, None) if lo is None else (math.exp(lo), math.exp(hi))
+            lo, hi = (None, None) if lo is None or hi > 700 else (math.exp(lo), math.exp(hi))   # past exp(700): no band
         rows.append({"x": float(g), "y": est, "lo": lo, "hi": hi, "linear": lin})
     w = s["x"][x]
     return {"id": e["id"], "unit": s["unit"], "n": n, "model": s["model"], "key": w["key"], "tf": w["tf"], "x": x,
