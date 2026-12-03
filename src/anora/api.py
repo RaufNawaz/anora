@@ -702,7 +702,7 @@ class Project:
 
     def logit(self, id_: int | str, link: str = "logit") -> dict:
         """An OLS test of a 0/1 outcome refitted as a logit (Stata's logit and margins, dydx(*)): coefficients, odds
-        ratios and average slopes of the probability beside the linear probability model's (GET /api/analyses/{id}/logit); a share from 0 to 1 as a fractional logit (fracreg logit); link="probit" a probit (probit)."""
+        ratios and average slopes of the probability beside the linear probability model's (GET /api/analyses/{id}/logit); a share from 0 to 1 as a fractional logit (fracreg logit); link="probit" a probit (probit); "ologit" or "oprobit" an outcome with 3 to 10 ordered values as an ordered logit or probit (ologit, oprobit: cutpoints, no AMEs)."""
         return self._check(id_, "logit_of", link)
 
     def lag(self, id_: int | str, method: str = "gm") -> dict:

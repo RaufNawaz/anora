@@ -40,9 +40,11 @@ def built(tmp_path_factory):
     cells = pd.read_parquet(root / "build" / "frame" / "crosswalk.parquet")["h3_id"].astype(str).tolist()
     ids = [f"D{c}{r}" for c in range(6) for r in range(6)] + ["P0", "P1", "P2"] + cells
     b = rng.normal(size=len(ids))
-    pd.DataFrame({"unit_id": ids, "a": 1 + 2 * b + rng.normal(size=len(ids)), "b": b,
+    a = 1 + 2 * b + rng.normal(size=len(ids))
+    pd.DataFrame({"unit_id": ids, "a": a, "b": b,
                   "d": (b + rng.normal(size=len(ids)) > 0).astype(float),
-                  "f": 1 / (1 + np.exp(-(b + rng.normal(size=len(ids)))))}).to_parquet(
+                  "f": 1 / (1 + np.exp(-(b + rng.normal(size=len(ids))))),
+                  "o": np.digitize(a, [-1, 1, 3]) * 1.0}).to_parquet(      # 4 ordered values, no new draws
         root / "build" / "layers" / "both.parquet", index=False)
     return root
 
@@ -143,6 +145,9 @@ def test_lm_tests_for_spatial_dependence(client):
     assert dg["n"] == 36 and [t["role"] for t in dg["terms"]] == ["x"] * len(sp.spec()["x"]) + ["c"] * len(sp.spec()["c"])
     assert 0 <= dg["bp"]["p"] <= 1 and dg["reset"]["df"][0] == 3
     assert c.get(f"/api/analyses/{i}/dispersion").status_code == 409                # OLS
+    ro = c.get(f"/api/analyses/{i}/logit?link=ologit")                              # a continuous outcome
+    assert ro.status_code == 409 and "3 to 10" in ro.json()["detail"]
+    assert c.get(f"/api/analyses/{i}/logit?link=cloglog").status_code == 422
     cg = c.get(f"/api/analyses/{i}/correlogram?perms=99").json()
     ex_ = next(x for x in read_log(root) if x["id"] == i)
     assert [b["hi"] for b in cg["rows"]] == ex_["cuts"] and cg["n"] == 36
@@ -1331,6 +1336,39 @@ def test_logit_refit_of_a_binary_outcome(built, se):
         more.logit_of(ctx, {"id": "g", "spec": s}, "cloglog")
     with pytest.raises(ValueError, match="a probit is of"):
         more.logit_of(ctx, {"id": "o", "spec": sp.spec()}, "probit")
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_ordered_logit_and_probit_refits(built, se):
+    """link ologit / oprobit: anora.stats.ordered (checked against R in test_ordered) on the test's own design
+    without its constant; b_lpm the OLS coefficient, odds for the logit only, no AME; refusals name why."""
+    from anora.stats.ordered import fit_ordered
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "o", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se=se)
+    cj = cj_data(ctx, s, s["unit"])
+    X, y = np.column_stack(cj["X"]), np.asarray(cj["y"])
+    for link in ("ologit", "oprobit"):
+        r = more.logit_of(ctx, {"id": "o", "spec": s}, link)
+        f = fit_ordered(X[:, 1:], y, robust=se != "classical", link=link[1:])
+        t = r["terms"][0]
+        assert t["b"] == f["b"][0] and t["se"] == pytest.approx(np.sqrt(f["V"][0][0])) and t["ame"] is None
+        assert t["odds"] == (pytest.approx(np.exp(f["b"][0])) if link == "ologit" else None)
+        assert [c["cut"] for c in r["cuts"]] == f["cuts"] and r["levels"] == [0.0, 1.0, 2.0, 3.0] and r["link"] == link
+        assert r["cuts"][0]["below"] == 0.0 and r["cuts"][0]["above"] == 1.0 and r["pseudo_r2"] == 1 - f["ll"] / f["ll0"]
+    sf = sp.spec(y={"key": "o", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], fe=sp.TOP_KEY, se=se)
+    cf = cj_data(ctx, sf, sf["unit"])
+    Xf, yf = np.column_stack(cf["X"]), np.asarray(cf["y"])
+    yf[Xf[:, 2] == 1] = 3.0                            # one group all at the top value: its dummy would run off
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(more, "cj_data", lambda *a, real=more.cj_data, **k: {**real(*a, **k), "y": yf})
+        rf = more.logit_of(ctx, {"id": "o", "spec": sf}, "ologit")
+    keep = Xf[:, 2] == 0
+    ff = fit_ordered(np.delete(Xf[keep], [0, 2], axis=1), yf[keep], robust=se != "classical")
+    assert rf["dropped"] == int((~keep).sum()) and rf["n"] == int(keep.sum()) and rf["terms"][0]["b"] == ff["b"][0]
+    with pytest.raises(ValueError, match="refit it as a logit"):
+        more.logit_of(ctx, {"id": "d", "spec": {**s, "y": {"key": "d", "tf": "none"}}}, "ologit")
+    with pytest.raises(ValueError, match="3 to 10"):
+        more.logit_of(ctx, {"id": "a", "spec": {**s, "y": {"key": "a", "tf": "none"}}}, "oprobit")
 
 
 def test_logit_leaves_out_groups_whose_outcome_never_varies(built):

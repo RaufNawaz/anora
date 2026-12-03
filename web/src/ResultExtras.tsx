@@ -1144,7 +1144,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
   const [d, setD] = useState<Logit | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [link, setLink] = useState<"logit" | "probit">("logit");
+  const [link, setLink] = useState<Logit["link"]>("logit");
   useEffect(() => { setD(null); setError(null); setBusy(false); setLink("logit"); }, [props.e.id]);
   const load = () => {
     setBusy(true);
@@ -1154,26 +1154,35 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions">
-    <select className="cj-tf" value={link} aria-label="Refit as" disabled={busy} onChange={(ev) => setLink(ev.target.value as "logit" | "probit")}>
+    <select className="cj-tf" value={link} aria-label="Refit as" disabled={busy} onChange={(ev) => setLink(ev.target.value as Logit["link"])}>
       <option value="logit">Logit (a 0/1 outcome or a share)</option><option value="probit">Probit (a 0/1 outcome)</option>
+      <option value="ologit">Ordered logit (3 to 10 ordered values)</option><option value="oprobit">Ordered probit (3 to 10 ordered values)</option>
     </select>
-    <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Fitting…" : `Refit as ${link}`}</button></div>;
-  const probit = d.link === "probit";
+    <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Fitting…" : `Refit as ${LINK_NAME[link]}`}</button></div>;
+  const probit = d.link === "probit" || d.link === "oprobit";
+  const ordered = d.cuts !== undefined;
   return (
     <>
       <div className="cj-table-wrap">
         <table className="cj-table">
-          <thead><tr><th scope="col">Variable</th><th scope="col">Linear probability</th><th scope="col">{probit ? "Probit" : "Logit"}</th><th scope="col">p</th>
-            {!probit && <th scope="col">Odds ratio</th>}<th scope="col">Average slope</th></tr></thead>
+          <thead><tr><th scope="col">Variable</th><th scope="col">{ordered ? "OLS" : "Linear probability"}</th><th scope="col">{capitalise(LINK_NAME[d.link])}</th><th scope="col">p</th>
+            {!probit && <th scope="col">Odds ratio</th>}{!ordered && <th scope="col">Average slope</th>}</tr></thead>
           <tbody>{d.terms.map((t) => (
             <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
               <td className="num">{fn(t.b_lpm, 3)} ({fn(t.se_lpm, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
               <td className="num">{fp(t.p)}</td>{!probit && <td className="num">{fn(t.odds, 3)}</td>}
-              <td className="num">{fn(t.ame, 3)} ({fn(t.ame_se, 3)})</td></tr>
+              {!ordered && <td className="num">{fn(t.ame, 3)} ({fn(t.ame_se, 3)})</td>}</tr>
           ))}</tbody>
         </table>
       </div>
-      <p className="note">{d.frac
+      <p className="note">{d.cuts
+        ? <>The test refitted as an {LINK_NAME[d.link]} (as Stata’s {d.link}, R’s MASS::polr) with its variables{d.fe ? " and fixed effects" : ""},
+          standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are: the chance of
+          a higher value rises with b, which is {probit ? "on the scale of a standard normal’s quantile" : "a log odds of being above any cutpoint (the odds ratio is exp(b), the same at every cutpoint)"}.
+          {" "}The {d.n} units by value: {d.levels!.map((v, i) => `${v} (${count(d.counts?.[i] ?? 0)})`).join(", ")}. Cutpoints: {d.cuts.map((c) =>
+            `${c.below} | ${c.above}: ${fn(c.cut, 3)} (${fn(c.se, 3)})`).join("; ")}. McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
+          {d.dropped > 0 ? ` ${count(d.dropped)} units in groups all at the lowest or all at the highest value are left out (their group’s intercept would run off).` : ""}</>
+        : d.frac
         ? <>The outcome is a share, so the test is refitted as a fractional logit (Papke and Wooldridge 1996, as Stata’s fracreg logit)
           with its variables{d.fe ? " and fixed effects" : ""}, standard errors in parentheses {d.clustered ? "clustered" : "robust"}
           (always the sandwich: the binomial variance need not hold). The mean share over the {d.n} units is {fn(d.share, 3)}.
@@ -1181,13 +1190,15 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
           comparable to the linear column; exp(b) is a ratio of the odds of the share.</>
         : <>The test refitted as a {d.link} (as Stata’s {d.link}) with its variables{d.fe ? " and fixed effects" : ""},
           standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are.
-          {" "}{fn(100 * d.share, 1)}% of the {d.n} units have the outcome 1; McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
+          {" "}{fn(100 * (d.share ?? 0), 1)}% of the {d.n} units have the outcome 1; McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
           The average slope is the change in the probability per unit of the variable, averaged over the units (margins, dydx(*)),
           comparable to the linear probability column{probit ? "; a probit coefficient is on the scale of a standard normal’s quantile, so read the average slope" : "; the odds ratio is exp(b)"}.
           {d.dropped > 0 ? ` ${count(d.dropped)} units in groups whose outcome is all 0 or all 1 are left out, as Stata’s ${d.link} leaves them out.` : ""}</>}{d.fe ? ` A ${d.link} with fixed effects estimates one intercept per group, which biases its coefficients when groups are small.` : ""} Not logged.</p>
     </>
   );
 }
+
+const LINK_NAME: Record<Logit["link"], string> = { logit: "logit", probit: "probit", ologit: "ordered logit", oprobit: "ordered probit" };
 
 /** VIFs, Breusch-Pagan, White, Jarque-Bera, RESET and a Q-Q plot of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
 export function DiagnosticsPart(props: { e: Entry; label: (key: string) => string }) {
