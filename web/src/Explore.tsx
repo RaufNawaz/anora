@@ -886,7 +886,7 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undef
           {" "}They hold {fn(100 * r2, 0)}% of the standardized variation between them. The pseudo-F (Calinski and Harabasz, as Stata’s cluster stop)
           is highest at {best.k}, and the average silhouette width (as R’s cluster::silhouette: near 1 a unit sits well inside its own, near 0 between two,
           below 0 nearer another) is widest at {wide.k}; guides to how many, not tests. Means in each variable’s own units.
-          {d.ties ? ` Some units are equally far apart, so another program may ${sk ? "cut other regions" : "join them in another order and cut other clusters"}.` : ""}</caption>
+          {d.ties ? ` Some units are equally far apart, so another program may ${sk ? "cut other regions" : d.method === "medoids" ? "pick other typical units" : "join them in another order and cut other clusters"}.` : ""}</caption>
         <thead><tr><th scope="col">{capitalise(one)}</th><th scope="col">{capitalise(d.units)}</th>
           {d.method === "medoids" && <th scope="col">Typical {u?.name.toLowerCase() ?? "unit"}</th>}
           {d.keys.map((k) => <th key={k.key} scope="col">{k.label}</th>)}<th scope="col">Silhouette</th></tr></thead>

@@ -138,3 +138,10 @@ def test_medoids_match_r_pam(built, monkeypatch):  # noqa: F811
     monkeypatch.setattr(cl, "MAX_MEDOIDS", 10)
     with pytest.raises(ex.ExploreError, match="limited to 10"):
         cl.clusters(ctx, sp.FINE_KEY, ["welfare", "lights"], method="medoids")
+
+
+def test_medoids_with_fewer_distinct_rows_than_k():
+    """Four distinct rows and k up to 5: equal medoids each keep a cluster (R's cstat), so none is empty."""
+    Z = np.repeat(np.array([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]), 3, axis=0)
+    parts, centre = cl.medoids(Z, range(2, 6))
+    assert all(sorted(set(parts[k].tolist())) == list(range(1, k + 1)) and len(centre[k]) == k for k in parts)

@@ -95,12 +95,15 @@ def pam(D, k: int) -> list[int]:
     near = np.full(n, D.max() * 1.1 + 1)             # R's start: further than any distance
     med: list[int] = []
     for _ in range(k):
-        gain = np.maximum(near - D, 0).sum(axis=1)
+        G = near - D
+        np.maximum(G, 0, out=G)
+        gain = np.add.accumulate(G, axis=1, out=G)[:, -1].copy()   # summed left to right, as R's loop (ties alike)
         gain[med] = -1
         med.append(int(np.flatnonzero(gain == gain.max())[-1]))
         near = np.minimum(near, D[med[-1]])
     cols, step = np.arange(n), max(1, 2_000_000 // n)
     while True:
+        med.sort()                                    # R scans the medoids by unit index
         M = D[med]
         o = np.argsort(M, axis=0, kind="stable")
         first = M[o[0], cols]
@@ -124,13 +127,14 @@ def pam(D, k: int) -> list[int]:
 def medoids(Z, ks) -> tuple[dict, dict]:
     """({k: cluster number (1 = the largest) per row of Z}, {k: the row of each cluster's medoid, by number}) for
     each k in ks: PAM on Z's Euclidean distances, each row in the cluster of its nearest medoid (the first of equals).
-    Holds all n x n distances: 200 MB at MAX_UNITS."""
+    Holds all n x n distances and one more n x n while building: 100 MB at MAX_MEDOIDS."""
     from scipy.spatial.distance import cdist
     D = cdist(Z, Z)
     parts, centre = {}, {}
     for k in ks:
         med = pam(D, k)
         g = np.argmin(D[med], axis=0)
+        g[med] = np.arange(k)                         # a medoid keeps its own cluster, even beside an equal one (R's cstat)
         parts[k] = _by_size(g)
         centre[k] = [med[int(g[parts[k] == c][0])] for c in range(1, k + 1)]   # a member's medoid
     return parts, centre
