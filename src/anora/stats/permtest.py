@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from anora.stats.mle import full_rank
+
 PERM_B = 9999
 MAX_WORK = 200_000_000                                 # n * B: about a minute at the most
 _BATCH = 512
@@ -32,7 +34,7 @@ def freedman_lane(X, y, j: int, B: int = PERM_B, seed: int = 1, vc: str = "class
         raise ValueError("seed: a whole number, 0 or more")
     if n * B > MAX_WORK:
         raise ValueError(f"{n:,} units times {B:,} permutations is past {MAX_WORK:,}: choose fewer permutations")
-    if np.linalg.matrix_rank(X) < k:
+    if not full_rank(X):   # judged on unit-length columns, as OLS's
         raise ValueError("the columns are collinear, so the coefficient is not identified")
     if n - k < 1:
         raise ValueError("no residual degrees of freedom")

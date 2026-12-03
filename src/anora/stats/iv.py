@@ -18,6 +18,8 @@ from scipy.stats import chi2
 from scipy.stats import f as fdist
 from scipy.stats import t as tdist
 
+from anora.stats.mle import full_rank
+
 
 def _vcov(A, Xh, u, n, k, cl, se):
     """The covariance of a linear estimator with bread A = (Xh'Xh)^-1 and scores Xh_i u_i, as fit_ols's."""
@@ -101,9 +103,9 @@ def fit_2sls(y, X, endo: int, Zx, cl=None, se: str = "robust") -> dict:
     m = Zx.shape[1]
     W = np.delete(X, endo, axis=1)
     Z = np.column_stack([W, Zx])
-    if np.linalg.matrix_rank(Z) < Z.shape[1]:
+    if not full_rank(Z):   # judged on unit-length columns, as OLS's
         raise ValueError("the instruments are collinear with the test's other variables (or each other)")
-    if np.linalg.matrix_rank(X) < k:
+    if not full_rank(X):
         raise ValueError("the test's columns are collinear")
     # first stage: the endogenous column on Z, the excluded instruments' joint Wald test under the same covariance
     g, Vg, v, df1 = _ols(X[:, endo], Z, cl, se)

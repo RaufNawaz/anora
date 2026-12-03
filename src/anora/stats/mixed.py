@@ -20,6 +20,8 @@ from scipy.optimize import minimize, minimize_scalar
 from scipy.special import digamma, expit, gammaln, logsumexp
 from scipy.stats import chi2, norm
 
+from anora.stats.mle import full_rank
+
 
 def _profile(t: float, X, y, g, sizes, reml: bool):
     """-2 log likelihood (REML or ML) at ratio t, with b and s_e² at their profiled values."""
@@ -57,7 +59,7 @@ def fit_mixed(y, X, groups, reml: bool = True, robust: bool = False) -> dict:
         raise ValueError("one group: a random intercept needs at least two")
     if robust and reml:
         raise ValueError("robust standard errors need maximum likelihood (as Stata, which does not allow them with REML)")
-    if np.linalg.matrix_rank(X) < p:
+    if not full_rank(X):   # judged on unit-length columns, as OLS's
         raise ValueError("the variables are collinear")
     sizes = np.bincount(g, minlength=G).astype(np.float64)
     # t = s_u² / s_e² searched on log t (a grid over e^-20..e^20, then a bounded search between the grid points
@@ -222,7 +224,7 @@ def fe_re_tests(y, X, groups) -> dict:
     labels, g = np.unique(np.asarray(groups), return_inverse=True)
     G, (N, p) = len(labels), X.shape
     T = np.bincount(g, minlength=G).astype(np.float64)
-    if np.linalg.matrix_rank(X) < p:
+    if not full_rank(X):   # judged on unit-length columns, as OLS's
         raise ValueError("the variables are collinear")
     mX = _gmean(X, g, T)
     Xw = X[:, 1:] - mX[g, 1:]
@@ -352,7 +354,7 @@ def fit_mepoisson(y, X, groups, off=None, nq: int = 30) -> dict:
         raise ValueError("one group: a random intercept needs at least two")
     if not (X[:, 0] == 1).all():
         raise ValueError("X's first column must be the constant")
-    if np.linalg.matrix_rank(X) < p:
+    if not full_rank(X):   # judged on unit-length columns, as OLS's
         raise ValueError("the variables are collinear")
     m, sd = X[:, 1:].mean(axis=0), X[:, 1:].std(axis=0)
     Z = np.column_stack([X[:, 0], (X[:, 1:] - m) / sd])
@@ -497,7 +499,7 @@ def _fit_aghq(y, X, groups, off, nq: int, base, edge=None) -> dict:
         raise ValueError("one group: a random intercept needs at least two")
     if not (X[:, 0] == 1).all():
         raise ValueError("X's first column must be the constant")
-    if np.linalg.matrix_rank(X) < p:
+    if not full_rank(X):   # judged on unit-length columns, as OLS's
         raise ValueError("the variables are collinear")
     o = np.argsort(g, kind="stable")                   # _aghq sums by group over sorted rows
     y, X, off, g = y[o], X[o], off[o], g[o]

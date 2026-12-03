@@ -48,3 +48,22 @@ def test_firth():
     assert np.allclose(np.sqrt(np.diag(big["V"])) * S, np.sqrt(np.diag(r["V"])), rtol=1e-5)
     assert big["tests"][0]["p"] == pytest.approx(r["tests"][0]["p"], rel=1e-6)
     assert big["tests"][0]["lo"] * 1e10 == pytest.approx(r["tests"][0]["lo"], rel=1e-6)
+
+
+def test_rank_guards_judge_unit_length_columns():
+    """A column in units ~1e13 beside a share: numpy's raw matrix_rank calls the design collinear; the guards of the
+    mixed model, 2SLS, Box-Cox and the permutation test judge unit-length columns (mle.full_rank) and fit it."""
+    from anora.stats.boxcox import fit_boxcox
+    from anora.stats.iv import fit_2sls
+    from anora.stats.mixed import fit_mixed
+    from anora.stats.permtest import freedman_lane
+    r = np.random.default_rng(3)
+    n = 120
+    share, gdp, z = r.uniform(size=n), r.lognormal(30, 1, n), r.normal(size=n)
+    X = np.column_stack([np.ones(n), share, gdp])
+    assert np.linalg.matrix_rank(X) < 3                    # the raw rank the old guards used
+    y = np.exp(1 + share + 1e-13 * gdp / 2 + r.normal(0, 0.3, n))
+    assert fit_mixed(y, X, r.integers(0, 8, n))["b"] is not None
+    assert fit_boxcox(y, X)["theta"] is not None
+    assert fit_2sls(y, np.column_stack([X, z + r.normal(size=n)]), 3, np.column_stack([z, z ** 2]))["b"] is not None
+    assert freedman_lane(X, y, 1, B=99)["p"] is not None

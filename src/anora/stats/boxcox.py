@@ -11,6 +11,8 @@ import numpy as np
 from scipy.optimize import minimize_scalar
 from scipy.stats import chi2, norm
 
+from anora.stats.mle import full_rank
+
 
 def _transform(y, lam: float):
     """y(l): expm1 and log keep it accurate near l = 0."""
@@ -31,7 +33,7 @@ def fit_boxcox(y, X) -> dict:
     far from 1 that gm^theta is not a finite number."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
-    n, p = X.shape
+    n = len(X)
     if not (y > 0).all():
         raise ValueError("Box-Cox needs an outcome above 0 everywhere; this one has zeros or negative values")
     if np.ptp(y) == 0:
@@ -39,7 +41,7 @@ def fit_boxcox(y, X) -> dict:
     if not (X[:, 0] == 1).all():
         raise ValueError("X's first column must be the constant")
     Q, R = np.linalg.qr(X)
-    if np.linalg.matrix_rank(R) < p:
+    if not full_rank(X):   # judged on unit-length columns: raw ones in far-apart units look collinear
         raise ValueError("the variables are collinear")
     ly = np.log(y)
     lg = float(ly.mean())                              # log of the geometric mean
