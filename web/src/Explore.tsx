@@ -830,7 +830,7 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
   );
 }
 
-/** Ward's clusters (or SKATER's regions) as a map layer: one categorical colour per cluster, the largest first. */
+/** Ward's, k-medoids' or k-means' clusters (or SKATER's regions) as a map layer: one categorical colour per cluster, the largest first. */
 function wardKinds(d: WardClusters, u: CjUnit): KindsMap {
   const level = u.level!, sk = d.method === "skater", one = sk ? "Region" : "Cluster";
   const how = sk ? "SKATER regions" : d.method === "medoids" ? "k-medoids clusters" : d.method === "kmeans" ? "k-means clusters" : "Ward’s clusters";

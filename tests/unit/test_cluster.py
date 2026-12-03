@@ -155,6 +155,7 @@ def test_kmeans_from_ward_matches_stata():
     stata = json.loads((Path(__file__).parent / "stata_kmeans.json").read_text())["groups"]
     start = cl.ward(Z, range(2, 9))
     parts = cl.kmeans(Z, start)
+    assert set(parts) == set(start) == set(range(2, 9))             # no k lost
     for k, g in parts.items():
         assert len(set(zip(g, stata[str(k)], strict=True))) == k == len(set(g))
         assert cl.within(Z, g) <= cl.within(Z, start[k]) and (g != start[k]).any()

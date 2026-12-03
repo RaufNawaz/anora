@@ -204,11 +204,12 @@ def clusters(ctx: Context, unit: str, keys: list[str], k: int | None = None, met
              min_size: int = 1) -> dict:
     """{unit, units, method, min_size, n, missing, k, ties (tied()), keys: [{key, label}], calinski: [{k, f, r2,
     silhouette (the average width)}] (f None where each cluster's units are alike to rounding), groups: [{cluster, n,
-    means (one per key, in its own units), silhouette, and with medoids medoid: {id, name}}], means (overall), sd (each key's, n - 1),
-    members: [{id, name, cluster}]}. k: the clusters wanted, 2 to MAX_K (at most n - 1); None takes the one with the
-    highest pseudo-F. method: "ward", "skater" (regions, see regions(); min_size its least region), "medoids" (PAM,
-    at most MAX_MEDOIDS units) or "kmeans" (from Ward's, see kmeans()). ExploreError for under 2 or over MAX_VARS variables, too few units with all of them, over
-    MAX_UNITS, a variable constant over them, or a k out of range or where the tree cannot be cut (ties)."""
+    means (one per key, in its own units), silhouette, and with medoids medoid: {id, name}}], means (overall),
+    sd (each key's, n - 1), members: [{id, name, cluster}]}. k: the clusters wanted, 2 to MAX_K (at most n - 1);
+    None takes the one with the highest pseudo-F. method: "ward", "skater" (regions, see regions(); min_size its
+    least region), "medoids" (PAM, at most MAX_MEDOIDS units) or "kmeans" (from Ward's, see kmeans()). ExploreError
+    for under 2 or over MAX_VARS variables, too few units with all of them, over MAX_UNITS, a variable constant over
+    them, or a k out of range or where the tree cannot be cut (ties; for kmeans also where a cluster empties)."""
     keys = list(dict.fromkeys(keys))
     if method not in ("ward", "skater", "medoids", "kmeans"):
         raise ExploreError("method: ward (clusters), skater (contiguous regions), medoids (around typical units) or "
