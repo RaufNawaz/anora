@@ -207,7 +207,8 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, table: p
     else:
         tids = key_strings(table[idc])
         where = {x: i for i, x in enumerate(tids) if x is not None}
-        nopoly = [x for x in tids if x is not None and x not in set(ids)]
+        have = set(ids)                                    # built once: per row it made this quadratic
+        nopoly = [x for x in tids if x is not None and x not in have]
         checks.append(_row("joined", f"{_n(len(nopoly), 'table row')} whose id has no polygon"
                            + (f": {_listed(nopoly)}" if nopoly else ""),
                            f"every row of {r.file} has a polygon in {pfile}", FAIL if nopoly else PASS))
