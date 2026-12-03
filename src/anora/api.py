@@ -752,7 +752,7 @@ class Project:
         index) instrumented by z (variable keys, a list or a comma-joined string): 2SLS beside OLS, the first stage's
         F, the endogeneity test, Sargan's when overidentified (GET /api/analyses/{id}/iv)."""
         from anora.analysis import more
-        zs = [k for k in z.split(",") if k] if isinstance(z, str) else list(z)
+        zs = [k for k in z.split(",") if k] if isinstance(z, str) else [str(k) for k in z]
         e, ctx = self._open(id_)
         try:
             return more.iv_of(ctx, e, int(x), zs)
