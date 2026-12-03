@@ -877,8 +877,26 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
           {d.sdem.at_bound && <p className="note">λ is at the edge of its range: the error process is not identified well by these data.</p>}
         </div>
       ) : <p className="note">The Spatial Durbin error model could not be fitted: {d.sdem.error}.</p>)}
+      {d.sac && ("rho" in d.sac ? (
+        <div className="cj-table-wrap">
+          <table className="cj-table">
+            <caption className="note">SAC: the lag and error models together, y = ρWy + Xb + u with u = λWu + e (as R’s sacsarlm), by maximum
+              likelihood: ρ = {fn(d.sac.rho, 3)} ({fn(d.sac.se_rho, 3)}), p {fp(d.sac.p_rho)}; λ = {fn(d.sac.lam, 3)} ({fn(d.sac.se_lam, 3)}), p {fp(d.sac.p_lam)};
+              log likelihood {fn(d.sac.ll, 1)}, AIC {fn(d.sac.aic, 1)}. The total is split as in the lag model.</caption>
+            <thead><tr><th scope="col">Variable</th><th scope="col">Coefficient</th><th scope="col">p</th><th scope="col">Total</th><th scope="col">Own unit</th><th scope="col">Through neighbours</th></tr></thead>
+            <tbody>{d.sac.terms.map((t, i) => {
+              const v = d.terms[i]!;
+              return (
+                <tr key={`sac-${v.role}-${v.key}-${v.tf}`}><th scope="row">{termName(props.label(v.key), v.tf)}</th>
+                  <td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td><td className="num">{fp(t.p)}</td>
+                  <td className="num">{t.total === null ? "—" : fn(t.total, 3)}</td><td className="num">{t.direct === null ? "—" : fn(t.direct, 3)}</td>
+                  <td className="num">{t.indirect === null ? "—" : fn(t.indirect, 3)}</td></tr>);
+            })}</tbody>
+          </table>
+        </div>
+      ) : <p className="note">The SAC model could not be fitted: {d.sac.error}.</p>)}
       <p className="note">Moran’s I of the residuals, under the same W{d.moran.ols?.perms
-        ? ` (p from ${count(d.moran.ols.perms)} permutations, on the side I lies, as esda and GeoDa)` : " (too many units for permutation p values)"}: {([["ols", "OLS"], ["lag", "spatial lag"], ["error", "spatial error, after filtering by λ"], ["slx", "SLX"], ["sdm", "Spatial Durbin"], ["sdem", "Spatial Durbin error, after filtering by λ"]] as const)
+        ? ` (p from ${count(d.moran.ols.perms)} permutations, on the side I lies, as esda and GeoDa)` : " (too many units for permutation p values)"}: {([["ols", "OLS"], ["lag", "spatial lag"], ["error", "spatial error, after filtering by λ"], ["slx", "SLX"], ["sdm", "Spatial Durbin"], ["sdem", "Spatial Durbin error, after filtering by λ"], ["sac", "SAC, after filtering by λ"]] as const)
           .filter(([k]) => d.moran[k]?.I != null)
           .map(([k, name]) => `${name} ${fn(d.moran[k]!.I, 3)}${d.moran[k]!.p != null ? ` (p ${fp(d.moran[k]!.p)})` : ""}`).join("; ")}.
         A model that took up the spatial dependence leaves an I near 0.{d.ak !== undefined

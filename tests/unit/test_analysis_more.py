@@ -1028,6 +1028,10 @@ def test_spatial_lag_refit(built, se):
     from anora.spatial.ml import hausman, ml_error
     X1 = np.column_stack(cj["X"])
     assert rm["spatial_error"]["hausman"] == hausman(cj["y"], X1, nb, ml_error(cj["y"], X1, nb))
+    from anora.spatial.ml import ml_sac
+    rs = ml_sac(cj["y"], X1, nb)
+    assert rm["sac"]["rho"] == rs["rho"] and rm["sac"]["terms"][0]["b"] == rs["b"][1] and "I" in rm["moran"]["sac"]
+    assert rm["sac"]["aic"] == pytest.approx(-2 * rs["ll"] + 2 * (X1.shape[1] + 2)) and r["sac"] is None
     assert "hausman" not in r["spatial_error"]
     with pytest.raises(ValueError, match="method"):
         more.lag_of(ctx, {"id": "l", "spec": s}, "ols")

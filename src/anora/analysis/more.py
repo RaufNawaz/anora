@@ -34,7 +34,7 @@ from anora.spatial.lag import (
     resid_moran,
 )
 from anora.spatial.lmtests import _lag, _row_std, lm_tests
-from anora.spatial.ml import ML_MAX, hausman, ml_error, ml_lag
+from anora.spatial.ml import ML_MAX, hausman, ml_error, ml_lag, ml_sac
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
@@ -157,7 +157,8 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     sdem: the Spatial Durbin error model, the error model with the same W x added (spatialreg's errorsarlm with
     Durbin = TRUE, spreg's GM_Error or ML_Error with slx_lags=1): lambda, b and theta, no feedback, so b is the own
     unit's association and theta the neighbours'.
-    spatial_error.hausman (ML only): Pace and LeSage's spatial Hausman test that OLS and the error model estimate the
+    sac (ML only, else None): the SAC model, lag and error together, as spatialreg's sacsarlm: rho, lambda, b with
+    the lag model's total, direct and indirect. spatial_error.hausman (ML only): Pace and LeSage's spatial Hausman test that OLS and the error model estimate the
     same b, as spatialreg's Hausman.test. lag_error: why the lag model could not be fitted, its fields then None, the other models fitted all the same.
     Not logged. ValueError for a Poisson test, no unit with a neighbour, a bad method, or ML over ML_MAX units."""
     s = e["spec"]
@@ -274,6 +275,25 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         moran["sdem"] = resid_moran(u - ed["lam"] * _lag(Wr, u), nbw["nb"])
     except ValueError as x:
         sdem = {"error": str(x)}
+    sac = None
+    if ml:                                             # SAC: lag and error together (sacsarlm), by ML only
+        try:
+            rs = ml_sac(yv, X, nbw["nb"])
+            Vs_ = np.asarray(rs["V"])
+            mts, ads = mean_total(nbw["nb"], rs["rho"]), mean_direct(nbw["nb"], rs["rho"])
+            sac = {"rho": rs["rho"], "se_rho": float(np.sqrt(max(Vs_[k, k], 0.0))), "p_rho": rs["p"][k],
+                   "lam": rs["lam"], "se_lam": float(np.sqrt(max(Vs_[k + 1, k + 1], 0.0))), "p_lam": rs["p"][k + 1],
+                   "ll": rs["ll"], "aic": -2 * rs["ll"] + 2 * (k + 2), "terms": []}
+            for j in range(1, len(terms) + 1):
+                bj = rs["b"][j]
+                tot = None if mts is None else bj * mts[0]
+                dr = None if ads is None else ads * bj
+                sac["terms"].append({"b": bj, "se": float(np.sqrt(max(Vs_[j, j], 0.0))), "p": rs["p"][j], "total": tot,
+                                     "direct": dr, "indirect": None if tot is None or dr is None else tot - dr})
+            u = yv - rs["rho"] * _lag(Wr, yv) - X @ np.asarray(rs["b"])
+            moran["sac"] = resid_moran(u - rs["lam"] * _lag(Wr, u), nbw["nb"])
+        except ValueError as x:
+            sac = {"error": str(x)}
     fit = {}
     if ml:                                             # log likelihoods and AIC counting rho or lambda (spreg's ML_Error leaves lambda out)
         eo = yv - X @ np.linalg.lstsq(X, yv, rcond=None)[0]
@@ -285,7 +305,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
             "isolates": sum(1 for a in nbw["nb"] if not a), "robust": robust, "clustered": d["cl"] is not None,
             "rho": rho, "se_rho": None if r is None else float(np.sqrt(max(Vl[k, k], 0.0))),
             "p_rho": None if r is None else r["p"][k], "lag_error": lag_error, "terms": rows,
-            "spatial_error": err, "slx": slx, "sdm": sdm, "sdem": sdem, "moran": moran, **fit,
+            "spatial_error": err, "slx": slx, "sdm": sdm, "sdem": sdem, "sac": sac, "moran": moran, **fit,
             **({} if ml or r is None else {"ak": r["ak"], "p_ak": r["p_ak"], "hac": [
                 {"cut": c, "se": None if V is None else [float(np.sqrt(V[j][j])) for j in range(1, len(terms) + 1)],
                  "se_rho": None if V is None else float(np.sqrt(V[k][k]))} for c, V in zip(cuts, r["V_hac"], strict=True)]})}

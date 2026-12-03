@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from anora.spatial.lag import gm_error, gm_error_het, gm_lag
-from anora.spatial.ml import ML_MAX, _dense, hausman, ml_error, ml_lag
+from anora.spatial.ml import ML_MAX, _dense, hausman, ml_error, ml_lag, ml_sac
 
 REF = json.loads((Path(__file__).parent / "spreg_gm_lag.json").read_text())
 
@@ -84,6 +84,18 @@ def test_spatial_durbin_error_matches_spatialreg():
     assert np.sqrt(np.diag(V)[:X.shape[1]]) == pytest.approx(ref["se"], abs=1e-7)
     assert np.sqrt(V[-1, -1]) == pytest.approx(ref["lambda_se"], abs=1e-6)
     assert m["ll"] == pytest.approx(ref["ll"], abs=1e-6)
+
+
+def test_sac_matches_spatialreg():
+    """R spatialreg's sacsarlm(y ~ X, method = "eigen") on this y, X and W (spatialreg_sac.json, its optimiser at
+    rel.tol 1e-14): the estimates, log likelihood and asymptotic standard errors."""
+    ref = json.loads((Path(__file__).parent / "spatialreg_sac.json").read_text())
+    n = len(REF["y"])
+    X = np.column_stack([np.ones(n), np.array(REF["X"])])
+    m = ml_sac(REF["y"], X, REF["nb"])
+    assert [*m["b"], m["rho"], m["lam"]] == pytest.approx([*ref["b"], ref["rho"], ref["lambda"]], abs=1e-6)
+    assert m["ll"] == pytest.approx(ref["ll"], abs=1e-8) and m["sig2"] == pytest.approx(ref["s2"], rel=1e-6)
+    assert np.sqrt(np.diag(m["V"])) == pytest.approx([*ref["se"], ref["rho_se"], ref["lambda_se"]], rel=1e-6)
 
 
 def test_spatial_hausman_matches_spatialreg():

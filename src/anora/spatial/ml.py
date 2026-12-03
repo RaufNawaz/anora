@@ -140,6 +140,64 @@ def ml_error(y, X, nb) -> dict:
             "sig2": sig2, "ll": float(ll)}
 
 
+def ml_sac(y, X, nb) -> dict:
+    """The SAC (SARAR) model, y = rho W y + X b + u, u = lambda W u + e, one W for both, by maximum likelihood as R
+    spatialreg's sacsarlm (method "eigen"): the log likelihood concentrated on (rho, lambda), maximised over (-1, 1)²
+    from the best point of a grid, and the asymptotic covariance from sacsarlm's information matrix. Returns {b (k),
+    rho, lam, V ((k + 2) x (k + 2), b then rho then lambda), z, p, sig2, ll}. ValueError as ml_lag."""
+    from scipy.optimize import minimize
+    y, X, n, W, ev = _setup(y, X, nb)
+    k = X.shape[1]
+    Wr = _row_std(nb, n)
+    Wy = _lag(Wr, y)
+    WWy = _lag(Wr, Wy)
+    WX = np.column_stack([_lag(Wr, X[:, j]) for j in range(k)])
+
+    def filtered(rho, lam):                            # (I - lam W)(I - rho W) y on (I - lam W) X
+        ys = y - (rho + lam) * Wy + rho * lam * WWy
+        xs = X - lam * WX
+        b = np.linalg.lstsq(xs, ys, rcond=None)[0]
+        return b, ys - xs @ b, xs
+
+    def nll(pr):
+        rho, lam = pr
+        if max(abs(rho), abs(lam)) >= 1:
+            return np.inf
+        e = filtered(rho, lam)[1]
+        return n / 2 * np.log(float(e @ e) / n) - _logdet(rho, ev) - _logdet(lam, ev)
+
+    grid = np.linspace(-0.95, 0.95, 39)                # the surface can have more than one peak
+    start = min(((r, m) for r in grid for m in grid), key=nll)
+    res = minimize(nll, start, method="Nelder-Mead", options={"xatol": 1e-12, "fatol": 1e-14, "maxiter": 20000})
+    rho, lam = (float(v) for v in res.x)
+    b, e, _ = filtered(rho, lam)
+    s2 = float(e @ e) / n
+    eye = np.eye(n)
+    AI, BI = np.linalg.inv(eye - rho * W), np.linalg.inv(eye - lam * W)
+    B = eye - lam * W
+    WA, WB = W @ AI, W @ BI
+    BWABI = B @ WA @ BI
+    Bx = B @ X
+    BWAxb = B @ WA @ (X @ b)
+    info = np.zeros((k + 3, k + 3))                    # sigma², rho, lambda, b: sacsarlm's asyvar
+    info[3:, 3:] = Bx.T @ Bx / s2
+    info[0, 0] = n / (2 * s2 * s2)
+    info[1, 1] = float(np.sum(WA * WA.T)) + float(np.sum(BWABI * BWABI)) + float(BWAxb @ BWAxb) / s2
+    info[2, 2] = float(np.sum(WB * WB.T)) + float(np.sum(WB * WB))
+    info[1, 3:] = info[3:, 1] = Bx.T @ BWAxb / s2
+    info[1, 0] = info[0, 1] = float(np.trace(WA)) / s2
+    info[2, 0] = info[0, 2] = float(np.trace(WB)) / s2
+    info[2, 1] = info[1, 2] = float(np.sum(WB * BWABI)) + float(np.trace(W @ WA @ BI))
+    Vall = np.linalg.inv(info)
+    order = [*range(3, k + 3), 1, 2]
+    V = Vall[np.ix_(order, order)]
+    d = np.r_[b, rho, lam]
+    z = d / np.sqrt(np.diag(V))
+    ll = -nll((rho, lam)) - n / 2 * np.log(2 * np.pi) - n / 2
+    return {"b": b.tolist(), "rho": rho, "lam": lam, "V": V.tolist(), "z": z.tolist(),
+            "p": [float(2 * norm.sf(abs(v))) for v in z], "sig2": s2, "ll": float(ll)}
+
+
 def hausman(y, X, nb, er: dict) -> dict:
     """Pace and LeSage's (2008) spatial Hausman test of an ML error fit er (ml_error's): if the error model is right, OLS
     and it estimate the same b, and OLS's variance under that model is sig2 (X'X)^-1 X' A A' X (X'X)^-1 with A =
