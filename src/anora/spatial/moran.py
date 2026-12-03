@@ -80,6 +80,7 @@ class _Padded:
     """Neighbour lists as a padded table: rows[:, t] is each unit's t-th neighbour (0 when absent)."""
 
     def __init__(self, lists, n):
+        """Pad the lists to the largest degree; deg holds each unit's number of neighbours."""
         self.deg = np.array([len(a) for a in lists], dtype=np.int64)
         width = int(self.deg.max()) if n else 0
         self.rows = np.zeros((n, width), dtype=np.intp)

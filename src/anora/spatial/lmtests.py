@@ -27,6 +27,7 @@ def _row_std(nb: list[list[int]], n: int):
 
 
 def _lag(W, v):
+    """W v, for weights given as (rows, columns, weights)."""
     r, c, w = W
     out = np.zeros(len(v))
     np.add.at(out, r, w * v[c])

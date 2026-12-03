@@ -233,6 +233,8 @@ def losh(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr") -> di
 
 
 def _adjusted(p, adjust: str):
+    """The p-values adjusted over the units that have one ("fdr": Benjamini-Hochberg, "bonferroni"; else as
+    they are), and the mask of those units."""
     ok = ~np.isnan(p)
     p_adj = p.copy()
     if ok.any() and adjust == "fdr":
