@@ -14,6 +14,7 @@ from anora.author import author
 from anora.frame.build import build_frame
 from anora.frame.io import write_frame
 from anora.frame.model import BoundaryLevel, BoundarySet
+from anora.frame.providers import pluralise
 
 TOP = "province or territory"
 FINE = "first-level administrative subdivision of the country"
@@ -35,7 +36,7 @@ def after(id_: str, k: int = 1) -> str:
 def _level(level, name, rows, geoms):
     df = gpd.GeoDataFrame(pd.DataFrame(rows, columns=["unit_id", "name", "name_alt", "parent_id"]),
                           geometry=geoms, crs=4326)
-    return BoundaryLevel(level=level, name=name, name_plural=name + "s", units=df)
+    return BoundaryLevel(level=level, name=name, name_plural=pluralise(name), units=df)
 
 
 def build(root: Path, seed: int = 1) -> dict:

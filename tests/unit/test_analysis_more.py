@@ -487,7 +487,7 @@ def test_flags_on_crafted_entries(base):
                       "small (Cameron, Gelbach and Miller 2008). Do not rest a conclusion on this p; a wild cluster "
                       "bootstrap (Stata's boottest) is the standard remedy."}
     few = fl.flags(with_(few=True, n=12, k=3), ctx)
-    assert few[0]["text"] == ("No p-value: 12 first-level administrative subdivision of the countrys leave 9 residual "
+    assert few[0]["text"] == ("No p-value: 12 first-level administrative subdivisions of the country leave 9 residual "
                               "degrees of freedom, fewer than 10.")
     t = copy.deepcopy(e)
     t["terms"][1].update(pH=0.2, pK=[0.01, None, 0.2, 0.3], placebo={"p": 0.2, "capped": True})
@@ -519,7 +519,7 @@ def test_flags_on_crafted_entries(base):
                  "lopo": [{"id": "P0", "name": "Province 0", "nDrop": 12, "fit": flip},
                           {"id": "P1", "name": "Province 1", "nDrop": 12, "fit": half}]}
     got = {g["key"]: g["text"] for g in fl.flags(f, ctx)}
-    plural = "first-level administrative subdivision of the countrys"
+    plural = "first-level administrative subdivisions of the country"
     assert got["drop"] == f"Without Province 2 (12 {plural}), the estimate changes sign."
     assert got["lopo_sign"] == "Dropping Province 0 changes the sign."
     assert got["one_unit"].endswith(", District 01, decides it: without it the estimate is no longer "

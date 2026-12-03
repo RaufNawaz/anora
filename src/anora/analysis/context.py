@@ -32,6 +32,7 @@ import geopandas as gpd
 import pandas as pd
 from shapely.geometry import mapping
 
+from anora.frame.providers import pluralise
 from anora.spatial.geometry import centroid_hex, centroid_polygon, contiguity_hex, contiguity_polygons
 from anora.stats.context import Context, UnitGeometry, UnitTable, Variable
 
@@ -281,7 +282,7 @@ def project_context(frame_dir, layers: dict[str, pd.DataFrame], codebook: dict[s
     groups = {keys[lv]: [u for u in units if u == HEX or (u in keys.values() and _level(keys, u) > lv)]
               for lv in levels}
     unit1 = {keys[lv]: names[lv] for lv in levels}
-    unitn = {keys[lv]: plural.get(lv) or names[lv] + "s" for lv in levels}
+    unitn = {keys[lv]: plural.get(lv) or pluralise(names[lv]) for lv in levels}
     unit1[HEX], unitn[HEX] = "hexagon", "hexagons"
     return Context(
         units=units, unit1=unit1, unitn=unitn, tables=tables, geometry=geometry, variables=variables,

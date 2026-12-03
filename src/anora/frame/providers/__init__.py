@@ -73,12 +73,14 @@ def pluralise_word(word: str) -> str:
 def pluralise(name: str) -> str:
     """Plural of a level name: the last word of each alternative joined by " or " is pluralised
     ("union territory" -> "union territories"; "province or territory" -> "provinces or
-    territories")."""
+    territories"), or the last word before " of " when there is one ("subdivision of the country"
+    -> "subdivisions of the country")."""
     out = []
     for part in name.split(" or "):
-        words = part.split(" ")
+        head, sep, tail = part.partition(" of ")
+        words = head.split(" ")
         words[-1] = pluralise_word(words[-1])
-        out.append(" ".join(words))
+        out.append(" ".join(words) + sep + tail)
     return " or ".join(out)
 
 

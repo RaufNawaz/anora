@@ -114,6 +114,8 @@ def test_pluralise_word(word, plural):
     ("province or territory", "provinces or territories"),
     ("centrally administered area", "centrally administered areas"),
     ("tehsil", "tehsils"),
+    ("first-level administrative subdivision of the country", "first-level administrative subdivisions of the country"),
+    ("district or division of a province", "districts or divisions of a province"),
 ])
 def test_pluralise_phrase(name, plural):
     assert pluralise(name) == plural
