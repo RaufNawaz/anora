@@ -130,7 +130,7 @@ def fit_zip(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
                       "predicted_poisson": float(np.exp(-mu0).sum())}}
 
 
-def _nb_parts(theta, X, y, off, Z):
+def _nb_parts(theta, X, y, off, Z, full: bool = True):
     """The zero-inflated negative binomial (NB2) log likelihood and each unit's score (n x (k + m + 1)) at theta =
     (b, g, ln alpha): a unit is 0 whatever else with probability pi = expit(Z g), else NB2 with mean mu = exp(X b +
     off) and variance mu + alpha mu². With r = 1 / alpha and q = mu / (r + mu): log f(y) = lgamma(y + r) - lgamma(r)
@@ -151,6 +151,8 @@ def _nb_parts(theta, X, y, off, Z):
     s_eta = np.where(z, -w0 * r * q, y - (y + r) * q)
     s_zeta = np.where(z, pi * (1 - pi) * (1 - f0) / L0, -pi)
     s_r = np.where(z, w0 * (l1q + q), digamma(y + r) - digamma(r) + l1q + q - y * (1 - q) / r)   # d log L / d r
+    if not full:                                       # the gradient alone: the search needs no n x K matrix
+        return float(ll.sum()), np.r_[X.T @ s_eta, Z.T @ s_zeta, -(r * s_r).sum()]
     return float(ll.sum()), np.column_stack([X * s_eta[:, None], Z * s_zeta[:, None], -r * s_r])
 
 
@@ -189,7 +191,7 @@ def fit_zinb(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     f0nb = (1 + a0 * mun) ** (-1 / a0)
     excess = (obs0 - float(f0nb.sum())) / n
     t = np.r_[nb["b"], logit(min(max(excess, 0.02), 0.9)), np.zeros(m - 1), np.log(a0)]
-    t, ll, gr, H = fit_ml(lambda u: _nb_parts(u, X, y, off, Z), t)
+    t, ll, gr, H = fit_ml(lambda u: _nb_parts(u, X, y, off, Z, full=False), t)
     if (cons and t[k] < -15) or (not cons and float(expit(Z @ t[k:k + m]).max()) < 1e-6):
         raise ValueError("the share of excess zeros runs to 0: negative binomial's zeros are not too many, and it is the fit")
     if t[-1] < np.log(1e-6):

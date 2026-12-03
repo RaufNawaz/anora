@@ -56,7 +56,7 @@ def fit_truncated_poisson(X, y, off=None, cl=None) -> dict:
     return {"b": b.tolist(), "V": score_sandwich(H, S, cl).tolist(), "ll": ll}
 
 
-def _tnb_parts(theta, X, y, off):
+def _tnb_parts(theta, X, y, off, full: bool = True):
     """The zero-truncated NB2 log likelihood and each unit's score (n x (k + 1)) at theta = (b, ln alpha):
     P(y | y > 0) = f(y) / (1 - f(0)), f NB2 with mean mu = exp(X b + off) and variance mu + alpha mu². With r = 1 /
     alpha and q = mu / (r + mu): log f(y) = lgamma(y + r) - lgamma(r) - lgamma(y + 1) + r log(1 - q) + y log q."""
@@ -71,6 +71,8 @@ def _tnb_parts(theta, X, y, off):
     ll = gammaln(y + r) - gammaln(r) - gammaln(y + 1) + r * l1q - y * np.logaddexp(0, -(eta + la)) - np.log(p1)
     s_eta = y - (y + r) * q - r * q * c
     s_r = digamma(y + r) - digamma(r) + l1q + q - y * (1 - q) / r + c * (l1q + q)   # d log L / d r
+    if not full:                                       # the gradient alone: the search needs no n x K matrix
+        return float(ll.sum()), np.r_[X.T @ s_eta, -(r * s_r).sum()]
     return float(ll.sum()), np.column_stack([X * s_eta[:, None], -r * s_r])
 
 
@@ -86,7 +88,7 @@ def fit_truncated_nb(X, y, off=None, cl=None) -> dict:
     n, k = X.shape
     off = np.zeros(n) if off is None else np.asarray(off, dtype=np.float64)
     b0 = fit_truncated_poisson(X, y, off)["b"]          # its checks too: positive counts, full rank
-    t, ll, gr, H = fit_ml(lambda u: _tnb_parts(u, X, y, off), np.r_[b0, 0.0])
+    t, ll, gr, H = fit_ml(lambda u: _tnb_parts(u, X, y, off, full=False), np.r_[b0, 0.0])
     S = _tnb_parts(t, X, y, off)[1]
     if t[-1] < np.log(1e-6):
         raise ValueError("alpha runs to 0: the positive counts are not overdispersed, and the truncated Poisson is the fit")
