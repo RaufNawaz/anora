@@ -49,6 +49,16 @@ def chow(y, X, regimes, vc: str = "classical") -> dict:
         S = Z * e[:, None]
         V = ZtZi @ (S.T @ S) @ ZtZi * n / (n - R * k)
 
+    joint, cols = chow_wald(b, V, R, k)
+    return {"labels": labels.tolist(), "n_by": n_by.tolist(), "b": b.reshape(R, k).tolist(), "joint": joint, "cols": cols}
+
+
+def chow_wald(b, V, R: int, k: int) -> tuple[dict, list[dict]]:
+    """Chow's Wald tests on b (regime by regime, k coefficients each, any further entries such as rho last) with
+    covariance V: each column's R - 1 differences from the first regime, chi2(R - 1), and all of them,
+    chi2((R - 1) k). Returns (joint, cols), each {stat, df, p}."""
+    b, V = np.asarray(b, dtype=np.float64), np.asarray(V, dtype=np.float64)
+
     def wald(rows):
         """The Wald test that every contrast in rows is 0: {stat, df, p}."""
         C = np.array(rows)
@@ -60,10 +70,9 @@ def chow(y, X, regimes, vc: str = "classical") -> dict:
         """One row per later regime: its coefficient of column j minus the first regime's."""
         out = []
         for r in range(1, R):
-            c = np.zeros(R * k)
+            c = np.zeros(len(b))
             c[j], c[r * k + j] = -1.0, 1.0
             out.append(c)
         return out
 
-    return {"labels": labels.tolist(), "n_by": n_by.tolist(), "b": b.reshape(R, k).tolist(),
-            "joint": wald([c for j in range(k) for c in contrasts(j)]), "cols": [wald(contrasts(j)) for j in range(k)]}
+    return wald([c for j in range(k) for c in contrasts(j)]), [wald(contrasts(j)) for j in range(k)]

@@ -348,6 +348,15 @@ def test_regimes_of_a_test(built):
         assert r["b"] == pytest.approx(np.linalg.lstsq(X[m], np.asarray(cj["y"])[m], rcond=None)[0].tolist())
     k = len(d["terms"])
     assert d["joint"]["df"] == (len(d["regimes"]) - 1) * k and len(d["cols"]) == k and d["terms"][0]["role"] == "const"
+    # the lag model by regime (checked against spreg in test_spatial_lag)
+    from anora.spatial.lag import gm_lag_regimes
+    from anora.spatial.moran import neighbours
+    keep = [bool(g[int(i)]) for i in cj["idx"]]
+    nb = neighbours(ctx, s, s["unit"], [i for i, k_ in zip(cj["idx"], keep, strict=True) if k_])["nb"]
+    lr = gm_lag_regimes(np.asarray(cj["y"])[keep], X[keep], nb, [g[int(i)] for i in cj["idx"] if g[int(i)]])
+    if "error" in d["lag"]:
+        pytest.fail(d["lag"]["error"])
+    assert d["lag"]["rho"] == lr["rho"] and d["lag"]["joint"] == lr["joint"] and d["lag"]["b"] == lr["b"]
     with pytest.raises(ValueError, match="no hex groups"):
         more.regimes_of(ctx, {"id": "g", "spec": s}, "hex")
 

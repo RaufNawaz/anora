@@ -325,6 +325,50 @@ def gm_error_het(y, X, nb: list[list[int]]) -> dict:
             "at_bound": abs(lam) >= LAMBDA_BOUND - 1e-6}
 
 
+def gm_lag_regimes(y, X, nb: list[list[int]], regimes, robust: bool = False) -> dict:
+    """The spatial lag model with every coefficient of X free to differ across regimes and one rho, by S2SLS as
+    spreg's GM_Lag_Regimes with its defaults (constant_regi "many", cols2regi "all", regime_lag_sep False): W y
+    instrumented by W X (X's lags over the whole W, the constant left out) interacted with each regime; the
+    covariance homoskedastic (sigma² = e'e / n) or White's (robust); and Chow's tests that the coefficients do not
+    differ (anora.stats.regimes.chow_wald). y: n; X: n x k (the constant first); regimes: n labels. Returns
+    {labels, n_by, b (R x k), rho, se_rho, p_rho, joint, cols}. ValueError for fewer than 2 regimes, a regime with
+    no more units than k, no unit with a neighbour, or W y not identified."""
+    from anora.stats.regimes import chow_wald
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    n, k = X.shape
+    labels, g = np.unique(np.asarray(regimes), return_inverse=True)
+    R = len(labels)
+    if R < 2:
+        raise ValueError("one regime: there is nothing to compare")
+    n_by = np.bincount(g, minlength=R)
+    if (n_by <= k).any():
+        r = int(np.argmax(n_by <= k))
+        raise ValueError(f"regime {labels[r]} has {n_by[r]} units: too few to fit its own {k} coefficients")
+    if not any(nb):
+        raise ValueError("no unit in the sample has a neighbour, so there is no spatial lag")
+    _check_fit(y, X)
+    W = _row_std(nb, n)
+    D = np.eye(R)[g]                                   # n x R regime indicators
+    XR = np.column_stack([X * D[:, [r]] for r in range(R)])
+    if np.linalg.matrix_rank(XR) < R * k:
+        raise ValueError("in a regime a variable does not vary, or is a combination of the others")
+    WX = np.column_stack([_lag(W, X[:, j]) for j in range(1, k)])
+    H = np.column_stack([XR, *(WX * D[:, [r]] for r in range(R))])
+    Z = np.column_stack([XR, _lag(W, y)])
+    Zh = H @ np.linalg.lstsq(H, Z, rcond=None)[0]
+    A = Zh.T @ Zh
+    if np.linalg.matrix_rank(A) < R * k + 1:
+        raise ValueError("the neighbours' averages of the regressors add nothing to them, so W y is not identified")
+    Ai = np.linalg.inv(A)
+    d = Ai @ (Zh.T @ y)
+    e = y - Z @ d
+    V = Ai @ ((Zh * (e * e)[:, None]).T @ Zh) @ Ai if robust else float(e @ e) / n * Ai
+    joint, cols = chow_wald(d, V, R, k)
+    se = float(np.sqrt(max(V[-1, -1], 0.0)))
+    return {"labels": labels.tolist(), "n_by": n_by.tolist(), "b": d[:-1].reshape(R, k).tolist(), "rho": float(d[-1]),
+            "se_rho": se, "p_rho": float(2 * norm.sf(abs(d[-1] / se))) if se > 0 else None, "joint": joint, "cols": cols}
+
 RHO_CAP = 0.9                                          # GM_Combo_Het caps each 2SLS rho at +-0.9 (spreg, to keep step 2 identified)
 
 

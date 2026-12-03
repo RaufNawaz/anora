@@ -41,6 +41,7 @@ from anora.spatial.lag import (
     gm_error,
     gm_error_het,
     gm_lag,
+    gm_lag_regimes,
     gm_sac,
     mean_direct,
     mean_total,
@@ -476,8 +477,10 @@ def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict
     """An OLS test refitted with the intercept and every explanatory variable and control free to differ across
     the provinces or districts (spatial regimes; anora.stats.regimes, spreg's OLS_Regimes), and Chow's Wald tests
     that they do not. The test's fixed effects are left out: the regimes' own intercepts take their place, and
-    units in no group are dropped. ValueError for a Poisson test, a grouping the unit cannot take, or a regime
-    with too few units."""
+    units in no group are dropped. lag: the same regimes in the spatial lag model, one rho (spreg's
+    GM_Lag_Regimes; anora.spatial.lag.gm_lag_regimes, White's covariance when vc is "white"): rho, b by regime in
+    the regimes' order, and its Chow tests, or {error}. ValueError for a Poisson test, a grouping the unit cannot
+    take, or a regime with too few units."""
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the regimes are for OLS; this test is Poisson")
@@ -489,14 +492,21 @@ def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict
     of = ctx.group_of(group, s["unit"])
     g = [of[int(i)] for i in d["idx"]]
     keep = np.array([bool(x) for x in g])               # a unit in no group has no regime to belong to
-    r = chow(np.asarray(d["y"], dtype=np.float64)[keep], X[keep], [x for x in g if x], vc)
+    yk, gk = np.asarray(d["y"], dtype=np.float64)[keep], [x for x in g if x]
+    r = chow(yk, X[keep], gk, vc)
+    try:                                               # the spatial lag model by regime, neighbours among the units kept
+        nb = neighbours(ctx, s, s["unit"], [i for i, k_ in zip(d["idx"], keep, strict=True) if k_])["nb"]
+        lr = gm_lag_regimes(yk, X[keep], nb, gk, robust=vc == "white")
+        lag = {k_: lr[k_] for k_ in ("rho", "se_rho", "p_rho", "joint", "cols", "b")}
+    except ValueError as x:
+        lag = {"error": str(x)}
     tab = ctx.tables.get(group)
     names = dict(zip(tab.ids, tab.names, strict=True)) if tab is not None else {}
     return {"id": e["id"], "unit": s["unit"], "n": int(keep.sum()), "no_group": int((~keep).sum()),
             "fe": bool(d.get("nFe")), "group": group, "plural": ctx.group_label(group, True), "vc": vc,
             "terms": [{"key": "_cons", "tf": "none", "role": "const"}, *terms], "joint": r["joint"], "cols": r["cols"],
             "regimes": [{"id": i, "name": names.get(i, i), "n": n, "b": b}
-                        for i, n, b in zip(r["labels"], r["n_by"], r["b"], strict=True)]}
+                        for i, n, b in zip(r["labels"], r["n_by"], r["b"], strict=True)], "lag": lag}
 
 
 def _loo(X, y) -> dict:

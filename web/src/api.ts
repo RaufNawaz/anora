@@ -752,6 +752,9 @@ export interface Regimes {
   vc: "classical" | "white"; terms: { key: string; tf: string; role: "const" | "x" | "c" }[];
   joint: { stat: number; df: number; p: number }; cols: { stat: number; df: number; p: number }[];
   regimes: { id: string; name: string; n: number; b: number[] }[];
+  /** The same regimes in the spatial lag model with one rho (spreg's GM_Lag_Regimes): b by regime in regimes' order. */
+  lag: { rho: number; se_rho: number; p_rho: number | null; joint: { stat: number; df: number; p: number };
+    cols: { stat: number; df: number; p: number }[]; b: number[][] } | { error: string };
 }
 /** GET /api/analyses/{id}/correlogram: Moran's I of the test's residuals by distance band. */
 export interface ResidualCorrelogram {

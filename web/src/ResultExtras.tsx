@@ -387,6 +387,24 @@ export function RegimesPart(props: { e: Entry; label: (key: string) => string; g
             every one of them. {d.vc === "white" ? "Robust (White) errors, as spreg’s OLS_Regimes." : "Classical errors with one error variance, as spreg’s OLS_Regimes."}
             {d.fe ? " The test’s fixed effects are left out: each group’s own intercept stands in." : ""}
             {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
+          {"error" in d.lag ? <p className="note">The spatial lag model by {d.plural} could not be fitted: {d.lag.error}.</p> : (
+            <div className="cj-table-wrap">
+              <table className="cj-table">
+                <caption className="note">The same, with the neighbours’ average outcome added (a spatial lag model, one ρ for all,
+                  as spreg’s GM_Lag_Regimes): ρ = {fn(d.lag.rho, 3)} ({fn(d.lag.se_rho, 3)}), p {fp(d.lag.p_rho)}. Jointly,
+                  χ²({d.lag.joint.df}) = {fn(d.lag.joint.stat, 2)}, p {fp(d.lag.joint.p)}.</caption>
+                <thead><tr><th scope="col">{capitalise(d.plural)}</th>
+                  {d.terms.map((t) => <th scope="col" key={`${t.role}-${t.key}-${t.tf}`}>{name(t)}</th>)}</tr></thead>
+                <tbody>
+                  {d.regimes.map((r, i) => (
+                    <tr key={r.id}><th scope="row">{r.name}</th>
+                      {("b" in d.lag ? d.lag.b[i] ?? [] : []).map((b, j) => <td className="num" key={j}>{fn(b, 3)}</td>)}</tr>
+                  ))}
+                  <tr><th scope="row">Chow χ² (p)</th>
+                    {d.lag.cols.map((c, j) => <td className="num" key={j}>{fn(c.stat, 2)} ({fp(c.p)})</td>)}</tr>
+                </tbody>
+              </table>
+            </div>)}
         </>
       )}
     </>

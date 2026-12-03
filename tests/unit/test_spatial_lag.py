@@ -300,3 +300,18 @@ def test_robust_gm_sac_with_an_island_region_and_its_dummy():
                      lambda v, M: np.linalg.lstsq(Hr @ np.linalg.lstsq(Hr, M, rcond=None)[0], v, rcond=None)[0])
     assert [*r["b"], r["rho"], r["lam"]] == pytest.approx([*o["b"], o["rho"], o["lam"]], rel=1e-7, abs=1e-8)
     assert np.array(r["V"]) == pytest.approx(np.array(o["V"]), rel=1e-6)
+
+
+@pytest.mark.parametrize("case", [0, 1])
+@pytest.mark.parametrize("rb", ["none", "white"])
+def test_lag_regimes_match_spreg(case, rb):
+    """spreg 1.9.2's GM_Lag_Regimes (spreg_lag_regimes.json): b by regime, rho, the covariance and Chow's tests."""
+    from anora.spatial.lag import gm_lag_regimes
+    c = json.loads((Path(__file__).parent / "spreg_lag_regimes.json").read_text())["cases"][case]
+    r = gm_lag_regimes(np.array(c["y"]), np.array(c["X"]), c["nb"], c["regimes"], robust=rb == "white")
+    ref = c[rb]
+    assert [*np.ravel(r["b"]), r["rho"]] == pytest.approx(ref["betas"], rel=1e-10, abs=1e-13)
+    assert r["se_rho"] == pytest.approx(np.sqrt(ref["vm"][-1][-1]), rel=1e-10)
+    assert [r["joint"]["stat"]] + [x["stat"] for x in r["cols"]] == pytest.approx(ref["chow"], rel=1e-10)
+    with pytest.raises(ValueError, match="one regime"):
+        gm_lag_regimes(np.array(c["y"]), np.array(c["X"]), c["nb"], ["a"] * len(c["y"]))
