@@ -45,7 +45,7 @@ from anora.spatial.lag import (
     mean_total,
     resid_moran,
 )
-from anora.spatial.lmtests import _lag, _row_std, lm_tests
+from anora.spatial.lmtests import _lag, _row_std, lm_durbin, lm_tests
 from anora.spatial.ml import ML_MAX, hausman, ml_error, ml_lag, ml_sac
 from anora.spatial.moran import neighbours
 from anora.spatial.moran_exact import moran_exact
@@ -116,7 +116,9 @@ def lm_of(ctx: Context, e: dict) -> dict:
     """The Lagrange multiplier tests for a spatial lag or error process (anora.spatial.lmtests) of an OLS test,
     refitted on its own units and weights; at a polygon level also under each of ALT_WEIGHTS ("others"), since
     which process the tests favour can move with the neighbours chosen. Also Moran's I of the residuals with its
-    exact p (anora.spatial.moran_exact; spdep's lm.morantest.exact) up to ML_MAX units, else None, or {error}.
+    exact p (anora.spatial.moran_exact; spdep's lm.morantest.exact) up to ML_MAX units, else None, or {error}; and
+    "durbin", Koley and Bera's tests for the neighbours' averages of the test's variables (lm_durbin; the columns
+    SLX and the Spatial Durbin model lag, never the fixed-effect dummies), or {error}.
     ValueError for a Poisson test or one that cannot be refitted."""
     s = e["spec"]
     if s["model"] != "ols":
@@ -135,6 +137,12 @@ def lm_of(ctx: Context, e: dict) -> dict:
                 except ValueError:
                     pass                    # undefined under those neighbours: left out
     y = np.asarray(d["y"], dtype=np.float64)
+    tests = lm_tests(y, X, nbw["nb"])
+    nt = len(s["x"]) + len(s["c"])
+    try:
+        durbin = lm_durbin(y, X, X[:, 1:1 + nt], nbw["nb"], tests)
+    except ValueError as err:
+        durbin = {"error": str(err)}
     exact = None
     if d["n"] <= ML_MAX:
         try:
@@ -142,8 +150,8 @@ def lm_of(ctx: Context, e: dict) -> dict:
         except ValueError as err:
             exact = {"error": str(err)}
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "k": d["k"], "w": nbw["w"],
-            "isolates": sum(1 for a in nbw["nb"] if not a), "tests": lm_tests(d["y"], X, nbw["nb"]), "others": others,
-            "moran_exact": exact}
+            "isolates": sum(1 for a in nbw["nb"] if not a), "tests": tests, "others": others,
+            "moran_exact": exact, "durbin": durbin}
 
 
 def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:

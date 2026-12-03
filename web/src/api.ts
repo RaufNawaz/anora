@@ -560,6 +560,8 @@ export interface LmTests {
   id: TestId; unit: string; n: number; k: number; w: string; isolates: number; tests: LmSet; others: { w: string; isolates: number; tests: LmSet }[];
   /** Moran's I of the residuals with its exact p (spdep's lm.morantest.exact); null over 3,000 units. */
   moran_exact: { I: number; sd: number; p: number } | { error: string } | null;
+  /** Koley and Bera's LM tests for the neighbours' averages of the test's variables (spreg's LMtests). */
+  durbin: Record<"lm_wx" | "rlm_wx" | "lm_sdm" | "rlm_lag_sdm" | "lm_slx_error", LmTest> | { error: string };
 }
 /** GET /api/analyses/{id}/predictive: an OLS test's fit out of sample, with and without its explanatory variables. */
 export interface PredictiveFit { r2: number | null; rmse: number; r2_loo: number | null; rmse_loo: number | null; n_loo: number }

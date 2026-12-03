@@ -228,6 +228,8 @@ export function ResidualsSection(props: {
 
 const LM_ROWS = [["lm_lag", "LM lag"], ["rlm_lag", "Robust LM lag"], ["lm_error", "LM error"], ["rlm_error", "Robust LM error"],
   ["sarma", "SARMA (lag and error)"]] as const;
+const WX_ROWS = [["lm_wx", "LM WX (neighbours’ averages)"], ["rlm_wx", "Robust LM WX"], ["rlm_lag_sdm", "Robust LM lag, given WX"],
+  ["lm_sdm", "Spatial Durbin (lag and WX)"], ["lm_slx_error", "SLX error (error and WX)"]] as const;
 
 /** The Lagrange multiplier tests for a spatial lag or error process (GET /api/analyses/{id}/lm), on request. */
 export function LmTestsPart(props: { e: Entry }) {
@@ -272,6 +274,19 @@ export function LmTestsPart(props: { e: Entry }) {
         {d.isolates ? `, ${count(d.isolates)} without a neighbour` : ""}. The robust forms hold when the other
         process is also present; together they suggest a spatial lag or error model to try. They estimate none, and
         they do not say why.</p>
+      {"error" in d.durbin ? <p className="note">The WX tests: {d.durbin.error}.</p> : (
+        <div className="cj-table-wrap">
+          <table className="cj-table">
+            <caption className="note">Whether the neighbours’ averages of the test’s variables (WX) belong (Koley and Bera 2024, as spreg)</caption>
+            <thead><tr><th scope="col">Test</th><th scope="col">Statistic</th><th scope="col">df</th><th scope="col">p</th></tr></thead>
+            <tbody>{WX_ROWS.map(([k, t]) => {
+              const r = (d.durbin as Exclude<LmTests["durbin"], { error: string }>)[k];
+              return <tr key={k}><th scope="row">{t}</th><td className="num">{fn(r.stat, 3)}</td><td className="num">{r.df}</td><td className="num">{fp(r.p)}</td></tr>;
+            })}</tbody>
+          </table>
+          <p className="note">LM WX against SLX; the robust forms hold when the other term (rho or WX) is present too, so between a
+            spatial lag, SLX and a Spatial Durbin model they point to the one to try. They estimate none of them.</p>
+        </div>)}
       {d.moran_exact && ("error" in d.moran_exact
         ? <p className="note">Exact Moran’s I test: {d.moran_exact.error}.</p>
         : <p className="note">Moran’s I of the residuals, {fn(d.moran_exact.I, 3)}: exact p {fp(d.moran_exact.p)} (standard deviate

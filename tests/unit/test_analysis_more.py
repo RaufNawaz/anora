@@ -135,6 +135,9 @@ def test_lm_tests_for_spatial_dependence(client):
     assert d["tests"]["lm_error"]["stat"] == pytest.approx((S0 * e["moran"]["I"]) ** 2 / T, rel=1e-9)
     ex = d["moran_exact"]                                              # the exact test's I is not scaled by n / S0
     assert ex["I"] == pytest.approx(e["moran"]["I"] * S0 / d["n"], rel=1e-9) and 0 < ex["p"] <= 1
+    nt = len(sp.spec()["x"]) + len(sp.spec()["c"])                   # WX: the test's variables, not FE dummies
+    assert d["durbin"]["lm_wx"]["df"] == nt and d["durbin"]["lm_sdm"]["df"] == nt + 1
+    assert d["durbin"]["rlm_lag_sdm"]["stat"] == pytest.approx(d["durbin"]["lm_sdm"]["stat"] - d["durbin"]["lm_wx"]["stat"])
     assert c.get("/api/analyses/99/lm").status_code == 404
     dg = c.get(f"/api/analyses/{i}/diagnostics").json()
     assert dg["n"] == 36 and [t["role"] for t in dg["terms"]] == ["x"] * len(sp.spec()["x"]) + ["c"] * len(sp.spec()["c"])

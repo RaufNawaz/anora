@@ -47,6 +47,14 @@ def _check_fit(y, X) -> None:
         raise ValueError("the fit is exact (every residual is zero), so the spatial models are undefined")
 
 
+def _T(W) -> float:
+    """tr(W'W + WW) of a row-standardised W (rows, cols, weights): the sum of squared weights plus, over each link
+    i -> j, w_ij w_ji."""
+    r, c, w = W
+    back = dict(zip(zip(r.tolist(), c.tolist()), w.tolist(), strict=True))
+    return float((w * w).sum()) + sum(wij * back.get((j, i), 0.0) for i, j, wij in zip(r.tolist(), c.tolist(), w.tolist()))
+
+
 def lm_tests(y, X, nb: list[list[int]]) -> dict:
     """y: n values; X: n x k regressors (the constant included); nb[i]: positions of unit i's neighbours.
     Returns {name: {"stat", "df", "p"}} for lm_error, lm_lag, rlm_error, rlm_lag and sarma. ValueError when no
@@ -62,10 +70,7 @@ def lm_tests(y, X, nb: list[list[int]]) -> dict:
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial process to test")
     if s2 * n <= 1e-26 * float(y @ y):                      # R² = 1 to rounding, against y'y as _check_fit
         raise ValueError("the fit is exact (every residual is zero), so the LM tests are undefined")
-    r, c, w = W
-    # tr(W'W) = sum of squared weights; tr(WW) = sum over i -> j of w_ij w_ji
-    back = dict(zip(zip(r.tolist(), c.tolist()), w.tolist(), strict=True))
-    T = float((w * w).sum()) + sum(wij * back.get((j, i), 0.0) for i, j, wij in zip(r.tolist(), c.tolist(), w.tolist()))
+    T = _T(W)
     WXb = _lag(W, X @ b)
     MWXb = WXb - X @ np.linalg.lstsq(X, WXb, rcond=None)[0]
     D = float(WXb @ MWXb) / s2 + T
@@ -80,4 +85,36 @@ def lm_tests(y, X, nb: list[list[int]]) -> dict:
         "rlm_lag": ((ll - le) ** 2 / (D - T), 1),
     }
     stats["sarma"] = (stats["rlm_lag"][0] + stats["lm_error"][0], 2)
+    return {k: {"stat": s, "df": df, "p": float(chi2.sf(s, df))} for k, (s, df) in stats.items()}
+
+
+def lm_durbin(y, X, Z, nb: list[list[int]], lm: dict) -> dict:
+    """Koley and Bera's (2024) LM tests for the neighbours' averages W Z of the test's variables Z (n x q; the
+    columns SLX and the Spatial Durbin model lag), as spreg's LMtests (lm_wx, lm_spdurbin, rlm_wx, rlm_durlag,
+    lm_slxerr) when Z is every non-constant column of X: lm_wx that W Z adds nothing (q df); lm_sdm, rho and those
+    coefficients jointly (q + 1); rlm_wx and rlm_lag_sdm, each robust to the other (lm_sdm less lm_lag, and less
+    lm_wx); lm_slx_error, an error process and W Z jointly (lm_error plus lm_wx). lm: lm_tests(y, X, nb), whose
+    checks (neighbours, an exact fit) these share. ValueError when W Z lies in X's span."""
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    n = len(y)
+    W = _row_std(nb, n)
+    b, *_ = np.linalg.lstsq(X, y, rcond=None)
+    e = y - X @ b
+    s2 = float(e @ e) / n
+    WZ = np.column_stack([_lag(W, z) for z in np.asarray(Z, dtype=np.float64).T])
+    B = np.column_stack([_lag(W, X @ b), WZ])          # the score directions: rho (via W X b), then W Z
+    MB = B - X @ np.linalg.lstsq(X, B, rcond=None)[0]
+    S = B.T @ MB                                       # B' M B: J22 less J21 J11^-1 J12 (spreg's), sigma's row zero
+    if np.linalg.matrix_rank(S[1:, 1:]) < WZ.shape[1]:
+        raise ValueError("the neighbours' averages of the variables lie in the regressors' span, so the WX tests are "
+                         "undefined")
+    g = WZ.T @ e
+    wx = float(g @ np.linalg.solve(S[1:, 1:], g)) / s2
+    S[0, 0] += _T(W) * s2                              # rho's information adds tr(W'W + WW) sigma^2
+    d = np.r_[float(_lag(W, y) @ e), g] / s2
+    sdm = float(d @ np.linalg.solve(S, d)) * s2
+    q = WZ.shape[1]
+    stats = {"lm_wx": (wx, q), "lm_sdm": (sdm, q + 1), "rlm_wx": (sdm - lm["lm_lag"]["stat"], q),
+             "rlm_lag_sdm": (sdm - wx, 1), "lm_slx_error": (lm["lm_error"]["stat"] + wx, q + 1)}
     return {k: {"stat": s, "df": df, "p": float(chi2.sf(s, df))} for k, (s, df) in stats.items()}
