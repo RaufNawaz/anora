@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -1363,6 +1363,54 @@ export function QuantilePart(props: { e: Entry; label: (key: string) => string }
 
 /** Two of a test's coefficients compared, their difference or sum with its standard error under the test's own
  * covariance (GET /api/analyses/{id}/lincom; Stata's lincom), on request. */
+/** Two one-sided tests that a coefficient is too small to matter (GET /api/analyses/{id}/equivalence; TOST). */
+export function EquivalencePart(props: { e: Entry; label: (key: string) => string }) {
+  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
+  const s = props.e.spec;
+  const [x, setX] = useState(0);
+  const [std, setStd] = useState(0.1);
+  const [d, setD] = useState<Equivalence | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setX(0); setStd(0.1); }, [props.e.id]);
+  const reset = () => { asked.current++; setD(null); setError(null); setBusy(false); };
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const ask = ++asked.current;
+    api.equivalence(props.e.id, x, std).then((r) => { if (ask === asked.current) setD(r); })
+      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
+  };
+  const pois = s.model === "poisson";
+  const name = d ? termName(props.label(d.key), d.tf) : "";
+  const inside = d?.p != null && d.p < 0.05;
+  return (
+    <>
+      <div className="cj-actions">
+        <span>Is</span>
+        <select className="cj-tf" value={x} aria-label="Coefficient" disabled={busy} onChange={(ev) => { setX(Number(ev.target.value)); reset(); }}>
+          {s.x.map((t, i) => <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
+        </select>
+        <span>within</span>
+        <select className="cj-tf" value={std} aria-label="Smallest association of interest" disabled={busy} onChange={(ev) => { setStd(Number(ev.target.value)); reset(); }}>
+          {[0.05, 0.1, 0.2].map((v) => <option key={v} value={v}>±{v} SD {pois ? "of the log mean" : "of the outcome"} per SD</option>)}
+        </select>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Testing…" : "Equivalence test (TOST)"}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && (
+        <p className="note">Two one-sided tests (Schuirmann 1987; Lakens 2017) that the coefficient of {name}, {fn(d.est, 3)} (se {fn(d.se, 3)}),
+          lies between −{fn(d.bound, 3)} and {fn(d.bound, 3)}{d.std != null ? ` (±${d.std} SD ${pois ? "of the log mean" : "of the outcome"} per SD of ${name})` : ""}, under
+          the test’s own standard errors: p {fp(d.p_lower)} that it is not below −{fn(d.bound, 3)}, p {fp(d.p_upper)} that it is not above {fn(d.bound, 3)};
+          {d.p == null ? " no p: too few degrees of freedom." : ` the equivalence p is the larger, ${fp(d.p)}. 90% interval ${fn(d.lo, 3)} to ${fn(d.hi, 3)}${inside
+            ? ", inside the bounds: an association this large or larger is rejected at 5%."
+            : ", not inside the bounds: the data do not rule out an association this large."}`}
+          {" "}The bounds are a choice, best made before seeing the result. Not logged.</p>
+      )}
+    </>
+  );
+}
+
 export function LincomPart(props: { e: Entry; label: (key: string) => string }) {
   const shown = useRef(props.e.id);
   shown.current = props.e.id;

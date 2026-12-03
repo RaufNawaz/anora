@@ -158,7 +158,7 @@ def test_lm_tests_for_spatial_dependence(client):
     with pytest.raises(Refused, match="welfare is blinded"):
         open_project(root).iv(j, 0, "welfare")
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
-                 "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr", "joint",
+                 "correlogram", "dominance", "regimes", "lincom", "equivalence", "quantile", "residual-lisa", "gwr", "joint",
                  "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
@@ -326,6 +326,35 @@ def test_lincom_matches_statsmodels(built, se):
         more.lincom_of(ctx, {"id": "l", "spec": s}, [1.0])
     with pytest.raises(ValueError, match="every weight"):
         more.lincom_of(ctx, {"id": "l", "spec": s}, [0.0] * k)
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_equivalence_matches_statsmodels(built, se):
+    import statsmodels.api as sm
+    from scipy.stats import t as t_dist
+    ctx = project_context_for(built)
+    s = sp.spec(se=se)
+    cj = cj_data(ctx, s, s["unit"])
+    X = np.column_stack(cj["X"])
+    y = np.asarray(cj["y"])
+    fit = sm.OLS(y, X).fit(use_t=True, **({"cov_type": "HC1"} if se == "hc1" else {}))
+    r = more.equivalence_of(ctx, {"id": "q", "spec": s}, 0, 0.1)
+    bound = 0.1 * np.std(y, ddof=1) / np.std(X[:, 1], ddof=1)
+    assert r["bound"] == pytest.approx(bound, rel=1e-12) and r["std"] == 0.1
+    df = fit.df_resid
+    lo = fit.t_test((np.eye(X.shape[1])[1:2], [-bound]))       # H0: b <= -bound, rejected for large t
+    hi = fit.t_test((np.eye(X.shape[1])[1:2], [bound]))       # H0: b >= bound, rejected for small t
+    assert r["p_lower"] == pytest.approx(float(t_dist.sf(float(np.ravel(lo.tvalue)[0]), df)), rel=1e-6)
+    assert r["p_upper"] == pytest.approx(float(t_dist.cdf(float(np.ravel(hi.tvalue)[0]), df)), rel=1e-6)
+    assert r["p"] == max(r["p_lower"], r["p_upper"])
+    ci = fit.conf_int(alpha=0.1)[1]
+    assert (r["lo"], r["hi"]) == (pytest.approx(ci[0], rel=1e-6), pytest.approx(ci[1], rel=1e-6))
+    assert (r["p"] < 0.05) == (-bound < r["lo"] and r["hi"] < bound)
+    g = more.equivalence_of(ctx, {"id": "q", "spec": s}, 0, bound=1e9)    # a huge bound: equivalent
+    assert g["std"] is None and g["p"] < 1e-6
+    for bad in ({"x": len(s["x"])}, {"std": 0.0}, {"bound": -1.0}, {"std": float("nan")}):
+        with pytest.raises(ValueError):
+            more.equivalence_of(ctx, {"id": "q", "spec": s}, **bad)
 
 
 @pytest.mark.parametrize("se", ["classical", "hc1"])

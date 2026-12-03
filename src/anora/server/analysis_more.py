@@ -48,6 +48,8 @@
                                          OLS coefficient, shuffled across all units or within each group
     GET  /api/analyses/{id}/joint?pick=0,1    a joint Wald test that those terms' coefficients are all 0 (Stata's
                                          test: F after OLS, chi2 after Poisson); 422 for a bad pick
+    GET  /api/analyses/{id}/equivalence?x=0[&std=0.1|&bound=b]  two one-sided tests (TOST) that x's coefficient lies
+                                         inside the bounds; 422 for a bad x or bound
     GET  /api/analyses/{id}/lincom?w=1,-1
                                          {id, unit, n, model, terms, w, est, se, stat, df, p, few, lo, hi}: a weighted
                                          sum of the coefficients (w over the explanatory variables then the
@@ -433,6 +435,18 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail=f"z: 1 to {more.IV_MAX} instruments, their keys joined by commas")
         try:
             return _json(more.iv_of(ctx, e, x, zs))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/equivalence")
+    def equivalence(id_: str, x: int = 0, std: float = 0.1, bound: float | None = None):
+        e, ctx = current(id_)
+        if not 0 <= x < len(e["spec"]["x"]):
+            raise HTTPException(422, detail=f"x: one of the test's explanatory variables, numbered 0 to {len(e['spec']['x']) - 1}")
+        if not (math.isfinite(std) and std > 0) or (bound is not None and not (math.isfinite(bound) and bound > 0)):
+            raise HTTPException(422, detail="std, bound: positive numbers")
+        try:
+            return _json(more.equivalence_of(ctx, e, x, std, bound))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

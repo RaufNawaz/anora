@@ -1177,6 +1177,46 @@ def lincom_of(ctx: Context, e: dict, w) -> dict:
             "lo": None if q is None else est - q * se, "hi": None if q is None else est + q * se}
 
 
+def equivalence_of(ctx: Context, e: dict, x: int = 0, std: float = 0.1, bound: float | None = None) -> dict:
+    """Two one-sided tests (TOST; Schuirmann 1987, Lakens 2017) that test e's x-th explanatory variable's
+    coefficient lies inside (-bound, bound), under the test's own covariance (t on its df for OLS, normal for
+    Poisson): p the larger of the two one-sided p, and the 90% interval, which lies inside the bounds exactly when p
+    < 0.05. bound in the coefficient's units, or by default std standard deviations of the outcome per standard
+    deviation of x (OLS; for Poisson std on the log mean per standard deviation of x), both in the fitted sample.
+    Not logged. ValueError for no such variable, a bound that is not positive, or a test that cannot be refitted."""
+    from scipy.stats import norm
+    from scipy.stats import t as t_dist
+    s = e["spec"]
+    if not 0 <= x < len(s["x"]):
+        raise ValueError(f"x: one of the test's explanatory variables, numbered 0 to {len(s['x']) - 1}")
+    if not (math.isfinite(std) and std > 0) or (bound is not None and not (math.isfinite(bound) and bound > 0)):
+        raise ValueError("the bound must be a positive number")
+    d, pois, F, b, V = _refit(ctx, s)
+    n = d["n"]
+    xs = float(np.std(np.asarray(d["X"][1 + x], dtype=np.float64)[:n], ddof=1))
+    ys = 1.0 if pois else float(np.std(np.asarray(d["y"], dtype=np.float64)[:n], ddof=1))
+    given = bound is not None
+    if not given:
+        if xs == 0 or ys == 0:
+            raise ValueError("the variable or the outcome does not vary, so a bound in standard deviations is undefined")
+        bound = std * ys / xs
+    est, se = float(b[1 + x]), float(np.sqrt(max(V[1 + x, 1 + x], 0.0)))
+    few = n - d["k"] < ctx.min_df
+    df = None if pois else F["dfP"]
+    p_lo = p_hi = p = lo = hi = None
+    if se > 0 and not few:
+        sf = (lambda z: float(norm.sf(z))) if pois else (lambda z: float(t_dist.sf(z, df)))
+        p_lo, p_hi = sf((est + bound) / se), sf((bound - est) / se)   # H0: b <= -bound; H0: b >= bound
+        p = max(p_lo, p_hi)
+        q = 1.6448536269514722 if pois else float(t_dist.ppf(0.95, df))
+        lo, hi = est - q * se, est + q * se
+    v = s["x"][x]
+    return {"id": e["id"], "unit": s["unit"], "n": n, "model": s["model"], "key": v["key"], "tf": v["tf"], "x": x,
+            "est": est, "se": se, "df": df, "few": few, "bound": float(bound), "std": None if given else std,
+            "std_est": None if xs == 0 or ys == 0 else est * xs / ys, "p_lower": p_lo, "p_upper": p_hi, "p": p,
+            "lo": lo, "hi": hi}
+
+
 def std_resid(resid: list) -> list:
     """Each residual over their standard deviation, as the viewer's residual map colours them."""
     n = len(resid)

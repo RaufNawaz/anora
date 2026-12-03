@@ -9,7 +9,7 @@ import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, typ
 import { capitalise, count, plural } from "./format";
 import type { KindsMap } from "./Crosswalk";
 import { Failure } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
+import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
 import { toast } from "./Toasts";
 
 const LANGS: { lang: Lang; name: string }[] = [
@@ -191,6 +191,7 @@ export default function ResultCard(props: {
               <h3 id="cj-pred-title-h">The fit, drawn</h3>
               <PredictionsPart e={e} label={label} />
               <LincomPart e={e} label={label} />
+              <EquivalencePart e={e} label={label} />
               <JointPart e={e} label={label} />
               <InteractionPart e={e} label={label} />
               <IvPart e={e} vars={v} label={label} />

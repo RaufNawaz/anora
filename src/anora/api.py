@@ -643,6 +643,17 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def equivalence(self, id_: int | str, x: int = 0, std: float = 0.1, bound: float | None = None) -> dict:
+        """Two one-sided tests (TOST) that a test's x-th explanatory variable's coefficient lies inside (-bound,
+        bound), by default std standard deviations of the outcome per standard deviation of x, under the test's own
+        covariance (GET /api/analyses/{id}/equivalence)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.equivalence_of(ctx, e, int(x), float(std), None if bound is None else float(bound))
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def lincom(self, id_: int | str, w) -> dict:
         """A weighted sum of a test's coefficients (w over its explanatory variables then its controls), its
         standard error under the test's own covariance and a test that it is 0 (Stata's lincom;

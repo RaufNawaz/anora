@@ -329,6 +329,7 @@ export const api = {
     get<Permutation>(`/api/analyses/${id}/permutation?x=${x}${within ? `&within=${encodeURIComponent(within)}` : ""}`),
   sensitivity: (id: TestId) => get<Sensitivity>(`/api/analyses/${id}/sensitivity`),
   quantile: (id: TestId, q: number) => get<Quantile>(`/api/analyses/${id}/quantile?q=${q}`),
+  equivalence: (id: TestId, x: number, std: number) => get<Equivalence>(`/api/analyses/${id}/equivalence?x=${x}&std=${std}`),
   lincom: (id: TestId, w: number[]) => get<Lincom>(`/api/analyses/${id}/lincom?w=${w.join(",")}`),
   negbin: (id: TestId) => get<NegBin>(`/api/analyses/${id}/negbin`),
   hurdle: (id: TestId) => get<Hurdle>(`/api/analyses/${id}/hurdle`),
@@ -653,6 +654,12 @@ export interface Interaction {
 export interface Joint {
   id: TestId; unit: string; n: number; model: "ols" | "poisson"; terms: { key: string; tf: string; role: "x" | "c" }[];
   pick: number[]; stat: number | null; df: number[]; p: number | null; few: boolean;
+}
+/** GET /api/analyses/{id}/equivalence: two one-sided tests (TOST) that a coefficient lies inside (-bound, bound). */
+export interface Equivalence {
+  id: TestId; unit: string; n: number; model: "ols" | "poisson"; key: string; tf: string; x: number; est: number; se: number;
+  df: number | null; few: boolean; bound: number; std: number | null; std_est: number | null;
+  p_lower: number | null; p_upper: number | null; p: number | null; lo: number | null; hi: number | null;
 }
 /** GET /api/analyses/{id}/lincom: a weighted sum of a test's coefficients under its own covariance (Stata's lincom). */
 export interface Lincom {

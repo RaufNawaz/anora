@@ -867,7 +867,7 @@ CHECKS = {
     "avplot": "added-variable plot (x=)", "wildboot": "wild cluster bootstrap p (x=, B=, seed=)",
     "permutation": "Freedman-Lane permutation p (x=, B=, seed=, within=province)",
     "predictions": "predicted outcome across x (x=, points=)", "gwr": "geographically weighted regression",
-    "quantile": "quantile regression (q=)", "lincom": "a weighted sum of coefficients (w=1,-1)",
+    "quantile": "quantile regression (q=)", "lincom": "a weighted sum of coefficients (w=1,-1)", "equivalence": "TOST that x's coefficient is near 0 (x=, std=0.1 or bound=)",
     "joint": "joint Wald test (pick=0,1)", "interaction": "refit with x times m (x=, m=)", "iv": "2SLS, x instrumented by z (x=, z=key1,key2)", "flags": "the test's warnings",
 }
 
