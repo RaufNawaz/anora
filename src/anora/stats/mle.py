@@ -49,8 +49,13 @@ def score_sandwich(H, S, cl=None, robust: bool = True):
     """The covariance from log L's Hessian H (or minus the information) and each unit's scores S (n x k): the sandwich
     robust, times n / (n - 1), or clustered by cl, times G / (G - 1), as Stata's vce(robust) and vce(cluster); with
     robust False and no cl the inverse information (Stata's default, oim). ValueError when H is not negative definite
-    (no proper maximum: the covariance would have negative or nan variances) or there is one cluster."""
-    if not np.linalg.eigvalsh(H).max() < 0:
+    or nearly singular, judged on H scaled to a unit diagonal so the variables' units do not decide it (the scaled
+    smallest eigenvalue under 1e-10 of the largest: a flat ridge, such as the truncated negative binomial's alpha
+    running to infinity where only b0 + ln alpha is identified, whose covariance would have nan or negative
+    variances), or there is one cluster."""
+    dg = np.diag(H)
+    ev = np.linalg.eigvalsh(-H / np.sqrt(np.outer(dg, dg))) if (dg < 0).all() else None
+    if ev is None or not ev[0] > 1e-10 * ev[-1]:
         raise ValueError("the fit has no proper maximum: a parameter is not identified on these data")
     Hi = np.linalg.inv(-H)
     n = len(S)

@@ -17,9 +17,10 @@ MAX_ITER = 200
 
 
 def _separates(Z, g, cons):
-    """ValueError where an inflation variable separates the excess zeros: some units' share pi = expit(Z g) is 1 to
-    within e^-30, its coefficients running off with flat log L (Stata: convergence not achieved), so no SE is real."""
-    if not cons and np.abs(Z @ g).max() > 30:
+    """ValueError where an inflation variable separates the excess zeros: some units' share pi = expit(Z g) rounds to
+    1, its coefficients running off with flat log L (Stata: convergence not achieved), so no SE is real. pi near 0
+    (Z g far below 0) is harmless; a coefficient running off without pi reaching 1 is score_sandwich's ridge refusal."""
+    if not cons and (expit(Z @ g) == 1.0).any():
         raise ValueError("a variable separates the excess zeros (every unit with some of its values has a count of 0): "
                          "the inflation's coefficients run off; drop it from inflate")
 
@@ -179,7 +180,9 @@ def fit_zinb(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
         raise ValueError("no unit has a count of 0, so there are no zeros to inflate")
     try:
         nb = fit_nb2(X, y, b0, off)
-    except ValueError:                                 # nbreg's alpha runs to 0, yet the excess zeros may hide one: start at 0.1
+    except ValueError as x:                            # nbreg's alpha runs to 0, yet the excess zeros may hide one: start at 0.1
+        if "alpha runs to 0" not in str(x):
+            raise
         nb = {"b": b0, "alpha": 0.1, "ll": None}
     a0 = nb["alpha"]
     mun = np.exp(X @ np.asarray(nb["b"]) + off)

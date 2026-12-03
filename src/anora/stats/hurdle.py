@@ -39,7 +39,11 @@ def fit_truncated_poisson(X, y, off=None, cl=None) -> dict:
     b = np.linalg.lstsq(X, np.log(y) - off, rcond=None)[0]
     for _ in range(MAX_ITER):
         ll, S, H = _parts(b, X, y, off)
-        step = np.linalg.solve(-H, S.sum(axis=0))
+        try:
+            step = np.linalg.solve(-H, S.sum(axis=0))
+        except np.linalg.LinAlgError:
+            raise ValueError("the truncated Poisson fit has no proper maximum: too few positive counts for its "
+                             "variables") from None
         lam = 1.0
         while lam > 1e-10 and _parts(b + lam * step, X, y, off)[0] < ll - 1e-12 * abs(ll):
             lam /= 2
