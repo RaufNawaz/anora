@@ -190,16 +190,28 @@ export default function ResultCard(props: {
             <section aria-labelledby="cj-pred-title-h">
               <h3 id="cj-pred-title-h">The fit, drawn</h3>
               <PredictionsPart e={e} label={label} />
+              <SplinePart e={e} label={label} />
+              {e.spec.model === "ols" && <AvPlotPart e={e} label={label} />}
+            </section>
+          )}
+
+          {!e.stale && (
+            <section aria-labelledby="cj-coef-title">
+              <h3 id="cj-coef-title">The coefficients, tested further</h3>
               <LincomPart e={e} label={label} />
               <EquivalencePart e={e} label={label} />
-              <SplinePart e={e} label={label} />
               <JointPart e={e} label={label} />
               <InteractionPart e={e} label={label} />
               <IvPart e={e} vars={v} label={label} />
-              {e.spec.model === "ols" && <AvPlotPart e={e} label={label} />}
-              {e.spec.model === "ols" && <DfbetaPart e={e} label={label} />}
-              {e.spec.model === "ols" && <PredictivePart e={e}
-                groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />}
+            </section>
+          )}
+
+          {!e.stale && e.spec.model === "ols" && (
+            <section aria-labelledby="cj-infl-title">
+              <h3 id="cj-infl-title">Influence and prediction</h3>
+              <DfbetaPart e={e} label={label} />
+              <PredictivePart e={e}
+                groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />
             </section>
           )}
 
