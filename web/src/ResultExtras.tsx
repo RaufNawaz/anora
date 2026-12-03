@@ -1513,7 +1513,7 @@ export function ComparePart(props: { e: Entry; others: Entry[]; label: (key: str
         <select className="cj-tf" value={std} aria-label="Smallest difference of interest" disabled={busy} onChange={(ev) => { setStd(Number(ev.target.value)); reset(); }}>
           {[0.05, 0.1, 0.2].map((w) => <option key={w} value={w}>same within ±{w} {pois ? "on the log of the expected count" : "SD of the outcome"} per SD</option>)}
         </select>
-        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Comparing…" : "Compare the coefficients"}</button>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Comparing…" : "Compare across the two tests (suest)"}</button>
       </div>
       {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && !error && d.se === 0 && (
