@@ -328,16 +328,17 @@ RHO_CAP = 0.9                                          # GM_Combo_Het caps each 
 def _sac_het(y, Z, H, W, tsls) -> dict:
     """gm_sac(robust=True): spreg's BaseGM_Endog_Error_Het with its defaults (Arraiz, Drukker, Kelejian and Prucha
     2010; one iteration, no step 1c) on Z = [X, W y], instruments H, sparse row-standardised W; tsls(v, M) the 2SLS
-    coefficients of v on M. rho is capped at +-RHO_CAP after each 2SLS as spreg does (at_bound then says so);
+    coefficients of v on M. rho is capped at +-RHO_CAP after each 2SLS as spreg does (at_bound when the final one is);
     lambda's moments are weighted by the inverse of their robust covariance, which includes the 2SLS estimate's
     part (get_vc_het_tsls); V is Arraiz et al.'s joint covariance of b, rho and lambda (get_Omega_GS2SLS)."""
     n = len(y)
-    Hi = np.linalg.inv(H.T @ H)
-    capped = False
+    # Everything below depends on H only through the space it spans, so an orthonormal basis of it gives the same
+    # fit and keeps H'H invertible where a group's lag repeats its dummy (an island region: W d = d)
+    U, sv, _ = np.linalg.svd(H, full_matrices=False)
+    H = U[:, sv > 1e-10 * sv[0]]
+    Hi = np.eye(H.shape[1])
 
     def cap(d):
-        nonlocal capped
-        capped |= abs(d[-1]) > RHO_CAP
         return np.r_[d[:-1], np.clip(d[-1], -RHO_CAP, RHO_CAP)]
 
     def psi(u, lam, Zs):
@@ -367,7 +368,7 @@ def _sac_het(y, Z, H, W, tsls) -> dict:
     z = est / np.sqrt(np.maximum(np.diag(V), 1e-300))
     return {"b": d[:-1].tolist(), "rho": float(d[-1]), "lam": lam, "V": V.tolist(), "z": z.tolist(),
             "p": [float(2 * norm.sf(abs(v))) for v in z],
-            "at_bound": bool(capped or abs(lam) >= LAMBDA_BOUND - 1e-6)}
+            "at_bound": bool(abs(d[-1]) >= RHO_CAP or abs(lam) >= LAMBDA_BOUND - 1e-6)}   # the rho reported, capped or not
 
 
 def common_factor(b, theta, rho: float, V) -> tuple[float, float]:

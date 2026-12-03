@@ -267,10 +267,36 @@ def test_gm_sac_matches_spreg_gm_combo(w, monkeypatch):
 def test_robust_gm_sac_matches_spreg_gm_combo_het(case):
     """spreg 1.9.2's GM_Combo_Het (spreg_combo_het.json: rook grids of 81, 144 with an isolate, and 100 units whose
     rho spreg caps at 0.9), its lambda search swapped for the app's so both minimise exactly: b, rho, lambda and
-    their joint covariance match to rounding. Unswapped, spreg's L-BFGS-B leaves lambda up to about 1e-5 off."""
+    their joint covariance match to about 1e-8 (lambda minimises a flat objective, so it is found to about the square
+    root of machine precision). Unswapped, spreg's L-BFGS-B leaves lambda up to about 1e-5 off."""
     from anora.spatial.lag import gm_sac
     c = json.loads((Path(__file__).parent / "spreg_combo_het.json").read_text())["cases"][case]
     r = gm_sac(np.array(c["y"]), np.array(c["X"]), c["nb"], robust=True)
-    assert [*r["b"], r["rho"], r["lam"]] == pytest.approx(c["betas"], rel=1e-9)
-    assert np.array(r["V"]) == pytest.approx(np.array(c["vm"]), rel=1e-9, abs=1e-11)
+    assert [*r["b"], r["rho"], r["lam"]] == pytest.approx(c["betas"], rel=1e-7)
+    assert np.array(r["V"]) == pytest.approx(np.array(c["vm"]), rel=1e-7, abs=1e-8)
     assert r["at_bound"] is (case == 2) and (case != 2 or r["rho"] == 0.9)
+
+
+def test_robust_gm_sac_with_an_island_region_and_its_dummy():
+    """Three separate rook islands, a dummy for each but the first: W d = d, so H's lagged dummies repeat the dummies
+    and H'H is singular (it raised LinAlgError; spreg refuses too). The fit depends only on the space H spans, so it
+    equals the fit on H with those lags dropped by hand (review of 6955147)."""
+    import scipy.sparse as sps
+
+    from anora.spatial import lag
+    from anora.spatial.lmtests import _lag, _row_std
+    m = 6
+    nb = [[r * m * m + j for j in (i - m, i + m, i - 1, i + 1) if 0 <= j < m * m and (abs(j - i) == m or j // m == i // m)]
+          for r in range(3) for i in range(m * m)]
+    n = len(nb)
+    rng = np.random.default_rng(5)
+    g = np.repeat(np.arange(3), m * m)
+    X = np.column_stack([np.ones(n), rng.normal(size=n), g == 1, g == 2]).astype(float)
+    y = X @ [1, 0.8, 0.5, -0.4] + rng.normal(size=n) * (1 + np.abs(X[:, 1]))
+    r = lag.gm_sac(y, X, nb, robust=True)
+    W = _row_std(nb, n)
+    Hr = np.column_stack([X, _lag(W, X[:, 1])])
+    o = lag._sac_het(y, np.column_stack([X, _lag(W, y)]), Hr, sps.csr_matrix((W[2], (W[0], W[1])), shape=(n, n)),
+                     lambda v, M: np.linalg.lstsq(Hr @ np.linalg.lstsq(Hr, M, rcond=None)[0], v, rcond=None)[0])
+    assert [*r["b"], r["rho"], r["lam"]] == pytest.approx([*o["b"], o["rho"], o["lam"]], rel=1e-7, abs=1e-8)
+    assert np.array(r["V"]) == pytest.approx(np.array(o["V"]), rel=1e-6)

@@ -180,7 +180,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     Durbin = TRUE, spreg's GM_Error or ML_Error with slx_lags=1): lambda, b and theta, no feedback, so b is the own
     unit's association and theta the neighbours'.
     sac: the SAC model, lag and error together, as spatialreg's sacsarlm by ML, or spreg's GM_Combo by GMM (lambda
-    then without a standard error, and no log likelihood): rho, lambda, b with the lag model's total, direct and
+    then without a standard error, and no log likelihood; GM_Combo_Het for a robust test, lambda with one): rho, lambda, b with the lag model's total, direct and
     indirect. spatial_error.hausman (ML only): Pace and LeSage's spatial Hausman test that OLS and the error model estimate the
     same b, as spatialreg's Hausman.test. lag_error: why the lag model could not be fitted, its fields then None, the other models fitted all the same.
     Not logged. ValueError for a Poisson test, no unit with a neighbour, a bad method, or ML over ML_MAX units."""

@@ -660,8 +660,8 @@ export interface SpatialLag {
   /** The Spatial Durbin error model: the error model with W x added (errorsarlm, Durbin = TRUE). */
   sdem?: { lam: number; at_bound: boolean; se_lam: number | null; p_lam: number | null; ll?: number; aic?: number;
     terms: { b: number; se: number; p: number | null; theta: number; se_theta: number; p_theta: number | null }[] } | { error: string };
-  /** ML only (else null): the SAC model, lag and error together (spatialreg's sacsarlm). */
-  /** GM (spreg's GM_Combo): se_lam, p_lam, ll and aic null; ML (sacsarlm): all set. */
+  /** The SAC model, lag and error together. GM: spreg's GM_Combo (se_lam, p_lam, ll, aic null) or, for a robust
+   *  test, GM_Combo_Het (se_lam and p_lam set); ML: spatialreg's sacsarlm, all set. */
   sac?: { method: "gm" | "ml"; rho: number; se_rho: number; p_rho: number | null; lam: number; se_lam: number | null; p_lam: number | null;
     ll: number | null; aic: number | null; at_bound: boolean;
     terms: { b: number; se: number; p: number | null; total: number | null; direct: number | null; indirect: number | null }[] } | { error: string } | null;
