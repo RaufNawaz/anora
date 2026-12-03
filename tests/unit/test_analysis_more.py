@@ -400,18 +400,20 @@ def test_mixed_of_a_test(built):
     assert [z["slope"] for z in sl["groups"]] == rs["slopes"] and sl["lr"] == rs["lr"] and len(sl["groups"]) == 3
     d = more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY)
     assert d["slope"] is None
-    # fe_re_tests (checked against Stata in test_mixed): three groups are too few for Hausman's between fit
-    assert "too few groups" in d["tests"]["error"] and all(t["b_fe"] is None for t in d["terms"])
-    # and where they run, their numbers carried through
+    # fe_re_tests (checked against Stata in test_mixed), its numbers carried through
+    from anora.stats.mixed import fe_re_tests
+    fr = fe_re_tests(yk, X[keep], gk)
+    assert d["tests"] == {k_: fr[k_] for k_ in ("h", "h_df", "h_p", "mundlak", "mundlak_df", "mundlak_p", "sd_u", "sd_e")}
+    assert [t["b_fe"] for t in d["terms"]] == fr["b_fe"] and d["terms"][0]["b_fe"] is None
+    # and where they cannot run, the reason, and no within-group b
     import anora.stats.mixed as mx
-    k = len(d["terms"])
-    fake = {"b_fe": [None, *range(1, k)], "se_fe": [None] * k, "h": 1.0, "h_df": 1, "h_p": 0.3, "mundlak": 2.0,
-            "mundlak_df": 1, "mundlak_p": 0.2, "sd_u": 0.5, "sd_e": 0.4}
+
+    def refuse(*a):
+        raise ValueError("no variable varies within the groups")
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(mx, "fe_re_tests", lambda *a: fake)
+        mp.setattr(mx, "fe_re_tests", refuse)
         d = more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY)
-    assert d["tests"] == {k_: fake[k_] for k_ in d["tests"]} and len(d["tests"]) == 8
-    assert [t["b_fe"] for t in d["terms"]] == fake["b_fe"]
+    assert d["tests"] == {"error": "no variable varies within the groups"} and all(t["b_fe"] is None for t in d["terms"])
     with pytest.raises(ValueError, match="model-based only"):
         more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY, "ml", "robust", 0)
     with pytest.raises(ValueError, match="numbered 0 to"):

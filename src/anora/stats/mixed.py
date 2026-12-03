@@ -188,51 +188,72 @@ def _swamy_arora(y, X, g, T):
     return b, Xr, yr - Xr @ b, s2u, s2e
 
 
+def _added(M, start: int) -> list[int]:
+    """M's columns from start on that each add to the rank of the columns kept before them (all of those before
+    start kept), on unit-scaled columns: the later of two collinear columns is dropped, as Stata's o. prefix."""
+    M = M / np.maximum(np.linalg.norm(M, axis=0), 1e-300)
+    keep = list(range(start))
+    for c in range(start, M.shape[1]):
+        if np.linalg.matrix_rank(M[:, [*keep, c]]) == len(keep) + 1:
+            keep.append(c)
+    return keep[start:]
+
+
 def fe_re_tests(y, X, groups) -> dict:
     """Is a random intercept by group enough, or do the variables' coefficients within groups differ from the pooled
     ones (as they do when the group intercepts move with the variables)? Hausman: Stata's xtreg y x, fe and xtreg y
     x, re (Swamy-Arora, above), then hausman fe re, d' (V_fe - V_re)^+ d with d the gap in b (each fit's own V; df
-    the rank of the difference, which need not be positive definite). Mundlak: the random-intercept fit with each
-    variable's group mean added, its covariance clustered by group (xtreg y x m, re vce(cluster group): G / (G - 1)
-    (N - 1) / (N - k) A^-1 sum s_g s_g' A^-1), and the Wald chi2 that the means' coefficients are all 0; valid
-    without Hausman's assumption that the errors are homoskedastic and independent within groups. Only X's columns
-    that vary within groups enter either test (the others drop out of the within fit). Returns {vary (X's columns
-    that do), b_fe, se_fe (None elsewhere), b_re, se_re, sd_u, sd_e, h, h_df, h_p, mundlak, mundlak_df,
-    mundlak_p}. ValueError when no variable varies within groups, or for too few groups or units."""
+    the rank of the difference, which need not be positive definite, so h can be negative: the test's assumptions
+    fail on the data). The rank and pseudo-inverse are taken with V_fe - V_re scaled to a unit diagonal, so h does
+    not change with the variables' units (Stata's does: on variables of scales 1e4 and 1e-3 it reports df 1). Mundlak:
+    the random-intercept fit with each variable's group mean added, its covariance clustered by group (xtreg y x m,
+    re vce(cluster group): G / (G - 1) (N - 1) / (N - k) A^-1 sum s_g s_g' A^-1), and the Wald chi2 that the means'
+    coefficients are all 0; valid without Hausman's assumption that the errors are homoskedastic and independent
+    within groups. Only X's columns that vary within groups enter either test, the later of two collinear within
+    groups dropped (as xtreg, fe), and a mean collinear with X or the means before it is left out (as Stata's o.).
+    Returns {vary (X's columns in the within fit), b_fe, se_fe (None elsewhere), b_re, se_re, sd_u, sd_e, h, h_df,
+    h_p, mundlak, mundlak_df, mundlak_p (None with no mean left)}. ValueError when no variable varies within groups,
+    or for too few groups (the between fit needs more than p) or units."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     labels, g = np.unique(np.asarray(groups), return_inverse=True)
     G, (N, p) = len(labels), X.shape
     T = np.bincount(g, minlength=G).astype(np.float64)
-    mX = _gmean(X, g, T)
-    Xw = X[:, 1:] - mX[g, 1:]
-    vary = np.linalg.norm(Xw, axis=0) > 1e-10 * np.linalg.norm(X[:, 1:], axis=0)
-    k = int(vary.sum())
-    if not k:
-        raise ValueError("no variable varies within the groups")
-    if G <= p + k or N - G - k <= 0:                  # the between fit and the Mundlak fit's means need groups to spare
-        raise ValueError(f"too few groups ({G}) or units for {p + k} coefficients")
     if np.linalg.matrix_rank(X) < p:
         raise ValueError("the variables are collinear")
-    Xw = Xw[:, vary]
+    mX = _gmean(X, g, T)
+    Xw = X[:, 1:] - mX[g, 1:]
+    vary = np.flatnonzero(np.linalg.norm(Xw, axis=0) > 1e-10 * np.linalg.norm(X[:, 1:], axis=0))
+    j = 1 + vary[_added(Xw[:, vary], 0)]              # X's columns in the within fit
+    k = len(j)
+    if not k:
+        raise ValueError("no variable varies within the groups")
+    if G <= p or N - G - k <= 0:
+        raise ValueError(f"too few groups ({G}) or units for {p} coefficients")
+    Xw = Xw[:, j - 1]
     bw = np.linalg.lstsq(Xw, y - _gmean(y, g, T)[g], rcond=None)[0]
     b, Xr, e, s2u, s2e = _swamy_arora(y, X, g, T)
     Vfe = s2e * np.linalg.inv(Xw.T @ Xw)               # s2e has the within fit's df, N - G - k, as xtreg, fe
     Vre = float(e @ e) / (N - p) * np.linalg.inv(Xr.T @ Xr)
-    j = 1 + np.flatnonzero(vary)
     d, Vd = bw - b[j], Vfe - Vre[np.ix_(j, j)]
-    h, h_df = float(d @ np.linalg.pinv(Vd) @ d), int(np.linalg.matrix_rank(Vd))
-    Xm = np.column_stack([X, mX[g][:, j]])             # Mundlak: the varying columns' group means added
-    bm, Xr, e, _, _ = _swamy_arora(y, Xm, g, T)
-    A = np.linalg.inv(Xr.T @ Xr)
-    S = np.zeros((G, Xm.shape[1]))
-    np.add.at(S, g, Xr * e[:, None])
-    V = G / (G - 1) * (N - 1) / (N - Xm.shape[1]) * A @ (S.T @ S) @ A
-    m = float(bm[p:] @ np.linalg.solve(V[p:, p:], bm[p:]))
-    se_fe = [None] * p
-    b_fe = [None] * p
+    sc = 1 / np.sqrt(np.maximum(np.abs(np.diag(Vd)), 1e-300))   # Vd on a unit diagonal: rank and h free of units
+    Vs = Vd * np.outer(sc, sc)
+    h, h_df = float((d * sc) @ np.linalg.pinv(Vs) @ (d * sc)), int(np.linalg.matrix_rank(Vs))
+    M = mX[g][:, j]                                    # Mundlak: the within columns' group means, those that add
+    km = [c - p for c in _added(np.column_stack([X, M]), p)]
+    m = None
+    if km:
+        Xm = np.column_stack([X, M[:, km]])
+        bm, Xrm, em, _, _ = _swamy_arora(y, Xm, g, T)
+        A = np.linalg.inv(Xrm.T @ Xrm)
+        S = np.zeros((G, Xm.shape[1]))
+        np.add.at(S, g, Xrm * em[:, None])
+        V = G / (G - 1) * (N - 1) / (N - Xm.shape[1]) * A @ (S.T @ S) @ A
+        m = float(bm[p:] @ np.linalg.solve(V[p:, p:], bm[p:]))
+    b_fe, se_fe = [None] * p, [None] * p
     for i, c in enumerate(j):
         b_fe[c], se_fe[c] = float(bw[i]), float(np.sqrt(Vfe[i, i]))
-    return {"vary": [False, *vary.tolist()], "b_fe": b_fe, "se_fe": se_fe, "b_re": b.tolist(), "se_re": np.sqrt(np.diag(Vre)).tolist(),
-            "sd_u": float(np.sqrt(s2u)), "sd_e": float(np.sqrt(s2e)), "h": h, "h_df": h_df,
-            "h_p": float(chi2.sf(h, h_df)) if h_df else None, "mundlak": m, "mundlak_df": k, "mundlak_p": float(chi2.sf(m, k))}
+    return {"vary": [c in j for c in range(p)], "b_fe": b_fe, "se_fe": se_fe, "b_re": b.tolist(),
+            "se_re": np.sqrt(np.diag(Vre)).tolist(), "sd_u": float(np.sqrt(s2u)), "sd_e": float(np.sqrt(s2e)),
+            "h": h, "h_df": h_df, "h_p": float(chi2.sf(h, h_df)) if h_df else None, "mundlak": m, "mundlak_df": len(km),
+            "mundlak_p": float(chi2.sf(m, len(km))) if km else None}

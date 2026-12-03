@@ -759,7 +759,7 @@ export interface Mixed {
   sizes: [number, number, number];
   /** Is a random intercept enough? Hausman (Stata's hausman fe re, b_fe the within-group fit) and Mundlak's test
    * (the group means' coefficients all 0, clustered by group); sd_u and sd_e as xtreg, re (Swamy-Arora). */
-  tests: { h: number; h_df: number; h_p: number | null; mundlak: number; mundlak_df: number; mundlak_p: number;
+  tests: { h: number; h_df: number; h_p: number | null; mundlak: number | null; mundlak_df: number; mundlak_p: number | null;
     sd_u: number; sd_e: number } | { error: string };
   /** With x: that variable's slope random too (cov(unstructured)), each group's slope, the LR test against the
    * random intercept alone (conservative, as Stata's lrtest). */

@@ -141,3 +141,19 @@ def test_mixed_slope_whatever_the_scale(case, m):
     assert [r["sd_u1"], r["sd_u0"], r["sd_e"]] == pytest.approx(np.exp([st["b"][3], st["b"][4], st["b"][6]]), rel=1e-4)
     assert r["corr"] == pytest.approx(np.tanh(st["b"][5]), abs=1e-5)
     assert r["slopes"] == pytest.approx((st["b"][0] + np.array(st["u1"])).tolist(), rel=1e-5, abs=1e-5 * np.std(st["u1"]))
+
+
+STRESS = json.loads((Path(__file__).parent / "stata_mixed.json").read_text())["xtreg_stress"]
+
+
+@pytest.mark.parametrize("case", range(len(STRESS)), ids=[c["name"] for c in STRESS])
+def test_fe_re_tests_edge_cases_match_stata(case):
+    """Means constant within groups or collinear (Stata's o.), a variable collinear within groups only, h < 0, four
+    groups, and variables on scales 1e4 and 1e-3 (against Stata on the same data rescaled: h does not depend on
+    the units, while Stata's rank does)."""
+    from anora.stats.mixed import fe_re_tests
+    c = STRESS[case]
+    r = fe_re_tests(c["y"], c["X"], c["g"])
+    assert [r["h_df"], r["mundlak_df"]] == [c["h_df"], c["mundlak_df"]]
+    assert [r["h"], r["h_p"], r["mundlak"], r["mundlak_p"], r["sd_u"]] == pytest.approx(
+        [c["h"], c["h_p"], c["mundlak"], c["mundlak_p"], c["sigma_u"]], rel=1e-8, abs=1e-12)

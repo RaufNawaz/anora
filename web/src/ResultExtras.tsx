@@ -395,12 +395,16 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
             {d.fe ? " The test’s fixed effects are left out: the random intercept stands in for them." : ""}
             {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
           {"error" in d.tests ? <p className="note">Hausman’s and Mundlak’s tests could not be run: {d.tests.error}.</p> : (
-            <p className="note">Is a random intercept enough? It assumes the {d.plural}’ intercepts are unrelated to the variables; the
-              within column does not. Hausman (Stata’s hausman fe re, on xtreg, re’s Swamy–Arora fit, close to but not the column above):
-              χ²({d.tests.h_df}) = {fn(d.tests.h, 2)}{d.tests.h_p === null ? "" : `, p ${fp(d.tests.h_p)}`}. Mundlak, robust to clustering by {d.plural}:
-              each variable’s mean within each of the {d.plural} added, their coefficients all 0, χ²({d.tests.mundlak_df}) = {fn(d.tests.mundlak, 2)},
-              p {fp(d.tests.mundlak_p)}. A small p: the coefficients within {d.plural} and the random intercept’s differ by more than chance.
-              Variables constant within {d.plural} are in neither test.</p>)}
+            <p className="note">Is a random intercept enough? It assumes the {d.plural}’ intercepts are unrelated to the variables;
+              the within column does not. Hausman’s test (Stata’s hausman fe re) compares the within column with xtreg, re’s Swamy–Arora
+              fit, which is close to, but not the same as, the random intercept column: χ²({d.tests.h_df}) = {fn(d.tests.h, 2)}
+              {d.tests.h < 0 ? ": negative, so its assumptions fail on these data; read Mundlak’s test" : d.tests.h_p === null ? "" : `, p ${fp(d.tests.h_p)}`}.
+              {d.tests.mundlak === null || d.tests.mundlak_p === null ? " Mundlak’s test has no group mean left to test: each is collinear with the variables." : <> Mundlak’s test adds
+              each variable’s mean within {d.plural} to the random-intercept model and tests that their coefficients are all 0, with standard
+              errors clustered by {d.plural}: χ²({d.tests.mundlak_df}) = {fn(d.tests.mundlak, 2)}, p {fp(d.tests.mundlak_p)}.</>} A small p: the
+              coefficients within {d.plural} and the random intercept’s differ by more than chance. Hausman’s assumes errors with one variance,
+              independent within {d.plural}; Mundlak’s does not, so where they disagree, read Mundlak’s. Variables constant within {d.plural},
+              and variables or means collinear with others there, are left out of both.</p>)}
           {d.slope && ("error" in d.slope ? <p className="note">The random slope could not be fitted: {d.slope.error}.</p> : (() => {
             const s = d.slope;
             const v = props.e.spec.x[s.x]!;
