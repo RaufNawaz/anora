@@ -22,7 +22,8 @@ from anora.stats.context import Context
 MAX_VARS = 10
 MAX_K = 8           # the map's categorical palette has 8 colours
 MAX_UNITS = 5000    # Ward needs every pairwise distance, and linkage copies them: about 200 MB at 5,000 units
-_LOCK = threading.Lock()   # one tree at a time: a burst of requests (arrow keys on the k select) would add up
+_LOCK = threading.Lock()   # one tree or distance list at a time: a burst of requests (arrow keys on the k select)
+                           # would add up
 
 
 def ward(Z, ks) -> dict:
@@ -45,9 +46,11 @@ def tied(Z) -> bool:
     """Whether two pairs of distinct units are equally far apart (integer or 0/1 variables): then Ward's joins can
     tie, and programs that break ties differently (scipy and Stata do) may cut other clusters."""
     from scipy.spatial.distance import pdist
-    d = pdist(Z, "sqeuclidean")
-    d = np.sort(d[d > 0])
-    return bool((d[1:] == d[:-1]).any())
+    with _LOCK:                                     # n (n - 1) / 2 distances: 100 MB at 5,000 units
+        d = pdist(Z, "sqeuclidean")
+        d = d[d > 0]
+        d.sort()                                    # in place: np.sort would hold a third copy
+        return bool((d[1:] == d[:-1]).any())
 
 
 def within(Z, g) -> float:

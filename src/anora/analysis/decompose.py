@@ -1,9 +1,9 @@
 """The gap in a variable's mean between two sets of units (those where a 0/1 variable is 1 and those where it is 0),
 split by Oaxaca and Blinder into the part from the sets' different levels of other variables and the part from their
-different coefficients (Jann 2008; Stata's oaxaca with swap, as below, since it puts the 0s first; R's oaxaca). Descriptive, like explore(): no p-values, and no claim
-about why the sets differ: "different levels" means only that the sets' means of the variables differ, and the
-coefficient part holds whatever the variables leave out (with the constant, so it changes when a variable is
-recentred).
+different coefficients (Jann 2008; Stata's oaxaca with swap, as below, since it puts the 0s first; R's oaxaca).
+Descriptive, like explore(): no p-values, and no claim about why the sets differ: "different levels" means only that
+the sets' means of the variables differ, and the coefficient part holds whatever the variables leave out (with the
+constant, so it changes when a variable is recentred).
 
 With A the units at 1 and B at 0, X-bar each set's means (a 1 for the constant), b_A and b_B the OLS coefficients
 fitted within each set, and b* those of one OLS on both with the 0/1 variable among the regressors (Jann's pooled:
@@ -43,8 +43,8 @@ def split(y, g, X) -> dict:
     bA, bB = _ols(D[a], y[a]), _ols(D[~a], y[~a])
     bP = np.delete(_ols(np.column_stack([D, g]), y), -1)       # pooled with the 0/1 variable, its own b left out
     mA, mB = D[a].mean(axis=0), D[~a].mean(axis=0)
-    d = mA - mB
-    return {"gap": float(y[a].mean() - y[~a].mean()), "mean_a": float(y[a].mean()), "mean_b": float(y[~a].mean()),
+    d, ya, yb = mA - mB, float(y[a].mean()), float(y[~a].mean())
+    return {"gap": ya - yb, "mean_a": ya, "mean_b": yb,
             "n_a": int(a.sum()), "n_b": int((~a).sum()),
             "twofold": {"levels": float(d @ bP), "coefficients": float(mA @ (bA - bP) + mB @ (bP - bB)),
                         "by": (d * bP)[:-1].tolist()},
@@ -65,13 +65,13 @@ def oaxaca(ctx: Context, unit: str, y: str, tf: str, by: str, x: list[dict]) -> 
     cols = [column(ctx, unit, k, t) for k, t in terms]
     ok = [i for i in range(len(ys)) if ys[i] is not None and gs[i] is not None and all(c[i] is not None for c in cols)]
     g = np.array([gs[i] for i in ok], dtype=np.float64)
-    if not set(np.unique(g)) == {0.0, 1.0}:
+    if set(np.unique(g)) != {0.0, 1.0}:
         raise ExploreError(f"{ctx.variables[by].label} must be 0 or 1 in every unit, with some of each")
     k = len(terms) + 1
     if min((g == 1).sum(), (g == 0).sum()) <= k:
         raise ExploreError(f"each set needs more than {k} units with every value to fit its own coefficients")
     Y = np.array([ys[i] for i in ok], dtype=np.float64)
-    X = np.array([[c[i] for c in cols] for i in ok], dtype=np.float64).reshape(len(ok), len(terms))
+    X = np.array([[c[i] for c in cols] for i in ok], dtype=np.float64)
     for side, rows in ((1, g == 1), (0, g == 0)):   # name the variable a set cannot fit, not just "collinear"
         if (flat := [term_name(ctx, key, t) for (key, t), s in zip(terms, np.ptp(X[rows], axis=0), strict=True) if s == 0]):
             raise ExploreError(f"{', '.join(flat)} is the same in every unit where {ctx.variables[by].label} is {side}")

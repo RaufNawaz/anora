@@ -1950,7 +1950,7 @@ export function SensitivityPart(props: { e: Entry; label: (key: string) => strin
   );
 }
 
-/** The average prediction as one explanatory variable runs over its range (GET /api/analyses/{id}/predictions). */
+/** The quantiles the process plot refits at: every 10th percentile, 10th to 90th. */
 const QS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
 
 /** Each explanatory variable's coefficient across the quantiles (a quantile process plot, as Stata's grqreg after
@@ -1972,6 +1972,8 @@ function QuantileProcess(props: { fits: Quantile[]; label: (key: string) => stri
   );
 }
 
+/** One variable's quantile process: its b at each quantile (line and dots, each dot's tooltip the 95% interval),
+ * the interval as a band, the OLS b dashed, and 0 where the range crosses it. */
 function ProcessPlot(props: { name: string; ols: number; pts: { q: number; b: number; lo: number; hi: number }[] }) {
   const box = useRef<HTMLDivElement>(null);
   const tid = useId();                              // a variable's name can hold spaces: not an id
@@ -1979,6 +1981,7 @@ function ProcessPlot(props: { name: string; ols: number; pts: { q: number; b: nu
   const H = 200;
   const pad = { l: 56, r: 10, t: 10, b: 30 };
   const P = props.pts;
+  if (!P.length) return null;                       // every fit non-finite: nothing to draw (after the hooks)
   const vals = [0, props.ols, ...P.flatMap((p) => [p.lo, p.hi])].filter(Number.isFinite);
   const y0 = Math.min(...vals), y1 = Math.max(...vals);
   const sx = (q: number) => pad.l + ((q - 0.1) / 0.8) * (W - pad.l - pad.r);

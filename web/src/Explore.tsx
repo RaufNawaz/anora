@@ -694,7 +694,7 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
     setError(null);
     const unit = props.unit, me = ++wardSeq.current;
     api.clusters(unit, ks, k).then((r) => { if (unit === at.current && me === wardSeq.current) setWd(r); })
-      .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); });
+      .catch((e) => { if (unit === at.current && me === wardSeq.current) setError(capitalise((e as Error).message)); });
   };
   if (props.vars.length < 2) return null;
   return (
@@ -767,7 +767,6 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => voi
     props.announce(`The ${d.k} clusters are drawn on the map.`);
   } : undefined;
   const save = () => {
-    // Quoted where it holds a comma, quote or line break; a leading = + - @ gets a ' so a spreadsheet shows it, not runs it.
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([["id,name,cluster", ...d.members.map((m) => [m.id, m.name, m.cluster].map((x) => csvCell(String(x))).join(","))].join("\n") + "\n"], { type: "text/csv" }));
     a.download = `clusters-${d.k}-${d.unit}.csv`;
