@@ -28,6 +28,7 @@ WARN, NOTE = "warning", "note"
 
 
 def _ok(v) -> bool:
+    """A finite real number (a bool is not one)."""
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
@@ -39,10 +40,12 @@ def fn(v, d: int = 3) -> str:
 
 
 def fp(p) -> str:
+    """The viewer's p-value text: four decimals, "< 0.0001" below that, a dash for None."""
     return "—" if p is None else "< 0.0001" if p < 0.0001 else to_fixed(p, 4)
 
 
 def peq(p) -> str:
+    """"p = ..." or "p < 0.0001", for running text."""
     return "p < 0.0001" if p is not None and p < 0.0001 else "p = " + fp(p)
 
 
@@ -83,15 +86,18 @@ def flags(entry: dict, ctx=None, codebook: dict | None = None) -> list[dict]:
     one = ctx.unit1.get(u, u) if ctx is not None else u
     min_df = ctx.min_df if ctx is not None else 10
     M = entry.get("moran")
+    # Positive residual autocorrelation at 5%; negative (I below its expectation) is not flagged.
     clustered = bool(M) and M.get("p") is not None and M["p"] < 0.05 and M["I"] > M["EI"]
     F = entry.get("frag")
     level_of = (ctx.level_of if ctx is not None else None) or {}
     names_of_level = {lv: (ctx.unit1.get(k, k) if ctx is not None else k) for k, lv in level_of.items()}
 
     def label(k):
+        """The variable's label, or its key without a Context."""
         return ctx.label(k) if ctx is not None else k
 
     def is_count(k):
+        """The variable is a count (False without a Context)."""
         v = ctx.variables.get(k) if ctx is not None else None
         return bool(v is not None and v.is_count())
 
@@ -99,9 +105,10 @@ def flags(entry: dict, ctx=None, codebook: dict | None = None) -> list[dict]:
     terms = entry["terms"]
     for xi, t in enumerate(x for x in terms if x["role"] == "x"):
         j = terms.index(t)
-        pS = t.get("pC") if cls else t.get("pR")
+        pS = t.get("pC") if cls else t.get("pR")  # the p under the test's own SEs (classical or robust)
 
         def add(key, severity, text, t=t):
+            """Append one warning on this term (t bound now, not at the loop's end)."""
             out.append({"key": key, "severity": severity, "term": t["key"], "text": text})
 
         if clv and entry.get("G") is not None and entry["G"] < 30:
@@ -147,6 +154,7 @@ def flags(entry: dict, ctx=None, codebook: dict | None = None) -> list[dict]:
             add("modelled", NOTE,
                 f"{label(t['key'])} is a modelled estimate; its own prediction error is not in these standard errors.")
         dist = (entry.get("distinct") or {}).get(t["key"])
+        # k + 1 distinct values against m units off the commonest one: few values shared by many units.
         if not sup and isinstance(dist, dict) and not is_count(t["key"]) and not dist.get("whole") \
                 and dist["k"] + 1 < dist["m"] / 2:
             add("few_values", WARN,
@@ -155,12 +163,15 @@ def flags(entry: dict, ctx=None, codebook: dict | None = None) -> list[dict]:
                 "Conley p at the widest cutoff is the better guide; check its definition.")
         if F:
             def flip(f, j=j, t=t):
+                """The refit f gives this term the other sign."""
                 return bool(f) and _sign(f["b"][j]) != _sign(t["b"])
 
             def lost(f, j=j, pS=pS):
+                """The term was below 0.05 and the refit f takes it to 0.05 or above."""
                 return bool(f) and pS is not None and pS < 0.05 and f["p"][j] is not None and f["p"][j] >= 0.05
 
             def how(f, flip=flip):
+                """What the refit f does to the estimate, in words."""
                 return "changes sign" if flip(f) else "is no longer distinguishable from zero"
 
             # A project's "drop" row (absent when skipped), or the viewer's Lahore row: (name, nDrop, fit).
@@ -170,7 +181,7 @@ def flags(entry: dict, ctx=None, codebook: dict | None = None) -> list[dict]:
             if row and (flip(row[2]) or lost(row[2])):
                 add("drop", WARN, f"Without {row[0]} ({row[1]} {plural}), the estimate {how(row[2])}.")
             fl = [o["name"] for o in F["lopo"] if flip(o["fit"])]
-            ls = [o["name"] for o in F["lopo"] if not flip(o["fit"]) and lost(o["fit"])]
+            ls = [o["name"] for o in F["lopo"] if not flip(o["fit"]) and lost(o["fit"])]  # a flip is told once
             if fl:
                 add("lopo_sign", WARN, f"Dropping {' or '.join(fl)} changes the sign.")
             if ls:
@@ -193,6 +204,7 @@ def flags(entry: dict, ctx=None, codebook: dict | None = None) -> list[dict]:
                 add("big_move", NOTE, f"Without {nm} the estimate moves from {fn(t['b'], 3)} to {fn(b, 3)} "
                                       f"({'+' if r > 0 else ''}{_round(100 * r)}%){tail}.")
             lev = F["lev"]
+            # Leverage is of the whole fit, so it is told on the first variable only; 3 x the mean is the usual rule.
             if xi == 0 and (lev["h"] > 0.5 or lev["h"] > 3 * lev["mean"]):
                 add("leverage", NOTE, f"{lev['name']} has leverage {fn(lev['h'], 2)}, against an average of "
                                       f"{fn(lev['mean'], 3)}: the fit leans on it.")

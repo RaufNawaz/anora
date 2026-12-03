@@ -45,10 +45,12 @@ PLAN = Path("analyses") / "plan.toml"
 # The fields of a specification that change an estimate (the conjecture form's, statement apart).
 FIELDS = ("unit", "model", "se", "fe", "exposure", "weights", "k", "perms", "mperms", "seed", "places",
           "composite", "y", "x", "c")
+# Fields a run takes as null when absent; full_spec puts them back, since plan.toml cannot hold null.
 NULLABLE = ("fe", "exposure", "places", "composite")
 FAMILIES = ["planned", "all"]
 SEALS = ("plan-sealed", "plan-amended")
 STATUSES = ("planned", "deviation", "exploratory", "pre-seal")
+# A planned test id: 1-40 characters, safe in TOML, a URL and a file name.
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
 _BARE = re.compile(r"[A-Za-z0-9_-]+")
 SEES = ("What Anora can see: when the plan was sealed (by this machine's clock) and by whom; which datasets were "
@@ -90,6 +92,7 @@ def _tv(v) -> str:
 
 
 def _tk(k) -> str:
+    """A TOML key: bare when it can be, else quoted."""
     return k if _BARE.fullmatch(str(k)) else json.dumps(str(k), ensure_ascii=False)
 
 
@@ -99,6 +102,7 @@ def _order(t: dict):
 
 
 def to_toml(plan: dict) -> str:
+    """plan.toml's text in canonical form: the fields, then the tests in id order with sorted keys."""
     L = ["# Anora pre-registration plan (docs/VISION.md, phase 6). Draft it with `anora plan add/remove`; once",
          "# `anora plan seal` has run, it changes only by `anora plan amend`, which records the change in the log.", ""]
     L += [f"{k} = {_tv(plan[k])}" for k in ("title", "authors", "known", "blind", "bh_families")]
@@ -123,8 +127,8 @@ def _normal(d) -> dict:
         raise PlanError("blind must be true or false")
     if not isinstance(out["bh_families"], list) or sorted(map(str, out["bh_families"])) != sorted(FAMILIES):
         raise PlanError('bh_families is ["planned", "all"]: Benjamini-Hochberg is always reported for both')
-    out["bh_families"] = list(FAMILIES)
-    tests = d.get("test", d.get("tests", []))
+    out["bh_families"] = list(FAMILIES)  # stored in one order whatever order was given, so the hash is stable
+    tests = d.get("test", d.get("tests", []))  # plan.toml's [[test]] or the API's "tests"
     if not isinstance(tests, list):
         raise PlanError("the planned tests must be a list ([[test]] tables)")
     out["tests"], seen = [], set()
@@ -160,6 +164,7 @@ def read_plan(project_dir) -> dict | None:
 
 
 def _write(project_dir, plan: dict) -> Path:
+    """Write plan.toml from the plan."""
     return proj.write_text(Path(project_dir) / PLAN, to_toml(plan))
 
 
@@ -171,6 +176,7 @@ def _clean(v):
 
 
 def _canon(obj) -> str:
+    """Canonical JSON (sorted keys, compact), as the log's lines are written: the text that is hashed."""
     return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
@@ -206,11 +212,13 @@ def outcomes(plan: dict) -> set[str]:
 # ---- drafting -------------------------------------------------------------------------------------
 
 def _events(project_dir) -> list[dict]:
+    """The seal and amendment lines of the log, oldest first; a v1 log holds none."""
     raw = _raw(Path(project_dir) / LOG)
     return [o for o in raw if o.get("type") == "event" and o.get("event") in SEALS] if _is_v2(raw) else []
 
 
 def _unsealed(project_dir) -> None:
+    """PlanState unless the plan is still a draft."""
     if _events(project_dir):
         raise PlanState("the plan is sealed: it changes only by `anora plan amend --reason ...` (POST /api/plan/amend), "
                         "which records the change in the analysis log")
@@ -220,6 +228,7 @@ def _complete(ctx, plan: dict, used=()) -> dict:
     """Ids for new tests, each test's Conley cutoffs from the project, and every test checked (valid_spec, a
     statement, no two alike). ctx None skips the data checks. used: ids of earlier sealed plans, never reissued."""
     ids = [t["id"] for t in plan["tests"]] + list(used)
+    # New ids continue after the highest pN, counting earlier sealed plans, so a label never names two tests.
     n = max((int(i[1:]) for i in ids if i and re.fullmatch(r"p\d+", i)), default=0)
     seen: dict[str, str] = {}
     for t in plan["tests"]:
@@ -232,6 +241,7 @@ def _complete(ctx, plan: dict, used=()) -> dict:
             msg = valid_spec(ctx, full_spec(t))
             if msg is not None:
                 raise PlanError(f"planned test {t['id']}: {msg}")
+            # Recorded with the test: a later run with other cutoffs is then a deviation, not planned.
             t["cuts"] = ctx.cuts_for(t["spec"]["unit"])
         h = spec_hash(t["spec"])
         if h in seen:
@@ -267,6 +277,7 @@ def add_test(project_dir, ctx, spec: dict, statement: str | None = None, id_: st
 
 
 def remove_test(project_dir, id_: str) -> dict:
+    """Drop one planned test from the draft; returns the plan."""
     _unsealed(project_dir)
     plan = read_plan(project_dir)
     if plan is None or not any(t["id"] == id_ for t in plan["tests"]):
@@ -294,6 +305,7 @@ def datasets_loaded(project_dir) -> list[dict]:
 
 
 def _tests_before(log: list[dict], plan: dict) -> dict:
+    """What the log already held at the seal: how much of the planned question had been looked at."""
     outs, hs = outcomes(plan), {spec_hash(t["spec"]) for t in plan["tests"]}
     return {"count": len(log), "ids": [e["id"] for e in log],
             "with_planned_outcome": sum(1 for e in log if e["spec"]["y"].get("key") in outs),
@@ -301,6 +313,7 @@ def _tests_before(log: list[dict], plan: dict) -> dict:
 
 
 def _event(project_dir, plan: dict) -> dict:
+    """The fields a seal and an amendment share: the plan, its hash, the datasets and blinding."""
     return {"plan_sha256": plan_sha256(plan), "n_planned": len(plan["tests"]),
             "datasets_loaded": datasets_loaded(project_dir),
             "blinding": {"on": plan["blind"], "outcomes": sorted(outcomes(plan))}, "plan": canonical(plan)}
@@ -320,6 +333,7 @@ def seal(project_dir, ctx=None) -> dict:
 
 
 def _diff(old: dict, new: dict) -> dict:
+    """What an amendment changes: plan fields, tests added and removed, and each kept test's changed fields."""
     fields = [{"field": k, "was": old.get(k), "now": new.get(k)} for k in ("title", "authors", "known", "blind")
               if old.get(k) != new.get(k)]
     o, n = {t["id"]: t for t in old["tests"]}, {t["id"]: t for t in new["tests"]}
@@ -350,13 +364,14 @@ def amend(project_dir, reason: str, ctx=None, plan=None) -> dict:
         raise PlanState("the plan is as sealed: there is nothing to amend")
     _write(project_dir, canonical(new))
     log = read_log(project_dir)
-    since = log[_tests_logged_before(project_dir, ev[-1]["hash"]):]
+    since = log[_tests_logged_before(project_dir, ev[-1]["hash"]):]  # the tests run under the plan replaced
     return append_event(project_dir, {"event": "plan-amended", **_event(project_dir, new),
                                       "previous_sha256": ev[-1]["plan_sha256"], "reason": reason.strip(), "changes": _diff(old, new),
                                       "tests_since_last_seal": {"count": len(since), "ids": [x["id"] for x in since]}})
 
 
 def _tests_logged_before(project_dir, line_hash: str) -> int:
+    """How many tests the log holds before the line with hash line_hash (all of them if it is absent)."""
     n = 0
     for o in _raw(Path(project_dir) / LOG):
         if o.get("hash") == line_hash:
@@ -377,6 +392,7 @@ def state(project_dir) -> dict:
             "modified": bool(ev) and now != ev[-1]["plan_sha256"],
             "sealed_at": ev[0]["ts"] if ev else None, "sealed_by": ev[0]["by"] if ev else None,
             "seal_hash": ev[0]["hash"] if ev else None, "amendments": max(len(ev) - 1, 0),
+            # Blinding ends at the seal: from then on every look at the data is labelled against the plan.
             "blinded": sorted(outcomes(plan)) if plan and plan["blind"] and not ev else []}
 
 
@@ -388,6 +404,7 @@ def seal_events(project_dir) -> list[dict]:
 # ---- labels and families --------------------------------------------------------------------------
 
 def _same_question(t: dict, s: dict) -> bool:
+    """Same outcome and same set of explanatory variables: a run of t's question, whatever else differs."""
     ts = t["spec"]
     return ((ts.get("y") or {}).get("key") == (s.get("y") or {}).get("key")
             and sorted(v.get("key") for v in ts.get("x") or []) == sorted(v.get("key") for v in s.get("x") or []))
@@ -398,6 +415,7 @@ def differs(t: dict, entry: dict) -> list[dict]:
     s = entry["spec"]
     out = [{"field": k, "planned": t["spec"].get(k), "run": s.get(k)} for k in FIELDS
            if _clean(t["spec"].get(k)) != _clean(s.get(k))]
+    # Cutoffs are compared only when both sides recorded them.
     if t.get("cuts") is not None and entry.get("cuts") is not None and list(t["cuts"]) != list(entry["cuts"]):
         out.append({"field": "cuts", "planned": t["cuts"], "run": entry["cuts"]})
     return out
@@ -412,6 +430,7 @@ def classify(entry: dict, plan: dict | None) -> dict:
         d = differs(t, entry)
         if not d and spec_hash(t["spec"]) == h:
             return {"status": "planned", "plan_id": t["id"], "differs": []}
+        # A deviation is told against the planned test it differs from least.
         if _same_question(t, entry["spec"]) and (best is None or len(d) < len(best[1])):
             best = (t, d)
     if best is None:
@@ -420,6 +439,7 @@ def classify(entry: dict, plan: dict | None) -> dict:
 
 
 def _key(id_) -> str:
+    """A test id as a dict key that keeps its type."""
     return json.dumps(id_)          # 1 and "1" are different ids
 
 
@@ -430,12 +450,13 @@ def labels(project_dir) -> dict[str, dict]:
     for o in raw[1:] if _is_v2(raw) else raw:
         if o.get("type") == "event" and o.get("event") in SEALS:
             current = o["plan"]
-        elif o.get("type", "test") == "test":
+        elif o.get("type", "test") == "test":  # a v1 line has no type and is a test
             out[_key(o.get("id"))] = classify(o, current)
     return out
 
 
 def label_of(labs: dict, e: dict) -> dict:
+    """e's label from labels(), pre-seal when it has none."""
     return labs.get(_key(e.get("id")), {"status": "pre-seal", "plan_id": None, "differs": []})
 
 
@@ -472,6 +493,7 @@ def pending(project_dir) -> tuple[list[dict], list[str]]:
     """(planned tests not yet run as planned, ids of those that were)."""
     plan = sealed_plan(project_dir)
     labs = labels(project_dir)
+    # Keyed by id and spec hash: a test whose spec an amendment changed is pending again.
     done = {(lab["plan_id"], spec_hash(e["spec"])) for e in read_log(project_dir)
             if (lab := label_of(labs, e))["status"] == "planned" and not e.get("error")}
     todo = [t for t in plan["tests"] if (t["id"], spec_hash(t["spec"])) not in done]
@@ -490,6 +512,7 @@ def export_json(project_dir) -> str:
     plan = read_plan(project_dir)
     if plan is None:
         raise NoPlan(f"no plan: {PLAN.as_posix()} does not exist (`anora plan new`)")
+    # Each event's plan is the body's plan or an earlier one; its hash and line hash stay for checking.
     ev = [{k: v for k, v in e.items() if k not in ("plan", "type", "prev")} for e in _events(project_dir)]
     body = {"format": "anora-plan", "v": 1, "plan_sha256": plan_sha256(plan), "state": state(project_dir),
             "plan": canonical(plan), "events": ev, "can_see": SEES, "cannot_prove": CANNOT}
@@ -497,6 +520,7 @@ def export_json(project_dir) -> str:
 
 
 def _var(v: dict) -> str:
+    """A variable as text: its key, wrapped in its transform when it has one."""
     tf = v.get("tf", "none")
     return v.get("key", "?") if tf == "none" else f"{tf}({v.get('key', '?')})"
 

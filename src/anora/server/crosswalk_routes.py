@@ -33,23 +33,27 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def add_crosswalk_routes(app: FastAPI, proj) -> None:
+    """Register the endpoints above. proj: the project, or None when serving a bare frame folder."""
     from anora.ingest import crosswalk as cw
     from anora.ingest.table import safe_filename
 
-    lock = threading.Lock()
+    lock = threading.Lock()  # one crosswalk build at a time: each writes the project's files
 
     def need_project():
+        """The project, or 404 when a bare frame folder is served."""
         if proj is None:
             raise HTTPException(404, detail="crosswalks belong to a project; this server is serving a frame folder")
         return proj
 
     @app.get("/api/crosswalks")
     def crosswalks():
+        """Every crosswalk with its counts and checks."""
         p = need_project()
         return JSONResponse(jsonable_encoder([cw.describe(p, k) for k in cw.list_crosswalks(p)]))
 
     @app.get("/api/crosswalks/{key}")
     def crosswalk(key: str):
+        """One crosswalk with its rows; 404 when there is none by that key."""
         p = need_project()
         try:
             return JSONResponse(jsonable_encoder(cw.describe(p, key, rows=True)))
@@ -58,8 +62,10 @@ def add_crosswalk_routes(app: FastAPI, proj) -> None:
 
     @app.post("/api/crosswalks")
     def build(body: Annotated[dict, Body()]):
+        """Build a crosswalk from an earlier upload of the old units' boundaries."""
         p = need_project()
         sha, filename = body.get("sha256"), body.get("filename")
+        # The strict hash keeps the upload path inside uploads_dir.
         if not isinstance(sha, str) or not SHA256_RE.match(sha) or not filename or not body.get("id_column"):
             raise HTTPException(400, detail="sha256 (an upload's 64-character hash), filename and id_column are required")
         with lock:
@@ -76,5 +82,5 @@ def add_crosswalk_routes(app: FastAPI, proj) -> None:
                 raise HTTPException(400, detail=f"level must be a number and tolerance a share: {e}") from None
             except anora_project.ProjectError as e:          # IngestError is one
                 raise HTTPException(400, detail=str(e)) from None
-            graph.note_built(p, f"crosswalk:{xw.key}")
+            graph.note_built(p, f"crosswalk:{xw.key}")  # tell `anora rebuild` this step is up to date
         return JSONResponse(jsonable_encoder(cw.describe(p, xw.key, rows=True)))

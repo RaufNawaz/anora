@@ -43,6 +43,7 @@ LANG_NAME = {"stata": "Stata", "r": "R", "python": "Python"}
 
 # ---- the queue -----------------------------------------------------------------------------------
 
+# Every live queue, so status() finds a job whichever queue took it; weak, so a dropped queue is freed.
 _QUEUES: weakref.WeakSet = weakref.WeakSet()
 
 
@@ -57,16 +58,19 @@ class Jobs:
         _QUEUES.add(self)
 
     def _set(self, job_id: str, **kw) -> None:
+        """Update one job's record under the lock (the worker writes while the page reads)."""
         with self._lock:
             self._jobs[job_id].update(kw)
 
     def submit(self, kind: str, fn, *args) -> str:
+        """Queue fn(*args) and return the job's id; its return value becomes the job's result."""
         job_id = uuid.uuid4().hex[:16]
         with self._lock:
             self._jobs[job_id] = {"id": job_id, "kind": kind, "state": "queued", "result": None, "error": None,
                                   "submitted": time.time(), "started": None, "finished": None}
 
         def work():
+            """Run the job on the worker thread, recording its state, result or error."""
             self._set(job_id, state="running", started=time.time())
             try:
                 res = fn(*args)
@@ -80,6 +84,7 @@ class Jobs:
         return job_id
 
     def status(self, job_id: str) -> dict | None:
+        """A copy of the job's record with seconds run and jobs ahead of it, from any queue; None if unknown."""
         if job_id not in self._jobs:
             other = next((q for q in list(_QUEUES) if job_id in q._jobs), None)
             return None if other is None else other.status(job_id)
@@ -91,14 +96,17 @@ class Jobs:
             j = dict(j)
         end = j["finished"] or time.time()
         j["seconds"] = None if j["started"] is None else round(end - j["started"], 1)
+        # A queued job also waits for the one running now.
         j["ahead"] = ahead + (1 if j["state"] == "queued" and self._running() else 0)
         return j
 
     def _running(self) -> bool:
+        """A job of this queue is running now."""
         with self._lock:
             return any(x["state"] == "running" for x in self._jobs.values())
 
     def shutdown(self) -> None:
+        """Stop the worker without waiting; jobs not yet started are dropped."""
         self._pool.shutdown(wait=False, cancel_futures=True)
 
 
@@ -122,7 +130,7 @@ def _signature(root: Path) -> tuple:
         try:
             st = p.stat()
         except OSError:
-            continue
+            continue  # a missing file is simply absent from the signature, so its appearing differs too
         out.append((p.relative_to(root).as_posix(), st.st_size, st.st_mtime_ns))
     return tuple(out)
 
@@ -143,6 +151,7 @@ class _Built:
         self.codebook: dict[str, dict] = {}
 
 
+# {resolved project folder: _Built}; an entry lives while some ContextCache of that folder holds it.
 _BUILT: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
 _BUILT_LOCK = threading.Lock()
 
@@ -161,6 +170,7 @@ class ContextCache:
                 self._b = _BUILT[key] = _Built()
 
     def get(self) -> tuple[Context, dict[str, dict]]:
+        """(a copy of the Context, the codebook), rebuilt first when the project's files changed."""
         b = self._b
         with b.lock:
             sig = _signature(self.root)
@@ -176,6 +186,7 @@ class ContextCache:
 # ---- a log entry as the page shows it ------------------------------------------------------------
 
 def used_keys(spec: dict) -> list[str]:
+    """The keys of the outcome, explanatory variables, controls and exposure of a specification."""
     keys = [v["key"] for v in [spec["y"], *spec["x"], *spec["c"]]]
     return keys + ([spec["exposure"]] if spec.get("exposure") else [])
 
@@ -184,6 +195,7 @@ def current_data_id(project_dir, ctx: Context, spec: dict) -> str | None:
     """The data id the specification would run on now (as run_and_log computes it), or None when one
     of its variables is no longer in the project."""
     keys = used_keys(spec) + list(spec.get("composite") or [])
+    # "composite" names the index built from spec["composite"], whose components are in keys themselves.
     if any(k != "composite" and k not in ctx.variables for k in keys):
         return None
     return data_id(project_dir, [ctx.variables[k].layer or k for k in keys if k != "composite"])
@@ -240,6 +252,7 @@ def _labels(ctx: Context, entry: dict) -> dict[str, str]:
 
 
 def program(lang: str) -> str | None:
+    """The Stata or Rscript found on this machine (None when none is), or this Python for python."""
     p = {"stata": find_stata, "r": find_rscript}.get(lang, lambda: Path(sys.executable))()
     return None if p is None else str(p)
 
@@ -251,13 +264,14 @@ def run_local(project_dir, ctx: Context, entry: dict, lang: str, timeout: float 
     if lang not in LANGS:
         raise ValueError(f"unknown language {lang!r}; one of {', '.join(LANGS)}")
     s = entry["spec"]
-    if s.get("composite"):
+    if s.get("composite"):  # the generated code reads the composite column, so ctx must hold it
         ensure_composite(ctx, s["composite"], s["unit"])
     fn = {"stata": runlocal.run_stata, "r": runlocal.run_r, "python": runlocal.run_python}[lang]
     out: dict = {"id": entry["id"], "lang": lang, "program": program(lang),
                  "ran": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
                  "tolerance": runlocal.REL}
     t0 = time.perf_counter()
+    # A file still held open in tmp (Windows) must not turn a finished run into an error.
     with tempfile.TemporaryDirectory(prefix="anora-run-", ignore_cleanup_errors=True) as tmp:
         try:
             got = fn(entry, ctx, tmp, timeout=timeout)

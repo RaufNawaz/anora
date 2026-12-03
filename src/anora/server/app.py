@@ -158,6 +158,7 @@ NOT_BUILT_PAGE = """<!doctype html>
 # --- helpers -------------------------------------------------------------------------------------
 
 def _f(v) -> float | None:
+    """A float for JSON, or None for a missing, NaN or infinite value (JSON has no NaN)."""
     if v is None:
         return None
     x = float(v)
@@ -181,6 +182,7 @@ def etag_of(body: bytes) -> str:
 
 
 def _tagged(body: bytes) -> tuple[bytes, str]:
+    """(body, its ETag): the form every cached response is kept in, hashed once."""
     return body, etag_of(body)
 
 
@@ -234,12 +236,13 @@ class KeyedCache:
         self._guard = threading.Lock()
 
     def get(self, key: str, compute: Callable[[], object]):
-        if key in self._values:
+        """The value for `key`, computed by `compute` on first request only."""
+        if key in self._values:      # no lock once computed: a dict read is atomic under the GIL
             return self._values[key]
-        with self._guard:
+        with self._guard:            # the guard only hands out the key's lock, so it is held briefly
             lock = self._locks.setdefault(key, threading.Lock())
         with lock:
-            if key not in self._values:
+            if key not in self._values:      # another request may have computed it while this one waited
                 self._values[key] = compute()
         return self._values[key]
 
@@ -301,19 +304,23 @@ class FrameIndex:
                     self.cell_counts[(0, pid)] = self.cell_counts.get((0, pid), 0) + n
 
     def level_name(self, level: int) -> str | None:
+        """The level's name from the frame ("district"), or None."""
         return self.frame.level_names.get(level)
 
     def n_cells(self, level: int, uid: str) -> int:
+        """How many H3 cells of the grid lie in the unit."""
         if level == 0 and self.levels == [0]:
             # A frame with level 0 only: every cell is in its (single) row.
             return self.n_cells_total if len(self.by_level[0]) == 1 else 0
         return self.cell_counts.get((level, uid), 0)
 
     def brief(self, r: dict) -> dict:
+        """A row as the card lists an ancestor: id, name, level and the level's name."""
         return {"unit_id": r["unit_id"], "name": r["name"], "level": r["level"],
                 "level_name": self.level_name(r["level"])}
 
     def card(self, uid: str, level: int | None) -> dict:
+        """The unit's card for GET /api/units/{unit_id}; 404 when no level holds the id."""
         at = [lv for lv in self.levels if (lv, uid) in self.rows]
         if not at:
             raise HTTPException(404, detail=f"no unit with id {uid!r} at any level")
@@ -324,7 +331,7 @@ class FrameIndex:
                                             f"it exists at {_levels_text(at)}")
         r = self.rows[(level, uid)]
         ancestors = []
-        seen = {(level, uid)}
+        seen = {(level, uid)}        # a parent-id cycle in a bad frame must not loop forever
         lev, pid = level, r["parent_id"]
         while lev > 0 and pid is not None and (lev - 1, pid) in self.rows and (lev - 1, pid) not in seen:
             p = self.rows[(lev - 1, pid)]
@@ -371,6 +378,7 @@ class HostGuard:
                 if k == b"host":
                     host = v.decode("latin-1")
                     break
+            # Drop the port; an IPv6 literal ("[::1]:8750") is kept whole, so it is refused.
             name = host.rsplit(":", 1)[0] if not host.startswith("[") else host
             if name.lower() not in self.allowed:
                 resp = JSONResponse({"detail": f"refused: Host {host!r} is not one of "
@@ -394,8 +402,9 @@ class WriteGuard:
         self.max_body = max_body
 
     def refusal(self, scope) -> tuple[int, str] | None:
+        """(status, message) when the request is refused, else None."""
         h = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-        server = scope.get("server")
+        server = scope.get("server")     # (host, port) bound; the port makes our own Origin
         own = {f"http://{name}:{server[1]}" for name in ALLOWED_HOSTS} if server else set()
         origin = h.get("origin")
         if origin is not None and origin.lower() not in own:
@@ -403,7 +412,7 @@ class WriteGuard:
         if h.get("x-anora") != "1":
             return 403, "refused: a change needs the header X-Anora: 1"
         length = h.get("content-length")
-        if length is None:
+        if length is None:       # chunked bodies are refused (no size to check); no body at all is fine
             return (411, "refused: a body must state its Content-Length") if "transfer-encoding" in h else None
         if not length.isdigit():
             return 400, f"refused: Content-Length {length!r}"
@@ -465,20 +474,24 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
     from anora.ingest import recipe as rc
     from anora.ingest.table import IngestError, safe_filename
 
+    # Recipes, matches/<key>.tsv and layers are read, changed and rewritten: one writer at a time.
     write_lock = threading.Lock()
 
     def need_project():
+        """The project, or 404 when a bare frame folder is served."""
         if proj is None:
             raise HTTPException(404, detail="datasets belong to a project; this server is serving a frame folder")
         return proj
 
     def need_dataset(key: str):
+        """The dataset's recipe, or 404 naming why it cannot be read."""
         try:
             return rc.read_recipe(need_project(), key)
         except IngestError as e:
             raise HTTPException(404, detail=str(e)) from None
 
     def guarded(fn, *args, **kwargs):
+        """fn(...) under the write lock, a project error turned into 400 with its message."""
         with write_lock:
             try:
                 return fn(*args, **kwargs)
@@ -486,12 +499,14 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
                 raise HTTPException(400, detail=str(e)) from None
 
     def table(res) -> dict:
+        """An import's result as the page's match table shows it."""
         return {"key": res.recipe.key, "rows": res.rows, "unresolved": len(res.unresolved), "checks": res.checks,
                 "failed": res.failed, "layer": res.layer is not None, "left_out": res.left_out,
                 "dropped": res.dropped}
 
     @app.get("/api/datasets")
     def datasets(request: Request):
+        """Every recipe with its match counts and checks."""
         p = need_project()
         listed = guarded(lambda: [rc.describe(p, k) for k in rc.list_keys(p)])      # a broken recipe: 400 naming it
         return tagged_response(request, json_tagged(listed),
@@ -499,6 +514,7 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
 
     @app.get("/api/layers/{key}/{column}")
     def layer(key: str, column: str, level: int, request: Request):
+        """{unit_id: value or null} for one imported column, over every unit at its level."""
         r = need_dataset(key)
         if level != r.level:
             raise HTTPException(404, detail=f"dataset {key} is at level {r.level}, not {level}")
@@ -515,16 +531,18 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
 
     @app.post("/api/datasets/{key}/match")
     def match(key: str, body: Annotated[dict, Body()]):
+        """Import a dataset (a new upload, or its own file again) and return the match table."""
         p = need_project()
         sha, filename = body.get("sha256"), body.get("filename")
         if sha is not None:
+            # An upload is stored as <sha256><ext>; the strict hash keeps the path inside uploads_dir.
             if not isinstance(sha, str) or not SHA256_RE.match(sha) or not filename:
                 raise HTTPException(400, detail="sha256 must be an upload's 64-character hash, with its filename")
             name = guarded(safe_filename, str(filename))
             path = p.uploads_dir / f"{sha}{Path(name).suffix.lower()}"
             if not path.is_file():
                 raise HTTPException(404, detail=f"no upload {sha} with the extension of {name!r}")
-        else:
+        else:        # the dataset's own file, refused unless it still has the recorded SHA-256
             r = need_dataset(key)
             name, path = r.file, guarded(rc.pinned, p, rc.source_path(p, r), r.sha256, f"dataset {key}")
         try:
@@ -539,6 +557,7 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
 
     @app.put("/api/datasets/{key}/verdicts")
     def verdicts(key: str, body: Annotated[dict, Body()]):
+        """Save a person's verdicts (confirm a unit, or null to reject); the rows and how many are left."""
         p = need_project()
         need_dataset(key)
         items = body.get("verdicts")
@@ -546,7 +565,7 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
                                                   for v in items):
             raise HTTPException(400, detail="verdicts must be a list of {source_key, source_parent, unit_id} "
                                             "(unit_id null rejects the key)")
-        left = None
+        left = None      # the unresolved count after the last verdict is the one reported
         for v in items:
             unit = v["unit_id"]
             parent = v.get("source_parent")
@@ -556,9 +575,10 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
 
     @app.post("/api/datasets/{key}/import")
     def import_(key: str):
+        """Replay the recipe with the saved verdicts; the match table and checks."""
         need_dataset(key)
         res = guarded(rc.replay, proj, key)
-        if res.layer is not None:
+        if res.layer is not None:        # tell `anora rebuild` this step is up to date
             graph.note_built(proj, f"dataset:{key}")
         return JSONResponse(jsonable_encoder(table(res)))
 
@@ -605,6 +625,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
     cache = jb.ContextCache(proj.folder) if proj is not None else None
 
     def context():
+        """(a copy of the Context, the codebook); 404 for a frame folder, 400 when the data is unreadable."""
         if cache is None:
             raise HTTPException(404, detail="conjectures belong to a project; this server is serving a frame folder")
         try:
@@ -613,13 +634,15 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
             raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
 
     def spec_of(body) -> dict:
+        """The body as a spec dict; 422 like any other refused spec."""
         if not isinstance(body, dict):
             raise HTTPException(422, detail="not a conjecture spec")
         return body
 
     def entry(id_: str) -> dict:
-        context()
-        key = parse_id(id_)
+        """The log entry for a test id from the URL, or 404."""
+        context()        # 404 first when there is no project (proj is None below)
+        key = parse_id(id_)      # "rauf-3" stays a string, "12" (a v1 id) becomes an int; junk is None
         hit = None if key is None else next((e for e in read_log(proj.folder) if e.get("id") == key), None)
         if hit is None:
             raise HTTPException(404, detail=f"no test #{id_} in the log")
@@ -641,10 +664,11 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
 
     @app.get("/api/variables")
     def variables(request: Request):
+        """What the conjecture form offers: the unit levels, every variable, groups and transforms."""
         ctx, codebook = context()
         keys = resolve_level_keys({lv: n for lv, n in index.frame.level_names.items()},
                                   jb.settings(proj.folder)["level_keys"])
-        level_of = {k: lv for lv, k in keys.items()}
+        level_of = {k: lv for lv, k in keys.items()}     # a Context unit key -> its frame level
         vs = sorted(ctx.variables.values(), key=lambda v: (v.label.lower(), v.key))
         body = {
             "units": [{"key": u, "name": ctx.unit1[u], "plural": ctx.unitn[u], "n": len(ctx.tables[u]),
@@ -659,11 +683,13 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
 
     @app.post("/api/conjectures/check")
     def check(body: Annotated[Any, Body()]):
+        """The form's live check: the refusal message or null, nothing run or logged."""
         ctx, _ = context()
         return {"refused": valid_spec(ctx, body)}
 
     @app.post("/api/conjectures")
     def conjecture(body: Annotated[Any, Body()]):
+        """Queue a test of the spec; 422 with the reason when it is refused before it is queued."""
         spec = spec_of(body)
         ctx, _ = context()
         msg = valid_spec(ctx, spec)
@@ -673,9 +699,10 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
             raise HTTPException(422, detail=msg)
 
         def work():
+            """Run and log the test in the worker, on the data as it is when the job starts."""
             c, _ = cache.get()
             e = run_and_log(proj.folder, c, spec)
-            if "refused" in e:
+            if "refused" in e:       # refused at run time: the job fails with the message
                 raise ValueError(e["refused"])
             return {"id": e["id"], "error": e.get("error")}
 
@@ -683,6 +710,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
 
     @app.get("/api/jobs/{job_id}")
     def job(job_id: str):
+        """A job's state, from either queue, so the page polls one URL."""
         j = tests.status(job_id) or runs.status(job_id)
         if j is None:
             raise HTTPException(404, detail=f"no job {job_id!r} (jobs are kept until the server stops)")
@@ -690,9 +718,10 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
 
     @app.get("/api/analyses")
     def analyses(request: Request):
+        """The log for the Log view, each entry annotated, with the chain's state."""
         ctx, codebook = context()
         log = read_log(proj.folder)
-        b = bh(log)
+        b = bh(log)      # over the whole log, hidden tests included, so hiding cannot lower a p
         views = [jb.entry_view(proj.folder, ctx, codebook, e, b["adjusted"]) for e in log]
         prereg.annotate(proj.folder, views)          # plan_status: planned, deviation, exploratory, pre-seal
         rounds.annotate(proj.folder, views)          # round: the referee round a test was run in, or None
@@ -702,6 +731,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
 
     @app.post("/api/analyses/{id_}/hide")
     def hide(id_: str, body: Annotated[dict | None, Body()] = None):
+        """Hide a test from the list or show it again (an appended event; the test stays counted)."""
         context()
         hidden = (body or {}).get("hidden", True)
         if not isinstance(hidden, bool):
@@ -710,10 +740,11 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
             e = set_hidden(proj.folder, parse_id(id_), hidden)
         except KeyError:
             raise HTTPException(404, detail=f"no test #{id_} in the log") from None
-        return {"id": e["id"], "hidden": bool(e.get("cleared"))}
+        return {"id": e["id"], "hidden": bool(e.get("cleared"))}     # the entry's view calls it "cleared"
 
     @app.get("/api/analyses/{id_}/code/{lang}")
     def code(id_: str, lang: str, download: bool = False):
+        """The test's generated Stata, R or Python as text, or as a file with ?download=1."""
         gen = {"stata": stata_code, "r": r_code, "python": python_code}.get(lang)
         if gen is None:
             raise HTTPException(404, detail=f"no code in {lang!r}; the languages are stata, r and python")
@@ -723,6 +754,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
 
     @app.get("/api/tools")
     def tools():
+        """Which of Stata, R and Python can run the generated code here, and where Anora looked."""
         from anora.codegen.runlocal import r_missing
         stata, rscript = jb.program("stata"), jb.program("r")
         r_packages = ["sandwich", "lmtest"]   # what r_code loads
@@ -743,6 +775,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
 
     @app.post("/api/analyses/{id_}/run/{lang}")
     def run(id_: str, lang: str):
+        """Queue a local run of the generated code, compared with the logged estimates."""
         if lang not in jb.LANGS:
             raise HTTPException(404, detail=f"cannot run {lang!r}; the languages are stata, r and python")
         e, ctx = runnable(id_)
@@ -785,6 +818,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
 
     @asynccontextmanager
     async def lifespan(_app):
+        """On shutdown, stop the job queues so a queued test or run does not outlive the server."""
         yield
         for stop in stops:
             stop()
@@ -797,11 +831,13 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     app.add_middleware(HostGuard)          # added last, so it runs first
 
     def need_level(level: int) -> None:
+        """404 naming the levels there are, for a level the frame does not have."""
         if level not in index.levels:
             raise HTTPException(404, detail=f"no level {level}; the levels are "
                                             f"{', '.join(str(lv) for lv in index.levels)}")
 
     def json_tagged(obj) -> tuple[bytes, str]:
+        """obj as JSON bytes with their ETag; passed to the route modules that cache responses."""
         return _tagged(_json_bytes(jsonable_encoder(obj)))
 
     level0 = index.by_level.get(0, [])
@@ -811,6 +847,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
         country_name = level0[0]["name"] if len(level0) == 1 else None
 
     def project_body() -> dict:
+        """The body of GET /api/project (see the module's docstring)."""
         bounds = frame.units.loc[frame.units["level"] == 0].total_bounds
         return {
             "meta": meta,
@@ -833,11 +870,13 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
 
     @app.get("/api/project")
     def project(request: Request):
+        """The frame's metadata, levels, grid, bounds, study area and boundary sources."""
         return tagged_response(request, cache.get("project", lambda: json_tagged(project_body())),
                                "application/json")
 
     @app.get("/api/levels/{level}/units")
     def level_units(level: int, request: Request):
+        """Every unit at a level, attributes only (no geometry)."""
         need_level(level)
         keys = ("unit_id", "name", "name_alt", "parent_id", "area_km2")
         tagged = cache.get(f"units:{level}",
@@ -845,6 +884,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
         return tagged_response(request, tagged, "application/json")
 
     def geometry_bytes(level: int) -> bytes:
+        """The level's GeoJSON: the file built by `anora frame build` when fresh, else simplified now."""
         built = fresh_display(frame_dir, level, frame_dir / FILES["units"])
         if built is not None:
             return built.read_bytes()
@@ -852,11 +892,13 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
 
     @app.get("/api/levels/{level}/geometry")
     def level_geometry(level: int, request: Request):
+        """The level's GeoJSON for the map, cached in memory after the first request."""
         need_level(level)
         tagged = cache.get(f"geometry:{level}", lambda: _tagged(geometry_bytes(level)))
         return tagged_response(request, tagged, "application/geo+json")
 
     def grid_bytes() -> bytes:
+        """The grid as parallel arrays (cells, the unit at each level, nearest-assigned flags): compact."""
         cw = frame.crosswalk
         units = {f"l{lv}": [_s(v) for v in cw[f"unit_id_l{lv}"]]
                  for lv in index.levels if f"unit_id_l{lv}" in cw.columns}
@@ -869,6 +911,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
 
     @app.get("/api/grid")
     def grid(request: Request):
+        """Cell ids and the unit holding each one, as parallel arrays."""
         return tagged_response(request, cache.get("grid", lambda: _tagged(grid_bytes())), "application/json")
 
     @app.get("/api/units/{unit_id}")
@@ -882,6 +925,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
         return tagged_response(request, json_tagged(index.card(unit_id, level)), "application/json")
 
     def checks_body() -> dict:
+        """The seven frame checks: the build's file when fresh, else run now (over a minute on India)."""
         rows, why_not = checks_from_file(checks_path, frame_dir)
         if rows is not None:
             return {"source": "file", "rows": rows, "note": None}
@@ -889,9 +933,11 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
 
     @app.get("/api/checks")
     def checks(request: Request):
+        """The frame checks, computed or read once per server."""
         return tagged_response(request, cache.get("checks", lambda: json_tagged(checks_body())),
                                "application/json")
 
+    # Serving a frame folder, the project-only modules get None (export and paper get the folder) and 404.
     add_dataset_routes(app, proj, index, json_tagged)
     add_ingest_routes(app, proj, index)
     stops.extend(add_analysis_routes(app, proj, index, json_tagged))
@@ -910,6 +956,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     else:
         @app.get("/", response_class=HTMLResponse)
         def not_built():
+            """A page saying how to build the front end."""
             return NOT_BUILT_PAGE
 
     return app
@@ -925,7 +972,7 @@ def serve(path, host: str = "127.0.0.1", port: int = DEFAULT_PORT, open_browser:
         raise ValueError(f"the server binds 127.0.0.1 only; got host {host!r}")
     app = create_app(Path(path), web_dist)
     url = f"http://127.0.0.1:{port}/"
-    if open_browser:
+    if open_browser:     # a second's delay, so uvicorn is listening before the browser asks
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     print(f"Anora: serving {Path(path)} at {url} (Ctrl+C stops it)", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

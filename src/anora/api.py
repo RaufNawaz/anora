@@ -46,7 +46,7 @@ def _cli(argv: list[str]) -> int:
     into exit code 2). Returns the command's exit code."""
     try:
         args = cli.build_parser().parse_args(argv)
-    except SystemExit as e:
+    except SystemExit as e:             # argparse exits on bad arguments; a notebook must not
         raise ValueError(f"anora {' '.join(argv)}: bad arguments (see the message above)") from e
     return int(args.func(args))
 
@@ -67,6 +67,7 @@ def new_project(path, country: str, provider: str | None = None, *, h3: int | No
     here) and write anora.toml, sources.tsv and .gitignore. `levels`: provider "local" only, the CLI's
     `path:id_column:name_column[:parent_column]` mappings, coarsest first."""
     argv = ["new", str(path), "--country", country]
+    # Built as the shell would type it, so cmd_new parses and checks it exactly as for `anora new`.
     for flag, v in (("--provider", provider), ("--h3", h3), ("--cap", cap), ("--study-area-note", study_area_note),
                     ("--study-area-label", study_area_label), ("--country-name", country_name),
                     ("--licence", licence), ("--publisher", publisher)):
@@ -88,9 +89,11 @@ class Project:
     """One project folder. anora.toml is read again by every call, as each `anora` command does."""
 
     def __init__(self, folder: Path):
+        """Hold the folder only; open_project() is the checked way in."""
         self.folder = Path(folder)
 
     def __repr__(self) -> str:
+        """The folder, for a notebook's echo."""
         return f"anora.Project({str(self.folder)!r})"
 
     @property
@@ -99,6 +102,7 @@ class Project:
         return proj.load(self.folder)
 
     def _cache(self):
+        """The folder's ContextCache; .get() gives (Context, codebook), a copy each call."""
         from anora.analysis import jobs as jb
         return jb.ContextCache(self.folder)      # shared per folder; rebuilt when a layer or recipe changes
 
@@ -107,7 +111,7 @@ class Project:
     def frame_build(self) -> list[dict]:
         """`anora frame build`: fetch what is missing, write build/frame/ (with the display geometry)
         and checks/frame.csv. Returns the checks; with a FAIL the frame is still written, to inspect."""
-        _cli(["frame", "build", "--project", str(self.folder)])
+        _cli(["frame", "build", "--project", str(self.folder)])     # exit 1 on a FAIL; the checks say which
         return self.checks()
 
     def rebuild(self) -> bool:
@@ -163,12 +167,14 @@ class Project:
 
     @staticmethod
     def _file(path) -> Path:
+        """path as a Path, FileNotFoundError before any import writes a thing when it is missing."""
         path = Path(path)
         if not path.is_file():
             raise FileNotFoundError(f"{path} does not exist")
         return path
 
     def _key(self, name: str | None, path: Path) -> str:
+        """The dataset key: name as given, else the file name made safe, as `anora data add` derives it."""
         from anora.ingest.table import dataset_key
         return name or dataset_key(path.name)
 
@@ -315,12 +321,13 @@ class Project:
         spec = statement if isinstance(statement, dict) else self._spec(
             ctx, statement, outcome, x, signs, controls, unit, model, se, fe, exposure, weights, k, perms, mperms, seed)
         msg = valid_spec(ctx, spec)
+        # The page also requires the statement; valid_spec does not, so it is checked here as the page does.
         if msg is None and not (isinstance(spec.get("statement"), str) and spec["statement"].strip()):
             msg = "Write the conjecture in words first: it is saved with the test."
         if msg is not None:
             raise Refused(msg)
         e = run_and_log(self.folder, ctx, spec)
-        if "refused" in e:
+        if "refused" in e:                # run_and_log validates again; nothing was logged then
             raise Refused(e["refused"])
         return e
 
@@ -329,15 +336,17 @@ class Project:
               seed) -> dict:
         """The page's blankSpec filled in, then its specOf (web/src/Conjecture.tsx), keys in its order."""
         def term(v):
+            """A key or (key, transform) as the page's {"key", "tf"} term."""
             key, tf = (v, "none") if isinstance(v, str) else v
             return {"key": key, "tf": tf}
 
-        xs = [x] if isinstance(x, (str, tuple)) else list(x or [])
-        sg = list(signs or [])
+        xs = [x] if isinstance(x, (str, tuple)) else list(x or [])    # a tuple is one (key, transform)
+        sg = list(signs or [])                  # "+-" splits into one sign per character
         if len(sg) != len(xs):
             raise Refused(f"{len(xs)} explanatory variables but {len(sg)} expected signs (+, - or 0 each)")
         unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
-        cl = se.startswith("cl_") if se else False
+        cl = se.startswith("cl_") if se else False      # Poisson keeps a "cl_<level>" se, else robust
+        # As specOf: exposure only for Poisson, and hexagons always on H3 neighbours.
         return {
             "statement": str(statement or "").strip(), "unit": unit, "y": None if outcome is None else term(outcome),
             "x": [{**term(v), "sign": s} for v, s in zip(xs, sg)], "c": [term(v) for v in controls], "model": model,
@@ -382,6 +391,7 @@ class Project:
         ctx, _ = self._cache().get()
         (kx, tx), (ky, ty) = [((v, "none") if isinstance(v, str) or v is None else tuple(v)) for v in (x, y)]
         cs = [(v, "none") if isinstance(v, str) else tuple(v) for v in controls]
+        # A sealed plan blinds its outcomes; a composite could hide one, so any blinding refuses it too.
         blind = set(pr.state(self.folder)["blinded"])
         asked = {kx, ky} | {k for k, _ in cs}
         hit = sorted(asked & blind) or (["a composite"] if blind and "composite" in asked else [])
@@ -445,6 +455,7 @@ class Project:
             raise Refused(str(e)) from None
 
     def _open_keys(self, what: str, keys, unit: str | None, *args) -> dict:
+        """explore.<what>(ctx, unit, keys, *args) unless the plan blinds a key; its errors as Refused."""
         from anora.analysis import explore as ex
         from anora.analysis import prereg as pr
         ctx, _ = self._cache().get()
@@ -496,6 +507,7 @@ class Project:
             raise Refused(str(e)) from None
 
     def _entry(self, id_: int | str) -> dict:
+        """The logged entry with that id, its events folded in; KeyError when there is none."""
         from anora.analysis.log import parse_id
         key = parse_id(id_)            # "12" is the v1 id 12; "rauf-3" an author's
         e = None if key is None else next((x for x in self.log() if x.get("id") == key), None)
@@ -510,6 +522,7 @@ class Project:
         ctx, _ = self._cache().get()
         if e.get("error"):
             raise Refused(f"test #{id_} did not run ({e['error']}), so it has no code")
+        # A refit on changed data would not be the logged test; dataId hashes the layers it ran on.
         if jb.current_data_id(self.folder, ctx, e["spec"]) != e.get("dataId"):
             raise Refused(f"the data changed since test #{id_} was run; run it again first")
         return e, ctx
@@ -520,6 +533,7 @@ class Project:
         from anora.analysis import prereg as pr
         from anora.server.plan_routes import _keys
         e, ctx = self._current(id_)
+        # _keys is the server's blinding guard's own reader, so both refuse the same tests.
         hit = sorted(_keys(e["spec"]) & set(pr.state(self.folder)["blinded"]))
         if hit:
             raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
@@ -528,6 +542,8 @@ class Project:
     def _check(self, id_: int | str, name: str, *args):
         """Run the on-demand check more.<name>(ctx, e, *args) on test id_, its ValueError a Refused (the shared
         body of the per-test methods below)."""
+        # A new on-demand check also goes in anora/analysis/more.py, anora/server/analysis_more.py,
+        # anora/server/plan_routes.py (its blinding list), web/src/api.ts, ResultExtras.tsx, docs/API.md.
         from anora.analysis import more
         e, ctx = self._open(id_)
         try:
@@ -538,7 +554,7 @@ class Project:
     def lm(self, id_: int | str) -> dict:
         """The LM tests for a spatial lag or error process after an OLS test (GET /api/analyses/{id}/lm)."""
         from anora.analysis import more
-        try:
+        try:                                # reversed: _open gives (e, ctx), the *_of take (ctx, e)
             return more.lm_of(*reversed(self._open(id_)))
         except ValueError as err:
             raise Refused(str(err)) from None
@@ -645,7 +661,7 @@ class Project:
         tests that it lies inside ±bound (GET /api/analyses/{id}/compare?with=)."""
         from anora.analysis import more
         e, ctx = self._open(id_)
-        o, _ = self._open(other)
+        o, _ = self._open(other)            # the other test is refused on the same grounds
         try:
             return more.compare_of(ctx, e, o, int(x), float(std))
         except ValueError as err:
@@ -712,7 +728,7 @@ class Project:
         from anora.analysis import more
         from anora.analysis import prereg as pr
         e, ctx = self._open(id_)
-        blinded = set(pr.state(self.folder)["blinded"])
+        blinded = set(pr.state(self.folder)["blinded"])     # by is outside the spec; _open missed it
         if blinded and (by in blinded or by == "composite"):
             raise Refused(f"{by} is blinded by the plan until it is sealed")
         try:
@@ -744,7 +760,7 @@ class Project:
         from anora.analysis import prereg as pr
         zs = [k for k in z.split(",") if k] if isinstance(z, str) else [str(k) for k in z]
         e, ctx = self._open(id_)
-        blinded = set(pr.state(self.folder)["blinded"])
+        blinded = set(pr.state(self.folder)["blinded"])     # the instruments are not in the spec either
         hit = sorted(set(zs) & blinded) or (["a composite"] if blinded and "composite" in zs else [])
         if hit:
             raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
@@ -781,7 +797,7 @@ class Project:
         if gen is None:
             raise ValueError(f"no code in {lang!r}; the languages are stata, r and python")
         e, ctx = self._current(id_)
-        if e["spec"].get("composite"):
+        if e["spec"].get("composite"):      # the generators read "composite" from ctx; register it first
             ensure_composite(ctx, e["spec"]["composite"], e["spec"]["unit"])
         return gen(ctx, e)
 
@@ -810,6 +826,7 @@ class Project:
             if name not in dims or not isinstance(v, bool):
                 raise ValueError(f"{name}={v!r}: the choices are {', '.join(dims)}, each True or False")
             dims[name] = v
+        # bool is an int to isinstance; True must not pass as x=1.
         if isinstance(x, bool) or not isinstance(x, int) or not 0 <= x < len(e["spec"]["x"]):
             raise ValueError(f"x must be the index of an explanatory variable, 0 to {len(e['spec']['x']) - 1}")
         c = more.curve(ctx, e, dims, x)

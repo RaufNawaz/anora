@@ -35,10 +35,12 @@ class RoundState(RoundError):
 
 
 def _key(id_) -> str:
+    """A test id as a dict key that keeps its type: 1 and "1" are different ids."""
     return json.dumps(id_)
 
 
 def _lines(project_dir) -> list[dict]:
+    """The log's lines after the header; a v1 log has no events, so no rounds."""
     raw = _raw(Path(project_dir) / LOG)
     return raw[1:] if _is_v2(raw) else []
 
@@ -57,7 +59,7 @@ def state(project_dir) -> dict:
                                "closed": None, "tests": [], "requests": []}
         elif ev == "round-closed" and o.get("round") in rounds:
             rounds[o["round"]]["closed"] = o["ts"]
-            current = None if current == o["round"] else current
+            current = None if current == o["round"] else current  # closing an older round leaves the open one
         elif ev == "round-request" and o.get("round") in rounds:
             q = {"id": o["request"], "text": o.get("text", ""), "ts": o["ts"], "by": o["by"], "answers": []}
             rounds[o["round"]]["requests"].append(q)
@@ -65,12 +67,14 @@ def state(project_dir) -> dict:
         elif ev == "round-answer" and o.get("request") in reqs:
             reqs[o["request"]]["answers"].append({"tests": o.get("tests", []), "note": o.get("note", ""),
                                                   "ts": o["ts"], "by": o["by"]})
+        # A test logged while a round is open belongs to that round's family.
         elif o.get("type", "test") == "test" and current is not None:
             rounds[current]["tests"].append(o.get("id"))
     return {"rounds": list(rounds.values()), "open": current}
 
 
 def _round(st: dict, rid: str | None) -> dict:
+    """Round rid from state(), or the open one when rid is None; RoundState when none is open."""
     rid = rid or st["open"]
     if rid is None:
         raise RoundState("no round is open: `anora round open --title ...` first")
@@ -81,6 +85,7 @@ def _round(st: dict, rid: str | None) -> dict:
 
 
 def open_round(project_dir, title: str) -> dict:
+    """Open the next round, R<n>; RoundState while another is open. Returns the event line."""
     if not isinstance(title, str) or not title.strip():
         raise RoundError("name the round (--title), e.g. \"Referee 2, first round\"")
     st = state(project_dir)
@@ -91,6 +96,7 @@ def open_round(project_dir, title: str) -> dict:
 
 
 def close_round(project_dir) -> dict:
+    """Close the open round. Returns the event line."""
     r = _round(state(project_dir), None)
     return append_event(project_dir, {"event": "round-closed", "round": r["id"]})
 

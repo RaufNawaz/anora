@@ -78,16 +78,21 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         safe_filename,
         sheet_names,
     )
+
+    # Imported here, not at the top: app.py imports this module, so a top-level import would be circular.
     from anora.server.app import _f, _json_bytes, etag_of, tagged_response
 
+    # One writer at a time among these routes (app.py's dataset routes hold a lock of their own).
     write_lock = threading.Lock()
 
     def need_project():
+        """The project, or 404 when a bare frame folder is served."""
         if proj is None:
             raise HTTPException(404, detail="datasets belong to a project; this server is serving a frame folder")
         return proj
 
     def guarded(fn, *args, **kwargs):
+        """fn(...) under the write lock, a format or project error turned into 400 with its message."""
         with write_lock:
             try:
                 return fn(*args, **kwargs)
@@ -97,6 +102,7 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
                 raise HTTPException(400, detail=str(e)) from None
 
     def upload_path(sha, filename, what="") -> tuple[str, Path]:
+        """(safe name, path) of an earlier upload; the strict hex check keeps the path inside uploads_dir."""
         if not isinstance(sha, str) or len(sha) != SHA256_LEN or any(c not in "0123456789abcdef" for c in sha) \
                 or not filename:
             raise HTTPException(400, detail=f"{what}sha256 must be an upload's 64-character hash, with its filename")
@@ -110,6 +116,7 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         return name, path
 
     def describe_file(path: Path, name: str, sheet: str | None) -> dict:
+        """The upload's preview: kind, format, and columns and first rows, sheets, layers or raster facts."""
         kind, fmt = detect_kind(name)
         out = {"format": fmt, "kind": kind, "columns": [], "rows": [], "n_rows": 0, "sheets": None, "sheet": None,
                "layers": None, "crs": None, "raster": None}
@@ -120,6 +127,7 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
             gdf = interpolate.read_polygons(path, name)
             df = pd.DataFrame(gdf.drop(columns="geometry"))
             out.update(layers=interpolate.layers_of(path), crs=gdf.crs.to_string() if gdf.crs is not None else None)
+            # The extension cannot tell lines from polygons; only the geometries can.
             if len(gdf) and gdf.geom_type.isin(["LineString", "MultiLineString"]).all():
                 out["kind"] = "lines"
         else:
@@ -131,16 +139,18 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         return out
 
     async def upload(request: Request):
+        """Store the raw body as uploads/<sha256><ext> and return its preview (POST /api/datasets)."""
         p = need_project()
         filename = request.query_params.get("filename")
         if not filename:
             raise HTTPException(400, detail="give the file's name: ?filename=NAME")
         try:
             name = safe_filename(filename)
-            detect_kind(name)
+            detect_kind(name)  # refuse an unknown extension before reading the body
         except IngestError as e:
             raise HTTPException(400, detail=str(e)) from None
         p.uploads_dir.mkdir(parents=True, exist_ok=True)
+        # Streamed to a part file beside its destination: os.replace is atomic, the body never in memory.
         fd, tmp = tempfile.mkstemp(dir=p.uploads_dir, suffix=".part")
         h, size = hashlib.sha256(), 0
         try:
@@ -151,11 +161,12 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
                     size += len(chunk)
             if size == 0:
                 raise HTTPException(400, detail="the upload is empty")
-            dest = p.uploads_dir / f"{h.hexdigest()}{Path(name).suffix.lower()}"
+            dest = p.uploads_dir / f"{h.hexdigest()}{Path(name).suffix.lower()}"  # named by content
             os.replace(tmp, dest)
         finally:
-            Path(tmp).unlink(missing_ok=True)
+            Path(tmp).unlink(missing_ok=True)  # removes the part file after a failure
         try:
+            # Reading a large table or raster blocks: off the event loop.
             body = await run_in_threadpool(describe_file, dest, name, request.query_params.get("sheet"))
         except FormatError as e:
             raise HTTPException(400, detail=str(e)) from None
@@ -164,15 +175,18 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         return JSONResponse(jsonable_encoder({"filename": name, "sha256": h.hexdigest(), "size": size,
                                               "key": dataset_key(name), **body}))
 
+    # A plain Starlette route: the handler reads the body as a stream, which FastAPI would not parse.
     app.router.routes.append(Route("/api/datasets", upload, methods=["POST"]))
 
     def result(res) -> dict:
+        """An import's result as the page shows it, with the codebook rows."""
         r = res.recipe
         return {"key": r.key, "kind": r.kind, "rows": res.rows, "unresolved": len(res.unresolved),
                 "checks": res.checks, "failed": res.failed, "layer": res.layer is not None,
                 "left_out": res.left_out, "dropped": res.dropped, "columns": r.columns}
 
     def second_file(body: dict, role: str, r) -> tuple[str | None, Path | None]:
+        """A second file (raster weights, polygons): a new upload, else the recipe's, else (None, None)."""
         if body.get(f"{role}_sha256") is not None:
             return upload_path(body[f"{role}_sha256"], body.get(f"{role}_filename"), f"{role}_")
         if r is not None and r.options.get(f"{role}_file"):
@@ -180,6 +194,7 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         return None, None
 
     def as_list(v, what: str) -> list[str]:
+        """A list of column names from the body ([] when absent), or 400."""
         if v is None:
             return []
         if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
@@ -188,11 +203,12 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
 
     @app.post("/api/datasets/{key}/add")
     def add(key: str, body: Annotated[dict, Body()]):
+        """Import a dataset of any kind; its checks, or the match table for a table or bridged file."""
         p = need_project()
         kind = body.get("kind")
         if kind not in rc.KINDS:
             raise HTTPException(400, detail=f"kind must be one of {', '.join(rc.KINDS)}")
-        old = rc.read_recipe(p, key) if rc.recipe_path(p, key).is_file() else None
+        old = rc.read_recipe(p, key) if rc.recipe_path(p, key).is_file() else None  # re-adding
         if body.get("sha256") is not None:
             name, path = upload_path(body["sha256"], body.get("filename"))
         elif old is not None:
@@ -235,7 +251,7 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
                               extensive=as_list(body.get("extensive"), "extensive"),
                               intensive=as_list(body.get("intensive"), "intensive"), polygons=ppath,
                               polygons_filename=pname, layer=body.get("layer") or None, filename=name, sheet=sheet)
-        except (KeyError, TypeError, ValueError) as e:
+        except (KeyError, TypeError, ValueError) as e:  # a missing or malformed field: 400 naming it
             raise HTTPException(400, detail=f"a {kind} import needs {e}: see the request's fields") from None
         if res.layer is not None:
             graph.note_built(p, f"dataset:{key}")
@@ -243,6 +259,7 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
 
     @app.get("/api/datasets/{key}/layer/{column}")
     def layer(key: str, column: str, level: str, request: Request):
+        """{id: value or null} for one column over every unit at a level, or every hexagon (level=hex)."""
         p = need_project()
         try:
             r = rc.read_recipe(p, key)
@@ -250,6 +267,7 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
             raise HTTPException(404, detail=str(e)) from None
         if column not in r.column_names:
             raise HTTPException(404, detail=f"dataset {key} has no column {column!r}; it has {', '.join(r.column_names)}")
+        # level is a str in the signature so that "hex" can be asked for.
         if level == HEX:
             ids = [str(c) for c in index.frame.crosswalk["h3_id"]]
         else:
