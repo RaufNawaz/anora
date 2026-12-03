@@ -220,3 +220,7 @@ def test_refusals():
     everyone = [[j for j in range(n) if j != i] for i in range(n)]
     with pytest.raises(ValueError, match="not identified"):
         gm_lag(np.arange(n, dtype=float), X[:, :1], everyone)        # the constant alone has no lag to use
+    ring = [[(i - 1) % n, (i + 1) % n] for i in range(n)]
+    for f in (ml_lag, ml_error, ml_sac):                               # zero residuals: the likelihood is unbounded
+        with pytest.raises(ValueError, match="exact"):
+            f(X @ [1.0, 2.0], X, ring)
