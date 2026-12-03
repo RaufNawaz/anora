@@ -134,6 +134,7 @@ class UsageError(Exception):
 # --------------------------------------------------------------------------- output
 
 def _colour_on(stream) -> bool:
+    """Colour only on a terminal, and never with NO_COLOR set (no-color.org)."""
     return hasattr(stream, "isatty") and stream.isatty() and not os.environ.get("NO_COLOR")
 
 
@@ -141,6 +142,7 @@ _COLOURS = {"pass": "32", "warn": "33", "FAIL": "1;31"}
 
 
 def _result(r: str) -> str:
+    """A check's result padded to 6 columns, coloured on a terminal."""
     code = _COLOURS.get(r)
     if code and _colour_on(sys.stdout):
         return f"\033[{code}m{r:<6}\033[0m"
@@ -148,10 +150,12 @@ def _result(r: str) -> str:
 
 
 def say(msg: str = "") -> None:
+    """Print one line, flushed so progress shows while a long step runs."""
     print(msg, flush=True)
 
 
 def _width() -> int:
+    """The terminal's width held to 60-140 columns, for wrapping."""
     return max(60, min(shutil.get_terminal_size((100, 24)).columns, 140))
 
 
@@ -169,6 +173,7 @@ def checks_table(rows: list[dict]) -> str:
 
 
 def _size(n: int) -> str:
+    """A file size in bytes, KB, MB or GB (1024 each)."""
     for unit in ("bytes", "KB", "MB", "GB"):
         if n < 1024 or unit == "GB":
             return f"{n:,} bytes" if unit == "bytes" else f"{n:,.1f} {unit}"
@@ -177,6 +182,7 @@ def _size(n: int) -> str:
 
 
 def _count(n: int, singular: str) -> str:
+    """"1 file", "2 files": n with the noun in the right number."""
     return f"{n:,} {singular if n == 1 else singular + 's'}"
 
 
@@ -186,6 +192,7 @@ def _named(provider: str, version: str) -> str:
 
 
 def _secs(t: float) -> str:
+    """Seconds to one decimal."""
     return f"{t:.1f} s"
 
 
@@ -207,12 +214,14 @@ def parse_level_spec(text: str):
 
 
 def _iso3(text: str) -> str:
+    """The --country code upper-cased; UsageError unless it is three letters."""
     if not ISO3_RE.match(text.strip()):
         raise UsageError(f"--country {text!r} is not an ISO 3166-1 alpha-3 code (three letters, e.g. IND)")
     return text.strip().upper()
 
 
 def _project(args) -> proj.Project:
+    """The --project folder, else the nearest one at or above the working directory."""
     if args.project is not None:
         return proj.load(Path(args.project))
     return proj.find(Path.cwd())
@@ -238,9 +247,11 @@ def _describe_line(name: str, d: dict) -> list[str]:
 
 
 def _list_providers(country: str, cache: Path) -> None:
+    """Print what OCHA and GADM offer for the country; a failed request is said, not raised."""
     from anora.frame.providers import get_provider
     say(f"Boundary sources for {country}:")
     for name in ("ocha", "gadm"):
+        # GADM can read its levels and counts from a file already downloaded there, not the network.
         p = get_provider(name, cache_dir=cache) if name == "gadm" else get_provider(name)
         try:
             d = p.describe(country)
@@ -252,6 +263,7 @@ def _list_providers(country: str, cache: Path) -> None:
 
 
 def cmd_new(args) -> int:
+    """`anora new`: choose and fetch the boundaries, list the level-0 rows, write the project files."""
     country = _iso3(args.country)
     folder = Path(args.folder)
     if (folder / proj.TOML_NAME).exists():
@@ -352,6 +364,7 @@ def cmd_new(args) -> int:
 # --------------------------------------------------------------------------- frame build / check
 
 def _run_checks_timed(frame) -> list[dict]:
+    """Every frame check in order, each printed with its time."""
     from anora.frame.checks import CHECKS
     rows = []
     for c in CHECKS:
@@ -362,6 +375,7 @@ def _run_checks_timed(frame) -> list[dict]:
 
 
 def _report_checks(p: proj.Project, rows: list[dict], frame_written: bool) -> int:
+    """Write checks/frame.csv and print the table; EXIT_FAIL on any FAIL."""
     from anora.frame.checks import any_failed, write_checks
     path = write_checks(rows, p.checks_path)
     say(f"Checks (written to {path}):")
@@ -379,6 +393,7 @@ def _report_checks(p: proj.Project, rows: list[dict], frame_written: bool) -> in
 
 
 def build_project(p: proj.Project) -> int:
+    """Fetch what is missing, build and write the frame and display geometry, run the checks."""
     from anora.frame.build import build_frame
     from anora.frame.io import FILES, META_FILE, write_frame
     say(f"Project {p.folder}: {p.country_name} ({p.country}), {_named(p.provider, p.provider_version)}, "
@@ -387,7 +402,7 @@ def build_project(p: proj.Project) -> int:
     bs = proj.obtain_boundaries(p, log=lambda m: say("  " + m))
     say(f"  boundaries read in {_secs(time.perf_counter() - t)}: " + "; ".join(
         f"{lv.level} {lv.name} {len(lv.units):,}" for lv in bs.levels))
-    if p.h3_parent_res != p.h3_res - 1:
+    if p.h3_parent_res != p.h3_res - 1:              # anora.toml is editable; the builder assumes one coarser
         raise proj.ProjectError(f"{p.toml_path}: h3_parent_res is {p.h3_parent_res}; the frame builder uses "
                                 f"one coarser than h3_res ({p.h3_res - 1})")
     t = time.perf_counter()
@@ -395,7 +410,7 @@ def build_project(p: proj.Project) -> int:
     say(f"  frame built in {_secs(time.perf_counter() - t)}: {len(frame.units):,} units, "
         f"{_count(len(frame.grid), 'hexagon')}, {_count(len(frame.neighbours), 'neighbour row')}, "
         f"{int(frame.crosswalk['assigned_by_nearest'].sum()):,} assigned to the nearest unit")
-    if frame.crs != p.crs:
+    if frame.crs != p.crs:                           # not the project's boundaries: refuse before writing
         raise proj.ProjectError(f"the projection derived from the boundaries is {frame.crs!r}, but "
                                 f"{proj.TOML_NAME} records {p.crs!r}; the boundaries are not the ones the "
                                 f"project was created from. Nothing was written.")
@@ -426,10 +441,12 @@ def _write_display(frame, p: proj.Project) -> None:
 
 
 def cmd_frame_build(args) -> int:
+    """`anora frame build`."""
     return build_project(_project(args))
 
 
 def cmd_frame_check(args) -> int:
+    """`anora frame check`: the checks again on the frame on disk, nothing rebuilt."""
     from anora.frame.io import META_FILE, read_frame
     p = _project(args)
     if not (p.frame_dir / META_FILE).is_file():
@@ -444,6 +461,7 @@ def cmd_frame_check(args) -> int:
 
 
 def cmd_rebuild(args) -> int:
+    """`anora rebuild [--plan] [--all]`: the stale steps of anora.graph, in build order."""
     from anora import graph
     from anora.ingest import crosswalk as cw
     from anora.ingest import recipe as rc
@@ -462,11 +480,13 @@ def cmd_rebuild(args) -> int:
         _say_stale_tests(p)
         return EXIT_OK
     rec = graph.read_record(p)
+    # graph.record() updates outs, so a later step is stale only if a step it needs came out different.
     outs = {n: (rec.get(n) or {}).get("out") for n in ns}
     code, failed, done, up = EXIT_OK, set(), 0, 0
     say("Rebuild: each step whose inputs or needed steps changed since build/graph.json recorded it"
         + (" (--all: every step)" if args.all else "") + ".")
     for name, node in ns.items():
+        # Not built on a step that FAILed; it counts as failed in turn, so its own dependants skip too.
         blocked = [x for x in node.needs if x in failed]
         if blocked:
             say(f"{name}: not rebuilt: {', '.join(blocked)} failed")
@@ -528,6 +548,7 @@ def _noted(p: proj.Project, name: str, code: int) -> int:
 
 
 def _report_import(p: proj.Project, res, max_shown: int = 50) -> int:
+    """Print an import (kind, matches, unresolved keys), then its checks and layer; the exit code."""
     from anora.ingest import recipe as rc
     r = res.recipe
     if r.kind != "table":
@@ -567,6 +588,7 @@ def _report_import(p: proj.Project, res, max_shown: int = 50) -> int:
 
 
 def _report_checks_and_layer(p: proj.Project, res) -> int:
+    """Print the dataset's checks; EXIT_FAIL (no layer written) on a FAIL."""
     from anora.ingest import recipe as rc
     r = res.recipe
     say(f"Checks (written to {p.relative(rc.checks_path(p, r.key))}):")
@@ -595,10 +617,12 @@ OPTION_DEFAULTS = {"by": "name", "displacement": "none", "max_outside": 0, "stat
 
 
 def _names(text: str | None) -> list[str]:
+    """"a, b," -> ["a", "b"]; None or "" -> []."""
     return [c.strip() for c in text.split(",") if c.strip()] if text else []
 
 
 def _data_kind(args) -> str:
+    """The import kind from the file and options; UsageError for another kind's option or a missing one."""
     from anora.ingest.table import detect_kind
     kind = detect_kind(Path(args.file).name)[0]
     if args.old_boundaries:
@@ -609,6 +633,7 @@ def _data_kind(args) -> str:
         kind = "polygons"
     elif kind == "table" and (args.lat or args.lon):
         kind = "points"
+    # Options of other kinds set away from their defaults; dict.fromkeys drops repeats, keeping order.
     given = list(dict.fromkeys(o for k, opts in KIND_OPTIONS.items() if k != kind for o in opts
                                if o not in KIND_OPTIONS[kind] and getattr(args, o) not in (None, OPTION_DEFAULTS.get(o))))
     if given:
@@ -623,6 +648,7 @@ def _data_kind(args) -> str:
 
 
 def cmd_data_add(args) -> int:
+    """`anora data add FILE ...`: one import of whichever kind _data_kind finds."""
     from anora.ingest import crosswalk, interpolate, lines, points, raster
     from anora.ingest import recipe as rc
     from anora.ingest.table import dataset_key
@@ -631,6 +657,7 @@ def cmd_data_add(args) -> int:
     if not path.is_file():
         raise UsageError(f"{path} does not exist")
     kind = _data_kind(args)
+    # Only a raster's --weights is a file; bridging's is "area" or "population:COL".
     for extra in (args.weights if kind == "raster" else None, args.polygons):
         if extra and not Path(extra).is_file():
             raise UsageError(f"{extra} does not exist")
@@ -675,6 +702,7 @@ def cmd_data_add(args) -> int:
 
 
 def _verdict(args, unit_id: str | None) -> int:
+    """Save one confirm (unit_id) or reject (None); replay the import once no key is unresolved."""
     from anora.ingest import recipe as rc
     p = _project(args)
     row, left = rc.set_verdict(p, args.dataset, args.source_key, unit_id, args.parent)
@@ -689,14 +717,17 @@ def _verdict(args, unit_id: str | None) -> int:
 
 
 def cmd_data_confirm(args) -> int:
+    """`anora data confirm`."""
     return _verdict(args, args.unit_id)
 
 
 def cmd_data_reject(args) -> int:
+    """`anora data reject`."""
     return _verdict(args, None)
 
 
 def cmd_data_list(args) -> int:
+    """`anora data list`: each dataset, its matches, checks and layer."""
     from anora.ingest import recipe as rc
     p = _project(args)
     keys = rc.list_keys(p)
@@ -719,6 +750,7 @@ def cmd_data_list(args) -> int:
 # --------------------------------------------------------------------------- crosswalks
 
 def _report_crosswalk(p: proj.Project, xw, max_shown: int = 50) -> int:
+    """Print a crosswalk's counts, split and merged units and checks; EXIT_FAIL (no .tsv) on a FAIL."""
     from anora.ingest import crosswalk as cw
     m = xw.meta
     level = f"{p.level_names.get(m['level'], '')} (level {m['level']})".strip()
@@ -751,6 +783,7 @@ def _report_crosswalk(p: proj.Project, xw, max_shown: int = 50) -> int:
 
 
 def cmd_crosswalk_add(args) -> int:
+    """`anora crosswalk add`."""
     from anora.ingest import crosswalk as cw
     p = _project(args)
     path = Path(args.file)
@@ -764,6 +797,7 @@ def cmd_crosswalk_add(args) -> int:
 
 
 def cmd_crosswalk_show(args) -> int:
+    """`anora crosswalk show`: EXIT_FAIL while it has never been built."""
     from anora.ingest import crosswalk as cw
     p = _project(args)
     xw = cw.read_crosswalk(p, args.key)
@@ -779,6 +813,7 @@ def cmd_crosswalk_show(args) -> int:
 # --------------------------------------------------------------------------- status
 
 def cmd_status(args) -> int:
+    """`anora status`: configuration, sources, frame files and checks; reads only."""
     import json
 
     from anora.frame.io import FILES, META_FILE
@@ -835,7 +870,7 @@ def cmd_status(args) -> int:
         from anora.frame.checks import read_checks
         try:
             rows = read_checks(p.checks_path)
-        except ValueError as e:
+        except ValueError as e:                     # a hand-edited checks file: exit 2, not a traceback
             raise proj.ProjectError(str(e)) from e
         say(f"Checks ({p.checks_path}):")
         say(checks_table(rows))
@@ -847,6 +882,7 @@ def cmd_status(args) -> int:
 # --------------------------------------------------------------------------- open
 
 def _test_id(text: str):
+    """argparse type for a test id: an int (v1) or "author-n"; a usage error otherwise."""
     from anora.analysis.log import parse_id
     i = parse_id(text)
     if i is None:
@@ -855,6 +891,9 @@ def _test_id(text: str):
 
 
 # The on-demand checks of a logged test (anora.api.Project's methods of the same names), with their options.
+# CHECKS feeds `anora check`'s choices and its --help; "-" becomes "_" to find the method. A new check also
+# goes in anora/api.py, anora/analysis/more.py, anora/server/analysis_more.py, anora/server/plan_routes.py
+# (its blinding list), web/src/api.ts, web/src/ResultExtras.tsx and docs/API.md.
 CHECKS = {
     "diagnostics": "VIF, Breusch-Pagan, White, Jarque-Bera, RESET, condition number, AIC/BIC of an OLS test",
     "dispersion": "overdispersion and zero counts of a Poisson test", "negbin": "a Poisson test refitted as NB2", "zip": "a Poisson test refitted as zero-inflated Poisson (inflate=cons or vars)",
@@ -873,6 +912,7 @@ CHECKS = {
 
 
 def _check_value(text: str):
+    """An option's value: a list when it holds commas, else an int, a float or the text as given."""
     if "," in text:
         return [_check_value(t) for t in text.split(",")]
     for kind in (int, float):
@@ -884,6 +924,7 @@ def _check_value(text: str):
 
 
 def cmd_check(args) -> int:
+    """`anora check ID NAME k=v ...`: the anora.api.Project method of that name, its result as JSON."""
     from anora.analysis.log import _plain
     from anora.api import Refused, open_project
     opts = {}
@@ -895,6 +936,7 @@ def cmd_check(args) -> int:
     for key in ("w", "pick"):                       # a list even when one value is given
         if key in opts and not isinstance(opts[key], list):
             opts[key] = [opts[key]]
+    # Through anora.api, so the CLI, a notebook and the page refuse the same tests (blinding, changed data).
     p = open_project(_project(args).folder)
     try:
         out = getattr(p, args.name.replace("-", "_"))(args.analysis_id, **opts)
@@ -909,6 +951,7 @@ def cmd_check(args) -> int:
 
 
 def cmd_run(args) -> int:
+    """`anora run ID --lang`: the test's code run here and compared to 1e-6; EXIT_FAIL when it differs."""
     from anora.analysis import jobs as jb
     from anora.analysis.log import read_log
     p = _project(args)
@@ -942,6 +985,7 @@ def cmd_run(args) -> int:
 
 
 def cmd_export(args) -> int:
+    """`anora export`: the replication package, then what was left out and why."""
     from anora.export import build_package, manifest, plan
     p = _project(args)
     pl = plan(p.folder)          # once: building the project's Context can take a while
@@ -957,6 +1001,7 @@ def cmd_export(args) -> int:
 
 
 def cmd_log_verify(args) -> int:
+    """`anora log verify`: EXIT_FAIL when the chain is broken or the anchor is not in it."""
     from anora.analysis.log import LOG
     from anora.analysis.verify_log import verify
     p = _project(args)
@@ -972,6 +1017,7 @@ def cmd_log_verify(args) -> int:
 
 
 def cmd_log_adjust(args) -> int:
+    """`anora log adjust`: Holm, Bonferroni or BY beside BH for each explanatory term; printed, not logged."""
     from anora.analysis.log import log_adjust, read_log
     from anora.stats.run import bh, head_p, hyp_key
     p = _project(args)
@@ -979,6 +1025,7 @@ def cmd_log_adjust(args) -> int:
     a, b = log_adjust(p.folder, args.method), bh(log)["adjusted"]
 
     def _p(v):
+        """A p-value as the table prints it."""
         return "-" if v is None else "< 0.0001" if v < 1e-4 else f"{v:.4f}"
 
     say(f"{a['name']} over the Benjamini-Hochberg family of {a['m']:,} distinct hypotheses (not logged):")
@@ -994,6 +1041,7 @@ def cmd_log_adjust(args) -> int:
 
 
 def cmd_log_upgrade(args) -> int:
+    """`anora log upgrade`: a v1 log to v2 in place, the v1 file kept beside it."""
     from anora.analysis.log import LOG, upgrade
     p = _project(args)
     path = p.folder / LOG
@@ -1009,6 +1057,7 @@ def cmd_log_upgrade(args) -> int:
 
 
 def cmd_paper(args) -> int:
+    """`anora paper ...`: one paper output, to stdout or --out."""
     from anora import paper
     p = _project(args)
     pp = paper.load(p.folder)
@@ -1018,6 +1067,7 @@ def cmd_paper(args) -> int:
     elif what == "coefplot":
         out = paper.coefplot.render(pp, ids, fmt)
     elif what in ("sumstats", "quantiles", "spatial", "checks"):
+        # These print the data's values: a blinded outcome is refused, as the server's paper routes do.
         from anora.analysis import prereg as pr
         from anora.server.plan_routes import _keys
         hit = sorted({k for e in pp.log if e.get("id") in (ids or []) for k in _keys(e["spec"])}
@@ -1054,11 +1104,13 @@ def cmd_paper(args) -> int:
 
 
 def _plan_ctx(p):
+    """The project's Context, which plan add, seal, amend and run check specifications against."""
     from anora.analysis import jobs as jb
     return jb.ContextCache(p.folder).get()[0]
 
 
 def _plan_spec(args, p) -> dict:
+    """The specification for `plan add`: from --from-test, else from the SPEC.json file."""
     from anora.analysis.log import read_log
     if args.from_test is not None:
         e = next((x for x in read_log(p.folder) if x.get("id") == args.from_test), None)
@@ -1075,6 +1127,7 @@ def _plan_spec(args, p) -> dict:
 
 
 def _say_event(ev: dict) -> None:
+    """Print a seal or amendment: the plan's hash, the log line to anchor, the blinding."""
     from anora.analysis import prereg as pr
     say(f"  plan SHA-256 {ev['plan_sha256']} ({_count(ev['n_planned'], 'planned test')})")
     say(f"  log line {ev['hash']}: record it outside this machine (a commit, an e-mail, the registry); "
@@ -1086,6 +1139,7 @@ def _say_event(ev: dict) -> None:
 
 
 def cmd_plan(args) -> int:
+    """`anora plan ...`: pre-registration (anora.analysis.prereg)."""
     from anora.analysis import prereg as pr
     from anora.paper import prereg_report
     p = _project(args)
@@ -1156,6 +1210,7 @@ def cmd_plan(args) -> int:
 
 
 def cmd_round(args) -> int:
+    """`anora round ...`: referee rounds (anora.analysis.rounds)."""
     from anora.analysis import rounds as rd
     from anora.paper import rounds_report
     p = _project(args)
@@ -1193,6 +1248,7 @@ def cmd_round(args) -> int:
 
 
 def cmd_review(args) -> int:
+    """`anora review`: the co-author sheet since a commit or a log line."""
     from anora.analysis import review as rv
     p = _project(args)
     r = rv.review(p.folder, ref=args.git, since=args.since)
@@ -1203,10 +1259,12 @@ def cmd_review(args) -> int:
         say(f"Written: {proj.write_text(Path(args.out), text)}")
         say(f"{len(r['added'])} log line(s) and {len(r['verdicts'])} verdict(s) since {r['since']}"
             + (f"; the log was rewritten at line {r['diverged']}." if r["diverged"] else "."))
+    # Exit 1 when the log was rewritten since that point or its hash chain is broken.
     return EXIT_FAIL if r["diverged"] is not None or not r["chain"][0] else EXIT_OK
 
 
 def cmd_verify(args) -> int:
+    """`anora verify PACKAGE`: referee mode; EXIT_FAIL when any row FAILs."""
     from anora.export import verify as vf
     try:
         res = vf.verify(args.package, tuple(args.lang or vf.LANGS), args.anchor, args.timeout)
@@ -1222,6 +1280,7 @@ def cmd_verify(args) -> int:
 
 
 def cmd_course(args) -> int:
+    """`anora course new | task | grade` (anora.course)."""
     from anora import course as cs
     what = args.course_command
     if what == "new":
@@ -1253,11 +1312,12 @@ def cmd_course(args) -> int:
 
 
 def cmd_open(args) -> int:
+    """`anora open`: serve the project on localhost until Ctrl+C."""
     from anora.frame.io import META_FILE
     p = _project(args)
     if not (p.frame_dir / META_FILE).is_file():
         raise proj.ProjectError(f"no frame has been built in {p.frame_dir}; run `anora frame build` first")
-    try:
+    try:                                            # the server's packages are an optional extra
         from anora.server.app import serve
     except ModuleNotFoundError as e:
         if (e.name or "").startswith("anora.server"):
@@ -1279,10 +1339,12 @@ def cmd_open(args) -> int:
 # --------------------------------------------------------------------------- main
 
 def build_parser() -> argparse.ArgumentParser:
+    """Every subcommand and option; each parser's func default is the cmd_* that runs it."""
     ap = argparse.ArgumentParser(prog="anora", description="Anora: a checked frame for any country.")
     sub = ap.add_subparsers(dest="command", required=True, metavar="command")
 
     def with_project(sp):
+        """Add --project to a subparser and return it."""
         sp.add_argument("--project", default=None,
                         help="the project folder (default: this folder or the nearest above holding anora.toml)")
         return sp
@@ -1547,6 +1609,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run one command: an expected error is one stderr line and exit 2; a bug keeps its traceback."""
+    # A console on a legacy code page cannot encode every place name; escape them rather than crash.
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(errors="backslashreplace")

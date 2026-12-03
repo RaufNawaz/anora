@@ -39,6 +39,7 @@ from anora.stats.context import Context, UnitGeometry, UnitTable, Variable
 HEX = "hex"
 # Stata names are at most 32 characters and the generated do-file prefixes a group with "g_".
 MAX_KEY = 30
+# Conley distance cutoffs in km offered for standard errors (Context.cuts).
 CUTS = [50, 100, 200, 500]
 _KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 # Names the generated code uses itself (id, y, x1.., c1.., touse, d, m, constant), Stata's and R's
@@ -48,7 +49,9 @@ _RESERVED = {
     "str", "strl", "using", "with", "else", "repeat", "while", "function", "for", "next", "break", "true",
     "false", "null", "na", "nan", "inf",
 }
+# x1.. and c1.. are the names the generated code gives regressors and controls.
 _GENERATED = re.compile(r"^[xc]\d+$", re.IGNORECASE)
+# A codebook "direction" in any of its spellings -> True when a higher value is better.
 _GOOD = {
     "higher is better": True, "higher_is_better": True, "higher": True, "up": True, "+": True,
     "positive": True, "good": True, "lower is better": False, "lower_is_better": False, "lower": False,
@@ -66,12 +69,13 @@ def slug(name: str) -> str:
     """
     s = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode("ascii").lower()
     s = re.sub(r"[^a-z0-9]+", "_", s).strip("_")
-    if s and not s[0].isalpha():
+    if s and not s[0].isalpha():  # a key starts with a letter (_KEY); R names cannot start with a digit
         s = "l_" + s
     return s[:MAX_KEY].rstrip("_")
 
 
 def _key_problem(k) -> str | None:
+    """Why k cannot be a level key, or None when it can."""
     if not isinstance(k, str) or not _KEY.match(k):
         return "a key starts with a letter and holds only letters, digits and _"
     if len(k) > MAX_KEY:
@@ -95,6 +99,7 @@ def resolve_level_keys(level_names: dict[int, str], keys: dict | None = None) ->
                 raise ValueError(f"[levels] keys: {k!r} for level {lv} cannot be used: {why}")
         else:
             k = slug(level_names[lv]) or f"level{lv}"
+            # A slug that is reserved or taken by a coarser level gets its level number appended.
             if _key_problem(k) or k in out.values():
                 k = f"{k[:MAX_KEY - 4]}_l{lv}" if k[0].isalpha() else f"level{lv}"
         if k in out.values():
@@ -119,6 +124,7 @@ def _id(v) -> str | None:
 
 
 def _direction(v) -> bool | None:
+    """A codebook direction as True (higher is better), False, or None when absent or unrecognised."""
     if isinstance(v, bool):
         return v
     return _GOOD.get(str(v).strip().lower()) if v is not None else None
@@ -130,6 +136,7 @@ def _codebook_of(key: str, data: dict) -> dict[str, dict]:
     cols = data.get("columns")
     if not isinstance(cols, list):
         return {}
+    # A column named "value" is the layer's single variable, so it takes the layer's key.
     return {(key if c["name"] == "value" else str(c["name"])): {k: v for k, v in c.items() if k != "name"}
             for c in cols if isinstance(c, dict) and "name" in c}
 
@@ -156,6 +163,7 @@ def load_layers(project_dir) -> tuple[dict[str, pd.DataFrame], dict[str, dict]]:
 
 
 def _value_columns(df: pd.DataFrame) -> list[str]:
+    """A layer's variables: its numeric, non-boolean columns other than unit_id."""
     return [c for c in df.columns if c != "unit_id" and pd.api.types.is_numeric_dtype(df[c])
             and not pd.api.types.is_bool_dtype(df[c])]
 
@@ -168,11 +176,12 @@ def _join(tables: dict[str, UnitTable], layers: dict[str, pd.DataFrame],
     where: dict[str, tuple[str, str]] = {}
     for lk, df in layers.items():
         lv = df.attrs.get("level")
+        # No level: try every table; a table gets the column only where some id matches (below).
         targets = list(tables.values()) if lv is None else [tables[keys[lv]]] if lv in keys else []
         if "unit_id" not in df.columns:
             raise ValueError(f"layer {lk}: no unit_id column")
         ids = df["unit_id"].map(_id)
-        df, ids = df[ids.notna()], ids[ids.notna()]
+        df, ids = df[ids.notna()], ids[ids.notna()]  # a row without a unit id cannot be placed
         dup = sorted({str(x) for x in ids[ids.duplicated(keep=False)]})
         if dup:
             raise ValueError(f"layer {lk}: two rows for one unit ({', '.join(dup[:5])}); rows are never summed")
@@ -232,7 +241,7 @@ def project_context(frame_dir, layers: dict[str, pd.DataFrame], codebook: dict[s
             for a, b in zip(sub["unit_id"].astype(str), sub["neighbour_id"].astype(str)):
                 if a in at and b in at:
                     nb[at[a]].append(at[b])
-            cont = [sorted(set(x)) for x in nb]
+            cont = [sorted(set(x)) for x in nb]  # a pair listed twice counts once
         else:
             cont = contiguity_polygons(polys)
         tables[k] = UnitTable(k, ids, [str(x) for x in rows["name"]])
@@ -252,11 +261,13 @@ def project_context(frame_dir, layers: dict[str, pd.DataFrame], codebook: dict[s
         hids = [str(x) for x in cw["h3_id"]]
         tables[HEX] = UnitTable(HEX, hids, [f"hexagon {c}" for c in hids])
         col = {lv: f"unit_id_l{lv}" for lv in levels}
+        # One unit_id_l<n> column per level; a level missing from the crosswalk leaves hexagons ungrouped.
         group_ids[HEX] = {keys[lv]: ([_id(x) for x in cw[col[lv]]] if col[lv] in cw.columns else [None] * len(hids))
                           for lv in levels}
         group_ids[HEX][HEX] = hids
         geometry[HEX] = UnitGeometry(HEX, contiguity_hex(hids), [centroid_hex(c) for c in hids], [], [], None)
 
+    # Finest first: hexagons, then the levels from the deepest up.
     units = ([HEX] if has_hex else []) + [keys[lv] for lv in reversed(levels)]
     top = keys[levels[0]]
     second = keys[levels[1]] if len(levels) > 1 else None
@@ -279,6 +290,7 @@ def project_context(frame_dir, layers: dict[str, pd.DataFrame], codebook: dict[s
         if cb.get("population"):
             expo.append(key)
 
+    # A level groups the hexagons and every finer level, never itself or a coarser one.
     groups = {keys[lv]: [u for u in units if u == HEX or (u in keys.values() and _level(keys, u) > lv)]
               for lv in levels}
     unit1 = {keys[lv]: names[lv] for lv in levels}
@@ -293,6 +305,7 @@ def project_context(frame_dir, layers: dict[str, pd.DataFrame], codebook: dict[s
 
 
 def _level(keys: dict[int, str], k: str) -> int:
+    """The level number of level key k."""
     return next(lv for lv, v in keys.items() if v == k)
 
 

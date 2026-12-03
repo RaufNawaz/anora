@@ -9,6 +9,18 @@ any project; anora.server.analysis_more serves it.
     rerun(project_dir, ctx, obj)         a spec, a list of specs or an export run and logged again (6766)
     unit_csv(ctx, u)                     every value at one unit, with its ids and centroid (unitCSV 6800)
 """
+# How one on-demand check (the *_of(ctx, e, ...) functions below, e.g. huber_of) is wired end to end; a new one
+# needs every step, or it is missing from a surface or leaks blinded data:
+#   1. here: name_of(ctx, e, ...) -> dict, refitting test e from its spec; ValueError for anything it refuses
+#   2. server/analysis_more.py: GET /api/analyses/{id}/<name> -> refit(id_, e, ctx, more.name_of, ...) (409 on ValueError)
+#   3. server/plan_routes.py: <name> in the per-test route list, so a sealed plan's blinded variables stay unseen
+#   4. api.py: Project.<name>(id_) -> self._check(id_, "name_of", ...) (blinding and data checks, Refused on ValueError)
+#   5. cli.py: CHECKS["<name>"], the help line `anora check` lists
+#   6. web/src/api.ts: api.<name>(id) and its response type
+#   7. web/src/ResultExtras.tsx: the Part that fetches and draws it on a result card
+#   8. docs/API.md: the `.<name>(id)` row
+# The design X from cj_data (via _data / _refit) is a list of columns [const, x terms, c terms, FE dummies], so the
+# j-th explanatory variable is column 1 + j, the terms are 1..nt, and columns from extra(d) come after the dummies.
 from __future__ import annotations
 
 import json
@@ -110,7 +122,7 @@ def lm_of(ctx: Context, e: dict) -> dict:
     nbw = neighbours(ctx, s, s["unit"], d["idx"])
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     others = []
-    if s["unit"] != "hex":
+    if s["unit"] != "hex":                  # H3 cells only take ring-1 neighbours, so there is nothing to vary
         for alt in ALT_WEIGHTS:
             o = neighbours(ctx, {**s, **alt}, s["unit"], d["idx"])
             if o["w"] != nbw["w"] and all(x["w"] != o["w"] for x in others):     # knn k clipped to n - 1 repeats
@@ -160,7 +172,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     nbw = neighbours(ctx, s, s["unit"], d["idx"])
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     ml = method == "ml"
-    robust = s.get("se") != "classical" and not ml
+    robust = s.get("se") != "classical" and not ml     # the ML fits here are homoskedastic only
     cuts = ctx.cuts_for(s["unit"])
     cent = ctx.geometry[s["unit"]].centroids
     if not any(nbw["nb"]):
@@ -196,6 +208,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         Ve = np.asarray(er["V"])
         for j, row in enumerate(rows, start=1):
             row.update(b_err=er["b"][j], se_err=float(np.sqrt(max(Ve[j, j], 0.0))), p_err=er["p"][j])
+        # |lambda| >= 0.99: at the edge of the stationary range, so the fit is flagged
         err = {"lam": er["lam"], "at_bound": er.get("at_bound", abs(er["lam"]) >= 0.99)}
         u = yv - X @ np.asarray(er["b"])
         moran["error"] = resid_moran(u - er["lam"] * _lag(Wr, u), nbw["nb"])
@@ -228,6 +241,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         rd = ml_lag(yv, Xd, nbw["nb"]) if ml else gm_lag(yv, Xd, nbw["nb"], robust=robust)
         mtd = mean_total(nbw["nb"], rd["rho"])
         Vd, kd, nt = np.asarray(rd["V"]), Xd.shape[1], len(terms)
+        # Xd = [X (k columns), W x_1..W x_nt]: theta_j is column k + j - 1, and rho follows at kd
         sdm = {"rho": rd["rho"], "se_rho": float(np.sqrt(max(Vd[kd, kd], 0.0))), "p_rho": rd["p"][kd], "terms": [
             {"b": rd["b"][j], "se": float(np.sqrt(max(Vd[j, j], 0.0))), "p": rd["p"][j],
              "theta": rd["b"][k + j - 1], "se_theta": float(np.sqrt(max(Vd[k + j - 1, k + j - 1], 0.0))),
@@ -289,6 +303,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     if ml:                                             # log likelihoods and AIC counting rho or lambda (spreg's ML_Error leaves lambda out)
         eo = yv - X @ np.linalg.lstsq(X, yv, rcond=None)[0]
         n = d["n"]
+        # OLS's Gaussian log likelihood at the ML variance e'e / n, so it compares with the ML fits'
         ll_ols = float(-n / 2 * (np.log(2 * np.pi) + np.log(float(eo @ eo) / n) + 1))
         fit = {"ll_ols": ll_ols, "aic_ols": -2 * ll_ols + 2 * k, "ll": None if r is None else r["ll"],
                "aic": None if r is None else -2 * r["ll"] + 2 * (k + 1)}
@@ -297,6 +312,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
             "rho": rho, "se_rho": None if r is None else float(np.sqrt(max(Vl[k, k], 0.0))),
             "p_rho": None if r is None else r["p"][k], "lag_error": lag_error, "terms": rows,
             "spatial_error": err, "slx": slx, "sdm": sdm, "sdem": sdem, "sac": sac, "moran": moran, **fit,
+            # the AK test and the HAC errors exist only for the GM lag fit
             **({} if ml or r is None else {"ak": r["ak"], "p_ak": r["p_ak"], "hac": [
                 {"cut": c, "se": None if V is None else [float(np.sqrt(V[j][j])) for j in range(1, len(terms) + 1)],
                  "se_rho": None if V is None else float(np.sqrt(V[k][k]))} for c, V in zip(cuts, r["V_hac"], strict=True)]})}
@@ -351,7 +367,7 @@ def residual_lisa_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> 
              "I": num(r["I"][j]), "p": num(r["p"][j]), "p_adj": num(r["p_adj"][j]), "quadrant": r["quadrant"][j],
              "cluster": r["cluster"][j]} for j, f in enumerate(d["idx"])]
     counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("HH", "LL", "HL", "LH", "ns", "isolate")}
-    s0 = sum(1 for x in rows if x["I"] is not None)
+    s0 = sum(1 for x in rows if x["I"] is not None)    # global I as the mean of the defined local I's (row-standardised W)
     return {"id": e["id"], "unit": s["unit"], "units": ctx.unitn.get(s["unit"], s["unit"]), "key": "residual",
             "tf": "none", "label": "Residual", "stat": "moran", "n": d["n"], "missing": 0, "w": nbw["w"],
             "alpha": 0.05, "adjust": "fdr", "perms": perms, "seed": seed, "model": s["model"],
@@ -370,6 +386,7 @@ def dominance_of(ctx: Context, e: dict) -> dict:
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     p = len(terms)
+    # the terms (columns 1..p) share R²; the constant and FE dummies are the base every subset keeps
     r = lmg(d["y"], X[:, 1:p + 1], np.delete(X, np.s_[1:p + 1], axis=1))
     y = np.asarray(d["y"], dtype=np.float64)
     b = np.linalg.lstsq(X, y, rcond=None)[0]
@@ -392,6 +409,7 @@ def gwr_of(ctx: Context, e: dict) -> dict:
     d = _data(ctx, s)
     terms = [{"key": "_cons", "tf": "none", "role": "const"}] + [
         {"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    # the constant and terms only: the local intercepts stand in for the FE dummies
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"][:len(terms)]])
     y = np.asarray(d["y"], dtype=np.float64)
     cen = ctx.geometry[s["unit"]].centroids
@@ -399,7 +417,7 @@ def gwr_of(ctx: Context, e: dict) -> dict:
     r = gwr(y, X, [cen[i][0] for i in idx], [cen[i][1] for i in idx])
     n, k = X.shape
     e_ols = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
-    llf = -n / 2 * (1 + math.log(2 * math.pi) + math.log(float(e_ols @ e_ols) / n))
+    llf = -n / 2 * (1 + math.log(2 * math.pi) + math.log(float(e_ols @ e_ols) / n))   # for the OLS AICc, mgwr's form
     B = np.asarray(r["beta"])
     t = ctx.tables[s["unit"]]
     return {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "bw": r["bw"], "aicc": r["aicc"],
@@ -444,10 +462,10 @@ def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict
         raise ValueError(f"no {group} groups at the {ctx.unitn.get(s['unit'], s['unit'])}")
     d = _data(ctx, s)
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
-    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"][:1 + len(terms)]])
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"][:1 + len(terms)]])   # FE dummies cut off
     of = ctx.group_of(group, s["unit"])
     g = [of[int(i)] for i in d["idx"]]
-    keep = np.array([bool(x) for x in g])
+    keep = np.array([bool(x) for x in g])               # a unit in no group has no regime to belong to
     r = chow(np.asarray(d["y"], dtype=np.float64)[keep], X[keep], [x for x in g if x], vc)
     tab = ctx.tables.get(group)
     names = dict(zip(tab.ids, tab.names, strict=True)) if tab is not None else {}
@@ -463,8 +481,8 @@ def _loo(X, y) -> dict:
     with leverage 1 has no leave-one-out prediction and is left out of PRESS."""
     Q, _ = np.linalg.qr(X)
     u = y - Q @ (Q.T @ y)
-    h = np.einsum("ij,ij->i", Q, Q)
-    ok = h < 1 - 1e-10
+    h = np.einsum("ij,ij->i", Q, Q)                    # leverages, the hat matrix's diagonal
+    ok = h < 1 - 1e-10                                 # leverage 1 up to rounding: 1 - h would divide by ~0
     sst = float(np.sum((y - y.mean()) ** 2))
     yo = y[ok]
     press = float(np.sum((u[ok] / (1 - h[ok])) ** 2))
@@ -509,7 +527,7 @@ def predictive_of(ctx: Context, e: dict, group: str | None = None) -> dict:
     n = d["n"]
     X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
     y = np.asarray(d["y"], dtype=np.float64)[:n]
-    Xr = np.delete(X, range(1, 1 + len(s["x"])), axis=1)
+    Xr = np.delete(X, range(1, 1 + len(s["x"])), axis=1)      # without the explanatory columns; controls, FE stay
     out = {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "full": _loo(X, y),
            "without": _loo(Xr, y), "block": None, "block_reason": None}
     if group is None:
@@ -600,13 +618,13 @@ def sensitivity_of(ctx: Context, e: dict) -> dict:
         col = 1 + j
         t = float(b[col] / se[col])
         bench = []
-        if nc:
+        if nc:                                         # x_j on every other regressor: each control's partial R² with x_j
             Xd = np.delete(X, col, axis=1)
             bd, sed, dfd = _classical(Xd, X[:, col])
             for ci, cv in enumerate(s["c"]):
                 cy, cd = 1 + nx + ci, nx + ci                      # the control's column with and without x_j
                 ty, td = float(b[cy] / se[cy]), float(bd[cd] / sed[cd])
-                r2d, r2y = td * td / (td * td + dfd), ty * ty / (ty * ty + df)
+                r2d, r2y = td * td / (td * td + dfd), ty * ty / (ty * ty + df)   # partial R² = t² / (t² + df)
                 bench.append({"key": cv["key"], "tf": cv["tf"], "r2dxj_x": r2d, "r2yxj_dx": r2y,
                               "bounds": [{"k": k, **bound(float(b[col]), float(se[col]), df, r2d, r2y, k)} for k in BENCH_K]})
         others = [i for i in range(1, 1 + nx + nc) if i != col]
@@ -671,11 +689,11 @@ def dfbeta_of(ctx: Context, e: dict, x: int = 0) -> dict:
     j = 1 + x
     u = y - Q @ (Q.T @ y)
     h = np.einsum("ij,ij->i", Q, Q)
-    ok = h < 1 - 1e-10
-    w = np.where(ok, u / np.where(ok, 1 - h, 1.0), 0.0)
+    ok = h < 1 - 1e-10                                 # leverage 1: leaving the unit out is undefined
+    w = np.where(ok, u / np.where(ok, 1 - h, 1.0), 0.0)   # u_i / (1 - h_i); the inner where avoids dividing by 0
     shift = (Ri[j] @ Q.T) * w                          # b_j - b_(i),j
     s2i = (float(u @ u) - u * w) / (n - k - 1)         # s_(i)^2
-    ok &= s2i > 0
+    ok &= s2i > 0                                      # a perfect fit without the unit has no scale to divide by
     dfb = np.where(ok, shift / np.sqrt(np.where(ok, s2i, 1.0) * float(Ri[j] @ Ri[j])), np.nan)
     cut = 2 / math.sqrt(n)
     t = ctx.tables[s["unit"]]
@@ -726,7 +744,7 @@ def permutation_of(ctx: Context, e: dict, x: int = 0, B: int = PERM_B, seed: int
     d = _data(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     se = str(s.get("se") or "classical")
-    vc = "cluster" if se.startswith("cl_") else "hc1" if se == "hc1" else "classical"
+    vc = "cluster" if se.startswith("cl_") else "hc1" if se == "hc1" else "classical"   # studentise as the test did
     blocks = None
     if within is not None:
         if within not in ctx.groups or s["unit"] not in ctx.groups[within]:
@@ -758,14 +776,14 @@ def predictions_of(ctx: Context, e: dict, x: int = 0, points: int = PRED_POINTS)
     n = d["n"]
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     off = np.asarray(d["off"], dtype=np.float64) if pois and d["off"] is not None else np.zeros(n)
-    few = n - d["k"] < ctx.min_df
-    q = None if few else float(t_dist.ppf(0.975, F["dfP"])) if not pois else 1.959963984540054
+    few = n - d["k"] < ctx.min_df                      # too few residual df: predictions without a band
+    q = None if few else float(t_dist.ppf(0.975, F["dfP"])) if not pois else 1.959963984540054   # t for OLS, z for Poisson
     j = 1 + x
     grid = np.linspace(X[:, j].min(), X[:, j].max(), points)
     rows = []
     for g in grid:
         Xg = X.copy()
-        Xg[:, j] = g
+        Xg[:, j] = g                                   # every unit set to g, the rest as observed, then averaged
         if pois:
             mu = np.exp(Xg @ b + off)
             yhat, grad = float(mu.mean()), (mu[:, None] * Xg).mean(axis=0)
@@ -808,6 +826,7 @@ def _refit(ctx: Context, s: dict, extra=None):
     if "error" in F:
         raise ValueError(f"the fit failed ({F['error']})")
     b = np.asarray(F["beta"], dtype=np.float64)
+    # Vr is the robust or, when the spec clusters, the clustered covariance; Vc only for a classical OLS test
     V = np.asarray(F["Vc"] if not pois and s.get("se") == "classical" else F["Vr"], dtype=np.float64)
     return d, pois, F, b, V
 
@@ -841,10 +860,10 @@ def _whole_groups(X, nt, *masks) -> np.ndarray:
     keep = np.ones(X.shape[0], dtype=bool)
     if X.shape[1] <= 1 + nt:
         return keep
-    g = np.zeros(X.shape[0], dtype=np.int64)
+    g = np.zeros(X.shape[0], dtype=np.int64)          # group code: its dummy's column, 0 for the base group
     for j in range(1 + nt, X.shape[1]):
         g[X[:, j] == 1] = j
-    for mk in masks:
+    for mk in masks:                                   # a group stays if any of its units is outside the mask
         keep &= (np.bincount(g, weights=~mk, minlength=X.shape[1]) > 0)[g]
     return keep
 
@@ -854,7 +873,7 @@ def _flat_groups_out(X, yv, cl, nt):
     would run off, as Stata's logit drops them). Returns (X, yv, cl, how many units left out)."""
     if X.shape[1] <= 1 + nt:
         return X, yv, cl, 0
-    g = np.zeros(len(yv), dtype=np.int64)
+    g = np.zeros(len(yv), dtype=np.int64)             # group code: its dummy's column, 0 for the base group
     for j in range(1 + nt, X.shape[1]):
         g[X[:, j] == 1] = j
     with np.errstate(invalid="ignore"):              # indices no group uses are 0 / 0, never read
@@ -906,6 +925,7 @@ def hurdle_of(ctx: Context, e: dict) -> dict:
     gz, Vz, bc, Vc = (np.asarray(r[key]) for r in (rz, rc) for key in ("b", "V"))
 
     def sp(v, var):
+        """(SE, two-sided normal p) of coefficient v with variance var; p None when the SE is 0."""
         se = float(np.sqrt(max(var, 0.0)))
         return se, (float(2 * norm.sf(abs(v / se))) if se > 0 else None)
     rows = []
@@ -916,10 +936,11 @@ def hurdle_of(ctx: Context, e: dict) -> dict:
                      "b": float(bc[j]), "se": se_c, "p": p_c, "g": float(gz[j]), "se_g": se_g, "p_g": p_g})
     mu0 = np.exp(X @ b + (0 if off is None else off))
     ll_p = float((y * np.log(mu0) - mu0 - gammaln(y + 1)).sum())
-    ll = rz["ll"] + rc["ll"]
+    ll = rz["ll"] + rc["ll"]                           # the hurdle's log likelihood: the two parts add up
     return {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "clustered": cl is not None,
             "zeros": zeros, "positive": int(pos.sum()), "dropped": dropped, "dropped_count": dropped_count, "terms": rows,
             "aic_poisson": -2 * ll_p + 2 * X.shape[1],
+            # units left out: the hurdle's sample is not Poisson's, so the AICs would not compare
             "aic": None if dropped or dropped_count else -2 * ll + 2 * (Xz.shape[1] + Xp.shape[1])}
 
 
@@ -946,7 +967,7 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     if not ((yv >= 0) & (yv <= 1)).all():
         raise ValueError("a probit is of an outcome that is 0 or 1 in every unit" if link == "probit"
                          else "a logit is of an outcome that is 0 or 1, or a share from 0 to 1, in every unit")
-    frac = not np.isin(yv, (0.0, 1.0)).all()
+    frac = not np.isin(yv, (0.0, 1.0)).all()           # shares strictly between 0 and 1: a fractional logit
     if frac and link == "probit":
         raise ValueError("a probit is of an outcome that is 0 or 1 in every unit; a share is refitted as a fractional logit")
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
@@ -994,7 +1015,7 @@ def tobit_of(ctx: Context, e: dict, limits: str = "lower") -> dict:
             raise ValueError("every fixed-effect group lies wholly at a limit")
         X, yv, cl = _live_fe(X[keep], nt), yv[keep], None if cl is None else cl[keep]
     r = fit_tobit(X, yv, lower, upper, cl, robust=s.get("se") != "classical")
-    df = (len(np.unique(cl)) - 1) if cl is not None else len(yv) - X.shape[1]
+    df = (len(np.unique(cl)) - 1) if cl is not None else len(yv) - X.shape[1]   # G - 1 or n - k, as Stata's tobit
     bt, Vt = np.asarray(r["b"]), np.asarray(r["V"])
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     rows = _beside(terms, b, V, bt, Vt, "ols", df)
@@ -1094,6 +1115,7 @@ def zip_of(ctx: Context, e: dict, inflate: str = "cons") -> dict:
     g, Vg = np.atleast_1d(r["g"]), np.asarray(r["Vg"])
 
     def zp(v, var):
+        """(SE, two-sided normal p) of coefficient v with variance var; p None when the SE is 0."""
         se = float(np.sqrt(max(var, 0.0)))
         return se, (float(2 * norm.sf(abs(v / se))) if se > 0 else None)
     rows = []
@@ -1158,6 +1180,7 @@ def iv_of(ctx: Context, e: dict, x: int, z: list[str]) -> dict:
         raise ValueError(f"x: one of the test's explanatory variables, numbered 0 to {len(s['x']) - 1}")
     if not 1 <= len(z) <= IV_MAX or len(set(z)) != len(z):
         raise ValueError(f"z: 1 to {IV_MAX} different instruments")
+    # instruments as extra controls: cj_data then builds their columns on the one sample where all are present
     s2 = {**s, "c": list(s["c"]) + [{"key": k, "tf": "none"} for k in z]}
     why = valid_spec(ctx, s2)
     if why:
@@ -1169,7 +1192,7 @@ def iv_of(ctx: Context, e: dict, x: int, z: list[str]) -> dict:
     n = d["n"]
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     nt, m = len(terms), len(z)
-    cols = [np.asarray(c, dtype=np.float64)[:n] for c in d["X"]]
+    cols = [np.asarray(c, dtype=np.float64)[:n] for c in d["X"]]    # [const, terms (nt), z (m), FE dummies]
     Zx = np.column_stack(cols[1 + nt:1 + nt + m])
     X = np.column_stack(cols[:1 + nt] + cols[1 + nt + m:])
     cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
@@ -1207,7 +1230,7 @@ def weighted_of(ctx: Context, e: dict, by: str) -> dict:
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     if by in {t["key"] for t in terms} | {s["y"]["key"]}:
         raise ValueError("the weight: a variable not in the test")
-    s2 = {**s, "c": [*s["c"], {"key": by, "tf": "none"}]}
+    s2 = {**s, "c": [*s["c"], {"key": by, "tf": "none"}]}      # the weight as a control: one sample, as iv_of
     why = valid_spec(ctx, s2)
     if why:
         raise ValueError(f"the weight: {why}")
@@ -1221,7 +1244,7 @@ def weighted_of(ctx: Context, e: dict, by: str) -> dict:
         raise ValueError(d["error"])
     n, nt = d["n"], len(terms)
     cols = [np.asarray(c, dtype=np.float64)[:n] for c in d["X"]]
-    w = cols[1 + nt]
+    w = cols[1 + nt]                                   # [const, terms (nt), weight, FE dummies]
     if (w <= 0).any():
         raise ValueError(f"the weight is zero or negative at {int((w <= 0).sum()):,} units; it must be positive")
     X = np.column_stack(cols[:1 + nt] + cols[2 + nt:])
@@ -1229,7 +1252,7 @@ def weighted_of(ctx: Context, e: dict, by: str) -> dict:
         raise ValueError(f"{n} units leave {n - X.shape[1]} residual degrees of freedom, fewer than {ctx.min_df}")
     cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
     yv = np.asarray(d["y"], dtype=np.float64)[:n]
-    r = np.sqrt(w)
+    r = np.sqrt(w)                                     # WLS as OLS on rows scaled by sqrt(w)
     try:
         bw, Vw, _, df = _ols(yv * r, X * r[:, None], cl, s.get("se"))
         if n != d0["n"]:                               # OLS on the weighted fit's units, not the test's
@@ -1256,6 +1279,7 @@ def interaction_of(ctx: Context, e: dict, x: int, m: int) -> dict:
         raise ValueError(f"choose two different terms, numbered 0 to {len(terms) - 1}")
 
     def product(d):
+        """The x * m column, appended by _refit after the FE dummies (so it is b's last)."""
         n = d["n"]
         return [np.asarray(d["X"][1 + x], dtype=np.float64)[:n] * np.asarray(d["X"][1 + m], dtype=np.float64)[:n]]
 
@@ -1266,6 +1290,7 @@ def interaction_of(ctx: Context, e: dict, x: int, m: int) -> dict:
     df = None if pois else F["dfP"]
 
     def test(c):
+        """The combination c'b with its SE, statistic, p and 95% interval (None when df are too few)."""
         est = float(c @ b)
         se = float(np.sqrt(max(c @ V @ c, 0.0)))
         if few or se == 0:
@@ -1281,7 +1306,7 @@ def interaction_of(ctx: Context, e: dict, x: int, m: int) -> dict:
     at = []
     for q, v in zip(INTERACTION_AT, np.quantile(mv, INTERACTION_AT), strict=True):
         c = np.zeros(k)
-        c[1 + x], c[-1] = 1.0, float(v)
+        c[1 + x], c[-1] = 1.0, float(v)                # x's slope at m = v: b_x + b_xm * v
         at.append({"q": q, "m": float(v), **test(c)})
     return {"id": e["id"], "unit": s["unit"], "n": n, "model": s["model"], "df": df, "few": few,
             "x": {**terms[x], "i": x}, "m": {**terms[m], "i": m}, "product": test(last), "at": at}
@@ -1307,18 +1332,20 @@ def spline_of(ctx: Context, e: dict, x: int = 0, knots: int = 4) -> dict:
     t: list[float] = []
 
     def terms(d):
+        """The k - 2 nonlinear spline columns of x (its own column is the linear term); records the knots in t."""
         v = np.asarray(d["X"][1 + x], dtype=np.float64)[:d["n"]]
         t.extend(knots_for(v, knots))
         return list(rcs_terms(v, t).T)
 
     d, pois, F, b, V = _refit(ctx, s, terms)
-    _, _, _, b0, _ = _refit(ctx, s)
+    _, _, _, b0, _ = _refit(ctx, s)                    # the test as fitted, for its straight line
     n, k = d["n"], len(b)
     q = knots - 2
     few = n - k < ctx.min_df
     df = None if pois else F["dfP"]
 
     def wald(j):
+        """Wald test that b[j] are all 0: chi2 after Poisson, F after OLS; None when df are too few or V[j, j] singular."""
         Vs = V[np.ix_(j, j)]
         if few or np.linalg.matrix_rank(Vs) < len(j):
             return {"stat": None, "df": [len(j)] if pois else [len(j), df], "p": None}
@@ -1327,7 +1354,7 @@ def spline_of(ctx: Context, e: dict, x: int = 0, knots: int = 4) -> dict:
         return {"stat": st, "df": [len(j)] if pois else [len(j), df],
                 "p": float(chi2.sf(st, len(j)) if pois else f_dist.sf(st, len(j), df))}
 
-    nl = list(range(k - q, k))
+    nl = list(range(k - q, k))                         # the nonlinear columns come last (after the FE dummies)
     v = np.asarray(d["X"][1 + x], dtype=np.float64)[:n]
     med = float(np.median(v))
     grid = np.linspace(float(v.min()), float(v.max()), SPLINE_POINTS)
@@ -1496,7 +1523,7 @@ def compare_of(ctx: Context, e: dict, other: dict, x: int = 0, std: float = 0.1)
     units = sorted(set(ia) | set(ib))
     row = {u: r for r, u in enumerate(units)}
     ka, kb = Xa.shape[1], Xb.shape[1]
-    S = np.zeros((len(units), ka + kb))
+    S = np.zeros((len(units), ka + kb))                # one row per unit in either sample, a's scores then b's
     S[[row[u] for u in ia], :ka] = Xa * ua[:, None]
     S[[row[u] for u in ib], ka:] = Xb * ub[:, None]
     if set(ia) != set(ib) and any(t.endswith("z") for t in (s["y"]["tf"], v["tf"])):
@@ -1515,7 +1542,7 @@ def compare_of(ctx: Context, e: dict, other: dict, x: int = 0, std: float = 0.1)
     np.add.at(Sg, gi, S)
     Binv = np.zeros((ka + kb, ka + kb))
     Binv[:ka, :ka], Binv[ka:, ka:] = np.linalg.inv(Ba), np.linalg.inv(Bb)
-    V = Binv @ (Sg.T @ Sg) @ Binv * G / (G - 1)
+    V = Binv @ (Sg.T @ Sg) @ Binv * G / (G - 1)        # suest's sandwich with the G / (G - 1) small-sample factor
     c = np.zeros(ka + kb)
     c[ja], c[ka + jb] = 1.0, -1.0
     diff, se = float(ba[ja] - bb[jb]), float(np.sqrt(max(c @ V @ c, 0.0)))
@@ -1573,6 +1600,7 @@ def every_unit(project_dir, ctx: Context, e: dict) -> dict:
         if u == e["unit"]:
             rows.append({**row, "id": e["id"], **_row(ctx, e)})
             continue
+        # H3 cells take only ring-1 weights; a test run on cells falls back to contiguity at polygon units
         spec = {**e["spec"], "unit": u, "weights": "h3" if u == "hex" else "contig" if w == "h3" else w}
         why = valid_spec(ctx, spec)
         d = cj_data(ctx, spec, u) if why is None else {"error": why}
@@ -1629,7 +1657,8 @@ def curve(ctx: Context, e: dict, dims: dict, xi: int = 0) -> dict:
     n_sig = sum(1 for *_, r in items if sig(r))
     n_sig_same = sum(1 for *_, r in items if sig(r) and want and sgn(r["std"]) == want)
     n_sig_opp = sum(1 for *_, r in items if sig(r) and want and sgn(r["std"]) == -want)
-    med = items[n >> 1][2]["std"] if n else None
+    med = items[n >> 1][2]["std"] if n else None       # the upper middle for an even n, as the viewer takes it
+    # the spec matching the test (unit, transform, FE, number of controls); -1 if it failed or was not drawn
     as_tested = next((k for k, (_, sp, _) in enumerate(items)
                       if sp["unit"] == s["unit"] and sp["y"]["tf"] == s["y"]["tf"]
                       and (sp.get("fe") or None) == (s.get("fe") or None) and len(sp["c"]) == len(s["c"])), -1)
@@ -1657,6 +1686,7 @@ def curve(ctx: Context, e: dict, dims: dict, xi: int = 0) -> dict:
 
 
 def save_curve(project_dir, c: dict) -> Path:
+    """Write curve c to analyses/curves/<id>.json (the last one drawn per test; a NaN raises, as JSON has none)."""
     p = Path(project_dir) / CURVES / f"{c['id']}.json"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(_plain(c), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n",
@@ -1665,6 +1695,7 @@ def save_curve(project_dir, c: dict) -> Path:
 
 
 def read_curve(project_dir, id_) -> dict | None:
+    """The curve save_curve wrote for test id_, or None when none was drawn."""
     p = Path(project_dir) / CURVES / f"{id_}.json"
     return _decode(json.loads(p.read_text(encoding="utf-8"))) if p.is_file() else None
 
@@ -1708,6 +1739,7 @@ def csv_cell(v) -> str:
 
 
 def _signof(t: dict) -> dict:
+    """{"match": whether term t's coefficient has its predicted sign}, None when no sign was predicted."""
     if not t.get("sign") or t["sign"] == "0":
         return {"match": None}
     return {"match": (t["b"] > 0) - (t["b"] < 0) == (1 if t["sign"] == "+" else -1)}
@@ -1734,6 +1766,7 @@ def log_rows(log: list[dict], cuts: list) -> list[dict]:
         for t in (t for t in e["terms"] if t["role"] == "x"):
             g = _signof(t)
             ecuts = e.get("cuts") or []
+            # one column per project cutoff; '' where this run was not tested at that cutoff
             pk = {f"p_conley_{js_str(cut)}km": (t.get("pK") or [None] * len(ecuts))[ecuts.index(cut)]
                   if cut in ecuts else "" for cut in cuts}
             m = e.get("moran")
@@ -1754,6 +1787,7 @@ def log_rows(log: list[dict], cuts: list) -> list[dict]:
 
 
 def csv_cols(cuts: list) -> list[str]:
+    """The log CSV's columns in the viewer's order, a Conley p column per cutoff."""
     return ["id", "timestamp", "statement", "unit", "model", "se", "outcome", "outcome_transform", "variable",
             "variable_transform", "controls", "exposure", "expected_sign", "exploratory", "coef", "se_robust",
             "p_robust", "se_classical", "p_classical", *[f"p_conley_{js_str(c)}km" for c in cuts], "p_placebo",
@@ -1762,12 +1796,14 @@ def csv_cols(cuts: list) -> list[str]:
 
 
 def log_csv(log: list[dict], cuts: list) -> str:
+    """The viewer's logCSV: log_rows under csv_cols, CRLF line ends."""
     cols = csv_cols(cuts)
     return "\r\n".join([",".join(cols), *(",".join(csv_cell(r.get(k)) for k in cols) for r in log_rows(log, cuts))]) \
         + "\r\n"
 
 
 def _now() -> str:
+    """UTC now as JavaScript's toISOString gives it (milliseconds, Z), as the viewer's exports stamp."""
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
@@ -1776,9 +1812,11 @@ def log_md(log: list[dict], cuts: list, now: str | None = None) -> str:
     b = bh(log)
 
     def md(s):
+        """s as one Markdown table cell: pipes escaped, line breaks flattened."""
         return re.sub(r"[\r\n  ]+", " ", _js(s).replace("|", "\\|"))
 
     def fpv(p):
+        """A p-value as the viewer prints it (4 decimals, '< 0.0001', '—' for none)."""
         return "—" if p is None or p == "" else "< 0.0001" if p < 0.0001 else to_fixed(p, 4)
 
     lines = [
@@ -1829,6 +1867,7 @@ def log_json(log: list[dict], now: str | None = None) -> str:
     return json.dumps(_plain({
         "format": "anora-conjectures", "v": 2, "anora": __version__, "exported": now or _now(),
         "bh": {"m": b["m"], "runs": b["runs"], "hidden": b["hidden"]},
+        # re-runs at other units (maupOf) are not specs of their own: specs lists only the tests as first run
         "specs": [e["spec"] for e in log if e.get("maupOf") is None], "log": entries,
     }), ensure_ascii=False, indent=1, allow_nan=False)
 
@@ -1852,7 +1891,7 @@ def rerun(project_dir, ctx: Context, obj) -> dict:
             ids.append(e["id"])
     if len(specs) > RERUN_MAX:
         bad.append(f"only the first {RERUN_MAX} specs are run")
-    why = list(dict.fromkeys(bad))
+    why = list(dict.fromkeys(bad))                     # each reason once, in first-seen order
     ran = len(ids)
     msg = f"{ran} spec{'' if ran == 1 else 's'} re-run" + (f"; {len(bad)} refused ({'; '.join(why)})" if bad else "") + "."
     return {"ran": ran, "ids": ids, "refused": why, "message": msg}
@@ -1864,7 +1903,7 @@ def unit_csv(ctx: Context, u: str) -> str:
     """The viewer's unitCSV for any project: each unit's id (an H3 cell's with its centre), name, the
     id and name of each unit above it, its centroid, and every value at this unit."""
     t = ctx.tables[u]
-    ups = [g for g in ctx.units[ctx.units.index(u) + 1:] if g != "hex"]
+    ups = [g for g in ctx.units[ctx.units.index(u) + 1:] if g != "hex"]   # coarser units; H3 cells nest in none
     name_of = {g: dict(zip(ctx.tables[g].ids, ctx.tables[g].names)) for g in ups}
     above = {g: ctx.group_of(g, u) for g in ups}
     keys = [k for k in t.columns if k != "composite"]

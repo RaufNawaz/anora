@@ -26,7 +26,7 @@ def by_group(ctx: Context, unit: str, x: str, tf: str, group: str) -> dict:
     for v, g in zip(vals, ids, strict=True):
         if v is None:
             continue
-        if not g:
+        if not g:  # a unit outside every group is counted in no_group, not silently dropped
             no_group += 1
             continue
         by.setdefault(g, []).append(v)

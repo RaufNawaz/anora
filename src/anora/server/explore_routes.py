@@ -38,9 +38,11 @@ from anora.analysis import jobs as jb
 
 
 def add_explore_routes(app: FastAPI, project_dir) -> None:
+    """Register the endpoints above. project_dir: the project's folder, or None for a bare frame."""
     cache = jb.ContextCache(project_dir) if project_dir is not None else None
 
     def answer(fn, *args):
+        """fn(ctx, *args) as JSON: 404 without a project, 400 for unreadable data, 422 for a bad question."""
         if cache is None:
             raise HTTPException(404, detail="exploration belongs to a project; this server is serving a frame folder")
         try:
@@ -54,33 +56,40 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
 
     @app.get("/api/explore")
     def explore(unit: str, x: str, tfx: str = "none", y: str | None = None, tfy: str = "none", c: str = ""):
-        cs = [(k, tf or "none") for k, _, tf in (v.partition(":") for v in c.split(",") if v)]
+        """One variable's summary, or two variables' pairs and correlations."""
+        cs = [(k, tf or "none") for k, _, tf in (v.partition(":") for v in c.split(",") if v)]  # "key:tf"
         return answer(ex.explore, unit, x, tfx, y or None, tfy, cs)
 
     @app.get("/api/explore/correlations")
     def correlations(unit: str, keys: str = "", method: str = "pearson"):
+        """Pearson's r or Spearman's rho of every pair of the keys."""
         return answer(ex.correlations, unit, [k for k in keys.split(",") if k], method)
 
     @app.get("/api/explore/describe")
     def describe(unit: str, keys: str = ""):
+        """Each key's summary statistics and the pattern of its gaps."""
         return answer(ex.describe, unit, [k for k in keys.split(",") if k])
 
     @app.get("/api/power")
     def power(unit: str, x: str, c: str = "", fe: str = "", alpha: float = 0.05, power: float = 0.8):
+        """The smallest detectable coefficient of each explanatory variable in a planned OLS test."""
         from anora.analysis.power import mde
         terms = lambda s: [{"key": k, "tf": tf or "none"} for k, _, tf in (v.partition(":") for v in s.split(",") if v)]
         return answer(mde, unit, terms(x), terms(c), fe or None, alpha, power)
 
     @app.get("/api/explore/bygroup")
     def by_group(unit: str, x: str, group: str, tf: str = "none"):
+        """x summarised within each group."""
         return answer(bg.by_group, unit, x, tf, group)
 
     @app.get("/api/explore/correlogram")
     def correlogram(unit: str, x: str, tf: str = "none", perms: int = 999, seed: int = 1):
+        """Moran's I of x by distance band."""
         return answer(ex.correlogram, unit, x, tf, perms, seed)
 
     @app.get("/api/lisa")
     def lisa(unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,
              seed: int = 1, alpha: float = 0.05, adjust: str = "fdr", stat: str = "moran", y: str | None = None,
              ty: str = "none", per: str | None = None):
+        """Local spatial statistics of x (local Moran's I by default) for the cluster map."""
         return answer(ex.lisa, unit, x, tf, weights, k, perms, seed, alpha, adjust, stat, y, ty, per)

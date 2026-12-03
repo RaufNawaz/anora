@@ -15,12 +15,14 @@ from anora.analysis import review as rv
 
 
 def add_review_routes(app: FastAPI, project_dir) -> None:
+    """Register GET /api/review. project_dir: the project's folder, or None for a bare frame."""
     @app.get("/api/review")
     def review(git: str | None = None, since: str | None = None):
+        """What changed in the log and the verdicts since a commit or a log line, as Markdown and counts."""
         if project_dir is None:
             raise HTTPException(404, detail="the review sheet belongs to a project; this server is serving a frame folder")
         try:
-            r = rv.review(project_dir, ref=git or None, since=since or None)
+            r = rv.review(project_dir, ref=git or None, since=since or None)  # empty: none
         except rv.ReviewError as e:
             raise HTTPException(422, detail=str(e)) from None
         return JSONResponse(jsonable_encoder({"md": rv.to_md(r), "diverged": r["diverged"], "chain_ok": r["chain"][0],

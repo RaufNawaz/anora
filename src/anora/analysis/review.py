@@ -37,6 +37,7 @@ def _git(project_dir: Path, *args: str) -> str | None:
     except (OSError, subprocess.SubprocessError) as e:
         raise ReviewError(f"git could not be run: {e}") from None
     if p.returncode != 0:
+        # git show's wording for a path absent at the commit: an answer, not a failure.
         if "does not exist" in p.stderr or "exists on disk, but not in" in p.stderr:
             return None
         raise ReviewError(f"git {' '.join(args)}: {p.stderr.strip() or f'exit code {p.returncode}'}")
@@ -44,14 +45,17 @@ def _git(project_dir: Path, *args: str) -> str | None:
 
 
 def _rel(project_dir: Path, path: Path) -> str:
+    """path relative to the repository's top, as `git show REF:path` takes it."""
     top = _git(project_dir, "rev-parse", "--show-toplevel")
     return path.resolve().relative_to(Path(top.strip()).resolve()).as_posix()
 
 
 def _lines(text: str) -> list[str]:
+    """The non-blank lines, without the CR a CRLF checkout adds, so old and new compare line for line."""
     return [x.rstrip("\r") for x in text.split("\n") if x.strip()]
 
 
+# A commit name that git cannot read as an option (no leading "-"); ".." ranges are refused below.
 _REF = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./~^@{}-]*")
 
 
@@ -63,6 +67,7 @@ def old_from_git(project_dir, ref: str) -> tuple[list[str], dict[str, str]]:
     log = _git(root, "show", f"{ref}:{_rel(root, root / LOG)}")
     olds = {}
     md = root / "matches"
+    # The trailing "/" lists the folder's files rather than the folder itself.
     names = _git(root, "ls-tree", "--name-only", f"{ref}", _rel(root, md) + "/") if md.is_dir() else ""
     for n in (names or "").splitlines():
         if n.endswith(".tsv"):
@@ -71,6 +76,7 @@ def old_from_git(project_dir, ref: str) -> tuple[list[str], dict[str, str]]:
 
 
 def old_from_hash(project_dir, line_hash: str) -> list[str]:
+    """The log's lines up to and including the one sealed with line_hash: the log as it was then."""
     lines = _lines((Path(project_dir) / LOG).read_text(encoding="utf-8")) if (Path(project_dir) / LOG).is_file() else []
     for i, x in enumerate(lines):
         if x.endswith(f'"hash":"{line_hash}"}}'):
@@ -79,6 +85,7 @@ def old_from_hash(project_dir, line_hash: str) -> list[str]:
 
 
 def _verdicts(text: str) -> dict[tuple[str, str], dict]:
+    """A matches TSV's rows by (source_key, source_parent), the pair that names one source unit."""
     rows = list(csv.DictReader(io.StringIO(text), delimiter="\t")) if text else []
     return {(r.get("source_key", ""), r.get("source_parent", "")): r for r in rows}
 
@@ -97,8 +104,9 @@ def review(project_dir, *, ref: str | None = None, since: str | None = None) -> 
     path = root / LOG
     new = _lines(path.read_text(encoding="utf-8")) if path.is_file() else []
     diverged = next((i + 1 for i, (a, b) in enumerate(zip(old, new, strict=False)) if a != b), None)
-    if diverged is None and len(old) > len(new):
+    if diverged is None and len(old) > len(new):  # lines removed from the end
         diverged = len(new) + 1
+    # After a rewrite, "added since" has no meaning, so nothing is listed.
     added = [json.loads(x) for x in new[len(old):]] if diverged is None else []
     verdicts = []
     if olds is not None:
@@ -107,6 +115,7 @@ def review(project_dir, *, ref: str | None = None, since: str | None = None) -> 
         for name in sorted(set(now) | set(olds)):
             a, b = _verdicts(olds.get(name, "")), _verdicts(now.get(name, ""))
             for k in sorted(set(a) | set(b)):
+                # A verdict counts when its unit changed or the row was added or removed.
                 if (a.get(k) or {}).get("unit_id") != (b.get(k) or {}).get("unit_id") or k not in a or k not in b:
                     verdicts.append({"dataset": Path(name).stem, "source_key": k[0], "source_parent": k[1],
                                      "was": a.get(k), "now": b.get(k)})
@@ -118,6 +127,7 @@ def review(project_dir, *, ref: str | None = None, since: str | None = None) -> 
 
 
 def _test_text(o: dict) -> str:
+    """A test line's estimates in one line: each explanatory variable's b and headline p."""
     e = _decode({k: v for k, v in o.items() if k not in ("prev", "hash", "type")})
     if e.get("error"):
         return f"did not run: {e['error']}"
@@ -127,7 +137,8 @@ def _test_text(o: dict) -> str:
 
 
 def _line_text(o: dict) -> tuple[str, str]:
-    if o.get("type", "test") == "test":
+    """(what, detail) of one log line for the review table."""
+    if o.get("type", "test") == "test":  # a v1 line has no type and is a test
         return f"test #{o.get('id')}", f"{o.get('statement') or ''} ({_test_text(o)})"
     ev = o.get("event")
     if ev == "hide":
@@ -140,6 +151,7 @@ def _line_text(o: dict) -> tuple[str, str]:
 
 
 def to_md(r: dict) -> str:
+    """The review sheet as Markdown, from review()'s result."""
     ok, msg = r["chain"]
     L = [f"# Review since {r['since']}", ""]
     if r["diverged"] is not None:

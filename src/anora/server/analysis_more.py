@@ -132,10 +132,12 @@ EXPORTS = {"csv": "text/csv; charset=utf-8", "md": "text/markdown; charset=utf-8
 
 
 def _json(obj) -> JSONResponse:
+    """obj as a JSON response; jb._plain makes numpy values plain and NaN or infinity a string."""
     return JSONResponse(jsonable_encoder(jb._plain(obj)))
 
 
 def _file(text: str, media: str, name: str) -> Response:
+    """text as a file download named `name`."""
     return Response(text.encode("utf-8"), media_type=media,
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -143,10 +145,12 @@ def _file(text: str, media: str, name: str) -> Response:
 def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
     """The endpoints above. project_dir: the project's folder, or None when serving a bare frame.
     Returns what stops their job queue."""
+    # Its own queue: a long every-unit run or curve does not hold up a test in app.py's queue.
     queue = jb.Jobs("analysis-more")
     cache = jb.ContextCache(project_dir) if project_dir is not None else None
 
     def context():
+        """(a copy of the Context, the codebook); 404 for a frame folder, 400 when the data is unreadable."""
         if cache is None:
             raise HTTPException(404, detail="conjectures belong to a project; this server is serving a frame folder")
         try:
@@ -157,16 +161,18 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
     def current(id_: str):
         """The entry and a fresh Context, refused when the test did not run or its data changed."""
         ctx, _ = context()
-        key = parse_id(id_)
+        key = parse_id(id_)      # "rauf-3" stays a string, a v1 "12" becomes an int; junk is None (404)
         e = None if key is None else next((x for x in read_log(project_dir) if x.get("id") == key), None)
         if e is None:
             raise HTTPException(404, detail=f"no test #{id_} in the log")
         if e.get("error"):
             raise HTTPException(409, detail=f"test #{id_} did not run ({e['error']})")
+        # A refit on changed data would not be the logged test: refuse rather than mislead.
         if jb.current_data_id(project_dir, ctx, e["spec"]) != e.get("dataId"):
             raise HTTPException(409, detail=f"the data changed since test #{id_} was run; run it again first")
         return e, ctx
 
+    # Per-test routes call current(), then refit() with a more.<name>_of from anora.analysis.more.
     def refit(id_: str, e: dict, ctx, f, *args):
         """f(ctx, e, *args) as JSON, its ValueError a 409 naming the test (the shared tail of the routes below)."""
         try:
@@ -176,6 +182,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/adjust")
     def adjust(method: str = "holm"):
+        """The log's p-values adjusted by Holm, Bonferroni or Benjamini-Yekutieli; 422 for another method."""
         from anora.analysis.log import log_adjust
         context()
         try:
@@ -185,6 +192,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/export.{fmt}")
     def export(fmt: str):
+        """The whole log as CSV, Markdown or JSON, the BH-adjusted p included."""
         if fmt not in EXPORTS:
             raise HTTPException(404, detail=f"no export as {fmt!r}; the formats are csv, md and json")
         ctx, _ = context()
@@ -195,9 +203,10 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.post("/api/analyses/rerun")
     async def rerun(request: Request):
-        await run_in_threadpool(context)
+        """Queue a rerun of the specs in an uploaded JSON file (one spec, a list, or an export)."""
+        await run_in_threadpool(context)  # a first Context build is slow and blocking: off the event loop
         try:
-            obj = json.loads((await request.body()).decode("utf-8-sig"))
+            obj = json.loads((await request.body()).decode("utf-8-sig"))  # -sig: accept a BOM
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
             raise HTTPException(422, detail=f"not a JSON file: {e}") from None
 
@@ -209,6 +218,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/units")
     def units(id_: str):
+        """The test's units in fit order with outcome, fitted value and residual (the residual map)."""
         e, ctx = current(id_)
         try:
             out = more.units_of(project_dir, ctx, e)
@@ -219,16 +229,19 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/lm")
     def lm(id_: str):
+        """LM tests for a spatial lag or error process in the residuals."""
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.lm_of)
 
     @app.get("/api/analyses/{id_}/diagnostics")
     def diagnostics(id_: str):
+        """VIF, Breusch-Pagan, Jarque-Bera, RESET and the Q-Q points of an OLS test."""
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.diagnostics_of)
 
     @app.get("/api/analyses/{id_}/correlogram")
     def correlogram(id_: str, perms: int = 999):
+        """Moran's I of the residuals by distance band."""
         if not 99 <= perms <= 9999:
             raise HTTPException(422, detail="perms: a whole number from 99 to 9999")
         e, ctx = current(id_)
@@ -236,6 +249,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/residual-lisa")
     def residual_lisa(id_: str, perms: int = 999):
+        """Local Moran clusters of the residuals under the test's own neighbours."""
         if not 99 <= perms <= 9999:
             raise HTTPException(422, detail="perms: a whole number from 99 to 9999")
         e, ctx = current(id_)
@@ -243,11 +257,13 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/dominance")
     def dominance(id_: str):
+        """Each variable's Shapley share of an OLS test's R2."""
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.dominance_of)
 
     @app.get("/api/analyses/{id_}/regimes")
     def regimes(id_: str, group: str, vc: str = "classical"):
+        """The OLS test with coefficients free across groups, and Chow's tests."""
         if vc not in ("classical", "white"):
             raise HTTPException(422, detail="vc: classical or white")
         e, ctx = current(id_)
@@ -255,16 +271,19 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/dispersion")
     def dispersion(id_: str):
+        """Overdispersion checks of a Poisson test."""
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.dispersion_of)
 
     @app.get("/api/analyses/{id_}/sensitivity")
     def sensitivity(id_: str):
+        """Omitted-variable sensitivity of an OLS test (Cinelli and Hazlett 2020)."""
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.sensitivity_of)
 
     @app.get("/api/analyses/{id_}/avplot")
     def avplot(id_: str, x: int = 0):
+        """The added-variable plot of the x-th explanatory variable."""
         e, ctx = current(id_)
         if not 0 <= x < len(e["spec"]["x"]):
             raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
@@ -272,11 +291,13 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/predictive")
     def predictive(id_: str, group: str | None = None):
+        """Out-of-sample fit with and without the explanatory variables."""
         e, ctx = current(id_)
-        return refit(id_, e, ctx, more.predictive_of, group or None)
+        return refit(id_, e, ctx, more.predictive_of, group or None)  # ?group= (empty) means no group
 
     @app.get("/api/analyses/{id_}/dfbeta")
     def dfbeta(id_: str, x: int = 0):
+        """DFBETAS of the x-th explanatory variable."""
         e, ctx = current(id_)
         if not 0 <= x < len(e["spec"]["x"]):
             raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
@@ -284,6 +305,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/wildboot")
     def wildboot(id_: str, x: int = 0):
+        """Wild cluster bootstrap p of a clustered OLS test."""
         e, ctx = current(id_)
         if not 0 <= x < len(e["spec"]["x"]):
             raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
@@ -291,6 +313,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/permutation")
     def permutation(id_: str, x: int = 0, B: int = more.PERM_B, seed: int = 1, within: str | None = None):
+        """Freedman-Lane permutation p of an OLS coefficient."""
         e, ctx = current(id_)
         if not 0 <= x < len(e["spec"]["x"]):
             raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
@@ -300,6 +323,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/predictions")
     def predictions(id_: str, x: int = 0, points: int = more.PRED_POINTS):
+        """The average prediction over the x-th variable's range, with a 95% band."""
         e, ctx = current(id_)
         if not 0 <= x < len(e["spec"]["x"]) or not 2 <= points <= 200:
             raise HTTPException(422, detail=f"test #{id_}: x must name one of its {len(e['spec']['x'])} explanatory "
@@ -308,11 +332,13 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/gwr")
     def gwr(id_: str):
+        """An OLS test as a geographically weighted regression."""
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.gwr_of)
 
     @app.get("/api/analyses/{id_}/quantile")
     def quantile(id_: str, q: float = 0.5):
+        """An OLS test as a quantile regression at q."""
         if not 0.05 <= q <= 0.95:
             raise HTTPException(422, detail="q: a quantile from 0.05 to 0.95")
         e, ctx = current(id_)
@@ -320,18 +346,20 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/lincom")
     def lincom(id_: str, w: str):
+        """A weighted sum of the coefficients under the test's own covariance."""
         e, ctx = current(id_)
         try:
             ws = [float(a) for a in w.split(",")]
         except ValueError:
             raise HTTPException(422, detail="w: numbers separated by commas") from None
-        k = len(e["spec"]["x"]) + len(e["spec"]["c"])
+        k = len(e["spec"]["x"]) + len(e["spec"]["c"])        # explanatory variables first, then controls
         if len(ws) != k or not all(math.isfinite(a) for a in ws) or not any(ws):
             raise HTTPException(422, detail=f"w: {k} numbers, not all 0, one per explanatory variable and control")
         return refit(id_, e, ctx, more.lincom_of, ws)
 
     @app.get("/api/analyses/{id_}/logit")
     def logit(id_: str, link: str = "logit"):
+        """An OLS test of a 0/1 outcome refitted as a logit or probit."""
         e, ctx = current(id_)
         if link not in ("logit", "probit"):
             raise HTTPException(422, detail="link: logit or probit")
@@ -339,6 +367,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/lag")
     def lag(id_: str, method: str = "gm"):
+        """An OLS test refitted as spatial lag and error models (GMM or ML)."""
         if method not in ("gm", "ml"):
             raise HTTPException(422, detail="method: gm (GMM, spreg's GM_*) or ml (maximum likelihood, ML_*)")
         e, ctx = current(id_)
@@ -346,6 +375,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/lag-code")
     def lag_code(id_: str, method: str = "gm", download: bool = False):
+        """That spatial refit as a PySAL spreg script, as text or a file."""
         from anora.codegen.spreg import spreg_code
         if method not in ("gm", "ml"):
             raise HTTPException(422, detail="method: gm (GMM, spreg's GM_*) or ml (maximum likelihood, ML_*)")
@@ -359,6 +389,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/tobit")
     def tobit(id_: str, limits: str = "lower"):
+        """An OLS test refitted as Tobit, censored at the outcome's lowest and/or highest value."""
         if limits not in ("lower", "upper", "both"):
             raise HTTPException(422, detail="limits: lower (censored at the lowest value), upper (at the highest) or both")
         e, ctx = current(id_)
@@ -366,26 +397,31 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/jackknife")
     def jackknife_se(id_: str):
+        """Jackknife standard errors (CV3 over clusters, else HC3)."""
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.jackknife_of)
 
     @app.get("/api/analyses/{id_}/weighted")
     def weighted(id_: str, by: str):
+        """An OLS test refitted by weighted least squares, weighted by variable `by`."""
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.weighted_of, by)
 
     @app.get("/api/analyses/{id_}/huber")
     def huber(id_: str):
+        """An OLS test refitted by Huber's M-estimator."""
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.huber_of)
 
     @app.get("/api/analyses/{id_}/hurdle")
     def hurdle(id_: str):
+        """A Poisson test refitted as a hurdle model."""
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.hurdle_of)
 
     @app.get("/api/analyses/{id_}/zip")
     def zip_refit(id_: str, inflate: str = "cons"):
+        """A Poisson test refitted as zero-inflated Poisson."""
         if inflate not in ("cons", "vars"):
             raise HTTPException(422, detail="inflate: cons (a constant) or vars (the test's variables)")
         e, ctx = current(id_)
@@ -393,11 +429,13 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/negbin")
     def negbin(id_: str):
+        """A Poisson test refitted as negative binomial (NB2)."""
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.negbin_of)
 
     @app.get("/api/analyses/{id_}/interaction")
     def interaction(id_: str, x: int, m: int):
+        """The test refitted with the product of terms x and m."""
         e, ctx = current(id_)
         k = len(e["spec"]["x"]) + len(e["spec"]["c"])
         if not (0 <= x < k and 0 <= m < k) or x == m:
@@ -406,6 +444,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/iv")
     def iv(id_: str, x: int, z: str):
+        """An OLS test by 2SLS, the x-th explanatory variable instrumented by the keys in z."""
         e, ctx = current(id_)
         zs = [k for k in z.split(",") if k]
         if not 0 <= x < len(e["spec"]["x"]):
@@ -416,6 +455,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/spline")
     def spline(id_: str, x: int = 0, knots: int = 4):
+        """The x-th explanatory variable as a restricted cubic spline."""
         e, ctx = current(id_)
         if not 0 <= x < len(e["spec"]["x"]) or knots not in (3, 4, 5):
             raise HTTPException(422, detail="x: one of the test's explanatory variables, from 0; knots: 3, 4 or 5")
@@ -423,14 +463,16 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/compare")
     def compare(id_: str, with_: Annotated[str, Query(alias="with")], x: int = 0, std: float = 0.1):
+        """The difference of x's coefficient between this test and test `with`, and its TOST."""
         e, ctx = current(id_)
-        o, _ = current(with_)
+        o, _ = current(with_)  # the other test must be current too
         if not 0 <= x < len(e["spec"]["x"]) or not (math.isfinite(std) and std > 0):
             raise HTTPException(422, detail="x: one of the test's explanatory variables, from 0; std: a positive number")
         return refit(id_, e, ctx, more.compare_of, o, x, std)
 
     @app.get("/api/analyses/{id_}/equivalence")
     def equivalence(id_: str, x: int = 0, std: float = 0.1, bound: float | None = None):
+        """TOST that x's coefficient lies inside ±bound (coefficient units), else ±std (standardised)."""
         e, ctx = current(id_)
         if not 0 <= x < len(e["spec"]["x"]):
             raise HTTPException(422, detail=f"x: one of the test's explanatory variables, numbered 0 to {len(e['spec']['x']) - 1}")
@@ -440,6 +482,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/joint")
     def joint(id_: str, pick: str):
+        """A joint Wald test that the picked terms' coefficients are all 0."""
         e, ctx = current(id_)
         k = len(e["spec"]["x"]) + len(e["spec"]["c"])
         try:
@@ -452,6 +495,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.post("/api/analyses/{id_}/every-unit")
     def every_unit(id_: str):
+        """Queue the test at every unit where it can run, each logged as a re-run."""
         e, _ = current(id_)
 
         def work():
@@ -462,6 +506,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.post("/api/analyses/{id_}/curve")
     def curve(id_: str, body: Annotated[Any, Body()] = None):
+        """Queue a specification curve over the ticked choices; refused above more.SC_MAX specs."""
         e, ctx = current(id_)
         body = body or {}
         if not isinstance(body, dict):
@@ -473,6 +518,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
                     raise HTTPException(422, detail=f"{k} must be true or false")
                 dims[k] = body[k]
         xi = body.get("x", 0)
+        # bool is an int in Python: true must not pass as index 1.
         if isinstance(xi, bool) or not isinstance(xi, int) or not 0 <= xi < len(e["spec"]["x"]):
             raise HTTPException(422, detail=f"x must be the index of an explanatory variable, 0 to "
                                             f"{len(e['spec']['x']) - 1}")
@@ -491,6 +537,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/curve.csv")
     def curve_csv(id_: str):
+        """The last curve drawn for the test, as CSV; 404 before one is drawn."""
         context()
         key = parse_id(id_)
         c = None if key is None else more.read_curve(project_dir, key)
@@ -500,6 +547,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/data.csv")
     def data_csv(id_: str):
+        """Every value at the test's unit, with ids, names and centroids, as CSV."""
         e, ctx = current(id_)
         u = e["unit"]
         return _file(more.unit_csv(ctx, u), "text/csv; charset=utf-8", f"anora_test_{e['id']}_{u}.csv")

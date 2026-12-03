@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 ZERO = "0" * 64
+# A sealed line: the body without its closing brace, then ,"hash":"<64 hex>"}.
 _SEALED = re.compile(r'(\{.*),"hash":"([0-9a-f]{64})"\}')
 NOT_ANCHORED = ("An intact chain shows the lines agree with one another, not that none was rewritten: "
                 "it proves nothing until its last hash is recorded outside this machine (a commit, an "
@@ -29,6 +30,7 @@ NOT_ANCHORED = ("An intact chain shows the lines agree with one another, not tha
 def seal(obj: dict) -> str:
     """The line for obj (which carries "prev" and no "hash"): canonical JSON with its SHA-256 appended."""
     body = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    # The hash covers body as written; the hash field then goes in before its closing brace.
     return body[:-1] + ',"hash":"' + hashlib.sha256(body.encode("utf-8")).hexdigest() + '"}'
 
 
@@ -45,7 +47,7 @@ def check(lines: list[str], anchor: str | None = None) -> tuple[bool, list[str]]
         if m is None:
             why = "it does not end with its hash"
         else:
-            body, h = m.group(1) + "}", m.group(2)
+            body, h = m.group(1) + "}", m.group(2)  # the bytes seal() hashed
             try:
                 obj = json.loads(body)
             except ValueError:
@@ -60,6 +62,7 @@ def check(lines: list[str], anchor: str | None = None) -> tuple[bool, list[str]]
             elif n == 0 and (obj.get("format") != "anora-log" or obj.get("v") != 2):
                 why = "the first line is not the header of an anora-log v2"
         if why is not None:
+            # A first line that is JSON with no hash and no header: a v1 log, not a damaged v2 one.
             if n == 0 and m is None and '"anora-log"' not in line and line.lstrip().startswith("{"):
                 return False, [("this is not a v2 log (no hash chain): a log written before 3 December 2026 "
                                 "is v1; `anora log upgrade` converts it")]
@@ -81,10 +84,12 @@ def check(lines: list[str], anchor: str | None = None) -> tuple[bool, list[str]]
 
 
 def verify(path, anchor: str | None = None) -> tuple[bool, list[str]]:
+    """check() of the log file at path."""
     return check(Path(path).read_text(encoding="utf-8").split("\n"), anchor)
 
 
 def main(argv: list[str] | None = None) -> int:
+    """The command line: prints the report, returns the exit code (0 intact, 1 not, 2 unreadable)."""
     ap = argparse.ArgumentParser(description="Check an Anora analysis log's hash chain.")
     ap.add_argument("log", nargs="?", default=str(Path(__file__).resolve().parent / "log.jsonl"))
     ap.add_argument("--anchor", default=None, help="a hash recorded elsewhere: is it in the chain, and how much came after")

@@ -86,6 +86,7 @@ def _plain(v):
 
 
 def _decode(v):
+    """_plain undone: "NaN", "Infinity" and "-Infinity" back to floats, at any depth."""
     if isinstance(v, str):
         return _NONFINITE.get(v, v)
     if isinstance(v, list):
@@ -96,6 +97,7 @@ def _decode(v):
 
 
 def _now() -> str:
+    """UTC now as ISO 8601 with milliseconds and a Z."""
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
@@ -108,6 +110,7 @@ def _raw(path: Path) -> list[dict]:
 
 
 def _is_v2(raw: list[dict]) -> bool:
+    """The first line is a v2 header."""
     return bool(raw) and raw[0].get("format") == "anora-log"
 
 
@@ -122,6 +125,7 @@ def log_format(project_dir) -> int | None:
 
 
 def _header(project_dir, **extra) -> dict:
+    """The first line of a v2 log (sealed with prev = ZERO)."""
     return {"format": "anora-log", "v": 2, "created": _now(), "by": author(project_dir), **extra}
 
 
@@ -130,7 +134,7 @@ def _sealed(objs: list[dict], prev: str) -> str:
     out = []
     for o in objs:
         line = seal({**_plain(o), "prev": prev})
-        prev = line[-66:-2]
+        prev = line[-66:-2]  # the line ends with <64 hex>"}
         out.append(line + "\n")
     return "".join(out)
 
@@ -146,6 +150,7 @@ def _append_lines(project_dir, objs: list[dict]) -> Path:
     if not raw:
         objs = [_header(project_dir), *objs]
     prev = str(raw[-1].get("hash") or "") if raw else ZERO
+    # Chaining onto a line without a hash would hide where the chain broke.
     if len(prev) != len(ZERO):
         raise ValueError(f"the last line of {path} has no hash; `anora log verify` shows where the chain breaks")
     text = _sealed(objs, prev)
@@ -174,17 +179,19 @@ def upgrade(project_dir) -> dict:
             backup = path.with_name(f"log.v1-{k}.jsonl")
         shutil.copyfile(path, backup)
         now, by = _now(), author(project_dir)
+        # The header pins the v1 file (lines, SHA-256), so the conversion can be checked against the backup.
         objs = [_header(project_dir, upgraded={"from": 1, "lines": len(raw),
                                                "sha256": hashlib.sha256(data).hexdigest()})]
         hidden = 0
         for e in raw:
-            cleared = e.pop("cleared", None)
+            cleared = e.pop("cleared", None)  # in v2 hiding is an event, never a field of the test line
             objs.append({"type": "test", **e})
             if cleared:
                 hidden += 1
                 # When it was hidden was not recorded in v1: the event carries the conversion's time.
                 objs.append({"type": "event", "event": "hide", "of": e.get("id"), "hidden": True, "ts": now,
                              "by": by, "upgraded": True})
+        # Write aside and swap in: a crash mid-write leaves the v1 log whole.
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(_sealed(objs, ZERO), encoding="utf-8", newline="\n")
         os.replace(tmp, path)
@@ -247,7 +254,7 @@ def read_log_file(path) -> list[dict]:
         return [_decode(e) for e in raw]
     views: list[dict] = []
     by_id: dict = {}
-    for o in raw[1:]:
+    for o in raw[1:]:  # raw[0] is the header
         if o.get("type") == "test":
             v = _decode({k: x for k, x in o.items() if k not in _LINE_ONLY})
             views.append(v)
@@ -291,6 +298,7 @@ def log_adjust(project_dir, method: str) -> dict:
         if not _truthy(e.get("error")):
             for t in e["terms"]:
                 if t["role"] == "x" and head_p(t) is not None:
+                    # A hypothesis run again counts once, at its first p, as in Benjamini-Hochberg.
                     first.setdefault(hyp_key(e, t), head_p(t))
     a = dict(zip(first, adjust(list(first.values()), method), strict=True))
     return {"method": method, "name": METHODS[method], "m": len(first),
@@ -305,6 +313,7 @@ def data_id_full(project_dir, keys) -> str:
     root = Path(project_dir)
     h = hashlib.sha256()
     for k in sorted(set(keys)):
+        # The name goes in too: a layer without a recipe still counts, and recipes cannot run together.
         h.update(f"recipe {k}\n".encode())
         r = root / "recipes" / f"{k}.toml"
         if r.is_file():
@@ -313,6 +322,7 @@ def data_id_full(project_dir, keys) -> str:
 
 
 def data_id(project_dir, keys) -> str:
+    """The short (14 hex) data id the viewer shows: data_id_full's prefix."""
     return data_id_full(project_dir, keys)[:14]
 
 
@@ -325,6 +335,7 @@ def _next_id(log: list[dict], who: str) -> str:
 
 
 def units_path(project_dir, id_) -> Path:
+    """analyses/units/<id>.json, where write_units saves a run's per-unit values."""
     return Path(project_dir) / UNITS / f"{id_}.json"
 
 
@@ -332,6 +343,7 @@ def write_units(project_dir, id_, ctx: Context, unit: str, hidden: dict) -> dict
     """Save one run's per-unit values (run_spec's hidden arrays, by unit id) as
     analyses/units/<id>.json, for the residual map and the residuals-against-fitted plot."""
     ids = ctx.tables[unit].ids
+    # hidden["idx"] are the table rows the fit used, in the order of y, fitted and resid.
     out = {"id": id_, "unit": unit, "ids": [ids[int(f)] for f in hidden["idx"]],
            "y": hidden["y"], "fitted": hidden["fitted"], "resid": hidden["resid"]}
     p = units_path(project_dir, id_)
@@ -361,7 +373,7 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, m
     full = data_id_full(project_dir, [ctx.variables[k].layer or k for k in used if k != "composite"])
     ts = now or _now()
     who = author(project_dir)
-    with _WRITE:
+    with _WRITE:  # the next id and its append in one step, so no other writer takes the same id
         e = {**entry_of(spec, res, _next_id(read_log(project_dir), who), ts, full[:14], maup_of, info),
              "dataIdFull": full, "by": who}
         append(project_dir, e)

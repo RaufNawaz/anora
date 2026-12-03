@@ -115,7 +115,8 @@ def column(ctx: Context, unit: str, key: str, tf: str) -> list[float | None]:
         if f is not None:
             with np.errstate(invalid="ignore", divide="ignore"):
                 x = float(f(x))
-        out.append(x if math.isfinite(x) else None)
+        out.append(x if math.isfinite(x) else None)  # log of 0 or less, sqrt of a negative: no value
+    # A "...z" transform standardises after the rest of it, over the units with a value (sd with n - 1).
     if tf.endswith("z"):
         ok = np.array([x for x in out if x is not None])
         m, s = (ok.mean(), ok.std(ddof=1)) if len(ok) > 1 else (0.0, 0.0)
@@ -124,11 +125,13 @@ def column(ctx: Context, unit: str, key: str, tf: str) -> list[float | None]:
 
 
 def summary(vals: list[float | None]) -> dict:
+    """n, missing, mean, sd (n - 1), min, quartiles, max and histogram bins of the values that are not None."""
     a = np.array([x for x in vals if x is not None], dtype=float)
     s: dict = {"n": len(a), "missing": int(len(vals) - len(a))}
     if not len(a):
         return s | {"bins": []}
     q = np.quantile(a, [0, 0.25, 0.5, 0.75, 1])
+    # A constant variable gets one bar of width 1 around its value: the "auto" rule needs a spread.
     edges = np.histogram_bin_edges(a, bins="auto") if np.ptp(a) > 0 else np.array([a[0] - 0.5, a[0] + 0.5])
     edges = edges if len(edges) <= 61 else np.linspace(a.min(), a.max(), 61)        # at most 60 bars
     counts, edges = np.histogram(a, bins=edges)
@@ -148,9 +151,10 @@ def binned(x, y, W=None, J: int | None = None) -> list[dict]:
     edges = np.unique(np.quantile(x, np.linspace(0, 1, J + 1)))
     if len(edges) < 2:
         return []
+    # Bin index per unit; the clip puts x == max (past the last edge with side="right") in the last bin.
     b = np.clip(np.searchsorted(edges, x, side="right") - 1, 0, len(edges) - 2)
     used = np.unique(b)
-    D = (b[:, None] == used[None, :]).astype(np.float64)
+    D = (b[:, None] == used[None, :]).astype(np.float64)  # n x bins indicators, no constant
     if W is not None and np.asarray(W).size:
         W = np.asarray(W, dtype=np.float64).reshape(n, -1)
         coef = np.linalg.lstsq(np.hstack([D, W]), y, rcond=None)[0]
@@ -171,7 +175,7 @@ def between(ctx: Context, unit: str, vals: list[float | None]) -> list[dict]:
         if unit not in units:
             continue
         ids = ctx.group_of(g, unit)
-        keep = [i for i, v in enumerate(vals) if v is not None and ids[i]]
+        keep = [i for i, v in enumerate(vals) if v is not None and ids[i]]  # a unit with no group is left out
         if len(keep) < 3:
             continue
         v = np.array([vals[i] for i in keep])
@@ -180,6 +184,7 @@ def between(ctx: Context, unit: str, vals: list[float | None]) -> list[dict]:
         tss = float(((v - v.mean()) ** 2).sum())
         if G < 2 or tss == 0:
             continue
+        # eta squared = between-group sum of squares / total sum of squares.
         means = np.bincount(inv, weights=v) / np.bincount(inv)
         out.append({"group": g, "name": ctx.group_label(g), "plural": ctx.group_label(g, True), "G": G,
                     "n": len(keep), "share": float(((means[inv] - v.mean()) ** 2).sum()) / tss})
@@ -200,11 +205,13 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
     both = [i for i in range(len(xs)) if xs[i] is not None and ys[i] is not None]
     px, py = np.array([xs[i] for i in both]), np.array([ys[i] for i in both])
     cs = [column(ctx, unit, k, tf) for k, tf in c or []]
+    # Positions in both (not table rows) with every control too; reshape keeps W n x 0 without controls.
     full = [j for j, i in enumerate(both) if all(col[i] is not None for col in cs)]
     W = np.array([[col[both[j]] for col in cs] for j in full]).reshape(len(full), len(cs))
     r = float(np.corrcoef(px, py)[0, 1]) if len(both) > 2 and px.std() > 0 and py.std() > 0 else None
     rho = spearman(list(px), list(py)) if r is not None else None
     r, rho = (v if v is not None and math.isfinite(v) else None for v in (r, rho))
+    # Lee's L only where r exists: it needs the same variation in both.
     lee = lee_l(px, py, neighbours(ctx, {}, unit, both)["nb"]) if r is not None else None
     return out | {"y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label, **summary(ys)},
                   "pairs": [{"id": t.ids[i], "name": t.names[i], "x": xs[i], "y": ys[i]} for i in both],
@@ -218,7 +225,7 @@ def _partial_r(x, y, W) -> float | None:
     """r of x and y after each is residualised on [1, W]; None without at least 3 residual df or variation."""
     n = len(x)
     Z = np.column_stack([np.ones(n), W])
-    if n - np.linalg.matrix_rank(Z) < 3:
+    if n - np.linalg.matrix_rank(Z) < 3:  # with fewer residual df the partial r is 1 or undefined
         return None
     ex_, ey = (v - Z @ np.linalg.lstsq(Z, v, rcond=None)[0] for v in (np.asarray(x, float), np.asarray(y, float)))
     sx, sy = float(ex_ @ ex_), float(ey @ ey)
@@ -295,9 +302,10 @@ def band_moran(ctx: Context, unit: str, idx, values, cuts, perms: int = 999, see
     lon = np.array([cen[i][0] for i in idx], dtype=np.float64)
     lat = np.array([cen[i][1] for i in idx], dtype=np.float64)
     DY = (lat[:, None] - lat[None, :]) * ctx.km
+    # Equirectangular km: longitude scaled by the cosine of each pair's mean latitude (pi / 360 = half, in radians).
     DX = (lon[:, None] - lon[None, :]) * ctx.km * np.cos((lat[:, None] + lat[None, :]) * (math.pi / 360))
     D = np.sqrt(DX * DX + DY * DY)
-    np.fill_diagonal(D, np.inf)
+    np.fill_diagonal(D, np.inf)  # a unit is never its own neighbour in any band
     z = np.array(values, dtype=np.float64)
     z = z - z.mean()
     zz = float(z @ z)
@@ -308,13 +316,15 @@ def band_moran(ctx: Context, unit: str, idx, values, cuts, perms: int = 999, see
         W = (((D >= 0) if lo == 0 else (D > lo)) & (D <= hi)).astype(np.float64)    # a shared centroid is distance 0
         S0 = float(W.sum())
         Wz = W @ z
+        # W is symmetric, so S0 counts each pair twice and sum d_i z_i^2 - z'Wz = half of sum_ij w_ij (z_i - z_j)^2.
         row = {"lo": lo, "hi": hi, "pairs": int(S0 // 2), "I": None, "p": None,
                "gamma": float(z @ (W.sum(axis=1) * z) - z @ Wz) / S0 if S0 else None}
         if S0 and zz > 0:
             I = n / S0 * float(z @ Wz) / zz
             sims = n / S0 * np.einsum("ip,ip->p", Z, W @ Z) / zz
-            tol = 1e-12 * max(1.0, abs(I))
+            tol = 1e-12 * max(1.0, abs(I))  # a draw equal to I up to rounding counts on both sides
             ge, le = int((sims >= I - tol).sum()), int((sims <= I + tol).sum())
+            # Folded: the rarer tail, with the observed value counted as one of the draws.
             row |= {"I": I, "p": (min(ge, le) + 1) / (perms + 1), "expected": -1 / (n - 1)}
         rows.append(row)
         lo = hi
@@ -351,9 +361,10 @@ def describe(ctx: Context, unit: str, keys: list[str]) -> dict:
     by: dict[tuple, int] = {}
     if gaps:                                           # rows as patterns, counted at once (hexagons x hundreds)
         names = list(gaps)
+        # One row per unit, one column per variable with a gap; each distinct row is a pattern.
         pats, cnt = np.unique(np.array([gaps[k] for k in names], dtype=bool).T, axis=0, return_counts=True)
         by = {tuple(k for k, m in zip(names, row, strict=True) if m): int(c) for row, c in zip(pats, cnt, strict=True)}
-    complete = by.pop((), n if not gaps else 0)
+    complete = by.pop((), n if not gaps else 0)  # the empty pattern: units missing nothing
     top = sorted(by.items(), key=lambda kv: (-kv[1], len(kv[0]), kv[0]))
     return {"unit": unit, "units": ctx.unitn.get(unit, unit), "rows": rows, "note": NOTE, "complete": complete,
             "patterns": [{"missing": list(p), "n": c} for p, c in top[:MAX_PATTERNS]],
@@ -396,6 +407,7 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
         pops = column(ctx, unit, per, "none")
         at = [i for i, (v, b) in enumerate(zip(vals, pops, strict=True)) if v is not None and b is not None and b > 0]
         z = eb_rate([vals[i] for i in at], [pops[i] for i in at]) if at else []
+        # x is replaced by its EB rate; a unit without a positive population drops out below.
         vals = [None] * len(vals)
         for i, v in zip(at, z, strict=True):
             vals[i] = float(v) if math.isfinite(v) else None
@@ -404,11 +416,13 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
     idx = [i for i, v in enumerate(vals) if v is not None and (ys is None or ys[i] is not None)]
     if len(idx) < 3:
         raise ExploreError(f"{len(idx)} units have a value; local Moran's I needs at least 3")
+    # Gi*, join count, match and LOSH take analytic or exact p-values, so only the rest permute.
     if stat not in ("gi", "join", "match", "losh") and perms * len(idx) > MAX_DRAWS:
         raise ExploreError(f"{perms:,} permutations of {len(idx):,} units would take minutes: at most "
                            f"{MAX_DRAWS // len(idx):,} permutations at this unit")
     nbw = neighbours(ctx, {"weights": weights, "k": k}, unit, idx)
     def num(v):
+        """A float for JSON: None for NaN or infinity."""
         return float(v) if math.isfinite(v) else None
 
     head = {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,

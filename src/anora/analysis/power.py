@@ -40,6 +40,7 @@ def mde(ctx: Context, unit: str, x: list[dict], c: list[dict], fe: str | None = 
         raise ExploreError(f"no {fe} fixed effects at the {ctx.unitn.get(unit, unit)}")
     cols = [column(ctx, unit, v["key"], v.get("tf", "none")) for v in [*x, *c]]
     groups = ctx.group_of(fe, unit) if fe else None
+    # The units a fit would use: every regressor present and, with fe, a group.
     keep = [i for i in range(len(cols[0])) if all(col[i] is not None for col in cols) and (groups is None or groups[i])]
     n = len(keep)
     if n == 0:
@@ -47,9 +48,10 @@ def mde(ctx: Context, unit: str, x: list[dict], c: list[dict], fe: str | None = 
     R = np.array([[col[i] for col in cols] for i in keep], dtype=np.float64).reshape(n, len(cols))
     parts = [np.ones((n, 1)), R]
     if groups is not None:
+        # One dummy per group but the first, which the constant stands for.
         lv = sorted({groups[i] for i in keep})
         parts.append(np.array([[groups[i] == g for g in lv[1:]] for i in keep], dtype=np.float64).reshape(n, len(lv) - 1))
-    X = np.hstack(parts)
+    X = np.hstack(parts)  # columns: constant, x..., c..., group dummies
     k = X.shape[1]
     df = n - k
     if df < 1:
@@ -57,13 +59,14 @@ def mde(ctx: Context, unit: str, x: list[dict], c: list[dict], fe: str | None = 
     q = float(t_dist.ppf(1 - alpha / 2, df) + t_dist.ppf(power, df))
     rows = []
     for j, v in enumerate(x):
-        xj = X[:, 1 + j]
+        xj = X[:, 1 + j]  # 1 + j: column 0 is the constant
         others = np.delete(X, 1 + j, axis=1)
         r = xj - others @ np.linalg.lstsq(others, xj, rcond=None)[0]
         xc = xj - xj.mean()
         sst = float(xc @ xc)
         r2 = 1.0 - float(r @ r) / sst if sst > 0 else 1.0
         rows.append({"key": v["key"], "tf": v.get("tf", "none"), "r2": r2,
+                     # R² of 1 up to rounding: x_j is a combination of the others and has no MDE.
                      "mde": None if r2 >= 1 - 1e-12 else q / float(np.sqrt((n - 1) * (1 - r2)))})
     return {"unit": unit, "units": ctx.unitn.get(unit, unit), "n": n, "k": k, "df": df, "alpha": alpha,
             "power": power, "rows": rows, "note": NOTE}

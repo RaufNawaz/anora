@@ -25,18 +25,21 @@ NAME = re.compile(r"^\d{8}T\d{6}Z$")
 
 
 def add_export_routes(app: FastAPI, project_dir) -> None:
+    """Register the endpoints above. project_dir: the folder served, a project or a bare frame folder."""
     root = Path(project_dir)
-    is_project = (root / anora_project.TOML_NAME).is_file()
+    is_project = (root / anora_project.TOML_NAME).is_file()  # anora.toml: a project, not a frame
     exports = root / "build" / "exports"
-    lock = threading.Lock()
+    lock = threading.Lock()  # one export at a time, so the name check and the write below cannot race
 
     def need_project() -> Path:
+        """The project folder, or 404 when a bare frame folder is served."""
         if not is_project:
             raise HTTPException(404, detail="a replication package belongs to a project; this server is serving a "
                                             "frame folder")
         return root
 
     def planned():
+        """What the package would hold, or 400 with why it cannot be made."""
         try:
             return plan(need_project())
         except anora_project.ProjectError as e:          # ExportError is one
@@ -44,10 +47,12 @@ def add_export_routes(app: FastAPI, project_dir) -> None:
 
     @app.get("/api/export/manifest")
     def export_manifest():
+        """What a package would hold and what it leaves out."""
         return manifest(root, _plan=planned())
 
     @app.post("/api/export")
     def export():
+        """Write the package and its zip under build/exports/<UTC timestamp>/."""
         with lock:
             pl = planned()
             name = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -69,8 +74,10 @@ def add_export_routes(app: FastAPI, project_dir) -> None:
 
     @app.get("/api/export/{name}.zip")
     def export_zip(name: str):
+        """The zip of an export made earlier."""
         need_project()
         path = exports / f"{name}.zip"
+        # Only a timestamp name is served, so no path can leave build/exports.
         if not NAME.match(name) or not path.is_file():
             raise HTTPException(404, detail=f"no export {name!r}")
         return FileResponse(path, media_type="application/zip", filename=f"anora_export_{name}.zip")
