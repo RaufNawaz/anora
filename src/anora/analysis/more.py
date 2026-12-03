@@ -34,7 +34,7 @@ from anora.spatial.lag import (
     resid_moran,
 )
 from anora.spatial.lmtests import _lag, _row_std, lm_tests
-from anora.spatial.ml import ml_error, ml_lag
+from anora.spatial.ml import ML_MAX, ml_error, ml_lag
 from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
@@ -149,7 +149,8 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     the average of (I - rho W)^-1 (b 1 + theta W 1) (anora.spatial.lag.mean_total), b / (1 - rho) without
     isolates. direct and indirect: the total split into the unit's own and through its neighbours (LeSage and
     Pace 2009, from tr((I - rho W)^-1); spreg's "full"; None over ML_MAX units), the Durbin's with theta's share.
-    Not logged. ValueError for a Poisson test, no neighbours, a bad method, or a fit that fails."""
+    lag_error: why the lag model could not be fitted, its fields then None, the other models fitted all the same.
+    Not logged. ValueError for a Poisson test, no unit with a neighbour, a bad method, or ML over ML_MAX units."""
     s = e["spec"]
     if method not in ("gm", "ml"):
         raise ValueError("method: gm or ml")
@@ -162,23 +163,33 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     robust = s.get("se") != "classical" and not ml
     cuts = ctx.cuts_for(s["unit"])
     cent = ctx.geometry[s["unit"]].centroids
-    r = ml_lag(d["y"], X, nbw["nb"]) if ml else gm_lag(d["y"], X, nbw["nb"], robust=robust,
-                                                       coords=[cent[int(f)] for f in d["idx"]], cuts=cuts)
-    Vl = np.asarray(r["V"])
+    if not any(nbw["nb"]):
+        raise ValueError("no unit in the sample has a neighbour, so there is no spatial process")
+    if ml and d["n"] > ML_MAX:
+        raise ValueError(f"{d['n']:,} units: maximum likelihood here is for at most {ML_MAX:,}")
+    lag_error = None
+    try:                                               # the lag model can fail (W y not identified) while the rest fit
+        r = ml_lag(d["y"], X, nbw["nb"]) if ml else gm_lag(d["y"], X, nbw["nb"], robust=robust,
+                                                           coords=[cent[int(f)] for f in d["idx"]], cuts=cuts)
+    except ValueError as x:
+        r, lag_error = None, str(x)
     k = X.shape[1]
-    rho = r["rho"]
+    rho = None if r is None else r["rho"]
     Wr = _row_std(nbw["nb"], d["n"])
     yv = np.asarray(d["y"], dtype=np.float64)[:d["n"]]
-    moran = {"ols": resid_moran(yv - X @ np.asarray(b, dtype=np.float64)[:k], nbw["nb"]),
-             "lag": resid_moran(yv - rho * _lag(Wr, yv) - X @ np.asarray(r["b"]), nbw["nb"])}
+    moran = {"ols": resid_moran(yv - X @ np.asarray(b, dtype=np.float64)[:k], nbw["nb"])}
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
-    mt = mean_total(nbw["nb"], rho)
-    rows = [{**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": r["b"][j],
-             "se": float(np.sqrt(max(Vl[j, j], 0.0))), "p": r["p"][j],
-             "total": None if mt is None else r["b"][j] * mt[0]} for j, t in enumerate(terms, start=1)]
-    a = mean_direct(nbw["nb"], rho)
-    for row in rows:
-        row.update(direct=None if a is None else a * row["b"], indirect=None if a is None else row["total"] - a * row["b"])
+    rows = [{**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": None, "se": None, "p": None,
+             "total": None, "direct": None, "indirect": None} for j, t in enumerate(terms, start=1)]
+    if r is not None:
+        Vl = np.asarray(r["V"])
+        moran["lag"] = resid_moran(yv - rho * _lag(Wr, yv) - X @ np.asarray(r["b"]), nbw["nb"])
+        mt = mean_total(nbw["nb"], rho)
+        a = mean_direct(nbw["nb"], rho)
+        for j, row in enumerate(rows, start=1):
+            row.update(b=r["b"][j], se=float(np.sqrt(max(Vl[j, j], 0.0))), p=r["p"][j],
+                       total=None if mt is None else r["b"][j] * mt[0])
+            row.update(direct=None if a is None else a * row["b"], indirect=None if a is None else row["total"] - a * row["b"])
     try:
         er = (ml_error(d["y"], X, nbw["nb"]) if ml else gm_error_het(d["y"], X, nbw["nb"]) if robust
               else gm_error(d["y"], X, nbw["nb"]))
@@ -243,12 +254,14 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         eo = yv - X @ np.linalg.lstsq(X, yv, rcond=None)[0]
         n = d["n"]
         ll_ols = float(-n / 2 * (np.log(2 * np.pi) + np.log(float(eo @ eo) / n) + 1))
-        fit = {"ll_ols": ll_ols, "aic_ols": -2 * ll_ols + 2 * k, "ll": r["ll"], "aic": -2 * r["ll"] + 2 * (k + 1)}
+        fit = {"ll_ols": ll_ols, "aic_ols": -2 * ll_ols + 2 * k, "ll": None if r is None else r["ll"],
+               "aic": None if r is None else -2 * r["ll"] + 2 * (k + 1)}
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "w": nbw["w"], "method": method,
             "isolates": sum(1 for a in nbw["nb"] if not a), "robust": robust, "clustered": d["cl"] is not None,
-            "rho": rho, "se_rho": float(np.sqrt(max(Vl[k, k], 0.0))), "p_rho": r["p"][k], "terms": rows,
+            "rho": rho, "se_rho": None if r is None else float(np.sqrt(max(Vl[k, k], 0.0))),
+            "p_rho": None if r is None else r["p"][k], "lag_error": lag_error, "terms": rows,
             "spatial_error": err, "slx": slx, "sdm": sdm, "moran": moran, **fit,
-            **({} if ml else {"ak": r["ak"], "p_ak": r["p_ak"], "hac": [
+            **({} if ml or r is None else {"ak": r["ak"], "p_ak": r["p_ak"], "hac": [
                 {"cut": c, "se": None if V is None else [float(np.sqrt(V[j][j])) for j in range(1, len(terms) + 1)],
                  "se_rho": None if V is None else float(np.sqrt(V[k][k]))} for c, V in zip(cuts, r["V_hac"], strict=True)]})}
 

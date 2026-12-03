@@ -767,6 +767,20 @@ def test_spatial_lag_refit(built, se):
         more.lag_of(ctx, {"id": "l", "spec": s}, "ols")
 
 
+def test_spatial_refit_survives_a_failed_lag_model(built, monkeypatch):
+    """When the lag model cannot be fitted, the error model and SLX still come back, with why (review #8)."""
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se="hc1")
+
+    def fails(*a, **k):
+        raise ValueError("W y is not identified")
+    monkeypatch.setattr(more, "gm_lag", fails)
+    r = more.lag_of(ctx, {"id": "l", "spec": s})
+    assert r["lag_error"] == "W y is not identified" and r["rho"] is None and r["terms"][0]["b"] is None
+    assert "lam" in r["spatial_error"] and "df" in r["slx"] and "error" in r["sdm"] and "ak" not in r
+    assert "lag" not in r["moran"] and "error" in r["moran"]
+
+
 @pytest.mark.parametrize("fe", [None, sp.TOP_KEY])
 def test_huber_refit_matches_statsmodels(built, fe):
     import statsmodels.api as sm

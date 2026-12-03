@@ -67,6 +67,8 @@ def build(pp: c.Paper, ids) -> dict:
     if off:
         notes.insert(2, f"ρ lies outside (−1, 1) in the {' and '.join(off)} model, which then has no stable solution: "
                         "read it as not fitted.")
+    if d.get("lag_error"):
+        notes.insert(2, f"The spatial lag model could not be fitted: {d['lag_error']}.")
     if not err:
         notes.insert(2, f"The spatial error model could not be fitted: {d['spatial_error']['error']}.")
     if not slx:

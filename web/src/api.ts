@@ -591,8 +591,8 @@ export interface SpatialLag {
   id: TestId; unit: string; n: number; fe: boolean; w: string; isolates: number; robust: boolean; clustered: boolean;
   method: "gm" | "ml"; ll?: number; aic?: number; ak?: number; p_ak?: number;
   hac?: { cut: number; se: number[] | null; se_rho: number | null }[]; ll_ols?: number; aic_ols?: number;
-  rho: number; se_rho: number; p_rho: number | null;
-  terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null; total: number | null;
+  rho: number | null; se_rho: number | null; p_rho: number | null; lag_error?: string | null;
+  terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number | null; se: number | null; p: number | null; total: number | null;
     direct: number | null; indirect: number | null;
     b_err?: number; se_err?: number; p_err?: number;
     b_slx?: number; se_slx?: number; theta?: number; se_theta?: number; p_theta?: number | null }[];

@@ -723,7 +723,8 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
           {err.at_bound ? " λ sits at its bound of ±0.99, so the error model does not fit these data well." : ""}</>
           : ` The spatial error model could not be fitted: ${"error" in d.spatial_error ? d.spatial_error.error : ""}.`}
         {" "}The LM tests above say which of the two the residuals point to.
-        {Math.abs(d.rho) >= 1 ? " ρ lies outside (−1, 1), where the lag model has no stable solution: the neighbours’ averages are weak instruments for these data, so read it as not fitted." : ""}
+        {d.lag_error ? ` The spatial lag model could not be fitted: ${d.lag_error}.` : ""}
+        {d.rho !== null && Math.abs(d.rho) >= 1 ? " ρ lies outside (−1, 1), where the lag model has no stable solution: the neighbours’ averages are weak instruments for these data, so read it as not fitted." : ""}
         {" "}Not logged.</p>
       {d.hac && d.hac.length > 0 && (
         <div className="cj-table-wrap">
