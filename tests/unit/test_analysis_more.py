@@ -177,7 +177,11 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.get(f"/api/analyses/{j}/iv?x=0&z=lights").status_code == 200
     assert c.get(f"/api/analyses/{j}/iv?x=0&z=lights,welfare").status_code == 403
     assert c.get(f"/api/analyses/{j}/iv?x=0&z=composite").status_code == 403
+    assert c.get(f"/api/analyses/{j}/weighted?by=welfare").status_code == 403
+    assert c.get(f"/api/analyses/{j}/weighted?by=composite").status_code == 403
     from anora.api import Refused, open_project
+    with pytest.raises(Refused, match="welfare is blinded"):
+        open_project(root).weighted(j, "welfare")
     with pytest.raises(Refused, match="welfare is blinded"):
         open_project(root).iv(j, 0, "welfare")
     # nor through the other test of a comparison
@@ -186,7 +190,7 @@ def test_lm_tests_for_spatial_dependence(client):
         open_project(root).compare(j, i)
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dfbeta", "predictive", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "equivalence", "compare", "spline", "quantile", "residual-lisa", "gwr", "joint",
-                 "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code"):
+                 "interaction", "iv", "weighted", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -1041,6 +1045,40 @@ def test_spatial_refit_survives_a_failed_lag_model(built, monkeypatch):
     assert r["lag_error"] == "W y is not identified" and r["rho"] is None and r["terms"][0]["b"] is None
     assert "lam" in r["spatial_error"] and "df" in r["slx"] and "error" in r["sdm"] and "ak" not in r
     assert "lag" not in r["moran"] and "error" in r["moran"]
+
+
+@pytest.mark.parametrize("fe", [None, sp.TOP_KEY])
+def test_weighted_refit_matches_statsmodels(built, fe):
+    """WLS as statsmodels' WLS: HC1, classical and clustered (Stata's regress [aw=], robust or vce(cluster))."""
+    import statsmodels.api as sm
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se="hc1", fe=fe)
+    data = cj_data(ctx, {**s, "c": [{"key": "f", "tf": "none"}]}, s["unit"])
+    n = data["n"]
+    cols = [np.asarray(v, dtype=np.float64)[:n] for v in data["X"]]
+    w = cols[2]
+    X = np.column_stack(cols[:2] + cols[3:])
+    y = np.asarray(data["y"], dtype=np.float64)[:n]
+    for se, kw in (("hc1", {"cov_type": "HC1"}), ("classical", {})):
+        r = more.weighted_of(ctx, {"id": "w", "spec": {**s, "se": se}}, "f")
+        m = sm.WLS(y, X, weights=w).fit(**kw)
+        t = r["terms"][0]
+        assert t["b"] == pytest.approx(m.params[1], rel=1e-9) and t["se"] == pytest.approx(m.bse[1], rel=1e-8)
+        assert t["p"] == pytest.approx(m.pvalues[1], rel=1e-6) and r["df"] == n - X.shape[1]
+        assert t["b_ols"] == pytest.approx(sm.OLS(y, X).fit().params[1], rel=1e-9)
+    assert r["n_eff"] == pytest.approx(w.sum() ** 2 / (w @ w)) and r["by"] == "f"
+    cl = np.asarray(cj_data(ctx, {**s, "se": f"cl_{sp.TOP_KEY}"}, s["unit"])["cl"])[:n]
+    r = more.weighted_of(ctx, {"id": "w", "spec": {**s, "se": f"cl_{sp.TOP_KEY}"}}, "f")
+    m = sm.WLS(y, X, weights=w).fit(cov_type="cluster", cov_kwds={"groups": cl}, use_t=True)
+    assert r["terms"][0]["se"] == pytest.approx(m.bse[1], rel=1e-8) and r["clustered"]
+    with pytest.raises(ValueError, match="positive"):
+        more.weighted_of(ctx, {"id": "w", "spec": s}, "d")
+    with pytest.raises(ValueError, match="not in the test"):
+        more.weighted_of(ctx, {"id": "w", "spec": s}, "b")
+    with pytest.raises(ValueError, match="Poisson"):
+        more.weighted_of(ctx, {"id": "w", "spec": {**s, "model": "poisson"}}, "f")
+    with pytest.raises(ValueError, match="the weight"):
+        more.weighted_of(ctx, {"id": "w", "spec": s}, "nothing")
 
 
 @pytest.mark.parametrize("fe", [None, sp.TOP_KEY])

@@ -781,6 +781,20 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def weighted(self, id_: int | str, by: str) -> dict:
+        """An OLS test refitted by weighted least squares, each unit weighted by the variable by (Stata's regress
+        [aweight=], R's lm(weights=)), beside the unweighted fit (GET /api/analyses/{id}/weighted?by=)."""
+        from anora.analysis import more
+        from anora.analysis import prereg as pr
+        e, ctx = self._open(id_)
+        blinded = set(pr.state(self.folder)["blinded"])
+        if blinded and (by in blinded or by == "composite"):
+            raise Refused(f"{by} is blinded by the plan until it is sealed")
+        try:
+            return more.weighted_of(ctx, e, str(by))
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def hurdle(self, id_: int | str) -> dict:
         """A Poisson test refitted as a hurdle model (R's pscl::hurdle): a logit of any count and a zero-truncated
         Poisson of the positive counts, each term's coefficients beside Poisson's (GET /api/analyses/{id}/hurdle)."""

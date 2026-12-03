@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -1015,6 +1015,61 @@ export function HuberPart(props: { e: Entry; label: (key: string) => string }) {
         under 1{d.low.length > 0 ? `; the lowest: ${d.low.map((u) => `${u.name} (${fn(u.w, 2)})`).join(", ")}` : ""}.
         OLS standard errors in parentheses are the test’s own ({d.se === "classical" ? "classical" : d.se?.startsWith("cl_") ? "clustered" : "robust"});
         the Huber ones are Huber’s H1, which assume independent errors. A coefficient that moves a lot rests on a few units. Not logged.</p>
+    </>
+  );
+}
+
+/** An OLS test by weighted least squares, each unit weighted by a variable (GET /api/analyses/{id}/weighted). */
+export function WeightedPart(props: { e: Entry; vars: Variables; label: (key: string) => string }) {
+  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
+  const s = props.e.spec;
+  const used = new Set([s.y?.key, ...s.x.map((v) => v.key), ...s.c.map((v) => v.key)]);
+  const pool = props.vars.variables.filter((v) => v.units.includes(s.unit) && !used.has(v.key) && v.key !== "composite");
+  const [by, setBy] = useState("");
+  const [d, setD] = useState<Weighted | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setBy(""); }, [props.e.id]);
+  if (s.model !== "ols" || pool.length === 0) return null;
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const ask = ++asked.current;
+    api.weighted(props.e.id, by).then((r) => { if (ask === asked.current) setD(r); })
+      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
+  };
+  return (
+    <>
+      <div className="cj-actions">
+        <span>Weight each unit by</span>
+        <select className="cj-tf" value={by} aria-label="Weight each unit by" disabled={busy}
+          onChange={(ev) => { asked.current++; setBy(ev.target.value); setD(null); setError(null); setBusy(false); }}>
+          <option value="">choose a variable</option>
+          {pool.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+        </select>
+        <button type="button" className="btn btn-small" disabled={busy || !by} onClick={load}>{busy ? "Fitting…" : "Weighted least squares"}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && (
+        <>
+          <div className="cj-table-wrap">
+            <table className="cj-table">
+              <thead><tr><th scope="col">Variable</th><th scope="col">Unweighted</th><th scope="col">Weighted</th><th scope="col">p</th></tr></thead>
+              <tbody>{d.terms.map((t) => (
+                <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+                  <td className="num">{fn(t.b_ols, 3)} ({fn(t.se_ols, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
+                  <td className="num">{fp(t.p)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <p className="note">The test refitted by weighted least squares, each unit counted in proportion to its {props.label(d.by)} (as
+            Stata’s regress with [aweight = {d.by}] and R’s lm with weights){d.fe ? " with its fixed effects" : ""}, on {count(d.n)} units{d.n !== d.n_test
+              ? ` (the test had ${count(d.n_test)}; units missing the weight are left out, and the unweighted fit is refitted on the same units)` : ""}.
+            {" "}Standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are.
+            {" "}The largest weight is {fn(d.w_ratio, 1)} times the smallest, so the {count(d.n)} units count as {fn(d.n_eff, 0)} equally weighted ones (Kish’s effective number).
+            {" "}Weighting answers a different question (the association across people, say, rather than across places) and is not a correction; a coefficient that moves says the association differs between heavily and lightly weighted units. Not logged.</p>
+        </>
+      )}
     </>
   );
 }

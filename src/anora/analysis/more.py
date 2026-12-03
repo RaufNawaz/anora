@@ -1220,6 +1220,57 @@ def iv_of(ctx: Context, e: dict, x: int, z: list[str]) -> dict:
             "endog": r["endog"], "sargan": r["sargan"], "ar": r["ar"]}
 
 
+def weighted_of(ctx: Context, e: dict, by: str) -> dict:
+    """An OLS test refitted by weighted least squares, each unit weighted by the variable by (a key, untransformed, at
+    the test's unit, not in the test), as Stata's regress ... [aweight = by] and R's lm(weights = by), under the
+    test's own kind of standard errors (Stata's: the scale of the weights does not matter): each term's coefficient
+    beside the unweighted one, and Kish's effective number of units (sum w)^2 / sum w^2. Units missing the weight are
+    left out (n says how many remain). Not logged. ValueError for a Poisson test, a weight in the test or not
+    positive everywhere, or a fit that fails."""
+    from scipy.stats import t as t_dist
+
+    from anora.stats.iv import _ols
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("weighted least squares is of an OLS test; this test is Poisson")
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    if by in {t["key"] for t in terms} | {s["y"]["key"]}:
+        raise ValueError("the weight: a variable not in the test")
+    s2 = {**s, "c": [*s["c"], {"key": by, "tf": "none"}]}
+    why = valid_spec(ctx, s2)
+    if why:
+        raise ValueError(f"the weight: {why}")
+    d0, _, _, b, V = _refit(ctx, s)
+    d = cj_data(ctx, s2, s["unit"])
+    if "error" in d:
+        raise ValueError(d["error"])
+    n, nt = d["n"], len(terms)
+    cols = [np.asarray(c, dtype=np.float64)[:n] for c in d["X"]]
+    w = cols[1 + nt]
+    if (w <= 0).any():
+        raise ValueError(f"the weight is zero or negative at {int((w <= 0).sum()):,} units; it must be positive")
+    X = np.column_stack(cols[:1 + nt] + cols[2 + nt:])
+    if n - X.shape[1] < ctx.min_df:
+        raise ValueError(f"{n} units leave {n - X.shape[1]} residual degrees of freedom, fewer than {ctx.min_df}")
+    cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
+    yv = np.asarray(d["y"], dtype=np.float64)[:n]
+    r = np.sqrt(w)
+    try:
+        bw, Vw, _, df = _ols(yv * r, X * r[:, None], cl, s.get("se"))
+        if n != d0["n"]:                               # OLS on the weighted fit's units, not the test's
+            b, V, _, _ = _ols(yv, X, cl, s.get("se"))
+    except np.linalg.LinAlgError:
+        raise ValueError("the weighted fit is singular") from None
+    rows = []
+    for j, t in enumerate(terms, start=1):
+        se = float(np.sqrt(max(Vw[j, j], 0.0)))
+        rows.append({**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": float(bw[j]), "se": se,
+                     "p": float(2 * t_dist.sf(abs(bw[j] / se), df)) if se > 0 else None})
+    return {"id": e["id"], "unit": s["unit"], "by": by, "n": n, "n_test": d0["n"], "fe": bool(d.get("nFe")),
+            "se": s.get("se"), "clustered": cl is not None, "df": int(df), "n_eff": float(w.sum() ** 2 / (w @ w)),
+            "w_ratio": float(w.max() / w.min()), "terms": rows}
+
+
 def interaction_of(ctx: Context, e: dict, x: int, m: int) -> dict:
     """Test e refitted with the product of two of its terms (x and m, indices over its explanatory variables then
     its controls), as Stata's c.x##c.m: the product's coefficient with its test, and x's slope where m is at its

@@ -341,6 +341,7 @@ export const api = {
   zip: (id: TestId, inflate: "cons" | "vars" = "cons") => get<ZeroInflated>(`/api/analyses/${id}/zip?inflate=${inflate}`),
   logit: (id: TestId) => get<Logit>(`/api/analyses/${id}/logit`),
   huber: (id: TestId) => get<Huber>(`/api/analyses/${id}/huber`),
+  weighted: (id: TestId, by: string) => get<Weighted>(`/api/analyses/${id}/weighted?by=${encodeURIComponent(by)}`),
   jackknife: (id: TestId) => get<Jackknife>(`/api/analyses/${id}/jackknife`),
   tobit: (id: TestId, limits: "lower" | "upper" | "both" = "lower") => get<Tobit>(`/api/analyses/${id}/tobit?limits=${limits}`),
   lag: (id: TestId, method: "gm" | "ml" = "gm") => get<SpatialLag>(`/api/analyses/${id}/lag?method=${method}`),
@@ -661,6 +662,14 @@ export interface Jackknife {
   id: TestId; unit: string; n: number; fe: boolean; se: string; model: "ols" | "poisson"; kind: "CV3" | "HC3"; G: number | null; df: number;
   terms: { key: string; tf: string; role: "x" | "c"; b: number; se_test: number; se: number; p: number | null; lo_g?: number; hi_g?: number }[];
 }
+/** GET /api/analyses/{id}/weighted?by=: an OLS test by weighted least squares (regress [aweight=], lm(weights=)). */
+export interface Weighted {
+  id: TestId; unit: string; by: string; n: number; n_test: number; fe: boolean; se: string | null; clustered: boolean; df: number;
+  /** Kish's effective number of units, (sum w)^2 / sum w^2. */
+  n_eff: number; w_ratio: number;
+  terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null }[];
+}
+
 /** GET /api/analyses/{id}/huber: an OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm). */
 export interface Huber {
   id: TestId; unit: string; n: number; singletons: number; fe: boolean; se: string; scale: number; down: number;

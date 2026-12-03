@@ -868,7 +868,7 @@ CHECKS = {
     "permutation": "Freedman-Lane permutation p (x=, B=, seed=, within=province)",
     "predictions": "predicted outcome across x (x=, points=)", "gwr": "geographically weighted regression",
     "quantile": "quantile regression (q=)", "lincom": "a weighted sum of coefficients (w=1,-1)", "compare": "x's coefficient against another test's, as suest (other=ID, x=, std=)", "spline": "is x's relation linear? a restricted cubic spline (x=, knots=4)", "equivalence": "TOST that x's coefficient is near 0 (x=, std=0.1 or bound=)",
-    "joint": "joint Wald test (pick=0,1)", "interaction": "refit with x times m (x=, m=)", "iv": "2SLS, x instrumented by z (x=, z=key1,key2)", "flags": "the test's warnings",
+    "joint": "joint Wald test (pick=0,1)", "interaction": "refit with x times m (x=, m=)", "iv": "2SLS, x instrumented by z (x=, z=key1,key2)", "weighted": "an OLS test by weighted least squares (by=key)", "flags": "the test's warnings",
 }
 
 

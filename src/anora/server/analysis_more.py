@@ -35,6 +35,8 @@
     GET  /api/analyses/{id}/zip[?inflate=vars]  a Poisson test refitted as zero-inflated Poisson (Stata's zip),
                                          the inflation a constant or on the test's variables; 422 for a bad inflate
     GET  /api/analyses/{id}/huber        an OLS test refitted by Huber's M-estimator (statsmodels' RLM, rlm)
+    GET  /api/analyses/{id}/weighted?by=key   an OLS test refitted by weighted least squares, each unit weighted
+                                         by a variable (regress [aweight=], lm(weights=)); 409 for a bad weight
     GET  /api/analyses/{id}/jackknife    jackknife SEs: CV3 over the test's clusters (summclust; Poisson too), else HC3
     GET  /api/analyses/{id}/tobit[?limits=lower|upper|both]  an OLS test refitted as Tobit (Stata's tobit,
                                          survreg), censored at the outcome's lowest and/or highest value
@@ -417,6 +419,14 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         e, ctx = current(id_)
         try:
             return _json(more.jackknife_of(ctx, e))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/weighted")
+    def weighted(id_: str, by: str):
+        e, ctx = current(id_)
+        try:
+            return _json(more.weighted_of(ctx, e, by))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 
