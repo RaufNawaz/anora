@@ -34,8 +34,9 @@
     GET  /api/analyses/{id}/negbin       a Poisson test refitted as negative binomial (NB2, Stata's nbreg)
     GET  /api/analyses/{id}/hurdle       a Poisson test refitted as a hurdle model (pscl's hurdle, a logit and a
                                          zero-truncated Poisson)
-    GET  /api/analyses/{id}/zip[?inflate=vars]  a Poisson test refitted as zero-inflated Poisson (Stata's zip),
-                                         the inflation a constant or on the test's variables; 422 for a bad inflate
+    GET  /api/analyses/{id}/zip[?inflate=vars&dist=negbin]  a Poisson test refitted as zero-inflated Poisson (Stata's
+                                         zip) or negative binomial (zinb), the inflation a constant or on the test's
+                                         variables; 422 for a bad inflate or dist
     GET  /api/analyses/{id}/huber        an OLS test refitted by Huber's M-estimator (statsmodels' RLM, rlm)
     GET  /api/analyses/{id}/weighted?by=key   an OLS test refitted by weighted least squares, each unit weighted
                                          by a variable (regress [aweight=], lm(weights=)); 409 for a bad weight
@@ -457,12 +458,12 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         return refit(id_, e, ctx, more.hurdle_of)
 
     @app.get("/api/analyses/{id_}/zip")
-    def zip_refit(id_: str, inflate: str = "cons"):
-        """A Poisson test refitted as zero-inflated Poisson."""
-        if inflate not in ("cons", "vars"):
-            raise HTTPException(422, detail="inflate: cons (a constant) or vars (the test's variables)")
+    def zip_refit(id_: str, inflate: str = "cons", dist: str = "poisson"):
+        """A Poisson test refitted as zero-inflated Poisson or negative binomial."""
+        if inflate not in ("cons", "vars") or dist not in ("poisson", "negbin"):
+            raise HTTPException(422, detail="inflate: cons (a constant) or vars (the test's variables); dist: poisson or negbin")
         e, ctx = current(id_)
-        return refit(id_, e, ctx, more.zip_of, inflate)
+        return refit(id_, e, ctx, more.zip_of, inflate, dist)
 
     @app.get("/api/analyses/{id_}/negbin")
     def negbin(id_: str):

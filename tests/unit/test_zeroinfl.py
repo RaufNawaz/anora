@@ -4,6 +4,9 @@ scores, the Hessian by differencing them (statsmodels' hessian for this model le
 parameters are (g, b), ours (b, g))."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 import statsmodels.api as sm
@@ -90,3 +93,46 @@ def test_inflation_covariates_match_statsmodels(data):
     assert np.array(r["Vg"]) == pytest.approx(full[3:, 3:], rel=1e-6)
     pis = 1 / (1 + np.exp(-(Z @ r["g"])))
     assert r["pi"] == pytest.approx(pis.mean())
+
+
+ZINB = json.loads((Path(__file__).parent / "stata_zinb.json").read_text())["cases"]
+
+
+@pytest.mark.parametrize("case", range(len(ZINB)), ids=[c["name"] for c in ZINB])
+def test_zinb_matches_stata(case):
+    """Stata's zinb (robust, inflate(x1 x2) with exposure, clustered, alpha 0.05): log likelihood at or above Stata's
+    (it stops up to 2e-10 short), b, g and ln alpha to its convergence (5e-6), the sandwich SEs 2e-5; nbreg's ll."""
+    from anora.stats.mixed import _poisson
+    from anora.stats.zeroinfl import fit_zinb
+    c = ZINB[case]
+    st = c["stata"]
+    X, y = np.array(c["X"]), np.array(c["y"])
+    off = np.log(c["pop"]) if "pop" in c else None
+    Z = X if c["name"] == "b" else None
+    r = fit_zinb(X, y, _poisson(X, y, np.zeros(len(y)) if off is None else off)[0], off, c["cl"] if c["name"] == "c" else None, Z)
+    se, seg = np.sqrt(np.diag(r["V"])), np.sqrt(np.diag(r["Vg"]))
+    g = [*r["g"][1:], r["g"][0]] if Z is not None else [r["g"]]
+    assert r["ll"] >= st["ll"] - 1e-9 and r["ll"] == pytest.approx(st["ll"], abs=1e-8)
+    assert r["ll_nb"] == pytest.approx(st["ll_nb"], abs=1e-8)
+    assert [*r["b"][1:], r["b"][0], *g, np.log(r["alpha"])] == pytest.approx(st["b"], abs=2e-5)
+    sg = [*seg[1:], seg[0]] if Z is not None else [seg[0]]
+    assert [*se[1:], se[0], *sg, r["se_alpha"] / r["alpha"]] == pytest.approx(st["se"], rel=5e-5)
+    assert r["zeros"]["observed"] == int((y == 0).sum()) and r["zeros"]["predicted_nb"] < r["zeros"]["predicted"] + 1e-9
+
+
+def test_zinb_refusals():
+    """No zeros; no excess zeros (pure NB counts); no overdispersion (pure ZIP counts, alpha runs to 0)."""
+    from anora.stats.zeroinfl import fit_zinb
+    rng = np.random.default_rng(2)
+    n = 500
+    X = np.column_stack([np.ones(n), rng.normal(size=n)])
+    mu = np.exp(0.5 + 0.4 * X[:, 1])
+    with pytest.raises(ValueError, match="no unit"):
+        fit_zinb(X, rng.poisson(mu) + 1.0, [0.5, 0.4])
+    y = rng.poisson(mu).astype(float)
+    y[rng.random(n) < 0.3] = 0
+    with pytest.raises(ValueError, match="alpha runs to 0"):
+        fit_zinb(X, y, [0.5, 0.4])
+    nbc = rng.poisson(rng.gamma(2.0, mu / 2)).astype(float)
+    with pytest.raises(ValueError, match="excess zeros runs to 0"):
+        fit_zinb(X, nbc, [0.5, 0.4])

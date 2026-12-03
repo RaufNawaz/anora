@@ -340,7 +340,8 @@ export const api = {
   lincom: (id: TestId, w: number[]) => get<Lincom>(`/api/analyses/${id}/lincom?w=${w.join(",")}`),
   negbin: (id: TestId) => get<NegBin>(`/api/analyses/${id}/negbin`),
   hurdle: (id: TestId) => get<Hurdle>(`/api/analyses/${id}/hurdle`),
-  zip: (id: TestId, inflate: "cons" | "vars" = "cons") => get<ZeroInflated>(`/api/analyses/${id}/zip?inflate=${inflate}`),
+  zip: (id: TestId, inflate: "cons" | "vars" = "cons", dist: "poisson" | "negbin" = "poisson") =>
+    get<ZeroInflated>(`/api/analyses/${id}/zip?inflate=${inflate}&dist=${dist}`),
   logit: (id: TestId, link: Logit["link"] = "logit") => get<Logit>(`/api/analyses/${id}/logit?link=${link}`),
   huber: (id: TestId) => get<Huber>(`/api/analyses/${id}/huber`),
   weighted: (id: TestId, by: string) => get<Weighted>(`/api/analyses/${id}/weighted?by=${encodeURIComponent(by)}`),
@@ -622,12 +623,14 @@ export interface Hurdle {
     g: number; se_g: number; p_g: number | null }[];
   aic_poisson: number; aic: number | null;
 }
-/** GET /api/analyses/{id}/zip: a Poisson test refitted as zero-inflated Poisson (Stata's zip, inflate(_cons)). */
+/** GET /api/analyses/{id}/zip: a Poisson test refitted as zero-inflated Poisson (Stata's zip) or negative binomial
+ * (dist negbin: zinb, with alpha, aic_nb and zeros.predicted_nb). */
 export interface ZeroInflated {
-  id: TestId; unit: string; n: number; fe: boolean; clustered: boolean; inflate: "cons" | "vars";
+  id: TestId; unit: string; n: number; fe: boolean; clustered: boolean; inflate: "cons" | "vars"; dist: "poisson" | "negbin";
+  alpha: number | null; se_alpha: number | null; aic_nb: number | null;
   terms: { key: string; tf: string; role: "x" | "c"; b_poisson: number; se_poisson: number; b: number; se: number; p: number | null;
     g?: number; se_g?: number; p_g?: number | null }[];
-  pi: number; pi_lo: number | null; pi_hi: number | null; zeros: { observed: number; predicted: number; predicted_poisson: number };
+  pi: number; pi_lo: number | null; pi_hi: number | null; zeros: { observed: number; predicted: number; predicted_poisson: number; predicted_nb?: number };
   aic_poisson: number; aic: number;
 }
 /** GET /api/analyses/{id}/negbin: a Poisson test refitted as negative binomial (NB2, Stata's nbreg). */

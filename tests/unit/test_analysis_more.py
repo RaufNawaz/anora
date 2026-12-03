@@ -886,6 +886,26 @@ def test_poisson_dispersion(built):
         more.cj_data = real
     with pytest.raises(ValueError, match="inflate"):
         more.zip_of(ctx, {"id": "p", "spec": s}, inflate="x")
+    with pytest.raises(ValueError, match="dist"):
+        more.zip_of(ctx, {"id": "p", "spec": s}, dist="zigp")
+    # dist negbin: fit_zinb (checked against Stata in test_zeroinfl) on the same refit, or its refusal carried through
+    from anora.stats.zeroinfl import fit_zinb
+    more.cj_data = inflated
+    try:
+        Xz = np.column_stack(cj["X"])
+        try:
+            fz = fit_zinb(Xz, cj["y"], zp_b := more._refit(ctx, s)[3], cj["off"], cj["cl"])
+        except ValueError as err:
+            with pytest.raises(ValueError, match=str(err)[:15]):
+                more.zip_of(ctx, {"id": "p", "spec": s}, dist="negbin")
+        else:
+            zn = more.zip_of(ctx, {"id": "p", "spec": s}, dist="negbin")
+            assert zn["dist"] == "negbin" and zn["terms"][0]["b"] == fz["b"][1] and zn["alpha"] == fz["alpha"] > 0
+            assert zn["aic"] == -2 * fz["ll"] + 2 * (Xz.shape[1] + 2) and zn["aic_nb"] == -2 * fz["ll_nb"] + 2 * (Xz.shape[1] + 1)
+            assert len(zp_b) == Xz.shape[1]
+    finally:
+        more.cj_data = real
+    assert zp["dist"] == "poisson" and zp["alpha"] is None and zp["aic_nb"] is None
 
 
 # ---- the flags ------------------------------------------------------------------------------------

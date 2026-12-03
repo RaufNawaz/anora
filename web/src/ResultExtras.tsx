@@ -795,6 +795,7 @@ export function HurdlePart(props: { e: Entry; label: (key: string) => string }) 
 export function ZeroInflatedPart(props: { e: Entry; label: (key: string) => string }) {
   const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const [inflate, setInflate] = useState<"cons" | "vars">("cons");
+  const [dist, setDist] = useState<"poisson" | "negbin">("poisson");
   const [d, setD] = useState<ZeroInflated | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -803,7 +804,7 @@ export function ZeroInflatedPart(props: { e: Entry; label: (key: string) => stri
     setBusy(true);
     setError(null);
     const ask = ++asked.current;
-    api.zip(props.e.id, inflate).then((r) => { if (ask === asked.current) setD(r); })
+    api.zip(props.e.id, inflate, dist).then((r) => { if (ask === asked.current) setD(r); })
       .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
   };
   const pick = (
@@ -813,12 +814,18 @@ export function ZeroInflatedPart(props: { e: Entry; label: (key: string) => stri
         <option value="cons">Excess zeros a constant share (inflate(_cons))</option>
         <option value="vars">Excess zeros on the test’s variables (inflate(varlist))</option>
       </select>
+      <select className="cj-tf" value={dist} aria-label="Counts" disabled={busy}
+        onChange={(ev) => { asked.current++; setDist(ev.target.value as "poisson" | "negbin"); setD(null); setError(null); setBusy(false); }}>
+        <option value="poisson">Poisson counts (zip)</option>
+        <option value="negbin">Negative binomial counts (zinb)</option>
+      </select>
       <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
-        {busy ? "Fitting…" : "Refit as zero-inflated Poisson"}</button>
+        {busy ? "Fitting…" : `Refit as zero-inflated ${dist === "negbin" ? "negative binomial" : "Poisson"}`}</button>
     </div>);
   if (error) return <>{pick}<Failure text={capitalise(error)} onRetry={load} /></>;
   if (!d) return pick;
   const vars = d.inflate === "vars";
+  const nb = d.dist === "negbin";
   return (
     <>
       {pick}
@@ -834,13 +841,14 @@ export function ZeroInflatedPart(props: { e: Entry; label: (key: string) => stri
           ))}</tbody>
         </table>
       </div>
-      <p className="note">The test refitted as zero-inflated Poisson (as Stata’s zip with {vars ? "inflate(varlist)" : "inflate(_cons)"}): a unit is 0
+      <p className="note">The test refitted as zero-inflated {nb ? "negative binomial" : "Poisson"} (as Stata’s {nb ? "zinb" : "zip"} with {vars ? "inflate(varlist)" : "inflate(_cons)"}): a unit is 0
         whatever else with probability π{vars ? ", its log odds linear in the test’s variables (not the fixed effects)" : ", the same for every unit"};
-        the rest Poisson with the test’s variables{d.fe ? ", fixed effects" : ""} and exposure;
+        the rest {nb ? "negative binomial" : "Poisson"} with the test’s variables{d.fe ? ", fixed effects" : ""} and exposure{nb && d.alpha !== null
+          ? `, its variance μ + αμ² with α = ${fn(d.alpha, 3)} (${fn(d.se_alpha, 3)})` : ""};
         standard errors in parentheses {d.clustered ? "clustered" : "robust"} as the test’s are. π = {fn(d.pi, 3)}{vars ? " on average"
           : <> (95% interval {fn(d.pi_lo, 3)} to {fn(d.pi_hi, 3)})</>}. Zeros: {count(d.zeros.observed)} observed,
-        {" "}{fn(d.zeros.predicted_poisson, 1)} predicted by Poisson and {fn(d.zeros.predicted, 1)} by the zero-inflated model.
-        AIC {fn(d.aic_poisson, 1)} for Poisson, {fn(d.aic, 1)} zero-inflated (lower is better). The zero-inflated model is another
+        {" "}{fn(d.zeros.predicted_poisson, 1)} predicted by Poisson{nb && d.zeros.predicted_nb !== undefined ? `, ${fn(d.zeros.predicted_nb, 1)} by negative binomial` : ""} and {fn(d.zeros.predicted, 1)} by the zero-inflated model.
+        AIC {fn(d.aic_poisson, 1)} for Poisson{nb && d.aic_nb !== null ? `, ${fn(d.aic_nb, 1)} for negative binomial` : ""}, {fn(d.aic, 1)} zero-inflated (lower is better). The zero-inflated model is another
         account of the same counts; Poisson’s coefficients stay consistent when its mean is right. Not logged.</p>
     </>
   );

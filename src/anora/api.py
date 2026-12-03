@@ -781,11 +781,11 @@ class Project:
         Poisson of the positive counts, each term's coefficients beside Poisson's (GET /api/analyses/{id}/hurdle)."""
         return self._check(id_, "hurdle_of")
 
-    def zip(self, id_: int | str, inflate: str = "cons") -> dict:
-        """A Poisson test refitted as zero-inflated Poisson (Stata's zip), the inflation a constant ("cons") or on
-        the test's variables ("vars", inflate(varlist)): the share of excess zeros, the coefficients beside
-        Poisson's, zeros observed and predicted (GET /api/analyses/{id}/zip)."""
-        return self._check(id_, "zip_of", inflate)
+    def zip(self, id_: int | str, inflate: str = "cons", dist: str = "poisson") -> dict:
+        """A Poisson test refitted as zero-inflated Poisson (Stata's zip) or, dist="negbin", negative binomial (zinb,
+        with alpha), the inflation a constant ("cons") or on the test's variables ("vars", inflate(varlist)): the share
+        of excess zeros, the coefficients beside Poisson's, zeros observed and predicted (GET /api/analyses/{id}/zip)."""
+        return self._check(id_, "zip_of", inflate, dist)
 
     def negbin(self, id_: int | str) -> dict:
         """A Poisson test refitted as negative binomial (NB2; Stata's nbreg), its own kind of standard errors, with

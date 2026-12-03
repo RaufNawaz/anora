@@ -2,13 +2,14 @@
 ZeroInflatedPoisson (logit link) fit it: a unit is 0 whatever else with probability pi_i, log(pi_i / (1 - pi_i)) =
 Z_i g (Z a constant by default, so one share pi for every unit), and otherwise Poisson with log mu = X b + offset. Newton-Raphson with the analytic
 Hessian and step halving (BFGS when a step does not climb); the covariance is the sandwich, robust (times n / (n - 1),
-vce(robust)) or clustered (times G / (G - 1)), as a Poisson test's.
+vce(robust)) or clustered (times G / (G - 1)), as a Poisson test's. fit_zinb: the same with negative binomial (NB2)
+counts, as Stata's zinb.
 """
 from __future__ import annotations
 
 import numpy as np
 from scipy.optimize import minimize
-from scipy.special import expit, gammaln, logit
+from scipy.special import digamma, expit, gammaln, logit
 
 MAX_ITER = 200
 
@@ -124,3 +125,112 @@ def fit_zip(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
             "se_pi": float(pi * (1 - pi) * np.sqrt(max(V[k, k], 0.0))) if cons else None, "ll": ll, "ll_poisson": ll_p,
             "zeros": {"observed": obs0, "predicted": float((pis + (1 - pis) * np.exp(-mu)).sum()),
                       "predicted_poisson": float(np.exp(-mu0).sum())}}
+
+
+def _nb_parts(theta, X, y, off, Z):
+    """The zero-inflated negative binomial (NB2) log likelihood and each unit's score (n x (k + m + 1)) at theta =
+    (b, g, ln alpha): a unit is 0 whatever else with probability pi = expit(Z g), else NB2 with mean mu = exp(X b +
+    off) and variance mu + alpha mu². With r = 1 / alpha and q = mu / (r + mu): log f(y) = lgamma(y + r) - lgamma(r)
+    - lgamma(y + 1) + r log(1 - q) + y log q; a zero's likelihood pi + (1 - pi) f(0)."""
+    k, m = X.shape[1], Z.shape[1]
+    b, g, la = theta[:k], theta[k:k + m], theta[-1]
+    r = np.exp(-la)
+    eta = X @ b + off
+    pi = expit(Z @ g)
+    q = expit(eta + la)                                # mu / (r + mu)
+    l1q = -np.logaddexp(0, eta + la)                   # log(1 - q) = log(r / (r + mu))
+    f0 = np.exp(r * l1q)
+    z = y == 0
+    L0 = pi + (1 - pi) * f0
+    lfy = gammaln(y + r) - gammaln(r) - gammaln(y + 1) + r * l1q - y * np.logaddexp(0, -(eta + la))
+    ll = np.where(z, np.log(L0), np.log1p(-pi) + lfy)
+    w0 = (1 - pi) * f0 / L0                            # a zero's chance of being a negative binomial one
+    s_eta = np.where(z, -w0 * r * q, y - (y + r) * q)
+    s_zeta = np.where(z, pi * (1 - pi) * (1 - f0) / L0, -pi)
+    s_r = np.where(z, w0 * (l1q + q), digamma(y + r) - digamma(r) + l1q + q - y * (1 - q) / r)   # d log L / d r
+    return float(ll.sum()), np.column_stack([X * s_eta[:, None], Z * s_zeta[:, None], -r * s_r])
+
+
+def fit_zinb(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
+    """Zero-inflated negative binomial (NB2), as Stata's zinb ..., inflate(_cons) or inflate(varlist) and pscl's
+    zeroinfl(dist = "negbin") fit it: fit_zip's model with the counts NB2 instead of Poisson. From nbreg's fit
+    (anora.stats.negbin) and the excess zeros it leaves, BFGS with _nb_parts' analytic gradient, then Newton on that
+    gradient's central differences; the covariance the same sandwich as fit_zip's (robust n / (n - 1), or clustered
+    G / (G - 1)), over (b, g, ln alpha). Returns fit_zip's keys and alpha, se_alpha (delta method), ll_nb (nbreg's),
+    zeros.predicted_nb. ValueError when there are no zeros, the inflation runs to 0 (nbreg is the fit), alpha runs to
+    0 (the zero-inflated Poisson is the fit) or the fit does not converge."""
+    from anora.stats.negbin import fit_nb2
+    X = np.asarray(X, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    n, k = X.shape
+    cons = Z is None
+    Z = np.ones((n, 1)) if cons else np.asarray(Z, dtype=np.float64)
+    m = Z.shape[1]
+    off = np.zeros(n) if off is None else np.asarray(off, dtype=np.float64)[:n]
+    b0 = np.asarray(b_poisson, dtype=np.float64)
+    mu0 = np.exp(X @ b0 + off)
+    ll_p = float((y * np.log(mu0) - mu0 - gammaln(y + 1)).sum())
+    obs0 = int((y == 0).sum())
+    if obs0 == 0:
+        raise ValueError("no unit has a count of 0, so there are no zeros to inflate")
+    nb = fit_nb2(X, y, b0, off)
+    a0 = nb["alpha"]
+    mun = np.exp(X @ np.asarray(nb["b"]) + off)
+    f0nb = (1 + a0 * mun) ** (-1 / a0)
+    excess = (obs0 - float(f0nb.sum())) / n
+    t = np.r_[nb["b"], logit(min(max(excess, 0.02), 0.9)), np.zeros(m - 1), np.log(a0)]
+
+    def f(u):
+        """The negative log likelihood and its gradient at u."""
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            v, s = _nb_parts(u, X, y, off, Z)
+        return (-v, -s.sum(axis=0)) if np.isfinite(v) else (np.inf, np.zeros(len(u)))
+    t = minimize(f, t, jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": 5000}).x
+    K = len(t)
+
+    def hess(u):
+        """log L's Hessian by central differences of the analytic gradient (f's is minus it)."""
+        h = 1e-6 * np.maximum(1, np.abs(u))
+        H = np.array([(f(u - h[i] * np.eye(K)[i])[1] - f(u + h[i] * np.eye(K)[i])[1]) / (2 * h[i]) for i in range(K)])
+        return (H + H.T) / 2
+    for _ in range(20):                                # Newton: BFGS's own gradient stops short of rounding
+        v, gr = f(t)
+        H = hess(t)
+        step = np.linalg.solve(-H, -gr) if np.all(np.isfinite(H)) else np.zeros(K)
+        lam = 1.0
+        while lam > 1e-6 and not f(t + lam * step)[0] <= v:
+            lam /= 2
+        if lam <= 1e-6:
+            break
+        t = t + lam * step
+        if np.abs(lam * step).max() < 1e-11 * (1 + np.abs(t).max()):
+            break
+    ll, S = _nb_parts(t, X, y, off, Z)
+    if (cons and t[k] < -15) or (not cons and float(expit(Z @ t[k:k + m]).max()) < 1e-6):
+        raise ValueError("the share of excess zeros runs to 0: negative binomial's zeros are not too many, and it is the fit")
+    if t[-1] < np.log(1e-6):
+        raise ValueError("alpha runs to 0: the counts are not overdispersed beyond the excess zeros; zero-inflated Poisson is the fit")
+    if not np.abs(S.sum(axis=0)).max() <= 1e-4 * max(1.0, np.abs(S).sum() / n):
+        raise ValueError("the zero-inflated negative binomial fit did not converge")
+    H = hess(t)
+    Hi = np.linalg.inv(-H)                             # hess: log L's Hessian
+    if cl is None:
+        meat = S.T @ S * n / (n - 1)
+    else:
+        _, gi = np.unique(np.asarray(cl), return_inverse=True)
+        G = int(gi.max()) + 1
+        Sg = np.zeros((G, K))
+        np.add.at(Sg, gi, S)
+        meat = Sg.T @ Sg * G / (G - 1)
+    V = Hi @ meat @ Hi
+    pis = expit(Z @ t[k:k + m])
+    pi = float(pis.mean())
+    alpha = float(np.exp(t[-1]))
+    mu = np.exp(X @ t[:k] + off)
+    f0 = (1 + alpha * mu) ** (-1 / alpha)
+    return {"b": t[:k].tolist(), "V": V[:k, :k].tolist(), "g": float(t[k]) if cons else t[k:k + m].tolist(),
+            "Vg": V[k:k + m, k:k + m].tolist(), "pi": pi,
+            "se_pi": float(pi * (1 - pi) * np.sqrt(max(V[k, k], 0.0))) if cons else None, "ll": ll, "ll_poisson": ll_p,
+            "ll_nb": nb["ll"], "alpha": alpha, "se_alpha": alpha * float(np.sqrt(max(V[-1, -1], 0.0))),
+            "zeros": {"observed": obs0, "predicted": float((pis + (1 - pis) * f0).sum()),
+                      "predicted_poisson": float(np.exp(-mu0).sum()), "predicted_nb": float(f0nb.sum())}}
