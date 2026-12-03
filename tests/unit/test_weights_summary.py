@@ -48,3 +48,12 @@ def test_route_answers_while_blinded(built, tmp_path):  # noqa: F811
 def test_k_below_one_refused(built):  # noqa: F811
     with pytest.raises(ExploreError, match="one or more"):
         wt.summary(project_context_for(built), sp.FINE_KEY, "knn", 0)
+
+
+def test_knn_never_lists_itself():
+    """A degenerate polygon's infinite centroid: every unit still lists k others and never itself."""
+    from anora.spatial.moran import neighbours
+    C = {"a": (0.0, 0.0), "b": (1.0, 0.0), "c": (float("inf"), 0.0), "d": (0.0, 1.0)}
+    ctx = SimpleNamespace(geometry={"u": SimpleNamespace(centroids=C)}, knn_mean_lat=False)
+    nb = neighbours(ctx, {"weights": "knn", "k": 3}, "u", list(C))["nb"]
+    assert all(i not in x and len(x) == 3 for i, x in enumerate(nb))

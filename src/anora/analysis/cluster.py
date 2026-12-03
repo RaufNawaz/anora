@@ -120,7 +120,7 @@ def clusters(ctx: Context, unit: str, keys: list[str], k: int | None = None, met
     Z = (X - X.mean(axis=0)) / sd                                   # egen std(): each variable counts alike
     n, top = len(Z), min(MAX_K, len(Z) - 1)
     if k is not None and not 2 <= k <= top:
-        raise ExploreError(f"choose 2 to {top} clusters")
+        raise ExploreError(f"choose 2 to {top} {'regions' if method == 'skater' else 'clusters'}")
     if method == "skater":
         parts = regions(ctx, unit, ok, Z, top, min_size)
         if not parts or (k is not None and k not in parts):

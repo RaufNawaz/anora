@@ -866,7 +866,7 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => voi
   } : undefined;
   const save = () => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([["id,name,cluster", ...d.members.map((m) => [m.id, m.name, m.cluster].map((x) => csvCell(String(x))).join(","))].join("\n") + "\n"], { type: "text/csv" }));
+    a.href = URL.createObjectURL(new Blob([[`id,name,${d.method === "skater" ? "region" : "cluster"}`, ...d.members.map((m) => [m.id, m.name, m.cluster].map((x) => csvCell(String(x))).join(","))].join("\n") + "\n"], { type: "text/csv" }));
     a.download = `${d.method === "skater" ? "regions" : "clusters"}-${d.k}-${d.unit}.csv`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
@@ -882,14 +882,14 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => voi
       <table className="cj-table">
         <caption className="note">{count(d.n)} {d.units} with every variable{d.missing ? ` (${count(d.missing)} lacking one left out)` : ""} in {d.k}
           {d.method === "skater"
-            ? <> regions by SKATER (as R spdep’s skater): each region is {d.units} next to each other on the map, cut from the tree that links
+            ? <> regions by SKATER (as R spdep’s skater): each region’s {d.units} are next to each other on the map, cut from the tree that links
               neighbours alike on the variables standardized{d.min_size > 1 ? `, none under ${count(d.min_size)} ${d.units}` : ""}.</>
             : <> clusters by Ward’s method on the variables standardized (as Stata’s cluster wardslinkage and cluster generate). The map is not used,
               so a cluster need not be one region.</>}
           {" "}They hold {fn(100 * r2, 0)}% of the standardized variation between them. The pseudo-F (Calinski and Harabasz, as Stata’s cluster stop)
           is highest at {best.k}; a guide to how many, not a test. Means in each variable’s own units.
           {d.ties ? ` Some units are equally far apart, so another program may ${d.method === "skater" ? "cut other regions" : "join them in another order and cut other clusters"}.` : ""}</caption>
-        <thead><tr><th scope="col">Cluster</th><th scope="col">{capitalise(d.units)}</th>
+        <thead><tr><th scope="col">{d.method === "skater" ? "Region" : "Cluster"}</th><th scope="col">{capitalise(d.units)}</th>
           {d.keys.map((k) => <th key={k.key} scope="col">{k.label}</th>)}</tr></thead>
         <tbody>
           {d.groups.map((g) => (
@@ -901,7 +901,7 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => voi
       </table>
       <div className="ex-actions">
         {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button>
-          : u?.level === null && <p className="note">The map draws clusters at a boundary level, not on hexagons.</p>}
+          : u?.level === null && <p className="note">The map draws {d.method === "skater" ? "regions" : "clusters"} at a boundary level, not on hexagons.</p>}
         <button type="button" className="btn btn-small" onClick={save}><Download size={14} aria-hidden="true" /> Every {u?.name.toLowerCase() ?? "unit"}’s {d.method === "skater" ? "region" : "cluster"} (CSV)</button>
       </div>
     </div>

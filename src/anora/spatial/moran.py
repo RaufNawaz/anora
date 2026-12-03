@@ -66,11 +66,13 @@ def neighbours(ctx, spec, u, idx) -> dict:
     nb: list[list[int]] = [[] for _ in C]
     X = np.asarray(C, dtype=np.float64).reshape(-1, 2)
     for i in range(len(C) if len(C) > 1 else 0):     # one unit has no other to be near
-        dx = (X[i, 0] - X[:, 0]) * cl
-        dy = X[i, 1] - X[:, 1]
-        d = dx * dx + dy * dy                        # the same float operations as before, so the same ties
+        with np.errstate(invalid="ignore"):          # a degenerate polygon's inf centroid: inf - inf
+            dx = (X[i, 0] - X[:, 0]) * cl
+            dy = X[i, 1] - X[:, 1]
+            d = dx * dx + dy * dy                    # the same float operations as before, so the same ties
         d[i] = np.inf
-        cand = np.flatnonzero(d <= np.partition(d, k - 1)[k - 1])   # ascending j
+        cand = np.flatnonzero(~(d > np.partition(d, k - 1)[k - 1]))   # ascending j; NaN kept, as the old sort did
+        cand = cand[cand != i]                       # never itself, even when every other distance is inf
         nb[i] = sorted(cand[np.argsort(d[cand], kind="stable")[:k]].tolist())   # by distance, then by j
     return {"nb": nb, "w": f"{k} nearest centroids"}
 

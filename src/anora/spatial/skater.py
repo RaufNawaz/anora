@@ -69,8 +69,9 @@ def split(edges, cut: int):
     return (np.sort(one), rest[inside]), (two if len(two) else np.array([b]), rest[~inside])
 
 
-def _gains(Z, nodes, edges) -> np.ndarray:
-    """Each edge's prunecost: the region's ssw less the sum of its two pieces' ssw once the edge is cut. The tree is
+def _gains(Z, nodes, edges) -> tuple[np.ndarray, np.ndarray]:
+    """Each edge's prunecost (the region's ssw less the sum of its two pieces' ssw once the edge is cut) and the
+    size of its smaller piece. The tree is
     rooted and laid out in depth-first order, so the piece below an edge is one slice of that order: its mean comes
     from running sums, and each unit's distance to either piece's mean is one column of a units x edges block."""
     from scipy.spatial.distance import cdist
@@ -106,16 +107,18 @@ def _gains(Z, nodes, edges) -> np.ndarray:
         e = slice(a, a + step)
         inside = (at >= lo[e]) & (at < hi[e])
         out[e] = np.where(inside, cdist(S, m_in[e]), cdist(S, m_out[e])).sum(axis=0)
-    return ssw(Z, nodes) - out
+    return ssw(Z, nodes) - out, np.minimum(hi - lo, len(S) - (hi - lo))
 
 
 def _region(Z, nodes, edges) -> dict:
-    """A region: its nodes, its edges ordered by gain (largest first, ties by position) with the gains, its ssw."""
+    """A region: its nodes, its edges ordered by gain (largest first, ties by position) with the gains and the size
+    of the smaller piece each cut leaves, its ssw."""
     if not len(edges):
-        return {"nodes": nodes, "edges": np.zeros((0, 2)), "gain": np.zeros(0), "ssw": ssw(Z, nodes)}
-    g = _gains(Z, nodes, edges[:, :2])
+        return {"nodes": nodes, "edges": np.zeros((0, 2)), "gain": np.zeros(0), "least": np.zeros(0, int),
+                "ssw": ssw(Z, nodes)}
+    g, least = _gains(Z, nodes, edges[:, :2])
     o = np.argsort(-g, kind="stable")
-    return {"nodes": nodes, "edges": edges[o, :2], "gain": g[o], "ssw": ssw(Z, nodes)}
+    return {"nodes": nodes, "edges": edges[o, :2], "gain": g[o], "least": least[o], "ssw": ssw(Z, nodes)}
 
 
 def skater(Z, nb, regions: int, min_size: int = 1) -> list[np.ndarray]:
@@ -124,22 +127,16 @@ def skater(Z, nb, regions: int, min_size: int = 1) -> list[np.ndarray]:
     Z = np.asarray(Z, dtype=np.float64)
     tree = mst(Z, nb)
     groups = [_region(Z, np.arange(len(Z)), tree[:, :2])]
-    stuck: set[int] = set()
     out = []
     while len(groups) < regions:
-        cand = [i for i in range(len(groups)) if i not in stuck and len(groups[i]["edges"])]
-        rows = [(groups[i]["gain"][e], i, e) for i in cand for e in range(len(groups[i]["edges"]))]
-        rows.sort(key=lambda r: -r[0])                  # stable: ties keep region, then edge order
-        for k, (_, i, e) in enumerate(rows):
-            (n1, e1), (n2, e2) = split(groups[i]["edges"], e)
-            if min(len(n1), len(n2)) >= min_size:
-                groups[i] = _region(Z, n1, e1)
-                groups.append(_region(Z, n2, e2))
-                break
-            left = {r[1] for r in rows[k + 1:]}          # regions with no edge left to try are not cut again
-            stuck |= {j for j in cand if j not in left}
-        else:
+        # the allowed cuts (both pieces at least min_size), by gain; ties keep region, then edge order (max's first)
+        rows = [(g["gain"][e], i, e) for i, g in enumerate(groups) for e in np.flatnonzero(g["least"] >= min_size)]
+        if not rows:
             break
+        _, i, e = max(rows, key=lambda r: r[0])
+        (n1, e1), (n2, e2) = split(groups[i]["edges"], e)
+        groups[i] = _region(Z, n1, e1)
+        groups.append(_region(Z, n2, e2))
         lab = np.empty(len(Z), int)
         for j, g in enumerate(groups):
             lab[g["nodes"]] = j
