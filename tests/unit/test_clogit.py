@@ -50,3 +50,33 @@ def test_clogit_refusals():
     ys = (X[:, 0] > 0).astype(float)                   # x1 separates the outcome within every group
     with pytest.raises(ValueError, match="separates"):
         fit_clogit(X, ys, D["g"])
+
+
+def test_groups_recursion_matches_enumeration():
+    """_groups (log space, the 0s counted where fewer) against the sum over every set of s units, x in large units."""
+    from itertools import combinations
+
+    from anora.stats.clogit import _groups
+    rng = np.random.default_rng(5)
+    X = rng.normal(size=(1, 7, 2)) * np.r_[1.0, 1e3]
+    b = np.r_[0.7, -2e-3]
+    eta = X @ b
+    for s in range(1, 7):
+        sets = [list(c) for c in combinations(range(7), s)]
+        tot = np.array([X[0, c].sum(axis=0) for c in sets])
+        w = np.exp(np.array([eta[0, c].sum() for c in sets]))
+        m = w @ tot / w.sum()
+        lf, g, V = _groups(X, eta, np.array([s]))
+        assert lf[0] == pytest.approx(np.log(w.sum()), rel=1e-13) and np.allclose(g[0], m, rtol=1e-12)
+        assert np.allclose(V[0], (tot - m).T @ ((tot - m) * w[:, None]) / w.sum(), rtol=1e-9)
+
+
+def test_large_groups_fit():
+    """Groups of 800 with a z-scored x at b = 1: one shared rescaling of the recursion underflowed there and refused
+    as separation; now fitted, near the truth."""
+    rng = np.random.default_rng(7)
+    g = np.r_[np.repeat(np.arange(300), 5), 300 + np.repeat(np.arange(3), 800)]
+    X = rng.normal(size=(len(g), 2))
+    y = (rng.random(len(g)) < 1 / (1 + np.exp(-(X @ np.r_[1.0, -1.0] + rng.normal(size=303)[g])))).astype(float)
+    r = fit_clogit(X, y, g)
+    assert np.allclose(r["b"], [1, -1], atol=0.15) and np.isfinite(r["V"]).all()

@@ -6,7 +6,8 @@ the conditional logit does not. A group whose outcome is all 0 or all 1 carries 
 
 P(the group's 1s are where they are | s of them) = exp(sum_{y=1} x'b) / sum over every set S of s units of
 exp(sum_S x'b). The denominator, its gradient and Hessian by the recursion over units of Gail, Lubin and Rubinstein
-(1981), rescaled at each step so large groups do not overflow. Newton-Raphson on the analytic Hessian (log L is
+(1981) in logs, so large groups neither over- nor underflow (one shared rescaling lost the largest sets of a group of
+1000 below 1e-308), over groups of one size at once, counting the 0s where they are fewer. Newton-Raphson on the analytic Hessian (log L is
 concave); the covariance the inverse information, or the sandwich over groups (Stata's clogit, vce(robust): the
 groups are the units, times G / (G - 1)) or over clusters that nest the groups.
 """
@@ -21,27 +22,57 @@ SEPARATED = ("a variable separates the outcome within groups (it predicts which 
              "conditional logit has no finite maximum")
 
 
-def _group(Xg, eta, s):
-    """(log denominator, its gradient, its Hessian) for one group: X (n x K), eta = X b, s ones. f[m], g[m], h[m]:
-    the sum over sets of size m of the first units of exp(sum eta), and its first and second derivatives, all
-    divided by exp(scale), the running log rescaling."""
-    n, K = Xg.shape
-    e = np.exp(eta - eta.max())                        # a shift by c multiplies every size-s term by exp(s c)
-    f = np.zeros(s + 1)
-    g = np.zeros((s + 1, K))
-    h = np.zeros((s + 1, K, K))
-    f[0] = 1.0
-    scale = s * eta.max()
+def _groups(X, eta, s):
+    """(log denominator, its gradient, its Hessian) for B groups of one size n at once: X (B x n x K), eta = X b
+    (B x n), s (B) ones. L[m]: the log of the sum, over sets of m of the units so far, of exp(sum eta); G[m] and H[m]:
+    the means of sum x and of (sum x)(sum x)' over those sets weighted by exp(sum eta) (convex combinations, so they
+    stay bounded), each updated by the new unit's weight w in the new sum. Where the 1s outnumber the 0s the 0s are
+    counted instead (sum over sets of s of exp(eta_S) = exp(sum eta) times the sum over sets of n - s of exp(-eta_T)),
+    so the arrays are at most n / 2 + 1 long."""
+    B, n, K = X.shape
+    flip = s > n - s
+    sgn = np.where(flip, -1.0, 1.0)
+    X, eta, s = X * sgn[:, None, None], eta * sgn[:, None], np.where(flip, n - s, s)
+    S = int(s.max())
+    L = np.full((B, S + 1), -np.inf)
+    L[:, 0] = 0.0
+    G = np.zeros((B, S + 1, K))
+    H = np.zeros((B, S + 1, K, K))
     for i in range(n):
-        x = Xg[i]
-        f1, g1, h1 = f[:-1].copy(), g[:-1].copy(), h[:-1].copy()
-        xg = x[None, :, None] * g1[:, None, :]
-        h[1:] += e[i] * (np.outer(x, x)[None] * f1[:, None, None] + xg + xg.transpose(0, 2, 1) + h1)
-        g[1:] += e[i] * (x[None] * f1[:, None] + g1)
-        f[1:] += e[i] * f1
-        top = f.max()                                  # rescale: only the ratios g / f, h / f and log f matter
-        f, g, h, scale = f / top, g / top, h / top, scale + np.log(top)
-    return np.log(f[s]) + scale, g[s] / f[s], h[s] / f[s]
+        x = X[:, i]
+        add = L[:, :-1] + eta[:, i:i + 1]              # the sets of m - 1 so far, with unit i
+        new = np.logaddexp(L[:, 1:], add)
+        with np.errstate(invalid="ignore"):
+            w = np.where(np.isneginf(new), 0.0, np.exp(add - new))
+        xg = x[:, None, :, None] * G[:, :-1, None, :]
+        Hp = H[:, :-1] + x[:, None, :, None] * x[:, None, None, :] + xg + xg.transpose(0, 1, 3, 2)
+        G[:, 1:] += w[..., None] * (x[:, None, :] + G[:, :-1] - G[:, 1:])
+        H[:, 1:] += w[..., None, None] * (Hp - H[:, 1:])
+        L[:, 1:] = new
+    r = np.arange(B)
+    lf, g, h = L[r, s], G[r, s], H[r, s]
+    V = h - g[:, :, None] * g[:, None, :]              # the variance of sum x over the sets: the flip's sign cancels
+    g = np.where(flip[:, None], g - X.sum(axis=1), g)  # undo the flip: + sum x, + sum eta (X, eta are negated there)
+    lf = np.where(flip, lf - eta.sum(axis=1), lf)
+    return lf, g, V
+
+
+def _separated(Xd, y, gi, G) -> bool:
+    """logit.separated on [X, a dummy per group] (the conditional logit has no finite maximum exactly where that logit
+    has none), with X replaced by an orthonormal basis of its within-group part (the same span beside the dummies)
+    and the dummies sparse: the dense n x (k + G) matrix and its SVD took 39 s at 2000 groups of 10."""
+    from scipy import sparse
+    from scipy.optimize import linprog
+
+    from anora.stats.logit import LP_SECONDS
+    n = len(y)
+    U, sv, _ = np.linalg.svd(Xd, full_matrices=False)
+    Q = U[:, sv > 1e-10 * sv[0]] * np.sqrt(n)
+    D = sparse.csr_matrix((np.ones(n), (np.arange(n), gi)), shape=(n, G))
+    A = -sparse.diags(np.where(y > 0.5, 1.0, -1.0)) @ sparse.hstack([sparse.csr_matrix(Q), D]).tocsr()
+    r = linprog(np.asarray(A.sum(axis=0)).ravel(), A_ub=A, b_ub=np.zeros(n), bounds=[(-1, 1)] * A.shape[1],
+                method="highs", options={"time_limit": LP_SECONDS})
+    return r.status == 0 and -r.fun > 1e-7 * n
 
 
 def fit_clogit(X, y, groups, cl=None, robust: bool = False) -> dict:
@@ -69,9 +100,7 @@ def fit_clogit(X, y, groups, cl=None, robust: bool = False) -> dict:
     if not full_rank(Xd):
         raise ValueError("a variable is constant within every group, or the variables are collinear within groups: "
                          "the groups absorb it")
-    from anora.stats.logit import separated
-    if separated(np.column_stack([X, (gi[:, None] == np.arange(G)).astype(float)]), y):
-        # within the groups kept, the same as the logit with a dummy per group: x d >= x' d for every 1 and 0 of a group
+    if _separated(Xd, y, gi, G):
         raise ValueError(SEPARATED)
     if cl is not None:
         cl = np.asarray(cl)[keep]
@@ -80,20 +109,23 @@ def fit_clogit(X, y, groups, cl=None, robust: bool = False) -> dict:
             if first.setdefault(g_, c_) != c_:
                 raise ValueError("the clusters must nest the groups (every unit of a group in one cluster)")
         cl = np.array([first[g_] for g_ in range(G)])
-    members = [np.flatnonzero(gi == g_) for g_ in range(G)]
-    s_of = [int(y[m].sum()) for m in members]
-    sx = np.stack([X[m][y[m] == 1].sum(axis=0) for m in members])   # each group's sum of x over its 1s
+    sizes, s_of = np.bincount(gi), np.bincount(gi, weights=y).astype(int)
+    sx = np.zeros((G, k))
+    np.add.at(sx, gi[y == 1], X[y == 1])                # each group's sum of x over its 1s
+    order, starts = np.argsort(gi, kind="stable"), np.r_[0, np.cumsum(sizes)[:-1]]
+    by_size = [(gs, order[starts[gs][:, None] + np.arange(m)])            # the groups of size m, their units' rows
+               for m in np.unique(sizes) for gs in [np.flatnonzero(sizes == m)]]
 
     def parts(b, second=True):
         """(log L, each group's score (G x k), Hessian or None)."""
         eta = X @ b
         ll, S, H = 0.0, np.empty((G, k)), np.zeros((k, k))
-        for g_, (m, s) in enumerate(zip(members, s_of, strict=True)):
-            lf, d1, d2 = _group(X[m], eta[m], s)
-            ll += float(sx[g_] @ b) - lf
-            S[g_] = sx[g_] - d1
+        for gs, rows in by_size:
+            lf, d1, var = _groups(X[rows], eta[rows], s_of[gs])
+            ll += float((sx[gs] @ b).sum() - lf.sum())
+            S[gs] = sx[gs] - d1
             if second:
-                H -= d2 - np.outer(d1, d1)
+                H -= var.sum(axis=0)
         return ll, S, H if second else None
 
     b = np.zeros(k)
