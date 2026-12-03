@@ -26,6 +26,7 @@ CSV_COLUMNS = ["macro", "test", "term", "quantity", "value", "text", "log_hash"]
 
 
 def letters(s) -> str:
+    """`s` spelled in letters only, for a macro name (the module docstring's rules): "rauf-3" -> "RaufDashThree"."""
     out, up = [], True
     for ch in str(s):
         if "a" <= ch.lower() <= "z":
@@ -47,6 +48,7 @@ def rows(pp: c.Paper, ids=None) -> list[dict]:
     seen: dict[str, int] = {}
 
     def add(e, term: str, tag: str, q: str, value, text: str):
+        """Append one number, its macro name made unique with "Again" + a count word when needed."""
         base = "anora" + letters(e["id"]) + tag + q
         n = seen.get(base, 0)
         seen[base] = n + 1
@@ -72,9 +74,10 @@ def rows(pp: c.Paper, ids=None) -> list[dict]:
 
 
 def to_tex(R: list[dict]) -> str:
+    """numbers.tex: a \\newcommand per row holding the printed text, a comment line before each test."""
     L = ["% Anora numbers.tex: every reported number of the chosen tests, from analyses/log.jsonl, as the tables",
          "% print them (numbers.csv holds each in full). Use the macros in running text, not inside $...$."]
-    last = object()
+    last = object()   # a sentinel no test id equals, so the first row starts a block
     for r in R:
         if r["test"] != last:
             last = r["test"]
@@ -84,6 +87,7 @@ def to_tex(R: list[dict]) -> str:
 
 
 def to_csv(R: list[dict]) -> str:
+    """numbers.csv: every row with its unrounded value (None written as "")."""
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
     w.writerow(CSV_COLUMNS)
@@ -92,5 +96,6 @@ def to_csv(R: list[dict]) -> str:
 
 
 def render(pp: c.Paper, fmt: str = "tex", ids=None) -> str:
+    """numbers.tex ("tex") or numbers.csv (anything else) for tests `ids` (default: every test shown that ran)."""
     R = rows(pp, ids)
     return to_tex(R) if fmt == "tex" else to_csv(R)

@@ -63,6 +63,7 @@ def read_polygons(path, name: str | None = None, layer: str | None = None) -> gp
 
 
 def layers_of(path) -> list[str]:
+    """The layer names GDAL lists in a polygon file; [] when it cannot read it (never raises)."""
     import pyogrio
     try:
         return [str(x[0]) for x in pyogrio.list_layers(path)]
@@ -95,7 +96,7 @@ def polygon_checks(gdf: gpd.GeoDataFrame, idc: str, pfile: str, need: str) -> tu
                        + f"; {_n(len(dup), 'id')} on two or more polygons" + (f": {_listed(dup)}" if dup else ""),
                        f"every polygon has its own id in {idc!r}", FAIL if blank or dup else PASS))
     geoms = np.asarray(gdf.geometry.values, dtype=object)
-    kinds = shapely.get_type_id(geoms)
+    kinds = shapely.get_type_id(geoms)   # 3 Polygon, 6 MultiPolygon
     notpoly = [str(ids[i]) for i in range(len(geoms)) if geoms[i] is None or kinds[i] not in (3, 6) or geoms[i].is_empty]
     invalid = ~shapely.is_valid(geoms) & np.isin(kinds, (3, 6))
     checks.append(_row("geometry", f"{_n(len(notpoly), 'feature')} not a polygon" + (f": {_listed(notpoly)}" if notpoly else "")
@@ -105,6 +106,7 @@ def polygon_checks(gdf: gpd.GeoDataFrame, idc: str, pfile: str, need: str) -> tu
 
 
 def _method(r: rc.Recipe, extensive: bool) -> str:
+    """The codebook's `method` sentence for one interpolated column."""
     o = r.options
     src = o.get("polygons_file") or r.file
     head = f"areal interpolation from the polygons of {src} (id {o['id_column']!r}), in the frame's equal-area projection: "
@@ -168,6 +170,7 @@ def add_polygons(project: proj.Project, path, *, key: str, id_column: str, exten
 
 
 def _read(r: rc.Recipe, path: Path, polygons: Path | None):
+    """(polygons, value table or None): the table is None when the polygon file holds the values."""
     if polygons is None:
         return read_polygons(path, r.file, r.options.get("layer") or None), None
     return (read_polygons(polygons, r.options["polygons_file"], r.options.get("layer") or None),
@@ -175,6 +178,7 @@ def _read(r: rc.Recipe, path: Path, polygons: Path | None):
 
 
 def replay(project: proj.Project, r: rc.Recipe) -> rc.ImportResult:
+    """Rebuild the dataset from its recipe and pinned files (IngestError when one is missing or changed)."""
     path = rc.pinned(project, rc.source_path(project, r), r.sha256, f"dataset {r.key}")
     poly = None
     if r.options.get("polygons_file"):
@@ -186,6 +190,8 @@ def replay(project: proj.Project, r: rc.Recipe) -> rc.ImportResult:
 
 def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, table: pd.DataFrame | None,
             targets: Targets) -> rc.ImportResult:
+    """Run the checks and, when none FAILs, interpolate every value column onto every target set
+    (the module docstring's formulas); writes the checks and the layer through `finish`."""
     o = r.options
     idc, cols = o["id_column"], [*o["extensive"], *o["intensive"]]
     pfile = o.get("polygons_file") or r.file
@@ -206,7 +212,7 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, table: p
                            + (f": {_listed(nopoly)}" if nopoly else ""),
                            f"every row of {r.file} has a polygon in {pfile}", FAIL if nopoly else PASS))
         source = table
-        row_of = np.array([where.get(x, -1) for x in ids])
+        row_of = np.array([where.get(x, -1) for x in ids])   # -1: a polygon with no table row
     vals, bad = {}, []
     for c in cols:
         v, cells = numeric_column(source[c])
@@ -242,7 +248,7 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, table: p
         si, ti, a = intersection_areas(g, tg)
         checks.append(counted_row("received", ts, float(a.sum()) / 1e6, float(inside.sum()) / 1e6,
                                   "km² of the sources' area inside the study area"))
-        touched = np.bincount(ti, weights=a, minlength=n)
+        touched = np.bincount(ti, weights=a, minlength=n)   # m² of each target the sources cover
         res = {}
         for c in cols:
             v = vals[c][si]

@@ -109,10 +109,12 @@ def level_name_from_types(values: Iterable, level: int) -> tuple[str, str, str |
 # --------------------------------------------------------------------------- validation
 
 def _blank(v) -> bool:
+    """True for None, pd.NA, a float NaN or a string of only whitespace."""
     return v is None or v is pd.NA or (isinstance(v, float) and pd.isna(v)) or str(v).strip() == ""
 
 
 def _ids(values: Iterable) -> str:
+    """The first MAX_IDS_IN_MESSAGE values joined by ", ", then "and N more", for error messages."""
     vals = [str(v) for v in values]
     head = ", ".join(vals[:MAX_IDS_IN_MESSAGE])
     more = len(vals) - MAX_IDS_IN_MESSAGE
@@ -121,6 +123,7 @@ def _ids(values: Iterable) -> str:
 
 def as_id_strings(series: pd.Series) -> pd.Series:
     """Codes as strings: whole numbers stay whole ("12", not "12.0"); missing stays None."""
+    # A shapefile or CSV can store integer codes as floats once a column holds a missing value.
     if pd.api.types.is_float_dtype(series):
         nonnull = series.dropna()
         if len(nonnull) and (nonnull == nonnull.round()).all():
@@ -256,9 +259,11 @@ def make_units(df: gpd.GeoDataFrame, id_col: str, name_col: str, name_alt_col: s
     None in every row (level 0). The CRS is kept as it is: callers reproject before validating.
     """
     def alt(v):
+        """An alternative name, or None for a blank or GADM's "NA" placeholder."""
         return None if _blank(v) or str(v).strip() == "NA" else str(v).strip()
 
-    def column(values) -> pd.Series:      # object dtype, so a missing value stays None, not NaN
+    def column(values) -> pd.Series:
+        """An object-dtype Series, so a missing value stays None, not NaN."""
         return pd.Series(list(values), dtype=object)
 
     none = [None] * len(df)

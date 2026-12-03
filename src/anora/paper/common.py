@@ -31,12 +31,14 @@ class PaperError(proj.ProjectError):
 
 @dataclass
 class Paper:
+    """Everything a paper output reads, loaded once by `load` and passed to every builder."""
+
     p: proj.Project
-    root: Path
-    log: list[dict]
-    bh: dict
-    ctx: object
-    codebook: dict
+    root: Path                  # the project folder
+    log: list[dict]             # the analysis log's tests, in order (read_log)
+    bh: dict                    # anora.stats.run.bh(log): m, hidden, adjusted {hyp_key: p}
+    ctx: object                 # the analysis Context (None when the log is empty)
+    codebook: dict              # variable key -> its codebook fields
     hashes: dict                # json.dumps(test id) -> its log line's SHA-256 (v2 logs only)
 
 
@@ -81,6 +83,7 @@ def name(pp: Paper, key, tf: str = "none") -> str:
 
 
 def unit_name(pp: Paper, u: str, plural: bool = False) -> str:
+    """A unit of analysis ("district", "hex") as the page names it; the bare key without a Context."""
     if pp.ctx is None:
         return u
     return (pp.ctx.unitn if plural else pp.ctx.unit1).get(u, u)
@@ -94,14 +97,17 @@ def own(e: dict, t: dict) -> dict:
 
 
 def bh_p(pp: Paper, e: dict, t: dict):
+    """The term's Benjamini-Hochberg-adjusted headline p; None for a control (only x terms are hypotheses)."""
     return pp.bh["adjusted"].get(hyp_key(e, t)) if t["role"] == "x" else None
 
 
 def se_text(pp: Paper, e: dict) -> str:
+    """The test's standard errors in words, as the app labels them (anora.analysis.flags.se_label)."""
     return se_label(e, pp.ctx)
 
 
 def fe_text(pp: Paper, e: dict) -> str:
+    """The name of the unit the test absorbs with one dummy per group (its `fe`), or "none"."""
     fe = e["spec"].get("fe")
     if not fe:
         return "none"
@@ -109,34 +115,42 @@ def fe_text(pp: Paper, e: dict) -> str:
 
 
 def model_text(e: dict) -> str:
+    """"Poisson" or "OLS"."""
     return "Poisson" if e["spec"]["model"] == "poisson" else "OLS"
 
 
 def observed(b) -> str:
+    """An estimate's sign in words; "—" when there is no estimate."""
     return "—" if b is None or math.isnan(b) else "positive" if b > 0 else "negative" if b < 0 else "zero"
 
 
 def stars(p) -> str:
+    """The significance stars of p (STARS: the smallest cut it is below wins, since STARS runs small to large)."""
     return next((s for cut, s in STARS if p is not None and p < cut), "")
 
 
 def num(v) -> str:
+    """A coefficient or statistic as the app prints it: 3 decimals, exponent form when tiny or huge, "—" if none."""
     return fn(v, 3)
 
 
 def pnum(v) -> str:
+    """A p-value as the app prints it: 4 decimals, "< 0.0001" below that, "—" for None."""
     return fp(v)
 
 
 def km(cuts) -> str:
+    """Conley cutoffs in whole km, comma-separated; "none" when there are none."""
     return ", ".join(fn(c, 0) for c in cuts or []) or "none"
 
 
 def count(n: int, one: str, many: str | None = None) -> str:
+    """"1 test", "3 tests"; `many` for an irregular plural."""
     return f"{n} {one if n == 1 else many or one + 's'}"
 
 
 def x_terms(e: dict) -> list[dict]:
+    """The test's explanatory-variable terms (role "x"), in order; controls and the constant left out."""
     return [t for t in e.get("terms") or [] if t["role"] == "x"]
 
 
@@ -150,6 +164,7 @@ _NUM = re.compile(r"(?<![\w.])(-?)(\d+(?:\.\d+)?)(?:e([+-]\d+))?")
 
 
 def _tex_num(m) -> str:
+    """One _NUM match in math mode when it has a minus or an exponent; a plain number is left as text."""
     if not m.group(1) and not m.group(3):
         return m.group(0)
     return "$" + m.group(1) + m.group(2) + (rf"\times 10^{{{int(m.group(3))}}}" if m.group(3) else "") + "$"
@@ -161,4 +176,5 @@ def tex(s) -> str:
 
 
 def md(s) -> str:
+    """Text for a Markdown table cell: line breaks become spaces and "|" is escaped."""
     return re.sub(r"[\r\n]+", " ", str(s)).replace("|", "\\|")

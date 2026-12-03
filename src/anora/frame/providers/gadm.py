@@ -52,10 +52,12 @@ ISO3_RE = re.compile(r"^[A-Z]{3}$")
 
 
 def _iso3(country: str) -> str:
+    """The country code trimmed and upper-cased ("ind " -> "IND"); not checked against ISO3_RE."""
     return country.strip().upper()
 
 
 def file_name(country: str) -> str:
+    """GADM's file name for the country: "gadm41_IND.gpkg"."""
     return f"gadm41_{_iso3(country)}.gpkg"
 
 
@@ -76,6 +78,7 @@ def level_layers(path: Path) -> list[tuple[int, str]]:
 
 
 def _need(df, cols: list[str], path: Path, layer: str) -> None:
+    """Raise BoundaryValidationError naming the columns of `cols` the layer lacks."""
     missing = [c for c in cols if c not in df.columns]
     if missing:
         raise BoundaryValidationError(f"{path} layer {layer} lacks the column(s) {missing}; its columns "
@@ -141,15 +144,19 @@ class GadmProvider:
     version = VERSION
 
     def __init__(self, cache_dir: Path | None = None):
+        """`cache_dir`: where `describe` looks for an already downloaded file (None: ask the server)."""
         self.cache_dir = Path(cache_dir) if cache_dir is not None else None
 
     def url(self, country: str) -> str:
+        """The download URL of the country's GeoPackage."""
         return URL.format(iso3=_iso3(country))
 
     def path_in(self, cache_dir: Path, country: str) -> Path:
+        """Where the country's GeoPackage is kept under a cache folder."""
         return Path(cache_dir) / "gadm" / file_name(country)
 
     def describe(self, country: str) -> dict:
+        """As `Provider.describe`: from the cached file when there is one, else an HTTP HEAD on its URL."""
         iso3 = _iso3(country)
         base = {"version": VERSION, "licence": LICENCE, "url": self.url(iso3) if ISO3_RE.match(iso3) else ""}
         if not ISO3_RE.match(iso3):
@@ -157,6 +164,7 @@ class GadmProvider:
                     "note": f"{country!r} is not an ISO 3166-1 alpha-3 code"}
         if self.cache_dir is not None:
             path = self.path_in(self.cache_dir, iso3)
+            # Only a completed download has its SHA-256 sidecar; a file without one may be partial.
             if path.is_file() and fetch.sidecar_path(path).is_file():
                 levels = []
                 for n, layer in level_layers(path):
@@ -179,6 +187,8 @@ class GadmProvider:
                 "note": f"GADM answered HTTP {status} for {self.url(iso3)}"}
 
     def fetch(self, country: str, cache_dir: Path) -> BoundarySet:
+        """Download (or reuse) the GeoPackage and return the validated BoundarySet; a 404 is
+        ProviderUnavailable, any other HTTP failure propagates as FetchError."""
         iso3 = _iso3(country)
         if not ISO3_RE.match(iso3):
             raise ProviderUnavailable(f"{country!r} is not an ISO 3166-1 alpha-3 code")

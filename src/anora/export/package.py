@@ -75,6 +75,7 @@ UNIT_ID_COLUMNS = ["unit_id", "parent_id"]
 
 
 def unit_columns(p) -> list[str]:
+    """The columns of data/units_level_<n>.csv: names and areas only when the boundaries may be shared."""
     return UNIT_COLUMNS if p.redistributable else UNIT_ID_COLUMNS
 CODEBOOK_FIELDS = ("label", "unit", "direction", "count", "rate", "population", "year", "native_level", "caveat")
 CODEBOOK_COLUMNS = ["dataset", "level", "column", "variable", *CODEBOOK_FIELDS, "source_file", "sha256"]
@@ -94,6 +95,8 @@ class ExportError(proj.ProjectError):
 
 @dataclass
 class Plan:
+    """Everything an export reads, gathered once by `plan`, so manifest and build_package agree."""
+
     p: proj.Project
     include: tuple[str, ...]
     sources: list | None                      # sources.tsv rows; None when there is no sources.tsv
@@ -106,13 +109,17 @@ class Plan:
 
     @property
     def datasets(self) -> list[str]:
+        """The keys of the datasets that have a layer (those whose values go out), sorted."""
         return sorted(self.layers)
 
     def dataset_source(self, key: str):
+        """The dataset's row in sources.tsv, or None."""
         return next((s for s in self.sources or [] if s.key == proj.DATASET_SOURCE_PREFIX + key), None)
 
 
 def plan(project_dir, include=PARTS) -> Plan:
+    """Read what the package of `include` would hold, and decide for each logged test whether its code
+    goes in (and if not, why). ExportError for an unknown part, no frame or unreadable data."""
     p = proj.load(project_dir)
     include = tuple(include)
     unknown = [x for x in include if x not in PARTS]
@@ -148,6 +155,7 @@ def plan(project_dir, include=PARTS) -> Plan:
 
 
 def _source_reason(pl: Plan, s) -> str:
+    """Why a sources.tsv file is not copied into the package, as the manifest words it."""
     if proj.is_dataset_source(s):
         key = s.key[len(proj.DATASET_SOURCE_PREFIX):]
         return (f"its licence is not recorded, so it is not redistributed; the values matched to units are in "
@@ -165,6 +173,7 @@ def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
     p, inc, exc = pl.p, [], []
 
     def add(path, what):
+        """List one file the package will hold."""
         inc.append({"path": path, "what": what})
 
     add("README.md", "data availability per source, computational requirements, programs, results")
@@ -231,6 +240,7 @@ def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
 
 
 def _runs(p: proj.Project) -> list[Path]:
+    """The recorded runs of generated code (analyses/runs/*.json), sorted."""
     d = p.folder / jb.RUNS
     return sorted(d.glob("*.json")) if d.is_dir() else []
 
@@ -238,10 +248,12 @@ def _runs(p: proj.Project) -> list[Path]:
 # ---- writing -----------------------------------------------------------------------------------------
 
 def _text(path: Path, text: str) -> None:
+    """Write a text file (UTF-8, LF), ending it with exactly one newline when it has none."""
     proj.write_text(path, text if text.endswith("\n") else text + "\n")
 
 
 def _cell(v) -> str:
+    """A CSV cell: "" for missing or NaN, true/false for a bool (as R and Stata read them)."""
     if v is None or (isinstance(v, float) and math.isnan(v)):
         return ""
     if isinstance(v, bool):
@@ -250,6 +262,7 @@ def _cell(v) -> str:
 
 
 def _csv(path: Path, header: list[str], rows) -> None:
+    """Write a CSV (UTF-8, LF line endings) with each cell through `_cell`."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
@@ -258,6 +271,8 @@ def _csv(path: Path, header: list[str], rows) -> None:
 
 
 def _write_data(pl: Plan, out: Path) -> None:
+    """Write data/: unit tables (and geometry when redistributable), layers as CSV, the codebook, and
+    each dataset's recipe and matches (unit names blanked when the boundaries may not be shared)."""
     import geopandas as gpd
     import pyproj
 
@@ -289,6 +304,7 @@ def _write_data(pl: Plan, out: Path) -> None:
             if c == "unit_id":
                 continue
             cb = cols.get(str(c), {})
+            # The variable a layer column is known by in the analysis: a lone "value" column takes the dataset's key.
             rows.append([k, (r.get("match") or {}).get("level"), c, k if c == "value" else c,
                          *(cb.get(f) for f in CODEBOOK_FIELDS), src.get("file"), src.get("sha256")])
         for kind, path in (("matches", p.matches_dir / f"{k}.tsv"), ("recipes", p.recipes_dir / f"{k}.toml")):
@@ -312,6 +328,8 @@ def _no_names(tsv: str) -> str:
 
 
 def _write_code(pl: Plan, out: Path) -> list:
+    """Write code/<lang>/test_<id> for every test whose code goes in, and a run_all per language.
+    Returns the ids written, in log order."""
     ids = []
     for e, why in pl.entries:
         if why:
@@ -345,6 +363,7 @@ def _write_code(pl: Plan, out: Path) -> list:
 
 
 def _views(pl: Plan) -> tuple[dict, list[dict]]:
+    """(the BH family of the whole log, each entry as the app shows it plus in_package and left_out_because)."""
     b = bh(pl.log)
     why = {e["id"]: w for e, w in pl.entries}
     views = []
@@ -357,6 +376,8 @@ def _views(pl: Plan) -> tuple[dict, list[dict]]:
 
 
 def _write_results(pl: Plan, out: Path, b: dict, views: list[dict]) -> None:
+    """Write results/: the log as JSON, CSV (one row per term, LOG_COLUMNS) and Markdown, the raw
+    log.jsonl with its checker, and any recorded runs."""
     res = out / "results"
     body = {"m": b["m"], "runs": b["runs"], "hidden": b["hidden"], "n": len(views), "entries": views}
     _text(res / "log.json", json.dumps(_plain(body), ensure_ascii=False, indent=1))
@@ -367,7 +388,7 @@ def _write_results(pl: Plan, out: Path, b: dict, views: list[dict]) -> None:
                 s["se"], s.get("fe"), s.get("exposure"), s["y"]["key"]]
         tail = [v.get("n"), v.get("r2"), v.get("dataId"), v.get("error")]
         if v.get("error"):
-            rows.append([*head, *[None] * 10, *tail])
+            rows.append([*head, *[None] * 10, *tail])   # the 10 per-term columns, term .. bh_adjusted_p
             continue
         se, pk = ("seC", "pC") if s["se"] == "classical" else ("seR", "pR")
         for t, nm, adj in zip(v["terms"], v["names"], v["bh"], strict=True):
@@ -397,23 +418,26 @@ def _write_results(pl: Plan, out: Path, b: dict, views: list[dict]) -> None:
 
 
 def _md(v) -> str:
+    """A Markdown table cell: "|" escaped, newlines made spaces."""
     return _cell(v).replace("|", "\\|").replace("\n", " ")
 
 
 def _num(v) -> str:
+    """A number for the Markdown tables, floats to 6 significant digits (the CSV holds them in full)."""
     return "" if v is None or (isinstance(v, float) and math.isnan(v)) else f"{v:.6g}" if isinstance(v, float) else str(v)
 
 
 # ---- software on the exporting machine --------------------------------------------------------------
 
 def _pkg(name: str) -> str:
+    """The installed version of a Python package, or "not installed"."""
     try:
         return importlib.metadata.version(name)
     except importlib.metadata.PackageNotFoundError:
         return "not installed"
 
 
-@cache
+@cache   # starting Stata or R takes seconds; ask once per process
 def stata_version() -> dict | None:
     """{path, version} of the Stata anora.external finds (version None if it could not be read)."""
     exe = find_stata()
@@ -454,10 +478,13 @@ def r_version() -> dict | None:
 # ---- the README -------------------------------------------------------------------------------------
 
 def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], code_ids: list) -> str:
+    """README.md, in the AEA / REStud template's order; written after every other file so it can count
+    them. Every unrecorded field is printed as "not recorded" and listed in its last section."""
     p = pl.p
     missing: list[str] = []
 
     def v(x, where: str) -> str:
+        """A recorded field as text, or "not recorded" (noting `where` for the closing list)."""
         if x is None or str(x).strip() == "":
             missing.append(where)
             return NR
@@ -508,11 +535,13 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
     L += ["", "### Details on each data source", ""]
 
     def table(title: str, where: str, rows: list[tuple[str, object]]) -> None:
+        """Append a two-column field/value table for one source."""
         nonlocal L
         L += [f"#### {title}", "", "| field | value |", "|---|---|"]
         L += [f"| {a} | {_md(v(x, f'{where}: {a}'))} |" for a, x in rows] + [""]
 
     def check(fname, sha) -> str:
+        """How to check a downloaded file against its recorded SHA-256, on Windows and on macOS/Linux."""
         if not sha:
             return f"Its SHA-256 is {NR}."
         return (f"Check the file's SHA-256 is `{sha}`: `certutil -hashfile {fname} SHA256` (Windows) or "
@@ -690,7 +719,7 @@ def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False
     verify.write_manifest(out)                 # last: every other file's SHA-256
     if make_zip:
         zp = out.with_name(out.name + ".zip")
-        tmp = zp.with_name(zp.name + ".part")
+        tmp = zp.with_name(zp.name + ".part")   # written then renamed: no half-written .zip is left behind
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
             for f in sorted(out.rglob("*")):
                 if f.is_file():

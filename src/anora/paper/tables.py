@@ -26,6 +26,7 @@ DASH_NOTE = "—: not computed (too few residual degrees of freedom, or a Conley
 
 
 def _find(e: dict, role: str, key, tf: str) -> dict | None:
+    """The test's term with this role, variable and transform; None when the test does not have it."""
     return next((t for t in e["terms"] if t["role"] == role and t["key"] == key and t["tf"] == tf), None)
 
 
@@ -37,6 +38,7 @@ def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False, eform: bool =
     k = len(E)
     rows: list = [["Test", *[str(e["id"]) for e in E]],
                   ["Outcome", *[c.name(pp, e["spec"]["y"]["key"], e["spec"]["y"]["tf"]) for e in E]], None]
+    # Every term of any test, once: explanatory variables first, then controls, then the constant.
     terms = list(dict.fromkeys((t["role"], t["key"], t["tf"]) for role in ("x", "c", "const") for e in E
                                for t in e["terms"] if t["role"] == role))
     for role, key, tf in terms:
@@ -112,6 +114,7 @@ def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False, eform: bool =
 
 
 def to_md(t: dict) -> str:
+    """A built table as Markdown: a bold title, a pipe table (rules dropped), then the notes."""
     L = [f"**{c.md(t['title'])}**", "", "| " + " | ".join(c.md(x) for x in t["head"]) + " |",
          "|" + "---|" * len(t["head"])]
     L += ["| " + " | ".join(c.md(x) for x in r) + " |" for r in t["rows"] if r is not None]
@@ -120,14 +123,17 @@ def to_md(t: dict) -> str:
 
 
 def _exp(v):
+    """exp(v), or None for a missing or non-finite value (printed as "—")."""
     return None if v is None or isinstance(v, str) or not math.isfinite(v) else math.exp(v)
 
 
 def _times(a, b):
+    """a * b, or None when either is missing (the delta-method SE exp(b) * SE)."""
     return None if a is None or b is None or isinstance(b, str) else a * b
 
 
 def tabular(t: dict) -> list[str]:
+    """A built table as a booktabs tabular's lines; a None row is a \\midrule (a trailing one is dropped)."""
     L = [r"\begin{tabular}{l" + "c" * (len(t["head"]) - 1) + "}", r"\toprule",
          " & ".join(c.tex(x) for x in t["head"]) + r" \\", r"\midrule"]
     rows = t["rows"][:-1] if t["rows"] and t["rows"][-1] is None else t["rows"]
@@ -135,12 +141,15 @@ def tabular(t: dict) -> list[str]:
     return L + [r"\bottomrule", r"\end{tabular}"]
 
 
+# The preamble of a standalone document (shared by every paper output's LaTeX); the last line begins the body.
 PREAMBLE = [r"\documentclass[11pt]{article}", r"\usepackage[T1]{fontenc}", r"\usepackage[utf8]{inputenc}",
             r"\usepackage{booktabs}", r"\usepackage{longtable}", r"\usepackage[margin=2.5cm]{geometry}",
             r"\begin{document}"]
 
 
 def to_tex(t: dict, standalone: bool = False) -> str:
+    """A built table as a LaTeX table float with its notes. Its first line is a comment naming the source,
+    which the recomputed tables (sumstats, quantiles, spatial, checks) replace with their own."""
     body = [r"\begin{table}[htbp]", r"\centering", rf"\caption{{{c.tex(t['title'])}}}", *tabular(t),
             r"\par\medskip", r"\begin{minipage}{\linewidth}\footnotesize",
             *[("Notes: " if i == 0 else "") + c.tex(n) + r"\par" for i, n in enumerate(t["notes"])],
@@ -152,11 +161,13 @@ def to_tex(t: dict, standalone: bool = False) -> str:
 
 
 def to_docx(t: dict) -> bytes:
+    """A built table as a Word document (anora.paper.docx), the head as its one header row."""
     return docx([("title", t["title"]), ("table", [t["head"], *t["rows"]], 1),
                  *[("note", ("Notes: " if i == 0 else "") + n) for i, n in enumerate(t["notes"])]])
 
 
 def to_csv(t: dict) -> str:
+    """A built table as CSV: the title, the head, the rows as printed, a blank line, then one note a line."""
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
     w.writerow([t["title"]])

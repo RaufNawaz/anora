@@ -29,6 +29,7 @@ def build(pp: c.Paper, ids) -> dict:
     rows: list = []
     for j, t in enumerate(fits[0]["terms"]):
         rows.append([c.name(pp, t["key"], t["tf"]), c.num(t["ols"]), *[c.num(f["terms"][j]["b"]) for f in fits]])
+        # The SE row, under each quantile's coefficient; the OLS column's SE is in the main regression table.
         rows.append(["", "", *[f"({c.num(f['terms'][j]['se'])})" for f in fits]])
     f0 = fits[0]
     units = c.unit_name(pp, e["unit"], True)
@@ -44,6 +45,7 @@ def build(pp: c.Paper, ids) -> dict:
 
 
 def render(pp: c.Paper, ids, fmt: str, standalone: bool = False):
+    """The table in `fmt`, through tables' writers; the LaTeX comment line says it is from the data."""
     t = build(pp, ids)
     if fmt == "tex":
         _, rest = tables.to_tex(t, standalone).split("\n", 1)      # its first line says "from the log"

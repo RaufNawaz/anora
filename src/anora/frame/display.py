@@ -70,6 +70,7 @@ def _s(v) -> str | None:
 
 
 def json_bytes(obj) -> bytes:
+    """Compact UTF-8 JSON; NaN raises rather than writing the non-standard `NaN` token."""
     return json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
 
 
@@ -116,6 +117,7 @@ def drop_slivers(geoms_proj: np.ndarray, min_area_m2: float) -> tuple[np.ndarray
 
 
 def _simplify(geoms_proj: np.ndarray, tol: float) -> tuple[np.ndarray, str]:
+    """The level simplified at `tol` metres and the method used (see the module docstring)."""
     try:
         out = shapely.coverage_simplify(geoms_proj, tol)
         method = "shapely.coverage_simplify"
@@ -174,6 +176,7 @@ def write_display(frame: Frame, frame_dir) -> list[tuple[Path, dict]]:
     for level in sorted(int(v) for v in frame.units["level"].unique()):
         path = display_path(frame_dir, level)
         body, info = level_display(frame, level)
+        # Write then rename, so the server never serves a half-written file.
         tmp = path.with_name(path.name + ".part")
         tmp.write_bytes(body)
         tmp.replace(path)

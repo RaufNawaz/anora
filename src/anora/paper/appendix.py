@@ -34,13 +34,17 @@ def disclosure(pp: c.Paper) -> str:
 
 
 def _curves(pp: c.Paper) -> list[dict]:
+    """Every saved specification curve, in the log order of the test it was drawn from (unknown ids last)."""
     d = pp.root / CURVES
+    # Ids keyed by their JSON text, so an int id and the same id read back from a file compare equal.
     order = {json.dumps(e.get("id")): i for i, e in enumerate(pp.log)}
     out = [_decode(json.loads(f.read_text(encoding="utf-8"))) for f in sorted(d.glob("*.json"))] if d.is_dir() else []
     return sorted(out, key=lambda x: order.get(json.dumps(x.get("id")), len(order)))
 
 
 def _plan_text(pp: c.Paper, ev: list[dict], labs: dict) -> str:
+    """The paragraph on the sealed plan: when it was sealed, and how many tests are planned, deviations,
+    exploratory or pre-seal. `ev`: the seal events, first seal first; `labs`: each test's plan label."""
     n = {s: sum(1 for e in pp.log if pr.label_of(labs, e)["status"] == s) for s in pr.STATUSES}
     fam = pr.families(pp.root, pp.log, labs)
     return (f"A plan of {c.count(ev[0]['n_planned'], 'test')} was sealed on {ev[0]['ts']} (SHA-256 "
@@ -52,6 +56,8 @@ def _plan_text(pp: c.Paper, ev: list[dict], labs: dict) -> str:
 
 
 def build(pp: c.Paper) -> dict:
+    """The appendix as data: {title, text (paragraphs), head, widths, rows (one per test and explanatory
+    variable; the test's own cells only on its first row), curves, curve_note, read_with}."""
     rows = []
     ev = pr.seal_events(pp.root)
     labs = pr.labels(pp.root) if ev else None
@@ -93,6 +99,7 @@ def build(pp: c.Paper) -> dict:
 
 
 def to_md(a: dict) -> str:
+    """The built appendix as Markdown (a pipe table)."""
     L = [f"# {a['title']}", "", *[x for t in a["text"] for x in (c.md(t), "")],
          "| " + " | ".join(a["head"]) + " |", "|" + "---|" * len(a["head"])]
     L += ["| " + " | ".join(c.md(x) for x in r) + " |" for r in a["rows"]]
@@ -103,6 +110,9 @@ def to_md(a: dict) -> str:
 
 
 def to_tex(a: dict, standalone: bool = False) -> str:
+    """The built appendix as LaTeX: a longtable (it runs over pages) to \\input, or with `standalone`
+    a whole document that compiles on its own."""
+    # p{} columns, ragged right, at the fractions of the line width in a["widths"].
     spec = "".join(rf">{{\raggedright\arraybackslash}}p{{{w}\linewidth}}" for w in a["widths"])
     L = [f"% Anora: {a['title']}, from analyses/log.jsonl."]
     if not standalone:
@@ -121,6 +131,7 @@ def to_tex(a: dict, standalone: bool = False) -> str:
 
 
 def to_docx(a: dict) -> bytes:
+    """The built appendix as a landscape Word document (nine columns do not fit portrait)."""
     blocks = [("title", a["title"]), *[("para", t) for t in a["text"]], ("table", [a["head"], *a["rows"]], 1),
               ("note", a["read_with"])]
     if a["curves"]:
@@ -129,5 +140,6 @@ def to_docx(a: dict) -> bytes:
 
 
 def render(pp: c.Paper, fmt: str, standalone: bool = False):
+    """The appendix in `fmt`: "md" or "tex" (str), anything else Word (bytes)."""
     a = build(pp)
     return to_md(a) if fmt == "md" else to_tex(a, standalone) if fmt == "tex" else to_docx(a)

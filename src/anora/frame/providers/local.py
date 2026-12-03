@@ -48,6 +48,8 @@ SHAPEFILE_PARTS = (".shp", ".shx", ".dbf", ".prj", ".cpg")
 
 @dataclass
 class LocalLevel:
+    """Where one level's file is and which of its columns hold the id, name and parent id."""
+
     path: Path
     id_column: str
     name_column: str
@@ -59,6 +61,8 @@ class LocalLevel:
 
 
 def _files_of(path: Path) -> list[Path]:
+    """The files on disk that make up the dataset at `path`, to hash as sources: a shapefile's
+    sidecars (.shx, .dbf, ...) beside the .shp, otherwise the file alone; [] when it is missing."""
     path = Path(path)
     if path.suffix.lower() == ".shp":
         return [p for ext in SHAPEFILE_PARTS if (p := path.with_suffix(ext)).is_file()]
@@ -74,6 +78,7 @@ def _parent_by_containment(units: gpd.GeoDataFrame, parent: gpd.GeoDataFrame, wh
     par = gpd.GeoDataFrame({"parent_id": parent["unit_id"].to_numpy()},
                            geometry=shapely.make_valid(parent.geometry.to_numpy()), crs=parent.crs)
     hit = gpd.sjoin(pts, par, how="left", predicate="within")
+    # sjoin keeps the units' index (0..n-1), so grouping on it gives one entry per unit.
     counts = hit.groupby(level=0)["parent_id"].nunique()
     none = list(units["unit_id"].iloc[[i for i, c in counts.items() if c == 0]])
     many = list(units["unit_id"].iloc[[i for i, c in counts.items() if c > 1]])
@@ -88,10 +93,14 @@ def _parent_by_containment(units: gpd.GeoDataFrame, parent: gpd.GeoDataFrame, wh
 
 
 class LocalProvider:
+    """Boundaries from the user's own files, one LocalLevel per level (see the module docstring)."""
+
     name = "local"
 
     def __init__(self, levels: list[LocalLevel], *, add_country_level: bool = False, country_name: str = "",
                  version: str = "", licence: str = "", publisher: str = "", redistributable: bool = False):
+        """`levels` coarsest first, as LocalLevel or dicts of its fields; the keyword arguments
+        fill the BoundarySet's metadata, which local files cannot supply."""
         if not levels:
             raise ValueError("the local provider needs at least one level mapping")
         self.levels = [lv if isinstance(lv, LocalLevel) else LocalLevel(**lv) for lv in levels]
@@ -103,9 +112,11 @@ class LocalProvider:
         self.redistributable = redistributable
 
     def _number(self, i: int) -> int:
+        """The level number of the i-th mapping (shifted by one when level 0 is built here)."""
         return i + 1 if self.add_country_level else i
 
     def describe(self, country: str) -> dict:
+        """As `Provider.describe`, from the files' layer info; geometry is not read."""
         try:
             levels = [{"level": 0, "name": "country", "n_units": 1}] if self.add_country_level else []
             for i, m in enumerate(self.levels):
@@ -120,6 +131,8 @@ class LocalProvider:
                 "url": "", "note": "files supplied by the user"}
 
     def fetch(self, country: str, cache_dir: Path | None = None) -> BoundarySet:
+        """Read every level, hash its files as sources and return the validated BoundarySet.
+        `cache_dir` is accepted for the Provider interface and ignored."""
         iso3 = country.strip().upper()
         out: list[BoundaryLevel] = []
         notes: list[str] = []

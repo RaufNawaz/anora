@@ -33,6 +33,7 @@ UNIT_TABLE_COLUMNS = UNIT_COLUMNS + ["area_km2", "cx_m", "cy_m"]
 
 
 def _validate_shape(boundaries: BoundarySet) -> None:
+    """Raise ValueError when the BoundarySet cannot be built at all (the module docstring's list)."""
     if not boundaries.levels:
         raise ValueError(f"{boundaries.country}: the BoundarySet has no levels")
     numbers = [lv.level for lv in boundaries.levels]
@@ -80,7 +81,8 @@ def units_table(boundaries: BoundarySet, crs: str) -> gpd.GeoDataFrame:
     units = gpd.GeoDataFrame(df, geometry="geometry", crs=4326)
     projected = gpd.GeoSeries(_repair(np.asarray(units.geometry.values, dtype=object)),
                               index=units.index, crs=4326).to_crs(crs)
-    units["area_km2"] = projected.area.to_numpy() / 1e6
+    units["area_km2"] = projected.area.to_numpy() / 1e6   # m² in the equal-area projection -> km²
+    # A representative point (always inside the polygon), not the centroid, which can fall outside.
     rep = projected.representative_point()
     units["cx_m"] = rep.x.round(1).to_numpy()
     units["cy_m"] = rep.y.round(1).to_numpy()
@@ -116,6 +118,7 @@ def build_crosswalk(grid: gpd.GeoDataFrame, units: gpd.GeoDataFrame, crs: str) -
     cols: dict[int, pd.Series] = {}
     if finest >= 1:
         cols[finest] = pd.Series(finest_id.to_numpy(), dtype="str")
+        # Walk up the parent_id chain so every coarser column agrees with the finest by construction.
         for level in range(finest, 1, -1):
             lv = units.loc[units["level"] == level, ["unit_id", "parent_id"]].drop_duplicates("unit_id")
             parent = pd.Series(lv["parent_id"].to_numpy(), index=lv["unit_id"].to_numpy(), dtype="str")

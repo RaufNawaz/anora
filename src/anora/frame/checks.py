@@ -77,6 +77,7 @@ MAX_LISTED = 10
 
 
 def _row(check: str, measured: str, reference: str, result: str, detail: str = "") -> dict:
+    """One check's output row, in the shape the module docstring describes."""
     assert result in (PASS, WARN, FAIL)
     return {"check": check, "measured": measured, "reference": reference, "result": result,
             "detail": detail}
@@ -94,12 +95,14 @@ def _signed_km2(x: float) -> str:
 
 
 def _listed(items: list[str]) -> str:
+    """The first MAX_LISTED items joined by ", ", then "and N more" for the rest."""
     shown = ", ".join(items[:MAX_LISTED])
     more = len(items) - MAX_LISTED
     return shown + (f" and {more} more" if more > 0 else "")
 
 
 def _repaired(geoms: np.ndarray) -> np.ndarray:
+    """Valid copies for measuring (make_valid on the invalid ones); missing geometries stay missing."""
     geoms = np.asarray(geoms, dtype=object)
     ok = shapely.is_valid(geoms) | shapely.is_missing(geoms)
     if not ok.all():
@@ -116,10 +119,12 @@ def _projected(frame: Frame) -> gpd.GeoDataFrame:
 
 
 def _levels(frame: Frame) -> list[int]:
+    """The level numbers present in frame.units, ascending."""
     return sorted(int(v) for v in frame.units["level"].unique())
 
 
 def _q(x) -> str:
+    """An id in single quotes, so ids stand apart from names in the text."""
     return f"'{x}'"
 
 
@@ -130,6 +135,7 @@ def level_name(frame: Frame, level: int, plural: bool = False) -> str:
 
 
 def _no_clause_break(text: str) -> str:
+    """The text with every "; " turned into ", "."""
     # A clause never contains "; " (the module docstring); a name from the source could.
     return text.replace("; ", ", ")
 
@@ -146,6 +152,7 @@ def unit_labeller(frame: Frame) -> Callable[[object, int], str]:
             names.setdefault((int(lev), str(uid)), _no_clause_break(name.strip()))
 
     def label(uid, level: int) -> str:
+        """The unit as a person reads it (see the enclosing docstring)."""
         lv = level_name(frame, level)
         if uid is None or pd.isna(uid):
             return f"a unit with no id ({lv})"
@@ -164,6 +171,7 @@ def position(lon: float, lat: float, decimals: int = 2) -> str:
     """A position as "6.79° N, 93.88° E": latitude first, S and W for negative values, and N or E
     for a value that rounds to zero."""
     def part(v: float, pos: str, neg: str) -> str:
+        """One coordinate with its hemisphere letter."""
         text = f"{abs(v):.{decimals}f}"
         return f"{text}° {neg if v < 0 and float(text) != 0 else pos}"
     return f"{part(lat, 'N', 'S')}, {part(lon, 'E', 'W')}"
@@ -226,6 +234,7 @@ def check_parents(frame: Frame) -> dict:
 
 
 def _no_level_below(frame: Frame) -> str:
+    """The "measured" text of a per-level check on a frame with only level 0."""
     return f"no level below the {level_name(frame, 0)} level"
 
 
@@ -250,8 +259,9 @@ def check_coverage(frame: Frame) -> dict:
         tree = shapely.STRtree(geoms)
         # Overlaps: pairs whose interiors meet, and the area they share.
         a, b = tree.query(geoms, predicate="intersects")
-        keep = a < b
+        keep = a < b   # each unordered pair once, and no unit paired with itself
         a, b = a[keep], b[keep]
+        # DE-9IM "T********": the interiors intersect, so units that only touch along an edge are left out.
         inner = shapely.relate_pattern(geoms[a], geoms[b], "T********")
         a, b = a[inner], b[inner]
         pair_km2 = shapely.area(shapely.intersection(geoms[a], geoms[b])) / 1e6
@@ -266,7 +276,7 @@ def check_coverage(frame: Frame) -> dict:
         pieces.sort(key=lambda g: -g.area)
         gaps = []
         for g in pieces:
-            near = tree.query(g, predicate="dwithin", distance=1.0)
+            near = tree.query(g, predicate="dwithin", distance=1.0)   # 1 m in the projection
             pt = gpd.GeoSeries([g.representative_point()], crs=frame.crs).to_crs(4326).iloc[0]
             bordering = [label(x, level) for x in sorted(set(ids[near]))]
             gaps.append(f"{g.area / 1e6:,.1f} km² at {position(pt.x, pt.y, 3)} bordering "
@@ -320,6 +330,7 @@ def check_ids_and_geometry(frame: Frame) -> dict:
     invalid = np.zeros(len(geoms), dtype=bool)
     invalid[present] = ~shapely.is_valid(geoms[present])
     def named(i: int) -> str:
+        """The i-th row of frame.units as `unit_labeller` names it."""
         return label(u["unit_id"].iat[i], int(u["level"].iat[i]))
     for i in np.flatnonzero(missing | empty):
         fails.append(f"{named(i)} has no geometry")
@@ -472,7 +483,7 @@ def study_area_points(frame: Frame) -> tuple[np.ndarray, np.ndarray, int, int]:
         clon = clat = np.empty(0)
     v = shapely.get_coordinates(study_area)
     if len(v) > DISTORTION_MAX_VERTICES:
-        v = v[:: -(-len(v) // DISTORTION_MAX_VERTICES)]
+        v = v[:: -(-len(v) // DISTORTION_MAX_VERTICES)]   # step = ceil(len / max)
     lons = np.concatenate([np.asarray(clon, dtype=float), v[:, 0]])
     lats = np.concatenate([np.asarray(clat, dtype=float), v[:, 1]])
     return lons, lats, int(np.size(clon)), len(v)
@@ -526,6 +537,7 @@ def run_checks(frame: Frame) -> list[dict]:
 
 
 def any_failed(rows: list[dict]) -> bool:
+    """True when any row's result is FAIL (a warning never fails the build)."""
     return any(r["result"] == FAIL for r in rows)
 
 

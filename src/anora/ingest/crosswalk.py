@@ -67,8 +67,8 @@ from anora.ingest.table import (
     sheet_names,
 )
 
-SLIVER_TOLERANCE = 0.001
-SAME = 0.999
+SLIVER_TOLERANCE = 0.001   # a share of a unit's area (0.1%), the default stored in each crosswalk's TOML
+SAME = 0.999               # a share at or above this counts as "all of it" when classifying kinds
 KINDS = ("unchanged", "renamed", "split", "merged", "redrawn", "no-match", "new", "sliver")
 COLUMNS = ["old_id", "old_name", "unit_id", "unit_name", "level", "share_of_old", "share_of_new", "kind"]
 ROLE = "crosswalk"
@@ -77,20 +77,25 @@ HEADER = ("# Anora crosswalk: the old polygons and how they were compared with t
 
 
 def crosswalks_dir(project: proj.Project) -> Path:
+    """The project's tracked crosswalks/ folder."""
     return project.folder / "crosswalks"
 
 
 def _path(project: proj.Project, key: str, suffix: str) -> Path:
+    """crosswalks/<key><suffix>; the key is validated first, so it cannot escape the folder."""
     return crosswalks_dir(project) / f"{check_key(key)}{suffix}"
 
 
 def list_crosswalks(project: proj.Project) -> list[str]:
+    """The keys of every crosswalk in the project (one per crosswalks/<key>.toml), sorted."""
     d = crosswalks_dir(project)
     return sorted(p.stem for p in d.glob("*.toml")) if d.is_dir() else []
 
 
 @dataclass
 class Crosswalk:
+    """One crosswalk as built or read back: its TOML metadata, its rows (COLUMNS) and its checks."""
+
     key: str
     meta: dict                      # crosswalks/<key>.toml's [source]
     rows: list[dict] = field(default_factory=list)      # empty when a check FAILed
@@ -98,6 +103,7 @@ class Crosswalk:
 
     @property
     def failed(self) -> bool:
+        """True when any of its checks FAILed (its rows are then empty)."""
         return any_failed(self.checks)
 
     @property
@@ -147,6 +153,7 @@ def build_crosswalk(project: proj.Project, old_polygons_path, id_col: str, name_
 
 
 def _meta(project: proj.Project, key: str) -> dict:
+    """crosswalks/<key>.toml's [source] table, typed; IngestError when missing or malformed."""
     path = _path(project, key, ".toml")
     if not path.is_file():
         have = list_crosswalks(project)
@@ -162,6 +169,7 @@ def _meta(project: proj.Project, key: str) -> dict:
 
 
 def source_file(project: proj.Project, key: str, meta: dict) -> Path:
+    """Where the crosswalk's old polygons are pinned under build/sources/datasets/."""
     return project.datasets_dir / key / ROLE / meta["file"]
 
 
@@ -173,6 +181,9 @@ def replay_crosswalk(project: proj.Project, key: str) -> Crosswalk:
 
 
 def _compute(project: proj.Project, key: str, meta: dict, gdf, targets) -> Crosswalk:
+    """Intersect the old polygons with the frame's units at meta["level"], classify each old unit
+    (the module docstring's kinds), and write <key>.tsv and <key>.checks.csv. On a FAILed check
+    the .tsv is removed and the Crosswalk comes back with no rows."""
     tol, level = meta["sliver_tolerance"], meta["level"]
     xw = Crosswalk(key, meta)
     xw.checks = [_row("rows_read", f"{_n(len(gdf), 'polygon')} read from {meta['file']}", f"SHA-256 {meta['sha256']}", PASS)]
@@ -202,6 +213,7 @@ def _compute(project: proj.Project, key: str, meta: dict, gdf, targets) -> Cross
     real = (so > OVERLAP_NOISE) | (sn > OVERLAP_NOISE)
     i, j, a, so, sn = i[real], j[real], a[real], so[real], sn[real]
     sliver = (so < tol) & (sn < tol)
+    # pieces[old index] = [(frame index, share_of_old, share_of_new)]; into[frame index] = [share_of_old].
     pieces, into = defaultdict(list), defaultdict(list)
     for x, y, s_old, s_new, sl in zip(i, j, so, sn, sliver, strict=True):
         if not sl:
@@ -223,6 +235,7 @@ def _compute(project: proj.Project, key: str, meta: dict, gdf, targets) -> Cross
             kind[x] = "redrawn"
 
     def row(x, y, s_old, s_new, kd):
+        """One .tsv row for old unit x and frame unit y (either None for a no-match or new row)."""
         return {"old_id": ids[x] if x is not None else "", "old_name": names[x] if x is not None else "",
                 "unit_id": ts.ids[y] if y is not None else "", "unit_name": unit_names.get(ts.ids[y], "") if y is not None else "",
                 "level": level, "kind": kd,      # rounded as crosswalks/<key>.tsv holds them
@@ -256,6 +269,7 @@ def _compute(project: proj.Project, key: str, meta: dict, gdf, targets) -> Cross
 
 
 def _write_rows(path: Path, rows: list[dict]) -> None:
+    """Write rows as the tracked TSV: LF endings, floats to 12 significant digits so diffs stay stable."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
@@ -265,6 +279,7 @@ def _write_rows(path: Path, rows: list[dict]) -> None:
 
 
 def read_crosswalk(project: proj.Project, key: str) -> Crosswalk:
+    """The crosswalk as its files hold it (no recomputation); rows empty when there is no .tsv."""
     meta = _meta(project, key)
     xw = Crosswalk(key, meta)
     cp, tsv = _path(project, key, ".checks.csv"), _path(project, key, ".tsv")
@@ -309,6 +324,7 @@ def old_units(project: proj.Project, key: str, xw: Crosswalk | None = None) -> m
 # --------------------------------------------------------------------------- bridging
 
 def _weights(text: str) -> str:
+    """The weights option checked: "area" (the default) or "population:COLUMN"."""
     text = str(text or "area").strip()
     if text != "area" and not (text.startswith("population:") and text[len("population:"):].strip()):
         raise IngestError(f"weights must be 'area' or 'population:COLUMN' (a population column of a dataset's "
@@ -336,6 +352,7 @@ def _population(project: proj.Project, spec: str, unit_ids: list[str]) -> tuple[
 
 
 def _method(o: dict, meta: dict, level_name: str, extensive: bool, population: str) -> str:
+    """The codebook's `method` sentence for one bridged column."""
     head = (f"bridged from the old units of crosswalk {o['crosswalk']} ({meta['file']}) onto the {level_name} units: ")
     pop = o["weights"] != "area"
     if extensive:
@@ -399,12 +416,15 @@ def add_bridged(project: proj.Project, path, *, key: str, crosswalk: str, key_co
 
 
 def replay(project: proj.Project, r: rc.Recipe) -> rc.ImportResult:
+    """Rebuild a bridged dataset from its recipe and pinned file, with its saved match verdicts."""
     path = rc.pinned(project, rc.source_path(project, r), r.sha256, f"dataset {r.key}")
     df = read_table(path, r.format, r.file, r.sheet or None)
     return _import(project, r, df, rc.read_matches(project, r.key), strict=True)
 
 
 def _import(project: proj.Project, r: rc.Recipe, df: pd.DataFrame, saved: dict, *, strict: bool) -> rc.ImportResult:
+    """recipe._import with the crosswalk's old units as the match target and `_bridge` as the
+    placing step; refuses a crosswalk rebuilt from a different file since the recipe was written."""
     o = r.options
     xw = read_crosswalk(project, o["crosswalk"])
     if xw.meta["sha256"] != o["crosswalk_sha256"]:
@@ -440,6 +460,7 @@ def _bridge(project: proj.Project, r: rc.Recipe, xw: Crosswalk, old: pd.DataFram
     checks.append(_row("slivers", f"{_n(len(sl), 'sliver')} of the table's old units dropped" + (f": {_listed(sl)}" if sl else ""),
                        f"pieces below {xw.meta['sliver_tolerance']:.2%} of both units' area are not used as weights",
                        PASS, "; ".join(sl)))
+    # Parallel arrays over the pieces used as weights: uj frame index, so/sn shares, owner old id.
     used = [x for x in xw.rows if x["old_id"] and x["unit_id"] and x["kind"] != "sliver"]
     uj = np.array([pos[x["unit_id"]] for x in used], dtype=int)
     so = np.array([x["share_of_old"] for x in used], dtype=float)
@@ -472,6 +493,7 @@ def _bridge(project: proj.Project, r: rc.Recipe, xw: Crosswalk, old: pd.DataFram
             bad = np.isnan(v)
             with np.errstate(invalid="ignore", divide="ignore"):
                 x = np.bincount(uj, weights=np.where(bad, 0.0, v * q), minlength=n) / np.bincount(uj, weights=q, minlength=n)
+        # A unit fed by any old unit without a value gets no value, rather than a partial sum.
         spoiled = np.bincount(uj[bad], minlength=n) > 0
         out[c] = np.where((np.bincount(uj, minlength=n) > 0) & ~spoiled, x, np.nan)
         valued.append(f"{c}: {int(np.isfinite(out[c]).sum()):,}")

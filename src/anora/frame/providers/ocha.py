@@ -50,6 +50,7 @@ FORMAT_PREFERENCE = (("geodatabase", "gdb", "file geodatabase"), ("shp", "shapef
 
 
 def dataset_id(country: str) -> str:
+    """The HDX dataset id of a country's COD-AB: "cod-ab-pak"."""
     return f"cod-ab-{country.strip().lower()}"
 
 
@@ -116,7 +117,9 @@ class OchaProvider:
     name = "ocha"
 
     def __init__(self, edge_matched: bool = False):
+        """`edge_matched`: read the `_em` layers instead of the original ones."""
         self.edge_matched = edge_matched
+        # One API call per country per provider: describe and fetch both need the record.
         self._records: dict[str, tuple[dict | None, str]] = {}
 
     # ---- the HDX record
@@ -137,6 +140,7 @@ class OchaProvider:
         return self._records[iso3]
 
     def describe(self, country: str) -> dict:
+        """As `Provider.describe`, from the HDX record alone; unit counts are those its notes state."""
         iso3 = country.strip().upper()
         rec, why = self.record(iso3)
         if rec is None:
@@ -155,6 +159,7 @@ class OchaProvider:
         }
 
     def _resource(self, rec: dict) -> dict:
+        """The record's resource to download: a geodatabase if any, else a shapefile (FORMAT_PREFERENCE)."""
         resources = rec.get("resources") or []
         for wanted in FORMAT_PREFERENCE:
             for r in resources:
@@ -166,6 +171,8 @@ class OchaProvider:
     # ---- fetching
 
     def fetch(self, country: str, cache_dir: Path) -> BoundarySet:
+        """Download (or reuse) the COD-AB, extract it if zipped and return the validated BoundarySet.
+        The HDX record is saved beside the download so the build can be traced to it."""
         iso3 = country.strip().upper()
         rec, why = self.record(iso3)
         if rec is None:
@@ -181,6 +188,7 @@ class OchaProvider:
         dl = fetch.download(res["url"], folder / fname)
         if zipfile.is_zipfile(dl.path):
             stem = dl.path.name[:-4] if dl.path.name.lower().endswith(".zip") else dl.path.name
+            # The folder name carries the zip's hash, so a new release never reuses an old extraction.
             out = folder / f"{stem}-{dl.sha256[:12]}"
             if not out.is_dir():
                 _safe_extract(dl.path, out)

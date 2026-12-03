@@ -12,6 +12,7 @@ from anora.paper import tables
 
 
 def _se(v) -> str:
+    """A standard error in parentheses, "" when the model gives none."""
     return f"({c.num(v)})" if v is not None else ""
 
 
@@ -29,6 +30,7 @@ def build(pp: c.Paper, ids) -> dict:
         d = more.lag_of(pp.ctx, e)
     except ValueError as err:
         raise c.PaperError(f"test #{e['id']}: {err}") from None
+    # Which refits succeeded: a failed one holds {"error": ...} instead of its numbers.
     err = "lam" in d["spatial_error"]
     slx = "df" in d["slx"]
     sdm = d["sdm"].get("terms")
@@ -80,6 +82,7 @@ def build(pp: c.Paper, ids) -> dict:
 
 
 def render(pp: c.Paper, ids, fmt: str, standalone: bool = False):
+    """The table in `fmt`, through tables' writers; the LaTeX comment line says it is from the data."""
     t = build(pp, ids)
     if fmt == "tex":
         _, rest = tables.to_tex(t, standalone).split("\n", 1)      # its first line says "from the log"

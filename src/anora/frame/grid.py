@@ -58,6 +58,7 @@ def cells_in_outline(outline: BaseGeometry, res: int) -> set[str]:
 
 
 def _check_extra(extra_cells: Iterable[str], res: int) -> set[str]:
+    """The extra cells as a set; ValueError for one that is not a valid H3 cell at `res`."""
     out = set()
     for c in extra_cells:
         c = str(c)
@@ -80,6 +81,7 @@ def build_grid(outline: BaseGeometry, res: int, parent_res: int, crs: str,
         raise ValueError(f"need 0 <= parent_res < res <= 15, got res={res}, parent_res={parent_res}")
     cells = cells_in_outline(outline, res) | _check_extra(extra_cells, res)
     ids = sorted(cells)
+    # h3 returns (lat, lng) pairs; shapely and GeoJSON want (x=lng, y=lat).
     polys = [Polygon([(lng, lat) for lat, lng in h3.cell_to_boundary(c)]) for c in ids]
     parents = [h3.cell_to_parent(c, parent_res) for c in ids]
     grid = gpd.GeoDataFrame({"h3_id": pd.Series(ids, dtype="str"),

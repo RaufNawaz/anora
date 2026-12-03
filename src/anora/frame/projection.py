@@ -36,6 +36,7 @@ def _as_geometry(outline) -> BaseGeometry:
 
 
 def _round_half_up(x: float) -> int:
+    """Round to the nearest integer, halves up (Python's round() rounds halves to even)."""
     return math.floor(x + 0.5)
 
 
@@ -57,7 +58,7 @@ def laea_for(outline) -> str:
     c1 = gpd.GeoSeries([projected.iloc[0].centroid], crs=provisional).to_crs(4326).iloc[0]
     lat = _round_half_up(c1.y)
     lon = _round_half_up(c1.x)
-    lon = ((lon + 180) % 360) - 180
+    lon = ((lon + 180) % 360) - 180   # keep within [-180, 180) after rounding up 179.5
     return LAEA_TEMPLATE.format(lat=lat, lon=lon)
 
 

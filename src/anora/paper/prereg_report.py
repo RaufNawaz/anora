@@ -18,6 +18,7 @@ HYP_HEAD = ["Test", "Plan", "Explanatory variable", "Expected sign", "Observed s
 
 
 def _val(v) -> str:
+    """A plan or spec field's value in words: a variable by name, a list in brackets with signs, None as "none"."""
     if isinstance(v, dict):
         return pr._var(v) if "key" in v else ", ".join(f"{k} {_val(x)}" for k, x in sorted(v.items()))
     if isinstance(v, list):
@@ -27,6 +28,7 @@ def _val(v) -> str:
 
 
 def differs_text(d: list[dict]) -> str:
+    """How a deviating run differs from its planned test: "field: planned X, run Y; ..."."""
     return "; ".join(f"{x['field']}: planned {_val(x['planned'])}, run {_val(x['run'])}" for x in d)
 
 
@@ -68,7 +70,7 @@ def build(project_dir) -> dict:
     B += [("p", pr.SEES), ("p", pr.CANNOT), ("h", "What the researchers knew about the data"),
           ("p", plan["known"] or c.NR)]
 
-    sealed = ev[-1]["plan"] if ev else plan
+    sealed = ev[-1]["plan"] if ev else plan   # the latest sealed version (after amendments), not the file on disk
     rows = []
     for t in sealed["tests"]:
         ran = [str(e["id"]) for e in log if (lab := pr.label_of(labs, e))["status"] == "planned"
@@ -104,6 +106,7 @@ def build(project_dir) -> dict:
 
 
 def to_md(r: dict) -> str:
+    """A built report's blocks as Markdown (also the writer of rounds_report)."""
     L = [f"# {r['title']}", ""]
     for b in r["blocks"]:
         if b[0] == "h":
@@ -117,6 +120,7 @@ def to_md(r: dict) -> str:
 
 
 def to_tex(r: dict) -> str:
+    """A built report's blocks as LaTeX to \\input, tables as longtables (also the writer of rounds_report)."""
     L = [f"% Anora: {r['title']}, from analyses/plan.toml and analyses/log.jsonl.",
          r"% Needs \usepackage{booktabs}, \usepackage{longtable} and \usepackage{array} in the preamble.",
          rf"\section*{{{c.tex(r['title'])}}}"]
@@ -126,7 +130,7 @@ def to_tex(r: dict) -> str:
         elif b[0] == "p":
             L += [c.tex(b[1]), ""]
         else:
-            w = f"{0.95 / len(b[1]):.3f}"
+            w = f"{0.95 / len(b[1]):.3f}"   # equal columns sharing 95% of the line, leaving room for padding
             spec = "".join(rf">{{\raggedright\arraybackslash}}p{{{w}\linewidth}}" for _ in b[1])
             L += [r"\begingroup\scriptsize\setlength{\tabcolsep}{3pt}", rf"\begin{{longtable}}{{{spec}}}", r"\toprule",
                   " & ".join(c.tex(h) for h in b[1]) + r" \\", r"\midrule", r"\endhead",
@@ -136,5 +140,6 @@ def to_tex(r: dict) -> str:
 
 
 def render(project_dir, fmt: str = "md") -> str:
+    """The report as "tex", else Markdown; NoPlan when the project has no plan."""
     r = build(project_dir)
     return to_tex(r) if fmt == "tex" else to_md(r)

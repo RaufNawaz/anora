@@ -22,6 +22,8 @@ HYP_HEAD = ["Test", "Explanatory variable", "Expected sign", "Observed sign", "C
 
 
 def _estimates(e: dict, fam: dict, fa: dict) -> str:
+    """One answering test's estimates in a line: each explanatory variable's b, headline p and BH p
+    within the round (`fam`). `fa`, the all-tests family, is not used here; the hypothesis table shows it."""
     if e.get("error"):
         return f"#{e['id']} did not run: {e['error']}"
     return "; ".join(f"#{e['id']} {pr_var(t)}: b = {c.num(t['b'])}, headline p = {c.pnum(head_p(t))}, BH p in the "
@@ -29,11 +31,13 @@ def _estimates(e: dict, fam: dict, fa: dict) -> str:
 
 
 def build(project_dir) -> dict:
+    """The report's blocks, in prereg_report's shape: ("h", text), ("p", text), ("table", head, rows).
+    RoundError when no round was opened."""
     st = rd.state(project_dir)
     if not st["rounds"]:
         raise rd.RoundError("no round has been opened (`anora round open --title ...`)")
     log = read_log(project_dir)
-    by_id = {json.dumps(e["id"]): e for e in log}
+    by_id = {json.dumps(e["id"]): e for e in log}   # keyed by JSON text, so 3 and "3" stay distinct ids
     fams = rd.families(project_dir, log)
     fa = fams["all"]
     B: list[tuple] = [("p", (f"{c.count(len(st['rounds']), 'round')} of review, written from the analysis log's hash chain. "
@@ -68,5 +72,6 @@ def build(project_dir) -> dict:
 
 
 def render(project_dir, fmt: str = "md") -> str:
+    """The report as "tex", else Markdown."""
     r = build(project_dir)
     return to_tex(r) if fmt == "tex" else to_md(r)

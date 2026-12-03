@@ -74,6 +74,7 @@ RECIPE_HEADER = (
 
 
 def _now() -> str:
+    """The current UTC time, to the second, ISO 8601 (the `decided` stamp of a verdict)."""
     return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
@@ -81,6 +82,9 @@ def _now() -> str:
 
 @dataclass
 class Recipe:
+    """recipes/<key>.toml in memory. level, key_column, by and parent_column are a table's [match];
+    the other kinds keep theirs in `options`, and level is None."""
+
     key: str
     file: str
     sha256: str
@@ -97,9 +101,11 @@ class Recipe:
 
     @property
     def column_names(self) -> list[str]:
+        """The value columns' names, in the recipe's order."""
         return [c["name"] for c in self.columns]
 
     def to_toml(self) -> dict:
+        """The recipe as the dict proj.toml_dumps writes; None values are left out of the file."""
         source = {"file": self.file, "sha256": self.sha256, "format": self.format, "rows": self.rows,
                   "sheet": self.sheet or None, "kind": None if self.kind == "table" else self.kind}
         how = ({"match": {"level": self.level, "key_column": self.key_column, "by": self.by,
@@ -135,22 +141,27 @@ def codebook_entry(name: str, given: dict | None = None) -> dict:
 
 
 def recipe_path(project: proj.Project, key: str) -> Path:
+    """recipes/<key>.toml (tracked)."""
     return project.recipes_dir / f"{key}.toml"
 
 
 def matches_path(project: proj.Project, key: str) -> Path:
+    """matches/<key>.tsv (tracked)."""
     return project.matches_dir / f"{key}.tsv"
 
 
 def checks_path(project: proj.Project, key: str) -> Path:
+    """checks/<key>.csv, beside the frame's checks/frame.csv."""
     return project.checks_path.parent / f"{key}.csv"
 
 
 def layer_path(project: proj.Project, key: str) -> Path:
+    """build/layers/<key>.parquet (rebuilt, never tracked)."""
     return project.layers_dir / f"{key}.parquet"
 
 
 def source_path(project: proj.Project, recipe: Recipe) -> Path:
+    """The dataset's pinned file: build/sources/datasets/<key>/<file>."""
     return project.datasets_dir / recipe.key / recipe.file
 
 
@@ -172,10 +183,12 @@ def pinned(project: proj.Project, path: Path, sha256: str, what: str) -> Path:
 
 
 def write_recipe(project: proj.Project, r: Recipe) -> Path:
+    """Write recipes/<key>.toml, with RECIPE_HEADER explaining it to whoever opens it."""
     return proj.write_text(recipe_path(project, r.key), RECIPE_HEADER + "\n" + proj.toml_dumps(r.to_toml()))
 
 
 def read_recipe(project: proj.Project, key: str) -> Recipe:
+    """recipes/<key>.toml as a Recipe; IngestError naming the file when missing or malformed."""
     path = recipe_path(project, check_key(key))
     if not path.is_file():
         have = list_keys(project)
@@ -203,12 +216,14 @@ def read_recipe(project: proj.Project, key: str) -> Recipe:
 
 
 def list_keys(project: proj.Project) -> list[str]:
+    """Every dataset key in the project (one per recipes/<key>.toml), sorted."""
     return sorted(p.stem for p in project.recipes_dir.glob("*.toml")) if project.recipes_dir.is_dir() else []
 
 
 # --------------------------------------------------------------------------- matches/<key>.tsv
 
 def read_matches(project: proj.Project, key: str) -> dict[tuple[str, str], dict]:
+    """matches/<key>.tsv keyed by (source_key, source_parent); {} when there is no file yet."""
     path = matches_path(project, key)
     if not path.is_file():
         return {}
@@ -220,7 +235,7 @@ def read_matches(project: proj.Project, key: str) -> dict[tuple[str, str], dict]
     head = rows[0]
     out = {}
     for i, r in enumerate(rows[1:], start=2):
-        if len(r) != len(head) or r[4] not in m.HOW:
+        if len(r) != len(head) or r[4] not in m.HOW:   # r[4]: the `how` column of MATCH_COLUMNS
             raise IngestError(f"{path} line {i}: expected {len(head)} fields with `how` one of "
                               f"{', '.join(m.HOW)}")
         d = {"by": "", **dict(zip(head, r, strict=True))}
@@ -229,6 +244,7 @@ def read_matches(project: proj.Project, key: str) -> dict[tuple[str, str], dict]
 
 
 def write_matches(project: proj.Project, key: str, rows: list[dict]) -> Path:
+    """Write matches/<key>.tsv sorted by key and parent, so a re-run gives the same bytes (clean diffs)."""
     path = matches_path(project, key)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as f:
@@ -243,6 +259,8 @@ def write_matches(project: proj.Project, key: str, rows: list[dict]) -> Path:
 
 @dataclass
 class ImportResult:
+    """What an import or replay produced: its match rows, its checks and the layer it wrote (if any)."""
+
     recipe: Recipe
     rows: list[dict]                 # one per distinct (key, parent): match_one's dict
     checks: list[dict]
@@ -252,10 +270,12 @@ class ImportResult:
 
     @property
     def failed(self) -> bool:
+        """True when any check FAILed (no layer was written)."""
         return any_failed(self.checks)
 
     @property
     def unresolved(self) -> list[dict]:
+        """The match rows a person still has to confirm or reject (unmatched or ambiguous)."""
         return [r for r in self.rows if r["how"] in ("unmatched", "ambiguous")]
 
 
@@ -267,6 +287,7 @@ def _pairs(df: pd.DataFrame, r: Recipe) -> list[tuple[str, str] | None]:
 
 
 def _key_text(row: dict) -> str:
+    """A match row's key as the checks name it: "'Lahore' (Punjab)" when it has a parent."""
     return repr(row["source_key"]) + (f" ({row['source_parent']})" if row["source_parent"] else "")
 
 
@@ -323,6 +344,7 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
                            + (f": {_listed(new)}" if new else ""),
                            "a rebuild only uses keys a person has seen; `anora data add` matches new ones",
                            FAIL if new else PASS, "; ".join(new)))
+        # A key no person has seen is not placed, even if it would match exactly.
         rows = [x if (x["source_key"], x["source_parent"]) in saved else {**x, "how": "unmatched", "unit_id": ""}
                 for x in rows]
 
@@ -342,7 +364,7 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
     lp = layer_path(project, r.key)
     out = None
     if not any_failed(checks):
-        order = sorted(on_unit, key=lambda u: on_unit[u][0])
+        order = sorted(on_unit, key=lambda u: on_unit[u][0])   # units in the order of their row in the file
         idx = [on_unit[u][0] for u in order]
         out = pd.DataFrame({"unit_id": pd.Series(order, dtype=object),
                             **{c: values[c].iloc[idx].to_numpy() for c in r.column_names}})
@@ -362,6 +384,7 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
 
 
 def _has_number(series: pd.Series) -> bool:
+    """True when at least one cell of the column reads as a number."""
     v, _ = numeric_column(series)
     return bool(v.notna().any())
 

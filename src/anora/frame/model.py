@@ -68,6 +68,8 @@ class ProviderUnavailable(Exception):
 
 
 class Provider(Protocol):
+    """A boundary source (GADM, OCHA, a local file): describes what it has and fetches it."""
+
     name: str
 
     def describe(self, country: str) -> dict:
