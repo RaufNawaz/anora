@@ -1155,7 +1155,8 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     plain logit would have no finite fit. link "mlogit": an outcome with 3 to ORDERED_MAX unordered values as a
     multinomial logit (anora.stats.mlogit, Stata's mlogit, its base the most frequent value): see _mlogit. link
     "clogit": a 0/1 outcome of a test with fixed effects as a conditional logit (anora.stats.clogit, Stata's clogit
-    and xtlogit, fe): see _clogit."""
+    and xtlogit, fe): see _clogit. link "beta": shares strictly between 0 and 1 as a beta regression
+    (anora.stats.betareg, Stata's betareg): see _beta."""
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the logit refit is of an OLS test of a 0/1 outcome; this test is Poisson")
@@ -1164,8 +1165,8 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
     yv = np.asarray(d["y"], dtype=np.float64)[:n]
     cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
-    if link not in ("logit", "probit", "ologit", "oprobit", "firth", "mlogit", "clogit"):
-        raise ValueError("link: logit, probit, ologit, oprobit, firth, mlogit or clogit")
+    if link not in ("logit", "probit", "ologit", "oprobit", "firth", "mlogit", "clogit", "beta"):
+        raise ValueError("link: logit, probit, ologit, oprobit, firth, mlogit, clogit or beta")
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     nt = len(terms)
     if link in ("ologit", "oprobit"):
@@ -1174,6 +1175,8 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
         return _mlogit(e, d, b, V, X, yv, cl, terms)
     if link == "clogit":
         return _clogit(e, d, b, V, X, yv, cl, terms)
+    if link == "beta":
+        return _beta(e, d, b, V, X, yv, cl, terms)
     if not ((yv >= 0) & (yv <= 1)).all():
         raise ValueError("a probit is of an outcome that is 0 or 1 in every unit" if link == "probit"
                          else "a logit is of an outcome that is 0 or 1, or a share from 0 to 1, in every unit")
@@ -1246,6 +1249,24 @@ def _ordered(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict], link: str) ->
     return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": dropped, "fe": bool(d.get("nFe")), "se": s.get("se"),
             "clustered": d["cl"] is not None, "share": None, "terms": rows, "frac": False, "link": link,
             "pseudo_r2": 1 - r["ll"] / r["ll0"], "cuts": cuts, "levels": lv, "counts": r["counts"], "brant": bt}
+
+def _beta(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict]) -> dict:
+    """logit_of's beta-regression branch (link beta), on the test's refitted data with its fixed effects as dummies:
+    the mean share expit(X b) and one precision phi (the share's variance mu (1 - mu) / (1 + phi)). Each term's linear
+    coefficient beside the beta's, odds exp(b) (the ratio of the odds of the mean share) and the average slope of the
+    mean share (margins, dydx) with its SE; phi and its SE on the log scale. Standard errors as the test's:
+    classical the inverse information (Stata's default), else robust or clustered."""
+    from anora.stats.betareg import fit_beta
+    s = e["spec"]
+    nt = len(terms)
+    r = fit_beta(X, yv, cl, robust=s.get("se") != "classical", ame_cols=range(1, 1 + nt))
+    rows = _beside(terms, b, V, np.asarray(r["b"]), np.asarray(r["V"]), "lpm")
+    for j, row in enumerate(rows):
+        row.update(odds=float(np.exp(row["b"])), ame=r["ame"][j], ame_se=r["ame_se"][j])
+    return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": 0, "fe": bool(d.get("nFe")), "se": s.get("se"),
+            "clustered": cl is not None, "share": float(np.mean(yv)), "terms": rows, "frac": True, "link": "beta",
+            "pseudo_r2": None, "phi": r["phi"], "se_ln_phi": r["se_ln_phi"]}
+
 
 def _clogit(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict]) -> dict:
     """logit_of's conditional branch (link clogit), on the test's refitted data: each fixed-effect group's

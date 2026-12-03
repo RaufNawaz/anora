@@ -1352,6 +1352,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
       <option value="logit">Logit (a 0/1 outcome or a share)</option><option value="probit">Probit (a 0/1 outcome)</option>
       <option value="ologit">Ordered logit (3 to 10 ordered values)</option><option value="oprobit">Ordered probit (3 to 10 ordered values)</option>
       <option value="firth">Firth’s logit (a 0/1 outcome, finite under separation)</option>
+      <option value="beta">Beta regression (shares strictly between 0 and 1)</option>
       <option value="mlogit">Multinomial logit (3 to 10 unordered values)</option>
       {props.e.spec.fe && <option value="clogit">Conditional logit (a 0/1 outcome, the groups’ intercepts conditioned out)</option>}
     </select>
@@ -1409,6 +1410,13 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
           and exp(b) is that ratio’s multiple per unit of the variable (a relative-risk ratio). “Every value, p” tests that the variable’s coefficients are 0
           for every value at once (as Stata’s test after mlogit). The {d.n} units by value: {(d.levels ?? []).map((v, i) => `${v} (${count(d.counts?.[i] ?? 0)})`).join(", ")}.
           McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}. If the values have an order, the ordered logit uses it and needs fewer coefficients.</>
+        : d.link === "beta"
+        ? <>The outcome is a share, refitted as a beta regression (as Stata’s betareg, R’s betareg) with its variables{d.fe ? " and fixed effects" : ""}:
+          each unit’s share is taken to follow a beta distribution whose mean is a logit of the variables and whose spread is set by one precision,
+          φ = {fn(d.phi, 2)} (the variance is μ(1 − μ)/(1 + φ)), standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are.
+          The mean share over the {count(d.n)} units is {fn(d.share, 3)}; exp(b) is a ratio of the odds of the mean share, and the average slope is the
+          change in the mean share per unit of the variable, averaged over the units (margins, dydx), comparable to the linear column. Unlike the
+          fractional logit, it assumes that distribution, and it cannot take a share of exactly 0 or 1.</>
         : cond
         ? <>The test refitted as a conditional logit (Chamberlain 1980, as Stata’s clogit and xtlogit, fe) with its variables: each group’s
           likelihood is taken given how many of its units are 1, so the groups’ intercepts drop out instead of being estimated. A logit with a dummy
@@ -1449,7 +1457,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
   );
 }
 
-const LINK_NAME: Record<Logit["link"], string> = { logit: "logit", probit: "probit", ologit: "ordered logit", oprobit: "ordered probit", firth: "Firth’s logit", mlogit: "multinomial logit", clogit: "conditional logit" };
+const LINK_NAME: Record<Logit["link"], string> = { logit: "logit", probit: "probit", ologit: "ordered logit", oprobit: "ordered probit", firth: "Firth’s logit", mlogit: "multinomial logit", clogit: "conditional logit", beta: "beta regression" };
 
 /** VIFs, Breusch-Pagan, White, Jarque-Bera, RESET and a Q-Q plot of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
 export function DiagnosticsPart(props: { e: Entry; label: (key: string) => string }) {

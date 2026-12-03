@@ -1652,6 +1652,24 @@ def test_multinomial_logit_refit(built, se):
 
 
 @pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_beta_regression_refit(built, se):
+    """link beta: anora.stats.betareg (checked against Stata in test_betareg) on the test's own design; odds exp(b), the
+    average slope and phi; a 0/1 outcome refused."""
+    from anora.stats.betareg import fit_beta
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "f", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se=se)
+    r = more.logit_of(ctx, {"id": "f", "spec": s}, "beta")
+    cj = cj_data(ctx, s, s["unit"])
+    X, y = np.column_stack(cj["X"]), np.asarray(cj["y"])
+    f = fit_beta(X, y, robust=se != "classical", ame_cols=[1])
+    t = r["terms"][0]
+    assert t["b"] == f["b"][1] and t["se"] == pytest.approx(np.sqrt(f["V"][1][1])) and t["odds"] == pytest.approx(np.exp(f["b"][1]))
+    assert (t["ame"], t["ame_se"]) == (f["ame"][0], f["ame_se"][0]) and r["phi"] == f["phi"] and r["link"] == "beta"
+    with pytest.raises(ValueError, match="strictly between 0 and 1"):
+        more.logit_of(ctx, {"id": "d", "spec": {**s, "y": {"key": "d", "tf": "none"}}}, "beta")
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1"])
 def test_conditional_logit_refit(built, se):
     """link clogit: anora.stats.clogit (checked against Stata in test_clogit) on the test's terms and its fixed-effect
     groups; odds exp(b), no AME; a test without fixed effects or with a 0-to-1 share refused."""
