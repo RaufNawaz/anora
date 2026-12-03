@@ -26,7 +26,7 @@ import shapely
 from .grid import DEFAULT_CELL_CAP, build_grid, cell_centres, default_resolution
 from .model import UNIT_COLUMNS, BoundarySet, Frame
 from .neighbours import contiguity
-from .projection import laea_for
+from .projection import laea_for, repaired
 
 LEVEL_COLUMNS = ["unit_id", "name", "name_alt", "parent_id", "geometry"]
 UNIT_TABLE_COLUMNS = UNIT_COLUMNS + ["area_km2", "cx_m", "cy_m"]
@@ -53,15 +53,6 @@ def _str_or_none(s: pd.Series) -> pd.Series:
     return pd.Series([None if pd.isna(v) else str(v) for v in s], index=s.index, dtype="str")
 
 
-def _repair(geoms: np.ndarray) -> np.ndarray:
-    """Valid copies for measuring; the stored geometry is never altered."""
-    bad = ~shapely.is_valid(geoms)
-    if bad.any():
-        geoms = geoms.copy()
-        geoms[bad] = shapely.make_valid(geoms[bad])
-    return geoms
-
-
 def units_table(boundaries: BoundarySet, crs: str) -> gpd.GeoDataFrame:
     """Every level in one GeoDataFrame: UNIT_COLUMNS plus area_km2, cx_m, cy_m."""
     parts = []
@@ -79,7 +70,7 @@ def units_table(boundaries: BoundarySet, crs: str) -> gpd.GeoDataFrame:
     for c in ["unit_id", "name", "name_alt", "parent_id"]:
         df[c] = df[c].astype("str")
     units = gpd.GeoDataFrame(df, geometry="geometry", crs=4326)
-    projected = gpd.GeoSeries(_repair(np.asarray(units.geometry.values, dtype=object)),
+    projected = gpd.GeoSeries(repaired(units.geometry.values),
                               index=units.index, crs=4326).to_crs(crs)
     units["area_km2"] = projected.area.to_numpy() / 1e6   # m² in the equal-area projection -> km²
     # A representative point (always inside the polygon), not the centroid, which can fall outside.
@@ -89,17 +80,11 @@ def units_table(boundaries: BoundarySet, crs: str) -> gpd.GeoDataFrame:
     return units[UNIT_TABLE_COLUMNS]
 
 
-def outline_of(units: gpd.GeoDataFrame):
-    """The country's outline: the union of the level-0 geometry, repaired if invalid."""
-    g = np.asarray(units.loc[units["level"] == 0].geometry.values, dtype=object)
-    return shapely.union_all(_repair(g))
-
-
 def build_crosswalk(grid: gpd.GeoDataFrame, units: gpd.GeoDataFrame, crs: str) -> pd.DataFrame:
     """h3_id, unit_id_l1 ... unit_id_ln, assigned_by_nearest (0/1); one row per cell."""
     finest = int(units["level"].max())
     fu = units.loc[units["level"] == finest, ["unit_id", "geometry"]].reset_index(drop=True)
-    fu = gpd.GeoDataFrame(fu, geometry=_repair(np.asarray(fu.geometry.values, dtype=object)), crs=4326)
+    fu = gpd.GeoDataFrame(fu, geometry=repaired(fu.geometry.values), crs=4326)
     pts = gpd.GeoDataFrame({"h3_id": grid["h3_id"].to_numpy()},
                            geometry=cell_centres(grid, crs).to_numpy(), crs=4326)
     j = gpd.sjoin(pts, fu, how="left", predicate="within")
@@ -143,7 +128,7 @@ def build_frame(boundaries: BoundarySet, h3_res: int | None = None, cap: int = D
     """
     _validate_shape(boundaries)
     level0 = boundaries.levels[0].units
-    outline = shapely.union_all(_repair(np.asarray(level0.geometry.values, dtype=object)))
+    outline = shapely.union_all(repaired(level0.geometry.values))
     crs = laea_for(outline)
     units = units_table(boundaries, crs)
     if h3_res is None:

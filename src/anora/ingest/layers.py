@@ -26,6 +26,7 @@ import shapely
 from anora import project as proj
 from anora.frame.checks import FAIL, PASS, WARN, _listed, _n, _row, any_failed, write_checks
 from anora.frame.io import FILES, META_FILE
+from anora.frame.projection import repaired
 from anora.ingest.recipe import ImportResult, Recipe, checks_path, layer_path
 
 HEX = "hex"
@@ -47,15 +48,6 @@ def projected(geoms: np.ndarray, crs_from, crs_to) -> np.ndarray:
     if src.is_geographic:
         geoms = shapely.segmentize(np.asarray(geoms, dtype=object), DENSIFY_DEG)
     return gpd.GeoSeries(geoms, crs=src).to_crs(dst).to_numpy()
-
-
-def repair(geoms: np.ndarray) -> np.ndarray:
-    """A copy with invalid geometries passed through make_valid; the input is returned when all are valid."""
-    bad = ~shapely.is_valid(geoms)
-    if bad.any():
-        geoms = geoms.copy()
-        geoms[bad] = shapely.make_valid(geoms[bad])
-    return geoms
 
 
 @dataclass
@@ -84,7 +76,7 @@ class Targets:
         key = str(crs)
         if key not in self._projected:
             moved = CRS.from_user_input(crs) != CRS.from_user_input(4326)
-            self._projected[key] = [repair(projected(s.geoms, 4326, crs)) if moved else s.geoms for s in self.sets]
+            self._projected[key] = [repaired(projected(s.geoms, 4326, crs)) if moved else s.geoms for s in self.sets]
         return self._projected[key]
 
     def outline_in(self, crs):
@@ -92,7 +84,7 @@ class Targets:
         India), so only what needs the one shape asks for it."""
         key = str(crs)
         if key not in self._outlines:
-            self._outlines[key] = repair(np.array([shapely.union_all(self.in_crs(crs)[0])], dtype=object))[0]
+            self._outlines[key] = repaired(np.array([shapely.union_all(self.in_crs(crs)[0])], dtype=object))[0]
         return self._outlines[key]
 
 
@@ -109,7 +101,7 @@ def read_targets(project: proj.Project) -> Targets:
         u = units[units["level"] == level]
         name = project.level_names.get(level, f"level {level}")
         sets.append(TargetSet(level, f"{name} (level {level})", u["unit_id"].astype(str).to_numpy(),
-                              repair(np.asarray(u.geometry.values, dtype=object))))
+                              repaired(np.asarray(u.geometry.values, dtype=object))))
     sets.append(TargetSet(HEX, f"hexagons (H3 resolution {int(meta['h3_res'])})", grid["h3_id"].astype(str).to_numpy(),
                           np.asarray(grid.geometry.values, dtype=object)))
     return Targets(crs=meta["crs"], h3_res=int(meta["h3_res"]), sets=sets)

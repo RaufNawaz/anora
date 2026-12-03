@@ -31,9 +31,17 @@ import pandas as pd
 import shapely
 
 from anora import project as proj
-from anora.frame.checks import FAIL, PASS, WARN, _listed, _n, _row, any_failed
+from anora.frame.checks import FAIL, PASS, WARN, _listed, _n, _row, any_failed, overlapping_pairs
+from anora.frame.projection import repaired
 from anora.ingest import recipe as rc
-from anora.ingest.layers import Targets, counted_row, finish, intersection_areas, projected, read_targets
+from anora.ingest.layers import (
+    Targets,
+    counted_row,
+    finish,
+    intersection_areas,
+    projected,
+    read_targets,
+)
 from anora.ingest.table import (
     FormatError,
     IngestError,
@@ -74,9 +82,8 @@ def layers_of(path) -> list[str]:
 def overlaps(ids, g: np.ndarray, area: np.ndarray) -> list[str]:
     """"A and B share x km²" for every pair of polygons (projected, repaired) overlapping by more
     than noise, largest first."""
-    ia, ib, a = intersection_areas(g, g)
-    pairs = [(i, j, x) for i, j, x in zip(ia, ib, a, strict=True)
-             if i < j and x > OVERLAP_NOISE * min(area[i], area[j])]
+    ia, ib, a = overlapping_pairs(g)
+    pairs = [(i, j, x) for i, j, x in zip(ia, ib, a, strict=True) if x > OVERLAP_NOISE * min(area[i], area[j])]
     return [f"{ids[i]} and {ids[j]} share {x / 1e6:,.6g} km²" for i, j, x in sorted(pairs, key=lambda p: -p[2])]
 
 
@@ -207,7 +214,8 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, table: p
     else:
         tids = key_strings(table[idc])
         where = {x: i for i, x in enumerate(tids) if x is not None}
-        nopoly = [x for x in tids if x is not None and x not in set(ids)]
+        have = set(ids)                                    # built once: per row it made this quadratic
+        nopoly = [x for x in tids if x is not None and x not in have]
         checks.append(_row("joined", f"{_n(len(nopoly), 'table row')} whose id has no polygon"
                            + (f": {_listed(nopoly)}" if nopoly else ""),
                            f"every row of {r.file} has a polygon in {pfile}", FAIL if nopoly else PASS))
@@ -227,8 +235,7 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, table: p
     if any_failed(checks):
         return finish(project, r, checks, [])
 
-    g = projected(geoms, gdf.crs, targets.crs)
-    g = np.where(shapely.is_valid(g), g, shapely.make_valid(g))
+    g = repaired(projected(geoms, gdf.crs, targets.crs))
     src_area = shapely.area(g)
     over = overlaps(ids, g, src_area)
     checks.append(_row("overlaps", f"{_n(len(over), 'pair')} of source polygons overlapping" + (f": {_listed(over)}" if over else ""),

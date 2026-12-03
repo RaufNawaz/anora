@@ -47,13 +47,12 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
 import geopandas as gpd
-import numpy as np
 import shapely
 
 from anora import fetch
 from anora.frame.grid import DEFAULT_CELL_CAP, default_resolution
 from anora.frame.model import BoundarySet, SourceFile
-from anora.frame.projection import laea_for
+from anora.frame.projection import laea_for, repaired
 
 FORMAT_VERSION = 1
 TOML_NAME = "anora.toml"
@@ -630,12 +629,7 @@ def level0_rows(bs: BoundarySet) -> list[dict]:
     l0 = bs.levels[0].units
     under = Counter(bs.levels[1].units["parent_id"]) if len(bs.levels) > 1 else Counter()
     crs, _ = outline_crs_and_area(bs)
-    g = np.asarray(l0.geometry.values, dtype=object)
-    bad = ~shapely.is_valid(g)
-    if bad.any():
-        g = g.copy()
-        g[bad] = shapely.make_valid(g[bad])
-    areas = gpd.GeoSeries(g, crs=4326).to_crs(crs).area.to_numpy() / 1e6
+    areas = gpd.GeoSeries(repaired(l0.geometry.values), crs=4326).to_crs(crs).area.to_numpy() / 1e6
     return [{"id": str(u), "name": str(n), "n_level1": int(under.get(u, 0)), "area_km2": float(a)}
             for u, n, a in zip(l0["unit_id"], l0["name"], areas, strict=True)]
 
@@ -686,12 +680,7 @@ def write_study_area(project: Project) -> Path:
 
 def outline_crs_and_area(bs: BoundarySet) -> tuple[str, float]:
     """The frame's projection (laea_for of the union of level 0) and the outline's area in it."""
-    g = np.asarray(bs.levels[0].units.geometry.values, dtype=object)
-    bad = ~shapely.is_valid(g)
-    if bad.any():
-        g = g.copy()
-        g[bad] = shapely.make_valid(g[bad])
-    outline = shapely.union_all(g)
+    outline = shapely.union_all(repaired(bs.levels[0].units.geometry.values))
     crs = laea_for(outline)
     area = float(gpd.GeoSeries([outline], crs=4326).to_crs(crs).area.iloc[0]) / 1e6
     return crs, area

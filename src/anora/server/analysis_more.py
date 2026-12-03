@@ -115,6 +115,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Callable
+from functools import partial
 from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
@@ -142,21 +143,24 @@ def _file(text: str, media: str, name: str) -> Response:
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+def cached_context(cache: jb.ContextCache | None):
+    """(a copy of the Context, the codebook) from `cache`; 404 for a frame folder (no cache), 400 when
+    the data is unreadable."""
+    if cache is None:
+        raise HTTPException(404, detail="conjectures belong to a project; this server is serving a frame folder")
+    try:
+        return cache.get()
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
+
+
 def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
     """The endpoints above. project_dir: the project's folder, or None when serving a bare frame.
     Returns what stops their job queue."""
     # Its own queue: a long every-unit run or curve does not hold up a test in app.py's queue.
     queue = jb.Jobs("analysis-more")
     cache = jb.ContextCache(project_dir) if project_dir is not None else None
-
-    def context():
-        """(a copy of the Context, the codebook); 404 for a frame folder, 400 when the data is unreadable."""
-        if cache is None:
-            raise HTTPException(404, detail="conjectures belong to a project; this server is serving a frame folder")
-        try:
-            return cache.get()
-        except (ValueError, OSError) as e:
-            raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
+    context = partial(cached_context, cache)
 
     def current(id_: str):
         """The entry and a fresh Context, refused when the test did not run or its data changed."""
