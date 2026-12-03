@@ -217,3 +217,19 @@ def test_losh_refuses_when_no_unit_differs_from_its_neighbours():
     from anora.spatial.lisa import losh
     with pytest.raises(ValueError, match="neighbours' mean"):
         losh([1.0, 2.0, 3.0, 4.0], [[], [], [], []])
+
+
+def test_lee_l_matches_spdep():
+    """spdep's lee on spreg_gm_lag.json's first X column and y (one unit with no neighbour); x with itself gives
+    the spatial smoothing scalar, n / S2 * sum (W z)^2 / sum z^2."""
+    from anora.spatial.lisa import lee_l
+    from anora.spatial.lmtests import _lag, _row_std
+    here = Path(__file__).parent
+    R = json.loads((here / "spreg_gm_lag.json").read_text())
+    ref = json.loads((here / "spdep_lee.json").read_text())
+    x = np.array(R["X"])[:, 0]
+    assert lee_l(x, R["y"], R["nb"]) == pytest.approx(ref["L"], rel=1e-12)
+    z = x - x.mean()
+    wz = _lag(_row_std(R["nb"], len(x)), z)
+    assert lee_l(x, x, R["nb"]) == pytest.approx(len(x) / sum(1 for a in R["nb"] if a) * (wz @ wz) / (z @ z))
+    assert lee_l(x, np.ones(len(x)), R["nb"]) is None and lee_l(x, x, [[] for _ in x]) is None

@@ -672,7 +672,9 @@ function Result({ d, onMap }: { d: Exploration; onMap?: () => void }) {
         ? <>
           <p className="ex-summary">
             {d.r == null ? `Too few ${d.units} with two varying values for a correlation.`
-              : <>Pearson’s r = {fn(d.r, 2)}, Spearman’s ρ = {fn(d.rho, 2)}, over {count(d.n_pairs ?? 0)} {d.units} with both values.</>}
+              : <>Pearson’s r = {fn(d.r, 2)}, Spearman’s ρ = {fn(d.rho, 2)}, over {count(d.n_pairs ?? 0)} {d.units} with both values.
+                {d.lee != null && <> Lee’s L = {fn(d.lee, 2)} (as spdep’s lee, neighbours by shared boundary): the two compared after each is
+                  averaged over a unit’s neighbours, so it is near r where both change smoothly across the map and near 0 where either jumps from place to place.</>}</>}
           </p>
           <Scatter d={d} />
           {d.binned && d.binned.length > 0 && <p className="note">{binsText(d)}</p>}

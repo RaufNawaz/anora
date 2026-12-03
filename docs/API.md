@@ -62,7 +62,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.layer(key, column, level)` | one layer column at a level (or `"hex"`), as the map reads it | nothing |
 | `.variables()` | what a test can use (GET /api/variables) | nothing |
 | `.test(statement, outcome, x, signs, ...)` or `.test(spec)` | POST /api/conjectures, run at once | analyses/log.jsonl, analyses/units/ |
-| `.explore(x, y=None, unit=, controls=())` | the Explore view: a distribution, or two variables with r, rho and a binned scatter (adjusted for controls as Cattaneo et al. 2024); no p-value; refused for an outcome the plan blinds | nothing |
+| `.explore(x, y=None, unit=, controls=())` | the Explore view: a distribution, or two variables with r, rho, Lee's L (as spdep's lee: r of the two once each is averaged over its neighbours) and a binned scatter (adjusted for controls as Cattaneo et al. 2024); no p-value; refused for an outcome the plan blinds | nothing |
 | `.by_group(x, group, unit=)` | one variable summarised within each province or district (n, mean, sd, quartiles; Stata's tabstat, by()); refused for a blinded variable | nothing |
 | `.describe(keys, unit=)` | each variable's n, missing, mean, sd, min, quartiles and max (Stata's summarize), and how the gaps fall together: the units with every variable and the 10 commonest sets missing together (misstable patterns); refused for a blinded outcome | nothing |
 | `.power(x, controls=(), unit=, fe=, alpha=0.05, power=0.8)` | the smallest association each explanatory variable of a planned OLS test could detect, in SD per SD; reads no outcome; optimistic for neighbouring units | nothing |

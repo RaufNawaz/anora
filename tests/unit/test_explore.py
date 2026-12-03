@@ -59,6 +59,11 @@ def test_two_variables_and_transforms(built):
     raw = dict(zip(ctx.tables[sp.FINE_KEY].ids, ctx.tables[sp.FINE_KEY].columns["n_shrines"], strict=True))
     assert all(p["x"] == pytest.approx(math.log1p(raw[p["id"]])) for p in r["pairs"])
     assert r["r"] == pytest.approx(np.corrcoef(px, py)[0, 1]) and -1 <= r["rho"] <= 1 and r["n_pairs"] == len(px)
+    from anora.spatial.lisa import lee_l
+    from anora.spatial.moran import neighbours
+    pos = {f: i for i, f in enumerate(ctx.tables[sp.FINE_KEY].ids)}
+    both = [pos[p["id"]] for p in r["pairs"]]
+    assert r["lee"] == lee_l(px, py, neighbours(ctx, {}, sp.FINE_KEY, both)["nb"]) and r["lee"] is not None
     z = ex.explore(ctx, sp.FINE_KEY, "welfare", "z")["x"]
     assert z["mean"] == pytest.approx(0, abs=1e-12) and z["sd"] == pytest.approx(1)
 

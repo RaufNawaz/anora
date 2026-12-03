@@ -1,5 +1,6 @@
 """Exploration before a test ("A day in 2029", item 5, docs/VISION.md): one variable's distribution at a unit, or
-two variables against each other, read from the project's Context as a test would read them.
+two variables against each other, read from the project's Context as a test would read them; with y also Lee's L
+(anora.spatial.lisa.lee_l under contiguity): how the two vary together once each is averaged over a unit's neighbours.
 
 explore(ctx, unit, x, tf_x, y=None, tf_y="none") returns, for each variable: n, missing (no value, or a value its
 transform cannot take, e.g. log1p of a number below -1), mean, standard deviation, minimum, quartiles, maximum and
@@ -22,6 +23,7 @@ from anora.spatial.lisa import (
     eb_rate,
     general_g,
     getis_ord,
+    lee_l,
     local_geary,
     local_geary_mv,
     local_join_count,
@@ -203,9 +205,10 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
     r = float(np.corrcoef(px, py)[0, 1]) if len(both) > 2 and px.std() > 0 and py.std() > 0 else None
     rho = spearman(list(px), list(py)) if r is not None else None
     r, rho = (v if v is not None and math.isfinite(v) else None for v in (r, rho))
+    lee = lee_l(px, py, neighbours(ctx, {}, unit, both)["nb"]) if r is not None else None
     return out | {"y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label, **summary(ys)},
                   "pairs": [{"id": t.ids[i], "name": t.names[i], "x": xs[i], "y": ys[i]} for i in both],
-                  "n_pairs": len(both), "r": r, "rho": rho,
+                  "n_pairs": len(both), "r": r, "rho": rho, "lee": lee,
                   "binned": binned(px[full], py[full], W) if len(full) >= 4 else [],
                   "binned_controls": [{"key": k, "tf": tf, "label": ctx.variables[k].label} for k, tf in c or []],
                   "binned_n": len(full), "partial_r": _partial_r(px[full], py[full], W) if cs else None}

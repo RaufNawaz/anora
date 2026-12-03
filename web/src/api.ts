@@ -503,6 +503,8 @@ export interface Exploration {
   binned?: ExploreBin[]; binned_controls?: { key: string; tf: string; label: string }[]; binned_n?: number;
   /** r of x and y each residualised on the binned scatter's controls (Stata's pcorr); null without controls. */
   partial_r?: number | null;
+  /** Lee's L under contiguity (spdep's lee): r of the two once each is averaged over a unit's neighbours, scaled by how smooth each is. */
+  lee?: number | null;
   between?: { group: string; name: string; plural: string; G: number; n: number; share: number }[];
 }
 export interface Power {

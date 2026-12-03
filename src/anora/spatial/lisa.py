@@ -296,6 +296,23 @@ def general_g(x, nb: list[list[int]]) -> dict | None:
     return {"G": G, "EG": EG, "VG": VG, "z": z, "p": None if z is None else float(2 * norm.sf(abs(z)))}
 
 
+def lee_l(x, y, nb: list[list[int]]) -> float | None:
+    """Lee's (2001) L, as R spdep's lee with row-standardised weights: n / S2 * sum_i (W zx)_i (W zy)_i / (|zx| |zy|),
+    z the deviations from the mean, S2 the sum of the squared row sums (the number of units with a neighbour). Near
+    Pearson's r when both variables are smooth across the map, near 0 when either varies at random from place to
+    place. None without a neighbour or without variation."""
+    from anora.spatial.lmtests import _lag, _row_std
+    x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+    n = len(x)
+    s2 = sum(1 for a in nb if a)
+    zx, zy = x - x.mean(), y - y.mean()
+    d = math.sqrt(float(zx @ zx) * float(zy @ zy))
+    if not s2 or d <= 0:
+        return None
+    W = _row_std(nb, n)
+    return n / s2 * float(_lag(W, zx) @ _lag(W, zy)) / d
+
+
 def local_join_count(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr") -> dict:
     """Anselin and Li's (2019) local join count of a 0/1 variable (esda's Join_Counts_Local, GeoDa's Local Join
     Count): for each unit with a 1, how many of its neighbours also have a 1 (binary weights), and the exact
