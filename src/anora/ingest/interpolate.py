@@ -31,7 +31,7 @@ import pandas as pd
 import shapely
 
 from anora import project as proj
-from anora.frame.checks import FAIL, PASS, WARN, _listed, _n, _row, any_failed
+from anora.frame.checks import FAIL, PASS, WARN, _listed, _n, _row, any_failed, overlapping_pairs
 from anora.ingest import recipe as rc
 from anora.ingest.layers import Targets, counted_row, finish, intersection_areas, projected, read_targets
 from anora.ingest.table import (
@@ -74,9 +74,8 @@ def layers_of(path) -> list[str]:
 def overlaps(ids, g: np.ndarray, area: np.ndarray) -> list[str]:
     """"A and B share x km²" for every pair of polygons (projected, repaired) overlapping by more
     than noise, largest first."""
-    ia, ib, a = intersection_areas(g, g)
-    pairs = [(i, j, x) for i, j, x in zip(ia, ib, a, strict=True)
-             if i < j and x > OVERLAP_NOISE * min(area[i], area[j])]
+    ia, ib, a = overlapping_pairs(g)
+    pairs = [(i, j, x) for i, j, x in zip(ia, ib, a, strict=True) if x > OVERLAP_NOISE * min(area[i], area[j])]
     return [f"{ids[i]} and {ids[j]} share {x / 1e6:,.6g} km²" for i, j, x in sorted(pairs, key=lambda p: -p[2])]
 
 

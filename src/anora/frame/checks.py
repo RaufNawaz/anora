@@ -118,6 +118,20 @@ def _projected(frame: Frame) -> gpd.GeoDataFrame:
     return gpd.GeoDataFrame(u.drop(columns="geometry"), geometry=geoms.to_crs(frame.crs))
 
 
+def overlapping_pairs(geoms: np.ndarray, tree: shapely.STRtree | None = None
+                      ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(i, j, area of geoms[i] & geoms[j]) for every pair i < j whose interiors meet; `tree`: an
+    STRtree of geoms when the caller has one."""
+    tree = shapely.STRtree(geoms) if tree is None else tree
+    a, b = tree.query(geoms, predicate="intersects")
+    keep = a < b   # each unordered pair once, and no shape paired with itself
+    a, b = a[keep], b[keep]
+    # DE-9IM "T********": the interiors intersect, so shapes that only touch along an edge are left out.
+    inner = shapely.relate_pattern(geoms[a], geoms[b], "T********")
+    a, b = a[inner], b[inner]
+    return a, b, shapely.area(shapely.intersection(geoms[a], geoms[b]))
+
+
 def _levels(frame: Frame) -> list[int]:
     """The level numbers present in frame.units, ascending."""
     return sorted(int(v) for v in frame.units["level"].unique())
@@ -258,13 +272,8 @@ def check_coverage(frame: Frame) -> dict:
         geoms = np.asarray(lv.geometry.values, dtype=object)
         tree = shapely.STRtree(geoms)
         # Overlaps: pairs whose interiors meet, and the area they share.
-        a, b = tree.query(geoms, predicate="intersects")
-        keep = a < b   # each unordered pair once, and no unit paired with itself
-        a, b = a[keep], b[keep]
-        # DE-9IM "T********": the interiors intersect, so units that only touch along an edge are left out.
-        inner = shapely.relate_pattern(geoms[a], geoms[b], "T********")
-        a, b = a[inner], b[inner]
-        pair_km2 = shapely.area(shapely.intersection(geoms[a], geoms[b])) / 1e6
+        a, b, pair_m2 = overlapping_pairs(geoms, tree)
+        pair_km2 = pair_m2 / 1e6
         overlap_km2 = float(pair_km2.sum())
         order = np.argsort(-pair_km2, kind="stable")
         overlaps = [f"{label(ids[a[i]], level)} and {label(ids[b[i]], level)} share {pair_km2[i]:,.1f} km²"
