@@ -3,9 +3,9 @@
 // warnings as it words them, the correlations, the data at the test's unit as CSV, the standardised
 // residuals as a diverging map and against the fitted values, and the same test at every unit.
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -1412,6 +1412,57 @@ export function QuantilePart(props: { e: Entry; label: (key: string) => string }
 
 /** Two of a test's coefficients compared, their difference or sum with its standard error under the test's own
  * covariance (GET /api/analyses/{id}/lincom; Stata's lincom), on request. */
+/** A test's variable as a restricted cubic spline: is the relation linear? (GET /api/analyses/{id}/spline; rms's rcs). */
+export function SplinePart(props: { e: Entry; label: (key: string) => string }) {
+  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
+  const s = props.e.spec;
+  const [x, setX] = useState(0);
+  const [knots, setKnots] = useState(4);
+  const [d, setD] = useState<Spline | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setX(0); setKnots(4); }, [props.e.id]);
+  const reset = () => { asked.current++; setD(null); setError(null); setBusy(false); };
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const ask = ++asked.current;
+    api.spline(props.e.id, x, knots).then((r) => { if (ask === asked.current) setD(r); })
+      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
+  };
+  const pois = s.model === "poisson";
+  const name = d ? termName(props.label(d.key), d.tf) : "";
+  const stat = (w: Spline["nonlinear"]) => w.p == null ? "no p (too few degrees of freedom, or too few clusters for this many restrictions)"
+    : `${pois ? "χ²" : "F"}(${w.df.join(", ")}) = ${fn(w.stat, 3)}, p ${fp(w.p)}`;
+  return (
+    <>
+      <div className="cj-actions">
+        {s.x.length > 1 && (
+          <select className="cj-tf" value={x} aria-label="Variable" disabled={busy} onChange={(ev) => { setX(Number(ev.target.value)); reset(); }}>
+            {s.x.map((t, i) => <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
+          </select>
+        )}
+        <select className="cj-tf" value={knots} aria-label="Knots" disabled={busy} onChange={(ev) => { setKnots(Number(ev.target.value)); reset(); }}>
+          {[3, 4, 5].map((k) => <option key={k} value={k}>{k} knots</option>)}
+        </select>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Fitting…" : "Is it a straight line? (spline)"}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && (
+        <>
+          <PredictionPlot d={{ rows: d.rows }} ref_={d.rows.map((r) => r.linear)} xName={name}
+            yName={pois ? "Ratio to the median" : "Difference from the median"} />
+          <p className="note">{name} as a restricted cubic spline with {d.knots.length} knots (at {d.knots.map((v) => fn(v, 3)).join(", ")}; Harrell’s
+            quantiles, as rms’s rcs and Stata’s mkspline), every other term as in the test. That the relation is a straight line: {stat(d.nonlinear)};
+            {" "}that there is none: {stat(d.overall)}, under the test’s own standard errors. The solid curve is the spline
+            {pois ? " (as a ratio of expected counts)" : ""} relative to the median, {fn(d.median, 3)}, with a 95% band; the dashed line is the test’s
+            {" "}straight line. A small p for the first says the straight line misses a bend; a large one does not show the line is right. Not logged.</p>
+        </>
+      )}
+    </>
+  );
+}
+
 /** Two one-sided tests that a coefficient is too small to matter (GET /api/analyses/{id}/equivalence; TOST). */
 export function EquivalencePart(props: { e: Entry; label: (key: string) => string }) {
   const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
@@ -1718,13 +1769,14 @@ export function PredictionsPart(props: { e: Entry; label: (key: string) => strin
   );
 }
 
-function PredictionPlot(props: { d: Predictions; xName: string; yName: string }) {
+function PredictionPlot(props: { d: Pick<Predictions, "rows">; xName: string; yName: string; ref_?: number[] }) {
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const H = 200;
   const R = props.d.rows;
   const pad = { l: 56, r: 10, t: 10, b: 30 };
-  const ys = R.flatMap((r) => [r.y, r.lo ?? r.y, r.hi ?? r.y]);
+  const ys = [...R.flatMap((r) => [r.y, r.lo ?? r.y, r.hi ?? r.y]), ...(props.ref_ ?? [])];
+  const tid = useId();
   const first = R[0], last = R[R.length - 1];
   if (!first || !last) return null;
   const x0 = first.x, x1 = last.x;
@@ -1739,9 +1791,9 @@ function PredictionPlot(props: { d: Predictions; xName: string; yName: string })
   return (
     <div className="cj-plot" ref={box}>
       {W > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="cj-pred-title cj-pred-desc">
-          <title id="cj-pred-title">{`${props.yName} across ${props.xName}`}</title>
-          <desc id="cj-pred-desc">{`From ${fn(first.y, 3)} at ${fn(x0, 3)} to ${fn(last.y, 3)} at ${fn(x1, 3)}.`}</desc>
+        <svg width={W} height={H} role="img" aria-labelledby={`${tid}-t ${tid}-d`}>
+          <title id={`${tid}-t`}>{`${props.yName} across ${props.xName}`}</title>
+          <desc id={`${tid}-d`}>{`From ${fn(first.y, 3)} at ${fn(x0, 3)} to ${fn(last.y, 3)} at ${fn(x1, 3)}.`}</desc>
           {band && <path className="plot-band" d={band} />}
           <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
           <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />
@@ -1750,6 +1802,7 @@ function PredictionPlot(props: { d: Predictions; xName: string; yName: string })
           <text className="plot-tick" x={W - pad.r} y={H - 12} textAnchor="end">{fn(x1, 3)}</text>
           <text className="plot-label" x={(pad.l + W - pad.r) / 2} y={H - 12} textAnchor="middle">{props.xName}</text>
           <text className="plot-label" x={12} y={(pad.t + H - pad.b) / 2} textAnchor="middle" transform={`rotate(-90 12 ${(pad.t + H - pad.b) / 2})`}>{props.yName}</text>
+          {props.ref_ && <path className="plot-ref" d={props.ref_.map((v, i) => `${i ? "L" : "M"}${sx(R[i]?.x ?? x0).toFixed(1)} ${sy(v).toFixed(1)}`).join("")} />}
           <path className="plot-line" d={line} />
         </svg>
       )}

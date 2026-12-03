@@ -331,6 +331,7 @@ export const api = {
     get<Permutation>(`/api/analyses/${id}/permutation?x=${x}${within ? `&within=${encodeURIComponent(within)}` : ""}`),
   sensitivity: (id: TestId) => get<Sensitivity>(`/api/analyses/${id}/sensitivity`),
   quantile: (id: TestId, q: number) => get<Quantile>(`/api/analyses/${id}/quantile?q=${q}`),
+  spline: (id: TestId, x: number, knots: number) => get<Spline>(`/api/analyses/${id}/spline?x=${x}&knots=${knots}`),
   equivalence: (id: TestId, x: number, std: number) => get<Equivalence>(`/api/analyses/${id}/equivalence?x=${x}&std=${std}`),
   lincom: (id: TestId, w: number[]) => get<Lincom>(`/api/analyses/${id}/lincom?w=${w.join(",")}`),
   negbin: (id: TestId) => get<NegBin>(`/api/analyses/${id}/negbin`),
@@ -664,6 +665,12 @@ export interface Interaction {
 export interface Joint {
   id: TestId; unit: string; n: number; model: "ols" | "poisson"; terms: { key: string; tf: string; role: "x" | "c" }[];
   pick: number[]; stat: number | null; df: number[]; p: number | null; few: boolean;
+}
+/** GET /api/analyses/{id}/spline: x as a restricted cubic spline, tests of linearity and of any association, the curve. */
+export interface Spline {
+  id: TestId; unit: string; n: number; model: "ols" | "poisson"; key: string; tf: string; x: number; knots: number[]; median: number; few: boolean;
+  nonlinear: { stat: number | null; df: number[]; p: number | null }; overall: { stat: number | null; df: number[]; p: number | null };
+  rows: { x: number; y: number; lo: number | null; hi: number | null; linear: number }[];
 }
 /** GET /api/analyses/{id}/equivalence: two one-sided tests (TOST) that a coefficient lies inside (-bound, bound). */
 export interface Equivalence {

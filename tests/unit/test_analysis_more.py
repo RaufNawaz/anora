@@ -181,7 +181,7 @@ def test_lm_tests_for_spatial_dependence(client):
     with pytest.raises(Refused, match="welfare is blinded"):
         open_project(root).iv(j, 0, "welfare")
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dfbeta", "dispersion",
-                 "correlogram", "dominance", "regimes", "lincom", "equivalence", "quantile", "residual-lisa", "gwr", "joint",
+                 "correlogram", "dominance", "regimes", "lincom", "equivalence", "spline", "quantile", "residual-lisa", "gwr", "joint",
                  "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
@@ -349,6 +349,43 @@ def test_lincom_matches_statsmodels(built, se):
         more.lincom_of(ctx, {"id": "l", "spec": s}, [1.0])
     with pytest.raises(ValueError, match="every weight"):
         more.lincom_of(ctx, {"id": "l", "spec": s}, [0.0] * k)
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_spline_matches_statsmodels(built, se):
+    import statsmodels.api as sm
+
+    from anora.stats.spline import knots_for, rcs_terms
+    ctx = project_context_for(built)
+    s = sp.spec(se=se)
+    r = more.spline_of(ctx, {"id": "s", "spec": s}, 0, 3)
+    cj = cj_data(ctx, s, s["unit"])
+    X0 = np.column_stack(cj["X"])
+    y = np.asarray(cj["y"])
+    t = knots_for(X0[:, 1], 3)
+    assert r["knots"] == pytest.approx(t)
+    X = np.column_stack([X0, rcs_terms(X0[:, 1], t)])
+    fit = sm.OLS(y, X).fit(use_t=True, **({"cov_type": "HC1"} if se == "hc1" else {}))
+    k = X.shape[1]
+    R = np.zeros((1, k))
+    R[0, -1] = 1
+    wt = fit.wald_test(R, scalar=True)
+    assert r["nonlinear"]["stat"] == pytest.approx(float(wt.statistic), rel=1e-6)
+    assert r["nonlinear"]["p"] == pytest.approx(float(wt.pvalue), rel=1e-6) and r["nonlinear"]["df"] == [1, int(fit.df_resid)]
+    R2 = np.zeros((2, k))
+    R2[0, 1] = R2[1, -1] = 1
+    assert r["overall"]["stat"] == pytest.approx(float(fit.wald_test(R2, scalar=True).statistic), rel=1e-6)
+    if se == "classical":                                         # nested models: the same F as anova's
+        sse0 = float(sm.OLS(y, X0).fit().ssr)
+        assert r["nonlinear"]["stat"] == pytest.approx((sse0 - fit.ssr) / (fit.ssr / fit.df_resid), rel=1e-9)
+    med = float(np.median(X0[:, 1]))
+    row = r["rows"][-1]
+    c = np.zeros(k)
+    c[1], c[-1] = row["x"] - med, (rcs_terms([row["x"]], t) - rcs_terms([med], t))[0, 0]
+    assert row["y"] == pytest.approx(float(c @ fit.params), rel=1e-9)
+    assert len(r["rows"]) == more.SPLINE_POINTS and r["rows"][0]["x"] == pytest.approx(X0[:, 1].min())
+    with pytest.raises(ValueError):
+        more.spline_of(ctx, {"id": "s", "spec": s}, 0, 6)
 
 
 def test_dfbeta_matches_statsmodels(built):

@@ -662,6 +662,17 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def spline(self, id_: int | str, x: int = 0, knots: int = 4) -> dict:
+        """A test refitted with its x-th explanatory variable as a restricted cubic spline (rms's rcs) with 3 to 5
+        knots: Wald tests that the relation is linear and that there is none, and the fitted curve
+        (GET /api/analyses/{id}/spline)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.spline_of(ctx, e, int(x), int(knots))
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def equivalence(self, id_: int | str, x: int = 0, std: float = 0.1, bound: float | None = None) -> dict:
         """Two one-sided tests (TOST) that a test's x-th explanatory variable's coefficient lies inside (-bound,
         bound), by default std standard deviations of the outcome per standard deviation of x, under the test's own

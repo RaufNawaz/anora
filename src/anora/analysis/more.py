@@ -55,6 +55,7 @@ from anora.stats.quantreg import rq
 from anora.stats.regimes import chow
 from anora.stats.run import bh, head_p, hyp_key, valid_spec
 from anora.stats.sensitivity import bound, robustness
+from anora.stats.spline import knots_for, rcs_terms
 from anora.stats.tobit import fit_tobit
 from anora.stats.wildboot import wild_cluster_ci, wild_cluster_p
 from anora.stats.zeroinfl import fit_zip
@@ -1162,6 +1163,69 @@ def interaction_of(ctx: Context, e: dict, x: int, m: int) -> dict:
         at.append({"q": q, "m": float(v), **test(c)})
     return {"id": e["id"], "unit": s["unit"], "n": n, "model": s["model"], "df": df, "few": few,
             "x": {**terms[x], "i": x}, "m": {**terms[m], "i": m}, "product": test(last), "at": at}
+
+
+SPLINE_POINTS = 50
+
+
+def spline_of(ctx: Context, e: dict, x: int = 0, knots: int = 4) -> dict:
+    """Test e refitted with its x-th explanatory variable as a restricted cubic spline (anora.stats.spline; rms's
+    rcs, Stata's mkspline ..., cubic) with knots at Harrell's quantiles in the sample, every other term as in the
+    test: Wald tests under the test's own covariance that the k - 2 nonlinear terms are all 0 (the relation is
+    linear: rms's anova "Nonlinear") and that every spline term is (no association), F after OLS, chi2 after
+    Poisson; and the fitted curve relative to the variable's median (for Poisson, the ratio of expected counts)
+    with a 95% band (delta method), beside the test's own straight line. Not logged. ValueError for a bad x or
+    knots, too few distinct values, or a fit that fails."""
+    from scipy.stats import chi2
+    from scipy.stats import f as f_dist
+    from scipy.stats import t as t_dist
+    s = e["spec"]
+    if not 0 <= x < len(s["x"]):
+        raise ValueError(f"x: one of the test's explanatory variables, numbered 0 to {len(s['x']) - 1}")
+    t: list[float] = []
+
+    def terms(d):
+        v = np.asarray(d["X"][1 + x], dtype=np.float64)[:d["n"]]
+        t.extend(knots_for(v, knots))
+        return list(rcs_terms(v, t).T)
+
+    d, pois, F, b, V = _refit(ctx, s, terms)
+    _, _, _, b0, _ = _refit(ctx, s)
+    n, k = d["n"], len(b)
+    q = knots - 2
+    few = n - k < ctx.min_df
+    df = None if pois else F["dfP"]
+
+    def wald(j):
+        Vs = V[np.ix_(j, j)]
+        if few or np.linalg.matrix_rank(Vs) < len(j):
+            return {"stat": None, "df": [len(j)] if pois else [len(j), df], "p": None}
+        w = float(b[j] @ np.linalg.solve(Vs, b[j]))
+        st = w if pois else w / len(j)
+        return {"stat": st, "df": [len(j)] if pois else [len(j), df],
+                "p": float(chi2.sf(st, len(j)) if pois else f_dist.sf(st, len(j), df))}
+
+    nl = list(range(k - q, k))
+    v = np.asarray(d["X"][1 + x], dtype=np.float64)[:n]
+    med = float(np.median(v))
+    grid = np.linspace(float(v.min()), float(v.max()), SPLINE_POINTS)
+    B, Bm = rcs_terms(grid, t), rcs_terms([med], t)[0]
+    z = None if few else 1.959963984540054 if pois else float(t_dist.ppf(0.975, df))
+    rows = []
+    for g, Bg in zip(grid, B, strict=True):
+        c = np.zeros(k)
+        c[1 + x], c[nl] = g - med, Bg - Bm
+        est, se = float(c @ b), float(np.sqrt(max(c @ V @ c, 0.0)))
+        lo, hi = (None, None) if z is None else (est - z * se, est + z * se)
+        lin = float(b0[1 + x] * (g - med))
+        if pois:
+            est, lin = math.exp(est), math.exp(lin)
+            lo, hi = (None, None) if lo is None else (math.exp(lo), math.exp(hi))
+        rows.append({"x": float(g), "y": est, "lo": lo, "hi": hi, "linear": lin})
+    w = s["x"][x]
+    return {"id": e["id"], "unit": s["unit"], "n": n, "model": s["model"], "key": w["key"], "tf": w["tf"], "x": x,
+            "knots": t, "median": med, "few": few, "nonlinear": wald(nl), "overall": wald([1 + x, *nl]),
+            "rows": rows}
 
 
 def joint_of(ctx: Context, e: dict, pick) -> dict:

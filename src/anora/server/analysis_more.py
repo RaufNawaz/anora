@@ -50,6 +50,8 @@
                                          test: F after OLS, chi2 after Poisson); 422 for a bad pick
     GET  /api/analyses/{id}/equivalence?x=0[&std=0.1|&bound=b]  two one-sided tests (TOST) that x's coefficient lies
                                          inside the bounds; 422 for a bad x or bound
+    GET  /api/analyses/{id}/spline?x=0&knots=4  x as a restricted cubic spline (rms's rcs): Wald tests of
+                                         linearity and of any association, the curve; 422 for a bad x or knots
     GET  /api/analyses/{id}/lincom?w=1,-1
                                          {id, unit, n, model, terms, w, est, se, stat, df, p, few, lo, hi}: a weighted
                                          sum of the coefficients (w over the explanatory variables then the
@@ -459,6 +461,16 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail=f"z: 1 to {more.IV_MAX} instruments, their keys joined by commas")
         try:
             return _json(more.iv_of(ctx, e, x, zs))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/spline")
+    def spline(id_: str, x: int = 0, knots: int = 4):
+        e, ctx = current(id_)
+        if not 0 <= x < len(e["spec"]["x"]) or knots not in (3, 4, 5):
+            raise HTTPException(422, detail="x: one of the test's explanatory variables, from 0; knots: 3, 4 or 5")
+        try:
+            return _json(more.spline_of(ctx, e, x, knots))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 
