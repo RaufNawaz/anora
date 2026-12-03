@@ -1085,6 +1085,11 @@ def test_weighted_refit_matches_statsmodels(built, fe):
         more.weighted_of(ctx, {"id": "w", "spec": {**s, "model": "poisson"}}, "f")
     with pytest.raises(ValueError, match="the weight"):
         more.weighted_of(ctx, {"id": "w", "spec": s}, "nothing")
+    flat = copy.deepcopy(ctx)
+    col = flat.tables[s["unit"]].columns["f"]
+    flat.tables[s["unit"]].columns["f"] = type(col)([2.0] * len(col)) if not isinstance(col, list) else [2.0] * len(col)
+    with pytest.raises(ValueError, match="the test itself"):
+        more.weighted_of(flat, {"id": "w", "spec": s}, "f")
 
 
 @pytest.mark.parametrize("fe", [None, sp.TOP_KEY])

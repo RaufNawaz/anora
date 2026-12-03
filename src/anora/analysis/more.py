@@ -283,7 +283,8 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
             mts, ads = mean_total(nbw["nb"], rs["rho"]), mean_direct(nbw["nb"], rs["rho"])
             sac = {"rho": rs["rho"], "se_rho": float(np.sqrt(max(Vs_[k, k], 0.0))), "p_rho": rs["p"][k],
                    "lam": rs["lam"], "se_lam": float(np.sqrt(max(Vs_[k + 1, k + 1], 0.0))), "p_lam": rs["p"][k + 1],
-                   "ll": rs["ll"], "aic": -2 * rs["ll"] + 2 * (k + 2), "terms": []}
+                   "ll": rs["ll"], "aic": -2 * rs["ll"] + 2 * (k + 2), "terms": [],
+                   "at_bound": max(abs(rs["rho"]), abs(rs["lam"])) >= 0.99}
             for j in range(1, len(terms) + 1):
                 bj = rs["b"][j]
                 tot = None if mts is None else bj * mts[0]
@@ -1261,6 +1262,10 @@ def weighted_of(ctx: Context, e: dict, by: str) -> dict:
     if why:
         raise ValueError(f"the weight: {why}")
     d0, _, _, b, V = _refit(ctx, s)
+    raw = ctx.tables[s["unit"]].columns.get(by)
+    seen = {float(raw[i]) for i in d0["idx"] if raw is not None and raw[i] is not None and math.isfinite(float(raw[i]))}
+    if len(seen) == 1:
+        raise ValueError("the weight is the same at every unit in the test, so the weighted fit is the test itself")
     d = cj_data(ctx, s2, s["unit"])
     if "error" in d:
         raise ValueError(d["error"])

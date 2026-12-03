@@ -796,7 +796,9 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
           {ml ? " Lower AIC is the better fit after a penalty for each parameter." : ""}
           {err.at_bound ? " λ sits at its bound of ±0.99, so the error model does not fit these data well." : ""}
           {err.hausman && ("stat" in err.hausman
-            ? ` Spatial Hausman test (Pace and LeSage 2008, as spatialreg’s Hausman.test) that OLS and the error model estimate the same coefficients, as they should if the error model is right: ${fn(err.hausman.stat, 2)}, χ²(${err.hausman.df}), p ${fp(err.hausman.p)}; a small p says the two differ, so something beyond correlated residuals is missing.`
+            ? ` Spatial Hausman test (Pace and LeSage 2008, as spatialreg’s Hausman.test) that OLS and the error model estimate the same coefficients, as they should if the error model is right: ${fn(err.hausman.stat, 2)}, χ²(${err.hausman.df}), p ${fp(err.hausman.p)}${err.hausman.stat < 0
+              ? " (negative: the difference of the two variances is not positive definite here, so the p, from its absolute value as spatialreg’s, is unreliable)"
+              : "; a small p says the two differ, so something beyond correlated residuals is missing"}.`
             : ` The spatial Hausman test could not be computed: ${err.hausman.error}.`)}</>
           : ` The spatial error model could not be fitted: ${"error" in d.spatial_error ? d.spatial_error.error : ""}.`}
         {" "}The LM tests above say which of the two the residuals point to.
@@ -861,8 +863,8 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
       {d.sdem && ("lam" in d.sdem ? (
         <div className="cj-table-wrap">
           <table className="cj-table">
-            <caption className="note">Spatial Durbin error: the spatial error model with each variable’s neighbour average added (as R’s errorsarlm with
-              Durbin = TRUE, spreg’s {ml ? "ML_Error" : "GM_Error"} with slx_lags=1), λ = {fn(d.sdem.lam, 3)}{d.sdem.se_lam != null ? ` (${fn(d.sdem.se_lam, 3)}), p ${fp(d.sdem.p_lam)}` : ""}
+            <caption className="note">Spatial Durbin error: the spatial error model with each variable’s neighbour average added (as
+              {ml ? " R’s errorsarlm with Durbin = TRUE and spreg’s ML_Error" : d.robust ? " spreg’s GM_Error_Het" : " spreg’s GM_Error"} with slx_lags=1), λ = {fn(d.sdem.lam, 3)}{d.sdem.se_lam != null ? ` (${fn(d.sdem.se_lam, 3)}), p ${fp(d.sdem.p_lam)}` : ""}
               {d.sdem.ll !== undefined ? `; log likelihood ${fn(d.sdem.ll, 1)}, AIC ${fn(d.sdem.aic, 1)}` : ""}. No feedback through the outcome, so the own value
               and the neighbours’ average are read as they are.</caption>
             <thead><tr><th scope="col">Variable</th><th scope="col">Own value</th><th scope="col">p</th><th scope="col">Neighbours’ average</th><th scope="col">p</th></tr></thead>
@@ -895,6 +897,7 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
           </table>
         </div>
       ) : <p className="note">The SAC model could not be fitted: {d.sac.error}.</p>)}
+      {d.sac && "rho" in d.sac && d.sac.at_bound && <p className="note">ρ or λ in the SAC model is at the edge of its range: these data do not separate the two processes well.</p>}
       <p className="note">Moran’s I of the residuals, under the same W{d.moran.ols?.perms
         ? ` (p from ${count(d.moran.ols.perms)} permutations, on the side I lies, as esda and GeoDa)` : " (too many units for permutation p values)"}: {([["ols", "OLS"], ["lag", "spatial lag"], ["error", "spatial error, after filtering by λ"], ["slx", "SLX"], ["sdm", "Spatial Durbin"], ["sdem", "Spatial Durbin error, after filtering by λ"], ["sac", "SAC, after filtering by λ"]] as const)
           .filter(([k]) => d.moran[k]?.I != null)
@@ -1085,7 +1088,8 @@ export function WeightedPart(props: { e: Entry; vars: Variables; label: (key: st
               ? ` (the test had ${count(d.n_test)}; units missing the weight are left out, and the unweighted fit is refitted on the same units)` : ""}.
             {" "}Standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are.
             {" "}The largest weight is {fn(d.w_ratio, 1)} times the smallest, so the {count(d.n)} units count as {fn(d.n_eff, 0)} equally weighted ones (Kish’s effective number).
-            {" "}Weighting answers a different question (the association across people, say, rather than across places) and is not a correction; a coefficient that moves says the association differs between heavily and lightly weighted units. Not logged.</p>
+            {" "}Weighting by population answers a different question (the association across people, say, rather than across places); it is also the usual remedy when residuals are noisier where populations are small.
+            {" "}A coefficient that moves by well over its standard error may mean the association differs between heavily and lightly weighted units. Not logged.</p>
         </>
       )}
     </>
