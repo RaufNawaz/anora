@@ -23,9 +23,10 @@ from scipy.stats import chi2, norm
 from anora.spatial.lmtests import _lag, _row_std
 
 
-def gm_lag(y, X, nb: list[list[int]], robust: bool = False) -> dict:
+def gm_lag(y, X, nb: list[list[int]], robust: bool = False, coords=None, cuts=()) -> dict:
     """y: n; X: n x k (the constant first); nb[i]: positions of unit i's neighbours. Returns {b (k), rho, V
-    ((k + 1) x (k + 1), b then rho), z, p, sig2}. ValueError when no unit has a neighbour or W y is not identified
+    ((k + 1) x (k + 1), b then rho), z, p, sig2, ak, p_ak, V_hac}; with coords ([lon, lat] per unit) and cuts (km),
+    V_hac holds the HAC covariance at each cutoff (None where a variance is not > 0). ValueError when no unit has a neighbour or W y is not identified
     (its instruments add nothing to X)."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
@@ -66,9 +67,13 @@ def gm_lag(y, X, nb: list[list[int]], robust: bool = False) -> dict:
     etwz = np.bincount(c_, weights=w_ * e[r_], minlength=n) @ Z      # e' W Z = (W' e)' Z
     phi2 = (t + 4 / sig2 * float(etwz @ Ai @ etwz)) / ((s0 / n) ** 2 * n)
     ak = n * mi * mi / phi2
+    hac = []
+    if coords is not None and cuts:                    # Kelejian and Prucha's HAC (spreg's robust="hac"), Bartlett
+        from anora.spatial.conley import conley  # kernel on the Conley distances, no small-sample factor
+        hac = conley(Ai.tolist(), [Zh[:, j] for j in range(k + 1)], e, coords, n, list(cuts), 1.0)
     return {"b": d[:k].tolist(), "rho": float(d[k]), "V": V.tolist(), "z": z.tolist(),
             "p": [float(2 * norm.sf(abs(v))) if np.isfinite(v) else None for v in z], "sig2": sig2,
-            "ak": ak, "p_ak": float(chi2.sf(ak, 1))}
+            "ak": ak, "p_ak": float(chi2.sf(ak, 1)), "V_hac": hac}
 
 
 LAMBDA_BOUND = 0.99                                    # spreg's bounds on lambda

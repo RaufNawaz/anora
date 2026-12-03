@@ -725,6 +725,22 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
         {" "}The LM tests above say which of the two the residuals point to.
         {Math.abs(d.rho) >= 1 ? " ρ lies outside (−1, 1), where the lag model has no stable solution: the neighbours’ averages are weak instruments for these data, so read it as not fitted." : ""}
         {" "}Not logged.</p>
+      {d.hac && d.hac.length > 0 && (
+        <div className="cj-table-wrap">
+          <table className="cj-table">
+            <caption className="note">The spatial lag model’s standard errors robust to spatial correlation as well (Kelejian and Prucha’s
+              HAC, as spreg’s robust=“hac”: a Bartlett kernel on the distance between centroids, the test’s Conley cutoffs)</caption>
+            <thead><tr><th scope="col">Variable</th>{d.hac.map((h) => <th scope="col" key={h.cut}>{fn(h.cut, 0)} km</th>)}</tr></thead>
+            <tbody>
+              {d.terms.map((t, i) => (
+                <tr key={`hac-${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+                  {d.hac!.map((h) => <td className="num" key={h.cut}>{h.se ? `${fn(t.b, 3)} (${fn(h.se[i]!, 3)})` : "—"}</td>)}</tr>
+              ))}
+              <tr><th scope="row">ρ</th>{d.hac.map((h) => <td className="num" key={h.cut}>{h.se_rho !== null ? `${fn(d.rho, 3)} (${fn(h.se_rho, 3)})` : "—"}</td>)}</tr>
+            </tbody>
+          </table>
+        </div>
+      )}
       {"df" in d.slx ? (
         <div className="cj-table-wrap">
           <table className="cj-table">

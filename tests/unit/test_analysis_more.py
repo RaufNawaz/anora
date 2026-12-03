@@ -711,6 +711,7 @@ def test_spatial_lag_refit(built, se):
     t = r["terms"][0]
     assert t["b"] == ref["b"][1] and r["rho"] == ref["rho"] and r["robust"] == (se != "classical")
     assert r["ak"] == ref["ak"] and r["p_ak"] == ref["p_ak"]
+    assert [h["cut"] for h in r["hac"]] == ctx.cuts_for(s["unit"]) and all(h["se"] is None or h["se"][0] > 0 for h in r["hac"])
     assert t["total"] == pytest.approx(t["b"] / (1 - r["rho"])) and r["w"]
     from anora.spatial.lag import gm_error_het
     er = (gm_error_het if se != "classical" else gm_error)(cj["y"], np.column_stack(cj["X"]), neighbours(ctx, s, s["unit"], cj["idx"])["nb"])

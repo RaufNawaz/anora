@@ -153,6 +153,14 @@ def test_eigenvalues_symmetric_and_not():
         assert np.sort_complex(ev) == pytest.approx(np.sort_complex(np.linalg.eigvals(_dense(nb, n))), abs=1e-9)
 
 
+def test_hac_matches_spreg():
+    n = len(REF["y"])
+    h = REF["hac"]
+    r = gm_lag(REF["y"], np.column_stack([np.ones(n), np.array(REF["X"])]), REF["nb"], coords=h["coords"], cuts=h["cuts"])
+    for V, se in zip(r["V_hac"], h["se"], strict=True):
+        assert np.sqrt(np.diag(V)) == pytest.approx(se, rel=1e-10)
+
+
 def test_refusals():
     n = 10
     X = np.column_stack([np.ones(n), np.arange(n, dtype=float)])

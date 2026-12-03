@@ -589,7 +589,8 @@ export interface Logit {
 /** GET /api/analyses/{id}/lag: an OLS test refitted as spatial lag (S2SLS, spreg's GM_Lag) and error (GM_Error) models. */
 export interface SpatialLag {
   id: TestId; unit: string; n: number; fe: boolean; w: string; isolates: number; robust: boolean; clustered: boolean;
-  method: "gm" | "ml"; ll?: number; aic?: number; ak?: number; p_ak?: number; ll_ols?: number; aic_ols?: number;
+  method: "gm" | "ml"; ll?: number; aic?: number; ak?: number; p_ak?: number;
+  hac?: { cut: number; se: number[] | null; se_rho: number | null }[]; ll_ols?: number; aic_ols?: number;
   rho: number; se_rho: number; p_rho: number | null;
   terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null; total: number | null;
     direct: number | null; indirect: number | null;

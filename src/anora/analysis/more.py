@@ -140,7 +140,8 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     ML_Error, GeoDa's), homoskedastic, with each model's log likelihood and AIC beside OLS's. moran: Moran's I of
     each model's residuals (the error model's after filtering by lambda) with a permutation p (anora.spatial.lag),
     whether the spatial dependence is left in them; for GM, ak and p_ak: Anselin and Kelejian's test of the lag
-    model's residuals (spreg's ak_test), which allows for Wy being instrumented. sdm: the Spatial Durbin model, the
+    model's residuals (spreg's ak_test), which allows for Wy being instrumented, and hac: the lag model's
+    Kelejian-Prucha HAC standard errors at each of the test's Conley cutoffs (spreg's robust="hac", Bartlett). sdm: the Spatial Durbin model, the
     lag model with the test's variables' W x added (spreg's GM_Lag or ML_Lag with slx_lags=1 when there are no
     fixed effects; with them its instruments include the dummies' lags, which spreg's slx_vars leaves out): rho,
     each term's b and theta, and its total, or why it failed, with the common factor test that theta = -rho b
@@ -159,7 +160,10 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     ml = method == "ml"
     robust = s.get("se") != "classical" and not ml
-    r = ml_lag(d["y"], X, nbw["nb"]) if ml else gm_lag(d["y"], X, nbw["nb"], robust=robust)
+    cuts = ctx.cuts_for(s["unit"])
+    cent = ctx.geometry[s["unit"]].centroids
+    r = ml_lag(d["y"], X, nbw["nb"]) if ml else gm_lag(d["y"], X, nbw["nb"], robust=robust,
+                                                       coords=[cent[int(f)] for f in d["idx"]], cuts=cuts)
     Vl = np.asarray(r["V"])
     k = X.shape[1]
     rho = r["rho"]
@@ -244,7 +248,9 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
             "isolates": sum(1 for a in nbw["nb"] if not a), "robust": robust, "clustered": d["cl"] is not None,
             "rho": rho, "se_rho": float(np.sqrt(max(Vl[k, k], 0.0))), "p_rho": r["p"][k], "terms": rows,
             "spatial_error": err, "slx": slx, "sdm": sdm, "moran": moran, **fit,
-            **({} if ml else {"ak": r["ak"], "p_ak": r["p_ak"]})}
+            **({} if ml else {"ak": r["ak"], "p_ak": r["p_ak"], "hac": [
+                {"cut": c, "se": None if V is None else [float(np.sqrt(V[j][j])) for j in range(1, len(terms) + 1)],
+                 "se_rho": None if V is None else float(np.sqrt(V[k][k]))} for c, V in zip(cuts, r["V_hac"], strict=True)]})}
 
 
 def correlogram_of(ctx: Context, e: dict, perms: int = 999, seed: int = 1) -> dict:
