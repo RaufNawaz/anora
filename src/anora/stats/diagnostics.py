@@ -18,6 +18,8 @@ import math
 import numpy as np
 from scipy.stats import chi2, f, norm
 
+from anora.stats.mle import rank as rank_of  # on unit-length columns (raw ones undercount GDP in dollars)
+
 
 def _resid(X, v):
     """The residuals of v regressed on X."""
@@ -76,7 +78,7 @@ def white(X, e, named: int) -> dict | None:
     chi2 with (rank of those columns - 1) df. None when that design has no fewer columns than units."""
     V = X[:, 1: named + 1]
     Z = np.column_stack([X[:, :1], V, *[V[:, i] * V[:, j] for i in range(named) for j in range(i, named)]])
-    rank = int(np.linalg.matrix_rank(Z))
+    rank = rank_of(Z)
     if rank >= len(e) or rank < 2:
         return None
     stat = len(e) * _r2(Z, e * e)
@@ -111,13 +113,13 @@ def diagnostics(y, X, named: int) -> dict:
     out = {"vif": vif, "bp": {"stat": bp, "df": named, "p": float(chi2.sf(bp, named))},
            "white": white(X, e, named),
            "jb": {"stat": jb, "df": 2, "p": float(chi2.sf(jb, 2))}, "reset": None,
-           "qq": qq_points(X, e) if n > int(np.linalg.matrix_rank(X)) else None,
-           "ic": ic(ll, int(np.linalg.matrix_rank(X)), n), "cond": condition_number(X[:, : named + 1])}
+           "qq": qq_points(X, e) if n > rank_of(X) else None,
+           "ic": ic(ll, rank_of(X), n), "cond": condition_number(X[:, : named + 1])}
     if sd > 0:
         z = (fit - fit.mean()) / sd                     # same span as ŷ powers with the intercept; better scaled
         Xu = np.column_stack([X, z**2, z**3, z**4])
-        rank = int(np.linalg.matrix_rank(Xu))
-        q = rank - int(np.linalg.matrix_rank(X))
+        rank = rank_of(Xu)
+        q = rank - rank_of(X)
         eu = _resid(Xu, y)
         rss_u = float(eu @ eu)
         if q > 0 and n > rank and rss_u > 0:

@@ -8,13 +8,18 @@ import numpy as np
 from scipy.optimize import minimize
 
 
-def full_rank(X) -> bool:
-    """Whether X's columns are linearly independent, judged on them scaled to unit length (as anora.stats.linalg.lsq
-    judges OLS's): numpy's matrix_rank on raw columns in very different units (GDP in dollars beside a share) takes
-    the small singular values for rounding and calls a well-identified design collinear."""
+def rank(X) -> int:
+    """The rank of X judged on its columns scaled to unit length (as anora.stats.linalg.lsq judges OLS's): numpy's
+    matrix_rank on raw columns in very different units (GDP in dollars beside a share) takes the small singular
+    values for rounding and undercounts a well-identified design."""
     X = np.asarray(X, dtype=np.float64)
     m = np.sqrt((X * X).sum(axis=0))
-    return int(np.linalg.matrix_rank(X / np.where(m > 0, m, 1.0))) == X.shape[1]
+    return int(np.linalg.matrix_rank(X / np.where(m > 0, m, 1.0)))
+
+
+def full_rank(X) -> bool:
+    """Whether X's columns are linearly independent, judged as rank() judges them."""
+    return rank(X) == np.shape(X)[1]
 
 
 def unit_scale(M):
