@@ -43,6 +43,7 @@ class RunError(Exception):
     """A generated script that did not run to the end; .log_tail holds the end of its output."""
 
     def __init__(self, message: str, log_tail: str = ""):
+        """The message, followed by the end of the script's output when there is any."""
         super().__init__(message + (f"\n{log_tail}" if log_tail else ""))
         self.log_tail = log_tail
 

@@ -52,6 +52,7 @@ class Jobs:
     for as long as the server runs, and any queue's status() finds it, so the page polls one URL."""
 
     def __init__(self, name: str):
+        """One worker thread, so the queue's jobs run one at a time; the queue is registered for status()."""
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"anora-{name}")
         self._lock = threading.Lock()
         self._jobs: dict[str, dict] = {}
@@ -145,6 +146,7 @@ class _Built:
     """A project's built Context, shared by every ContextCache of that folder while one exists."""
 
     def __init__(self):
+        """An empty slot: nothing built yet, so no signature, Context or codebook."""
         self.lock = threading.Lock()
         self.sig: tuple | None = None
         self.ctx: Context | None = None
@@ -162,6 +164,8 @@ class ContextCache:
     the build, so the server's route modules hold one Context between them."""
 
     def __init__(self, project_dir):
+        """Share the slot of this folder (by its resolved path) with every other ContextCache of it, making
+        one when none exists."""
         self.root = Path(project_dir)
         with _BUILT_LOCK:
             key = self.root.resolve()
