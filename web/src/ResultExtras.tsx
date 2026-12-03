@@ -350,6 +350,7 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
   useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
   const g = props.groups.some((z) => z.key === group) ? group : props.groups[0]?.key ?? "";
   if (!props.groups.length) return null;
+  const within = d?.terms.some((t) => t.b_fe !== null) ?? false;   // no column of dashes when the tests could not run
   const load = () => {
     setBusy(true);
     setError(null);
@@ -378,11 +379,12 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
             <table className="cj-table">
               <caption className="note">A random intercept for each of {count(d.n_groups)} {d.plural} ({d.sizes[0] === d.sizes[2] ? `${count(d.sizes[0])} units each`
                 : `${count(d.sizes[0])} to ${count(d.sizes[2])} units, ${fn(d.sizes[1], 1)} on average`}), as Stata’s mixed {d.method === "reml" ? "with reml" : "(maximum likelihood)"}.</caption>
-              <thead><tr><th scope="col">Variable</th><th scope="col">OLS, same units</th><th scope="col">Random intercept</th><th scope="col">p</th></tr></thead>
+              <thead><tr><th scope="col">Variable</th><th scope="col">OLS, same units</th><th scope="col">Random intercept</th><th scope="col">p</th>{within && <th scope="col">Within {d.plural} (fixed effects)</th>}</tr></thead>
               <tbody>
                 {d.terms.map((t) => (
                   <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{t.role === "const" ? "Intercept" : termName(props.label(t.key), t.tf)}</th>
-                    <td className="num">{fn(t.b_ols, 3)}</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td><td className="num">{fp(t.p)}</td></tr>
+                    <td className="num">{fn(t.b_ols, 3)}</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td><td className="num">{fp(t.p)}</td>
+                    {within && <td className="num">{t.b_fe === null || t.se_fe === null ? "—" : `${fn(t.b_fe, 3)} (${fn(t.se_fe, 3)})`}</td>}</tr>
                 ))}
               </tbody>
             </table>
@@ -392,6 +394,13 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
             p {fp(d.p_lr)}.{d.sd_u === 0 ? " The best fit puts no variance between them, so it is OLS’s." : ""} {d.vc === "robust" ? `Standard errors clustered by ${d.plural}, as Stata’s vce(robust).` : "Standard errors are model-based (one variance within, one between), not clustered."}
             {d.fe ? " The test’s fixed effects are left out: the random intercept stands in for them." : ""}
             {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
+          {"error" in d.tests ? <p className="note">Hausman’s and Mundlak’s tests could not be run: {d.tests.error}.</p> : (
+            <p className="note">Is a random intercept enough? It assumes the {d.plural}’ intercepts are unrelated to the variables; the
+              within column does not. Hausman (Stata’s hausman fe re, on xtreg, re’s Swamy–Arora fit, close to but not the column above):
+              χ²({d.tests.h_df}) = {fn(d.tests.h, 2)}{d.tests.h_p === null ? "" : `, p ${fp(d.tests.h_p)}`}. Mundlak, robust to clustering by {d.plural}:
+              each variable’s mean within each of the {d.plural} added, their coefficients all 0, χ²({d.tests.mundlak_df}) = {fn(d.tests.mundlak, 2)},
+              p {fp(d.tests.mundlak_p)}. A small p: the coefficients within {d.plural} and the random intercept’s differ by more than chance.
+              Variables constant within {d.plural} are in neither test.</p>)}
           {d.slope && ("error" in d.slope ? <p className="note">The random slope could not be fitted: {d.slope.error}.</p> : (() => {
             const s = d.slope;
             const v = props.e.spec.x[s.x]!;

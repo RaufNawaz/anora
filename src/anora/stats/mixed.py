@@ -8,7 +8,8 @@ Stata's "LR test vs. linear model" (by REML, both likelihoods REML, as Stata). r
 group, as Stata's vce(robust) (ML only, as Stata): G / (G - 1) A^-1 (sum over groups of s_g s_g') A^-1, A = X' V^-1 X
 and s_g = X_g' V_g^-1 r_g the group's score in b (Stata's observed information keeps b's block apart from the
 variances', which is why this closed form is its fixed-effect block). fit_mixed_slope: a random slope too, on one
-variable, the two random effects' covariance unstructured, with each group's slope.
+variable, the two random effects' covariance unstructured, with each group's slope. fe_re_tests: whether a random
+intercept is enough, Stata's hausman fe re and Mundlak's test robust to clustering.
 """
 from __future__ import annotations
 
@@ -156,3 +157,77 @@ def fit_mixed_slope(y, X, j: int, groups, reml: bool = True) -> dict:
             "sd_u0": float(sd0), "sd_u1": float(sd1), "corr": float(Sig[0, 1] / (sd0 * sd1)) if sd0 * sd1 > 0 else None,
             "sd_e": float(np.sqrt(s2)), "ll": -dev / 2, "ll_ri": ri["ll"], "lr": lr, "p_lr": float(chi2.sf(lr, 2)),
             "labels": labels.tolist(), "slopes": (b[j] + u[1]).tolist(), "reml": reml}
+
+
+def _gmean(A, g, T):
+    """Each group's mean of A (rows: units, g: their group numbers, T: the groups' sizes): G rows."""
+    s = np.zeros((len(T),) + A.shape[1:])
+    np.add.at(s, g, A)
+    return s / T.reshape((-1,) + (1,) * (A.ndim - 1))
+
+
+def _swamy_arora(y, X, g, T):
+    """Stata's xtreg y x, re: s_e² from the within fit (its rank as df), s_u² from the between fit on the groups'
+    means less s_e² over the harmonic mean size (at least 0), then OLS on the data quasi-demeaned by each group's
+    theta = 1 - sqrt(s_e² / (T_g s_u² + s_e²)). Returns b, the quasi-demeaned X and residuals, s_u², s_e²."""
+    N, G = len(y), len(T)
+    mX, my = _gmean(X, g, T), _gmean(y, g, T)
+    Xw, yw = X[:, 1:] - mX[g, 1:], y - my[g]
+    ew = yw - Xw @ np.linalg.lstsq(Xw, yw, rcond=None)[0]
+    s2e = float(ew @ ew) / (N - G - np.linalg.matrix_rank(Xw))
+    eb = my - mX @ np.linalg.lstsq(mX, my, rcond=None)[0]
+    s2u = max(float(eb @ eb) / (G - np.linalg.matrix_rank(mX)) - s2e * float(np.mean(1 / T)), 0.0)
+    th = (1 - np.sqrt(s2e / (T * s2u + s2e)))[g]
+    Xr, yr = X - th[:, None] * mX[g], y - th * my[g]
+    b = np.linalg.lstsq(Xr, yr, rcond=None)[0]
+    return b, Xr, yr - Xr @ b, s2u, s2e
+
+
+def fe_re_tests(y, X, groups) -> dict:
+    """Is a random intercept by group enough, or do the variables' coefficients within groups differ from the pooled
+    ones (as they do when the group intercepts move with the variables)? Hausman: Stata's xtreg y x, fe and xtreg y
+    x, re (Swamy-Arora, above), then hausman fe re, d' (V_fe - V_re)^+ d with d the gap in b (each fit's own V; df
+    the rank of the difference, which need not be positive definite). Mundlak: the random-intercept fit with each
+    variable's group mean added, its covariance clustered by group (xtreg y x m, re vce(cluster group): G / (G - 1)
+    (N - 1) / (N - k) A^-1 sum s_g s_g' A^-1), and the Wald chi2 that the means' coefficients are all 0; valid
+    without Hausman's assumption that the errors are homoskedastic and independent within groups. Only X's columns
+    that vary within groups enter either test (the others drop out of the within fit). Returns {vary (X's columns
+    that do), b_fe, se_fe (None elsewhere), b_re, se_re, sd_u, sd_e, h, h_df, h_p, mundlak, mundlak_df,
+    mundlak_p}. ValueError when no variable varies within groups, or for too few groups or units."""
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    labels, g = np.unique(np.asarray(groups), return_inverse=True)
+    G, (N, p) = len(labels), X.shape
+    T = np.bincount(g, minlength=G).astype(np.float64)
+    mX = _gmean(X, g, T)
+    Xw = X[:, 1:] - mX[g, 1:]
+    vary = np.linalg.norm(Xw, axis=0) > 1e-10 * np.linalg.norm(X[:, 1:], axis=0)
+    k = int(vary.sum())
+    if not k:
+        raise ValueError("no variable varies within the groups")
+    if G <= p + k or N - G - k <= 0:                  # the between fit and the Mundlak fit's means need groups to spare
+        raise ValueError(f"too few groups ({G}) or units for {p + k} coefficients")
+    if np.linalg.matrix_rank(X) < p:
+        raise ValueError("the variables are collinear")
+    Xw = Xw[:, vary]
+    bw = np.linalg.lstsq(Xw, y - _gmean(y, g, T)[g], rcond=None)[0]
+    b, Xr, e, s2u, s2e = _swamy_arora(y, X, g, T)
+    Vfe = s2e * np.linalg.inv(Xw.T @ Xw)               # s2e has the within fit's df, N - G - k, as xtreg, fe
+    Vre = float(e @ e) / (N - p) * np.linalg.inv(Xr.T @ Xr)
+    j = 1 + np.flatnonzero(vary)
+    d, Vd = bw - b[j], Vfe - Vre[np.ix_(j, j)]
+    h, h_df = float(d @ np.linalg.pinv(Vd) @ d), int(np.linalg.matrix_rank(Vd))
+    Xm = np.column_stack([X, mX[g][:, j]])             # Mundlak: the varying columns' group means added
+    bm, Xr, e, _, _ = _swamy_arora(y, Xm, g, T)
+    A = np.linalg.inv(Xr.T @ Xr)
+    S = np.zeros((G, Xm.shape[1]))
+    np.add.at(S, g, Xr * e[:, None])
+    V = G / (G - 1) * (N - 1) / (N - Xm.shape[1]) * A @ (S.T @ S) @ A
+    m = float(bm[p:] @ np.linalg.solve(V[p:, p:], bm[p:]))
+    se_fe = [None] * p
+    b_fe = [None] * p
+    for i, c in enumerate(j):
+        b_fe[c], se_fe[c] = float(bw[i]), float(np.sqrt(Vfe[i, i]))
+    return {"vary": [False, *vary.tolist()], "b_fe": b_fe, "se_fe": se_fe, "b_re": b.tolist(), "se_re": np.sqrt(np.diag(Vre)).tolist(),
+            "sd_u": float(np.sqrt(s2u)), "sd_e": float(np.sqrt(s2e)), "h": h, "h_df": h_df,
+            "h_p": float(chi2.sf(h, h_df)) if h_df else None, "mundlak": m, "mundlak_df": k, "mundlak_p": float(chi2.sf(m, k))}

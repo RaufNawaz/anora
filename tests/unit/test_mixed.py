@@ -87,3 +87,40 @@ def test_mixed_slope_refusals():
         fit_mixed_slope(c["y"], c["X"], 0, c["g"])
     with pytest.raises(ValueError, match="three groups"):
         fit_mixed_slope(c["y"], c["X"], 1, ["a", "b"] * (len(c["y"]) // 2) + ["a"] * (len(c["y"]) % 2))
+
+
+XT = [c for c in CASES if "xtreg" in c]
+
+
+@pytest.mark.parametrize("case", range(len(XT)))
+def test_fe_re_tests_match_stata(case):
+    """Stata's xtreg, fe and , re (Swamy-Arora), hausman fe re, and Mundlak's test (xtreg y x m, re vce(cluster g);
+    test m): closed forms, so to rounding."""
+    from anora.stats.mixed import fe_re_tests
+    c = XT[case]
+    st = c["xtreg"]
+    r = fe_re_tests(c["y"], c["X"], c["g"])
+    assert r["vary"] == [False, True, True] and r["b_fe"][0] is None
+    assert r["b_fe"][1:] == pytest.approx(st["b_fe"][:2], rel=1e-12)
+    assert np.square(r["se_fe"][1:]) == pytest.approx(st["v_fe"][:2], rel=1e-12)
+    assert [*r["b_re"][1:], r["b_re"][0]] == pytest.approx(st["b_re"], rel=1e-12)
+    assert np.square([*r["se_re"][1:], r["se_re"][0]]) == pytest.approx(st["v_re"], rel=1e-12)
+    assert [r["sd_u"], r["sd_e"]] == pytest.approx([st["sigma_u"], st["sigma_e"]], rel=1e-12)
+    assert r["h_df"] == st["h_df"] and r["mundlak_df"] == 2
+    assert [r["h"], r["h_p"], r["mundlak"], r["mundlak_p"]] == pytest.approx([st["h"], st["h_p"], st["mundlak"], st["mundlak_p"]], rel=1e-11)
+
+
+def test_fe_re_tests_drop_what_does_not_vary_and_refuse():
+    """A variable constant within groups leaves both tests (the within fit cannot see it); none varying is refused,
+    as are too few groups."""
+    from anora.stats.mixed import fe_re_tests
+    c = XT[0]
+    y, X, g = np.array(c["y"]), np.array(c["X"]), np.array(c["g"])
+    _, gi = np.unique(g, return_inverse=True)
+    z = np.random.default_rng(1).normal(size=gi.max() + 1)[gi]     # one value per group
+    r = fe_re_tests(y, np.column_stack([X, z]), g)
+    assert r["vary"] == [False, True, True, False] and r["b_fe"][3] is None and r["mundlak_df"] == 2 == r["h_df"]
+    with pytest.raises(ValueError, match="varies within"):
+        fe_re_tests(y, np.column_stack([X[:, 0], z]), g)
+    with pytest.raises(ValueError, match="too few groups"):
+        fe_re_tests(y, X, np.where(gi < 3, gi, 0))

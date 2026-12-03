@@ -753,9 +753,14 @@ export interface Lincom {
 /** GET /api/analyses/{id}/mixed: the OLS test with a random intercept by group (Stata's mixed), its fixed effects left out. */
 export interface Mixed {
   id: TestId; unit: string; n: number; no_group: number; fe: boolean; group: string; plural: string; method: "reml" | "ml"; vc: "model" | "robust";
-  terms: { key: string; tf: string; role: "const" | "x" | "c"; b: number; se: number; p: number; b_ols: number }[];
+  terms: { key: string; tf: string; role: "const" | "x" | "c"; b: number; se: number; p: number; b_ols: number;
+    b_fe: number | null; se_fe: number | null }[];
   sd_u: number; sd_e: number; icc: number; ll: number; ll_ols: number; lr: number; p_lr: number; n_groups: number;
   sizes: [number, number, number];
+  /** Is a random intercept enough? Hausman (Stata's hausman fe re, b_fe the within-group fit) and Mundlak's test
+   * (the group means' coefficients all 0, clustered by group); sd_u and sd_e as xtreg, re (Swamy-Arora). */
+  tests: { h: number; h_df: number; h_p: number | null; mundlak: number; mundlak_df: number; mundlak_p: number;
+    sd_u: number; sd_e: number } | { error: string };
   /** With x: that variable's slope random too (cov(unstructured)), each group's slope, the LR test against the
    * random intercept alone (conservative, as Stata's lrtest). */
   slope: { x: number; terms: { b: number; se: number; p: number }[]; sd_u0: number; sd_u1: number; corr: number | null;

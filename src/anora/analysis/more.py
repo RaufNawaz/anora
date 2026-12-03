@@ -525,10 +525,14 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str = "reml", vc: str = 
     no group dropped, as regimes_of. vc "robust": b's standard errors clustered by group (Stata's vce(robust); ML
     only). x: the index of an explanatory variable whose slope may differ by group too (fit_mixed_slope; Stata's
     || group: x, cov(unstructured)): slope = {x, terms' b, se and p, sd_u0, sd_u1, corr, sd_e, ll, lr and p_lr
-    against the random intercept alone (conservative, as lrtest), groups: [{id, name, slope}]} or {error}. ValueError
+    against the random intercept alone (conservative, as lrtest), groups: [{id, name, slope}]} or {error}. Beside it,
+    whether a random intercept is enough (fe_re_tests): each term's b_fe and se_fe within groups (fixed effects; None
+    for the constant and what does not vary within groups) and tests = {h, h_df, h_p (Hausman, Stata's hausman fe re),
+    mundlak, mundlak_df, mundlak_p (the group means' coefficients all 0, clustered by group), sd_u, sd_e (xtreg re's
+    Swamy-Arora)} or {error}. ValueError
     for a Poisson test, a grouping the unit cannot take, a bad method, vc or x, robust with REML or with x, or fewer
     than 2 groups."""
-    from anora.stats.mixed import fit_mixed, fit_mixed_slope
+    from anora.stats.mixed import fe_re_tests, fit_mixed, fit_mixed_slope
     s = e["spec"]
     if method not in ("reml", "ml"):
         raise ValueError("method: reml or ml")
@@ -562,9 +566,16 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str = "reml", vc: str = 
                      "groups": [{"id": i, "name": names.get(i, i), "slope": v} for i, v in zip(rs["labels"], rs["slopes"], strict=True)]}
         except ValueError as err:
             slope = {"error": str(err)}
+    try:                                               # needs a variable that varies within groups, and groups to spare
+        fr = fe_re_tests(yk, Xk, [v for v in g if v])
+        tests = {k_: fr[k_] for k_ in ("h", "h_df", "h_p", "mundlak", "mundlak_df", "mundlak_p", "sd_u", "sd_e")}
+    except ValueError as err:
+        fr, tests = {"b_fe": [None] * Xk.shape[1], "se_fe": [None] * Xk.shape[1]}, {"error": str(err)}
     return {"id": e["id"], "unit": s["unit"], "n": int(keep.sum()), "no_group": int((~keep).sum()), "slope": slope,
             "fe": bool(d.get("nFe")), "group": group, "plural": ctx.group_label(group, True), "method": method,
-            "vc": vc, "terms": [{**t, "b": r["b"][j], "se": r["se"][j], "p": r["p"][j], "b_ols": float(ols[j])}
+            "vc": vc, "tests": tests,
+            "terms": [{**t, "b": r["b"][j], "se": r["se"][j], "p": r["p"][j], "b_ols": float(ols[j]),
+                       "b_fe": fr["b_fe"][j], "se_fe": fr["se_fe"][j]}
                       for j, t in enumerate([{"key": "_cons", "tf": "none", "role": "const"}, *terms])],
             **{k_: r[k_] for k_ in ("sd_u", "sd_e", "icc", "ll", "ll_ols", "lr", "p_lr", "n_groups", "sizes")}}
 
