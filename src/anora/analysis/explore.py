@@ -346,10 +346,11 @@ def describe(ctx: Context, unit: str, keys: list[str]) -> dict:
             gaps[k] = [x is None for x in col]
     n = len(ctx.tables[unit])
     by: dict[tuple, int] = {}
-    for i in range(n):
-        p = tuple(k for k, g in gaps.items() if g[i])
-        by[p] = by.get(p, 0) + 1
-    complete = by.pop((), 0)
+    if gaps:                                           # rows as patterns, counted at once (hexagons x hundreds)
+        names = list(gaps)
+        pats, cnt = np.unique(np.array([gaps[k] for k in names], dtype=bool).T, axis=0, return_counts=True)
+        by = {tuple(k for k, m in zip(names, row, strict=True) if m): int(c) for row, c in zip(pats, cnt, strict=True)}
+    complete = by.pop((), n if not gaps else 0)
     top = sorted(by.items(), key=lambda kv: (-kv[1], len(kv[0]), kv[0]))
     return {"unit": unit, "units": ctx.unitn.get(unit, unit), "rows": rows, "note": NOTE, "complete": complete,
             "patterns": [{"missing": list(p), "n": c} for p, c in top[:MAX_PATTERNS]],
