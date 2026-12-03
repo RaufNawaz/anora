@@ -98,6 +98,7 @@ import threading
 import webbrowser
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -126,11 +127,11 @@ from anora.frame.display import (  # noqa: F401 - re-exported for callers and te
 )
 from anora.frame.io import FILES, META_FILE, frame_meta, read_frame
 from anora.frame.model import Frame
-from anora.server.analysis_more import add_more_analysis_routes
+from anora.server.analysis_more import add_more_analysis_routes, cached_context
 from anora.server.crosswalk_routes import add_crosswalk_routes
 from anora.server.explore_routes import add_explore_routes
 from anora.server.export_routes import add_export_routes
-from anora.server.ingest_routes import add_ingest_routes
+from anora.server.ingest_routes import add_ingest_routes, project_or_404
 from anora.server.paper_routes import add_paper_routes
 from anora.server.plan_routes import add_plan_routes
 from anora.server.review_routes import add_review_routes
@@ -477,11 +478,7 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
     # Recipes, matches/<key>.tsv and layers are read, changed and rewritten: one writer at a time.
     write_lock = threading.Lock()
 
-    def need_project():
-        """The project, or 404 when a bare frame folder is served."""
-        if proj is None:
-            raise HTTPException(404, detail="datasets belong to a project; this server is serving a frame folder")
-        return proj
+    need_project = partial(project_or_404, proj)
 
     def need_dataset(key: str):
         """The dataset's recipe, or 404 naming why it cannot be read."""
@@ -623,15 +620,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
     # run does not hold up the next test.
     tests, runs = jb.Jobs("tests"), jb.Jobs("runs")
     cache = jb.ContextCache(proj.folder) if proj is not None else None
-
-    def context():
-        """(a copy of the Context, the codebook); 404 for a frame folder, 400 when the data is unreadable."""
-        if cache is None:
-            raise HTTPException(404, detail="conjectures belong to a project; this server is serving a frame folder")
-        try:
-            return cache.get()
-        except (ValueError, OSError) as e:
-            raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
+    context = partial(cached_context, cache)
 
     def spec_of(body) -> dict:
         """The body as a spec dict; 422 like any other refused spec."""

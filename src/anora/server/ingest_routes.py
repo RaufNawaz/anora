@@ -46,6 +46,7 @@ import hashlib
 import os
 import tempfile
 import threading
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
@@ -60,6 +61,13 @@ from anora import graph
 from anora import project as anora_project
 
 SHA256_LEN = 64
+
+
+def project_or_404(proj):
+    """The project, or 404 when a bare frame folder is served (proj None)."""
+    if proj is None:
+        raise HTTPException(404, detail="datasets belong to a project; this server is serving a frame folder")
+    return proj
 
 
 def add_ingest_routes(app: FastAPI, proj, index) -> None:
@@ -85,11 +93,7 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
     # One writer at a time among these routes (app.py's dataset routes hold a lock of their own).
     write_lock = threading.Lock()
 
-    def need_project():
-        """The project, or 404 when a bare frame folder is served."""
-        if proj is None:
-            raise HTTPException(404, detail="datasets belong to a project; this server is serving a frame folder")
-        return proj
+    need_project = partial(project_or_404, proj)
 
     def guarded(fn, *args, **kwargs):
         """fn(...) under the write lock, a format or project error turned into 400 with its message."""
