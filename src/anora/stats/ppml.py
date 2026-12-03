@@ -34,7 +34,9 @@ def separated_rows(X, y) -> np.ndarray:
         pos, zero = (y > 0) & ~out, (y == 0) & ~out
         if not zero.any():
             return out
-        _, sv, vt = np.linalg.svd(X[pos], full_matrices=True)
+        # V' in full only when there are fewer rows than columns: else the k x k V' holds the null space, and the
+        # n x n U of a full SVD would need gigabytes at 50,000 units
+        _, sv, vt = np.linalg.svd(X[pos], full_matrices=int(pos.sum()) < X.shape[1])
         N = vt[int((sv > 1e-10 * sv[0]).sum()):].T if pos.any() else np.eye(X.shape[1])
         if N.shape[1] == 0:
             return out
