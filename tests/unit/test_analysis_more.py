@@ -524,6 +524,36 @@ def test_dfbeta_matches_statsmodels(built):
         more.dfbeta_of(ctx, {"id": "f", "spec": s}, len(s["x"]))
 
 
+def test_a_leverage_one_unit_is_left_out(built):
+    """A unit alone in its fixed-effect group has leverage 1: no DFBETAS and no leave-one-out prediction. Every
+    other unit's still matches statsmodels (DFBETAS) and a brute-force refit without it (PRESS)."""
+    import statsmodels.api as sm
+    from statsmodels.stats.outliers_influence import OLSInfluence
+    ctx = copy.deepcopy(project_context_for(built))
+    s = sp.spec(fe=sp.TOP_KEY)
+    i0 = int(cj_data(ctx, s, s["unit"])["idx"][0])
+    ctx.group_ids[s["unit"]][sp.TOP_KEY] = [*ctx.group_ids[s["unit"]][sp.TOP_KEY]]   # a copy, then its own group
+    ctx.group_ids[s["unit"]][sp.TOP_KEY][i0] = "alone"
+    cj = cj_data(ctx, s, s["unit"])
+    X = np.column_stack(cj["X"])
+    y = np.asarray(cj["y"])
+    lone = [int(i) for i in cj["idx"]].index(i0)
+    assert X.shape[1] > 1 + len(s["x"]) + len(s["c"])                              # the fixed effects are columns
+    r = more.dfbeta_of(ctx, {"id": "f", "spec": s}, 0)
+    t = ctx.tables[s["unit"]]
+    assert r["none"] == 1 and t.ids[i0] not in {u["id"] for u in r["all"]}
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ref = np.delete(OLSInfluence(sm.OLS(y, X).fit()).dfbetas[:, 1], lone)
+    assert [u["dfbeta"] for u in r["all"]] == pytest.approx(ref.tolist(), rel=1e-8)
+    ok = np.arange(len(y)) != lone
+    pred = np.array([X[i] @ np.linalg.lstsq(X[np.arange(len(y)) != i], y[np.arange(len(y)) != i], rcond=None)[0]
+                     for i in np.flatnonzero(ok)])
+    yo = y[ok]
+    f = more.predictive_of(ctx, {"id": "o", "spec": s})["full"]
+    assert f["n_loo"] == len(y) - 1
+    assert f["r2_loo"] == pytest.approx(1 - np.sum((yo - pred) ** 2) / np.sum((yo - yo.mean()) ** 2), rel=1e-9)
+
+
 @pytest.mark.parametrize("se", ["classical", "hc1"])
 def test_equivalence_matches_statsmodels(built, se):
     import statsmodels.api as sm
