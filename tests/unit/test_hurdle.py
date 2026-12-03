@@ -33,3 +33,25 @@ def test_matches_statsmodels():
     assert np.array(rc["V"]) == pytest.approx(Hi @ Sg.T @ Sg @ Hi * 25 / 24, rel=1e-6)
     with pytest.raises(ValueError, match="positive"):
         fit_truncated_poisson(X, y, off)
+
+
+def test_the_hurdle_matches_pscl():
+    """The two parts against R's pscl 1.5.9 (pscl_hurdle.json): hurdle(y ~ x + w + offset(off) | x + w,
+    dist = "poisson", zero.dist = "binomial"), the offset in the count part only, as hurdle_of fits it. pscl
+    maximises by optim (reltol 1e-14), so to about 1e-6."""
+    import json
+    from pathlib import Path
+
+    from anora.stats.logit import fit_logit
+    ref = json.loads((Path(__file__).parent / "pscl_hurdle.json").read_text())
+    rng = np.random.default_rng(41)
+    n = 300
+    x, w, off = rng.normal(size=n), rng.uniform(size=n), np.log(rng.uniform(0.5, 2, n))
+    y = rng.poisson(np.exp(0.3 + 0.5 * x + off)).astype(float)
+    y[rng.random(n) < 1 / (1 + np.exp(-(-0.5 + 0.8 * w)))] = 0
+    X = np.column_stack([np.ones(n), x, w])
+    pos = y > 0
+    c = fit_truncated_poisson(X[pos], y[pos], off[pos])
+    z = fit_logit(X, pos.astype(float))
+    assert c["b"] == pytest.approx(ref["count"], rel=1e-5) and z["b"] == pytest.approx(ref["zero"], rel=1e-5)
+    assert c["ll"] + z["ll"] == pytest.approx(ref["ll"], rel=1e-9)
