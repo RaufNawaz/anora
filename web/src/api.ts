@@ -612,9 +612,9 @@ export interface WardClusters {
   ties: boolean;
   /** The Calinski-Harabasz pseudo-F (null where each cluster's units are alike) and R² for each k from 2 to 8 that
    * the tree can be cut at (a k where joins tie is left out). */
-  calinski: { k: number; f: number | null; r2: number }[];
+  calinski: { k: number; f: number | null; r2: number; silhouette: number }[];
   /** Cluster 1 the largest; means in each variable's own units, in keys' order. */
-  groups: { cluster: number; n: number; means: number[] }[]; means: number[];
+  groups: { cluster: number; n: number; means: number[]; silhouette: number }[]; means: number[];
   members: { id: string; name: string; cluster: number }[];
 }
 

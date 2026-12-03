@@ -108,3 +108,16 @@ def test_skater_regions_are_contiguous(built, monkeypatch, tmp_path):  # noqa: F
     monkeypatch.setattr(cl, "neighbours", lambda *a: {"nb": [[1], [0]] + [[] for _ in range(len(ok) - 2)]})
     with pytest.raises(ex.ExploreError, match="separate pieces"):
         cl.clusters(ctx, sp.FINE_KEY, keys, method="skater")
+
+
+def test_silhouettes_match_r():
+    """Each k's average silhouette width and each cluster's, as R cluster's summary(silhouette(g, dist(Z))), to 1e-12;
+    a cluster of one is 0."""
+    R = json.loads((Path(__file__).parent / "r_silhouette.json").read_text())["widths"]
+    X = np.array(REF["X"])
+    Z = (X - X.mean(axis=0)) / X.std(axis=0, ddof=1)
+    parts = cl.ward(Z, range(2, 9))
+    for k, s in cl.silhouettes(Z, parts).items():
+        got = [s.mean()] + [s[parts[k] == c].mean() for c in range(1, k + 1)]
+        np.testing.assert_allclose(got, R[str(k)], rtol=0, atol=1e-12)
+    assert cl.silhouettes(np.array([[0.0], [1.0], [5.0]]), {2: np.array([1, 1, 2])})[2][2] == 0.0

@@ -2,7 +2,8 @@
 standardized (Stata's egen std() then cluster wardslinkage, its default squared Euclidean distance, and cluster
 generate groups(k); R's hclust(dist(scale(X)), "ward.D2"); GeoDa's hierarchical clustering), with the
 Calinski-Harabasz pseudo-F for each number of clusters from 2 to MAX_K (Stata's cluster stop, rule(calinski)) as a
-guide to how many. Over the units with every variable (listwise). The map is not used: two units far apart can share
+guide to how many, and each k's average silhouette width (R cluster's silhouette, Rousseeuw 1987) as another. Over
+the units with every variable (listwise). The map is not used: two units far apart can share
 a cluster. Descriptive, like explore(): no p-values.
 
 Ward's method joins, at each step, the two clusters whose merger adds least to the sum of squared distances from
@@ -82,6 +83,33 @@ def tied(Z) -> bool:
         return bool((d[1:] == d[:-1]).any())
 
 
+def silhouettes(Z, parts: dict) -> dict:
+    """{k: each row's silhouette width} for each partition g (labels 1..k) of Z's rows, Euclidean (R cluster's
+    silhouette(g, dist(Z))): (b - a) / max(a, b), a the mean distance to the rest of its own cluster and b the least
+    mean distance to another; 0 in a cluster of one, or where a and b are both 0. The distances come in blocks of
+    rows (each summed by cluster at once), never all n x n."""
+    from scipy.spatial.distance import cdist
+    n = len(Z)
+    onehot = {k: np.eye(k)[g - 1] for k, g in parts.items()}
+    sums = {k: np.empty((n, k)) for k in parts}       # each row's summed distance to each cluster
+    step = max(1, 2_000_000 // n)                    # about 16 MB a block
+    for lo in range(0, n, step):
+        D = cdist(Z[lo:lo + step], Z)
+        for k in parts:
+            sums[k][lo:lo + step] = D @ onehot[k]
+    out, rows = {}, np.arange(n)
+    for k, g in parts.items():
+        size = np.bincount(g, minlength=k + 1)[1:]
+        own = size[g - 1]
+        a = sums[k][rows, g - 1] / np.maximum(own - 1, 1)
+        M = sums[k] / size
+        M[rows, g - 1] = np.inf
+        b = M.min(axis=1)
+        top = np.maximum(a, b)
+        out[k] = np.where((own > 1) & (top > 0), (b - a) / np.where(top > 0, top, 1), 0.0)
+    return out
+
+
 def within(Z, g) -> float:
     """The sum of squared distances from each row of Z to the mean of its cluster g (labels 1..k)."""
     n = np.bincount(g)[1:, None]
@@ -92,9 +120,9 @@ def within(Z, g) -> float:
 
 def clusters(ctx: Context, unit: str, keys: list[str], k: int | None = None, method: str = "ward",
              min_size: int = 1) -> dict:
-    """{unit, units, method, min_size, n, missing, k, ties (tied()), keys: [{key, label}], calinski: [{k, f, r2}]
-    (f None where each cluster's units are alike to rounding), groups: [{cluster, n, means (one per key, in its own
-    units)}], means (overall), members: [{id, name, cluster}]}. k: the clusters wanted, 2 to MAX_K (at most n - 1);
+    """{unit, units, method, min_size, n, missing, k, ties (tied()), keys: [{key, label}], calinski: [{k, f, r2,
+    silhouette (the average width)}] (f None where each cluster's units are alike to rounding), groups: [{cluster, n,
+    means (one per key, in its own units), silhouette}], means (overall), members: [{id, name, cluster}]}. k: the clusters wanted, 2 to MAX_K (at most n - 1);
     None takes the one with the highest pseudo-F. method: "ward" or "skater" (regions, see regions(); min_size its
     least region). ExploreError for under 2 or over MAX_VARS variables, too few units with all of them, over
     MAX_UNITS, a variable constant over them, or a k out of range or where the tree cannot be cut (ties)."""
@@ -129,11 +157,14 @@ def clusters(ctx: Context, unit: str, keys: list[str], k: int | None = None, met
             raise ExploreError("these units tie where the tree would be cut into " + (f"{k} clusters; choose "
                                + ", ".join(map(str, parts)) if parts else f"2 to {top} clusters"))
     T = float((Z * Z).sum())                                        # Z has mean 0: the total sum of squares
+    with _LOCK:                                                     # n x n distances, in blocks
+        sil = silhouettes(Z, parts)
     table = []
     for kk, g in parts.items():
         W = within(Z, g)
         # W of rounding noise (each cluster's units alike) would give an F near 1e16: none
-        table.append({"k": kk, "f": (T - W) / (kk - 1) / (W / (n - kk)) if W > 1e-12 * T else None, "r2": 1 - W / T})
+        table.append({"k": kk, "f": (T - W) / (kk - 1) / (W / (n - kk)) if W > 1e-12 * T else None, "r2": 1 - W / T,
+                      "silhouette": float(sil[kk].mean())})
     if k is None:                                                   # the highest pseudo-F (a finite one first)
         k = max(table, key=lambda r: (r["f"] is not None, r["f"] or 0))["k"]
     g = parts[k]
@@ -141,7 +172,7 @@ def clusters(ctx: Context, unit: str, keys: list[str], k: int | None = None, met
     return {"unit": unit, "units": ctx.unitn.get(unit, unit), "method": method, "min_size": min_size, "n": n, "missing": len(cols[0]) - n, "k": k,
             "ties": tied(Z),
             "keys": [{"key": key, "label": ctx.variables[key].label} for key in keys], "calinski": table,
-            "groups": [{"cluster": c, "n": int((g == c).sum()), "means": X[g == c].mean(axis=0).tolist()}
-                       for c in range(1, k + 1)],
+            "groups": [{"cluster": c, "n": int((g == c).sum()), "means": X[g == c].mean(axis=0).tolist(),
+                        "silhouette": float(sil[k][g == c].mean())} for c in range(1, k + 1)],
             "means": X.mean(axis=0).tolist(),
             "members": [{"id": t.ids[i], "name": t.names[i], "cluster": int(c)} for i, c in zip(ok, g, strict=True)]}

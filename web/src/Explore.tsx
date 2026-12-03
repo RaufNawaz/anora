@@ -848,6 +848,7 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undef
   const { d, u } = props;
   const sk = d.method === "skater", one = sk ? "region" : "cluster";
   const best = d.calinski.reduce((b, r) => ((r.f ?? -1) > (b.f ?? -1) ? r : b), d.calinski[0]!);
+  const wide = d.calinski.reduce((b, r) => (r.silhouette > b.silhouette ? r : b), d.calinski[0]!);   // the widest silhouette
   const r2 = d.calinski.find((r) => r.k === d.k)?.r2 ?? 0;
   const map = props.onKinds && u && u.level !== null ? () => {
     props.onKinds!(wardKinds(d, u));
@@ -860,7 +861,7 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undef
       <div className="ex-actions">
         <label htmlFor="ex-ward-k">{capitalise(one)}s</label>
         <select id="ex-ward-k" value={d.k} onChange={(e) => props.onK(Number(e.target.value))}>
-          {d.calinski.map((r) => <option key={r.k} value={r.k}>{`${r.k}: pseudo-F ${r.f == null ? "—" : fn(r.f, 1)}, R² ${fn(r.r2, 2)}${r.k === best.k ? " (highest F)" : ""}`}</option>)}
+          {d.calinski.map((r) => <option key={r.k} value={r.k}>{`${r.k}: pseudo-F ${r.f == null ? "—" : fn(r.f, 1)}, R² ${fn(r.r2, 2)}, silhouette ${minus(fn(r.silhouette, 2))}${r.k === best.k ? " (highest F)" : ""}${r.k === wide.k ? " (widest silhouette)" : ""}`}</option>)}
         </select>
         {sk && <>
           <label htmlFor="ex-ward-min">Smallest region</label>
@@ -877,16 +878,18 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undef
             : <> clusters by Ward’s method on the variables standardized (as Stata’s cluster wardslinkage and cluster generate). The map is not used,
               so a cluster need not be one region.</>}
           {" "}They hold {fn(100 * r2, 0)}% of the standardized variation between them. The pseudo-F (Calinski and Harabasz, as Stata’s cluster stop)
-          is highest at {best.k}; a guide to how many, not a test. Means in each variable’s own units.
+          is highest at {best.k}, and the average silhouette width (as R’s cluster::silhouette: near 1 a unit sits well inside its own, near 0 between two,
+          below 0 nearer another) is widest at {wide.k}; guides to how many, not tests. Means in each variable’s own units.
           {d.ties ? ` Some units are equally far apart, so another program may ${sk ? "cut other regions" : "join them in another order and cut other clusters"}.` : ""}</caption>
         <thead><tr><th scope="col">{capitalise(one)}</th><th scope="col">{capitalise(d.units)}</th>
-          {d.keys.map((k) => <th key={k.key} scope="col">{k.label}</th>)}</tr></thead>
+          {d.keys.map((k) => <th key={k.key} scope="col">{k.label}</th>)}<th scope="col">Silhouette</th></tr></thead>
         <tbody>
           {d.groups.map((g) => (
             <tr key={g.cluster}><th scope="row"><span className="ex-swatch" style={{ background: `var(--cat-${g.cluster})` }} aria-hidden="true" /> {g.cluster}</th>
-              <td className="num">{count(g.n)}</td>{g.means.map((m, i) => <td key={i} className="num">{fn(m, 3)}</td>)}</tr>
+              <td className="num">{count(g.n)}</td>{g.means.map((m, i) => <td key={i} className="num">{fn(m, 3)}</td>)}<td className="num">{minus(fn(g.silhouette, 2))}</td></tr>
           ))}
-          <tr><th scope="row">All</th><td className="num">{count(d.n)}</td>{d.means.map((m, i) => <td key={i} className="num">{fn(m, 3)}</td>)}</tr>
+          <tr><th scope="row">All</th><td className="num">{count(d.n)}</td>{d.means.map((m, i) => <td key={i} className="num">{fn(m, 3)}</td>)}
+            <td className="num">{minus(fn(d.calinski.find((r) => r.k === d.k)?.silhouette ?? NaN, 2))}</td></tr>
         </tbody>
       </table>
       <div className="ex-actions">
