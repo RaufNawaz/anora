@@ -50,8 +50,8 @@ def fit_zip(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     likelihood compared with), off: offset or None, cl: cluster labels or None, Z: the inflation's n x m design (its
     constant first; None: the constant alone). Returns {b, V (k x k), g (m), Vg (m x m), pi (the average share),
     se_pi (delta method, constant inflation only, else None), ll, ll_poisson, zeros: {observed, predicted}}.
-    ValueError when there are no zeros, a constant inflation runs to 0 (no excess zeros) or the fit does not
-    converge."""
+    ValueError when there are no zeros, the inflation runs to 0 (no excess zeros: a constant under -15 on the logit
+    scale, or no unit's share above 1e-6) or the fit does not converge."""
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     n, k = X.shape
@@ -100,7 +100,7 @@ def fit_zip(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
             return -v, -s.sum(axis=0)
         t = minimize(f, t, jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": 5000}).x
     ll, S, H = _parts(t, X, y, off, hessian=True, Z=Z)
-    if cons and t[-1] < -15:
+    if (cons and t[-1] < -15) or (not cons and float(expit(Z @ t[k:]).max()) < 1e-6):
         raise ValueError("the share of excess zeros runs to 0: the Poisson zeros are not too many, and Poisson is the fit")
     if not scores_ok(t):
         raise ValueError("the zero-inflated fit did not converge")

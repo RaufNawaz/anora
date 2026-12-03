@@ -58,6 +58,11 @@ def test_refusals():
         assert r["pi"] < 0.05
     except ValueError as err:
         assert "runs to 0" in str(err)
+    y1 = np.maximum(y, 1.0)
+    y1[0] = 0.0                                        # one zero, which Poisson already predicts: no excess
+    p1 = sm.GLM(y1, X, family=sm.families.Poisson()).fit()
+    with pytest.raises(ValueError, match="runs to 0"):
+        fit_zip(X, y1, p1.params, Z=X)
     with pytest.raises(ValueError, match="no unit has a count of 0"):
         fit_zip(X, y + 1, p.params)
 
