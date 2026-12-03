@@ -19,6 +19,13 @@ export function area(km2: number | null): string {
   return nf2.format(km2);
 }
 
+/** One CSV cell: quoted where it holds a comma, quote or line break; text (not a number) that starts with = + - or @
+ * gets a leading ' so a spreadsheet shows it rather than running it as a formula. */
+export function csvCell(s: string): string {
+  const t = /^[=+\-@]/.test(s) && !Number.isFinite(Number(s)) ? `'${s}` : s;
+  return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+}
+
 /** The first letter in upper case, to start a sentence with server text; empty for null. */
 export function capitalise(s: string | null | undefined): string {
   if (!s) return "";

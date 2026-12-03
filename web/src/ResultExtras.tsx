@@ -11,7 +11,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
 import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Gamma, type Ppml, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type BoxCox, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
-import { capitalise, count } from "./format";
+import { capitalise, count, csvCell } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
 import { LISA_ROWS, MoranPlot, lisaKinds } from "./Explore";
@@ -550,9 +550,8 @@ export function GwrPart(props: { e: Entry; label: (key: string) => string; unitP
     {busy ? "Fitting… (up to 10 seconds)" : "Geographically weighted regression"}</button></div>;
   const name = (t: Gwr["terms"][number]) => (t.role === "const" ? "Intercept" : termName(props.label(t.key), t.tf));
   const save = () => {
-    const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-    const head = ["id", "name", ...d.terms.flatMap((t) => [`b ${name(t)}`, `se ${name(t)}`])].map(q).join(",");
-    const lines = d.rows.map((r) => [r.id, r.name, ...r.b.flatMap((b, j) => [b, r.se[j]])].map((v) => q(String(v))).join(","));
+    const head = ["id", "name", ...d.terms.flatMap((t) => [`b ${name(t)}`, `se ${name(t)}`])].map(csvCell).join(",");
+    const lines = d.rows.map((r) => [r.id, r.name, ...r.b.flatMap((b, j) => [b, r.se[j]])].map((v) => csvCell(String(v))).join(","));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([[head, ...lines].join("\n") + "\n"], { type: "text/csv" }));
     a.download = `gwr-${d.id}-${d.unit}.csv`;

@@ -7,7 +7,7 @@ import { Download, Map as MapIcon } from "lucide-react";
 import { api, type CjUnit, type ByGroup, type Inequality, type Oaxaca, type Scale, type WardClusters, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
-import { capitalise, count } from "./format";
+import { capitalise, count, csvCell } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import { fn, termName } from "./ResultCard";
 import { useWidth } from "./ResultExtras";
@@ -368,9 +368,8 @@ function Describe(props: { unit: string; vars: { key: string; label: string }[];
       .finally(() => { if (unit === at.current) setBusy(false); });
   };
   const save = (r: Described) => {
-    const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
     const lines = [["key", "label", ...DESC_COLS.map(([k]) => k)].join(","),
-      ...r.rows.map((x) => [q(x.key), q(x.label), ...DESC_COLS.map(([k]) => (x[k] ?? "") + "")].join(","))];
+      ...r.rows.map((x) => [csvCell(x.key), csvCell(x.label), ...DESC_COLS.map(([k]) => (x[k] ?? "") + "")].join(","))];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
     a.download = `summary-${r.unit}.csv`;
@@ -768,9 +767,8 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => voi
   } : undefined;
   const save = () => {
     // Quoted where it holds a comma, quote or line break; a leading = + - @ gets a ' so a spreadsheet shows it, not runs it.
-    const q = (s: string) => { const t = /^[=+\-@]/.test(s) ? `'${s}` : s; return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([["id,name,cluster", ...d.members.map((m) => [m.id, m.name, m.cluster].map((x) => q(String(x))).join(","))].join("\n") + "\n"], { type: "text/csv" }));
+    a.href = URL.createObjectURL(new Blob([["id,name,cluster", ...d.members.map((m) => [m.id, m.name, m.cluster].map((x) => csvCell(String(x))).join(","))].join("\n") + "\n"], { type: "text/csv" }));
     a.download = `clusters-${d.k}-${d.unit}.csv`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
@@ -1114,11 +1112,10 @@ function binsText(d: Exploration): string {
 }
 
 function saveLisa(d: Lisa) {
-  const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const cols = d.stat === "losh" ? ["lag", "H", "p", "p_adj", "cluster"] as const : d.stat === "match" ? ["matches", "prob", "p", "p_adj", "cluster"] as const : d.stat === "gi" || (d.stat === "geary" && d.y) ? [d.stat === "gi" ? "z" : "c", "p", "p_adj", "cluster"] as const : d.stat === "join" ? ["joins", "p", "p_adj", "cluster"] as const
     : d.stat === "geary" ? ["lag", "c", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
-  const head = ["id", "name", d.per ? `${d.label} per ${d.per.label} (EB standardised)` : termName(d.label, d.tf), ...(d.y ? [termName(d.y.label, d.y.tf)] : []), ...cols].map(q).join(",");
-  const rows = d.rows.map((r) => [r.id, r.name, r.value, ...(d.y ? [r.y ?? ""] : []), ...cols.map((c) => r[c] ?? "")].map((v) => q(String(v))).join(","));
+  const head = ["id", "name", d.per ? `${d.label} per ${d.per.label} (EB standardised)` : termName(d.label, d.tf), ...(d.y ? [termName(d.y.label, d.y.tf)] : []), ...cols].map(csvCell).join(",");
+  const rows = d.rows.map((r) => [r.id, r.name, r.value, ...(d.y ? [r.y ?? ""] : []), ...cols.map((c) => r[c] ?? "")].map((v) => csvCell(String(v))).join(","));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([[head, ...rows].join("\n") + "\n"], { type: "text/csv" }));
   a.download = `${d.stat === "gi" ? "hotspots" : d.stat === "geary" ? "geary" : d.stat === "join" ? "joins" : "lisa"}-${d.key}${d.y ? `-${d.y.key}` : ""}-${d.unit}.csv`;
@@ -1135,8 +1132,7 @@ function saveCsv(d: Exploration) {
 }
 
 function csvUrl(d: Exploration): string {
-  const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const rows = [["id", "name", termName(d.x.label, d.x.tf), termName(d.y!.label, d.y!.tf)].map(q).join(","), ...(d.pairs ?? []).map((p) => [p.id, p.name, p.x, p.y].map((c) => q(String(c))).join(","))];
+  const rows = [["id", "name", termName(d.x.label, d.x.tf), termName(d.y!.label, d.y!.tf)].map(csvCell).join(","), ...(d.pairs ?? []).map((p) => [p.id, p.name, p.x, p.y].map((c) => csvCell(String(c))).join(","))];
   return URL.createObjectURL(new Blob([rows.join("\n") + "\n"], { type: "text/csv" }));
 }
 
