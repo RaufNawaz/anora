@@ -983,7 +983,8 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     if link not in ("logit", "probit"):
         raise ValueError("link: logit or probit")
     if not ((yv >= 0) & (yv <= 1)).all():
-        raise ValueError("a logit is of an outcome that is 0 or 1, or a share from 0 to 1, in every unit")
+        raise ValueError("a probit is of an outcome that is 0 or 1 in every unit" if link == "probit"
+                         else "a logit is of an outcome that is 0 or 1, or a share from 0 to 1, in every unit")
     frac = not np.isin(yv, (0.0, 1.0)).all()
     if frac and link == "probit":
         raise ValueError("a probit is of an outcome that is 0 or 1 in every unit; a share is refitted as a fractional logit")

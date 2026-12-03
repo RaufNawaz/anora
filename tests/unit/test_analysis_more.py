@@ -1246,6 +1246,8 @@ def test_logit_refit_of_a_binary_outcome(built, se):
         more.logit_of(ctx, {"id": "f", "spec": sf}, "probit")
     with pytest.raises(ValueError, match="link"):
         more.logit_of(ctx, {"id": "g", "spec": s}, "cloglog")
+    with pytest.raises(ValueError, match="a probit is of"):
+        more.logit_of(ctx, {"id": "o", "spec": sp.spec()}, "probit")
 
 
 def test_logit_leaves_out_groups_whose_outcome_never_varies(built):
