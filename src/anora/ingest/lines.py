@@ -70,6 +70,7 @@ from anora.ingest.layers import (
     intersection_pieces,
     projected,
     read_targets,
+    repair,
 )
 from anora.ingest.table import (
     FormatError,
@@ -424,7 +425,10 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, targets:
             _, ip, metres = _lengths(lines, small, _boundaries(small))
             km = np.bincount(unit[ip], weights=metres, minlength=n) / 1000
             if ts.name == HEX:
-                cover = _small(np.array([shapely.union_all(g)], dtype=object))[0]
+                # The hexagons' union from H3's own cell outlines, then projected: a union of the
+                # projected cells is the same shape and took 12 s at 86,000 hexagons.
+                union = shapely.geometry.shape(h3.h3shape_to_geo(h3.cells_to_h3shape(list(ts.ids))))
+                cover = _small(repair(projected(np.array([union], dtype=object), 4326, targets.crs)))[0]
                 ref = float(_lengths(lines, cover, _boundaries(cover))[2].sum()) / 1000
                 where = "inside the hexagons"
             else:
