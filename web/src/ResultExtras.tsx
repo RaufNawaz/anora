@@ -1433,6 +1433,10 @@ export function IvPart(props: { e: Entry; vars: Variables; label: (key: string) 
             Standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are; OLS’s are the test’s own.
             {" "}First stage: F({d.first.df1}, {d.first.df2}) = {fn(d.first.F, 2)}{weak ? ", under 10: the instruments are weak, and 2SLS is biased toward OLS with tests that reject too often" : ""}.
             {" "}Endogeneity test (the first-stage residual added to OLS): F = {fn(d.endog.F, 2)}, p {fp(d.endog.p)}; a small p says OLS and 2SLS differ by more than chance.
+            {d.ar ? ` Anderson–Rubin test that the instrumented variable’s coefficient is 0, which holds however weak the instruments are: F(${d.ar.df1}, ${d.ar.df2}) = ${fn(d.ar.F, 2)}, p ${fp(d.ar.p)}${
+              d.ar.kind === "interval" ? `; its 95% set ${fn(d.ar.lo, 3)} to ${fn(d.ar.hi, 3)}`
+                : d.ar.kind === "outside" ? `; its 95% set every value below ${fn(d.ar.lo, 3)} and above ${fn(d.ar.hi, 3)} (the instrument is too weak to bound it)`
+                  : d.ar.kind === "all" ? "; its 95% set is every value (the instrument is too weak to say anything)" : ""}.` : ""}
             {d.sargan ? ` Sargan’s test that the instruments agree: χ²(${d.sargan.df}) = ${fn(d.sargan.stat, 2)}, p ${fp(d.sargan.p)} (assumes homoskedastic errors).` : " With one instrument nothing tests whether it belongs outside the equation."}
             {" "}2SLS is consistent only if each instrument moves the outcome through the instrumented variable alone, which no statistic here can check. Not logged.</p>
         </>

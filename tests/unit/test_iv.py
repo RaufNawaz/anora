@@ -53,6 +53,34 @@ def test_robust_endogeneity_is_the_control_function(data):
     assert r["endog"]["F"] == pytest.approx(cf.tvalues[-1] ** 2, rel=1e-10)
 
 
+@pytest.mark.parametrize("se, clustered", [("classical", False), ("hc1", False), ("hc1", True)])
+def test_anderson_rubin_set_is_where_the_reduced_form_test_crosses(data, se, clustered):
+    """At each bound the AR statistic (y - b0 x on Z, the instrument's t squared) is the 5% critical value; at 0 it
+    is the reduced form's test. A weak instrument (noise) gives the line outside two values or every value."""
+    from scipy.stats import f as fdist
+
+    from anora.stats.iv import _ols
+    y, X, Zx, cl = data
+    c = cl if clustered else None
+    Z = np.column_stack([X[:, [0, 2]], Zx[:, :1]])
+
+    def ar(b0):
+        b, V, _, _ = _ols(y - b0 * X[:, 1], Z, c, se)
+        return b[-1] ** 2 / V[-1, -1]
+    r = fit_2sls(y, X, 1, Zx[:, :1], cl=c, se=se)
+    a = r["ar"]
+    q = fdist.isf(0.05, 1, r["df"])
+    assert a["kind"] == "interval" and a["lo"] < r["b"][1] < a["hi"] and a["F"] == pytest.approx(ar(0.0), rel=1e-10)
+    assert ar(a["lo"]) == pytest.approx(q, rel=1e-8) and ar(a["hi"]) == pytest.approx(q, rel=1e-8)
+    noise = np.random.default_rng(1).normal(size=(len(y), 1))
+    w = fit_2sls(y, X, 1, noise, cl=c, se=se)["ar"]
+    assert w["kind"] in ("outside", "all")
+    if w["kind"] == "outside":
+        Z = np.column_stack([X[:, [0, 2]], noise])
+        assert ar(w["lo"]) == pytest.approx(q, rel=1e-8) and ar(w["hi"]) == pytest.approx(q, rel=1e-8)
+    assert fit_2sls(y, X, 1, Zx, cl=c, se=se)["ar"]["kind"] is None
+
+
 def test_refusals(data):
     y, X, _, _ = data
     with pytest.raises(ValueError, match="collinear"):

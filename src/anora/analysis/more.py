@@ -966,7 +966,8 @@ def iv_of(ctx: Context, e: dict, x: int, z: list[str]) -> dict:
     fixest), its explanatory variable x (an index over them) instrumented by the variables z (keys, untransformed, at
     the test's unit; not in the test), the other terms and fixed effects exogenous, under the test's own kind of
     standard errors: each term's OLS coefficient beside the 2SLS one, the first stage's F of the instruments with
-    their coefficients, the endogeneity test, and Sargan's test when there is more than one instrument. Units
+    their coefficients, the endogeneity test, Sargan's test when there is more than one instrument, and the
+    Anderson-Rubin test of 0 (with one instrument its 95% set, valid however weak the instrument). Units
     missing an instrument are left out (n says how many remain). Not logged. ValueError for a Poisson test, a bad x
     or z, or a fit that fails."""
     s = e["spec"]
@@ -1003,7 +1004,7 @@ def iv_of(ctx: Context, e: dict, x: int, z: list[str]) -> dict:
     del first["b"], first["se"]
     return {"id": e["id"], "unit": s["unit"], "n": n, "n_test": d0["n"], "fe": bool(d.get("nFe")),
             "se": s.get("se"), "clustered": cl is not None, "x": x, "df": r["df"], "terms": rows, "first": first,
-            "endog": r["endog"], "sargan": r["sargan"]}
+            "endog": r["endog"], "sargan": r["sargan"], "ar": r["ar"]}
 
 
 def interaction_of(ctx: Context, e: dict, x: int, m: int) -> dict:

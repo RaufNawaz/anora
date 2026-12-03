@@ -6,7 +6,10 @@ With them: the first stage's test that the excluded instruments are all 0 (an F,
 covariance: estat firststage, fixest's ivwald), the endogeneity test by control function (the first-stage residual
 added to the OLS fit, its t squared: estat endogenous, fixest's ivwh when classical), and Sargan's test of the
 overidentifying restrictions (n R² of the residuals on Z; homoskedastic errors) when there is more than one
-instrument.
+instrument. And the Anderson-Rubin test of b = 0 (the reduced form: y on Z, the instruments' Wald test), which
+holds however weak the instruments are; with one instrument its 95% set for b, the b0 where the test of y - b0 x
+on Z does not reject, a quadratic in b0 under any of the covariances: an interval, the line outside two values
+(the first stage not significant at 5%) or every value (as Stata's weakiv and ivreg2's AR).
 """
 from __future__ import annotations
 
@@ -37,10 +40,54 @@ def _ols(y, X, cl, se):
     return b, V, u, df
 
 
+def _ar(y, xe, Z, m, cl, se, df):
+    """The Anderson-Rubin test of b = 0 and, with one instrument (the last column of Z), its 95% set."""
+    _, Vr, _, _ = _ols(y, Z, cl, se)
+    pr = np.linalg.lstsq(Z, y, rcond=None)[0][-m:]
+    try:
+        stat = float(pr @ np.linalg.solve(Vr[-m:, -m:], pr)) / m
+    except np.linalg.LinAlgError:
+        return None
+    out = {"F": stat, "df1": m, "df2": int(df), "p": float(fdist.sf(stat, m, df)), "kind": None, "lo": None, "hi": None}
+    if m > 1:
+        return out
+    n, kz = Z.shape
+    A = np.linalg.inv(Z.T @ Z)
+    a = Z @ A[:, -1]                                   # the last coefficient is a . y
+    ey, ex = y - Z @ (A @ (Z.T @ y)), xe - Z @ (A @ (Z.T @ xe))
+    py, px = float(a @ y), float(a @ xe)
+    if cl is not None:
+        _, gi = np.unique(np.asarray(cl), return_inverse=True)
+        G = int(gi.max()) + 1
+
+        def cov(p, q):
+            return float(np.bincount(gi, a * p, G) @ np.bincount(gi, a * q, G)) * G / (G - 1) * (n - 1) / (n - kz)
+    elif se == "classical":
+        def cov(p, q):
+            return float(p @ q) / (n - kz) * float(A[-1, -1])
+    else:
+        def cov(p, q):
+            return float(np.sum(a * a * p * q)) * n / (n - kz)
+    q = float(fdist.isf(0.05, 1, df))
+    # (py - b0 px)^2 <= q Var(py - b0 px): a2 b0^2 + b1 b0 + c0 <= 0
+    a2, b1, c0 = px * px - q * cov(ex, ex), -2 * (py * px - q * cov(ey, ex)), py * py - q * cov(ey, ey)
+    disc = b1 * b1 - 4 * a2 * c0
+    if a2 > 0 and disc >= 0:
+        r = np.sqrt(disc)
+        out.update(kind="interval", lo=float((-b1 - r) / (2 * a2)), hi=float((-b1 + r) / (2 * a2)))
+    elif a2 < 0 and disc > 0:
+        r = np.sqrt(disc)
+        out.update(kind="outside", lo=float((-b1 + r) / (2 * a2)), hi=float((-b1 - r) / (2 * a2)))
+    else:
+        out["kind"] = "all" if a2 <= 0 else "empty"
+    return out
+
+
 def fit_2sls(y, X, endo: int, Zx, cl=None, se: str = "robust") -> dict:
     """y: n; X: n x k, the constant first, column endo endogenous; Zx: n x m excluded instruments (m >= 1); cl:
     cluster labels or None; se: "classical" or else robust (ignored when clustered). Returns {b, V, p, df, first:
-    {F, df1, df2, p, b, se (each instrument's first-stage coefficient)}, endog: {F, p}, sargan: {stat, df, p} or None}.
+    {F, df1, df2, p, b, se (each instrument's first-stage coefficient)}, endog: {F, p}, sargan: {stat, df, p} or None,
+    ar: {F, df1, df2, p, kind ("interval", "outside", "all", "empty"; None with several instruments), lo, hi}}.
     ValueError for collinear columns or instruments that do not move the endogenous column."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
@@ -80,4 +127,5 @@ def fit_2sls(y, X, endo: int, Zx, cl=None, se: str = "robust") -> dict:
     return {"b": b.tolist(), "V": V.tolist(), "p": p, "df": int(df),
             "first": {"F": Ff, "df1": m, "df2": int(df1), "p": float(fdist.sf(Ff, m, df1)),
                       "b": gz.tolist(), "se": np.sqrt(np.maximum(np.diag(Vz), 0.0)).tolist()},
-            "endog": {"F": He, "p": float(fdist.sf(He, 1, dfc))}, "sargan": sargan}
+            "endog": {"F": He, "p": float(fdist.sf(He, 1, dfc))}, "sargan": sargan,
+            "ar": _ar(y, X[:, endo], Z, m, cl, se, df)}

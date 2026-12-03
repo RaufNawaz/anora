@@ -634,6 +634,7 @@ export interface Iv {
   terms: { key: string; tf: string; role: "x" | "c"; endogenous: boolean; b_ols: number; se_ols: number; b: number; se: number; p: number | null }[];
   first: { F: number; df1: number; df2: number; p: number; z: { key: string; b: number; se: number }[] };
   endog: { F: number; p: number }; sargan: { stat: number; df: number; p: number } | null;
+  ar: { F: number; df1: number; df2: number; p: number; kind: "interval" | "outside" | "all" | "empty" | null; lo: number | null; hi: number | null } | null;
 }
 /** GET /api/analyses/{id}/interaction: the test refitted with x times m (Stata's c.x##c.m and margins). */
 export interface InteractionTest { est: number; se: number; stat: number | null; p: number | null; lo: number | null; hi: number | null }
