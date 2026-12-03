@@ -42,3 +42,14 @@ def test_beta_refusals():
         fit_beta(X, np.r_[1.0, y[1:]])
     with pytest.raises(ValueError, match="collinear"):
         fit_beta(np.column_stack([X, X[:, 1] * 3]), y)
+
+
+def test_beta_column_in_large_units():
+    """x1 in units 1e10 times larger (GDP in dollars): the same fit, its coefficient and SE 1e10 times smaller (a step
+    by finite differences, 1e-6 of a coefficient of 1e-12, once left it unconverged)."""
+    c = REF["cases"]["A_oim"]
+    X, y, _ = _design("A")
+    r = fit_beta(X * np.r_[1, 1e10, 1], y, ame_cols=[1])
+    assert r["ll"] == pytest.approx(c["ll"], abs=1e-10)
+    assert r["b"][1] * 1e10 == pytest.approx(c["b"][1], rel=1e-8)
+    assert np.sqrt(r["V"][1][1]) * 1e10 == pytest.approx(c["se"][1], rel=1e-7)

@@ -1,14 +1,16 @@
 """Beta regression for shares strictly between 0 and 1, as Stata's betareg (R's betareg::betareg): y ~ Beta with mean
 mu = expit(X b) and precision phi (variance mu (1 - mu) / (1 + phi)), ln phi a constant (Stata's default scale
-equation, slink(log)). By maximum likelihood with the analytic gradient (anora.stats.mle.fit_ml); the covariance the
-inverse information (Stata's default, oim), robust or clustered (mle.score_sandwich).
+equation, slink(log)). By Newton's method on the analytic gradient and observed information (finite differences of
+the gradient, as mle.fit_ml takes, cost 2k passes over the data per step with fixed-effect dummies, and their step,
+1e-6 of a coefficient, is no step at all for a coefficient of 1e-12 on GDP in dollars); the covariance the inverse
+information (Stata's default, oim), robust or clustered (mle.score_sandwich).
 """
 from __future__ import annotations
 
 import numpy as np
-from scipy.special import digamma, expit, gammaln
+from scipy.special import digamma, expit, gammaln, polygamma
 
-from anora.stats.mle import fit_ml, full_rank, score_sandwich
+from anora.stats.mle import full_rank, score_sandwich
 
 
 def _parts(theta, X, y, ly, l1y, full=True):
@@ -27,6 +29,29 @@ def _parts(theta, X, y, ly, l1y, full=True):
     if not full:
         return float(ll.sum()), np.r_[X.T @ s_eta, s_phi.sum()]
     return float(ll.sum()), np.column_stack([X * s_eta[:, None], s_phi])
+
+
+def _hess(theta, X, ly, l1y):
+    """The observed Hessian of log L at theta = (b, ln phi). With a = mu phi, c = (1 - mu) phi, w = mu (1 - mu), the
+    scores s_eta and s_phi of _parts and psi1 the trigamma: d2/d eta2 = -phi^2 w^2 (psi1(a) + psi1(c)) + s_eta (1 - 2 mu);
+    d2/d eta d ln phi = s_eta - phi w (a psi1(a) - c psi1(c)); d2/d ln phi2 = s_phi + phi (-mu (a psi1(a) - c psi1(c))
+    - c psi1(c) + phi psi1(phi))."""
+    k = X.shape[1]
+    mu = expit(X @ theta[:k])
+    phi = np.exp(theta[k])
+    a, c, w = mu * phi, (1 - mu) * phi, mu * (1 - mu)
+    p1a, p1c = polygamma(1, a), polygamma(1, c)
+    dmu = (ly - l1y) - (digamma(a) - digamma(c))
+    s_eta = phi * dmu * w
+    s_phi = phi * (mu * dmu + l1y - digamma(c) + digamma(phi))
+    d = a * p1a - c * p1c
+    h_ee = -phi ** 2 * w ** 2 * (p1a + p1c) + s_eta * (1 - 2 * mu)
+    h_el = s_eta - phi * w * d
+    H = np.empty((k + 1, k + 1))
+    H[:k, :k] = (X * h_ee[:, None]).T @ X
+    H[:k, k] = H[k, :k] = X.T @ h_el
+    H[k, k] = float((s_phi + phi * (-mu * d - c * p1c + phi * polygamma(1, phi))).sum())
+    return H
 
 
 def fit_beta(X, y, cl=None, robust: bool = False, ame_cols=()) -> dict:
@@ -48,7 +73,27 @@ def fit_beta(X, y, cl=None, robust: bool = False, ame_cols=()) -> dict:
     m = expit(X @ b0)
     v = float(np.mean((y - m) ** 2 / (m * (1 - m))))
     t = np.r_[b0, np.log(max(1 / max(v, 1e-12) - 1, 0.1))]
-    t, ll, _, H = fit_ml(lambda u: _parts(u, X, y, ly, l1y, full=False), t)
+    ll, g = _parts(t, X, y, ly, l1y, full=False)
+    for _ in range(200):
+        H = _hess(t, X, ly, l1y)
+        try:
+            step = np.linalg.solve(-H, g)
+        except np.linalg.LinAlgError:
+            step = g
+        if not g @ step > 0:                           # not uphill (H not negative definite here): the gradient
+            step = g
+        lam = 1.0
+        while lam > 1e-10:                             # halve until log L does not fall
+            ll1, g1 = _parts(t + lam * step, X, y, ly, l1y, full=False)
+            if ll1 >= ll:
+                break
+            lam /= 2
+        else:
+            break
+        t, ll, g = t + lam * step, ll1, g1
+        if np.abs(lam * step).max() < 1e-11 * (1 + np.abs(t).max()):
+            break
+    H = _hess(t, X, ly, l1y)
     S = _parts(t, X, y, ly, l1y)[1]
     if not np.abs(S.sum(axis=0)).max() <= 1e-4 * max(1.0, np.abs(S).sum() / n):
         raise ValueError("the beta regression did not converge")
