@@ -1401,7 +1401,7 @@ def zip_of(ctx: Context, e: dict, inflate: str = "cons", dist: str = "poisson") 
             "inflate": inflate, "dist": dist, "terms": rows, "pi": r["pi"], "pi_lo": lo, "pi_hi": hi, "zeros": r["zeros"],
             "aic_poisson": -2 * r["ll_poisson"] + 2 * k, "aic": -2 * r["ll"] + 2 * (k + m + (dist == "negbin")),
             "alpha": r.get("alpha"), "se_alpha": r.get("se_alpha"),
-            "aic_nb": None if dist == "poisson" else -2 * r["ll_nb"] + 2 * (k + 1)}
+            "aic_nb": None if r.get("ll_nb") is None else -2 * r["ll_nb"] + 2 * (k + 1)}
 
 
 def negbin_of(ctx: Context, e: dict) -> dict:

@@ -16,6 +16,14 @@ from anora.stats.mle import score_sandwich
 MAX_ITER = 200
 
 
+def _separates(Z, g, cons):
+    """ValueError where an inflation variable separates the excess zeros: some units' share pi = expit(Z g) is 1 to
+    within e^-30, its coefficients running off with flat log L (Stata: convergence not achieved), so no SE is real."""
+    if not cons and np.abs(Z @ g).max() > 30:
+        raise ValueError("a variable separates the excess zeros (every unit with some of its values has a count of 0): "
+                         "the inflation's coefficients run off; drop it from inflate")
+
+
 def _parts(theta, X, y, off, hessian=False, Z=None):
     """The log likelihood, each unit's score (n x (k + m)) and, if asked, the Hessian at theta = (b, g), g the m
     inflation coefficients on Z (None: a constant)."""
@@ -104,9 +112,10 @@ def fit_zip(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
             v, s = _parts(u, X, y, off, Z=Z)
             return -v, -s.sum(axis=0)
         t = minimize(f, t, jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": 5000}).x
-    ll, S, H = _parts(t, X, y, off, hessian=True, Z=Z)
     if (cons and t[-1] < -15) or (not cons and float(expit(Z @ t[k:]).max()) < 1e-6):
         raise ValueError("the share of excess zeros runs to 0: the Poisson zeros are not too many, and Poisson is the fit")
+    _separates(Z, t[k:], cons)                         # before the scores: log(1 - pi) is -inf there
+    ll, S, H = _parts(t, X, y, off, hessian=True, Z=Z)
     if not scores_ok(t):
         raise ValueError("the zero-inflated fit did not converge")
     V = score_sandwich(H, S, cl)
@@ -150,7 +159,8 @@ def fit_zinb(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     (anora.stats.negbin) and the excess zeros it leaves, BFGS with _nb_parts' analytic gradient, then Newton on that
     gradient's central differences (anora.stats.mle.fit_ml); the covariance the same sandwich as fit_zip's
     (mle.score_sandwich: robust n / (n - 1), or clustered G / (G - 1)), over (b, g, ln alpha). Returns fit_zip's keys and alpha, se_alpha (delta method), ll_nb (nbreg's),
-    zeros.predicted_nb. ValueError when there are no zeros, the inflation runs to 0 (nbreg is the fit), alpha runs to
+    zeros.predicted_nb (both absent, None and missing, where nbreg itself refuses: the fit then starts at alpha 0.1).
+    ValueError when there are no zeros, the inflation runs to 0 (nbreg is the fit), alpha runs to
     0 (the zero-inflated Poisson is the fit), no proper maximum, or the fit does not converge."""
     from anora.stats.mle import fit_ml, score_sandwich
     from anora.stats.negbin import fit_nb2
@@ -167,18 +177,22 @@ def fit_zinb(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     obs0 = int((y == 0).sum())
     if obs0 == 0:
         raise ValueError("no unit has a count of 0, so there are no zeros to inflate")
-    nb = fit_nb2(X, y, b0, off)
+    try:
+        nb = fit_nb2(X, y, b0, off)
+    except ValueError:                                 # nbreg's alpha runs to 0, yet the excess zeros may hide one: start at 0.1
+        nb = {"b": b0, "alpha": 0.1, "ll": None}
     a0 = nb["alpha"]
     mun = np.exp(X @ np.asarray(nb["b"]) + off)
     f0nb = (1 + a0 * mun) ** (-1 / a0)
     excess = (obs0 - float(f0nb.sum())) / n
     t = np.r_[nb["b"], logit(min(max(excess, 0.02), 0.9)), np.zeros(m - 1), np.log(a0)]
     t, ll, gr, H = fit_ml(lambda u: _nb_parts(u, X, y, off, Z), t)
-    S = _nb_parts(t, X, y, off, Z)[1]
     if (cons and t[k] < -15) or (not cons and float(expit(Z @ t[k:k + m]).max()) < 1e-6):
         raise ValueError("the share of excess zeros runs to 0: negative binomial's zeros are not too many, and it is the fit")
     if t[-1] < np.log(1e-6):
         raise ValueError("alpha runs to 0: the counts are not overdispersed beyond the excess zeros; zero-inflated Poisson is the fit")
+    _separates(Z, t[k:k + m], cons)                    # before the scores: log(1 - pi) is -inf there
+    S = _nb_parts(t, X, y, off, Z)[1]
     if not np.abs(gr).max() <= 1e-4 * max(1.0, np.abs(S).sum() / n):
         raise ValueError("the zero-inflated negative binomial fit did not converge")
     V = score_sandwich(H, S, cl)
@@ -192,4 +206,4 @@ def fit_zinb(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
             "se_pi": float(pi * (1 - pi) * np.sqrt(max(V[k, k], 0.0))) if cons else None, "ll": ll, "ll_poisson": ll_p,
             "ll_nb": nb["ll"], "alpha": alpha, "se_alpha": alpha * float(np.sqrt(max(V[-1, -1], 0.0))),
             "zeros": {"observed": obs0, "predicted": float((pis + (1 - pis) * f0).sum()),
-                      "predicted_poisson": float(np.exp(-mu0).sum()), "predicted_nb": float(f0nb.sum())}}
+                      "predicted_poisson": float(np.exp(-mu0).sum()), **({} if nb["ll"] is None else {"predicted_nb": float(f0nb.sum())})}}

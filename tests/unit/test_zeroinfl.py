@@ -136,3 +136,29 @@ def test_zinb_refusals():
     nbc = rng.poisson(rng.gamma(2.0, mu / 2)).astype(float)
     with pytest.raises(ValueError, match="excess zeros runs to 0"):
         fit_zinb(X, nbc, [0.5, 0.4])
+
+
+def test_zinb_separated_zeros_and_no_nbreg_start():
+    """inflate(x) where every unit with x > 1 has a count of 0: the inflation's coefficients run off (Stata: not
+    converged), refused rather than reported. Underdispersed counts with excess zeros: nbreg's own alpha runs to 0, and
+    the refusal names the zero-inflated Poisson (not Poisson) as the fit."""
+    from scipy.special import expit
+
+    from anora.stats.zeroinfl import fit_zinb
+    rng = np.random.default_rng(0)
+    n = 600
+    x = rng.normal(size=n)
+    X = np.column_stack([np.ones(n), x])
+    y = rng.poisson(rng.gamma(2.0, np.exp(0.5 + 0.4 * x) / 2)).astype(float)
+    y[(rng.random(n) < 0.2) | (x > 1)] = 0
+    b = sm.GLM(y, X, family=sm.families.Poisson()).fit().params
+    with pytest.raises(ValueError, match="separates the excess zeros"):
+        fit_zinb(X, y, b, Z=X)
+    rng = np.random.default_rng(1)
+    n = 800
+    x = rng.normal(size=n)
+    X = np.column_stack([np.ones(n), x])
+    y = rng.binomial(12, expit(0.2 * x)).astype(float)
+    y[rng.random(n) < 0.08] = 0
+    with pytest.raises(ValueError, match="zero-inflated Poisson is the fit"):
+        fit_zinb(X, y, sm.GLM(y, X, family=sm.families.Poisson()).fit().params)
