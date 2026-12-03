@@ -65,6 +65,7 @@ def safe_filename(name: str) -> str:
 
 
 def detect_format(name: str) -> str:
+    """The table format ("csv", "dta", "xlsx") from the file name; IngestError for anything else."""
     ext = Path(name).suffix.lower()
     if ext not in FORMATS:
         raise IngestError(f"{Path(name).name}: the format {ext or '(no extension)'!r} is not read yet; "
@@ -95,6 +96,8 @@ def dataset_key(name: str) -> str:
 
 
 def check_key(key: str) -> str:
+    """The key, unchanged, when it matches KEY_RE; IngestError otherwise. Keys become file and
+    folder names, so this is what keeps them from reaching outside the project."""
     if not KEY_RE.match(key or ""):
         raise IngestError(f"dataset key {key!r}: use 1 to 64 lower-case letters, digits, '_' or '-', "
                           f"starting with a letter or digit")
@@ -104,6 +107,7 @@ def check_key(key: str) -> str:
 # --------------------------------------------------------------------------- reading
 
 def _decode_utf8(data: bytes, name: str) -> str:
+    """The bytes as UTF-8 text (a UTF-8 BOM dropped); IngestError naming the first bad byte and its line."""
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         raise IngestError(f"{name} is UTF-16 (it starts with a UTF-16 byte-order mark); save it as UTF-8 CSV")
     try:
@@ -172,10 +176,12 @@ def sheet_names(path, name: str | None = None) -> list[str]:
 
 
 def _blank_cell(v) -> bool:
+    """True for None, NaN or a string of only whitespace."""
     return v is None or (isinstance(v, float) and math.isnan(v)) or (isinstance(v, str) and v.strip() == "")
 
 
 def _header_text(v) -> str:
+    """An Excel header cell as a column name; a number header 2020.0 reads "2020", as typed."""
     if _blank_cell(v):
         return ""
     if isinstance(v, float) and v.is_integer():
@@ -184,6 +190,7 @@ def _header_text(v) -> str:
 
 
 def _read_xlsx(path: Path, name: str, sheet: str | None) -> pd.DataFrame:
+    """One sheet as a table (the module docstring's Excel rules); missing cells None."""
     sheets = sheet_names(path, name)
     if not sheets:
         raise IngestError(f"{name} has no sheet")
@@ -208,6 +215,7 @@ def _read_xlsx(path: Path, name: str, sheet: str | None) -> pd.DataFrame:
 
 
 def _check_names(names: list[str], file: str) -> None:
+    """IngestError for an empty column name or a name used twice (either would make a key ambiguous)."""
     if any(n == "" for n in names):
         raise IngestError(f"{file}: column {names.index('') + 1} has no name")
     seen, dup = set(), []
@@ -255,6 +263,7 @@ def preview(df: pd.DataFrame, n: int = 20) -> list[list]:
 # --------------------------------------------------------------------------- pinning the file
 
 def source_key(key: str, role: str = "") -> str:
+    """The dataset file's key in sources.tsv: "dataset:<key>", or "dataset:<key>:<role>"."""
     return proj.DATASET_SOURCE_PREFIX + key + (f":{role}" if role else "")
 
 
@@ -281,6 +290,7 @@ def register_source(project: proj.Project, key: str, path, filename: str | None 
         if other.is_file() and other.name != dest.name:
             other.unlink()
     rows = proj.read_sources(project) if project.sources_path.is_file() else []
+    # The same bytes added again keep their first `fetched` date, so sources.tsv only changes when the file does.
     prev = next((s for s in rows if s.key == source_key(key, role)), None)
     row = SourceFile(key=source_key(key, role), url="", path=dest, sha256=digest,
                      fetched=prev.fetched if prev is not None and prev.sha256 == digest

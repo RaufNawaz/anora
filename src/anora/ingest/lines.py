@@ -125,10 +125,13 @@ def parse_measures(items) -> list[str]:
 
 
 def _buffers(measures: list[str]) -> list[float]:
+    """The buffer distances (km) among the parsed measures."""
     return [float(m.split(":", 1)[1]) for m in measures if m.startswith("buffer:")]
 
 
 def column_names(key: str, measures: list[str]) -> dict[str, list[str]]:
+    """{measure: the layer columns it writes} (the module docstring's names); "-" in the key and
+    "." in a buffer distance become "_" and "p", so every name is a valid identifier."""
     k = key.replace("-", "_")
     out = {}
     for m in measures:
@@ -142,6 +145,7 @@ def column_names(key: str, measures: list[str]) -> dict[str, list[str]]:
 
 
 def read_lines(path, name: str | None = None, layer: str | None = None) -> gpd.GeoDataFrame:
+    """A line file as GDAL (pyogrio) reads it; FormatError naming the file when it cannot."""
     name = name or Path(path).name
     try:
         return gpd.read_file(path, layer=layer or None)
@@ -163,6 +167,7 @@ def _population(project: proj.Project, spec: str) -> tuple[rc.Recipe, str]:
 # --------------------------------------------------------------------------- the import
 
 def _method(r: rc.Recipe, measure: str, name: str, population: str) -> str:
+    """The codebook's `method` sentence for column `name` of `measure`."""
     o = r.options
     what = f"the lines of {r.file}" + (f" with {o['filter_column']} in {{{', '.join(o['filter_values'])}}}"
                                        if o["filter_column"] else "")
@@ -230,6 +235,7 @@ def add_lines(project: proj.Project, path, *, key: str, measures=None, filter: s
 
 
 def replay(project: proj.Project, r: rc.Recipe) -> rc.ImportResult:
+    """Rebuild the dataset from its recipe and pinned file (IngestError when missing or changed)."""
     path = rc.pinned(project, rc.source_path(project, r), r.sha256, f"dataset {r.key}")
     return compute(project, r, read_lines(path, r.file, r.options.get("layer") or None), read_targets(project))
 
@@ -280,6 +286,7 @@ def _lengths(lines: np.ndarray, polys: np.ndarray, bounds: np.ndarray) -> tuple[
     out = shapely.length(lines[il])
     cut = ~inside
     a, p = lines[il[cut]], ip[cut]
+    # Length inside minus half the length on the edge: what lies on a shared edge is split between the sides.
     out[cut] = shapely.length(shapely.intersection(a, polys[p])) - 0.5 * shapely.length(shapely.intersection(a, bounds[p]))
     return il, ip, out
 
@@ -293,6 +300,7 @@ def _buffer_tiles(lines: np.ndarray, metres: float, bounds) -> np.ndarray:
     gx, gy = (a.ravel() for a in np.meshgrid(np.arange(nx), np.arange(ny)))
     tiles = shapely.box(xs[gx], ys[gy], xs[gx + 1], ys[gy + 1])
     it, il = shapely.STRtree(lines).query(tiles, predicate="dwithin", distance=metres)
+    # Group the lines near each tile, buffer each group as one MultiLineString, and clip it to the tile.
     order = np.argsort(it, kind="stable")
     it, il = it[order], il[order]
     used, group = np.unique(it, return_inverse=True)
@@ -310,7 +318,7 @@ def _points(project: proj.Project, targets: Targets) -> list[np.ndarray]:
     out = []
     for ts in targets.sets:
         if ts.name == HEX:
-            ll = np.array([h3.cell_to_latlng(c) for c in ts.ids]).reshape(-1, 2)
+            ll = np.array([h3.cell_to_latlng(c) for c in ts.ids]).reshape(-1, 2)   # (lat, lng) rows
             out.append(gpd.GeoSeries(shapely.points(ll[:, 1], ll[:, 0]), crs=4326).to_crs(targets.crs).to_numpy())
         else:
             u = units[units["level"] == ts.name]
@@ -327,10 +335,13 @@ def _scale_error(points_m: list[np.ndarray], crs: str) -> float:
 
 
 def _rows(idx) -> str:
+    """0-based feature indices as the 1-based row numbers a person reads, listed."""
     return _listed([str(i + 1) for i in idx])
 
 
 def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, targets: Targets) -> rc.ImportResult:
+    """Run the checks and, when none FAILs, measure every requested measure on every target set;
+    writes the checks and the layer through `finish`."""
     o = r.options
     measures = list(o["measures"])
     checks = [_row("rows_read", f"{_n(len(gdf), 'feature')} read from {r.file}"
@@ -354,8 +365,9 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, targets:
         checks.append(_row("filter", f"{_n(int(keep.sum()), 'feature')} of {len(gdf):,} with {o['filter_column']} in "
                            f"{{{', '.join(o['filter_values'])}}}", "the filter recorded in the recipe", PASS))
     length = np.where(empty, 0.0, shapely.length(geoms))
-    bad = np.flatnonzero(keep & (empty | (length == 0)))       # what is left out (a degenerate part of a longer
-    checks.append(_row("empty", f"{_n(len(bad), 'feature')} empty or zero-length"  # line is dropped, the rest measured)
+    # What is left out: whole features only (a degenerate part of a longer line is dropped, the rest measured).
+    bad = np.flatnonzero(keep & (empty | (length == 0)))
+    checks.append(_row("empty", f"{_n(len(bad), 'feature')} empty or zero-length"
                        + (f": rows {_rows(bad)}" if len(bad) else ""), "they hold no length and are left out",
                        WARN if len(bad) else PASS, " ".join(str(i + 1) for i in bad)))
     use = np.flatnonzero(keep & ~empty & (length > 0))
@@ -470,6 +482,7 @@ def _weigher(project: proj.Project, spec: str, targets: Targets, sets_m: list[np
                            FAIL if neg else PASS))
 
         def weigh(k, pieces, it):
+            """Raster people in the pieces, summed per unit, and in each whole unit of set k."""
             n = len(sets_m[k])
             fx = raster.zonal(projected(pieces, targets.crs, crs), x, valid, t)["fx"]
             return np.bincount(it, weights=fx, minlength=n), whole[k]["fx"]
@@ -495,6 +508,7 @@ def _weigher(project: proj.Project, spec: str, targets: Targets, sets_m: list[np
     density = people / shapely.area(sets_m[j])
 
     def weigh(k, pieces, it):
+        """People in the pieces and in each unit of set k, from level j's density (people per m²)."""
         n = len(sets_m[k])
         ia, ij, a = intersection_areas(pieces, sets_m[j])
         ib, ij2, a2 = intersection_areas(sets_m[k], sets_m[j])

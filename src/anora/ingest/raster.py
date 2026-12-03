@@ -62,10 +62,12 @@ MAX_CELLS = 2**26
 
 
 def value_column(key: str, stat: str) -> str:
+    """The layer's column for dataset `key`: "<key>_<stat>", with "-" made "_"."""
     return f"{key.replace('-', '_')}_{stat}"
 
 
 def _open(path: Path, name: str):
+    """rasterio.open, with a read failure turned into a FormatError naming the file."""
     import rasterio
     try:
         return rasterio.open(path)
@@ -84,6 +86,7 @@ def describe_raster(path, name: str | None = None) -> dict:
 
 
 def _resolution(src) -> str:
+    """The cell size as the codebook words it: "15-arc-second" for degrees, "100 m" otherwise."""
     a, e = abs(src.transform.a), abs(src.transform.e)
     if src.crs is not None and src.crs.is_geographic:
         sa, se = a * 3600, e * 3600
@@ -94,6 +97,7 @@ def _resolution(src) -> str:
 
 
 def _same_grid(a, b) -> str | None:
+    """Why raster b is not on raster a's grid (CRS, transform, size), or None when it is."""
     if a.crs != b.crs:
         return f"CRS {b.crs} is not {a.crs}"
     if a.transform != b.transform or (a.width, a.height) != (b.width, b.height):
@@ -155,6 +159,7 @@ def add_raster(project: proj.Project, path, *, key: str, stat: str = "mean", ban
 
 
 def replay(project: proj.Project, r: rc.Recipe) -> rc.ImportResult:
+    """Rebuild the dataset after checking its pinned files still match the recipe's SHA-256."""
     rc.pinned(project, rc.source_path(project, r), r.sha256, f"dataset {r.key}")
     if r.options.get("weights_file"):
         rc.pinned(project, rc.role_path(project, r, "weights"), r.options["weights_sha256"], f"dataset {r.key} (weights)")
@@ -178,6 +183,7 @@ def _split(lo_a, hi_a, a0, a1, b0, b1):
     (segment index, k, a and b at the piece's start and end, in the segment's direction)."""
     k0 = np.floor(lo_a).astype(np.int64)
     n = np.maximum(np.ceil(hi_a).astype(np.int64) - k0, 1)
+    # Vectorised ragged expansion: segment i repeated n[i] times, k running k0[i], k0[i] + 1, ...
     seg = np.repeat(np.arange(len(a0)), n)
     k = k0[seg] + (np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n))
     a0s, a1s, b0s, b1s = a0[seg], a1[seg], b0[seg], b1[seg]
@@ -208,7 +214,7 @@ def coverage(geoms_px: np.ndarray):
     polys = shapely.orient_polygons(polys)                       # exterior anticlockwise, holes clockwise
     rings, ring_poly = shapely.get_rings(polys, return_index=True)
     xy, ring_of = shapely.get_coordinates(rings, return_index=True)
-    same = ring_of[1:] == ring_of[:-1]
+    same = ring_of[1:] == ring_of[:-1]                           # consecutive vertices of one ring: an edge
     u0, v0, u1, v1 = xy[:-1, 0][same], xy[:-1, 1][same], xy[1:, 0][same], xy[1:, 1][same]
     edge_poly = owner[ring_poly[ring_of[:-1][same]]]
     flat = v0 != v1                                              # a horizontal edge adds nothing
@@ -244,6 +250,7 @@ def coverage(geoms_px: np.ndarray):
 
 
 def _to_pixels(geoms: np.ndarray, t) -> np.ndarray:
+    """Geometry moved from the grid's CRS into pixel coordinates (column, row) by the inverse affine `t`."""
     inv = ~t
     return shapely.transform(np.asarray(geoms, dtype=object),
                              lambda xy: np.column_stack([inv.a * xy[:, 0] + inv.b * xy[:, 1] + inv.c,
@@ -283,6 +290,7 @@ def zonal(geoms: np.ndarray, values: np.ndarray, valid: np.ndarray, t, weights: 
             terms["wneg"] = (valid & (weights < 0)).astype(float)
     for name, a in terms.items():
         out[name] += np.bincount(cp, weights=cs * a[cr, cc], minlength=n)
+        # Row prefix sums: a run of whole cells [c0, c1) adds prefix[c1] - prefix[c0] in O(1).
         prefix = np.zeros((h, w_ + 1))
         np.cumsum(a, axis=1, out=prefix[:, 1:])
         out[name] += np.bincount(rp, weights=rs * (prefix[rr, c1] - prefix[rr, c0]), minlength=n)
@@ -302,6 +310,7 @@ def _window(src, bounds):
 
 
 def _read(src, band: int, win):
+    """(the band's cells in the window as float64, True where a cell holds data: not NaN, not nodata)."""
     a = src.read(band, window=win).astype(np.float64)
     valid = ~np.isnan(a)
     if src.nodata is not None and not (isinstance(src.nodata, float) and math.isnan(src.nodata)):
@@ -337,6 +346,8 @@ def _zonal_bands(src, wsrc, band: int, win, sets: list[np.ndarray]) -> list[dict
 
 
 def compute(project: proj.Project, r: rc.Recipe, targets: Targets) -> rc.ImportResult:
+    """Run the checks and, when none FAILs, the zonal statistic of every target set; writes the
+    checks and the layer through `finish`."""
     import rasterio
     o = r.options
     band = int(o["band"])

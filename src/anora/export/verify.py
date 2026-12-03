@@ -46,6 +46,7 @@ EXT = {"stata": "do", "r": "R", "python": "py"}
 NAME = {"stata": "Stata", "r": "R", "python": "Python"}
 SECTIONS = ("Data availability and provenance statements", "Computational requirements", "Description of programs",
             "Instructions to replicators", "List of tables and results")
+# A sha256sum line: digest, a space, then " " (text mode) or "*" (binary mode), then the path.
 _LINE = re.compile(r"([0-9a-f]{64}) [ *](.+)")
 
 
@@ -54,12 +55,14 @@ class VerifyError(Exception):
 
 
 def _row(check: str, result: str, detail: str) -> dict:
+    """One line of the report: the check's name, PASS/FAIL/WARN/SKIP, and what was found."""
     return {"check": check, "result": result, "detail": detail}
 
 
 # ---- the manifest (written by build_package) -------------------------------------------------------
 
 def sha256(path: Path) -> str:
+    """The file's SHA-256 in hex, read 1 MiB at a time."""
     h = hashlib.sha256()
     with path.open("rb") as f:
         for b in iter(lambda: f.read(1 << 20), b""):
@@ -77,19 +80,20 @@ def write_manifest(folder) -> Path:
 
 
 def check_files(root: Path) -> dict:
+    """The files check: every listed file present and unchanged, and no file the manifest does not list."""
     path = root / MANIFEST
     if not path.is_file():
         return _row("files", "WARN", f"no {MANIFEST}: a package written before it existed; no file is checked")
     listed, bad = {}, []
     for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        m = _LINE.fullmatch(line.rstrip("\r"))
+        m = _LINE.fullmatch(line.rstrip("\r"))   # a manifest edited on Windows may have gained CRLF
         if m is None:
             bad.append(f"line {i} of {MANIFEST} is not `<sha256>  <path>`")
         else:
             listed[m.group(2)] = m.group(1)
     for rel, want in sorted(listed.items()):
         f = root / rel
-        if ".." in Path(rel).parts or not f.is_file():
+        if ".." in Path(rel).parts or not f.is_file():   # a listed path never reaches outside the package
             bad.append(f"{rel}: missing")
         elif sha256(f) != want:
             bad.append(f"{rel}: changed (SHA-256 {sha256(f)[:12]}…, listed {want[:12]}…)")
@@ -104,6 +108,7 @@ def check_files(root: Path) -> dict:
 # ---- README, sources, chain, plan -------------------------------------------------------------------
 
 def _section(text: str, heading: str) -> list[str]:
+    """The non-blank lines under the Markdown heading `heading` (any level), up to the next heading."""
     out, on = [], False
     for line in text.splitlines():
         if line.startswith("#"):
@@ -114,6 +119,7 @@ def _section(text: str, heading: str) -> list[str]:
 
 
 def check_readme(root: Path) -> list[dict]:
+    """The readme check (its sections) and, read from the README itself, the not-recorded and sources rows."""
     path = root / "README.md"
     if not path.is_file():
         return [_row("readme", "FAIL", "no README.md")]
@@ -134,6 +140,7 @@ def check_readme(root: Path) -> list[dict]:
 
 
 def check_chain(root: Path, anchor: str | None) -> dict:
+    """The chain check: results/log.jsonl's hash chain, and its last hash against `anchor` when given."""
     path = root / "results" / "log.jsonl"
     if not path.is_file():
         return _row("chain", "SKIP", "no results/log.jsonl (the package was written without results)")
@@ -142,6 +149,8 @@ def check_chain(root: Path, anchor: str | None) -> dict:
 
 
 def check_plan(root: Path) -> dict | None:
+    """The plan check: results/plan.toml hashes to the last sealed or amended plan in the log; None
+    when the package has no plan."""
     path = root / "results" / "plan.toml"
     if not path.is_file():
         return None
@@ -154,7 +163,7 @@ def check_plan(root: Path) -> dict | None:
     ev = [o for o in ev if o.get("type") == "event" and o.get("event") in prereg.SEALS]
     if not ev:
         return _row("plan", "WARN", "results/plan.toml is a draft: the log holds no seal")
-    h = prereg.plan_sha256(plan)
+    h = prereg.plan_sha256(plan)   # of the normalised plan, as sealing hashed it, so formatting does not count
     if h != ev[-1]["plan_sha256"]:
         return _row("plan", "FAIL", f"results/plan.toml (SHA-256 {h}) is not the plan the log last sealed or amended "
                     f"({ev[-1]['plan_sha256']})")
@@ -208,6 +217,7 @@ def run_script(script: Path, entry: dict, lang: str, exe, timeout: float) -> dic
 
 
 def check_runs(root: Path, langs, timeout: float) -> list[dict]:
+    """The run checks: one row per language and test that ran, or one SKIP for a language not installed."""
     log = root / "results" / "log.jsonl"
     if not log.is_file():
         return [_row("run", "SKIP", "no results/log.jsonl: nothing to compare the scripts with")]
@@ -257,6 +267,7 @@ def _extract(zp: Path, into: Path) -> None:
                               "GiB; not opened")
         for m in z.infolist():
             p = Path(m.filename)
+            # external_attr's top 4 bits are the Unix file type; 0xA is a symbolic link.
             if p.is_absolute() or ".." in p.parts or m.filename.startswith(("/", "\\")) or (m.external_attr >> 28) == 0xA:
                 raise VerifyError(f"{zp.name} holds {m.filename!r}: a path outside the package or a link; not opened")
         z.extractall(into)
@@ -296,11 +307,13 @@ def verify(package, langs=LANGS, anchor: str | None = None, timeout: float = rl.
 
 
 def to_md(res: dict) -> str:
+    """The report `anora verify --out` writes: counts by result, then one table row per check."""
     n = {k: sum(1 for r in res["rows"] if r["result"] == k) for k in ("PASS", "FAIL", "WARN", "SKIP")}
     L = [f"# Verification of {Path(res['package']).name}", "",
          f"{n['PASS']} passed, {n['FAIL']} failed, {n['WARN']} warnings, {n['SKIP']} skipped. "
          + ("Nothing failed." if res["ok"] else "**Something failed: see below.**"), "",
          "| check | result | what was found |", "|---|---|---|"]
+    # chr(92) is a backslash: a "|" in a detail is escaped so it does not split the Markdown table's cell.
     L += [f"| {r['check']} | {r['result']} | {r['detail'].replace('|', chr(92) + '|')} |" for r in res["rows"]]
     L += ["", ("Written by `anora verify`. It checks the package as it is; it fetches nothing and uploads nothing. An "
               "intact hash chain proves nothing until its last hash matches one recorded outside the package "

@@ -27,10 +27,12 @@ KIND = {"points": "points located in each unit", "raster": "a raster summarised 
 
 
 def _v(x) -> str:
+    """A recorded field as text; "not recorded" when missing or blank."""
     return c.NR if x is None or str(x).strip() == "" else str(x)
 
 
 def _and(xs: list[str]) -> str:
+    """"a", "a and b", "a, b and c"; "none" for an empty list."""
     return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1] if xs else "none"
 
 
@@ -108,6 +110,7 @@ def sentences(pp: c.Paper, ids=None) -> list[tuple[str, str]]:
             mod = cb.get("modelled")
             nat = cb.get("native_level")
             lab = pp.ctx.label(k) if pp.ctx is not None else k
+            # Tests whose unit is finer than the level the variable was measured at (hexagons are finer than any).
             coarse = sorted({str(e["id"]) for e in tests if isinstance(nat, int) and not isinstance(nat, bool) and (
                 e["unit"] == "hex" or (pp.ctx is not None and nat < (pp.ctx.level_of or {}).get(e["unit"], nat)))})
             S.append((f"For {lab}, modelled: {c.NR if mod is None else 'yes' if mod else 'no'}"
@@ -153,11 +156,13 @@ def sentences(pp: c.Paper, ids=None) -> list[tuple[str, str]]:
 
 
 def to_md(S: list[tuple[str, str]]) -> str:
+    """The paragraph in Markdown, then a numbered list of each sentence's file."""
     return ("## Methods\n\n" + " ".join(c.md(s) for s, _ in S) + "\n\nWhere each sentence comes from:\n\n"
             + "\n".join(f"{i}. {c.md(src)}" for i, (_, src) in enumerate(S, 1)) + "\n")
 
 
 def to_tex(S: list[tuple[str, str]], standalone: bool = False) -> str:
+    """The paragraph in LaTeX, one sentence a line with its file as a % comment (LaTeX joins the lines)."""
     body = [r"\section*{Methods}", *[f"{c.tex(s)} % {i}: {src}" for i, (s, src) in enumerate(S, 1)]]
     head = ["% Anora: a methods paragraph from recorded choices only; each line's comment names its file."]
     if standalone:
@@ -166,5 +171,6 @@ def to_tex(S: list[tuple[str, str]], standalone: bool = False) -> str:
 
 
 def render(pp: c.Paper, fmt: str, ids=None, standalone: bool = False) -> str:
+    """The methods paragraph as "md", else LaTeX."""
     S = sentences(pp, ids)
     return to_md(S) if fmt == "md" else to_tex(S, standalone)

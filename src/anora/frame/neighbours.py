@@ -20,6 +20,8 @@ ISLAND_COLUMNS = ["level", "unit_id"]
 
 
 def _pairs_one_level(ids: np.ndarray, geoms: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(unit_id, neighbour_id) arrays of every intersecting pair at one level, self-pairs dropped."""
+    # Repaired copies only: `intersects` on an invalid polygon can raise or miss a touch.
     bad = ~shapely.is_valid(geoms)
     if bad.any():
         geoms = geoms.copy()

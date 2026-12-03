@@ -13,10 +13,13 @@ from xml.sax.saxutils import escape
 from anora.paper import common as c
 
 FORMATS = ("svg", "csv")
+# SVG layout in px: row height, right/top/bottom margins, plot width (the left margin fits the labels).
 ROW, RIGHT, TOP, BOTTOM, PLOT = 28, 24, 16, 80, 440
 
 
 def rows(pp: c.Paper, ids) -> list[dict]:
+    """One dict per test and explanatory variable: the logged estimate, CI bounds and SE; tests that
+    did not run add no row. PaperError when nothing is left to plot."""
     out = []
     for e in c.chosen(pp, ids):
         y = c.name(pp, e["spec"]["y"]["key"], e["spec"]["y"]["tf"])
@@ -30,10 +33,12 @@ def rows(pp: c.Paper, ids) -> list[dict]:
 
 
 def _ok(v) -> bool:
+    """True for a finite number (a missing or infinite bound is not drawn)."""
     return v is not None and isinstance(v, (int, float)) and math.isfinite(v)
 
 
 def _ticks(lo: float, hi: float, n: int = 6) -> list[float]:
+    """At most about `n` axis ticks on [lo, hi], at a 1, 2 or 5 times a power of ten step."""
     span = hi - lo or 1.0
     mag = 10 ** math.floor(math.log10(span / n))
     step = next((m * mag for m in (1, 2, 5, 10) if span / (m * mag) <= n), 10 * mag)
@@ -45,6 +50,8 @@ def _ticks(lo: float, hi: float, n: int = 6) -> list[float]:
 
 
 def to_svg(R: list[dict]) -> str:
+    """The rows as an SVG figure: a dot per estimate, a line per interval, a reference line at 0."""
+    # 0 is always in range so the reference line is drawn.
     vals = [v for r in R for v in (r["b"], r["lo"], r["hi"]) if _ok(v)] + [0.0]
     lo, hi = min(vals), max(vals)
     pad = (hi - lo or 1.0) * 0.06
@@ -79,6 +86,7 @@ def to_svg(R: list[dict]) -> str:
 
 
 def to_csv(R: list[dict]) -> str:
+    """The rows' numbers as CSV (LF line endings), unrounded."""
     buf = io.StringIO()
     w = csv.DictWriter(buf, ["test", "outcome", "term", "model", "b", "lo", "hi", "se"], lineterminator="\n")
     w.writeheader()
@@ -87,5 +95,6 @@ def to_csv(R: list[dict]) -> str:
 
 
 def render(pp: c.Paper, ids, fmt: str) -> str:
+    """The plot of tests `ids` as "svg", else CSV."""
     R = rows(pp, ids)
     return to_svg(R) if fmt == "svg" else to_csv(R)

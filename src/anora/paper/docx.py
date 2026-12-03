@@ -40,6 +40,7 @@ DOC_RELS = (HEAD + f'<Relationships xmlns="{PKG}"><Relationship Id="rId1" Type="
 
 
 def _style(sid: str, name: str, size: int, bold: bool = False, after: int = 120, based: str = "Normal") -> str:
+    """A paragraph style; `size` in half-points (22 = 11 pt), `after` the space below in twentieths of a point."""
     b = "<w:b/>" if bold else ""
     return (f'<w:style w:type="paragraph" w:styleId="{sid}"><w:name w:val="{name}"/><w:basedOn w:val="{based}"/>'
             f'<w:qFormat/><w:pPr><w:spacing w:before="0" w:after="{after}"/></w:pPr>'
@@ -61,12 +62,14 @@ STYLES = (HEAD + f'<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr>'
 
 
 def _run(text: str) -> str:
+    """One run of plain text, spaces kept (xml:space="preserve")."""
     # XML 1.0 has no place for most control characters, even escaped; a user's statement could hold one.
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(text))
     return f'<w:r><w:t xml:space="preserve">{escape(text)}</w:t></w:r>'
 
 
 def _para(text: str, style: str, jc: str | None = None) -> str:
+    """A paragraph of one run in `style`; `jc` its justification ("center"), None for the style's."""
     j = f'<w:jc w:val="{jc}"/>' if jc else ""
     return f'<w:p><w:pPr><w:pStyle w:val="{style}"/>{j}</w:pPr>{_run(text)}</w:p>'
 
@@ -101,6 +104,7 @@ def _table(rows: list, head: int, width: int) -> str:
 
 
 def document_xml(blocks: list, landscape: bool = False) -> str:
+    """word/document.xml for the blocks (the module docstring's shapes), on A4."""
     w, h = PAGE[landscape]
     style = {"title": "Title", "heading": "Heading1", "para": "Normal", "note": "Note"}
     parts = []
@@ -117,12 +121,14 @@ def document_xml(blocks: list, landscape: bool = False) -> str:
 
 
 def docx(blocks: list, landscape: bool = False) -> bytes:
+    """The .docx file's bytes; the same blocks always give the same bytes."""
     parts = {"[Content_Types].xml": CONTENT_TYPES, "_rels/.rels": RELS,
              "word/_rels/document.xml.rels": DOC_RELS, "word/document.xml": document_xml(blocks, landscape),
              "word/styles.xml": STYLES}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for path, text in parts.items():
+            # 1980-01-01, zip's earliest date: a fixed timestamp keeps the bytes reproducible.
             z.writestr(zipfile.ZipInfo(path, (1980, 1, 1, 0, 0, 0)), text.encode("utf-8"),
                        compress_type=zipfile.ZIP_DEFLATED)
     return buf.getvalue()

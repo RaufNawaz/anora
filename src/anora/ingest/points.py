@@ -71,10 +71,12 @@ QUAD_SEGS = 32          # segments per quarter circle of a disc (its area is 0.9
 
 
 def count_column(key: str) -> str:
+    """The layer's count column for dataset `key`: "n_<key>", with "-" made "_"."""
     return "n_" + key.replace("-", "_")
 
 
 def _method(r: rc.Recipe, res: int) -> str:
+    """The codebook's `method` sentence for the count (and the value column, which reuses it)."""
     o = r.options
     where = f"the points of {r.file} (latitude {o['lat_column']!r}, longitude {o['lon_column']!r})"
     if o["displacement"] == "dhs":
@@ -131,11 +133,13 @@ def add_points(project: proj.Project, path, *, key: str, lat: str, lon: str, fil
 
 
 def replay(project: proj.Project, r: rc.Recipe) -> rc.ImportResult:
+    """Rebuild the dataset from its recipe and pinned file (IngestError when missing or changed)."""
     path = rc.pinned(project, rc.source_path(project, r), r.sha256, f"dataset {r.key}")
     return compute(project, r, read_table(path, r.format, r.file, r.sheet or None), read_targets(project))
 
 
 def _rows(idx) -> str:
+    """0-based row indices as the 1-based row numbers a person reads, listed."""
     return _listed([str(i + 1) for i in idx])
 
 
@@ -155,7 +159,7 @@ def disc_shares(points_m: np.ndarray, kinds: list[str], outline_m, sets_m: list[
     shapely.prepare(outline_m)
     cut = ~shapely.contains_properly(outline_m, discs)
     discs[cut] = shapely.intersection(discs[cut], outline_m)
-    norm = shapely.area(discs)
+    norm = shapely.area(discs)   # each disc's area after the cut, so its shares sum to its weight
     out = []
     for geoms in sets_m:
         ia, it, area = intersection_areas(discs, geoms)
@@ -169,7 +173,7 @@ def _first_holder(points_m: np.ndarray, geoms: np.ndarray) -> np.ndarray:
     out = np.full(len(points_m), -1)
     if len(points_m) and len(geoms):
         ip, ig = shapely.STRtree(geoms).query(points_m, predicate="intersects")
-        order = np.lexsort((ig, ip))
+        order = np.lexsort((ig, ip))   # by point, then by unit index, so the first per point is kept
         ip, ig = ip[order], ig[order]
         first = np.r_[True, ip[1:] != ip[:-1]] if len(ip) else np.zeros(0, bool)
         out[ip[first]] = ig[first]
@@ -177,6 +181,8 @@ def _first_holder(points_m: np.ndarray, geoms: np.ndarray) -> np.ndarray:
 
 
 def compute(project: proj.Project, r: rc.Recipe, df: pd.DataFrame, targets: Targets) -> rc.ImportResult:
+    """Run the checks and, when none FAILs, count the points (and sum or average the value column)
+    into every target set; writes the checks and the layer through `finish`."""
     o = r.options
     checks = [_row("rows_read", f"{_n(len(df), 'row')} read from {r.file}" + (f", sheet {r.sheet!r}" if r.sheet else ""),
                    f"SHA-256 {r.sha256}", PASS)]
@@ -253,6 +259,7 @@ def compute(project: proj.Project, r: rc.Recipe, df: pd.DataFrame, targets: Targ
         if o["displacement"] == "dhs":
             ip, it, w = shares[k]
         elif ts.name == HEX:
+            # Hexagons by H3's own point-in-cell rule, not the projected polygons, so it matches h3 tools.
             index = {c: j for j, c in enumerate(ts.ids)}
             holder = np.array([index.get(h3.latlng_to_cell(float(lat[i]), float(lon[i]), targets.h3_res), -1)
                                for i in use], dtype=int)

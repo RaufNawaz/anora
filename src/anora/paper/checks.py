@@ -34,9 +34,11 @@ def build(pp: c.Paper, ids) -> dict:
             raise c.PaperError(f"test #{e['id']}: {err}") from None
 
     def p(t):
+        """A check's p as the table prints it; "" when the check was not computed."""
         return "" if t is None else c.pnum(t["p"])
 
     def vif(d):
+        """The largest VIF; "collinear" when any is undefined (a variable is a combination of the others)."""
         v = [t["vif"] for t in d["terms"]]
         return "collinear" if any(x is None for x in v) else c.num(max(v)) if v else ""
 
@@ -61,6 +63,7 @@ def build(pp: c.Paper, ids) -> dict:
 
 
 def render(pp: c.Paper, ids, fmt: str, standalone: bool = False):
+    """The table in `fmt`, through tables' writers; the LaTeX comment line says it is from the data."""
     t = build(pp, ids)
     if fmt == "tex":
         _, rest = tables.to_tex(t, standalone).split("\n", 1)      # its first line says "from the log"

@@ -36,6 +36,7 @@ SUGGEST_CUTOFF = 0.6
 
 
 def normalise(text) -> str:
+    """A name for comparing: NFKD, accents stripped, case-folded, punctuation and spaces one space."""
     t = unicodedata.normalize("NFKD", str(text))
     t = "".join(c for c in t if not unicodedata.combining(c)).casefold()
     return " ".join(re.sub(r"[\W_]+", " ", t).split())
@@ -60,6 +61,7 @@ class LevelUnits:
 
     @property
     def ids(self) -> list[str]:
+        """The level's unit ids, in the frame's order."""
         return list(self.names)
 
 
@@ -86,16 +88,18 @@ def level_units(units: pd.DataFrame, level: int) -> LevelUnits:
 
 
 def read_level_units(project: proj.Project, level: int) -> LevelUnits:
+    """`level_units` on the project's built frame; ProjectError when none is built."""
     from anora.frame.io import FILES
     path = project.frame_dir / FILES["units"]
     if not path.is_file():
         raise proj.ProjectError(f"no frame has been built in {project.frame_dir}; run `anora frame build` first")
     units = pd.read_parquet(path, columns=["unit_id", "level", "name", "name_alt", "parent_id"])
-    units = units.astype(object).where(units.notna(), None)
+    units = units.astype(object).where(units.notna(), None)   # NaN -> None, as level_units expects
     return level_units(units, level)
 
 
 def _brief(lu: LevelUnits, uid: str, ratio: float) -> dict:
+    """One suggestion as a match row lists it: the unit, its parent's name and the difflib ratio."""
     return {"unit_id": uid, "name": lu.names.get(uid, ""), "parent_name": lu.parent_names.get(uid, ""),
             "ratio": round(ratio, 3)}
 
@@ -110,6 +114,7 @@ def suggest(lu: LevelUnits, key: str, by: str, n: int = SUGGESTIONS, cutoff: flo
     s.set_seq2(target)          # SequenceMatcher caches its second sequence
     for text, uid in choices:
         s.set_seq1(text)
+        # The two quick ratios are upper bounds of ratio(): cheap filters before the full comparison.
         if s.real_quick_ratio() >= cutoff and s.quick_ratio() >= cutoff:
             r = s.ratio()
             if r >= cutoff and r > best.get(uid, 0.0):
@@ -125,6 +130,7 @@ def match_one(lu: LevelUnits, key: str, parent: str, by: str, verdict: dict | No
            "parent_name": "", "suggestions": [], "note": "", "decided": "", "by": ""}
 
     def landed(how: str, uid: str, note: str = "") -> dict:
+        """The row matched to unit `uid` by `how`."""
         return {**row, "how": how, "unit_id": uid, "unit_name": lu.names.get(uid, ""),
                 "parent_name": lu.parent_names.get(uid, ""), "note": note}
 

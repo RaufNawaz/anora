@@ -50,6 +50,7 @@ def projected(geoms: np.ndarray, crs_from, crs_to) -> np.ndarray:
 
 
 def repair(geoms: np.ndarray) -> np.ndarray:
+    """A copy with invalid geometries passed through make_valid; the input is returned when all are valid."""
     bad = ~shapely.is_valid(geoms)
     if bad.any():
         geoms = geoms.copy()
@@ -59,6 +60,8 @@ def repair(geoms: np.ndarray) -> np.ndarray:
 
 @dataclass
 class TargetSet:
+    """One level's units, or the hexagons: what a dataset's values are placed on."""
+
     name: int | str              # a level number, or HEX
     label: str                   # "district (level 2)", "hexagons (H3 resolution 5)"
     ids: np.ndarray              # str
@@ -67,6 +70,8 @@ class TargetSet:
 
 @dataclass
 class Targets:
+    """Every target set of the frame (levels coarsest first, then HEX), with projected copies cached."""
+
     crs: str                     # the frame's equal-area projection
     h3_res: int
     sets: list[TargetSet]
@@ -92,6 +97,7 @@ class Targets:
 
 
 def read_targets(project: proj.Project) -> Targets:
+    """The built frame's units and hexagons as Targets; ProjectError when no frame is built."""
     fd = project.frame_dir
     if not (fd / FILES["units"]).is_file():
         raise proj.ProjectError(f"no frame has been built in {fd}; run `anora frame build` first")
@@ -117,7 +123,7 @@ def intersection_pieces(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.nd
         return np.zeros(0, int), np.zeros(0, int), np.zeros(0, dtype=object)
     tree = shapely.STRtree(b)
     ia, ib = tree.query(a, predicate="intersects")
-    shapely.prepare(b)
+    shapely.prepare(b)   # speeds up the many contains_properly tests against the same b
     inside = shapely.contains_properly(b[ib], a[ia])
     geoms = a[ia].copy()
     rest = ~inside
@@ -134,6 +140,7 @@ def intersection_areas(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.nda
 
 
 def _same(a: float, b: float) -> bool:
+    """Equal within SAME_VALUE_RTOL; two NaNs count as the same (both levels gave no value)."""
     if math.isnan(a) or math.isnan(b):
         return math.isnan(a) and math.isnan(b)
     return abs(a - b) <= SAME_VALUE_RTOL * max(abs(a), abs(b))
@@ -166,7 +173,7 @@ def finish(project: proj.Project, r: Recipe, checks: list[dict],
         out = pd.DataFrame({"unit_id": pd.Series(list(rows), dtype=object),
                             **{c: np.array([rows[u][c] for u in rows], dtype=float) for c in names}})
         lp.parent.mkdir(parents=True, exist_ok=True)
-        tmp = lp.with_name(lp.name + ".part")
+        tmp = lp.with_name(lp.name + ".part")   # write then rename: a reader never sees half a layer
         out.to_parquet(tmp, index=False)
         os.replace(tmp, lp)
         layer = lp

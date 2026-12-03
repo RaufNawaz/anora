@@ -32,6 +32,7 @@ def build(pp: c.Paper, ids, corr: bool = False) -> dict:
     d = cj_data(pp.ctx, s, s["unit"])
     if "error" in d:
         raise c.PaperError(f"test #{e['id']} cannot be refitted: {d['error']}")
+    # (role, spec variable, values); d["X"][0] is the intercept column, so variables start at 1.
     cols = [("Outcome", s["y"], d["y"])] + [
         (role, v, d["X"][1 + j]) for j, (role, v) in enumerate([("Explanatory", v) for v in s["x"]]
                                                                + [("Control", v) for v in s["c"]])]
@@ -52,6 +53,7 @@ def build(pp: c.Paper, ids, corr: bool = False) -> dict:
 
 
 def _corr(pp: c.Paper, e: dict, n: int, units: str, cols) -> dict:
+    """The correlation table of `build` (corr=True): lower triangle, "—" for a constant variable."""
     A = np.column_stack([np.asarray(vals, dtype=np.float64) for _, _, vals in cols])
     sd = A.std(axis=0)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -59,6 +61,7 @@ def _corr(pp: c.Paper, e: dict, n: int, units: str, cols) -> dict:
     m = len(cols)
 
     def cell(i, j):
+        """Row i, column j: blank above the diagonal, 1 on it, r below it."""
         if j > i:
             return ""
         if j == i:
@@ -77,6 +80,7 @@ def _corr(pp: c.Paper, e: dict, n: int, units: str, cols) -> dict:
 
 
 def render(pp: c.Paper, ids, fmt: str, standalone: bool = False, corr: bool = False):
+    """The table in `fmt`, through tables' writers; the LaTeX comment line says it is from the data."""
     t = build(pp, ids, corr)
     if fmt == "tex":
         _, rest = tables.to_tex(t, standalone).split("\n", 1)      # its first line says "from the log"
