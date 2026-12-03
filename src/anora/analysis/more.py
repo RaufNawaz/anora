@@ -57,6 +57,7 @@ from anora.stats.curve import SC_MAX, curve_specs, quick_fit
 from anora.stats.design import cj_data, cluster_of
 from anora.stats.diagnostics import diagnostics, dispersion
 from anora.stats.dominance import lmg
+from anora.stats.gamma import fit_gamma
 from anora.stats.gwr import gwr
 from anora.stats.huber import fit_huber
 from anora.stats.hurdle import fit_truncated_poisson
@@ -1403,6 +1404,32 @@ def huber_of(ctx: Context, e: dict) -> dict:
            for i in np.argsort(w, kind="stable")[:HUBER_LOW] if w[i] < 1]
     return {"id": e["id"], "unit": s["unit"], "n": len(idx), "singletons": n - len(idx), "fe": bool(d.get("nFe")),
             "se": s.get("se"), "terms": rows, "scale": r["scale"], "down": int((w < 1).sum()), "low": low}
+
+
+def gamma_of(ctx: Context, e: dict) -> dict:
+    """An OLS test of an outcome above 0 refitted as a gamma GLM with a log link (anora.stats.gamma; Stata's glm,
+    family(gamma) link(log), R's glm(family = Gamma("log"))) with its variables, fixed effects (as dummies) and kind
+    of standard errors (classical: Stata's default, the observed information times Pearson's dispersion): each term's
+    OLS coefficient beside the gamma's, exp(b) (the ratio of the expected outcome per unit of the variable) and the
+    average slope of the expected outcome (margins, dydx(x)) with its delta-method SE, comparable to OLS's; phi,
+    Pearson's dispersion (the squared coefficient of variation the model assumes for every unit). Not logged.
+    ValueError for a Poisson test, an outcome not above 0, collinear columns or one cluster."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the gamma refit is of an OLS test; this test is Poisson")
+    d, _, _, b, V = _refit(ctx, s)
+    n = d["n"]
+    X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
+    cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    nt = len(terms)
+    r = fit_gamma(X, np.asarray(d["y"], dtype=np.float64)[:n], cl, robust=s.get("se") != "classical",
+                  ame_cols=range(1, 1 + nt))
+    rows = _beside(terms, b, V, np.asarray(r["b"]), np.asarray(r["V"]), "ols")
+    for j, row in enumerate(rows):
+        row.update(ratio=float(np.exp(row["b"])), ame=r["ame"][j], ame_se=r["ame_se"][j])
+    return {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "se": s.get("se"),
+            "clustered": cl is not None, "terms": rows, "phi": r["phi"], "mean": r["mean_mu"]}
 
 
 def zip_of(ctx: Context, e: dict, inflate: str = "cons", dist: str = "poisson") -> dict:

@@ -39,6 +39,8 @@
                                          zip) or negative binomial (zinb), the inflation a constant or on the test's
                                          variables; 422 for a bad inflate or dist
     GET  /api/analyses/{id}/huber        an OLS test refitted by Huber's M-estimator (statsmodels' RLM, rlm)
+    GET  /api/analyses/{id}/gamma        an OLS test of an outcome above 0 refitted as a gamma GLM with a log link
+                                         (Stata's glm, family(gamma) link(log)); 409 for Poisson or y <= 0
     GET  /api/analyses/{id}/weighted?by=key   an OLS test refitted by weighted least squares, each unit weighted
                                          by a variable (regress [aweight=], lm(weights=)); 409 for a bad weight
     GET  /api/analyses/{id}/jackknife    jackknife SEs: CV3 over the test's clusters (summclust; Poisson too) and CR2 (clubSandwich; OLS), else HC3
@@ -445,6 +447,12 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         """An OLS test refitted by weighted least squares, weighted by variable `by`."""
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.weighted_of, by)
+
+    @app.get("/api/analyses/{id_}/gamma")
+    def gamma(id_: str):
+        """An OLS test of an outcome above 0 refitted as a gamma GLM with a log link."""
+        e, ctx = current(id_)
+        return refit(id_, e, ctx, more.gamma_of)
 
     @app.get("/api/analyses/{id_}/huber")
     def huber(id_: str):

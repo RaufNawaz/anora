@@ -213,7 +213,8 @@ def test_lm_tests_for_spatial_dependence(client):
         open_project(root).compare(j, i)
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "boxcox", "wildboot", "avplot", "dfbeta", "predictive", "dispersion",
                  "correlogram", "dominance", "regimes", "mixed", "lincom", "equivalence", "compare", "spline", "quantile", "residual-lisa", "gwr", "joint",
-                 "interaction", "iv", "weighted", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code"):
+                 "interaction", "iv", "weighted", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "gamma", "jackknife", "tobit", "lag",
+                 "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -1351,6 +1352,31 @@ def test_weighted_refit_matches_statsmodels(built, fe):
     flat.tables[s["unit"]].columns["f"] = type(col)([2.0] * len(col)) if not isinstance(col, list) else [2.0] * len(col)
     with pytest.raises(ValueError, match="the test itself"):
         more.weighted_of(flat, {"id": "w", "spec": s}, "f")
+
+
+@pytest.mark.parametrize("fe", [None, sp.TOP_KEY])
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_gamma_refit(built, fe, se):
+    """gamma_of: anora.stats.gamma (checked against Stata in test_gamma) on the test's own design; b as statsmodels'
+    GLM(Gamma(log)); ratio exp(b); a Poisson test or an outcome not above 0 refused."""
+    import statsmodels.api as sm
+
+    from anora.stats.gamma import fit_gamma
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "f", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], fe=fe, se=se)
+    r = more.gamma_of(ctx, {"id": "g", "spec": s})
+    cj = cj_data(ctx, s, s["unit"])
+    X, y = np.column_stack(cj["X"]), np.asarray(cj["y"])
+    f = fit_gamma(X, y, robust=se != "classical", ame_cols=[1])
+    t = r["terms"][0]
+    m = sm.GLM(y, X, family=sm.families.Gamma(sm.families.links.Log())).fit(tol=1e-14)
+    assert t["b"] == pytest.approx(m.params[1], rel=1e-8) and t["se"] == pytest.approx(np.sqrt(f["V"][1][1]))
+    assert t["ratio"] == pytest.approx(np.exp(t["b"])) and (t["ame"], t["ame_se"]) == (f["ame"][0], f["ame_se"][0])
+    assert t["b_ols"] == pytest.approx(sm.OLS(y, X).fit().params[1], rel=1e-9) and r["phi"] == f["phi"] and r["fe"] == bool(fe)
+    with pytest.raises(ValueError, match="Poisson"):
+        more.gamma_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
+    with pytest.raises(ValueError, match="above 0"):
+        more.gamma_of(ctx, {"id": "a", "spec": {**s, "y": {"key": "a", "tf": "none"}}})
 
 
 @pytest.mark.parametrize("fe", [None, sp.TOP_KEY])

@@ -344,6 +344,7 @@ export const api = {
     get<ZeroInflated>(`/api/analyses/${id}/zip?inflate=${inflate}&dist=${dist}`),
   logit: (id: TestId, link: Logit["link"] = "logit") => get<Logit>(`/api/analyses/${id}/logit?link=${link}`),
   huber: (id: TestId) => get<Huber>(`/api/analyses/${id}/huber`),
+  gamma: (id: TestId) => get<Gamma>(`/api/analyses/${id}/gamma`),
   weighted: (id: TestId, by: string) => get<Weighted>(`/api/analyses/${id}/weighted?by=${encodeURIComponent(by)}`),
   jackknife: (id: TestId) => get<Jackknife>(`/api/analyses/${id}/jackknife`),
   tobit: (id: TestId, limits: "lower" | "upper" | "both" = "lower") => get<Tobit>(`/api/analyses/${id}/tobit?limits=${limits}`),
@@ -714,6 +715,11 @@ export interface Weighted {
   terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null }[];
 }
 
+/** GET /api/analyses/{id}/gamma: an OLS test of an outcome above 0 refitted as a gamma GLM with a log link (Stata's glm, family(gamma) link(log)). */
+export interface Gamma {
+  id: TestId; unit: string; n: number; fe: boolean; se: string; clustered: boolean; phi: number; mean: number;
+  terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null; ratio: number; ame: number; ame_se: number }[];
+}
 /** GET /api/analyses/{id}/huber: an OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm). */
 export interface Huber {
   id: TestId; unit: string; n: number; singletons: number; fe: boolean; se: string; scale: number; down: number;

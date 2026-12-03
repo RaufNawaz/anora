@@ -10,7 +10,7 @@
 // places the Part in one of its sections, gated by the model (OLS or Poisson) and the SE choice.
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type BoxCox, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Gamma, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type BoxCox, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -1231,6 +1231,46 @@ export function HuberPart(props: { e: Entry; label: (key: string) => string }) {
         under 1{d.low.length > 0 ? `; the lowest: ${d.low.map((u) => `${u.name} (${fn(u.w, 2)})`).join(", ")}` : ""}.
         OLS standard errors in parentheses are the test’s own ({d.se === "classical" ? "classical" : d.se?.startsWith("cl_") ? "clustered" : "robust"});
         the Huber ones are Huber’s H1, which assume independent errors. A coefficient that moves a lot rests on a few units. Not logged.</p>
+    </>
+  );
+}
+
+/** An OLS test of an outcome above 0 refitted as a gamma GLM with a log link (GET /api/analyses/{id}/gamma; Stata's glm, family(gamma) link(log)). */
+export function GammaPart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<Gamma | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.gamma(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Fitting…" : "Gamma model (a positive outcome whose spread grows with its mean)"}</button></div>;
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Gamma (log)</th><th scope="col">p</th>
+            <th scope="col">Ratio, exp(b)</th><th scope="col">Average slope</th></tr></thead>
+          <tbody>{d.terms.map((t) => (
+            <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+              <td className="num">{fn(t.b_ols, 3)} ({fn(t.se_ols, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
+              <td className="num">{fp(t.p)}</td><td className="num">{fn(t.ratio, 3)}</td><td className="num">{fn(t.ame, 3)} ({fn(t.ame_se, 3)})</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">The test refitted as a gamma model with a log link (as Stata’s glm, family(gamma) link(log)){d.fe ? " with its fixed effects" : ""},
+        standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical (scaled by the dispersion)" : "robust"} as the test’s are:
+        the log of the expected outcome is linear in the variables, and the spread around it grows in proportion to it (a coefficient of variation of
+        {" "}{fn(Math.sqrt(d.phi), 2)}, Pearson’s, the same for every unit). exp(b) is the ratio of the expected outcome per unit of the variable; the
+        average slope, the change in the expected outcome per unit averaged over the {count(d.n)} units (margins, dydx), is comparable to the OLS column.
+        The mean fitted outcome is {fn(d.mean, 3)}. Not logged.</p>
     </>
   );
 }

@@ -9,7 +9,7 @@ import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, typ
 import { capitalise, count, plural } from "./format";
 import type { KindsMap } from "./Crosswalk";
 import { Failure } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, WeightedPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, MixedPart, BoxCoxPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, DfbetaPart, SplinePart, PredictivePart, ComparePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
+import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, GammaPart, WeightedPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, MixedPart, BoxCoxPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, DfbetaPart, SplinePart, PredictivePart, ComparePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
 import { toast } from "./Toasts";
 
 const LANGS: { lang: Lang; name: string }[] = [
@@ -231,6 +231,7 @@ export default function ResultCard(props: {
               {e.spec.model === "poisson" && <HurdlePart e={e} label={label} />}
               {e.spec.model === "ols" && <LogitPart e={e} label={label} />}
               {e.spec.model === "ols" && <HuberPart e={e} label={label} />}
+              {e.spec.model === "ols" && <GammaPart e={e} label={label} />}
               <WeightedPart e={e} vars={v} label={label} />
               {(e.spec.model === "ols" || e.spec.se.startsWith("cl_")) && <JackknifePart e={e} label={label} />}
               {e.spec.model === "ols" && <TobitPart e={e} label={label} />}

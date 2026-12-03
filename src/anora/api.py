@@ -757,6 +757,12 @@ class Project:
         summclust) and CR2 with Bell-McCaffrey df (clubSandwich), else HC3, beside the test's own (GET /api/analyses/{id}/jackknife)."""
         return self._check(id_, "jackknife_of")
 
+    def gamma(self, id_: int | str) -> dict:
+        """An OLS test of an outcome above 0 refitted as a gamma GLM with a log link (Stata's glm, family(gamma)
+        link(log)): coefficients, exp(b) and the average slope of the expected outcome beside OLS's, and Pearson's
+        dispersion (GET /api/analyses/{id}/gamma)."""
+        return self._check(id_, "gamma_of")
+
     def huber(self, id_: int | str) -> dict:
         """An OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm): robust coefficients with H1
         standard errors beside OLS's, and the units downweighted (GET /api/analyses/{id}/huber)."""

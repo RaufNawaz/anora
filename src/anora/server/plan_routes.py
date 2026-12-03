@@ -106,7 +106,7 @@ class Blind:
             return msg.format("every variable at the unit, the planned outcomes among them,")
         if len(parts) == 4 and parts[1] == "analyses" and parts[3] in ("units", "every-unit", "curve", "curve.csv", "lm", "diagnostics",
                                                                    "predictions", "sensitivity", "boxcox", "wildboot", "avplot", "dfbeta", "predictive",
-                                                                   "dispersion", "correlogram", "dominance", "regimes", "mixed", "lincom", "equivalence", "compare", "spline", "joint", "interaction", "iv", "weighted", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code", "quantile", "residual-lisa", "gwr"):
+                                                                   "dispersion", "correlogram", "dominance", "regimes", "mixed", "lincom", "equivalence", "compare", "spline", "joint", "interaction", "iv", "weighted", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "gamma", "jackknife", "tobit", "lag", "lag-code", "quantile", "residual-lisa", "gwr"):
             # /api/analyses/{id}/<view>: these show the data's values, so check the test's own variables.
             key = parse_id(parts[2])
             e = next((x for x in read_log(self.root) if x.get("id") == key), None)
