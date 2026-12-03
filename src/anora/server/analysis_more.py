@@ -35,7 +35,7 @@
     GET  /api/analyses/{id}/zip[?inflate=vars]  a Poisson test refitted as zero-inflated Poisson (Stata's zip),
                                          the inflation a constant or on the test's variables; 422 for a bad inflate
     GET  /api/analyses/{id}/huber        an OLS test refitted by Huber's M-estimator (statsmodels' RLM, rlm)
-    GET  /api/analyses/{id}/jackknife    an OLS test's jackknife SEs: CV3 over its clusters (summclust), else HC3
+    GET  /api/analyses/{id}/jackknife    jackknife SEs: CV3 over the test's clusters (summclust; Poisson too), else HC3
     GET  /api/analyses/{id}/tobit[?limits=lower|upper|both]  an OLS test refitted as Tobit (Stata's tobit,
                                          survreg), censored at the outcome's lowest and/or highest value
     GET  /api/analyses/{id}/lag[?method=ml]   an OLS test refitted as spatial lag and error models (spreg's GM_*, or ML_*)

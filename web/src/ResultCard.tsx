@@ -207,7 +207,7 @@ export default function ResultCard(props: {
               {e.spec.model === "poisson" && <HurdlePart e={e} label={label} />}
               {e.spec.model === "ols" && <LogitPart e={e} label={label} />}
               {e.spec.model === "ols" && <HuberPart e={e} label={label} />}
-              {e.spec.model === "ols" && <JackknifePart e={e} label={label} />}
+              {(e.spec.model === "ols" || e.spec.se.startsWith("cl_")) && <JackknifePart e={e} label={label} />}
               {e.spec.model === "ols" && <TobitPart e={e} label={label} />}
               {e.spec.model === "ols" && <DominancePart e={e} label={label} />}
               {e.spec.model === "ols" && <QuantilePart e={e} label={label} />}

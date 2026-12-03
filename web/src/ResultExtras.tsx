@@ -878,7 +878,7 @@ export function JackknifePart(props: { e: Entry; label: (key: string) => string 
         </table>
       </div>
       <p className="note">{cv3
-        ? `CV3: the coefficients refitted ${count(d.G ?? 0)} times, each time without one cluster, and their spread taken as the standard error (as Stata’s summclust and R’s sandwich::vcovJK; MacKinnon, Nielsen and Webb 2023), p from t with ${d.df} degrees of freedom. It is more reliable than the usual clustered standard error when the clusters are few or of unequal size; the last column shows how far one cluster moves each coefficient.`
+        ? `CV3: the ${d.model === "poisson" ? "Poisson " : ""}coefficients refitted ${count(d.G ?? 0)} times, each time without one cluster, and their spread taken as the standard error (as Stata’s summclust and R’s sandwich::vcovJK; MacKinnon, Nielsen and Webb 2023), p from t with ${d.df} degrees of freedom. It is more reliable than the usual clustered standard error when the clusters are few or of unequal size; the last column shows how far one cluster moves each coefficient.`
         : `HC3: each unit’s residual scaled up by its leverage (as Stata’s vce(hc3)), close to leaving each unit out in turn; p from t with ${d.df} degrees of freedom. It is more reliable than the usual robust standard error in small samples.`}
         {" "}Same coefficients as the test. Not logged.</p>
     </>

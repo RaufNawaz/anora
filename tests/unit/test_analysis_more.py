@@ -850,8 +850,17 @@ def test_jackknife_of_a_test(built, se):
         assert r["kind"] == "HC3" and r["G"] is None and "lo_g" not in t
     else:
         assert r["kind"] == "CV3" and r["G"] == 3 and t["lo_g"] <= t["b"] <= t["hi_g"]
-    with pytest.raises(ValueError, match="Poisson"):
-        more.jackknife_of(ctx, {"id": "p", "spec": {**s, "model": "poisson", "se": "robust", "y": {"key": "value", "tf": "none"}}})
+    sp_ = sp.spec(model="poisson", se="robust", y={"key": "n_shrines", "tf": "none"},
+                  x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[])
+    with pytest.raises(ValueError, match="not clustered"):
+        more.jackknife_of(ctx, {"id": "p", "spec": sp_})
+    sc = {**sp_, "se": "cl_" + sp.TOP_KEY}
+    rp = more.jackknife_of(ctx, {"id": "p", "spec": sc})
+    from anora.stats.jackknife import jackknife_poisson
+    cp = cj_data(ctx, sc, sc["unit"])
+    fp_ = jackknife_poisson(np.column_stack(cp["X"]), np.asarray(cp["y"], dtype=float), None, np.asarray(cp["cl"]))
+    assert rp["model"] == "poisson" and rp["kind"] == "CV3" and rp["df"] == 2
+    assert rp["terms"][0]["se"] == pytest.approx(np.sqrt(fp_["V"][1, 1]), rel=1e-8)
 
 
 @pytest.mark.parametrize("se", ["classical", "hc1", "cl_" + sp.TOP_KEY])

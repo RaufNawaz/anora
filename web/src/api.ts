@@ -625,7 +625,7 @@ export interface Tobit {
 }
 /** GET /api/analyses/{id}/jackknife: an OLS test's jackknife SEs, CV3 over its clusters (summclust) or HC3. */
 export interface Jackknife {
-  id: TestId; unit: string; n: number; fe: boolean; se: string; kind: "CV3" | "HC3"; G: number | null; df: number;
+  id: TestId; unit: string; n: number; fe: boolean; se: string; model: "ols" | "poisson"; kind: "CV3" | "HC3"; G: number | null; df: number;
   terms: { key: string; tf: string; role: "x" | "c"; b: number; se_test: number; se: number; p: number | null; lo_g?: number; hi_g?: number }[];
 }
 /** GET /api/analyses/{id}/huber: an OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm). */
