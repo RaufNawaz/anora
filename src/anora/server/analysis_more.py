@@ -167,6 +167,13 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(409, detail=f"the data changed since test #{id_} was run; run it again first")
         return e, ctx
 
+    def refit(id_: str, e: dict, ctx, f, *args):
+        """f(ctx, e, *args) as JSON, its ValueError a 409 naming the test (the shared tail of the routes below)."""
+        try:
+            return _json(f(ctx, e, *args))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
     @app.get("/api/analyses/adjust")
     def adjust(method: str = "holm"):
         from anora.analysis.log import log_adjust
@@ -213,110 +220,74 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
     @app.get("/api/analyses/{id_}/lm")
     def lm(id_: str):
         e, ctx = current(id_)
-        try:
-            return _json(more.lm_of(ctx, e))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.lm_of)
 
     @app.get("/api/analyses/{id_}/diagnostics")
     def diagnostics(id_: str):
         e, ctx = current(id_)
-        try:
-            return _json(more.diagnostics_of(ctx, e))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.diagnostics_of)
 
     @app.get("/api/analyses/{id_}/correlogram")
     def correlogram(id_: str, perms: int = 999):
         if not 99 <= perms <= 9999:
             raise HTTPException(422, detail="perms: a whole number from 99 to 9999")
         e, ctx = current(id_)
-        try:
-            return _json(more.correlogram_of(ctx, e, perms))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.correlogram_of, perms)
 
     @app.get("/api/analyses/{id_}/residual-lisa")
     def residual_lisa(id_: str, perms: int = 999):
         if not 99 <= perms <= 9999:
             raise HTTPException(422, detail="perms: a whole number from 99 to 9999")
         e, ctx = current(id_)
-        try:
-            return _json(more.residual_lisa_of(ctx, e, perms))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.residual_lisa_of, perms)
 
     @app.get("/api/analyses/{id_}/dominance")
     def dominance(id_: str):
         e, ctx = current(id_)
-        try:
-            return _json(more.dominance_of(ctx, e))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.dominance_of)
 
     @app.get("/api/analyses/{id_}/regimes")
     def regimes(id_: str, group: str, vc: str = "classical"):
         if vc not in ("classical", "white"):
             raise HTTPException(422, detail="vc: classical or white")
         e, ctx = current(id_)
-        try:
-            return _json(more.regimes_of(ctx, e, group, vc))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.regimes_of, group, vc)
 
     @app.get("/api/analyses/{id_}/dispersion")
     def dispersion(id_: str):
         e, ctx = current(id_)
-        try:
-            return _json(more.dispersion_of(ctx, e))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.dispersion_of)
 
     @app.get("/api/analyses/{id_}/sensitivity")
     def sensitivity(id_: str):
         e, ctx = current(id_)
-        try:
-            return _json(more.sensitivity_of(ctx, e))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.sensitivity_of)
 
     @app.get("/api/analyses/{id_}/avplot")
     def avplot(id_: str, x: int = 0):
         e, ctx = current(id_)
         if not 0 <= x < len(e["spec"]["x"]):
             raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
-        try:
-            return _json(more.avplot_of(ctx, e, x))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.avplot_of, x)
 
     @app.get("/api/analyses/{id_}/predictive")
     def predictive(id_: str, group: str | None = None):
         e, ctx = current(id_)
-        try:
-            return _json(more.predictive_of(ctx, e, group or None))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.predictive_of, group or None)
 
     @app.get("/api/analyses/{id_}/dfbeta")
     def dfbeta(id_: str, x: int = 0):
         e, ctx = current(id_)
         if not 0 <= x < len(e["spec"]["x"]):
             raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
-        try:
-            return _json(more.dfbeta_of(ctx, e, x))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.dfbeta_of, x)
 
     @app.get("/api/analyses/{id_}/wildboot")
     def wildboot(id_: str, x: int = 0):
         e, ctx = current(id_)
         if not 0 <= x < len(e["spec"]["x"]):
             raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
-        try:
-            return _json(more.wildboot_of(ctx, e, x))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.wildboot_of, x)
 
     @app.get("/api/analyses/{id_}/permutation")
     def permutation(id_: str, x: int = 0, B: int = more.PERM_B, seed: int = 1, within: str | None = None):
@@ -325,10 +296,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
         if not 99 <= B <= 99999:
             raise HTTPException(422, detail="B: a whole number from 99 to 99999")
-        try:
-            return _json(more.permutation_of(ctx, e, x, B, seed, within))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.permutation_of, x, B, seed, within)
 
     @app.get("/api/analyses/{id_}/predictions")
     def predictions(id_: str, x: int = 0, points: int = more.PRED_POINTS):
@@ -336,28 +304,19 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         if not 0 <= x < len(e["spec"]["x"]) or not 2 <= points <= 200:
             raise HTTPException(422, detail=f"test #{id_}: x must name one of its {len(e['spec']['x'])} explanatory "
                                 "variable(s), counting from 0, and points must be between 2 and 200")
-        try:
-            return _json(more.predictions_of(ctx, e, x, points))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.predictions_of, x, points)
 
     @app.get("/api/analyses/{id_}/gwr")
     def gwr(id_: str):
         e, ctx = current(id_)
-        try:
-            return _json(more.gwr_of(ctx, e))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.gwr_of)
 
     @app.get("/api/analyses/{id_}/quantile")
     def quantile(id_: str, q: float = 0.5):
         if not 0.05 <= q <= 0.95:
             raise HTTPException(422, detail="q: a quantile from 0.05 to 0.95")
         e, ctx = current(id_)
-        try:
-            return _json(more.quantile_of(ctx, e, q))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.quantile_of, q)
 
     @app.get("/api/analyses/{id_}/lincom")
     def lincom(id_: str, w: str):
@@ -369,30 +328,21 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         k = len(e["spec"]["x"]) + len(e["spec"]["c"])
         if len(ws) != k or not all(math.isfinite(a) for a in ws) or not any(ws):
             raise HTTPException(422, detail=f"w: {k} numbers, not all 0, one per explanatory variable and control")
-        try:
-            return _json(more.lincom_of(ctx, e, ws))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.lincom_of, ws)
 
     @app.get("/api/analyses/{id_}/logit")
     def logit(id_: str, link: str = "logit"):
         e, ctx = current(id_)
         if link not in ("logit", "probit"):
             raise HTTPException(422, detail="link: logit or probit")
-        try:
-            return _json(more.logit_of(ctx, e, link))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.logit_of, link)
 
     @app.get("/api/analyses/{id_}/lag")
     def lag(id_: str, method: str = "gm"):
         if method not in ("gm", "ml"):
             raise HTTPException(422, detail="method: gm (GMM, spreg's GM_*) or ml (maximum likelihood, ML_*)")
         e, ctx = current(id_)
-        try:
-            return _json(more.lag_of(ctx, e, method))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.lag_of, method)
 
     @app.get("/api/analyses/{id_}/lag-code")
     def lag_code(id_: str, method: str = "gm", download: bool = False):
@@ -412,60 +362,39 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         if limits not in ("lower", "upper", "both"):
             raise HTTPException(422, detail="limits: lower (censored at the lowest value), upper (at the highest) or both")
         e, ctx = current(id_)
-        try:
-            return _json(more.tobit_of(ctx, e, limits))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.tobit_of, limits)
 
     @app.get("/api/analyses/{id_}/jackknife")
     def jackknife_se(id_: str):
         e, ctx = current(id_)
-        try:
-            return _json(more.jackknife_of(ctx, e))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.jackknife_of)
 
     @app.get("/api/analyses/{id_}/weighted")
     def weighted(id_: str, by: str):
         e, ctx = current(id_)
-        try:
-            return _json(more.weighted_of(ctx, e, by))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.weighted_of, by)
 
     @app.get("/api/analyses/{id_}/huber")
     def huber(id_: str):
         e, ctx = current(id_)
-        try:
-            return _json(more.huber_of(ctx, e))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.huber_of)
 
     @app.get("/api/analyses/{id_}/hurdle")
     def hurdle(id_: str):
         e, ctx = current(id_)
-        try:
-            return _json(more.hurdle_of(ctx, e))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.hurdle_of)
 
     @app.get("/api/analyses/{id_}/zip")
     def zip_refit(id_: str, inflate: str = "cons"):
         if inflate not in ("cons", "vars"):
             raise HTTPException(422, detail="inflate: cons (a constant) or vars (the test's variables)")
         e, ctx = current(id_)
-        try:
-            return _json(more.zip_of(ctx, e, inflate))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.zip_of, inflate)
 
     @app.get("/api/analyses/{id_}/negbin")
     def negbin(id_: str):
         e, ctx = current(id_)
-        try:
-            return _json(more.negbin_of(ctx, e))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.negbin_of)
 
     @app.get("/api/analyses/{id_}/interaction")
     def interaction(id_: str, x: int, m: int):
@@ -473,10 +402,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         k = len(e["spec"]["x"]) + len(e["spec"]["c"])
         if not (0 <= x < k and 0 <= m < k) or x == m:
             raise HTTPException(422, detail=f"x, m: two different terms, numbered 0 to {k - 1}")
-        try:
-            return _json(more.interaction_of(ctx, e, x, m))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.interaction_of, x, m)
 
     @app.get("/api/analyses/{id_}/iv")
     def iv(id_: str, x: int, z: str):
@@ -486,20 +412,14 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail=f"x: one of the test's explanatory variables, numbered 0 to {len(e['spec']['x']) - 1}")
         if not 1 <= len(zs) <= more.IV_MAX:
             raise HTTPException(422, detail=f"z: 1 to {more.IV_MAX} instruments, their keys joined by commas")
-        try:
-            return _json(more.iv_of(ctx, e, x, zs))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.iv_of, x, zs)
 
     @app.get("/api/analyses/{id_}/spline")
     def spline(id_: str, x: int = 0, knots: int = 4):
         e, ctx = current(id_)
         if not 0 <= x < len(e["spec"]["x"]) or knots not in (3, 4, 5):
             raise HTTPException(422, detail="x: one of the test's explanatory variables, from 0; knots: 3, 4 or 5")
-        try:
-            return _json(more.spline_of(ctx, e, x, knots))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.spline_of, x, knots)
 
     @app.get("/api/analyses/{id_}/compare")
     def compare(id_: str, with_: Annotated[str, Query(alias="with")], x: int = 0, std: float = 0.1):
@@ -507,10 +427,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         o, _ = current(with_)
         if not 0 <= x < len(e["spec"]["x"]) or not (math.isfinite(std) and std > 0):
             raise HTTPException(422, detail="x: one of the test's explanatory variables, from 0; std: a positive number")
-        try:
-            return _json(more.compare_of(ctx, e, o, x, std))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.compare_of, o, x, std)
 
     @app.get("/api/analyses/{id_}/equivalence")
     def equivalence(id_: str, x: int = 0, std: float = 0.1, bound: float | None = None):
@@ -519,10 +436,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail=f"x: one of the test's explanatory variables, numbered 0 to {len(e['spec']['x']) - 1}")
         if not (math.isfinite(std) and std > 0) or (bound is not None and not (math.isfinite(bound) and bound > 0)):
             raise HTTPException(422, detail="std, bound: positive numbers")
-        try:
-            return _json(more.equivalence_of(ctx, e, x, std, bound))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.equivalence_of, x, std, bound)
 
     @app.get("/api/analyses/{id_}/joint")
     def joint(id_: str, pick: str):
@@ -534,10 +448,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail="pick: whole numbers separated by commas") from None
         if len(ps) < 2 or len(set(ps)) != len(ps) or not all(0 <= i < k for i in ps):
             raise HTTPException(422, detail=f"pick: two or more different terms, numbered 0 to {k - 1}")
-        try:
-            return _json(more.joint_of(ctx, e, ps))
-        except ValueError as err:
-            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+        return refit(id_, e, ctx, more.joint_of, ps)
 
     @app.post("/api/analyses/{id_}/every-unit")
     def every_unit(id_: str):

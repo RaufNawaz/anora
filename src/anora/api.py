@@ -525,6 +525,16 @@ class Project:
             raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
         return e, ctx
 
+    def _check(self, id_: int | str, name: str, *args):
+        """Run the on-demand check more.<name>(ctx, e, *args) on test id_, its ValueError a Refused (the shared
+        body of the per-test methods below)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return getattr(more, name)(ctx, e, *args)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def lm(self, id_: int | str) -> dict:
         """The LM tests for a spatial lag or error process after an OLS test (GET /api/analyses/{id}/lm)."""
         from anora.analysis import more
@@ -589,90 +599,45 @@ class Project:
     def avplot(self, id_: int | str, x: int = 0) -> dict:
         """The added-variable plot's points of an OLS test's explanatory variable x; the slope is its coefficient
         (GET /api/analyses/{id}/avplot)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.avplot_of(ctx, e, x)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "avplot_of", x)
 
     def predictive(self, id_: int | str, group: str | None = None) -> dict:
         """An OLS test's fit out of sample with and without its explanatory variables: in the sample, leaving each
         unit out (PRESS), and with group, leaving each province or district out (spatial block cross-validation)
         (GET /api/analyses/{id}/predictive)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.predictive_of(ctx, e, group)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "predictive_of", group)
 
     def dfbeta(self, id_: int | str, x: int = 0) -> dict:
         """DFBETAS of an OLS test's explanatory variable x: the units that move its coefficient most when left out
         (GET /api/analyses/{id}/dfbeta)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.dfbeta_of(ctx, e, int(x))
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "dfbeta_of", int(x))
 
     def wildboot(self, id_: int | str, x: int = 0, B: int = 9999, seed: int = 1) -> dict:
         """The wild cluster bootstrap p (WCR, Rademacher; exact by enumeration when 2^G <= B) of a clustered OLS
         test's explanatory variable x (GET /api/analyses/{id}/wildboot)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.wildboot_of(ctx, e, x, B, seed)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "wildboot_of", x, B, seed)
 
     def permutation(self, id_: int | str, x: int = 0, B: int = 9999, seed: int = 1, within: str | None = None) -> dict:
         """Freedman and Lane's permutation p of an OLS test's explanatory variable x, its t studentised by the
         test's own standard errors (R's permuco; GET /api/analyses/{id}/permutation)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.permutation_of(ctx, e, x, B, seed, within)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "permutation_of", x, B, seed, within)
 
     def predictions(self, id_: int | str, x: int = 0, points: int = 25) -> dict:
         """The average prediction as explanatory variable x (an index) runs over its range, with a 95% band
         (GET /api/analyses/{id}/predictions; Stata's margins, at())."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.predictions_of(ctx, e, x, points)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "predictions_of", x, points)
 
     def gwr(self, id_: int | str) -> dict:
         """An OLS test as a geographically weighted regression (mgwr's; GET /api/analyses/{id}/gwr)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.gwr_of(ctx, e)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "gwr_of")
 
     def residual_lisa(self, id_: int | str, perms: int = 999) -> dict:
         """Local Moran's I of a test's residuals under its own neighbours (GET /api/analyses/{id}/residual-lisa)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.residual_lisa_of(ctx, e, perms)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "residual_lisa_of", perms)
 
     def quantile(self, id_: int | str, q: float = 0.5) -> dict:
         """An OLS test refitted as a quantile regression at q (Stata's qreg, R's rq; GET /api/analyses/{id}/quantile)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.quantile_of(ctx, e, q)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "quantile_of", q)
 
     def compare(self, id_: int | str, other: int | str, x: int = 0, std: float = 0.1) -> dict:
         """The difference of a test's x-th explanatory variable's coefficient from the same variable's in another test
@@ -690,55 +655,30 @@ class Project:
         """A test refitted with its x-th explanatory variable as a restricted cubic spline (rms's rcs) with 3 to 5
         knots: Wald tests that the relation is linear and that there is none, and the fitted curve
         (GET /api/analyses/{id}/spline)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.spline_of(ctx, e, int(x), int(knots))
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "spline_of", int(x), int(knots))
 
     def equivalence(self, id_: int | str, x: int = 0, std: float = 0.1, bound: float | None = None) -> dict:
         """Two one-sided tests (TOST) that a test's x-th explanatory variable's coefficient lies inside (-bound,
         bound), by default std standard deviations of the outcome per standard deviation of x, under the test's own
         covariance (GET /api/analyses/{id}/equivalence)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.equivalence_of(ctx, e, int(x), float(std), None if bound is None else float(bound))
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "equivalence_of", int(x), float(std), None if bound is None else float(bound))
 
     def lincom(self, id_: int | str, w) -> dict:
         """A weighted sum of a test's coefficients (w over its explanatory variables then its controls), its
         standard error under the test's own covariance and a test that it is 0 (Stata's lincom;
         GET /api/analyses/{id}/lincom)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.lincom_of(ctx, e, w)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "lincom_of", w)
 
     def logit(self, id_: int | str, link: str = "logit") -> dict:
         """An OLS test of a 0/1 outcome refitted as a logit (Stata's logit and margins, dydx(*)): coefficients, odds
         ratios and average slopes of the probability beside the linear probability model's (GET /api/analyses/{id}/logit); a share from 0 to 1 as a fractional logit (fracreg logit); link="probit" a probit (probit)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.logit_of(ctx, e, link)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "logit_of", link)
 
     def lag(self, id_: int | str, method: str = "gm") -> dict:
         """An OLS test refitted as spatial lag and error models under its own neighbours (method "gm": spreg's GM_Lag
         and GM_Error; "ml": ML_Lag and ML_Error, GeoDa's) and as SLX: rho, lambda, the coefficients beside OLS's and
         b / (1 - rho) (GET /api/analyses/{id}/lag)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.lag_of(ctx, e, method)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "lag_of", method)
 
     def lag_code(self, id_: int | str, method: str = "gm") -> str:
         """That spatial refit as a PySAL spreg script carrying its data and neighbours, with Anora's estimates as
@@ -754,32 +694,17 @@ class Project:
         """An OLS test refitted as a Tobit model (Stata's tobit, R's survreg), censored at the outcome's lowest value
         ("lower"), highest ("upper") or both: latent coefficients and average slopes of E[y | x] beside OLS's, sigma,
         the units at each limit (GET /api/analyses/{id}/tobit)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.tobit_of(ctx, e, limits)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "tobit_of", limits)
 
     def jackknife(self, id_: int | str) -> dict:
         """An OLS test's jackknife standard errors: CV3 over its clusters (MacKinnon, Nielsen and Webb 2023,
         summclust), else HC3, beside the test's own (GET /api/analyses/{id}/jackknife)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.jackknife_of(ctx, e)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "jackknife_of")
 
     def huber(self, id_: int | str) -> dict:
         """An OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm): robust coefficients with H1
         standard errors beside OLS's, and the units downweighted (GET /api/analyses/{id}/huber)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.huber_of(ctx, e)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "huber_of")
 
     def weighted(self, id_: int | str, by: str) -> dict:
         """An OLS test refitted by weighted least squares, each unit weighted by the variable by (Stata's regress
@@ -798,33 +723,18 @@ class Project:
     def hurdle(self, id_: int | str) -> dict:
         """A Poisson test refitted as a hurdle model (R's pscl::hurdle): a logit of any count and a zero-truncated
         Poisson of the positive counts, each term's coefficients beside Poisson's (GET /api/analyses/{id}/hurdle)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.hurdle_of(ctx, e)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "hurdle_of")
 
     def zip(self, id_: int | str, inflate: str = "cons") -> dict:
         """A Poisson test refitted as zero-inflated Poisson (Stata's zip), the inflation a constant ("cons") or on
         the test's variables ("vars", inflate(varlist)): the share of excess zeros, the coefficients beside
         Poisson's, zeros observed and predicted (GET /api/analyses/{id}/zip)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.zip_of(ctx, e, inflate)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "zip_of", inflate)
 
     def negbin(self, id_: int | str) -> dict:
         """A Poisson test refitted as negative binomial (NB2; Stata's nbreg), its own kind of standard errors, with
         alpha and the LR test of alpha = 0 (GET /api/analyses/{id}/negbin)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.negbin_of(ctx, e)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "negbin_of")
 
     def iv(self, id_: int | str, x: int, z) -> dict:
         """An OLS test by two-stage least squares (Stata's ivregress 2sls, fixest), its explanatory variable x (an
@@ -847,22 +757,12 @@ class Project:
         """A test refitted with the product of two of its terms (indices over its explanatory variables then its
         controls): the product's coefficient and x's slope at m's 10th to 90th percentiles (Stata's c.x##c.m and
         margins; GET /api/analyses/{id}/interaction)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.interaction_of(ctx, e, x, m)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "interaction_of", x, m)
 
     def joint(self, id_: int | str, pick) -> dict:
         """A joint Wald test that a test's coefficients at pick (indices over its explanatory variables then its
         controls) are all 0, under its own covariance (Stata's test; GET /api/analyses/{id}/joint)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return more.joint_of(ctx, e, pick)
-        except ValueError as err:
-            raise Refused(str(err)) from None
+        return self._check(id_, "joint_of", pick)
 
     def flags(self, id_: int | str) -> list[dict]:
         """The warnings on each explanatory variable of a logged test (anora.analysis.flags), as the page
