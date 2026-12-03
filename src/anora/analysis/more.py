@@ -517,17 +517,20 @@ def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict
                         for i, n, b in zip(r["labels"], r["n_by"], r["b"], strict=True)], "lag": lag, "error": err}
 
 
-def mixed_of(ctx: Context, e: dict, group: str, method: str = "reml") -> dict:
+def mixed_of(ctx: Context, e: dict, group: str, method: str = "reml", vc: str = "model") -> dict:
     """An OLS test refitted with a random intercept by province or district (anora.stats.mixed: Stata's mixed y x ||
     group:, lme4's (1 | group)), by REML or ML: how much of what the variables leave unexplained lies between the
     groups (sd_u, sd_e, ICC) and the LR test that none does, with b and its model-based standard errors beside OLS's
     on the same units. The test's fixed effects are left out (the random intercept takes their place) and units in
-    no group dropped, as regimes_of. ValueError for a Poisson test, a grouping the unit cannot take, a bad method, or
+    no group dropped, as regimes_of. vc "robust": b's standard errors clustered by group (Stata's vce(robust); ML
+    only). ValueError for a Poisson test, a grouping the unit cannot take, a bad method or vc, robust with REML, or
     fewer than 2 groups."""
     from anora.stats.mixed import fit_mixed
     s = e["spec"]
     if method not in ("reml", "ml"):
         raise ValueError("method: reml or ml")
+    if vc not in ("model", "robust"):
+        raise ValueError("vc: model or robust")
     if s["model"] != "ols":
         raise ValueError("the random-intercept model is for OLS; this test is Poisson")
     if group not in ctx.groups or s["unit"] not in ctx.groups[group]:
@@ -539,11 +542,11 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str = "reml") -> dict:
     g = [of[int(i)] for i in d["idx"]]
     keep = np.array([bool(x) for x in g])               # a unit in no group has no intercept of its own
     yk, Xk = np.asarray(d["y"], dtype=np.float64)[keep], X[keep]
-    r = fit_mixed(yk, Xk, [x for x in g if x], reml=method == "reml")
+    r = fit_mixed(yk, Xk, [x for x in g if x], reml=method == "reml", robust=vc == "robust")
     ols = np.linalg.lstsq(Xk, yk, rcond=None)[0]
     return {"id": e["id"], "unit": s["unit"], "n": int(keep.sum()), "no_group": int((~keep).sum()),
             "fe": bool(d.get("nFe")), "group": group, "plural": ctx.group_label(group, True), "method": method,
-            "terms": [{**t, "b": r["b"][j], "se": r["se"][j], "p": r["p"][j], "b_ols": float(ols[j])}
+            "vc": vc, "terms": [{**t, "b": r["b"][j], "se": r["se"][j], "p": r["p"][j], "b_ols": float(ols[j])}
                       for j, t in enumerate([{"key": "_cons", "tf": "none", "role": "const"}, *terms])],
             **{k_: r[k_] for k_ in ("sd_u", "sd_e", "icc", "ll", "ll_ols", "lr", "p_lr", "n_groups", "sizes")}}
 

@@ -342,6 +342,7 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
   shown.current = props.e.id;
   const [group, setGroup] = useState(props.groups[0]?.key ?? "");
   const [method, setMethod] = useState<"reml" | "ml">("reml");
+  const [vc, setVc] = useState<"model" | "robust">("model");
   const [d, setD] = useState<Mixed | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -352,15 +353,17 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
     setBusy(true);
     setError(null);
     const id = props.e.id;
-    api.mixed(id, g, method).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+    api.mixed(id, g, method, vc).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
   };
   return (
     <>
       <div className="cj-actions">
         {props.groups.length > 1 && <label>Within <select value={g} onChange={(ev) => { setGroup(ev.target.value); setD(null); }}>
           {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
-        <label>Fitted by <select value={method} onChange={(ev) => { setMethod(ev.target.value as "reml" | "ml"); setD(null); }}>
+        <label>Fitted by <select value={method} onChange={(ev) => { const m = ev.target.value as "reml" | "ml"; setMethod(m); if (m === "reml") setVc("model"); setD(null); }}>
           <option value="reml">REML</option><option value="ml">maximum likelihood</option></select></label>
+        <label>Errors <select value={vc} onChange={(ev) => { const v = ev.target.value as "model" | "robust"; setVc(v); if (v === "robust") setMethod("ml"); setD(null); }}>
+          <option value="model">model-based</option><option value="robust">robust, clustered by group (ML)</option></select></label>
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
           {busy ? "Computing…" : `How much of the rest lies between ${props.groups.find((z) => z.key === g)?.plural ?? g}?`}</button>
       </div>
@@ -382,7 +385,7 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
           </div>
           <p className="note">Between {d.plural}: sd {fn(d.sd_u, 3)}; within: sd {fn(d.sd_e, 3)}. ICC = {fn(d.icc, 3)}: the share of
             what the variables leave unexplained that lies between {d.plural}. LR test that it is none, χ̄²(01) = {fn(d.lr, 2)},
-            p {fp(d.p_lr)}.{d.sd_u === 0 ? " The best fit puts no variance between them, so it is OLS’s." : ""} Standard errors are model-based (one variance within, one between), not clustered.
+            p {fp(d.p_lr)}.{d.sd_u === 0 ? " The best fit puts no variance between them, so it is OLS’s." : ""} {d.vc === "robust" ? `Standard errors clustered by ${d.plural}, as Stata’s vce(robust).` : "Standard errors are model-based (one variance within, one between), not clustered."}
             {d.fe ? " The test’s fixed effects are left out: the random intercept stands in for them." : ""}
             {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
         </>

@@ -353,8 +353,8 @@ export const api = {
   diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
   dispersion: (id: TestId) => get<Dispersion>(`/api/analyses/${id}/dispersion`),
   dominance: (id: TestId) => get<Dominance>(`/api/analyses/${id}/dominance`),
-  mixed: (id: TestId, group: string, method: "reml" | "ml") =>
-    get<Mixed>(`/api/analyses/${id}/mixed?group=${encodeURIComponent(group)}&method=${method}`),
+  mixed: (id: TestId, group: string, method: "reml" | "ml", vc: "model" | "robust") =>
+    get<Mixed>(`/api/analyses/${id}/mixed?group=${encodeURIComponent(group)}&method=${method}&vc=${vc}`),
   regimes: (id: TestId, group: string, vc: "classical" | "white") =>
     get<Regimes>(`/api/analyses/${id}/regimes?group=${encodeURIComponent(group)}&vc=${vc}`),
   gwr: (id: TestId) => get<Gwr>(`/api/analyses/${id}/gwr`),
@@ -752,7 +752,7 @@ export interface Lincom {
 }
 /** GET /api/analyses/{id}/mixed: the OLS test with a random intercept by group (Stata's mixed), its fixed effects left out. */
 export interface Mixed {
-  id: TestId; unit: string; n: number; no_group: number; fe: boolean; group: string; plural: string; method: "reml" | "ml";
+  id: TestId; unit: string; n: number; no_group: number; fe: boolean; group: string; plural: string; method: "reml" | "ml"; vc: "model" | "robust";
   terms: { key: string; tf: string; role: "const" | "x" | "c"; b: number; se: number; p: number; b_ols: number }[];
   sd_u: number; sd_e: number; icc: number; ll: number; ll_ols: number; lr: number; p_lr: number; n_groups: number;
   sizes: [number, number, number];

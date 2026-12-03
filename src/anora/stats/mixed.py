@@ -4,7 +4,10 @@ lme4's lmer(y ~ x + (1 | group)): y_gi = x_gi b + u_g + e_gi, u_g ~ N(0, s_u²),
 for a given t, b is GLS and s_e² has a closed form, so only t is searched (bounded, to the end). b's standard errors
 are model-based, s_e² (X' V^-1 X)^-1, as both report them. ICC = s_u² / (s_u² + s_e²), the share of the residual
 variance that lies between groups. LR test against OLS: chibar2(01), half chi2(1)'s tail since s_u² >= 0, as
-Stata's "LR test vs. linear model" (by REML, both likelihoods REML, as Stata).
+Stata's "LR test vs. linear model" (by REML, both likelihoods REML, as Stata). robust: b's covariance clustered by
+group, as Stata's vce(robust) (ML only, as Stata): G / (G - 1) A^-1 (sum over groups of s_g s_g') A^-1, A = X' V^-1 X
+and s_g = X_g' V_g^-1 r_g the group's score in b (Stata's observed information keeps b's block apart from the
+variances', which is why this closed form is its fixed-effect block).
 """
 from __future__ import annotations
 
@@ -36,9 +39,10 @@ def _profile(t: float, X, y, g, sizes, reml: bool):
     return dev, b, s2, A
 
 
-def fit_mixed(y, X, groups, reml: bool = True) -> dict:
+def fit_mixed(y, X, groups, reml: bool = True, robust: bool = False) -> dict:
     """y: n; X: n x p (the constant first); groups: n labels. Returns {b, se, z, p, sd_u, sd_e, icc, ll, ll_ols, lr,
-    p_lr, n_groups, sizes: (min, mean, max)}. ValueError for fewer than 2 groups or a rank-deficient X."""
+    p_lr, n_groups, sizes: (min, mean, max), reml, robust}. ValueError for fewer than 2 groups, a rank-deficient X,
+    or robust with REML."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     p = X.shape[1]
@@ -46,6 +50,8 @@ def fit_mixed(y, X, groups, reml: bool = True) -> dict:
     G = len(labels)
     if G < 2:
         raise ValueError("one group: a random intercept needs at least two")
+    if robust and reml:
+        raise ValueError("robust standard errors need maximum likelihood (as Stata, which does not allow them with REML)")
     if np.linalg.matrix_rank(X) < p:
         raise ValueError("the variables are collinear")
     sizes = np.bincount(g, minlength=G).astype(np.float64)
@@ -60,11 +66,22 @@ def fit_mixed(y, X, groups, reml: bool = True) -> dict:
     t = w / (1 - w)
     dev, b, s2, A = _profile(t, X, y, g, sizes, reml)
     dev0 = _profile(0.0, X, y, g, sizes, reml)[0]
-    V = s2 * np.linalg.inv(A)
+    Ai = np.linalg.inv(A)
+    if robust:                                         # each group's score in b, s_e² factored out (it cancels)
+        a = t / (1 + t * sizes)
+        r = y - X @ b
+        Sg, Xs, rs = np.zeros((G, p)), np.zeros((G, p)), np.zeros(G)
+        np.add.at(Sg, g, X * r[:, None])
+        np.add.at(Xs, g, X)
+        np.add.at(rs, g, r)
+        Sg -= (a * rs)[:, None] * Xs
+        V = G / (G - 1) * Ai @ (Sg.T @ Sg) @ Ai
+    else:
+        V = s2 * Ai
     se = np.sqrt(np.diag(V))
     z = b / se
     lr = max(dev0 - dev, 0.0)
     return {"b": b.tolist(), "se": se.tolist(), "z": z.tolist(), "p": (2 * norm.sf(np.abs(z))).tolist(),
             "sd_u": float(np.sqrt(t * s2)), "sd_e": float(np.sqrt(s2)), "icc": t / (1 + t),
             "ll": -dev / 2, "ll_ols": -dev0 / 2, "lr": lr, "p_lr": float(0.5 * chi2.sf(lr, 1)) if lr > 0 else 1.0,
-            "n_groups": G, "sizes": [int(sizes.min()), float(sizes.mean()), int(sizes.max())], "reml": reml}
+            "n_groups": G, "sizes": [int(sizes.min()), float(sizes.mean()), int(sizes.max())], "reml": reml, "robust": robust}

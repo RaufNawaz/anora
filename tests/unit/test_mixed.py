@@ -41,3 +41,15 @@ def test_mixed_at_the_boundary_and_refusals():
         fit_mixed(y, X, np.zeros(100))
     with pytest.raises(ValueError, match="collinear"):
         fit_mixed(y, np.column_stack([X, 2 * x]), g)
+
+
+@pytest.mark.parametrize("case", range(len(CASES)))
+def test_mixed_robust_matches_stata(case):
+    """Stata's mixed ..., vce(robust): b's covariance clustered by group, to Stata's convergence; REML refused."""
+    c = CASES[case]
+    st = c["ml_robust"]
+    r = fit_mixed(c["y"], c["X"], c["g"], reml=False, robust=True)
+    assert [*r["b"][1:], r["b"][0]] == pytest.approx(st["b"][:3], rel=1e-5, abs=1e-6)
+    assert [*r["se"][1:], r["se"][0]] == pytest.approx(st["se"][:3], rel=1e-5)
+    with pytest.raises(ValueError, match="maximum likelihood"):
+        fit_mixed(c["y"], c["X"], c["g"], robust=True)

@@ -148,6 +148,10 @@ def test_lm_tests_for_spatial_dependence(client):
     ro = c.get(f"/api/analyses/{i}/logit?link=ologit")                              # a continuous outcome
     assert ro.status_code == 409 and "3 to 10" in ro.json()["detail"]
     assert c.get(f"/api/analyses/{i}/logit?link=cloglog").status_code == 422
+    assert c.get(f"/api/analyses/{i}/mixed?group={sp.TOP_KEY}&vc=cluster").status_code == 422
+    rm = c.get(f"/api/analyses/{i}/mixed?group={sp.TOP_KEY}&method=reml&vc=robust")      # robust needs ML, as Stata
+    assert rm.status_code == 409 and "maximum likelihood" in rm.json()["detail"]
+    assert c.get(f"/api/analyses/{i}/mixed?group={sp.TOP_KEY}&method=ml&vc=robust").json()["vc"] == "robust"
     cg = c.get(f"/api/analyses/{i}/correlogram?perms=99").json()
     ex_ = next(x for x in read_log(root) if x["id"] == i)
     assert [b["hi"] for b in cg["rows"]] == ex_["cuts"] and cg["n"] == 36
@@ -384,6 +388,10 @@ def test_mixed_of_a_test(built):
         assert [t["b"] for t in d["terms"]] == r["b"] and d["icc"] == r["icc"] and d["p_lr"] == r["p_lr"]
         assert [t["b_ols"] for t in d["terms"]] == pytest.approx(np.linalg.lstsq(X[keep], yk, rcond=None)[0].tolist())
         assert d["terms"][0]["role"] == "const" and d["n"] == sum(keep) and d["method"] == m
+    d = more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY, "ml", "robust")
+    assert [t["se"] for t in d["terms"]] == fit_mixed(yk, X[keep], gk, reml=False, robust=True)["se"] and d["vc"] == "robust"
+    with pytest.raises(ValueError, match="maximum likelihood"):
+        more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY, "reml", "robust")
     with pytest.raises(ValueError, match="no hex groups"):
         more.mixed_of(ctx, {"id": "m", "spec": s}, "hex")
     with pytest.raises(ValueError, match="reml or ml"):
