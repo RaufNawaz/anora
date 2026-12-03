@@ -160,11 +160,15 @@ def mean_direct(nb: list[list[int]], rho: float) -> float | None:
     outcome, the rest of the total (mean_total) running through its neighbours'. None when |rho| >= 1 or there are
     more than ML_MAX units (a dense n x n solve). For the Spatial Durbin model, tr((I - rho W)^-1 W) / n =
     (mean_direct - 1) / rho, which holds with isolates too."""
-    from anora.spatial.ml import ML_MAX, _dense
+    from anora.spatial.ml import ML_MAX, _dense, _eigvals
     n = len(nb)
     if abs(rho) >= 1 or n > ML_MAX:
         return None
-    return float(np.trace(np.linalg.inv(np.eye(n) - rho * _dense(nb, n)))) / n
+    links = {(i, int(j)) for i, a in enumerate(nb) for j in a}
+    if all((j, i) in links for i, j in links):        # links both ways: W's eigenvalues (cached, real) give the trace
+        ev = _eigvals(tuple(tuple(int(j) for j in a) for a in nb))
+        return float(np.sum(1 / (1 - rho * ev)).real) / n
+    return float(np.trace(np.linalg.inv(np.eye(n) - rho * _dense(nb, n)))) / n     # knn: eigvals of a non-symmetric W is slower
 
 
 def mean_total(nb: list[list[int]], rho: float) -> tuple[float, float] | None:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 
 import numpy as np
+import scipy.sparse as sp
 from scipy.optimize import minimize_scalar
 from scipy.stats import norm
 
@@ -26,7 +27,15 @@ def _dense(nb, n):
     return W
 
 
+def _sparse(nb, n):
+    """Row-standardised W as a sparse matrix: W @ dense is O(links x n), not O(n³)."""
+    r, c, w = _row_std(nb, n)
+    return sp.csr_matrix((w, (r, c)), shape=(n, n))
+
+
 def _setup(y, X, nb):
+    """The checked inputs (y, X, n, dense W, W's eigenvalues) shared by every ML fit; ValueError over ML_MAX units,
+    with no neighbours, collinear columns, or an exact fit (zero residuals leave the likelihood unbounded)."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     n = len(y)
@@ -36,6 +45,10 @@ def _setup(y, X, nb):
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial process")
     if np.linalg.matrix_rank(X) < X.shape[1]:
         raise ValueError("the columns are collinear")
+    e = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+    yc = y - y.mean()
+    if float(e @ e) <= 1e-20 * max(float(yc @ yc), 1e-300):
+        raise ValueError("the fit is exact (every residual is zero), so the spatial models are undefined")
     W = _dense(nb, n)
     return y, X, n, W, _eigvals(tuple(tuple(int(j) for j in a) for a in nb))
 
@@ -67,8 +80,9 @@ def _search(f):
 
 
 def _traces(rho, W):
+    """tr(W A), tr((W A)(W A)'), tr((W A)²) and W A, A = (I - rho W)^-1: the information matrix's traces."""
     n = len(W)
-    WAi = W @ np.linalg.inv(np.eye(n) - rho * W)
+    WAi = sp.csr_matrix(W) @ np.linalg.inv(np.eye(n) - rho * W)               # sparse W: one n³ step, not two
     return float(np.trace(WAi)), float(np.sum(WAi * WAi.T)), float(np.sum(WAi * WAi)), WAi
 
 
@@ -173,12 +187,15 @@ def ml_sac(y, X, nb) -> dict:
     b, e, _ = filtered(rho, lam)
     s2 = float(e @ e) / n
     eye = np.eye(n)
+    Ws = sp.csr_matrix(W)                              # products with W are sparse; three dense n³ steps remain
     AI, BI = np.linalg.inv(eye - rho * W), np.linalg.inv(eye - lam * W)
-    B = eye - lam * W
-    WA, WB = W @ AI, W @ BI
-    BWABI = B @ WA @ BI
-    Bx = B @ X
-    BWAxb = B @ WA @ (X @ b)
+    WA, WB = Ws @ AI, Ws @ BI
+    T = WA @ BI                                        # W A B^-1
+    WT = Ws @ T
+    BWABI = T - lam * WT                               # B W A B^-1, B = I - lam W
+    Bx = X - lam * (Ws @ X)
+    v = WA @ (X @ b)
+    BWAxb = v - lam * (Ws @ v)
     info = np.zeros((k + 3, k + 3))                    # sigma², rho, lambda, b: sacsarlm's asyvar
     info[3:, 3:] = Bx.T @ Bx / s2
     info[0, 0] = n / (2 * s2 * s2)
@@ -187,7 +204,7 @@ def ml_sac(y, X, nb) -> dict:
     info[1, 3:] = info[3:, 1] = Bx.T @ BWAxb / s2
     info[1, 0] = info[0, 1] = float(np.trace(WA)) / s2
     info[2, 0] = info[0, 2] = float(np.trace(WB)) / s2
-    info[2, 1] = info[1, 2] = float(np.sum(WB * BWABI)) + float(np.trace(W @ WA @ BI))
+    info[2, 1] = info[1, 2] = float(np.sum(WB * BWABI)) + float(np.trace(WT))
     Vall = np.linalg.inv(info)
     order = [*range(3, k + 3), 1, 2]
     V = Vall[np.ix_(order, order)]
@@ -209,7 +226,8 @@ def hausman(y, X, nb, er: dict) -> dict:
     y, X = np.asarray(y, dtype=np.float64), np.asarray(X, dtype=np.float64)
     n, k = X.shape
     R = np.linalg.inv(X.T @ X)
-    M = np.linalg.solve((np.eye(n) - er["lam"] * _dense(nb, n)).T, X)        # A' X
+    from scipy.sparse.linalg import splu
+    M = splu((sp.identity(n, format="csr") - er["lam"] * _sparse(nb, n)).T.tocsc()).solve(X)   # A' X, sparse LU
     Vo = er["sig2"] * R @ (M.T @ M) @ R
     d = R @ X.T @ y - np.asarray(er["b"])
     try:
