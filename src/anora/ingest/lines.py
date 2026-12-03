@@ -479,7 +479,8 @@ def _weigher(project: proj.Project, spec: str, targets: Targets, sets_m: list[np
                 return None
             t = src.window_transform(win)
             x, valid = raster._read(src, int(pr.options.get("band", 1)), win)
-        whole = [raster.zonal(g, x, valid, t, negatives=k == 0) for k, g in enumerate(sets_r)]
+        whole = raster.zonal_sets(sets_r, x, valid, t, negatives=(0,))
+        fx = [term for term in raster._terms(x, valid) if term[0] == "fx"]   # once, not once per weigh()
         neg = float(whole[0]["neg"].sum())
         checks.append(_row("population", f"population from {pr.file} (dataset {pr.key}, SHA-256 {pr.sha256[:12]}...); "
                            f"{neg:,.6g} of the study area's cells below 0", "people are never negative",
@@ -488,8 +489,8 @@ def _weigher(project: proj.Project, spec: str, targets: Targets, sets_m: list[np
         def weigh(k, pieces, it):
             """Raster people in the pieces, summed per unit, and in each whole unit of set k."""
             n = len(sets_m[k])
-            fx = raster.zonal(projected(pieces, targets.crs, crs), x, valid, t)["fx"]
-            return np.bincount(it, weights=fx, minlength=n), whole[k]["fx"]
+            people = raster.zonal_sets([projected(pieces, targets.crs, crs)], x, valid, t, terms=fx)[0]["fx"]
+            return np.bincount(it, weights=people, minlength=n), whole[k]["fx"]
         return weigh
 
     lp = rc.layer_path(project, pr.key)

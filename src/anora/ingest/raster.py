@@ -263,22 +263,28 @@ def zonal(geoms: np.ndarray, values: np.ndarray, valid: np.ndarray, t, weights: 
     of f over the cells with data, and with weights fwx and fw; `touched` = sum of f over every cell
     of the grid (with data or not); with `negatives`, neg (and wneg) = sum of f over the cells below
     0. Polygons may overlap; parts outside the grid count nothing."""
-    n = len(geoms)
-    out = {k: np.zeros(n) for k in ("fx", "f", "touched", "neg", "wneg", "fwx", "fw")}
-    h, w_ = values.shape
-    if n == 0 or values.size == 0:
-        return out
+    return zonal_sets([geoms], values, valid, t, weights, negatives=(0,) if negatives else ())[0]
+
+
+def _cells(geoms: np.ndarray, t, shape: tuple[int, int]):
+    """coverage() of the polygons moved into the grid's pixels and clipped to it (`shape`: rows,
+    columns), cells outside it dropped; None when no polygon has any area inside it."""
+    h, w_ = shape
     px = _to_pixels(geoms, t)
     frame = shapely.box(0, 0, w_, h)
     shapely.prepare(frame)
     outside = ~shapely.contains_properly(frame, px)
     px[outside] = shapely.intersection(px[outside], frame)
     if not (shapely.area(px) > 0).any():                       # a band only their bounding boxes reach
-        return out
-    (cp, cr, cc, cs), (rp, rr, c0, c1, rs) = coverage(px)
+        return None
+    (cp, cr, cc, cs), runs = coverage(px)
     inside = (cr >= 0) & (cr < h) & (cc >= 0) & (cc < w_)
-    cp, cr, cc, cs = cp[inside], cr[inside], cc[inside], cs[inside]
-    out["touched"] += np.bincount(cp, weights=cs, minlength=n) + np.bincount(rp, weights=rs * (c1 - c0), minlength=n)
+    return (cp[inside], cr[inside], cc[inside], cs[inside]), runs
+
+
+def _terms(values: np.ndarray, valid: np.ndarray, weights: np.ndarray | None = None, negatives: bool = False):
+    """(name, cells, their row prefix sums) for each sum zonal() makes, one prefix at a time (each is
+    as large as the grid)."""
     x = np.where(valid, values, 0.0)
     terms = {"f": valid.astype(float), "fx": x}
     if weights is not None:
@@ -289,12 +295,38 @@ def zonal(geoms: np.ndarray, values: np.ndarray, valid: np.ndarray, t, weights: 
         if weights is not None:
             terms["wneg"] = (valid & (weights < 0)).astype(float)
     for name, a in terms.items():
-        out[name] += np.bincount(cp, weights=cs * a[cr, cc], minlength=n)
         # Row prefix sums: a run of whole cells [c0, c1) adds prefix[c1] - prefix[c0] in O(1).
-        prefix = np.zeros((h, w_ + 1))
+        prefix = np.zeros((a.shape[0], a.shape[1] + 1))
         np.cumsum(a, axis=1, out=prefix[:, 1:])
-        out[name] += np.bincount(rp, weights=rs * (prefix[rr, c1] - prefix[rr, c0]), minlength=n)
-    return out
+        yield name, a, prefix
+
+
+def zonal_sets(sets: list[np.ndarray], values: np.ndarray, valid: np.ndarray, t, weights: np.ndarray | None = None,
+               negatives=(), terms=None) -> list[dict[str, np.ndarray]]:
+    """zonal() of each array of polygons in `sets` (neg and wneg for those whose index is in
+    `negatives`), each term's cells and prefix sums made once for all of them, not once per set.
+    `terms`: [(name, cells, prefix sums)] from _terms, kept by a caller that sums them again; only
+    those are summed."""
+    outs = [{k: np.zeros(len(g)) for k in ("fx", "f", "touched", "neg", "wneg", "fwx", "fw")} for g in sets]
+    if values.size == 0:
+        return outs
+    covs = [_cells(g, t, values.shape) if len(g) else None for g in sets]
+    if all(c is None for c in covs):
+        return outs
+    for out, cov in zip(outs, covs, strict=True):
+        if cov is not None:
+            (cp, _, _, cs), (rp, _, c0, c1, rs) = cov
+            n = len(out["f"])
+            out["touched"] += np.bincount(cp, weights=cs, minlength=n) + np.bincount(rp, weights=rs * (c1 - c0), minlength=n)
+    for name, a, prefix in _terms(values, valid, weights, bool(negatives)) if terms is None else terms:
+        for k, (out, cov) in enumerate(zip(outs, covs, strict=True)):
+            if cov is None or (name in ("neg", "wneg") and k not in negatives):
+                continue
+            (cp, cr, cc, cs), (rp, rr, c0, c1, rs) = cov
+            n = len(out[name])
+            out[name] += np.bincount(cp, weights=cs * a[cr, cc], minlength=n)
+            out[name] += np.bincount(rp, weights=rs * (prefix[rr, c1] - prefix[rr, c0]), minlength=n)
+    return outs
 
 
 # --------------------------------------------------------------------------- the import
@@ -320,7 +352,7 @@ def _read(src, band: int, win):
 
 def _zonal_bands(src, wsrc, band: int, win, sets: list[np.ndarray]) -> list[dict[str, np.ndarray]]:
     """zonal() of every target set over the window, read MAX_CELLS at a time in bands of rows; a polygon is
-    computed only in the bands its bounds reach. One band (the usual case) is exactly one zonal() call."""
+    computed only in the bands its bounds reach. One band (the usual case) is exactly one zonal_sets() call."""
     from rasterio.windows import Window
     from rasterio.windows import bounds as win_bounds
     stats = [{k: np.zeros(len(g)) for k in ("fx", "f", "touched", "neg", "wneg", "fwx", "fw")} for g in sets]
@@ -335,11 +367,14 @@ def _zonal_bands(src, wsrc, band: int, win, sets: list[np.ndarray]) -> list[dict
             valid &= wvalid
         xa, ya, xb, yb = win_bounds(sub, src.transform)
         left, right, bottom, top = min(xa, xb), max(xa, xb), min(ya, yb), max(ya, yb)
-        for k, (g, bx) in enumerate(zip(sets, boxes, strict=True)):
+        reach = {}
+        for k, bx in enumerate(boxes):
             idx = np.flatnonzero((bx[:, 0] <= right) & (bx[:, 2] >= left) & (bx[:, 1] <= top) & (bx[:, 3] >= bottom))
-            if not len(idx):
-                continue
-            z = zonal(g[idx], x, valid, src.window_transform(sub), weights, negatives=k == 0)
+            if len(idx):
+                reach[k] = idx
+        zs = zonal_sets([sets[k][idx] for k, idx in reach.items()], x, valid, src.window_transform(sub), weights,
+                        negatives=[i for i, k in enumerate(reach) if k == 0])
+        for (k, idx), z in zip(reach.items(), zs, strict=True):
             for key, a in z.items():
                 stats[k][key][idx] += a
     return stats
