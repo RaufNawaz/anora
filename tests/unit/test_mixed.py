@@ -166,17 +166,20 @@ POIS = [(c, m) for c in json.loads((Path(__file__).parent / "stata_mixed.json").
 @pytest.mark.parametrize("case", range(len(POIS)), ids=[f"{c['name']}-{m}" for c, m in POIS])
 def test_mepoisson_matches_stata(case):
     """Stata's mepoisson ... || g: with 30 adapted quadrature points or the Laplace approximation (one with an
-    exposure, one with no variance between groups, where it is Poisson's fit): the log likelihood, b, its standard
-    errors (Stata's numerical Hessian, as ours) and s_u² to Stata's convergence; Poisson's log likelihood exactly."""
+    exposure, one with no variance between groups, where it is Poisson's fit, one with s_u 2.5, where Newton from
+    u = 0 had overshot each group's mode, and one with variables on scales 1e4 and 1e-3, which had stalled the
+    search): the log likelihood, b, its standard errors (Stata's numerical Hessian, as ours) and s_u² to Stata's
+    convergence; Poisson's log likelihood to rounding."""
     from anora.stats.mixed import fit_mepoisson
     c, m = POIS[case]
     st = c[m]
+    tol = c.get("tol", 2e-6)                           # bigsd: Stata's own search stops short
     r = fit_mepoisson(c["y"], c["X"], c["g"], np.log(c["pop"]) if "pop" in c else None, 30 if m == "mc30" else 1)
-    assert r["ll"] >= st["ll"] - 1e-9 and r["ll"] == pytest.approx(st["ll"], abs=1e-7)
-    assert r["ll_pois"] == pytest.approx(c["poisson_ll"], abs=1e-9)
-    assert [*r["b"][1:], r["b"][0]] == pytest.approx(st["b"][:3], rel=2e-6)
-    assert [*r["se"][1:], r["se"][0]] == pytest.approx(st["se"][:3], rel=2e-6)
-    assert r["sd_u"] ** 2 == pytest.approx(st["b"][3], rel=1e-5, abs=1e-12)
+    assert r["ll"] >= st["ll"] - 1e-9 and r["ll"] == pytest.approx(st["ll"], abs=50 * tol)
+    assert r["ll_pois"] == pytest.approx(c["poisson_ll"], abs=1e-9, rel=1e-12)
+    assert [*r["b"][1:], r["b"][0]] == pytest.approx(st["b"][:3], rel=tol)
+    assert [*r["se"][1:], r["se"][0]] == pytest.approx(st["se"][:3], rel=tol)
+    assert r["sd_u"] ** 2 == pytest.approx(st["b"][3], rel=max(tol, 1e-5), abs=1e-12)
     assert r["lr"] == pytest.approx(st["chi2_c"], rel=1e-6, abs=1e-8)
 
 

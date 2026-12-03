@@ -535,7 +535,8 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str | None = None, vc: s
 
     Poisson (method aghq, the default, or laplace): Stata's mepoisson y x, exposure() || group: and glmer, by maximum
     likelihood with 30 adapted quadrature points (the integral to rounding) or the Laplace approximation (glmer's
-    default); sd_u on the log scale (each group's counts are exp(u) times the others'); sd_e, icc, slope and tests
+    default); sd_u on the log scale (a group's expected counts are exp(u) times a group's at u = 0, at the same
+    values of the variables); sd_e, icc, slope and tests
     None, vc model only.
 
     ValueError for a grouping the unit cannot take, a method that is not the model's, a bad vc or x, robust with REML,

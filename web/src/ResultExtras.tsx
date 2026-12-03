@@ -372,7 +372,8 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
           <option value="">none</option>
           {props.e.spec.x.map((v, i) => <option key={`${v.key}-${v.tf}`} value={i}>{termName(props.label(v.key), v.tf)}</option>)}</select></label></>}
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
-          {busy ? "Computing…" : `How much ${pois ? "of the variation" : "of the rest"} lies between ${props.groups.find((z) => z.key === g)?.plural ?? g}?`}</button>
+          {busy ? "Computing…" : pois ? `How much do ${props.groups.find((z) => z.key === g)?.plural ?? g} differ beyond the variables?`
+            : `How much of the rest lies between ${props.groups.find((z) => z.key === g)?.plural ?? g}?`}</button>
       </div>
       {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && !error && (
@@ -394,7 +395,7 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
             </table>
           </div>
           {d.sd_e === null || d.icc === null ? <p className="note">Between {d.plural}: sd {fn(d.sd_u, 3)} on the log scale{d.sd_u > 0 ? `: a group one sd
-            above the middle has ${fn(Math.exp(d.sd_u), 2)} times the counts the variables would put there` : ""}. LR test that no variance lies between
+            above the median group is expected to have ${fn(Math.exp(d.sd_u), 2)} times its counts at the same values of the variables` : ""}. LR test that no variance lies between
             them, χ̄²(01) = {fn(d.lr, 2)}, p {fp(d.p_lr)}.{d.sd_u === 0 ? " The best fit puts none between them, so it is Poisson’s." : ""} Standard
             errors are model-based, not clustered.{d.fe ? " The test’s fixed effects are left out: the random intercept stands in for them." : ""}
             {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
