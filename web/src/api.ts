@@ -620,6 +620,8 @@ export interface WardClusters {
   /** Cluster 1 the largest; means in each variable's own units, in keys' order. */
   /** medoid: k-medoids only, the cluster's typical unit (a real one). */
   groups: { cluster: number; n: number; means: number[]; silhouette: number; medoid?: { id: string; name: string } }[]; means: number[];
+  /** Each variable's standard deviation over the n units (n - 1), the scale the clusters were formed on. */
+  sd: number[];
   members: { id: string; name: string; cluster: number }[];
 }
 

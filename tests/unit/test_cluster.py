@@ -161,6 +161,11 @@ def test_kmeans_from_ward_matches_stata():
 
 
 def test_kmeans_view(built):  # noqa: F811
-    """method="kmeans" through the view: a full partition at the chosen k, the method named."""
+    """method="kmeans" through the view: a full partition at the chosen k, the method named, and each variable's sd
+    over the units clustered (the profile chart's scale)."""
     r = cl.clusters(project_context_for(built), sp.FINE_KEY, ["welfare", "lights", "n_shrines"], k=3, method="kmeans")
     assert r["method"] == "kmeans" and r["k"] == len(r["groups"]) == 3 and sum(g["n"] for g in r["groups"]) == r["n"]
+    ctx, ids = project_context_for(built), {m["id"] for m in r["members"]}
+    X = np.array([[ex.column(ctx, sp.FINE_KEY, k, "none")[i] for k in ("welfare", "lights", "n_shrines")]
+                  for i, u in enumerate(ctx.tables[sp.FINE_KEY].ids) if u in ids])
+    assert np.allclose(r["sd"], X.std(axis=0, ddof=1))              # the profile chart's scale

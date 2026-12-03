@@ -905,11 +905,57 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undef
             <td className="num">{minus(fn(d.calinski.find((r) => r.k === d.k)?.silhouette ?? NaN, 2))}</td></tr>
         </tbody>
       </table>
+      <ClusterProfile d={d} />
       <div className="ex-actions">
         {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button>
           : u?.level === null && <p className="note">The map draws {one}s at a boundary level, not on hexagons.</p>}
         <button type="button" className="btn btn-small" onClick={save}><Download size={14} aria-hidden="true" /> Every {u?.name.toLowerCase() ?? "unit"}’s {one} (CSV)</button>
       </div>
+    </div>
+  );
+}
+
+/** Each cluster's mean on each variable in standard deviations from the mean of all (the scale the clusters were
+ * formed on): one row per variable, one dot per cluster in its map colour, so what sets each apart reads at a glance. */
+function ClusterProfile({ d }: { d: WardClusters }) {
+  const box = useRef<HTMLDivElement>(null);
+  const W = useWidth(box);
+  const one = d.method === "skater" ? "region" : "cluster";
+  const z = d.groups.map((g) => g.means.map((m, i) => (m - d.means[i]!) / d.sd[i]!));
+  const top = Math.max(1, ...z.flat().map(Math.abs));          // symmetric about 0, at least one SD each way
+  const row = 26, left = 140;
+  const H = T + d.keys.length * row + B;
+  const sx = (v: number) => left + ((v + top) / (2 * top)) * (W - left - R);
+  const sd = (c: number, i: number) => `${minus(fn(z[c]![i]!, 2))} SD`;
+  return (
+    <div className="ex-plot" ref={box}>
+      {W > 0 && (
+        <svg width={W} height={H} role="img" aria-labelledby="ex-cp-title ex-cp-desc">
+          <title id="ex-cp-title">{`Each ${one}’s mean, in standard deviations from the mean of all`}</title>
+          <desc id="ex-cp-desc">{d.keys.map((k, i) => `${k.label}: ${d.groups.map((g, c) => `${one} ${g.cluster} ${sd(c, i)}`).join(", ")}`).join("; ")}</desc>
+          <g className="ex-axis">
+            {ticks(-top, top).map((t) => <text key={t} x={sx(t)} y={H - B + 14} textAnchor="middle">{minus(fn(t, 3))}</text>)}
+            <text className="ex-axis-name" x={left + (W - left - R) / 2} y={H - 4} textAnchor="middle">Standard deviations from the mean of all</text>
+          </g>
+          <line className="plot-axis" x1={sx(0)} x2={sx(0)} y1={T} y2={H - B} />
+          {d.keys.map((k, i) => {
+            const y = T + i * row + row / 2;
+            return (
+              <g key={k.key}>
+                <text className="plot-tick" x={left - 8} y={y + 4} textAnchor="end">{k.label.length > 20 ? `${k.label.slice(0, 19)}…` : k.label}</text>
+                {d.groups.map((g, c) => (
+                  <circle key={g.cluster} className="ex-prof-dot" cx={sx(z[c]![i]!)} cy={y} r={5} style={{ fill: `var(--cat-${g.cluster})` }}>
+                    <title>{`${capitalise(one)} ${g.cluster}, ${k.label}: ${fn(g.means[i]!, 3)} (${sd(c, i)})`}</title>
+                  </circle>))}
+              </g>
+            );
+          })}
+        </svg>
+      )}
+      <p className="note">
+        {d.groups.map((g) => <span key={g.cluster}><span className="ex-swatch" style={{ background: `var(--cat-${g.cluster})` }} aria-hidden="true" /> {capitalise(one)} {g.cluster} </span>)}
+        — each dot is a {one}’s mean on a variable, right of the line above the mean of all {d.units}, left below it.
+      </p>
     </div>
   );
 }
