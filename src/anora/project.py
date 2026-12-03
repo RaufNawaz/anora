@@ -85,6 +85,7 @@ _ESCAPES = {"\\": "\\\\", '"': '\\"', "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f
 
 
 def _toml_key(k: str) -> str:
+    """A TOML key: bare when it can be, else quoted."""
     k = str(k)
     return k if _BARE_KEY.match(k) else _toml_string(k)
 
@@ -104,6 +105,8 @@ def _toml_string(s: str) -> str:
 
 
 def _toml_value(v) -> str:
+    """A TOML value for a bool, int, float, str or list (one item a line when long); TypeError for anything
+    else, or for a table inside a list."""
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, int):
@@ -128,10 +131,13 @@ def _toml_value(v) -> str:
 
 
 def _is_table_array(v) -> bool:
+    """True for a non-empty list of dicts, written as an array of tables ([[...]])."""
     return isinstance(v, list | tuple) and len(v) > 0 and all(isinstance(x, dict) for x in v)
 
 
 def _emit_table(table: dict, path: list[str], out: list[str], header: str | None) -> None:
+    """Append a table's lines to out: its scalar keys under the header, then its sub-tables and arrays of
+    tables."""
     scalars = [(k, v) for k, v in table.items()
                if v is not None and not isinstance(v, dict) and not _is_table_array(v)]
     if header is not None:
@@ -172,6 +178,7 @@ def write_text(path: Path, text: str) -> Path:
 
 
 def _now() -> str:
+    """The current UTC time to the second, in ISO 8601."""
     return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
@@ -179,6 +186,8 @@ def _now() -> str:
 
 @dataclass
 class Project:
+    """A project's settings as anora.toml holds them (country, boundary source and licence, the frame's CRS
+    and H3 resolutions, level names, the study area), with the paths of its folders."""
     folder: Path
     country: str
     country_name: str
@@ -209,50 +218,62 @@ class Project:
     # ---- paths
     @property
     def toml_path(self) -> Path:
+        """The project's anora.toml."""
         return self.folder / TOML_NAME
 
     @property
     def sources_path(self) -> Path:
+        """The project's sources.tsv."""
         return self.folder / SOURCES_NAME
 
     @property
     def checks_path(self) -> Path:
+        """The project's checks/frame.csv."""
         return self.folder / CHECKS_REL
 
     @property
     def build_dir(self) -> Path:
+        """build/, where everything made from the sources is written."""
         return self.folder / "build"
 
     @property
     def sources_dir(self) -> Path:
+        """build/sources, where the source files are kept."""
         return self.build_dir / "sources"
 
     @property
     def frame_dir(self) -> Path:
+        """build/frame, where the frame is written."""
         return self.build_dir / "frame"
 
     @property
     def recipes_dir(self) -> Path:
+        """recipes/, one replayable recipe per dataset import."""
         return self.folder / "recipes"
 
     @property
     def matches_dir(self) -> Path:
+        """matches/, each dataset's source keys and how each was matched."""
         return self.folder / "matches"
 
     @property
     def layers_dir(self) -> Path:
+        """build/layers, each dataset's layer."""
         return self.build_dir / "layers"
 
     @property
     def datasets_dir(self) -> Path:
+        """build/sources/datasets, each dataset's pinned source file."""
         return self.sources_dir / "datasets"
 
     @property
     def uploads_dir(self) -> Path:
+        """build/sources/uploads, files uploaded through the server."""
         return self.sources_dir / "uploads"
 
     # ---- anora.toml
     def to_toml(self) -> dict:
+        """The project as the dict anora.toml is written from; [study_area] and [local] only when set."""
         levels = sorted(self.level_names)
         data: dict = {
             "project": {"format_version": FORMAT_VERSION, "country": self.country,
@@ -281,6 +302,7 @@ class Project:
         """What study_area.json holds: the included and excluded level-0 rows, each with its id and
         the source's name, and the note."""
         def rows(ids):
+            """Each id with the source's name for it."""
             return [{"id": i, "name": self.level0_names.get(i, "")} for i in ids]
         return {"level0_included": rows(self.level0_included or []),
                 "level0_excluded": rows(self.level0_excluded),
@@ -289,6 +311,7 @@ class Project:
                 "label": self.study_area_label}
 
     def save(self) -> Path:
+        """Write anora.toml with its header; returns its path."""
         return write_text(self.toml_path, TOML_HEADER + "\n" + toml_dumps(self.to_toml()))
 
     def relative(self, path: Path) -> str:
@@ -307,6 +330,7 @@ class Project:
 
 
 def _require(d: dict, key: str, where: str):
+    """d[key]; ProjectError naming `where` when the key is missing."""
     if key not in d:
         raise ProjectError(f"{where} has no {key!r}")
     return d[key]
@@ -358,6 +382,8 @@ def load(folder) -> Project:
 
 
 def _study_area_fields(sa: dict | None, where: str) -> dict:
+    """The Project fields of a [study_area] table, none when it is absent; ProjectError when level0_included
+    is missing or empty."""
     if sa is None:
         return {}
     inc = [str(x) for x in _require(sa, "level0_included", f"{where} [study_area]")]
@@ -422,12 +448,14 @@ def is_dataset_source(s: SourceFile) -> bool:
 
 @dataclass
 class SourceState:
+    """A recorded source file as found on disk now: whether it is there, and its SHA-256."""
     source: SourceFile
     present: bool
     sha256: str | None          # measured now; None when absent
 
     @property
     def ok(self) -> bool:
+        """True when the file is present and its SHA-256 is the recorded one."""
         return self.present and self.sha256 == self.source.sha256
 
 
@@ -476,6 +504,7 @@ def local_provider(project: Project):
 # --------------------------------------------------------------------------- boundaries
 
 def cache_dir_from_env() -> Path | None:
+    """The folder $ANORA_CACHE_DIR names, or None when it is unset or blank."""
     v = os.environ.get(CACHE_ENV, "").strip()
     return Path(v) if v else None
 
@@ -498,6 +527,7 @@ def _copy_with_sidecar(src: Path, dest: Path) -> None:
 
 
 def _ocha_record_name(country: str) -> str:
+    """The file name of a country's saved OCHA package_show record."""
     from anora.frame.providers.ocha import dataset_id
     return f"{dataset_id(country)}.package_show.json"
 

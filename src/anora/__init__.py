@@ -8,6 +8,7 @@ __version__ = "0.0.1"
 
 
 def __getattr__(name):
+    """anora.open and anora.new, imported from anora.api on first use; AttributeError for any other name."""
     if name in ("open", "new"):
         from anora.api import new_project, open_project
         return open_project if name == "open" else new_project

@@ -29,10 +29,12 @@ RSCRIPT_ON_PATH = ("Rscript",)
 
 
 def _is_windows() -> bool:
+    """True when running on Windows."""
     return sys.platform == "win32"
 
 
 def _from_env(var: str) -> Path | None:
+    """The file the environment variable names, or None when it is unset or not a file."""
     v = os.environ.get(var)
     if not v:
         return None
@@ -41,6 +43,7 @@ def _from_env(var: str) -> Path | None:
 
 
 def _env_only(var: str) -> list[str] | None:
+    """When the variable is set, a one-line list naming it as the only place looked; else None."""
     v = os.environ.get(var)
     return [f"${var} = {v} (set, so nothing else is looked for; it is not a file)"] if v else None
 
