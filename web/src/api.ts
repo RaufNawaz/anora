@@ -323,6 +323,7 @@ export const api = {
   // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
   residuals: (id: TestId) => get<Residuals>(`/api/analyses/${id}/units`),
   lmTests: (id: TestId) => get<LmTests>(`/api/analyses/${id}/lm`),
+  dfbeta: (id: TestId, x: number) => get<Dfbeta>(`/api/analyses/${id}/dfbeta?x=${x}`),
   avplot: (id: TestId, x: number) => get<AvPlot>(`/api/analyses/${id}/avplot?x=${x}`),
   wildboot: (id: TestId, x: number) => get<WildBoot>(`/api/analyses/${id}/wildboot?x=${x}`),
   permutation: (id: TestId, x: number, within: string | null) =>
@@ -538,6 +539,11 @@ export interface PlanEvent { event: string; ts: string; by: string; hash: string
 export interface Flag { key: string; severity: "warning" | "note"; term: string; text: string }
 export interface LmTest { stat: Num; df: number; p: Num }
 export interface LmTests { id: TestId; unit: string; n: number; k: number; w: string; isolates: number; tests: LmSet; others: { w: string; isolates: number; tests: LmSet }[] }
+/** GET /api/analyses/{id}/dfbeta: DFBETAS of an OLS test's x, the units that move its coefficient most. */
+export interface Dfbeta {
+  id: TestId; unit: string; n: number; key: string; tf: string; b: number; cut: number; over: number; none: number;
+  rows: { id: string; name: string; dfbeta: number; b_without: number }[];
+}
 export interface AvPlot { id: TestId; unit: string; n: number; key: string; tf: string; b: number; points: { id: string; name: string; x: number; y: number }[] }
 export interface Permutation { id: TestId; unit: string; n: number; key: string; tf: string; vc: "classical" | "hc1" | "cluster"; within: string | null; plural: string | null; t: number; p: number; B: number; seed: number }
 export interface WildBoot { id: TestId; unit: string; n: number; key: string; tf: string; t: number; p: number; B: number; G: number; enumerated: boolean; seed: number;

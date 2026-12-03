@@ -567,6 +567,50 @@ def avplot_of(ctx: Context, e: dict, x: int = 0) -> dict:
                        for i, a, c in zip(d["idx"], xr, yr, strict=True)]}
 
 
+DFBETA_TOP = 10                                        # the units listed, largest |DFBETAS| first
+
+
+def dfbeta_of(ctx: Context, e: dict, x: int = 0) -> dict:
+    """DFBETAS of an OLS test's x-th explanatory variable (Belsley, Kuh and Welsch 1980; Stata's dfbeta, R's
+    dfbetas): for each unit, how far its coefficient moves when that unit is left out, (b - b_(i)) / (s_(i)
+    sqrt((X'X)^-1_jj)), by the leave-one-out formulas (no refits), with every regressor and fixed effect of the
+    test. The DFBETA_TOP largest in size, with the coefficient each leaves behind, and how many pass the usual 2 /
+    sqrt(n). A unit with leverage 1 (alone in its fixed-effect group) moves nothing else and has none. Not logged.
+    ValueError for a Poisson test, a bad x, or too few units."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("DFBETAS here are for OLS; this test is Poisson")
+    if not 0 <= x < len(s["x"]):
+        raise ValueError(f"the test has {len(s['x'])} explanatory variable(s); there is no number {x + 1}")
+    d, _, _, b, _ = _refit(ctx, s)
+    n = d["n"]
+    X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
+    y = np.asarray(d["y"], dtype=np.float64)[:n]
+    k = X.shape[1]
+    if n - k < 2:
+        raise ValueError(f"{n} units and {k} columns: too few to leave one out")
+    Q, R = np.linalg.qr(X)
+    Ri = np.linalg.inv(R)                              # (X'X)^-1 = Ri Ri', (X'X)^-1 X' = Ri Q'
+    j = 1 + x
+    u = y - Q @ (Q.T @ y)
+    h = np.einsum("ij,ij->i", Q, Q)
+    ok = h < 1 - 1e-10
+    w = np.where(ok, u / np.where(ok, 1 - h, 1.0), 0.0)
+    shift = (Ri[j] @ Q.T) * w                          # b_j - b_(i),j
+    s2i = (float(u @ u) - u * w) / (n - k - 1)         # s_(i)^2
+    ok &= s2i > 0
+    dfb = np.where(ok, shift / np.sqrt(np.where(ok, s2i, 1.0) * float(Ri[j] @ Ri[j])), np.nan)
+    cut = 2 / math.sqrt(n)
+    t = ctx.tables[s["unit"]]
+    idx = [int(i) for i in d["idx"]][:n]
+    order = [i for i in np.argsort(-np.abs(np.nan_to_num(dfb, nan=0.0)), kind="stable") if ok[i]][:DFBETA_TOP]
+    v = s["x"][x]
+    return {"id": e["id"], "unit": s["unit"], "n": n, "key": v["key"], "tf": v["tf"], "b": float(b[j]), "cut": cut,
+            "over": int(np.sum(np.abs(dfb[ok]) > cut)), "none": int(n - ok.sum()),
+            "rows": [{"id": t.ids[idx[i]], "name": t.names[idx[i]], "dfbeta": float(dfb[i]),
+                      "b_without": float(b[j] - shift[i])} for i in order]}
+
+
 WILD_B = 9999
 
 

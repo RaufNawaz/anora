@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -1088,6 +1088,55 @@ function IcNote(props: { ic: InfoCriteria }) {
 
 /** The added-variable plot (GET /api/analyses/{id}/avplot): the outcome against one explanatory variable, both with
  * every other regressor partialled out; its slope is the coefficient. */
+/** DFBETAS of an OLS test's explanatory variable (GET /api/analyses/{id}/dfbeta; Stata's dfbeta). */
+export function DfbetaPart(props: { e: Entry; label: (key: string) => string }) {
+  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
+  const s = props.e.spec;
+  const [x, setX] = useState(0);
+  const [d, setD] = useState<Dfbeta | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setX(0); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const ask = ++asked.current;
+    api.dfbeta(props.e.id, x).then((r) => { if (ask === asked.current) setD(r); })
+      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
+  };
+  const name = d ? termName(props.label(d.key), d.tf) : "";
+  return (
+    <>
+      <div className="cj-actions">
+        {s.x.length > 1 && (
+          <select className="cj-tf" value={x} aria-label="Coefficient" disabled={busy}
+            onChange={(ev) => { setX(Number(ev.target.value)); asked.current++; setD(null); setError(null); setBusy(false); }}>
+            {s.x.map((t, i) => <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
+          </select>
+        )}
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Computing…" : "Units that move the coefficient most (DFBETAS)"}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && (
+        <>
+          <div className="cj-table-wrap">
+            <table className="cj-table">
+              <thead><tr><th scope="col">{capitalise(props.e.spec.unit === "hex" ? "hexagon" : "unit")}</th><th scope="col">DFBETAS</th><th scope="col">Coefficient without it</th></tr></thead>
+              <tbody>{d.rows.map((r) => (
+                <tr key={r.id}><th scope="row">{r.name}</th><td className="num">{fn(r.dfbeta, 3)}</td><td className="num">{fn(r.b_without, 3)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <p className="note">DFBETAS (Belsley, Kuh and Welsch 1980; as Stata’s dfbeta and R’s dfbetas): how many standard errors the coefficient of {name},
+            {" "}{fn(d.b, 3)}, moves when one unit is left out, with every other regressor kept. {count(d.over)} of {count(d.n)} units pass the usual
+            {" "}2/√n = {fn(d.cut, 3)}{d.none > 0 ? `; ${count(d.none)} alone in their fixed-effect group move nothing and have none` : ""}. A large value
+            {" "}marks a unit to look at, not one to drop. Not logged.</p>
+        </>
+      )}
+    </>
+  );
+}
+
 export function AvPlotPart(props: { e: Entry; label: (key: string) => string }) {
   const shown = useRef(props.e.id);
   shown.current = props.e.id;

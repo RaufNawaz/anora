@@ -99,6 +99,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.dominance(id)` | each explanatory variable's and control's Shapley share of an OLS test's R² (relaimpo's lmg, Stata's domin), fixed effects always in | nothing |
 | `.dispersion(id)` | Pearson and deviance goodness of fit and Cameron-Trivedi overdispersion tests (NB1, NB2) of a Poisson test, as Stata's estat gof and AER::dispersiontest | nothing |
 | `.sensitivity(id)` | how strong an omitted variable would have to be (Cinelli and Hazlett 2020, as sensemakr): partial R², robustness values, bounds on 1 to 3 times each control; Oster's (2019) δ and β* (as psacalc, robomit; R²max 1.3 times the test's) | nothing |
+| `.dfbeta(id, x=0)` | DFBETAS of an OLS test's x-th explanatory variable (Belsley, Kuh and Welsch 1980; Stata's dfbeta, R's dfbetas): the 10 units that move its coefficient most when left out, in standard errors, with the coefficient each leaves behind, and how many pass 2/sqrt(n) | nothing |
 | `.avplot(id, x=0)` | the added-variable plot's points (outcome and variable, the other regressors partialled out); the slope is the coefficient | nothing |
 | `.wildboot(id, x=0, B=9999, seed=1)` | the wild cluster bootstrap p of a clustered OLS test (WCR, Rademacher, as boottest; exact when 2^G <= B) and its 95% interval by test inversion | nothing |
 | `.predictions(id, x=0, points=25)` | the average prediction across explanatory variable x with a 95% band (margins, at()); for Poisson also the average slope (margins, dydx()) | nothing |

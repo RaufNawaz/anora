@@ -586,6 +586,16 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def dfbeta(self, id_: int | str, x: int = 0) -> dict:
+        """DFBETAS of an OLS test's explanatory variable x: the units that move its coefficient most when left out
+        (GET /api/analyses/{id}/dfbeta)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.dfbeta_of(ctx, e, int(x))
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def wildboot(self, id_: int | str, x: int = 0, B: int = 9999, seed: int = 1) -> dict:
         """The wild cluster bootstrap p (WCR, Rademacher; exact by enumeration when 2^G <= B) of a clustered OLS
         test's explanatory variable x (GET /api/analyses/{id}/wildboot)."""

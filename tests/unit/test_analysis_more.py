@@ -157,7 +157,7 @@ def test_lm_tests_for_spatial_dependence(client):
     from anora.api import Refused, open_project
     with pytest.raises(Refused, match="welfare is blinded"):
         open_project(root).iv(j, 0, "welfare")
-    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
+    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dfbeta", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "equivalence", "quantile", "residual-lisa", "gwr", "joint",
                  "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
@@ -326,6 +326,27 @@ def test_lincom_matches_statsmodels(built, se):
         more.lincom_of(ctx, {"id": "l", "spec": s}, [1.0])
     with pytest.raises(ValueError, match="every weight"):
         more.lincom_of(ctx, {"id": "l", "spec": s}, [0.0] * k)
+
+
+def test_dfbeta_matches_statsmodels(built):
+    import statsmodels.api as sm
+    from statsmodels.stats.outliers_influence import OLSInfluence
+    ctx = project_context_for(built)
+    s = sp.spec()
+    cj = cj_data(ctx, s, s["unit"])
+    X = np.column_stack(cj["X"])
+    y = np.asarray(cj["y"])
+    ref = OLSInfluence(sm.OLS(y, X).fit()).dfbetas[:, 1]
+    r = more.dfbeta_of(ctx, {"id": "f", "spec": s}, 0)
+    assert r["n"] == len(y) and r["cut"] == pytest.approx(2 / np.sqrt(len(y)))
+    assert r["over"] == int(np.sum(np.abs(ref) > r["cut"])) and r["none"] == 0
+    top = np.argsort(-np.abs(ref), kind="stable")[:more.DFBETA_TOP]
+    assert [x["dfbeta"] for x in r["rows"]] == pytest.approx(ref[top].tolist(), rel=1e-8)
+    i = int(top[0])                                             # the refit without the first unit listed
+    keep = np.arange(len(y)) != i
+    assert r["rows"][0]["b_without"] == pytest.approx(float(np.linalg.lstsq(X[keep], y[keep], rcond=None)[0][1]), rel=1e-9)
+    with pytest.raises(ValueError):
+        more.dfbeta_of(ctx, {"id": "f", "spec": s}, len(s["x"]))
 
 
 @pytest.mark.parametrize("se", ["classical", "hc1"])
