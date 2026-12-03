@@ -382,6 +382,7 @@ export const api = {
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`),
   byGroup: (q: { unit: string; x: string; tf: string; group: string }) => get<ByGroup>(`/api/explore/bygroup?${new URLSearchParams(q)}`),
+  inequality: (q: { unit: string; x: string; tf: string; w?: string; group?: string }) => get<Inequality>(`/api/explore/inequality?${new URLSearchParams(q)}`),
   correlogram: (q: { unit: string; x: string; tf: string }) => get<Correlogram>(`/api/explore/correlogram?${new URLSearchParams(q)}`),
   lisa: (q: { unit: string; x: string; tf: string; stat: LisaStat; weights: "contig" | "knn"; k: string; y?: string; ty?: string; per?: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
   // The co-author review sheet (src/anora/server/review_routes.py; Log.tsx).
@@ -525,6 +526,18 @@ export interface ByGroup {
   unit: string; units: string; key: string; tf: string; label: string; group: string; name: string; plural: string;
   n: number; missing: number; no_group: number;
   rows: { id: string; name: string; n: number; mean: number; sd: number | null; min: number; q25: number; median: number; q75: number; max: number }[];
+}
+/** One set of inequality measures (src/anora/analysis/inequality.py): theil_l is null with a 0. */
+export interface InequalityMeasures { n: number; mean: number; gini: number; theil_t: number; theil_l: number | null; cv: number }
+/** GET /api/explore/inequality: how unequal one variable is across the units, weighted, split within and between groups. */
+export interface Inequality extends InequalityMeasures {
+  unit: string; units: string; key: string; tf: string; label: string; weight: string | null; weight_label: string | null;
+  missing: number; zeros: number;
+  groups: null | {
+    group: string; name: string; plural: string; no_group: number; total: InequalityMeasures;
+    rows: (InequalityMeasures & { id: string; name: string; pop_share: number; value_share: number })[];
+    within_t: number; between_t: number; within_l: number | null; between_l: number | null;
+  };
 }
 /** GET /api/explore/correlogram: Moran's I among pairs of units in each distance band up to each Conley cutoff. */
 export interface Correlogram {

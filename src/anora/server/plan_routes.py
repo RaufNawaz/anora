@@ -79,13 +79,13 @@ class Blind:
         if method == "GET" and len(parts) == 5 and parts[1] == "datasets" and parts[3] == "layer":
             hit = parts[4] if parts[4] in blinded else parts[2] if parts[4] == "value" and parts[2] in blinded else None
             return None if hit is None else msg.format(hit)
-        # Variables named in the query: x (a list for power), y, per and the controls c ("key:tf").
+        # Variables named in the query: x (a list for power), y, per, the weight w and the controls c ("key:tf").
         if method == "GET" and parts[1:] in (["explore"], ["lisa"], ["power"], ["explore", "correlogram"],
-                                             ["explore", "bygroup"]):
+                                             ["explore", "bygroup"], ["explore", "inequality"]):
             q = query or {}
             cs = {v.partition(":")[0] for v in q.get("c", "").split(",")}
             xs = {v.partition(":")[0] for v in q.get("x", "").split(",")} if parts[1] == "power" else {q.get("x")}
-            asked = xs | {q.get("y"), q.get("per")} | cs
+            asked = xs | {q.get("y"), q.get("per"), q.get("w")} | cs
             if "composite" in asked:                 # built from parts this query does not name: fail closed
                 return msg.format("a composite (it may hold one)")
             hit = sorted(asked & blinded)

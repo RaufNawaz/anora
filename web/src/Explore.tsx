@@ -4,7 +4,7 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type ByGroup, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
+import { api, type CjUnit, type ByGroup, type Inequality, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count } from "./format";
@@ -175,6 +175,9 @@ export default function ExploreView(props: {
             {!data.y && u && <CorrelogramPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }} />}
             {!data.y && u && <ByGroupPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }}
               groups={Object.entries(v.groups).filter(([, us]) => us.includes(u.key)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />}
+            {!data.y && u && (data.x.min ?? -1) >= 0 && <InequalityPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }}
+              weights={here.filter((z) => v.expo.includes(z.key) && z.key !== data.x.key && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))}
+              groups={Object.entries(v.groups).filter(([, us]) => us.includes(u.key)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />}
           </>}
       <Correlations unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} />
       <Describe unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} blinded={here.filter((z) => blinded.includes(z.key)).length} />
@@ -343,6 +346,79 @@ function ByGroupPart(props: { unit: string; x: Pick; groups: { key: string; plur
           </table>
         </div>
       </>}
+    </section>
+  );
+}
+
+/** How unequal one variable (0 or above) is across the units (GET /api/explore/inequality): Gini, Theil T and L
+ * and CV, each unit optionally weighted by a population, and the Theil indices split within and between groups. */
+function InequalityPart(props: { unit: string; x: Pick; weights: { key: string; label: string }[]; groups: { key: string; plural: string }[] }) {
+  const [w, setW] = useState("");
+  const [group, setGroup] = useState("");
+  const [d, setD] = useState<Inequality | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ww = props.weights.some((z) => z.key === w) ? w : "";
+  const g = props.groups.some((z) => z.key === group) ? group : "";
+  const want = `${props.unit}|${props.x.key}|${props.x.tf}|${ww}|${g}`;
+  const shown = useRef(want);
+  shown.current = want;
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [want]);
+  const run = () => {
+    const at = want;
+    setBusy(true);
+    setError(null);
+    api.inequality({ unit: props.unit, x: props.x.key, tf: props.x.tf, ...(ww ? { w: ww } : {}), ...(g ? { group: g } : {}) })
+      .then((r) => { if (at === shown.current) setD(r); })
+      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
+      .finally(() => { if (at === shown.current) setBusy(false); });
+  };
+  const f = (v: number | null) => v == null ? "—" : fn(v, 3);
+  const pct = (v: number | null) => v == null ? "—" : `${fn(100 * v, 1)}%`;
+  return (
+    <section className="ex-corr" aria-labelledby="ex-iq-title">
+      <h4 id="ex-iq-title">Inequality across the units</h4>
+      <div className="ex-actions">
+        {props.weights.length > 0 && <>
+          <label className="visually-hidden" htmlFor="ex-iq-w">Weight each unit by</label>
+          <select id="ex-iq-w" value={ww} onChange={(e) => setW(e.target.value)}>
+            <option value="">Each unit counts once</option>
+            {props.weights.map((z) => <option key={z.key} value={z.key}>Weighted by {z.label.toLowerCase()}</option>)}
+          </select></>}
+        {props.groups.length > 0 && <>
+          <label className="visually-hidden" htmlFor="ex-iq-g">Split by</label>
+          <select id="ex-iq-g" value={g} onChange={(e) => setGroup(e.target.value)}>
+            <option value="">No split</option>
+            {props.groups.map((z) => <option key={z.key} value={z.key}>Within and between {z.plural}</option>)}
+          </select></>}
+        <button type="button" className="btn btn-small" disabled={busy} onClick={run}>{busy ? "Measuring…" : "Measure inequality"}</button>
+      </div>
+      {error && <Failure text={error} onRetry={run} />}
+      {d && <div className="cj-table-wrap">
+        <table className="cj-table">
+          <caption className="note">{termName(d.label, d.tf)} over {count(d.n)} {d.units}{d.weight_label ? `, each weighted by its ${d.weight_label.toLowerCase()}` : ""}
+            {d.missing ? ` (${count(d.missing)} without a value${d.weight ? " or weight" : ""} left out)` : ""}. Gini 0 is equality and 1 is one unit
+            holding all of it; Theil T weighs gaps at the top, Theil L (the mean log deviation) gaps at the bottom and is undefined with a 0
+            {d.zeros ? ` (${count(d.zeros)} units are 0)` : ""}; CV is the standard deviation over the mean (as Stata’s ineqdeco, R’s ineq).</caption>
+          <thead><tr><th scope="col">{d.groups ? capitalise(d.groups.name) : "Units"}</th>
+            {(d.groups ? ["n", "Mean", "Gini", "Theil T", "Theil L", "CV", "Share of units", "Share of total"] : ["n", "Mean", "Gini", "Theil T", "Theil L", "CV"]).map((t) => <th key={t} scope="col">{t}</th>)}</tr></thead>
+          <tbody>
+            <tr><th scope="row">All</th><td className="num">{count(d.n)}</td>{[d.mean, d.gini, d.theil_t, d.theil_l, d.cv].map((v, i) => <td key={i} className="num">{f(v)}</td>)}
+              {d.groups && <><td className="num">—</td><td className="num">—</td></>}</tr>
+            {d.groups?.rows.map((r) => (
+              <tr key={r.id}><th scope="row">{r.name}</th><td className="num">{count(r.n)}</td>
+                {[r.mean, r.gini, r.theil_t, r.theil_l, r.cv].map((v, i) => <td key={i} className="num">{f(v)}</td>)}
+                <td className="num">{pct(r.pop_share)}</td><td className="num">{pct(r.value_share)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+        {d.groups && <p className="note">
+          Of Theil T over the {count(d.groups.total.n)} units in a {d.groups.name} ({f(d.groups.total.theil_t)}), {pct(d.groups.within_t / d.groups.total.theil_t)} is
+          within {d.groups.plural} and {pct(d.groups.between_t / d.groups.total.theil_t)} between their means
+          {d.groups.within_l != null && d.groups.between_l != null && d.groups.total.theil_l
+            ? `; of Theil L (${f(d.groups.total.theil_l)}), ${pct(d.groups.within_l / d.groups.total.theil_l)} within and ${pct(d.groups.between_l / d.groups.total.theil_l)} between` : ""}.
+          The parts add up exactly (Shorrocks’s decomposition){d.groups.no_group ? `; ${count(d.groups.no_group)} units outside any ${d.groups.name} are left out of the split` : ""}.</p>}
+      </div>}
     </section>
   );
 }

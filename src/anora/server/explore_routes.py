@@ -82,6 +82,12 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
         """x summarised within each group."""
         return answer(bg.by_group, unit, x, tf, group)
 
+    @app.get("/api/explore/inequality")
+    def inequality(unit: str, x: str, tf: str = "none", w: str | None = None, group: str | None = None):
+        """How unequal x is across the units: Gini, Theil T and L, CV, weighted by w, split within and between groups."""
+        from anora.analysis.inequality import inequality
+        return answer(inequality, unit, x, tf, w or None, group or None)
+
     @app.get("/api/explore/correlogram")
     def correlogram(unit: str, x: str, tf: str = "none", perms: int = 999, seed: int = 1):
         """Moran's I of x by distance band."""

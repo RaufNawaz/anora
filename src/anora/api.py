@@ -428,6 +428,25 @@ class Project:
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
 
+    def inequality(self, x, *, weight: str | None = None, group: str | None = None, unit: str | None = None) -> dict:
+        """How unequal x (a key or (key, transform)) is across the units: Gini, Theil T and L, CV, each unit weighted
+        by weight (say population) when given, both Theil indices split within and between group's groups
+        (anora.analysis.inequality; Stata's ineqdeco). Refused for a blinded variable or a composite while anything is."""
+        from anora.analysis import explore as ex
+        from anora.analysis import prereg as pr
+        from anora.analysis.inequality import inequality
+        ctx, _ = self._cache().get()
+        kx, tx = (x, "none") if isinstance(x, str) else tuple(x)
+        blind = set(pr.state(self.folder)["blinded"])
+        for k in (kx, weight):
+            if k in blind or (blind and k == "composite"):
+                raise Refused(f"{'a composite' if k == 'composite' else k} is blinded by the plan until it is sealed")
+        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        try:
+            return inequality(ctx, unit, kx, tx, weight, group)
+        except ex.ExploreError as e:
+            raise Refused(str(e)) from None
+
     def describe(self, keys, *, unit: str | None = None) -> dict:
         """Each of the variables keys at a unit: n, missing, mean, sd, min, quartiles, max (Stata's summarize), and how
         their gaps fall together: complete and the commonest patterns (misstable patterns).
