@@ -10,6 +10,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.special import log_ndtr, ndtr
 
+from anora.stats.mle import score_sandwich
+
 MAX_ITER = 200
 _LOG2PI = float(np.log(2 * np.pi))
 
@@ -95,22 +97,7 @@ def fit_tobit(X, y, lower=None, upper=None, cl=None, robust: bool = True) -> dic
     ll, S, H = _parts(t, X, y, lo, hi, hessian=True)
     if not converged or not np.all(np.isfinite(S)):
         raise ValueError("the Tobit fit did not converge")
-    try:
-        Hi = np.linalg.inv(-H)
-    except np.linalg.LinAlgError:
-        raise ValueError("the Tobit fit's information matrix is singular (collinear columns)") from None
-    if cl is not None:
-        _, gi = np.unique(np.asarray(cl), return_inverse=True)
-        G = int(gi.max()) + 1
-        if G < 2:
-            raise ValueError("one cluster: a clustered covariance needs at least two")
-        Sg = np.zeros((G, k + 1))
-        np.add.at(Sg, gi, S)
-        V = Hi @ (Sg.T @ Sg * G / (G - 1)) @ Hi
-    elif robust:
-        V = Hi @ (S.T @ S * n / (n - 1)) @ Hi
-    else:
-        V = Hi
+    V = score_sandwich(H, S, cl, robust)               # a singular H (collinear columns): ValueError there
     b, s = t[:k], float(np.exp(t[k]))
     xb = X @ b
     u = (upper - xb) / s if upper is not None else np.full(n, np.inf)

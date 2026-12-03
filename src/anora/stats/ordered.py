@@ -9,6 +9,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.stats import logistic, norm
 
+from anora.stats.mle import score_sandwich
+
 MAX_ITER = 200
 
 
@@ -128,17 +130,7 @@ def fit_ordered(X, y, cl=None, robust: bool = True, link: str = "logit") -> dict
     if ev[0] <= 1e-10 * ev[-1]:                        # quasi-separation: Newton's steps shrink to rounding while b runs off
         raise ValueError("a variable predicts the outcome perfectly for some units (separation), or is collinear with "
                          "others, so the coefficients are not finite")
-    Hi = np.linalg.inv(-H)
-    if cl is None and not robust:
-        V = Hi
-    elif cl is None:
-        V = Hi @ (S.T @ S) @ Hi * n / (n - 1)
-    else:
-        _, gi = np.unique(np.asarray(cl), return_inverse=True)
-        G = int(gi.max()) + 1
-        Sg = np.zeros((G, m))
-        np.add.at(Sg, gi, S)
-        V = Hi @ (Sg.T @ Sg) @ Hi * G / (G - 1)
+    V = score_sandwich(H, S, cl, robust)
     ame, ame_se = _ame(X, th[:k], th[k:], V, pdf, dpdf)
     return {"b": th[:k].tolist(), "cuts": th[k:].tolist(), "V": V.tolist(), "ll": ll,
             "ll0": float((counts * np.log(counts / n)).sum()), "levels": levels.tolist(), "counts": counts.tolist(),

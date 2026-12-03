@@ -45,16 +45,17 @@ def fit_ml(f, t):
     return t, -v, -gr, hess(t)
 
 
-def score_sandwich(H, S, cl=None):
-    """The sandwich covariance from log L's Hessian H and each unit's scores S (n x k): robust, times n / (n - 1), or
-    clustered by cl, times G / (G - 1), as Stata's vce(robust) and vce(cluster). ValueError when H is not negative
-    definite (no proper maximum: the covariance would have negative or nan variances) or there is one cluster."""
+def score_sandwich(H, S, cl=None, robust: bool = True):
+    """The covariance from log L's Hessian H (or minus the information) and each unit's scores S (n x k): the sandwich
+    robust, times n / (n - 1), or clustered by cl, times G / (G - 1), as Stata's vce(robust) and vce(cluster); with
+    robust False and no cl the inverse information (Stata's default, oim). ValueError when H is not negative definite
+    (no proper maximum: the covariance would have negative or nan variances) or there is one cluster."""
     if not np.linalg.eigvalsh(H).max() < 0:
         raise ValueError("the fit has no proper maximum: a parameter is not identified on these data")
     Hi = np.linalg.inv(-H)
     n = len(S)
     if cl is None:
-        return Hi @ (S.T @ S) @ Hi * n / (n - 1)
+        return Hi @ (S.T @ S) @ Hi * n / (n - 1) if robust else Hi
     _, gi = np.unique(np.asarray(cl), return_inverse=True)
     G = int(gi.max()) + 1
     if G < 2:

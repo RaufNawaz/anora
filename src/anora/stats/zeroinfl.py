@@ -11,6 +11,8 @@ import numpy as np
 from scipy.optimize import minimize
 from scipy.special import digamma, expit, gammaln, logit
 
+from anora.stats.mle import score_sandwich
+
 MAX_ITER = 200
 
 
@@ -107,16 +109,7 @@ def fit_zip(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
         raise ValueError("the share of excess zeros runs to 0: the Poisson zeros are not too many, and Poisson is the fit")
     if not scores_ok(t):
         raise ValueError("the zero-inflated fit did not converge")
-    Hi = np.linalg.inv(-H)
-    if cl is None:
-        meat = S.T @ S * n / (n - 1)
-    else:
-        _, gi = np.unique(np.asarray(cl), return_inverse=True)
-        G = int(gi.max()) + 1
-        Sg = np.zeros((G, k + m))
-        np.add.at(Sg, gi, S)
-        meat = Sg.T @ Sg * G / (G - 1)
-    V = Hi @ meat @ Hi
+    V = score_sandwich(H, S, cl)
     pis = expit(Z @ t[k:])
     pi = float(pis.mean())
     mu = np.exp(X @ t[:k] + off)

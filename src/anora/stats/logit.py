@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from anora.stats.mle import score_sandwich
+
 MAX_ITER = 100
 
 
@@ -87,19 +89,7 @@ def fit_logit(X, y, cl=None, robust: bool = True, frac: bool = False) -> dict:
         raise ValueError("the logit did not converge (a variable may predict the outcome perfectly)")
     p = 1 / (1 + np.exp(-(X @ b)))
     w = p * (1 - p)
-    Hi = np.linalg.inv((X * w[:, None]).T @ X)
-    S = X * (y - p)[:, None]
-    if cl is None and not robust:
-        meat = np.linalg.inv(Hi)
-    elif cl is None:
-        meat = S.T @ S * n / (n - 1)
-    else:
-        _, gi = np.unique(np.asarray(cl), return_inverse=True)
-        G = int(gi.max()) + 1
-        Sg = np.zeros((G, k))
-        np.add.at(Sg, gi, S)
-        meat = Sg.T @ Sg * G / (G - 1)
-    V = Hi @ meat @ Hi
+    V = score_sandwich(-(X * w[:, None]).T @ X, X * (y - p)[:, None], cl, robust)
     # AME_j = mean(w) b_j; its gradient in b: mean(w) e_j + b_j mean(w (1 - 2p) x)
     mw = float(w.mean())
     dw = (X * (w * (1 - 2 * p))[:, None]).mean(axis=0)
@@ -157,18 +147,7 @@ def fit_probit(X, y, cl=None, robust: bool = True) -> dict:
     else:
         raise ValueError("the probit did not converge (a variable may predict the outcome perfectly)")
     eta, lam, ll = parts(b)
-    Hi = np.linalg.inv((X * (lam * (lam + eta))[:, None]).T @ X)
-    S = X * lam[:, None]
-    if cl is None and not robust:
-        V = Hi
-    elif cl is None:
-        V = Hi @ (S.T @ S) @ Hi * n / (n - 1)
-    else:
-        _, gi = np.unique(np.asarray(cl), return_inverse=True)
-        G = int(gi.max()) + 1
-        Sg = np.zeros((G, k))
-        np.add.at(Sg, gi, S)
-        V = Hi @ (Sg.T @ Sg) @ Hi * G / (G - 1)
+    V = score_sandwich(-(X * (lam * (lam + eta))[:, None]).T @ X, X * lam[:, None], cl, robust)
     f = norm.pdf(eta)                                  # AME_j = mean(phi) b_j; d phi / d eta = -eta phi
     mf = float(f.mean())
     J = mf * np.eye(k) + np.outer(b, (X * (-eta * f)[:, None]).mean(axis=0))

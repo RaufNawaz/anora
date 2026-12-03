@@ -10,6 +10,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.special import digamma, expit, gammaln
 
+from anora.stats.mle import score_sandwich
+
 MAX_ITER = 100
 
 
@@ -47,18 +49,7 @@ def fit_truncated_poisson(X, y, off=None, cl=None) -> dict:
     else:
         raise ValueError("the truncated Poisson fit did not converge")
     ll, S, H = _parts(b, X, y, off)
-    Hi = np.linalg.inv(-H)
-    if cl is None:
-        meat = S.T @ S * n / (n - 1)
-    else:
-        _, gi = np.unique(np.asarray(cl), return_inverse=True)
-        G = int(gi.max()) + 1
-        if G < 2:
-            raise ValueError("one cluster among the positive counts: a clustered covariance needs at least two")
-        Sg = np.zeros((G, k))
-        np.add.at(Sg, gi, S)
-        meat = Sg.T @ Sg * G / (G - 1)
-    return {"b": b.tolist(), "V": (Hi @ meat @ Hi).tolist(), "ll": ll}
+    return {"b": b.tolist(), "V": score_sandwich(H, S, cl).tolist(), "ll": ll}
 
 
 def _tnb_parts(theta, X, y, off):

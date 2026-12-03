@@ -11,6 +11,8 @@ from scipy.optimize import minimize
 from scipy.special import digamma, gammaln, polygamma
 from scipy.stats import chi2
 
+from anora.stats.mle import score_sandwich
+
 
 def _ll_scores(theta, X, y, off, hessian=False):
     """The log likelihood, each unit's score (n x (k + 1)) and, if asked, the Hessian ((k + 1) x (k + 1)) at
@@ -95,16 +97,7 @@ def fit_nb2(X, y, b_poisson, off=None, cl=None) -> dict:
         raise ValueError("the negative binomial fit did not converge")
     if np.exp(t[-1]) < ALPHA_MIN:
         raise ValueError("alpha runs to 0: the counts show no overdispersion, and Poisson is the fit")
-    Hi = np.linalg.inv(-H)
-    if cl is None:
-        meat = S.T @ S * n / (n - 1)
-    else:
-        _, g = np.unique(np.asarray(cl), return_inverse=True)
-        G = int(g.max()) + 1
-        Sg = np.zeros((G, k + 1))
-        np.add.at(Sg, g, S)
-        meat = Sg.T @ Sg * G / (G - 1)
-    V = Hi @ meat @ Hi
+    V = score_sandwich(H, S, cl)
     alpha = float(np.exp(t[-1]))
     lr = max(2 * (ll - ll_p), 0.0)
     return {"b": t[:-1].tolist(), "V": V[:k, :k].tolist(), "alpha": alpha,
