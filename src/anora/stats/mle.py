@@ -16,6 +16,15 @@ def full_rank(X) -> bool:
     return int(np.linalg.matrix_rank(X / np.where(m > 0, m, 1.0))) == X.shape[1]
 
 
+def unit_scale(M):
+    """Each column's root mean square where it is outside 1/16 to 16, else 1 (and 1 for a column of 0s): the search
+    is run on the columns divided by it and b, V mapped back (b / c, V / c c'), so a regressor in large units (GDP
+    in dollars, b ~ 1e-12) does not defeat BFGS's identity start or fit_ml's finite-difference step, which assume
+    parameters of order 1. Columns near unit scale are left alone, so such data fit exactly as before."""
+    r = np.sqrt((np.asarray(M, dtype=np.float64) ** 2).mean(axis=0))
+    return np.where((r > 16) | ((r > 0) & (r < 1 / 16)), r, 1.0)
+
+
 def fit_ml(f, t):
     """Maximise log L from t, f(t) -> (log L, its gradient or each unit's scores, summed here): BFGS on the analytic gradient, then Newton steps on that
     gradient's central differences, halved until log L does not fall (BFGS's own stop is short of rounding). A

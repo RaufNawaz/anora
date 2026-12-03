@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from anora.stats.mle import score_sandwich
+from anora.stats.mle import score_sandwich, unit_scale
 
 MAX_ITER = 100
 
@@ -181,12 +181,12 @@ def fit_cloglog(X, y, cl=None, robust: bool = True) -> dict:
 
     def parts(b):
         """log L, each unit's score in eta and its second derivative in eta, at b."""
-        w = np.exp(X @ b)
-        em = np.expm1(w)
-        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):   # e^w overflows past eta ~ 6.6
+            w = np.exp(X @ b)
+            em = np.expm1(w)
             g1 = np.where(w < 700, w / em, 0.0)            # w / (e^w - 1); 0 once e^w overflows
             d1 = g1 - np.where(w < 700, g1 * g1 * (em + 1), 0.0)   # d/d eta: g - g^2 e^w
-        ll = float(np.where(one, np.log(-np.expm1(-w)), -w).sum())
+            ll = float(np.where(one, np.log(-np.expm1(-w)), -w).sum())
         return ll, np.where(one, g1, -w), np.where(one, d1, -w)
 
     b = np.zeros(k)
@@ -211,10 +211,14 @@ def fit_cloglog(X, y, cl=None, robust: bool = True) -> dict:
                          "perfectly)")
     ll, s, h = parts(b)
     V = score_sandwich((X * h[:, None]).T @ X, X * s[:, None], cl, robust)
-    w = np.exp(X @ b)
-    f = w * np.exp(-w)                                 # the density in eta; d f / d eta = f (1 - w)
+    eta = X @ b
+    with np.errstate(over="ignore", invalid="ignore"):
+        w = np.exp(eta)
+        fin = np.isfinite(w)                           # w overflows past eta ~ 709.8: f and its slope are 0 there, not inf * 0
+        f = np.where(fin, w * np.exp(-w), 0.0)         # the density in eta
+        df = np.where(fin, f * (1 - w), 0.0)           # d f / d eta = f (1 - w)
     mf = float(f.mean())
-    J = mf * np.eye(k) + np.outer(b, (X * (f * (1 - w))[:, None]).mean(axis=0))
+    J = mf * np.eye(k) + np.outer(b, (X * df[:, None]).mean(axis=0))
     ll0 = float(n * (ybar * np.log(ybar) + (1 - ybar) * np.log(1 - ybar)))
     return {"b": b.tolist(), "V": V.tolist(), "ame": (mf * b).tolist(),
             "ame_se": np.sqrt(np.maximum(np.diag(J @ V @ J.T), 0)).tolist(), "ll": ll, "ll0": ll0, "iter": it}
@@ -242,6 +246,8 @@ def fit_firth(X, y, cols=()) -> dict:
         raise ValueError("Firth's logit is of an outcome that is 0 or 1 in every unit")
     if y.min() == y.max():
         raise ValueError("the outcome never varies")
+    cx = unit_scale(X)                                 # columns in large or small units: fitted rescaled
+    X = X / cx
     if np.linalg.matrix_rank(X) < k:
         raise ValueError("the variables are collinear")
 
@@ -316,5 +322,8 @@ def fit_firth(X, y, cols=()) -> dict:
                 e = None
             ends.append(e)
         tests.append({"chi2": stat, "p": float(chi2.sf(stat, 1)), "lo": ends[0], "hi": ends[1]})
-    return {"b": b.tolist(), "V": V.tolist(), "ll": top, "ll0": fit(np.array([0]), np.zeros(k))[1], "tests": tests,
-            "iter": it}
+    shift = float(np.log(cx).sum())                    # the penalty's 1/2 log|X'WX| in the original units
+    for j, tst in zip(cols, tests):
+        tst["lo"], tst["hi"] = (None if e is None else e / cx[j] for e in (tst["lo"], tst["hi"]))
+    return {"b": (b / cx).tolist(), "V": (V / np.outer(cx, cx)).tolist(), "ll": top + shift,
+            "ll0": fit(np.array([0]), np.zeros(k))[1] + shift, "tests": tests, "iter": it}

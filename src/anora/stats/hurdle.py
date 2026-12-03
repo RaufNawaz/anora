@@ -82,8 +82,10 @@ def fit_truncated_nb(X, y, off=None, cl=None) -> dict:
     by anora.stats.mle.fit_ml; the sandwich over (b, ln alpha). Returns {b, V (b's), ll, alpha, se_alpha (delta
     method)}. ValueError as fit_truncated_poisson's, alpha running to 0 (the truncated Poisson is the fit), no proper
     maximum, or no convergence."""
-    from anora.stats.mle import fit_ml, score_sandwich
+    from anora.stats.mle import fit_ml, score_sandwich, unit_scale
     X = np.asarray(X, dtype=np.float64)
+    cx = unit_scale(X)                                 # columns in large or small units: fitted rescaled
+    X = X / cx
     y = np.asarray(y, dtype=np.float64)
     n, k = X.shape
     off = np.zeros(n) if off is None else np.asarray(off, dtype=np.float64)
@@ -96,5 +98,6 @@ def fit_truncated_nb(X, y, off=None, cl=None) -> dict:
         raise ValueError("the truncated negative binomial fit did not converge")
     V = score_sandwich(H, S, cl)
     alpha = float(np.exp(t[-1]))
+    t, V = t / np.r_[cx, 1.0], V / np.outer(np.r_[cx, 1.0], np.r_[cx, 1.0])
     return {"b": t[:k].tolist(), "V": V[:k, :k].tolist(), "ll": ll, "alpha": alpha,
             "se_alpha": alpha * float(np.sqrt(V[-1, -1]))}

@@ -11,7 +11,7 @@ import numpy as np
 from scipy.optimize import minimize
 from scipy.special import digamma, expit, gammaln, logit
 
-from anora.stats.mle import score_sandwich
+from anora.stats.mle import score_sandwich, unit_scale
 
 MAX_ITER = 200
 
@@ -87,7 +87,9 @@ def fit_zip(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     Z = np.ones((n, 1)) if cons else np.asarray(Z, dtype=np.float64)
     m = Z.shape[1]
     off = np.zeros(n) if off is None else np.asarray(off, dtype=np.float64)[:n]
-    b0 = np.asarray(b_poisson, dtype=np.float64)
+    cx, cz = unit_scale(X), unit_scale(Z)             # columns in large or small units: fitted rescaled
+    X, Z = X / cx, Z / cz
+    b0 = np.asarray(b_poisson, dtype=np.float64) * cx
     mu0 = np.exp(X @ b0 + off)
     ll_p = float((y * np.log(mu0) - mu0 - gammaln(y + 1)).sum())
     obs0 = int((y == 0).sum())
@@ -140,6 +142,8 @@ def fit_zip(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     pis = expit(Z @ t[k:])
     pi = float(pis.mean())
     mu = np.exp(X @ t[:k] + off)
+    c = np.r_[cx, cz]
+    t, V = t / c, V / np.outer(c, c)
     return {"b": t[:k].tolist(), "V": V[:k, :k].tolist(), "g": float(t[k]) if cons else t[k:].tolist(),
             "Vg": V[k:, k:].tolist(), "pi": pi,
             "se_pi": float(pi * (1 - pi) * np.sqrt(max(V[k, k], 0.0))) if cons else None, "ll": ll, "ll_poisson": ll_p,
@@ -182,7 +186,7 @@ def fit_zinb(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     zeros.predicted_nb (both absent, None and missing, where nbreg itself refuses: the fit then starts at alpha 0.1).
     ValueError when there are no zeros, the inflation runs to 0 (nbreg is the fit), alpha runs to
     0 (the zero-inflated Poisson is the fit), no proper maximum, or the fit does not converge."""
-    from anora.stats.mle import fit_ml, score_sandwich
+    from anora.stats.mle import fit_ml, score_sandwich, unit_scale
     from anora.stats.negbin import fit_nb2
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
@@ -191,7 +195,9 @@ def fit_zinb(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     Z = np.ones((n, 1)) if cons else np.asarray(Z, dtype=np.float64)
     m = Z.shape[1]
     off = np.zeros(n) if off is None else np.asarray(off, dtype=np.float64)[:n]
-    b0 = np.asarray(b_poisson, dtype=np.float64)
+    cx, cz = unit_scale(X), unit_scale(Z)             # columns in large or small units: fitted rescaled
+    X, Z = X / cx, Z / cz
+    b0 = np.asarray(b_poisson, dtype=np.float64) * cx
     mu0 = np.exp(X @ b0 + off)
     ll_p = float((y * np.log(mu0) - mu0 - gammaln(y + 1)).sum())
     obs0 = int((y == 0).sum())
@@ -224,6 +230,8 @@ def fit_zinb(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     alpha = float(np.exp(t[-1]))
     mu = np.exp(X @ t[:k] + off)
     f0 = (1 + alpha * mu) ** (-1 / alpha)
+    c = np.r_[cx, cz, 1.0]
+    t, V = t / c, V / np.outer(c, c)
     return {"b": t[:k].tolist(), "V": V[:k, :k].tolist(), "g": float(t[k]) if cons else t[k:k + m].tolist(),
             "Vg": V[k:k + m, k:k + m].tolist(), "pi": pi,
             "se_pi": float(pi * (1 - pi) * np.sqrt(max(V[k, k], 0.0))) if cons else None, "ll": ll, "ll_poisson": ll_p,
