@@ -28,7 +28,8 @@
                                          {id, unit, n, q, df, fe, clustered, terms: [{key, tf, role, ols, b, se, p,
                                          lo, hi}]}: an OLS test as a quantile regression at q (R's rq, se "ker");
                                          422 for q outside 0.05 to 0.95, 409 for Poisson
-    GET  /api/analyses/{id}/logit        an OLS test of a 0/1 outcome refitted as a logit (odds ratios, AMEs)
+    GET  /api/analyses/{id}/logit[?link=probit]   an OLS test of a 0/1 outcome refitted as a logit (odds ratios,
+                                         AMEs) or a probit; 422 for a bad link
     GET  /api/analyses/{id}/negbin       a Poisson test refitted as negative binomial (NB2, Stata's nbreg)
     GET  /api/analyses/{id}/hurdle       a Poisson test refitted as a hurdle model (pscl's hurdle, a logit and a
                                          zero-truncated Poisson)
@@ -374,10 +375,12 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 
     @app.get("/api/analyses/{id_}/logit")
-    def logit(id_: str):
+    def logit(id_: str, link: str = "logit"):
         e, ctx = current(id_)
+        if link not in ("logit", "probit"):
+            raise HTTPException(422, detail="link: logit or probit")
         try:
-            return _json(more.logit_of(ctx, e))
+            return _json(more.logit_of(ctx, e, link))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

@@ -339,7 +339,7 @@ export const api = {
   negbin: (id: TestId) => get<NegBin>(`/api/analyses/${id}/negbin`),
   hurdle: (id: TestId) => get<Hurdle>(`/api/analyses/${id}/hurdle`),
   zip: (id: TestId, inflate: "cons" | "vars" = "cons") => get<ZeroInflated>(`/api/analyses/${id}/zip?inflate=${inflate}`),
-  logit: (id: TestId) => get<Logit>(`/api/analyses/${id}/logit`),
+  logit: (id: TestId, link: "logit" | "probit" = "logit") => get<Logit>(`/api/analyses/${id}/logit?link=${link}`),
   huber: (id: TestId) => get<Huber>(`/api/analyses/${id}/huber`),
   weighted: (id: TestId, by: string) => get<Weighted>(`/api/analyses/${id}/weighted?by=${encodeURIComponent(by)}`),
   jackknife: (id: TestId) => get<Jackknife>(`/api/analyses/${id}/jackknife`),
@@ -625,9 +625,9 @@ export interface NegBin {
 }
 /** GET /api/analyses/{id}/logit: an OLS test of a 0/1 outcome (or a share: fracreg logit) refitted as a logit (Stata's logit and margins, dydx(*)). */
 export interface Logit {
-  id: TestId; unit: string; n: number; dropped: number; fe: boolean; se: string; clustered: boolean; share: number; frac: boolean; pseudo_r2: number | null;
+  id: TestId; unit: string; n: number; dropped: number; fe: boolean; se: string; clustered: boolean; share: number; frac: boolean; link: "logit" | "probit"; pseudo_r2: number | null;
   terms: { key: string; tf: string; role: "x" | "c"; b_lpm: number; se_lpm: number; b: number; se: number; p: number | null;
-    odds: number; ame: number; ame_se: number }[];
+    odds: number | null; ame: number; ame_se: number }[];
 }
 /** GET /api/analyses/{id}/lag: an OLS test refitted as spatial lag (S2SLS, spreg's GM_Lag) and error (GM_Error) models. */
 export interface SpatialLag {

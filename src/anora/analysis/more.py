@@ -46,7 +46,7 @@ from anora.stats.huber import fit_huber
 from anora.stats.hurdle import fit_truncated_poisson
 from anora.stats.iv import fit_2sls
 from anora.stats.jackknife import jackknife, jackknife_poisson
-from anora.stats.logit import fit_logit
+from anora.stats.logit import fit_logit, fit_probit
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
 from anora.stats.oster import oster
@@ -961,15 +961,16 @@ def hurdle_of(ctx: Context, e: dict) -> dict:
             "aic": None if dropped or dropped_count else -2 * ll + 2 * (Xz.shape[1] + Xp.shape[1])}
 
 
-def logit_of(ctx: Context, e: dict) -> dict:
+def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     """An OLS test of a 0/1 outcome (a linear probability model) refitted as a logit (anora.stats.logit, Stata's
     logit and margins, dydx(*)) with the same variables, fixed effects and kind of standard errors (classical: the
     inverse information): each term's LPM coefficient beside the logit's coefficient, odds ratio and average
     slope of the probability (AME). An outcome of shares from 0 to 1 (not all 0 or 1) is refitted as a fractional
     logit (Papke and Wooldridge 1996, Stata's fracreg logit; always the sandwich) and has no pseudo R². Units in a
     fixed-effect group whose 0/1 outcome never varies are left out, as Stata's logit drops them (their dummy would
-    run off; for a share, the groups where it is 0 throughout or 1 throughout). Not logged. ValueError for a Poisson
-    test, an outcome outside 0 to 1, separation, or one cluster left."""
+    run off; for a share, the groups where it is 0 throughout or 1 throughout). link "probit" refits a 0/1 outcome
+    as a probit instead (anora.stats.logit.fit_probit, Stata's probit), odds None. Not logged. ValueError for a
+    Poisson test, a bad link, an outcome outside 0 to 1 (for probit, not 0/1), separation, or one cluster left."""
     from scipy.stats import norm
     s = e["spec"]
     if s["model"] != "ols":
@@ -979,22 +980,28 @@ def logit_of(ctx: Context, e: dict) -> dict:
     X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
     yv = np.asarray(d["y"], dtype=np.float64)[:n]
     cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
+    if link not in ("logit", "probit"):
+        raise ValueError("link: logit or probit")
     if not ((yv >= 0) & (yv <= 1)).all():
         raise ValueError("a logit is of an outcome that is 0 or 1, or a share from 0 to 1, in every unit")
     frac = not np.isin(yv, (0.0, 1.0)).all()
+    if frac and link == "probit":
+        raise ValueError("a probit is of an outcome that is 0 or 1 in every unit; a share is refitted as a fractional logit")
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     nt = len(terms)
     X, yv, cl, dropped = _flat_groups_out(X, yv, cl, nt)
-    r = fit_logit(X, yv, cl, robust=s.get("se") != "classical", frac=frac)
+    r = (fit_probit(X, yv, cl, robust=s.get("se") != "classical") if link == "probit"
+         else fit_logit(X, yv, cl, robust=s.get("se") != "classical", frac=frac))
     bl, Vl = np.asarray(r["b"]), np.asarray(r["V"])
     rows = []
     for j, t in enumerate(terms, start=1):
         se = float(np.sqrt(max(Vl[j, j], 0.0)))
         rows.append({**t, "b_lpm": float(b[j]), "se_lpm": float(np.sqrt(max(V[j, j], 0.0))), "b": float(bl[j]), "se": se,
-                     "p": float(2 * norm.sf(abs(bl[j] / se))) if se > 0 else None, "odds": float(np.exp(bl[j])),
+                     "p": float(2 * norm.sf(abs(bl[j] / se))) if se > 0 else None,
+                     "odds": None if link == "probit" else float(np.exp(bl[j])),
                      "ame": r["ame"][j], "ame_se": r["ame_se"][j]})
     return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": dropped, "fe": bool(d.get("nFe")), "se": s.get("se"),
-            "clustered": d["cl"] is not None, "share": float(np.mean(yv)), "terms": rows, "frac": frac,
+            "clustered": d["cl"] is not None, "share": float(np.mean(yv)), "terms": rows, "frac": frac, "link": link,
             "pseudo_r2": None if frac else 1 - r["ll"] / r["ll0"]}
 
 

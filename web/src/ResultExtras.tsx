@@ -1103,26 +1103,31 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
   const [d, setD] = useState<Logit | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const [link, setLink] = useState<"logit" | "probit">("logit");
+  useEffect(() => { setD(null); setError(null); setBusy(false); setLink("logit"); }, [props.e.id]);
   const load = () => {
     setBusy(true);
     setError(null);
     const id = props.e.id;
-    api.logit(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+    api.logit(id, link).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
-  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
-    {busy ? "Fitting…" : "Refit as logit (a 0/1 outcome or a share)"}</button></div>;
+  if (!d) return <div className="cj-actions">
+    <select className="cj-tf" value={link} aria-label="Refit as" disabled={busy} onChange={(ev) => setLink(ev.target.value as "logit" | "probit")}>
+      <option value="logit">Logit (a 0/1 outcome or a share)</option><option value="probit">Probit (a 0/1 outcome)</option>
+    </select>
+    <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Fitting…" : `Refit as ${link}`}</button></div>;
+  const probit = d.link === "probit";
   return (
     <>
       <div className="cj-table-wrap">
         <table className="cj-table">
-          <thead><tr><th scope="col">Variable</th><th scope="col">Linear probability</th><th scope="col">Logit</th><th scope="col">p</th>
-            <th scope="col">Odds ratio</th><th scope="col">Average slope</th></tr></thead>
+          <thead><tr><th scope="col">Variable</th><th scope="col">Linear probability</th><th scope="col">{probit ? "Probit" : "Logit"}</th><th scope="col">p</th>
+            {!probit && <th scope="col">Odds ratio</th>}<th scope="col">Average slope</th></tr></thead>
           <tbody>{d.terms.map((t) => (
             <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
               <td className="num">{fn(t.b_lpm, 3)} ({fn(t.se_lpm, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
-              <td className="num">{fp(t.p)}</td><td className="num">{fn(t.odds, 3)}</td>
+              <td className="num">{fp(t.p)}</td>{!probit && <td className="num">{fn(t.odds, 3)}</td>}
               <td className="num">{fn(t.ame, 3)} ({fn(t.ame_se, 3)})</td></tr>
           ))}</tbody>
         </table>
@@ -1133,12 +1138,12 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
           (always the sandwich: the binomial variance need not hold). The mean share over the {d.n} units is {fn(d.share, 3)}.
           The average slope is the change in the expected share per unit of the variable, averaged over the units (margins, dydx(*)),
           comparable to the linear column; exp(b) is a ratio of the odds of the share.</>
-        : <>The test refitted as a logit (as Stata’s logit) with its variables{d.fe ? " and fixed effects" : ""},
+        : <>The test refitted as a {d.link} (as Stata’s {d.link}) with its variables{d.fe ? " and fixed effects" : ""},
           standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are.
           {" "}{fn(100 * d.share, 1)}% of the {d.n} units have the outcome 1; McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
           The average slope is the change in the probability per unit of the variable, averaged over the units (margins, dydx(*)),
-          comparable to the linear probability column; the odds ratio is exp(b).
-          {d.dropped > 0 ? ` ${count(d.dropped)} units in groups whose outcome is all 0 or all 1 are left out, as Stata’s logit leaves them out.` : ""}</>}{d.fe ? " A logit with fixed effects estimates one intercept per group, which biases its coefficients when groups are small." : ""} Not logged.</p>
+          comparable to the linear probability column{probit ? "; a probit coefficient is on the scale of a standard normal’s quantile, so read the average slope" : "; the odds ratio is exp(b)"}.
+          {d.dropped > 0 ? ` ${count(d.dropped)} units in groups whose outcome is all 0 or all 1 are left out, as Stata’s ${d.link} leaves them out.` : ""}</>}{d.fe ? ` A ${d.link} with fixed effects estimates one intercept per group, which biases its coefficients when groups are small.` : ""} Not logged.</p>
     </>
   );
 }

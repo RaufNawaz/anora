@@ -106,3 +106,70 @@ def fit_logit(X, y, cl=None, robust: bool = True, frac: bool = False) -> dict:
     ll0 = float(n * (ybar * np.log(ybar) + (1 - ybar) * np.log(1 - ybar)))
     return {"b": b.tolist(), "V": V.tolist(), "ame": (mw * b).tolist(),
             "ame_se": np.sqrt(np.maximum(np.diag(Va), 0)).tolist(), "ll": ll, "ll0": ll0, "iter": it}
+
+
+def fit_probit(X, y, cl=None, robust: bool = True) -> dict:
+    """As fit_logit for a probit of a 0/1 outcome (Stata's probit, statsmodels' Probit): Newton on the observed
+    Hessian, sum lambda (lambda + eta) x x' with lambda the generalised residual phi / Phi (y = 1) or -phi / (1 - Phi)
+    (y = 0); the covariance its inverse, or the sandwich with the same factors as the logit's; the average slope of
+    the probability mean phi(eta) b_j. Same returns and refusals (no fractional probit)."""
+    from scipy.stats import norm
+    X = np.asarray(X, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    n, k = X.shape
+    if not np.isin(y, (0.0, 1.0)).all():
+        raise ValueError("a probit is of an outcome that is 0 or 1 in every unit")
+    ybar = float(y.mean())
+    if ybar in (0.0, 1.0):
+        raise ValueError("the outcome never varies")
+    if cl is not None and len(np.unique(np.asarray(cl))) < 2:
+        raise ValueError("the units left are all in one cluster, so clustered standard errors are not defined")
+    if separated(X, y):
+        raise ValueError("a variable predicts the outcome perfectly for some units (separation), so the probit "
+                         "coefficients are not finite")
+    one = y > 0.5
+
+    def parts(b):
+        eta = X @ b
+        lam = np.where(one, np.exp(norm.logpdf(eta) - norm.logcdf(eta)), -np.exp(norm.logpdf(eta) - norm.logsf(eta)))
+        ll = float(np.where(one, norm.logcdf(eta), norm.logsf(eta)).sum())
+        return eta, lam, ll
+
+    b = np.zeros(k)
+    b[0] = norm.ppf(ybar)
+    ll_old = -np.inf
+    for it in range(1, MAX_ITER + 1):
+        eta, lam, _ = parts(b)
+        H = (X * (lam * (lam + eta))[:, None]).T @ X
+        try:
+            step = np.linalg.solve(H, X.T @ lam)
+        except np.linalg.LinAlgError:
+            raise ValueError("the information matrix is singular: a variable is collinear or predicts the outcome "
+                             "perfectly") from None
+        b = b + step
+        ll = parts(b)[2]
+        if abs(ll - ll_old) <= 1e-12 * (abs(ll) + 1e-12) and np.abs(step).max() < 1e-9 * (1 + np.abs(b).max()):
+            break
+        ll_old = ll
+    else:
+        raise ValueError("the probit did not converge (a variable may predict the outcome perfectly)")
+    eta, lam, ll = parts(b)
+    Hi = np.linalg.inv((X * (lam * (lam + eta))[:, None]).T @ X)
+    S = X * lam[:, None]
+    if cl is None and not robust:
+        V = Hi
+    elif cl is None:
+        V = Hi @ (S.T @ S) @ Hi * n / (n - 1)
+    else:
+        _, gi = np.unique(np.asarray(cl), return_inverse=True)
+        G = int(gi.max()) + 1
+        Sg = np.zeros((G, k))
+        np.add.at(Sg, gi, S)
+        V = Hi @ (Sg.T @ Sg) @ Hi * G / (G - 1)
+    f = norm.pdf(eta)                                  # AME_j = mean(phi) b_j; d phi / d eta = -eta phi
+    mf = float(f.mean())
+    J = mf * np.eye(k) + np.outer(b, (X * (-eta * f)[:, None]).mean(axis=0))
+    Va = J @ V @ J.T
+    ll0 = float(n * (ybar * np.log(ybar) + (1 - ybar) * np.log(1 - ybar)))
+    return {"b": b.tolist(), "V": V.tolist(), "ame": (mf * b).tolist(),
+            "ame_se": np.sqrt(np.maximum(np.diag(Va), 0)).tolist(), "ll": ll, "ll0": ll0, "iter": it}

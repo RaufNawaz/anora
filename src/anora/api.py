@@ -719,13 +719,13 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
-    def logit(self, id_: int | str) -> dict:
+    def logit(self, id_: int | str, link: str = "logit") -> dict:
         """An OLS test of a 0/1 outcome refitted as a logit (Stata's logit and margins, dydx(*)): coefficients, odds
-        ratios and average slopes of the probability beside the linear probability model's (GET /api/analyses/{id}/logit); a share from 0 to 1 as a fractional logit (fracreg logit)."""
+        ratios and average slopes of the probability beside the linear probability model's (GET /api/analyses/{id}/logit); a share from 0 to 1 as a fractional logit (fracreg logit); link="probit" a probit (probit)."""
         from anora.analysis import more
         e, ctx = self._open(id_)
         try:
-            return more.logit_of(ctx, e)
+            return more.logit_of(ctx, e, link)
         except ValueError as err:
             raise Refused(str(err)) from None
 

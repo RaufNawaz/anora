@@ -93,3 +93,23 @@ def test_fractional_matches_a_binomial_glm():
     assert np.array(fit_logit(X, y, cl, frac=True)["V"]) == pytest.approx(mc.cov_params() * 25 / 24, rel=1e-8)
     with pytest.raises(ValueError, match="share from 0 to 1"):
         fit_logit(X, y * 100, frac=True)
+
+
+def test_probit_matches_statsmodels(data):
+    """Probit: statsmodels' Probit (observed Hessian), HC0 times n / (n - 1) and the clustered sandwich, margins."""
+    from anora.stats.logit import fit_probit
+    X, y, cl = data
+    n = len(y)
+    m = sm.Probit(y, X).fit(disp=0, cov_type="HC0", tol=1e-12)
+    r = fit_probit(X, y)
+    assert r["b"] == pytest.approx(m.params, rel=1e-9) and r["ll"] == pytest.approx(m.llf, rel=1e-12)
+    assert r["ll0"] == pytest.approx(m.llnull, rel=1e-9)      # statsmodels fits its null by iteration
+    assert np.array(r["V"]) == pytest.approx(m.cov_params() * n / (n - 1), rel=1e-8)
+    assert np.array(fit_probit(X, y, robust=False)["V"]) == pytest.approx(sm.Probit(y, X).fit(disp=0).cov_params(), rel=1e-7)
+    me = m.get_margeff(at="overall", method="dydx")
+    assert r["ame"][1:] == pytest.approx(me.margeff, rel=1e-9)
+    assert r["ame_se"][1:] == pytest.approx(me.margeff_se * np.sqrt(n / (n - 1)), rel=1e-6)
+    mc = sm.Probit(y, X).fit(disp=0, cov_type="cluster", cov_kwds={"groups": cl, "use_correction": False})
+    assert np.array(fit_probit(X, y, cl)["V"]) == pytest.approx(mc.cov_params() * 20 / 19, rel=1e-8)
+    with pytest.raises(ValueError, match="0 or 1"):
+        fit_probit(X, np.where(y > 0, 0.5, 0.0))

@@ -1236,6 +1236,16 @@ def test_logit_refit_of_a_binary_outcome(built, se):
     nf = cf["n"]
     assert rf["frac"] and rf["pseudo_r2"] is None and rf["terms"][0]["b"] == pytest.approx(mf.params[1], rel=1e-8)
     assert rf["terms"][0]["se"] == pytest.approx(mf.bse[1] * np.sqrt(nf / (nf - 1)), rel=1e-7)
+    rp = more.logit_of(ctx, {"id": "g", "spec": s}, "probit")
+    mp = sm.Probit(y, X).fit(disp=0, tol=1e-12, **({"cov_type": "HC0"} if se == "hc1" else {}))
+    tp = rp["terms"][0]
+    assert rp["link"] == "probit" and tp["odds"] is None and tp["b"] == pytest.approx(mp.params[1], rel=1e-8)
+    assert tp["se"] == pytest.approx(mp.bse[1] * (np.sqrt(cj["n"] / (cj["n"] - 1)) if se == "hc1" else 1), rel=1e-7)
+    assert tp["ame"] == pytest.approx(mp.get_margeff().margeff[0], rel=1e-8) and rp["pseudo_r2"] == pytest.approx(mp.prsquared, rel=1e-8)
+    with pytest.raises(ValueError, match="fractional logit"):
+        more.logit_of(ctx, {"id": "f", "spec": sf}, "probit")
+    with pytest.raises(ValueError, match="link"):
+        more.logit_of(ctx, {"id": "g", "spec": s}, "cloglog")
 
 
 def test_logit_leaves_out_groups_whose_outcome_never_varies(built):
