@@ -535,7 +535,8 @@ export interface LmTest { stat: Num; df: number; p: Num }
 export interface LmTests { id: TestId; unit: string; n: number; k: number; w: string; isolates: number; tests: LmSet; others: { w: string; isolates: number; tests: LmSet }[] }
 export interface AvPlot { id: TestId; unit: string; n: number; key: string; tf: string; b: number; points: { id: string; name: string; x: number; y: number }[] }
 export interface Permutation { id: TestId; unit: string; n: number; key: string; tf: string; vc: "classical" | "hc1" | "cluster"; within: string | null; plural: string | null; t: number; p: number; B: number; seed: number }
-export interface WildBoot { id: TestId; unit: string; n: number; key: string; tf: string; t: number; p: number; B: number; G: number; enumerated: boolean; seed: number }
+export interface WildBoot { id: TestId; unit: string; n: number; key: string; tf: string; t: number; p: number; B: number; G: number; enumerated: boolean; seed: number;
+  lo: number | null; hi: number | null }
 export interface SensBound { k: number; r2dz_x: number | null; r2yz_dx: number | null; b: number | null; se: number | null; t: number | null; lo: number | null; hi: number | null }
 export interface Sensitivity {
   id: TestId; unit: string; n: number; df: number; fe: boolean;

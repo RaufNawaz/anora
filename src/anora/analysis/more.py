@@ -44,7 +44,7 @@ from anora.stats.quantreg import rq
 from anora.stats.regimes import chow
 from anora.stats.run import bh, head_p, hyp_key, valid_spec
 from anora.stats.sensitivity import bound, robustness
-from anora.stats.wildboot import wild_cluster_p
+from anora.stats.wildboot import wild_cluster_ci, wild_cluster_p
 from anora.stats.zeroinfl import fit_zip
 
 CURVES = Path("analyses") / "curves"     # <id>.json: the last curve drawn for a test
@@ -532,7 +532,8 @@ WILD_B = 9999
 
 def wildboot_of(ctx: Context, e: dict, x: int = 0, B: int = WILD_B, seed: int = 1) -> dict:
     """The wild cluster bootstrap p of a clustered OLS test's x-th explanatory variable (anora.stats.wildboot):
-    WCR, Rademacher, every sign pattern when 2^G <= B, else B seeded draws. ValueError when the test is Poisson,
+    WCR, Rademacher, every sign pattern when 2^G <= B, else B seeded draws; lo and hi the 95% interval by test
+    inversion (boottest's; None where it is unbounded). ValueError when the test is Poisson,
     not clustered, or cannot be refitted."""
     s = e["spec"]
     if s["model"] != "ols":
@@ -547,8 +548,10 @@ def wildboot_of(ctx: Context, e: dict, x: int = 0, B: int = WILD_B, seed: int = 
         raise ValueError(d["error"])
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     r = wild_cluster_p(X, d["y"], d["cl"], 1 + x, B, seed)
+    ci = wild_cluster_ci(X, d["y"], d["cl"], 1 + x, B, seed)
     v = s["x"][x]
-    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "seed": seed, **r}
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "seed": seed, **r,
+            "lo": ci["lo"], "hi": ci["hi"]}
 
 
 def permutation_of(ctx: Context, e: dict, x: int = 0, B: int = PERM_B, seed: int = 1, within: str | None = None) -> dict:

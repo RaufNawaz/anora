@@ -1015,17 +1015,19 @@ export function WildBootPart(props: { e: Entry; label: (key: string) => string }
     <>
       <div className="cj-table-wrap">
         <table className="cj-table">
-          <thead><tr><th scope="col">Explanatory variable</th><th scope="col">Clustered t</th><th scope="col">Bootstrap p</th></tr></thead>
+          <thead><tr><th scope="col">Explanatory variable</th><th scope="col">Clustered t</th><th scope="col">Bootstrap p</th><th scope="col">95% interval</th></tr></thead>
           <tbody>{d.map((r) => (
             <tr key={`${r.key}-${r.tf}`}><th scope="row">{termName(props.label(r.key), r.tf)}</th>
-              <td className="num">{fn(r.t, 3)}</td><td className="num">{fp(r.p)}</td></tr>
+              <td className="num">{fn(r.t, 3)}</td><td className="num">{fp(r.p)}</td>
+              <td className="num">{r.lo === null ? "unbounded" : fn(r.lo, 3)} to {r.hi === null ? "unbounded" : fn(r.hi, 3)}</td></tr>
           ))}</tbody>
         </table>
       </div>
       {first && <p className="note">Wild cluster bootstrap with the null imposed and Rademacher weights (WCR, as Stata's
         boottest), {count(first.G)} clusters, {first.enumerated ? `every one of the ${count(first.B)} sign patterns, so the p is exact`
         : `${count(first.B)} draws (seed ${first.seed})`}. With few clusters the clustered t-test rejects too often;
-        this p is the usual check.{first.enumerated && first.B < 100 ? ` With ${count(first.B)} patterns the smallest p possible is ${fp(2 / first.B)}.` : ""}</p>}
+        this p is the usual check. The interval holds the values of the coefficient the bootstrap test does not reject at 5% (test
+        inversion, as boottest reports it).{first.enumerated && first.B < 100 ? ` With ${count(first.B)} patterns the smallest p possible is ${fp(2 / first.B)}.` : ""}</p>}
     </>
   );
 }

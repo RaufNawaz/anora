@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from anora.stats.wildboot import wild_cluster_p
+from anora.stats.wildboot import wild_cluster_ci, wild_cluster_p
 
 REF = json.loads((Path(__file__).parent / "wildboottest_ref.json").read_text(encoding="utf-8"))
 
@@ -36,3 +36,22 @@ def test_random_draws_are_seeded_and_calibrated():
     assert wild_cluster_p(X, y, g, 1, B=199, seed=5) == o
     with pytest.raises(ValueError, match="one cluster"):
         wild_cluster_p(X, y, np.zeros(G * m), 1)
+
+
+@pytest.mark.parametrize(("G", "B"), [(8, 9999), (30, 999)])
+def test_interval_inverts_the_test(G, B):
+    """The interval's bounds are where the bootstrap p of b_j = b0 (refitted under that null) crosses 0.05: above
+    it just inside, at or below just outside. No external reference: boottest needs Stata, and wildboottest tests
+    b_j = 0 only."""
+    rng = np.random.default_rng(5)
+    n = 200
+    g = rng.integers(0, G, n)
+    X = np.column_stack([np.ones(n), rng.normal(size=n) + rng.normal(size=G)[g], rng.normal(size=n)])
+    y = X @ [1, 0.3, 0.2] + rng.normal(size=n) + rng.normal(size=G)[g]
+    ci = wild_cluster_ci(X, y, g, 1, B)
+    b = np.linalg.lstsq(X, y, rcond=None)[0][1]
+    assert ci["lo"] < b < ci["hi"]
+    for bound, inward in ((ci["lo"], 1), (ci["hi"], -1)):
+        assert wild_cluster_p(X, y, g, 1, B, b0=bound + inward * 1e-6)["p"] > 0.05
+        assert wild_cluster_p(X, y, g, 1, B, b0=bound - inward * 1e-6)["p"] <= 0.05
+    assert wild_cluster_p(X, y, g, 1, B, b0=0.0) == wild_cluster_p(X, y, g, 1, B)
