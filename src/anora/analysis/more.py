@@ -52,6 +52,7 @@ from anora.stats.quantreg import rq
 from anora.stats.regimes import chow
 from anora.stats.run import bh, head_p, hyp_key, valid_spec
 from anora.stats.sensitivity import bound, robustness
+from anora.stats.tobit import fit_tobit
 from anora.stats.wildboot import wild_cluster_ci, wild_cluster_p
 from anora.stats.zeroinfl import fit_zip
 
@@ -742,6 +743,44 @@ def logit_of(ctx: Context, e: dict) -> dict:
     return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": dropped, "fe": bool(d.get("nFe")), "se": s.get("se"),
             "clustered": d["cl"] is not None, "share": float(np.mean(yv)), "terms": rows, "frac": frac,
             "pseudo_r2": None if frac else 1 - r["ll"] / r["ll0"]}
+
+
+def tobit_of(ctx: Context, e: dict, limits: str = "lower") -> dict:
+    """An OLS test refitted as a Tobit model (anora.stats.tobit; Stata's tobit y x, ll [ul], R's survreg), the
+    outcome censored at its lowest value in the sample (limits "lower"), its highest ("upper") or both, with the same
+    variables, fixed effects (as dummies) and kind of standard errors: each term's OLS coefficient beside the
+    latent one and its average slope of E[y | x] (margins, dydx(*) predict(ystar(L, U))), sigma, and how many units
+    sit at each limit. Not logged. ValueError for a Poisson test, bad limits, fewer than two units at a limit, or a
+    fit that fails."""
+    from scipy.stats import norm
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the Tobit refit is of an OLS test; this test is Poisson")
+    if limits not in ("lower", "upper", "both"):
+        raise ValueError("limits: lower (censored at the lowest value), upper (at the highest) or both")
+    d, _, _, b, V = _refit(ctx, s)
+    n = d["n"]
+    X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
+    yv = np.asarray(d["y"], dtype=np.float64)[:n]
+    lower = float(yv.min()) if limits in ("lower", "both") else None
+    upper = float(yv.max()) if limits in ("upper", "both") else None
+    for side, v in (("lowest", lower), ("highest", upper)):
+        if v is not None and int((yv == v).sum()) < 2:
+            raise ValueError(f"one unit has the {side} value ({v:g}), so nothing piles up there to be censored")
+    r = fit_tobit(X, yv, lower, upper, None if d["cl"] is None else np.asarray(d["cl"])[:n],
+                  robust=s.get("se") != "classical")
+    bt, Vt = np.asarray(r["b"]), np.asarray(r["V"])
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    rows = []
+    for j, t in enumerate(terms, start=1):
+        se = float(np.sqrt(max(Vt[j, j], 0.0)))
+        rows.append({**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": float(bt[j]), "se": se,
+                     "p": float(2 * norm.sf(abs(bt[j] / se))) if se > 0 else None,
+                     "ame": r["ame"][j], "ame_se": r["ame_se"][j]})
+    return {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "se": s.get("se"),
+            "clustered": d["cl"] is not None, "lower": lower, "upper": upper, "n_lower": r["n_lower"],
+            "n_upper": r["n_upper"], "sigma": r["sigma"], "se_sigma": r["se_sigma"], "p_between": r["p_between"],
+            "terms": rows}
 
 
 HUBER_LOW = 5                                          # the most downweighted units listed

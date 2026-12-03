@@ -33,6 +33,8 @@
     GET  /api/analyses/{id}/zip[?inflate=vars]  a Poisson test refitted as zero-inflated Poisson (Stata's zip),
                                          the inflation a constant or on the test's variables; 422 for a bad inflate
     GET  /api/analyses/{id}/huber        an OLS test refitted by Huber's M-estimator (statsmodels' RLM, rlm)
+    GET  /api/analyses/{id}/tobit[?limits=lower|upper|both]  an OLS test refitted as Tobit (Stata's tobit,
+                                         survreg), censored at the outcome's lowest and/or highest value
     GET  /api/analyses/{id}/lag[?method=ml]   an OLS test refitted as spatial lag and error models (spreg's GM_*, or ML_*)
     GET  /api/analyses/{id}/lag-code[?method=ml&download=1]  that refit as a PySAL spreg script (text/plain)
     GET  /api/analyses/{id}/interaction?x=0&m=1   the test refitted with x times m: the product's coefficient
@@ -352,6 +354,16 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
         headers = {"Content-Disposition": f'attachment; filename="anora_spatial_{e["id"]}_{method}.py"'} if download else {}
         return Response(text, media_type="text/plain; charset=utf-8", headers=headers)
+
+    @app.get("/api/analyses/{id_}/tobit")
+    def tobit(id_: str, limits: str = "lower"):
+        if limits not in ("lower", "upper", "both"):
+            raise HTTPException(422, detail="limits: lower (censored at the lowest value), upper (at the highest) or both")
+        e, ctx = current(id_)
+        try:
+            return _json(more.tobit_of(ctx, e, limits))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 
     @app.get("/api/analyses/{id_}/huber")
     def huber(id_: str):

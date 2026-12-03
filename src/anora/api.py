@@ -685,6 +685,17 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def tobit(self, id_: int | str, limits: str = "lower") -> dict:
+        """An OLS test refitted as a Tobit model (Stata's tobit, R's survreg), censored at the outcome's lowest value
+        ("lower"), highest ("upper") or both: latent coefficients and average slopes of E[y | x] beside OLS's, sigma,
+        the units at each limit (GET /api/analyses/{id}/tobit)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.tobit_of(ctx, e, limits)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def huber(self, id_: int | str) -> dict:
         """An OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm): robust coefficients with H1
         standard errors beside OLS's, and the units downweighted (GET /api/analyses/{id}/huber)."""

@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type SpatialLag, type InfoCriteria, type Interaction, type NegBin, type ZeroInflated, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type NegBin, type ZeroInflated, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -802,6 +802,60 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
           .map(([k, name]) => `${name} ${fn(d.moran[k]!.I, 3)}${d.moran[k]!.p != null ? ` (p ${fp(d.moran[k]!.p)})` : ""}`).join("; ")}.
         A model that took up the spatial dependence leaves an I near 0.{d.ak !== undefined
           ? ` For the lag model, Anselin and Kelejian’s test, which allows for Wy being instrumented (as spreg’s): ${fn(d.ak, 3)}, p ${fp(d.p_ak ?? null)}.` : ""}</p>
+    </>
+  );
+}
+
+/** An OLS test refitted as Tobit (GET /api/analyses/{id}/tobit; Stata's tobit, R's survreg). */
+export function TobitPart(props: { e: Entry; label: (key: string) => string }) {
+  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
+  const [limits, setLimits] = useState<"lower" | "upper" | "both">("lower");
+  const [d, setD] = useState<Tobit | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const ask = ++asked.current;
+    api.tobit(props.e.id, limits).then((r) => { if (ask === asked.current) setD(r); })
+      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
+  };
+  const pick = (
+    <div className="cj-actions">
+      <select className="cj-tf" value={limits} aria-label="Censored at" disabled={busy}
+        onChange={(ev) => { asked.current++; setLimits(ev.target.value as "lower" | "upper" | "both"); setD(null); setError(null); setBusy(false); }}>
+        <option value="lower">Censored at the lowest value</option>
+        <option value="upper">Censored at the highest value</option>
+        <option value="both">Censored at both</option>
+      </select>
+      <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+        {busy ? "Fitting…" : "Refit as Tobit (censored outcome)"}</button>
+    </div>);
+  if (error) return <>{pick}<Failure text={capitalise(error)} onRetry={load} /></>;
+  if (!d) return pick;
+  const at = [d.lower !== null ? `${count(d.n_lower)} at the lowest value (${fn(d.lower, 3)})` : null,
+    d.upper !== null ? `${count(d.n_upper)} at the highest (${fn(d.upper, 3)})` : null].filter(Boolean).join(" and ");
+  return (
+    <>
+      {pick}
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Tobit (latent)</th><th scope="col">p</th>
+            <th scope="col">Average slope of the outcome</th></tr></thead>
+          <tbody>{d.terms.map((t) => (
+            <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+              <td className="num">{fn(t.b_ols, 3)} ({fn(t.se_ols, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
+              <td className="num">{fp(t.p)}</td><td className="num">{fn(t.ame, 3)} ({fn(t.ame_se, 3)})</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">The test refitted as a Tobit model (as Stata’s tobit and R’s survreg){d.fe ? " with its fixed effects as dummies, which can bias a nonlinear model when the groups are small" : ""}:
+        the outcome is read as a normal latent value cut off at the limits, {at} of {count(d.n)} units. The latent coefficients are
+        on that uncut value; the average slope is of the outcome itself (as margins, dydx(*) predict(ystar())), the latent coefficient
+        times the average chance, {fn(d.p_between, 3)}, of a unit lying between the limits. σ = {fn(d.sigma, 3)} ({fn(d.se_sigma, 3)}).
+        Standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical (the inverse information)" : "robust"} as the
+        test’s are. Tobit assumes normal errors with one variance; a pile of units at a value may be a choice rather than a cut. Not logged.</p>
     </>
   );
 }

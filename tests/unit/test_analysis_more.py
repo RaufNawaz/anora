@@ -150,7 +150,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr", "joint",
-                 "interaction", "permutation", "negbin", "zip", "logit", "huber", "lag", "lag-code"):
+                 "interaction", "permutation", "negbin", "zip", "logit", "huber", "tobit", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -802,6 +802,31 @@ def test_huber_refit_matches_statsmodels(built, fe):
     assert r["down"] == int((m.weights < 1).sum())
     with pytest.raises(ValueError, match="Poisson"):
         more.huber_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_tobit_refit_of_a_piled_outcome(built, se, monkeypatch):
+    from anora.stats.tobit import fit_tobit
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se=se)
+    with pytest.raises(ValueError, match="one unit has the lowest"):
+        more.tobit_of(ctx, {"id": "t", "spec": s})        # a continuous outcome: nothing piles up
+    real = more.cj_data
+    cj = real(ctx, s, s["unit"])
+    y = np.asarray(cj["y"], dtype=np.float64)
+    y = np.maximum(y, np.quantile(y, 0.3))                # a third of the units at the lowest value
+    monkeypatch.setattr(more, "cj_data", lambda *a, **k: {**real(*a, **k), "y": y})
+    r = more.tobit_of(ctx, {"id": "t", "spec": s})
+    X = np.column_stack(cj["X"])
+    f = fit_tobit(X, y, float(y.min()), None, robust=se != "classical")
+    t = r["terms"][0]
+    assert t["b"] == pytest.approx(f["b"][1], rel=1e-12) and t["ame"] == pytest.approx(f["ame"][1], rel=1e-12)
+    assert t["se"] == pytest.approx(np.sqrt(f["V"][1][1]), rel=1e-12) and r["upper"] is None
+    assert r["n_lower"] == int((y == y.min()).sum()) and abs(t["ame"]) < abs(t["b"])
+    with pytest.raises(ValueError, match="limits"):
+        more.tobit_of(ctx, {"id": "t", "spec": s}, "middle")
+    with pytest.raises(ValueError, match="Poisson"):
+        more.tobit_of(ctx, {"id": "p", "spec": {**s, "model": "poisson"}})
 
 
 @pytest.mark.parametrize("se", ["classical", "hc1"])

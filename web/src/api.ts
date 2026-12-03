@@ -334,6 +334,7 @@ export const api = {
   zip: (id: TestId, inflate: "cons" | "vars" = "cons") => get<ZeroInflated>(`/api/analyses/${id}/zip?inflate=${inflate}`),
   logit: (id: TestId) => get<Logit>(`/api/analyses/${id}/logit`),
   huber: (id: TestId) => get<Huber>(`/api/analyses/${id}/huber`),
+  tobit: (id: TestId, limits: "lower" | "upper" | "both" = "lower") => get<Tobit>(`/api/analyses/${id}/tobit?limits=${limits}`),
   lag: (id: TestId, method: "gm" | "ml" = "gm") => get<SpatialLag>(`/api/analyses/${id}/lag?method=${method}`),
   interaction: (id: TestId, x: number, m: number) => get<Interaction>(`/api/analyses/${id}/interaction?x=${x}&m=${m}`),
   joint: (id: TestId, pick: number[]) => get<Joint>(`/api/analyses/${id}/joint?pick=${pick.join(",")}`),
@@ -605,6 +606,12 @@ export interface SpatialLag {
       direct: number | null; indirect: number | null }[] } | { error: string };
   moran: Partial<Record<"ols" | "lag" | "error" | "slx" | "sdm", { I: number | null; p: number | null; perms: number }>>;
   slx: { df: number } | { error: string };
+}
+/** GET /api/analyses/{id}/tobit: an OLS test refitted as Tobit (Stata's tobit, R's survreg). */
+export interface Tobit {
+  id: TestId; unit: string; n: number; fe: boolean; se: string; clustered: boolean;
+  lower: number | null; upper: number | null; n_lower: number; n_upper: number; sigma: number; se_sigma: number; p_between: number;
+  terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number; se: number; p: number | null; ame: number; ame_se: number }[];
 }
 /** GET /api/analyses/{id}/huber: an OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm). */
 export interface Huber {
