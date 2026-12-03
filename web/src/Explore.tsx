@@ -909,11 +909,11 @@ function NeighboursCheck(props: { unit: string; weights: "contig" | "knn4" | "kn
   if (!d) return <button type="button" className="btn btn-small" onClick={run}>Check these neighbours</button>;
   const few = d.islands.slice(0, 5).map((i) => i.name).join(", ");
   return (
-    <p className="note">{capitalise(d.w)}: {count(d.n)} {d.units}, {fn(d.mean, 1)} neighbours each on average (median {fn(d.median, 1)},
+    <p className="note">Over all {count(d.n)} {d.units}, before any without a value drop out. {capitalise(d.w)}: {fn(d.mean, 1)} neighbours each on average (median {fn(d.median, 1)},
       {" "}{count(d.min)} to {count(d.max)}; {d.histogram.map((h) => `${count(h.units)} with ${count(h.neighbours)}`).join(", ")}).
       {d.islands.length ? ` ${count(d.islands.length)} with none (${few}${d.islands.length > 5 ? ", …" : ""}): every local statistic leaves them out.` : " None without a neighbour."}
       {d.components > 1 ? ` The map falls into ${count(d.components)} separate pieces (the largest ${count(d.largest)} ${d.units}); a spatial lag never crosses between them.` : ""}
-      {d.asymmetric ? ` ${count(d.asymmetric)} links run one way only (a unit among another’s nearest but not the reverse), as nearest neighbours do.` : ""}
+      {d.asymmetric ? ` ${d.asymmetric === 1 ? "1 link runs" : `${count(d.asymmetric)} links run`} one way only (a unit among another’s nearest but not the reverse), as nearest neighbours do.` : ""}
       {" "}As R’s spdep summarises them.</p>
   );
 }
@@ -1007,7 +1007,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
           <p className="note">Clusters can move with the neighbours chosen: try more than one before reading much into them.</p>
         </div>
       )}
-      <NeighboursCheck unit={props.unit.key} weights={weights} />
+      <NeighboursCheck unit={props.unit.key} weights={props.unit.level === null ? "contig" : weights} />
       {error && <Failure text={error} onRetry={() => void run()} />}
       {!d ? (
         <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run()}>

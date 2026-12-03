@@ -29,13 +29,16 @@ def summary(ctx: Context, unit: str, weights: str = "contig", k: int = 6) -> dic
         raise ExploreError("weights: contig (shared boundary) or knn (nearest centroids)")
     if weights == "knn" and unit == "hex":
         raise ExploreError("hexagons' neighbours are their six adjacent cells; k nearest is for a boundary level")
+    if weights == "knn" and k < 1:
+        raise ExploreError("k: one or more nearest centroids")
     t = ctx.tables[unit]
     n = len(t.ids)
     nb = neighbours(ctx, {"weights": weights, "k": k}, unit, list(range(n)))
-    card = np.array([len(x) for x in nb["nb"]])
+    card = np.array([len(x) for x in nb["nb"]], dtype=np.int64)
     rows = np.repeat(np.arange(n), card)
     cols = np.fromiter((j for x in nb["nb"] for j in x), dtype=np.int64, count=int(card.sum()))
     A = coo_matrix((np.ones(len(rows)), (rows, cols)), shape=(n, n)).tocsr()
+    A.data[:] = 1                                        # a neighbour listed twice is still one link
     pieces, label = connected_components(A, directed=True, connection="weak")
     links = int(card.sum())
     counts = np.bincount(card)

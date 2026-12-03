@@ -43,3 +43,8 @@ def test_route_answers_while_blinded(built, tmp_path):  # noqa: F811
         assert c.put("/api/plan", headers=W, json=body).status_code == 200
         assert c.get(f"/api/explore/weights?unit={sp.FINE_KEY}&weights=knn&k=4").json()["links"] == 36 * 4
         assert c.get(f"/api/explore/weights?unit={sp.FINE_KEY}&weights=rook").status_code == 422
+
+
+def test_k_below_one_refused(built):  # noqa: F811
+    with pytest.raises(ExploreError, match="one or more"):
+        wt.summary(project_context_for(built), sp.FINE_KEY, "knn", 0)

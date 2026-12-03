@@ -63,16 +63,15 @@ def neighbours(ctx, spec, u, idx) -> dict:
     cl = math.cos(math.pi / 6)  # cos(30 deg): the viewer's fixed scale, about Pakistan's mean latitude
     if ctx.knn_mean_lat and C:
         cl = math.cos(math.radians(sum(c[1] for c in C) / len(C)))
-    nb = []
-    for i, a in enumerate(C):
-        d = []
-        for j, b in enumerate(C):
-            if j != i:
-                dx = (a[0] - b[0]) * cl
-                dy = a[1] - b[1]
-                d.append((dx * dx + dy * dy, j))
-        d.sort()  # by squared distance, then by position j (the tie-break)
-        nb.append(sorted(x[1] for x in d[:k]))
+    nb: list[list[int]] = [[] for _ in C]
+    X = np.asarray(C, dtype=np.float64).reshape(-1, 2)
+    for i in range(len(C) if len(C) > 1 else 0):     # one unit has no other to be near
+        dx = (X[i, 0] - X[:, 0]) * cl
+        dy = X[i, 1] - X[:, 1]
+        d = dx * dx + dy * dy                        # the same float operations as before, so the same ties
+        d[i] = np.inf
+        cand = np.flatnonzero(d <= np.partition(d, k - 1)[k - 1])   # ascending j
+        nb[i] = sorted(cand[np.argsort(d[cand], kind="stable")[:k]].tolist())   # by distance, then by j
     return {"nb": nb, "w": f"{k} nearest centroids"}
 
 
