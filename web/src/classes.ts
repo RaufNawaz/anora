@@ -1,11 +1,12 @@
 // The choropleth's classes of one column: quantiles (the default), equal intervals, natural breaks
-// (Fisher–Jenks) or standard deviations from the mean, as GeoDa and PySAL's mapclassify draw them. Pure: no React, so node can run it
+// (Fisher–Jenks), standard deviations from the mean, a box map or a percentile map, as GeoDa and PySAL's
+// mapclassify draw them. Pure: no React, so node can run it
 // (web/scripts/classes.check.ts checks it against mapclassify).
 
 /** The number of classes the map draws. */
 export const CLASSES = 5;
 
-export type ClassMethod = "quantile" | "equal" | "jenks" | "sd";
+export type ClassMethod = "quantile" | "equal" | "jenks" | "sd" | "box" | "percentile";
 
 /** The methods in the order and words the class picker shows them. */
 export const CLASS_METHODS: { value: ClassMethod; label: string }[] = [
@@ -13,10 +14,16 @@ export const CLASS_METHODS: { value: ClassMethod; label: string }[] = [
   { value: "equal", label: "Equal intervals" },
   { value: "jenks", label: "Natural breaks (Fisher–Jenks)" },
   { value: "sd", label: "Standard deviations from the mean" },
+  { value: "box", label: "Box map (outliers beyond 1.5 IQR)" },
+  { value: "percentile", label: "Percentiles (1, 10, 50, 90, 99)" },
 ];
 
-/** The standard-deviation classes in words, lowest first (each keeps its place on the diverging palette). */
-const SD_NAMES = ["2 sd or more below the mean", "1 to 2 sd below", "Within 1 sd of the mean", "1 to 2 sd above", "2 sd or more above"];
+/** Each fixed-place method's classes in words, lowest first (each keeps its step on the diverging palette). */
+const PLACES: Partial<Record<ClassMethod, string[]>> = {
+  sd: ["2 sd or more below the mean", "1 to 2 sd below", "Within 1 sd of the mean", "1 to 2 sd above", "2 sd or more above"],
+  box: ["Lower outliers", "Lowest quarter", "Second quarter", "Third quarter", "Highest quarter", "Upper outliers"],
+  percentile: ["Lowest 1%", "1% to 10%", "10% to 50%", "50% to 90%", "90% to 99%", "Highest 1%"],
+};
 
 export interface Classes {
   /** Each class's lower bound (a value in the data), lowest first; a class runs to the next bound. */
@@ -29,8 +36,11 @@ export interface Classes {
   /** Units at the level with no value (no row, a row left out, or an empty cell). */
   noData: string[];
   method: ClassMethod;
-  /** The tokens steps index: --data-<n>, or --div-<n> for standard deviations (below and above the mean). */
-  palette: "data" | "div";
+  /** The tokens steps index: --data-<n>; --div-<n> for standard deviations (below and above the mean);
+   * --div6-<n> for box and percentile maps (below and above the median). */
+  palette: "data" | "div" | "div6";
+  /** sd classes: the mean and sample sd they are cut about, so a figure's key gives the cuts. */
+  about?: { mean: number; sd: number };
 }
 
 /** Above this many values natural breaks are fitted to this many evenly spaced order statistics
@@ -89,12 +99,48 @@ export function equalIntervals(sorted: number[], k: number): number[] {
 /** Upper bounds (inclusive) of mapclassify's StdMean: the mean -2, -1, +1 and +2 sample sds (ddof 1), then the
  * maximum when it lies above the last. */
 export function stdMean(sorted: number[]): number[] {
-  const n = sorted.length;
-  const m = sorted.reduce((a, v) => a + v, 0) / n;
-  const s = Math.sqrt(sorted.reduce((a, v) => a + (v - m) ** 2, 0) / (n - 1));
+  const { mean: m, sd: s } = meanSd(sorted);
   const cuts = [-2, -1, 1, 2].map((w) => m + s * w);
-  if (cuts[3]! < sorted[n - 1]!) cuts.push(sorted[n - 1]!);
+  if (cuts[3]! < sorted[sorted.length - 1]!) cuts.push(sorted[sorted.length - 1]!);
   return cuts;
+}
+
+/** The mean and sample sd (ddof 1) of sorted values. */
+function meanSd(sorted: number[]): { mean: number; sd: number } {
+  const n = sorted.length;
+  const o = sorted[0]!;
+  const m = o + sorted.reduce((a, v) => a + (v - o), 0) / n;   // centred on a value: no digits lost at 1e9 + small
+  return { mean: m, sd: Math.sqrt(sorted.reduce((a, v) => a + (v - m) ** 2, 0) / (n - 1)) };
+}
+
+/** The p-th percentile of sorted values, linear between order statistics (scipy's scoreatpercentile). */
+function percentile(sorted: number[], p: number): number {
+  const h = ((sorted.length - 1) * p) / 100, lo = Math.floor(h);
+  return lo + 1 < sorted.length ? sorted[lo]! + (h - lo) * (sorted[lo + 1]! - sorted[lo]!) : sorted[lo]!;
+}
+
+/** Upper bounds (inclusive) of mapclassify's BoxPlot (hinge 1.5): Q1 − 1.5 IQR, Q1, the median, Q3, Q3 + 1.5 IQR
+ * and the maximum when it lies above that fence (else the fence closes the last class: no upper outliers). */
+export function boxPlot(sorted: number[]): number[] {
+  const [q1, q2, q3] = [25, 50, 75].map((p) => percentile(sorted, p)) as [number, number, number];
+  const max = sorted[sorted.length - 1]!, fence = q3 + 1.5 * (q3 - q1);
+  return [q1 - 1.5 * (q3 - q1), q1, q2, q3, ...(fence < max ? [fence, max] : [fence])];
+}
+
+/** Upper bounds (inclusive) of mapclassify's Percentiles at 1, 10, 50, 90, 99 and 100. */
+export function percentiles(sorted: number[]): number[] {
+  return [1, 10, 50, 90, 99, 100].map((p) => percentile(sorted, p));
+}
+
+/** Lower bounds from inclusive upper bounds, with each class's 1-based place among upper (empty ones dropped). */
+function placed(sorted: number[], upper: number[]): { breaks: number[]; steps: number[] } {
+  const breaks: number[] = [], steps: number[] = [];
+  let i = 0;
+  upper.forEach((u, j) => {
+    if (i < sorted.length && sorted[i]! <= u) { breaks.push(sorted[i]!); steps.push(j + 1); }
+    while (i < sorted.length && sorted[i]! <= u) i++;
+  });
+  return { breaks, steps };
 }
 
 /** Lower bounds from inclusive upper bounds: each class starts at its first value above the previous
@@ -120,7 +166,7 @@ export function classify(values: Record<string, number | null>, method: ClassMet
   }
   const sorted = have.map(([, v]) => v).sort((a, b) => a - b);
   const n = sorted.length;
-  const palette = method === "sd" ? "div" : "data";
+  const palette = method === "sd" ? "div" : method === "box" || method === "percentile" ? "div6" : "data";
   if (!n) return { breaks: [], max: NaN, steps: [], units: [], noData, method, palette };
   let breaks: number[] = [];
   let fixed: number[] | null = null;                   // sd: each class's own step, so the mean stays the midpoint
@@ -131,17 +177,10 @@ export function classify(values: Record<string, number | null>, method: ClassMet
     }
   } else if (method === "equal") {
     breaks = lowerBounds(sorted, equalIntervals(sorted, CLASSES));
-  } else if (method === "sd") {
-    const up = n > 1 ? stdMean(sorted) : [];
-    if (!(up[3]! > up[0]!)) { breaks = [sorted[0]!]; fixed = [3]; }   // one value or all equal: all within 1 sd
-    else {
-      fixed = [];
-      let i = 0;
-      up.forEach((u, j) => {                           // as lowerBounds, keeping which class each bound opens
-        if (i < n && sorted[i]! <= u) { breaks.push(sorted[i]!); fixed!.push(j + 1); }
-        while (i < n && sorted[i]! <= u) i++;
-      });
-    }
+  } else if (PLACES[method]) {
+    // one value: one class in the middle (a rounding sd would put 0.7 x 7 a sd below their own mean)
+    if (sorted[0] === sorted[n - 1]) { breaks = [sorted[0]!]; fixed = [3]; }
+    else ({ breaks, steps: fixed } = placed(sorted, method === "sd" ? stdMean(sorted) : method === "box" ? boxPlot(sorted) : percentiles(sorted)));
   } else {
     // shortcut: evenly spaced order statistics above JENKS_MAX values; mapclassify samples at random instead
     const fit = n <= JENKS_MAX ? sorted
@@ -157,23 +196,26 @@ export function classify(values: Record<string, number | null>, method: ClassMet
     while (k > 0 && v < breaks[k]!) k--;
     units[k]!.push(id);
   }
-  return { breaks, max: sorted[n - 1]!, steps, units, noData, method, palette };
+  return { breaks, max: sorted[n - 1]!, steps, units, noData, method, palette,
+    ...(method === "sd" && n > 1 ? { about: meanSd(sorted) } : {}) };
 }
 
 /** Why there are fewer than five classes, or "". */
 export function classNote(c: Classes): string {
-  if (c.method === "sd") return "";                  // fewer than five is the rule: no unit 2 sd out
+  if (PLACES[c.method]) return "";                   // each class keeps its place: an empty one is no news
   const why = c.method === "quantile" ? "equal values share a class" : "an interval with no value is left out";
   return c.breaks.length < CLASSES && c.breaks.length > 0 ? `${c.breaks.length}: ${why}` : "";
 }
 
-/** How the classes were cut, as the figure's key says it. */
-/** A standard-deviation class's place in words ("Within 1 sd of the mean"), or "" for the other methods. */
+/** A fixed-place class's place in words ("Within 1 sd of the mean", "Upper outliers"), or "" for the others. */
 export function sdName(c: Classes, k: number): string {
-  return c.method === "sd" ? SD_NAMES[c.steps[k]! - 1]! : "";
+  return c.breaks.length > 1 ? PLACES[c.method]?.[c.steps[k]! - 1] ?? "" : "";   // one value has no place
 }
 
+/** How the classes were cut, as the figure's key says it. */
 export function classKind(c: Classes): string {
-  const name = c.method === "sd" ? "Standard deviations from the mean (sample sd; diverging)" : c.method === "equal" ? "Equal intervals" : c.method === "jenks" ? "Natural breaks (Fisher–Jenks)" : "Quantile classes";
-  return classNote(c) ? `${name} (${classNote(c)})` : name;
+  const name = c.method === "sd" ? "Standard deviations from the mean (sample sd; diverging)"
+    : c.method === "box" ? "Box map (hinge 1.5 IQR; quarters about the median)" : c.method === "percentile" ? "Percentiles about the median" : c.method === "equal" ? "Equal intervals" : c.method === "jenks" ? "Natural breaks (Fisher–Jenks)" : "Quantile classes";
+  const about = c.about ? `, mean ${+c.about.mean.toPrecision(4)}, sd ${+c.about.sd.toPrecision(3)}` : "";
+  return classNote(c) ? `${name} (${classNote(c)})` : name + about;
 }

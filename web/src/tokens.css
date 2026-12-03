@@ -96,6 +96,15 @@
   --div-3: #e7e2d8;
   --div-4: #d8a64f;
   --div-5: #8c510a;
+  /* Six classes either side of a middle (box and percentile maps: below and above the median), the same
+     teal and brown with no neutral: each arm passes validate_palette.js --ordinal (light end >= 2:1 on the
+     surface), and the two middle steps clear the CVD (13.9) and normal-vision (17.8) floors. */
+  --div6-1: #01584f;
+  --div6-2: #2b8a81;
+  --div6-3: #6ab5b4;
+  --div6-4: #dba045;
+  --div6-5: #a8691f;
+  --div6-6: #6b3c06;
 
   /* The bivariate palette (compare two: 3 x 3 tertile classes, --biv-<3 * up + across + 1>):
      across teal, up amber, multiplied, so low on both is a pale grey and high on both a deep
@@ -210,6 +219,12 @@
   --div-3: #3a3d42;
   --div-4: #a8732f;
   --div-5: #f2c27c;
+  --div6-1: #8fe0d4;   /* arms --ordinal on #15181d; middle pair CVD 13.5, normal 17.4 */
+  --div6-2: #3fa89b;
+  --div6-3: #1a7a7d;
+  --div6-4: #905a10;
+  --div6-5: #b8843a;
+  --div6-6: #f2c27c;
   --biv-1: #5c616a;
   --biv-2: #4a8d8b;
   --biv-3: #65c7bd;

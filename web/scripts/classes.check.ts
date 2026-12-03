@@ -1,8 +1,8 @@
 // node web/scripts/classes.check.ts — the map's equal intervals and natural breaks against PySAL's
 // mapclassify (mapclassify_bins.json, made with mapclassify 2.11: EqualInterval and FisherJenks, k = 5), and standard
-// deviations as StdMean bins them (stdmean_bins.json).
+// deviations, box and percentile maps as StdMean, BoxPlot and Percentiles bin them (stdmean_bins.json, boxpct_bins.json).
 import { readFileSync } from "node:fs";
-import { classify, equalIntervals, fisherJenks, stdMean, type ClassMethod } from "../src/classes.ts";
+import { boxPlot, classify, equalIntervals, fisherJenks, percentiles, stdMean, type ClassMethod } from "../src/classes.ts";
 
 const ref = JSON.parse(readFileSync(new URL("./mapclassify_bins.json", import.meta.url), "utf8")) as {
   k: number; cases: Record<string, { y: number[]; equal: number[]; jenks: number[] }>;
@@ -40,7 +40,28 @@ for (const [name, c] of Object.entries(sd.cases)) {
     && cl.steps.join() === placed.map(([, s]) => s).join() && cl.palette === "div";
   if (!ok) { bad++; console.error(`${name} sd: bins ${stdMean(sorted)} vs ${c.bins}; steps ${cl.steps} vs ${placed.map(([, s]) => s)}`); }
 }
-const flat = classify({ a: 2, b: 2, c: 2 }, "sd");
-if (flat.steps.join() !== "3" || flat.units[0]!.length !== 3) { bad++; console.error(`sd all equal: ${flat.steps}`); }
+// one value, however it sums (0.7 x 7 gave a rounding sd and a class "1 to 2 sd below"): one middle class
+for (const m of ["sd", "box", "percentile"] as ClassMethod[]) {
+  for (const v of [2, 0.7, 1 / 3, 1e9 + 0.1]) {
+    const flat = classify(Object.fromEntries(Array.from({ length: 7 }, (_, i) => [String(i), v])), m);
+    if (flat.steps.join() !== "3" || flat.units[0]!.length !== 7) { bad++; console.error(`${m} all ${v}: ${flat.steps}`); }
+  }
+}
+// box and percentile maps: mapclassify's BoxPlot and Percentiles bins (boxpct_bins.json), each class on its own step
+const bp = JSON.parse(readFileSync(new URL("./boxpct_bins.json", import.meta.url), "utf8")) as {
+  cases: Record<string, { y: number[]; box: number[]; percentile: number[] }>;
+};
+for (const [name, c] of Object.entries(bp.cases)) {
+  const sorted = [...c.y].sort((a, b) => a - b);
+  for (const [m, got, bins] of [["box", boxPlot(sorted), c.box], ["percentile", percentiles(sorted), c.percentile]] as [ClassMethod, number[], number[]][]) {
+    const want = bins.map((u, i) => c.y.filter((v) => v <= u && (i === 0 || v > bins[i - 1]!)).length);
+    const cl = classify(Object.fromEntries(c.y.map((v, i) => [String(i), v])), m);
+    const kept = want.map((n, i) => [n, i + 1] as const).filter(([n]) => n > 0);
+    const one = new Set(c.y).size === 1;
+    const ok = close(got, bins) && cl.palette === "div6" && (one || (close(cl.units.map((u) => u.length), kept.map(([n]) => n))
+      && cl.steps.join() === kept.map(([, s]) => s).join()));
+    if (!ok) { bad++; console.error(`${name} ${m}: bins ${got} vs ${bins}; counts ${cl.units.map((u) => u.length)} steps ${cl.steps} vs ${kept}`); }
+  }
+}
 console.log(bad ? `${bad} mismatches` : "classes match mapclassify");
 process.exit(bad ? 1 : 0);
