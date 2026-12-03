@@ -1951,7 +1951,6 @@ export function SensitivityPart(props: { e: Entry; label: (key: string) => strin
 }
 
 /** The average prediction as one explanatory variable runs over its range (GET /api/analyses/{id}/predictions). */
-/** An OLS test refitted as a quantile regression (GET /api/analyses/{id}/quantile; Stata's qreg), on request. */
 const QS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
 
 /** Each explanatory variable's coefficient across the quantiles (a quantile process plot, as Stata's grqreg after
@@ -1959,10 +1958,12 @@ const QS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
 function QuantileProcess(props: { fits: Quantile[]; label: (key: string) => string; fe: boolean }) {
   const first = props.fits[0]!;
   const xs = first.terms.map((t, j) => ({ t, j })).filter(({ t }) => t.role === "x");
+  if (!xs.length) return null;
   return (
     <>
       {xs.map(({ t, j }) => <ProcessPlot key={`${t.key}-${t.tf}`} name={termName(props.label(t.key), t.tf)} ols={t.ols}
-        pts={props.fits.map((f) => ({ q: f.q, b: f.terms[j]!.b, lo: f.terms[j]!.lo, hi: f.terms[j]!.hi }))} />)}
+        pts={props.fits.map((f) => ({ q: f.q, b: num(f.terms[j]!.b), lo: num(f.terms[j]!.lo), hi: num(f.terms[j]!.hi) }))
+          .filter((p): p is { q: number; b: number; lo: number; hi: number } => p.b !== null && p.lo !== null && p.hi !== null)} />)}
       <p className="note">Each explanatory variable’s coefficient in a quantile regression at every 10th percentile of the outcome given the
         variables{props.fe ? " and the fixed effects" : ""} (Stata’s qreg at each; the picture grqreg draws): the line its estimate, the band its 95% interval
         (Powell’s kernel standard errors, not clustered), the dashed line the OLS coefficient on the mean. A line that rises or falls means the
@@ -2005,6 +2006,7 @@ function ProcessPlot(props: { name: string; ols: number; pts: { q: number; b: nu
   );
 }
 
+/** An OLS test refitted as a quantile regression (GET /api/analyses/{id}/quantile; Stata's qreg), on request. */
 export function QuantilePart(props: { e: Entry; label: (key: string) => string }) {
   const shown = useRef(props.e.id);
   shown.current = props.e.id;
@@ -2022,7 +2024,10 @@ export function QuantilePart(props: { e: Entry; label: (key: string) => string }
     const id = props.e.id;
     try {
       const fits: Quantile[] = [];
-      for (const v of QS) fits.push(await api.quantile(id, v));   // one at a time: nine refits, not nine at once
+      for (const v of QS) {                         // one at a time: nine refits, not nine at once
+        if (id !== shown.current) return;           // the entry changed: stop refitting
+        fits.push(await api.quantile(id, v).catch((e: Error) => { throw new Error(`at the ${at(v)}: ${e.message}`); }));
+      }
       if (id === shown.current) setAll(fits);
     } catch (err) {
       if (id === shown.current) setError((err as Error).message);
@@ -2048,7 +2053,7 @@ export function QuantilePart(props: { e: Entry; label: (key: string) => string }
           title="The coefficient at every 10th percentile, 10th to 90th, with its 95% band">{busy ? "Computing…" : "Across quantiles"}</button>
       </div>
       {error && <Failure text={capitalise(error)} onRetry={last.current} />}
-      {all && !error && <QuantileProcess fits={all} label={props.label} fe={props.e.spec.fe ? true : false} />}
+      {all && !error && <QuantileProcess fits={all} label={props.label} fe={all[0]!.fe} />}
       {d && !error && (
         <>
           <div className="cj-table-wrap">

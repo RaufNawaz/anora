@@ -29,6 +29,14 @@ def test_split_matches_stata():
     assert t["levels"] + t["coefficients"] + t["interaction"] == pytest.approx(r["gap"], rel=1e-12)
 
 
+def test_an_offset_is_not_collinear():
+    """x = 1e8 + noise fits (Stata's regress does), and every part is unchanged by the offset."""
+    X, y, g = np.array(REF["X"]), np.array(REF["y"]), np.array(REF["g"])
+    a, b = dc.split(y, g, X), dc.split(y, g, X + 1e8)
+    assert np.allclose([a["gap"], a["twofold"]["levels"], a["threefold"]["interaction"]],
+                       [b["gap"], b["twofold"]["levels"], b["threefold"]["interaction"]], rtol=1e-9)
+
+
 def test_view_route_and_blinding(built, tmp_path):  # noqa: F811
     ctx = project_context_for(built)
     lights = ex.column(ctx, sp.FINE_KEY, "lights", "none")
@@ -44,7 +52,7 @@ def test_view_route_and_blinding(built, tmp_path):  # noqa: F811
         dc.oaxaca(ctx, sp.FINE_KEY, "welfare", "none", "above", [{"key": "welfare"}])
     url = f"/api/explore/oaxaca?unit={sp.FINE_KEY}&y=lights&by=lights&x=n_shrines"
     with TestClient(create_app(built, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as c:
-        assert c.get(url).status_code == 422                               # lights is not 0/1: asked and refused
+        assert c.get(url).status_code == 422                               # y and by the same: asked and refused
         body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
         assert c.put("/api/plan", headers=W, json=body).status_code == 200
         for q in ("y=welfare&by=lights&x=n_shrines", "y=lights&by=welfare&x=n_shrines", "y=lights&by=n_shrines&x=n_shrines,welfare:z"):

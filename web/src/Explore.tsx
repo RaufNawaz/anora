@@ -194,9 +194,6 @@ export default function ExploreView(props: {
 const DESC_COLS = [["n", "n"], ["missing", "Missing"], ["mean", "Mean"], ["sd", "SD"], ["min", "Min"], ["q25", "25%"],
   ["median", "Median"], ["q75", "75%"], ["max", "Max"], ["skewness", "Skewness"], ["kurtosis", "Kurtosis"]] as const;
 
-/** How unevenly two counts (two separate groups' populations) are spread over the units (GET /api/explore/segregation):
- * dissimilarity, isolation, exposure and Theil's H, and each within each province or district. expo: the population
- * variables, which hold any group of people, so pairing one with a group is warned against. */
 /** The gap in one variable between the units where a 0/1 variable is 1 and where it is 0, split by Oaxaca-Blinder
  * (GET /api/explore/oaxaca), on request. */
 function OaxacaPart(props: { unit: string; vars: { key: string; label: string }[] }) {
@@ -224,7 +221,8 @@ function OaxacaPart(props: { unit: string; vars: { key: string; label: string }[
       .finally(() => { if (at === shown.current) setBusy(false); });
   };
   const f = (v: number) => fn(v, 3);
-  const share = (v: number) => (d && Math.abs(d.gap) > 0 ? ` (${fn(100 * v / d.gap, 0)}%)` : "");
+  // No share of a gap that is rounding noise (it would print as -1e18 %)
+  const share = (v: number) => (d && Math.abs(d.gap) > 1e-9 * (Math.abs(d.mean_a) + Math.abs(d.mean_b)) ? ` (${fn(100 * v / d.gap, 0)}%)` : "");
   return (
     <section className="ex-corr" aria-labelledby="ex-oax-title">
       <h4 id="ex-oax-title">A gap between two sets of units, split</h4>
@@ -255,7 +253,7 @@ function OaxacaPart(props: { unit: string; vars: { key: string; label: string }[
         <table className="cj-table">
           <caption className="note">{d.y.label}: {f(d.mean_a)} over the {count(d.n_a)} {d.units} where {d.by.label} is 1 and {f(d.mean_b)} over
             the {count(d.n_b)} where it is 0, a gap of {f(d.gap)}{d.missing ? ` (${count(d.missing)} lacking a value left out)` : ""}. Split as Oaxaca and
-            Blinder (Jann 2008, Stata’s oaxaca): the part from the two sets’ different levels of the variables, and the part from their different
+            Blinder (Jann 2008; as Stata’s oaxaca with swap, pooled and swap, threefold, which put the 0s first by default): the part from the two sets’ different levels of the variables, and the part from their different
             coefficients, which also holds whatever the variables leave out. Twofold: one OLS on both sets with the 0/1 variable gives the
             reference coefficients (pooled). Threefold: those of the units at 0. A split, not a reason for the gap; no p-values.</caption>
           <thead><tr><th scope="col">Part</th><th scope="col">Twofold (pooled)</th><th scope="col">Threefold (the 0s’ coefficients)</th></tr></thead>
@@ -278,6 +276,9 @@ function OaxacaPart(props: { unit: string; vars: { key: string; label: string }[
   );
 }
 
+/** How unevenly two counts (two separate groups' populations) are spread over the units (GET /api/explore/segregation):
+ * dissimilarity, isolation, exposure and Theil's H, and each within each province or district. expo: the population
+ * variables, which hold any group of people, so pairing one with a group is warned against. */
 function SegregationPart(props: { unit: string; counts: { key: string; label: string }[]; expo: string[]; groups: { key: string; plural: string }[] }) {
   const [a, setA] = useState("");
   const [b, setB] = useState("");

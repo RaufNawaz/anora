@@ -422,7 +422,8 @@ class Project:
     def oaxaca(self, y, by, x, *, tf: str = "none", unit: str | None = None) -> dict:
         """The gap in y's mean between the units where the 0/1 variable by is 1 and where it is 0, split by
         Oaxaca-Blinder into the part from different levels of the variables x (keys, or (key, tf) pairs) and the part
-        from different coefficients, twofold (pooled, with by) and threefold (anora.analysis.decompose; Stata's oaxaca).
+        from different coefficients, twofold (pooled, with by) and threefold (anora.analysis.decompose; Stata's oaxaca with
+        swap).
         Refused as correlations() is for a blinded variable."""
         from anora.analysis.decompose import oaxaca
         terms = [{"key": t, "tf": "none"} if isinstance(t, str) else {"key": t[0], "tf": t[1]} for t in x]
