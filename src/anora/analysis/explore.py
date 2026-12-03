@@ -47,7 +47,7 @@ LISA_NOTE = ("Local Moran's I with pseudo p-values from conditional permutations
              "It shows where similar values are near each other, not why; a cluster is not a finding until a "
              "conjecture, its sign stated first, is tested.")
 
-GI_NOTE = ("Getis-Ord {}: each unit's sum {} against the whole map's, as a z-score with a normal "
+GI_NOTE = ("Getis-Ord {}: each unit's sum {} against {}, as a z-score with a normal "
            "p-value, adjusted for testing every unit. A hot or cold spot shows where values run high or low together, "
            "not why; it is not a finding until a conjecture, its sign stated first, is tested.")
 
@@ -554,8 +554,8 @@ def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "cont
         counts = {c: sum(1 for x in rows if x["cluster"] == c) for c in ("hot", "cold", "ns", "isolate")}
         gg = general_g([vals[i] for i in idx], nbw["nb"])
         return head | {"counts": counts, "rows": rows,
-                       "note": GI_NOTE.format(*(("Gi*", "with its neighbours") if stat == "gi"
-                                                else ("Gi", "of its neighbours, itself left out,"))),
+                       "note": GI_NOTE.format(*(("Gi*", "with its neighbours", "the whole map's") if stat == "gi"
+                                                else ("Gi", "of its neighbours", "the rest of the map's (itself left out)"))),
                        "global_G": None if gg is None else {k: num(v) if v is not None else None for k, v in gg.items()}}
     if stat == "join":
         try:

@@ -249,3 +249,11 @@ def test_gi_and_gi_star_match_spdep_localG():
         want = np.array([np.nan if v is None else v for v in want])
         have = [i for i, a in enumerate(nb) if a]
         assert np.allclose(z[have], want[have], rtol=0, atol=1e-12) and np.isnan(z[5])
+
+
+def test_gi_survives_a_large_offset():
+    """Gi and Gi* are the same when every value shifts by 1e8 (review of e7e1122: the sd once rounded to 0)."""
+    from anora.spatial.lisa import getis_ord
+    nb, x = [[1], [0, 2], [1, 3], [2, 4], [3]], np.array([0.1, 0.2, 0.3, 0.1, 0.5])
+    for star in (False, True):
+        assert np.allclose(getis_ord(x + 1e8, nb, star=star)["z"], getis_ord(x, nb, star=star)["z"], atol=1e-6)

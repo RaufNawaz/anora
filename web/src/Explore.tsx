@@ -942,7 +942,7 @@ function ClusterProfile({ d }: { d: WardClusters }) {
             const y = T + i * row + row / 2;
             return (
               <g key={k.key}>
-                <text className="plot-tick" x={left - 8} y={y + 4} textAnchor="end">{k.label.length > 20 ? `${k.label.slice(0, 19)}…` : k.label}</text>
+                <text className="plot-tick" x={left - 8} y={y + 4} textAnchor="end">{k.label.length > 20 ? `${k.label.slice(0, 19)}…` : k.label}<title>{k.label}</title></text>
                 {d.groups.map((g, c) => (
                   <circle key={g.cluster} className="ex-prof-dot" cx={sx(z[c]![i]!)} cy={y} r={5} style={{ fill: `var(--cat-${g.cluster})` }}>
                     <title>{`${capitalise(one)} ${g.cluster}, ${k.label}: ${fn(g.means[i]!, 3)} (${sd(c, i)})`}</title>

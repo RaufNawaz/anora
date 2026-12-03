@@ -349,6 +349,7 @@ def getis_ord(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr", 
     if adjust not in ADJUST:
         raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
     x = np.asarray(x, dtype=np.float64)
+    x = x - x.mean()             # z is the same for any shift; centred, 1e8 + small values keep their sd (no cancellation)
     n = len(x)
     xbar = x.mean()
     S = np.sqrt(max(float(x @ x) / n - xbar * xbar, 0.0))
