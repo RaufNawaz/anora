@@ -44,6 +44,7 @@ class FetchError(Exception):
 
     def __init__(self, message: str, *, host: str = "", dest: Path | None = None,
                  status: int | None = None):
+        """The message, with the host, destination file and HTTP status kept for the caller."""
         super().__init__(message)
         self.host = host
         self.dest = dest
@@ -63,12 +64,14 @@ class Download:
 
     def source_file(self, key: str, publisher: str, licence: str, licence_url: str = "",
                     note: str = "") -> SourceFile:
+        """This download as a SourceFile record, with the publisher and licence the caller gives."""
         return SourceFile(key=key, url=self.url, path=self.path, sha256=self.sha256,
                           fetched=self.fetched, publisher=publisher, licence=licence,
                           licence_url=licence_url, note=note)
 
 
 def _now() -> str:
+    """The current UTC time to the second, in ISO 8601."""
     return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
@@ -82,6 +85,7 @@ def sha256_file(path: Path) -> str:
 
 
 def sidecar_path(dest: Path) -> Path:
+    """The path of the .sha256 file kept beside dest."""
     dest = Path(dest)
     return dest.with_name(dest.name + ".sha256")
 
@@ -116,10 +120,12 @@ def write_sidecar(dest: Path, digest: str) -> Path:
 
 
 def _host(url: str) -> str:
+    """The URL's host name, or the whole URL when it has none."""
     return urlparse(url).hostname or url
 
 
 def _by_hand(url: str, dest: Path) -> str:
+    """The hint to save the file at dest by hand when it cannot be downloaded."""
     return (f"If you can get the file another way (a browser, or curl), save it as {dest} and run "
             f"again: a file placed there by hand is accepted and checked by its SHA-256. "
             f"The address was {url}")
@@ -139,6 +145,8 @@ def _http_request(method: str, url: str, *, stream: bool = False,
 
 def _request_with_retries(method: str, url: str, dest: Path | None, *, stream: bool = False,
                           params: dict | None = None) -> requests.Response:
+    """The response to one HTTP request, retried on connection errors and timeouts; FetchError on a firewall
+    answer, a bad certificate, another request error or when every retry fails."""
     host = _host(url)
     hint = _by_hand(url, dest) if dest is not None else f"The address was {url}"
     last: Exception | None = None
@@ -186,6 +194,7 @@ def head(url: str) -> tuple[int, int | None]:
 
 
 def _check_expected(digest: str, expected: str | None, what: str, dest: Path) -> None:
+    """FetchError when an expected SHA-256 is given and digest is not it."""
     if expected is not None and digest != expected.lower():
         raise FetchError(f"{what} {dest} has SHA-256 {digest}, but {expected.lower()} was expected. "
                          f"It was not used.", dest=dest)

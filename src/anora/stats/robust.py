@@ -308,6 +308,7 @@ def _ols_t(X0: list, j: int, y, n: int, cl, cls: bool):
         G = int(codes.max()) + 1
 
     def t_of(x):
+        """|t| of x's coefficient beside the other columns, or None when x is collinear with them."""
         x = _f64(x)[:n]
         xt = x - Q @ (Q.T @ x)
         xx = float(xt @ xt)

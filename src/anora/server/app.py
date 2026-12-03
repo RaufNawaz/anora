@@ -208,15 +208,19 @@ class CacheControl:
     response (the front end's hashed file names), no-cache for everything else."""
 
     def __init__(self, app):
+        """Wrap the ASGI app."""
         self.app = app
 
     async def __call__(self, scope, receive, send):
+        """Pass the request on, adding Cache-Control to an HTTP response that has none."""
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         assets = scope.get("path", "").startswith("/assets/")
 
         async def send_with_header(message):
+            """Send the message, with Cache-Control added to a response start that lacks one: immutable for a
+            found asset, no-cache otherwise."""
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
                 if not any(k.lower() == b"cache-control" for k, _ in headers):
@@ -232,6 +236,7 @@ class KeyedCache:
     """Values computed once each, with one lock per key: computing one key never waits on another."""
 
     def __init__(self):
+        """No values yet; _guard protects the table of per-key locks."""
         self._values: dict[str, object] = {}
         self._locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
@@ -254,6 +259,8 @@ class FrameIndex:
     """Lookups the endpoints need, computed once from the frame."""
 
     def __init__(self, frame: Frame):
+        """Index the frame's units by (level, unit_id) and by level, with each unit's children, contiguity
+        neighbours and number of H3 cells."""
         self.frame = frame
         u = frame.units
         self.levels = sorted(int(v) for v in u["level"].unique())
@@ -369,10 +376,12 @@ class HostGuard:
     """Refuse requests whose Host header is not 127.0.0.1 or localhost (DNS-rebinding guard)."""
 
     def __init__(self, app, allowed=ALLOWED_HOSTS):
+        """Wrap the ASGI app, accepting these host names."""
         self.app = app
         self.allowed = set(allowed)
 
     async def __call__(self, scope, receive, send):
+        """Answer 400 to an HTTP or WebSocket request whose Host is not allowed; pass the rest on."""
         if scope["type"] in ("http", "websocket"):
             host = ""
             for k, v in scope.get("headers", []):
@@ -399,6 +408,7 @@ class WriteGuard:
     length, 413 for one over `max_body` bytes."""
 
     def __init__(self, app, max_body: int = MAX_BODY_BYTES):
+        """Wrap the ASGI app, refusing a body over max_body bytes."""
         self.app = app
         self.max_body = max_body
 
@@ -422,6 +432,7 @@ class WriteGuard:
         return None
 
     async def __call__(self, scope, receive, send):
+        """Answer a write that refusal() refuses with its status; pass reads and other writes on."""
         if scope["type"] == "http" and scope["method"] not in READ_METHODS:
             refused = self.refusal(scope)
             if refused is not None:

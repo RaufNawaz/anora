@@ -36,6 +36,8 @@ class CourseError(proj.ProjectError):
 
 
 def load(course_dir) -> dict:
+    """The course folder's course.toml as a dict, its task list empty when it has none; CourseError when the
+    file is missing or not valid TOML."""
     path = Path(course_dir) / COURSE
     if not path.is_file():
         raise CourseError(f"{course_dir} is not a course folder: no {COURSE} (make one with `anora course new`)")
@@ -48,12 +50,14 @@ def load(course_dir) -> dict:
 
 
 def save(course_dir, c: dict) -> Path:
+    """Write course.toml and the README.md made from it; returns course.toml's path."""
     root = Path(course_dir)
     proj.write_text(root / "README.md", readme(c))
     return proj.write_text(root / COURSE, proj.toml_dumps(c))
 
 
 def new(course_dir, title: str) -> Path:
+    """Start a course with this title and no task; CourseError when the folder already has a course.toml."""
     if (Path(course_dir) / COURSE).exists():
         raise CourseError(f"{Path(course_dir) / COURSE} already exists")
     return save(course_dir, {"course": {"title": title}, "task": []})
@@ -81,6 +85,7 @@ def task_from_test(course_dir, project_dir, test_id, prompt: str, points: float 
 
 
 def _term(e: dict, t: dict) -> dict | None:
+    """The x term of logged test e that task t grades (the same variable and transform), or None."""
     return next((x for x in e.get("terms", []) if x.get("role") == "x" and x.get("key") == t["term"]
                  and x.get("tf", "none") == t.get("tf_term", "none")), None)
 
@@ -109,6 +114,7 @@ def _close(b, want: float, tol: float) -> bool:
 
 
 def _g(b) -> str:
+    """A number to 6 significant digits, anything else as str."""
     return f"{b:.6g}" if isinstance(b, (int, float)) else str(b)
 
 
@@ -174,6 +180,7 @@ def grade(course_dir, submission, project_dir=None, ctx=None) -> dict:
         from anora.stats.run import run_spec
 
         def rerun(spec):
+            """Fit the specification again on the course project's Context."""
             return run_spec(ctx, spec, spec["unit"], False)
     try:
         with vf.opened(submission) as root:
@@ -235,6 +242,8 @@ def _cell(v) -> str:
 
 
 def gradebook(c: dict, results: list[dict]) -> str:
+    """The graded submissions as CSV text, one row each: verified or not, points, each task's result, the
+    failed checks and the submissions that share logged tests with it."""
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
     same = shared(results)
@@ -250,6 +259,7 @@ def gradebook(c: dict, results: list[dict]) -> str:
 
 
 def readme(c: dict) -> str:
+    """The course README in Markdown: how to hand in and how grading works, then each task with its points."""
     title = c["course"]["title"]
     L = [f"# {title}", "",
          ("Each task is a conjecture to test in Anora, in your own copy of the course project. Write the statement "

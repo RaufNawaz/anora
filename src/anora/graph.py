@@ -29,6 +29,7 @@ GRAPH = Path("build") / "graph.json"
 
 @dataclass
 class Node:
+    """One build step: the files it reads, the files it writes and the steps it needs first."""
     name: str
     inputs: list[Path]                       # files read (a missing one counts as empty)
     outputs: list[Path]                      # files or folders written
@@ -37,10 +38,12 @@ class Node:
 
 
 def _bytes(path: Path) -> bytes:
+    """A file's bytes with CRLF as LF, so line endings alone are not a change; b"" when it is absent."""
     return path.read_bytes().replace(b"\r\n", b"\n") if path.is_file() else b""
 
 
 def _files(paths: list[Path]) -> list[Path]:
+    """Every file of the paths, a folder's in sorted order; a missing path gives none."""
     out = []
     for p in paths:
         out += sorted(f for f in p.rglob("*") if f.is_file()) if p.is_dir() else [p] if p.is_file() else []
@@ -58,6 +61,7 @@ def output_hash(root: Path, node: Node) -> str | None:
 
 
 def _content(f: Path) -> bytes:
+    """The bytes of an input file that count for the build: of sources.tsv, only the boundary rows."""
     if f.name == "sources.tsv":            # the frame reads only the boundary rows; a dataset's row is its own
         prefix = proj.DATASET_SOURCE_PREFIX.encode()
         return b"\n".join(x for x in _bytes(f).split(b"\n") if not x.startswith(prefix))
@@ -72,12 +76,14 @@ def inputs(root: Path, node: Node, outs: dict[str, str | None]) -> dict[str, str
 
 
 def input_key(root: Path, node: Node, outs: dict[str, str | None]) -> str:
+    """One SHA-256 over a step's inputs (see inputs()); the step is rebuilt when it changes."""
     return hashlib.sha256(json.dumps(inputs(root, node, outs), sort_keys=True).encode()).hexdigest()
 
 
 # ---- the steps of a project ----------------------------------------------------------------------
 
 def _boundary_rows(p: proj.Project) -> Path:
+    """The project's sources.tsv, whose boundary rows the frame reads."""
     return p.folder / "sources.tsv"
 
 
@@ -112,6 +118,7 @@ def nodes(p: proj.Project) -> dict[str, Node]:
     order, seen, busy = [], set(), set()
 
     def visit(name: str) -> None:
+        """Append a step to the order after the steps it needs, depth first; ValueError on a cycle."""
         if name in seen:
             return
         if name in busy:
@@ -129,6 +136,7 @@ def nodes(p: proj.Project) -> dict[str, Node]:
 
 
 def read_record(p: proj.Project) -> dict:
+    """build/graph.json as {step: record}; empty when missing or unreadable, so everything is rebuilt."""
     f = p.folder / GRAPH
     try:
         rec = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}

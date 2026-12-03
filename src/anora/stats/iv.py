@@ -33,6 +33,7 @@ def _vcov(A, Xh, u, n, k, cl, se):
 
 
 def _ols(y, X, cl, se):
+    """OLS of y on X: the coefficients, their covariance (the kind se and cl ask for), residuals and df."""
     A = np.linalg.inv(X.T @ X)
     b = A @ X.T @ y
     u = y - X @ b
@@ -62,12 +63,15 @@ def _ar(y, xe, Z, m, cl, se):
         G = int(gi.max()) + 1
 
         def cov(p, q):
+            """Clustered covariance of the last coefficient's estimates from residuals p and q."""
             return float(np.bincount(gi, a * p, G) @ np.bincount(gi, a * q, G)) * G / (G - 1) * (n - 1) / (n - kz)
     elif se == "classical":
         def cov(p, q):
+            """Classical covariance of the last coefficient's estimates from residuals p and q."""
             return float(p @ q) / (n - kz) * float(A[-1, -1])
     else:
         def cov(p, q):
+            """Robust covariance of the last coefficient's estimates from residuals p and q."""
             return float(np.sum(a * a * p * q)) * n / (n - kz)
     q = float(fdist.isf(0.05, 1, df))
     # (py - b0 px)^2 <= q Var(py - b0 px): a2 b0^2 + b1 b0 + c0 <= 0

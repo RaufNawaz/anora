@@ -14,6 +14,7 @@ from anora.stats.context import Context
 
 
 def _arr(v) -> str:
+    """The values as a Python list literal of floats, for the generated script."""
     return "[" + ", ".join(repr(float(x)) for x in v) + "]"
 
 

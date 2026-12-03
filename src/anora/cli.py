@@ -830,6 +830,7 @@ def cmd_status(args) -> int:
         say("  study area: not recorded (every level-0 row of the file is used)")
     else:
         def named(ids):
+            """The ids, each with its level-0 name, comma-separated; "none" when there is none."""
             return ", ".join(f"{i} ({p.level0_names.get(i, '')})" for i in ids) or "none"
         say(f"  study area: level-0 rows included: {named(p.level0_included)}; excluded: "
             f"{named(p.level0_excluded)}")

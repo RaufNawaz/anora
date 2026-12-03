@@ -20,6 +20,7 @@ from scipy.stats import t as t_dist
 
 
 def _rv(f: float) -> float:
+    """The robustness value at f (0 when f is not positive)."""
     return 0.0 if f <= 0 else 0.5 * (math.sqrt(f**4 + 4 * f**2) - f**2)
 
 

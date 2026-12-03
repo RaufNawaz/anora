@@ -95,6 +95,7 @@ def _gm_lambda(W, u) -> float:
     g = np.array([u @ u, wu @ wu, u @ wu]) / n
 
     def ssr(lam):                                      # sigma² enters linearly: its best value, kept at 0 or more
+        """The moment conditions' sum of squared residuals at lam, sigma² at its best value."""
         a = g - G[:, 0] * lam - G[:, 1] * lam * lam
         s2 = max(float(G[:, 2] @ a) / float(G[:, 2] @ G[:, 2]), 0.0)
         res = a - G[:, 2] * s2
@@ -262,6 +263,7 @@ def _het_psi(W, A1, e2):
     n = len(e2)
 
     def tr(A, B):                                      # tr(A E B E) = sum_ij A_ij B_ji e_i e_j
+        """The trace in the comment, summed over the nonzero entries of A times B transposed."""
         M = A.multiply(B.T).tocoo()
         return float((M.data * e2[M.row] * e2[M.col]).sum())
     a, s = 2 * A1, W + W.T
@@ -273,6 +275,7 @@ def _het_lambda(G, g, Pi=None) -> float:
     Pi = np.eye(2) if Pi is None else Pi
 
     def f(lam):
+        """The objective at lam: the moment residuals weighted by Pi."""
         r = g - G @ np.array([lam, lam * lam])
         return float(r @ Pi @ r)
     grid = np.linspace(-LAMBDA_BOUND, LAMBDA_BOUND, 199)
@@ -339,6 +342,7 @@ def _sac_het(y, Z, H, W, tsls) -> dict:
     Hi = np.eye(H.shape[1])
 
     def cap(d):
+        """The estimate with its last entry, rho, kept within +-RHO_CAP."""
         return np.r_[d[:-1], np.clip(d[-1], -RHO_CAP, RHO_CAP)]
 
     def psi(u, lam, Zs):

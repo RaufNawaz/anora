@@ -50,12 +50,14 @@ def chow(y, X, regimes, vc: str = "classical") -> dict:
         V = ZtZi @ (S.T @ S) @ ZtZi * n / (n - R * k)
 
     def wald(rows):
+        """The Wald test that every contrast in rows is 0: {stat, df, p}."""
         C = np.array(rows)
         d = C @ b
         stat = float(d @ np.linalg.solve(C @ V @ C.T, d))
         return {"stat": stat, "df": len(rows), "p": float(chi2.sf(stat, len(rows)))}
 
     def contrasts(j):
+        """One row per later regime: its coefficient of column j minus the first regime's."""
         out = []
         for r in range(1, R):
             c = np.zeros(R * k)

@@ -62,6 +62,7 @@ class Blind:
     """Outcome blinding, as an ASGI middleware inside the host and write guards."""
 
     def __init__(self, app, root: Path):
+        """Wrap the ASGI app for the project at root."""
         self.app, self.root = app, root
 
     def why(self, method: str, parts: list[str], body, query: dict | None = None) -> str | None:
@@ -165,6 +166,7 @@ class Blind:
             pending = list(chunks)
 
             async def replay():
+                """The body chunks already read, then the rest of the request from receive."""
                 return pending.pop(0) if pending else await receive()
 
             await self.app(scope, replay, send)

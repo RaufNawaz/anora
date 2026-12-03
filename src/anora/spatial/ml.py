@@ -21,6 +21,7 @@ ML_MAX = 3000
 
 
 def _dense(nb, n):
+    """The row-standardised weights as a dense n x n matrix."""
     r, c, w = _row_std(nb, n)
     W = np.zeros((n, n))
     W[r, c] = w
@@ -66,10 +67,13 @@ def _eigvals(nb: tuple) -> np.ndarray:
 
 
 def _logdet(rho, ev) -> float:
+    """log det(I - rho W) from W's eigenvalues ev."""
     return float(np.sum(np.log(1 - rho * ev)).real)
 
 
 def _search(f):
+    """The minimiser of f on (-1, 1): the lowest point of a grid, refined by a bounded search between its
+    neighbours."""
     grid = np.linspace(-0.99, 0.99, 199)              # the concentrated likelihood can have more than one peak
     i = int(np.argmin([f(v) for v in grid]))
     lo, hi = (-1 + 1e-9 if i == 0 else grid[i - 1]), (1 - 1e-9 if i == len(grid) - 1 else grid[i + 1])
@@ -94,6 +98,7 @@ def ml_lag(y, X, nb) -> dict:
     e0, e1 = y - X @ b0, Wy - X @ b1
 
     def nll(rho):
+        """The concentrated negative log-likelihood at rho."""
         er = e0 - rho * e1
         return n / 2 * np.log(float(er @ er) / n) - _logdet(rho, ev)
 
@@ -127,12 +132,14 @@ def ml_error(y, X, nb) -> dict:
     WX = np.column_stack([_lag(Wr, X[:, j]) for j in range(k)])
 
     def filtered(lam):
+        """The coefficients, residuals and filtered X of the regression filtered by (I - lam W)."""
         ys, xs = y - lam * Wy, X - lam * WX
         b = np.linalg.lstsq(xs, ys, rcond=None)[0]
         e = ys - xs @ b
         return b, e, xs
 
     def nll(lam):
+        """The concentrated negative log-likelihood at lam."""
         _, e, _ = filtered(lam)
         return n / 2 * np.log(float(e @ e) / n) - _logdet(lam, ev)
 
@@ -165,12 +172,14 @@ def ml_sac(y, X, nb) -> dict:
     WX = np.column_stack([_lag(Wr, X[:, j]) for j in range(k)])
 
     def filtered(rho, lam):                            # (I - lam W)(I - rho W) y on (I - lam W) X
+        """The coefficients, residuals and filtered X at (rho, lam)."""
         ys = y - (rho + lam) * Wy + rho * lam * WWy
         xs = X - lam * WX
         b = np.linalg.lstsq(xs, ys, rcond=None)[0]
         return b, ys - xs @ b, xs
 
     def nll(pr):
+        """The concentrated negative log-likelihood at (rho, lam); infinite outside (-1, 1)."""
         rho, lam = pr
         if max(abs(rho), abs(lam)) >= 1:
             return np.inf

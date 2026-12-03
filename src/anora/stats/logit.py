@@ -130,6 +130,7 @@ def fit_probit(X, y, cl=None, robust: bool = True) -> dict:
     one = y > 0.5
 
     def parts(b):
+        """The linear index, the generalised residuals and the log-likelihood at b."""
         eta = X @ b
         lam = np.where(one, np.exp(norm.logpdf(eta) - norm.logcdf(eta)), -np.exp(norm.logpdf(eta) - norm.logsf(eta)))
         ll = float(np.where(one, norm.logcdf(eta), norm.logsf(eta)).sum())

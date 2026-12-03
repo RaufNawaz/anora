@@ -78,11 +78,13 @@ def fit_nb2(X, y, b_poisson, off=None, cl=None) -> dict:
             break
 
     def scores_ok(u):
+        """True when the log-likelihood at u is finite and the scores sum to about 0."""
         v, s = _ll_scores(u, X, y, off)
         return np.isfinite(v) and np.abs(s.sum(axis=0)).max() <= 1e-4 * max(1.0, np.abs(s).sum() / n)
 
     if not converged or not scores_ok(t):
         def f(u):
+            """The negative log-likelihood and its gradient at u, for the BFGS fallback."""
             v, s = _ll_scores(u, X, y, off)
             return -v, -s.sum(axis=0)
         t = minimize(f, t, jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": 2000}).x

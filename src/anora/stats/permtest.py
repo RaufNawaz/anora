@@ -54,6 +54,7 @@ def freedman_lane(X, y, j: int, B: int = PERM_B, seed: int = 1, vc: str = "class
     XtXi_jj = float(np.linalg.inv(X.T @ X)[j, j])
 
     def t_of(Y):                                       # Y: m x n outcomes -> m t-statistics of column j
+        """Each row of Y's t-statistic of column j, with the test's kind of standard error."""
         b = Y @ A.T
         E = Y - b @ X.T
         if vc == "classical":

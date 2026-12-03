@@ -216,6 +216,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail=f"not a JSON file: {e}") from None
 
         def work():
+            """Run the uploaded specifications again on the current Context."""
             ctx, _ = cache.get()
             return more.rerun(project_dir, ctx, obj)
 
@@ -504,6 +505,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         e, _ = current(id_)
 
         def work():
+            """Run the test at every unit where it can run."""
             ctx, _ = cache.get()
             return more.every_unit(project_dir, ctx, e)
 
@@ -533,6 +535,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail=f"{n:,} specifications: more than {more.SC_MAX:,}, untick a choice")
 
         def work():
+            """Fit every specification of the curve and save the result."""
             c, _ = cache.get()
             res = more.curve(c, e, dims, xi)
             more.save_curve(project_dir, res)

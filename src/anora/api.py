@@ -189,6 +189,8 @@ class Project:
                                           parent_column=parent_col or "", columns=columns or None, sheet=sheet))
 
     def _verdict(self, key: str, source_key: str, unit_id: str | None, parent: str | None) -> Verdict:
+        """Record a verdict on one source row of dataset key; returns it with how many rows are left and, once
+        none is, the replayed import's result."""
         p = self.p
         row, left = rc.set_verdict(p, key, source_key, unit_id, parent)
         return Verdict(row, left, None if left else self._noted(rc.replay(p, key)))
