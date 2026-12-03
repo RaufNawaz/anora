@@ -3,7 +3,7 @@ matrix (the constant, the test's variables, any fixed-effect dummies) and row-st
 into the script, fitted by spreg's GM_Lag and GM_Error (GM_Error_Het for a robust test), or ML_Lag and ML_Error,
 the Spatial Durbin model by passing [X, W x] to the lag model (so its instruments are Anora's: spreg's slx_vars
 leaves the fixed-effect dummies' lags out of them) and the Spatial Durbin error model by passing it to the error
-model; by GMM also the SAC model (GM_Combo; spreg has no ML SAC); and Anora's estimates at the end as comments.
+model; by GMM also the SAC model (GM_Combo, GM_Combo_Het for a robust test; spreg has no ML SAC); and Anora's estimates at the end as comments.
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def spreg_code(ctx: Context, e: dict, method: str = "gm") -> str:
           "import numpy as np",
           "from libpysal.weights import W",
           "from libpysal.weights.spatial_lag import lag_spatial",
-          "from spreg import " + ("ML_Lag, ML_Error" if ml else "GM_Lag, GM_Combo, TSLS, " + ("GM_Error_Het" if robust else "GM_Error")),
+          "from spreg import " + ("ML_Lag, ML_Error" if ml else "GM_Lag, TSLS, " + ("GM_Error_Het, GM_Combo_Het" if robust else "GM_Error, GM_Combo")),
           "",
           f"# {n} units: the outcome, then the design without its constant (spreg adds one)",
           f"y = np.array({_arr(y)})[:, None]",
@@ -67,7 +67,7 @@ def spreg_code(ctx: Context, e: dict, method: str = "gm") -> str:
               "Q = lag_spatial(w, " + (f"np.hstack([X[:, {nt}:], WX])" if fe else "WX") + ")",
               f"sdm = TSLS(y, Xd, yend=lag_spatial(w, y), q=Q, robust={rb}, name_x=names_d, name_yend=['W_y'])",
               ("sdem = GM_Error_Het(y, Xd, w=w, name_x=names_d)" if robust else "sdem = GM_Error(y, Xd, w=w, name_x=names_d)"),
-              "sac = GM_Combo(y, X, w=w, w_lags=1, name_x=names)   # lag and error together: b, rho, then lambda"]
+              f"sac = GM_Combo{'_Het' if robust else ''}(y, X, w=w, w_lags=1, name_x=names)   # lag and error together: b, rho, then lambda"]
     L += ["for name, m in (('spatial lag', lag), ('spatial error', err), ('Spatial Durbin', sdm), ('Spatial Durbin error', sdem)"
           + ("" if ml else ", ('SAC', sac)") + "):",
           "    print(name, 'coefficients:', np.round(m.betas.ravel(), 6))",
@@ -97,7 +97,8 @@ def spreg_code(ctx: Context, e: dict, method: str = "gm") -> str:
         L.append(f"#   Spatial Durbin error: not fitted ({one_line(sm['error'])})")
     sc = d.get("sac") or {"error": "not fitted"}
     if not ml and "rho" in sc:
-        L.append(f"#   SAC: rho {sc['rho']!r} (se {sc['se_rho']!r}), lambda {sc['lam']!r}; "
+        L.append(f"#   SAC: rho {sc['rho']!r} (se {sc['se_rho']!r}), lambda {sc['lam']!r}"
+                 + (f" (se {sc['se_lam']!r})" if sc.get("se_lam") is not None else "") + "; "
                  + "; ".join(f"{t} {r['b']!r} (se {r['se']!r})" for t, r in zip(terms, sc["terms"], strict=True)))
     elif not ml:
         L.append(f"#   SAC: not fitted ({one_line(sc['error'])})")

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import numpy as np
 import scipy.sparse as _sp
+from scipy.linalg import block_diag
 from scipy.optimize import minimize_scalar
 from scipy.stats import chi2, norm
 
@@ -105,12 +106,13 @@ def _gm_lambda(W, u) -> float:
     return float(minimize_scalar(ssr, bounds=(lo, hi), method="bounded", options={"xatol": 1e-13}).x)
 
 
-def gm_sac(y, X, nb: list[list[int]]) -> dict:
+def gm_sac(y, X, nb: list[list[int]], robust: bool = False) -> dict:
     """The SAC model (a spatial lag and a spatial error process together) by GMM, as spreg's GM_Combo with its
     defaults (Kelejian and Prucha 1998): 2SLS of y on X and W y with instruments X and W X; lambda from those
     residuals' moments (_gm_lambda); 2SLS again on y, X and W y filtered by lambda (I - lambda W), same instruments.
     Returns {b (k), rho, lam, V ((k + 1) x (k + 1), b then rho; spreg gives lambda no standard error), z, p, sig2,
-    at_bound}. ValueError as gm_lag's."""
+    at_bound}. robust: as spreg's GM_Combo_Het instead (_sac_het), V (k + 2) x (k + 2) with lambda last and no
+    sig2. ValueError as gm_lag's."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     n, k = X.shape
@@ -133,6 +135,8 @@ def gm_sac(y, X, nb: list[list[int]]) -> dict:
         return Ai @ (Zh.T @ yv), Ai
 
     Z = np.column_stack([X, Wy])
+    if robust:
+        return _sac_het(y, Z, H, _sp.csr_matrix((W[2], (W[0], W[1])), shape=(n, n)), lambda v, M: tsls(v, M)[0])
     d, _ = tsls(y, Z)
     lam = _gm_lambda(W, y - Z @ d)
     f = lambda v: v - lam * _lag(W, v)                 # the filter I - lambda W, column by column
@@ -316,6 +320,54 @@ def gm_error_het(y, X, nb: list[list[int]]) -> dict:
     z = d / np.sqrt(np.maximum(np.diag(V), 1e-300))
     return {"b": b.tolist(), "lam": lam, "V": V.tolist(), "z": z.tolist(), "p": [float(2 * norm.sf(abs(v))) for v in z],
             "at_bound": abs(lam) >= LAMBDA_BOUND - 1e-6}
+
+
+RHO_CAP = 0.9                                          # GM_Combo_Het caps each 2SLS rho at +-0.9 (spreg, to keep step 2 identified)
+
+
+def _sac_het(y, Z, H, W, tsls) -> dict:
+    """gm_sac(robust=True): spreg's BaseGM_Endog_Error_Het with its defaults (Arraiz, Drukker, Kelejian and Prucha
+    2010; one iteration, no step 1c) on Z = [X, W y], instruments H, sparse row-standardised W; tsls(v, M) the 2SLS
+    coefficients of v on M. rho is capped at +-RHO_CAP after each 2SLS as spreg does (at_bound then says so);
+    lambda's moments are weighted by the inverse of their robust covariance, which includes the 2SLS estimate's
+    part (get_vc_het_tsls); V is Arraiz et al.'s joint covariance of b, rho and lambda (get_Omega_GS2SLS)."""
+    n = len(y)
+    Hi = np.linalg.inv(H.T @ H)
+    capped = False
+
+    def cap(d):
+        nonlocal capped
+        capped |= abs(d[-1]) > RHO_CAP
+        return np.r_[d[:-1], np.clip(d[-1], -RHO_CAP, RHO_CAP)]
+
+    def psi(u, lam, Zs):
+        """(Psi, a, P, e2): the moments' covariance with the 2SLS part, its a1 a2 (n x 2), P and the e^2 at lam."""
+        HZ = H.T @ Zs
+        P = n * (Hi @ HZ) @ np.linalg.inv(HZ.T @ Hi @ HZ)
+        us = u - lam * (W @ u)
+        alpha = -np.column_stack([2 * Zs.T @ (A1 @ us), Zs.T @ ((W + W.T) @ us)]) / n
+        a = H @ (P @ alpha)
+        e2 = us * us
+        return _het_psi(W, A1, e2) + (a * e2[:, None]).T @ a / n, a, P, e2
+
+    u = y - Z @ cap(tsls(y, Z))
+    A1, G, g = _het_parts(W, u)
+    lam = _het_lambda(G, g)
+    d = cap(tsls(y - lam * (W @ y), Z - lam * (W @ Z)))
+    u = y - Z @ d
+    _, G, g = _het_parts(W, u)
+    lam = _het_lambda(G, g, np.linalg.inv(psi(u, lam, Z - lam * (W @ Z))[0]))
+    S, a, P, e2 = psi(u, lam, Z - lam * (W @ Z))
+    dd, dl = H.T @ (H * e2[:, None]) / n, H.T @ (a * e2[:, None]) / n
+    j = G @ np.array([1.0, 2 * lam])
+    Si = np.linalg.inv(S)
+    L = block_diag(P.T, (j @ Si / float(j @ Si @ j))[None, :])
+    V = L @ np.block([[dd, dl], [dl.T, S]]) @ L.T / n
+    est = np.r_[d, lam]
+    z = est / np.sqrt(np.maximum(np.diag(V), 1e-300))
+    return {"b": d[:-1].tolist(), "rho": float(d[-1]), "lam": lam, "V": V.tolist(), "z": z.tolist(),
+            "p": [float(2 * norm.sf(abs(v))) for v in z],
+            "at_bound": bool(capped or abs(lam) >= LAMBDA_BOUND - 1e-6)}
 
 
 def common_factor(b, theta, rho: float, V) -> tuple[float, float]:

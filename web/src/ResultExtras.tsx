@@ -915,9 +915,13 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
               ? <>SAC: the lag and error models together, y = ρWy + Xb + u with u = λWu + e (as R’s sacsarlm), by maximum
                 likelihood: ρ = {fn(d.sac.rho, 3)} ({fn(d.sac.se_rho, 3)}), p {fp(d.sac.p_rho)}; λ = {fn(d.sac.lam, 3)} ({fn(d.sac.se_lam, 3)}), p {fp(d.sac.p_lam)};
                 log likelihood {fn(d.sac.ll, 1)}, AIC {fn(d.sac.aic, 1)}.</>
+              : d.sac.se_lam != null
+              ? <>SAC: the lag and error models together, y = ρWy + Xb + u with u = λWu + e, by GMM robust to unequal error
+                variances (as spreg’s GM_Combo_Het, which caps ρ at ±0.9): ρ = {fn(d.sac.rho, 3)} ({fn(d.sac.se_rho, 3)}), p {fp(d.sac.p_rho)};
+                λ = {fn(d.sac.lam, 3)} ({fn(d.sac.se_lam, 3)}), p {fp(d.sac.p_lam)}.</>
               : <>SAC: the lag and error models together, y = ρWy + Xb + u with u = λWu + e, by GMM (as spreg’s GM_Combo): ρ =
                 {" "}{fn(d.sac.rho, 3)} ({fn(d.sac.se_rho, 3)}), p {fp(d.sac.p_rho)}; λ = {fn(d.sac.lam, 3)}, which this estimator gives no
-                standard error; its standard errors assume one error variance, whatever the test’s are.</>} The total is split as in the lag model.</caption>
+                standard error; its standard errors assume one error variance (with robust standard errors, GM_Combo_Het is fitted).</>} The total is split as in the lag model.</caption>
             <thead><tr><th scope="col">Variable</th><th scope="col">Coefficient</th><th scope="col">p</th><th scope="col">Total</th><th scope="col">Own unit</th><th scope="col">Through neighbours</th></tr></thead>
             <tbody>{d.sac.terms.map((t, i) => {
               const v = d.terms[i]!;

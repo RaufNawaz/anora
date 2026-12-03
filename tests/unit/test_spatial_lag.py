@@ -261,3 +261,16 @@ def test_gm_sac_matches_spreg_gm_combo(w, monkeypatch):
     r = lag.gm_sac(y, X, ref["nb"][w])
     assert [*r["b"], r["rho"]] == pytest.approx(gc["betas"][:4], rel=1e-10)
     assert np.array(r["V"]) == pytest.approx(np.array(gc["vm"])[:4, :4], rel=1e-10, abs=1e-15)
+
+
+@pytest.mark.parametrize("case", [0, 1, 2])
+def test_robust_gm_sac_matches_spreg_gm_combo_het(case):
+    """spreg 1.9.2's GM_Combo_Het (spreg_combo_het.json: rook grids of 81, 144 with an isolate, and 100 units whose
+    rho spreg caps at 0.9), its lambda search swapped for the app's so both minimise exactly: b, rho, lambda and
+    their joint covariance match to rounding. Unswapped, spreg's L-BFGS-B leaves lambda up to about 1e-5 off."""
+    from anora.spatial.lag import gm_sac
+    c = json.loads((Path(__file__).parent / "spreg_combo_het.json").read_text())["cases"][case]
+    r = gm_sac(np.array(c["y"]), np.array(c["X"]), c["nb"], robust=True)
+    assert [*r["b"], r["rho"], r["lam"]] == pytest.approx(c["betas"], rel=1e-9)
+    assert np.array(r["V"]) == pytest.approx(np.array(c["vm"]), rel=1e-9, abs=1e-11)
+    assert r["at_bound"] is (case == 2) and (case != 2 or r["rho"] == 0.9)

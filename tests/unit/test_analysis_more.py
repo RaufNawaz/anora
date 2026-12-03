@@ -1101,9 +1101,10 @@ def test_spatial_lag_refit(built, se):
     assert rm["sac"]["rho"] == rs["rho"] and rm["sac"]["terms"][0]["b"] == rs["b"][1] and "I" in rm["moran"]["sac"]
     assert rm["sac"]["aic"] == pytest.approx(-2 * rs["ll"] + 2 * (X1.shape[1] + 2)) and rm["sac"]["method"] == "ml"
     from anora.spatial.lag import gm_sac  # by GMM: GM_Combo, lambda without an SE
-    gs = gm_sac(cj["y"], X1, nb)
+    gs = gm_sac(cj["y"], X1, nb, robust=se != "classical")   # robust: GM_Combo_Het, lambda with an SE
     assert r["sac"]["method"] == "gm" and r["sac"]["rho"] == gs["rho"] and r["sac"]["lam"] == gs["lam"]
-    assert r["sac"]["se_lam"] is None and r["sac"]["ll"] is None and "I" in r["moran"]["sac"]
+    assert r["sac"]["ll"] is None and "I" in r["moran"]["sac"]
+    assert r["sac"]["se_lam"] == (None if se == "classical" else pytest.approx(np.sqrt(gs["V"][-1][-1])))
     assert "hausman" not in r["spatial_error"]
     with pytest.raises(ValueError, match="method"):
         more.lag_of(ctx, {"id": "l", "spec": s}, "ols")
@@ -1128,7 +1129,7 @@ def test_gm_sac_lambda_at_its_bound_is_flagged(built, monkeypatch):
     from anora.spatial.lag import gm_sac
     ctx = project_context_for(built)
     s = sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se="hc1")
-    monkeypatch.setattr(more, "gm_sac", lambda *a: {**gm_sac(*a), "rho": 0.1, "lam": 0.98999998, "at_bound": True})
+    monkeypatch.setattr(more, "gm_sac", lambda *a, **k: {**gm_sac(*a, **k), "rho": 0.1, "lam": 0.98999998, "at_bound": True})
     assert more.lag_of(ctx, {"id": "l", "spec": s})["sac"]["at_bound"] is True
 
 

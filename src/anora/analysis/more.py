@@ -301,15 +301,16 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     except ValueError as x:
         sdem = {"error": str(x)}
     try:                                               # SAC: lag and error together (sacsarlm by ML, GM_Combo by GMM)
-        rs = ml_sac(yv, X, nbw["nb"]) if ml else gm_sac(yv, X, nbw["nb"])
+        rs = ml_sac(yv, X, nbw["nb"]) if ml else gm_sac(yv, X, nbw["nb"], robust=robust)
         Vs_ = np.asarray(rs["V"])
         mts, ads = mean_total(nbw["nb"], rs["rho"]), mean_direct(nbw["nb"], rs["rho"])
         sac = {"method": method, "rho": rs["rho"], "se_rho": float(np.sqrt(max(Vs_[k, k], 0.0))), "p_rho": rs["p"][k],
                "lam": rs["lam"], "se_lam": None, "p_lam": None, "ll": None, "aic": None, "terms": [],
                "at_bound": rs.get("at_bound", max(abs(rs["rho"]), abs(rs["lam"])) >= 0.99)}
-        if ml:                                         # ML's information matrix covers lambda too
-            sac.update(se_lam=float(np.sqrt(max(Vs_[k + 1, k + 1], 0.0))), p_lam=rs["p"][k + 1], ll=rs["ll"],
-                       aic=-2 * rs["ll"] + 2 * (k + 2))
+        if ml or robust:                               # ML's information matrix and GM_Combo_Het's covariance cover lambda
+            sac.update(se_lam=float(np.sqrt(max(Vs_[k + 1, k + 1], 0.0))), p_lam=rs["p"][k + 1])
+        if ml:
+            sac.update(ll=rs["ll"], aic=-2 * rs["ll"] + 2 * (k + 2))
         for j in range(1, len(terms) + 1):
             bj = rs["b"][j]
             tot = None if mts is None else bj * mts[0]
