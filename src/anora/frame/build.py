@@ -89,12 +89,6 @@ def units_table(boundaries: BoundarySet, crs: str) -> gpd.GeoDataFrame:
     return units[UNIT_TABLE_COLUMNS]
 
 
-def outline_of(units: gpd.GeoDataFrame):
-    """The country's outline: the union of the level-0 geometry, repaired if invalid."""
-    g = np.asarray(units.loc[units["level"] == 0].geometry.values, dtype=object)
-    return shapely.union_all(_repair(g))
-
-
 def build_crosswalk(grid: gpd.GeoDataFrame, units: gpd.GeoDataFrame, crs: str) -> pd.DataFrame:
     """h3_id, unit_id_l1 ... unit_id_ln, assigned_by_nearest (0/1); one row per cell."""
     finest = int(units["level"].max())
