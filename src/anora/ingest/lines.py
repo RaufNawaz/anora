@@ -58,7 +58,7 @@ import pandas as pd
 import shapely
 
 from anora import project as proj
-from anora.frame.checks import FAIL, PASS, WARN, _listed, _n, _row, any_failed
+from anora.frame.checks import FAIL, PASS, WARN, _listed, _n, _row, _rows, any_failed
 from anora.frame.io import FILES
 from anora.frame.projection import repaired
 from anora.ingest import raster
@@ -333,11 +333,6 @@ def _scale_error(points_m: list[np.ndarray], crs: str) -> float:
     ll = gpd.GeoSeries(np.concatenate(points_m), crs=crs).to_crs(4326)
     f = Proj(crs).get_factors(ll.x.to_numpy(), ll.y.to_numpy())
     return float(max(np.max(f.tissot_semimajor) - 1, 1 - np.min(f.tissot_semiminor)))
-
-
-def _rows(idx) -> str:
-    """0-based feature indices as the 1-based row numbers a person reads, listed."""
-    return _listed([str(i + 1) for i in idx])
 
 
 def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, targets: Targets) -> rc.ImportResult:

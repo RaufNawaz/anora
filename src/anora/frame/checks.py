@@ -102,6 +102,11 @@ def _listed(items: list[str]) -> str:
     return shown + (f" and {more} more" if more > 0 else "")
 
 
+def _rows(idx) -> str:
+    """0-based row (or feature) indices as the 1-based row numbers a person reads, listed."""
+    return _listed([str(i + 1) for i in idx])
+
+
 def _projected(frame: Frame) -> gpd.GeoDataFrame:
     """Units with their geometry repaired (for measuring only) and in the frame's projection."""
     u = frame.units

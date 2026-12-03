@@ -48,7 +48,7 @@ import pandas as pd
 import shapely
 
 from anora import project as proj
-from anora.frame.checks import FAIL, PASS, WARN, _listed, _n, _row, any_failed
+from anora.frame.checks import FAIL, PASS, WARN, _listed, _n, _row, _rows, any_failed
 from anora.ingest import recipe as rc
 from anora.ingest.layers import HEX, Targets, counted_row, finish, intersection_areas, read_targets
 from anora.ingest.table import (
@@ -136,11 +136,6 @@ def replay(project: proj.Project, r: rc.Recipe) -> rc.ImportResult:
     """Rebuild the dataset from its recipe and pinned file (IngestError when missing or changed)."""
     path = rc.pinned(project, rc.source_path(project, r), r.sha256, f"dataset {r.key}")
     return compute(project, r, read_table(path, r.format, r.file, r.sheet or None), read_targets(project))
-
-
-def _rows(idx) -> str:
-    """0-based row indices as the 1-based row numbers a person reads, listed."""
-    return _listed([str(i + 1) for i in idx])
 
 
 def disc_shares(points_m: np.ndarray, kinds: list[str], outline_m, sets_m: list[np.ndarray]
