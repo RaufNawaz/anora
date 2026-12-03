@@ -43,8 +43,10 @@ def rates(ctx: Context, unit: str, x: str, per: str, weights: str = "contig", k:
     """{unit, units, key, label, per {key, label}, w, n, missing, b, a, rows: [{id, name, events, population, raw,
     expected, excess, eb, spatial, local}]} over the units with both values and a positive population. ExploreError
     when x is not a count, per not a population column, a count is negative, or there are no events."""
-    if x not in ctx.variables or not ctx.variables[x].is_count():
-        raise ExploreError(f"{ctx.label(x) if x in ctx.variables else x} is not a count, so it has no rate")
+    if x not in ctx.variables:
+        raise ExploreError(f"no variable {x!r}")
+    if not ctx.variables[x].is_count():
+        raise ExploreError(f"{ctx.label(x)} is not a count, so it has no rate")
     if per not in ctx.expo:
         raise ExploreError(f"{per} is not a population column (they are {', '.join(ctx.expo) or 'none'})")
     if weights not in ("contig", "knn") or k < 1:

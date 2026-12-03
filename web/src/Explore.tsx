@@ -516,9 +516,11 @@ function ByGroupPart(props: { unit: string; x: Pick; groups: { key: string; plur
   );
 }
 
-/** The smoothed rates' columns: [key, heading, what it is] in the table's order. */
-const RATE_COLS = [["raw", "Raw rate", "events over population"], ["eb", "EB", "Empirical Bayes rate, towards the overall rate"],
-  ["local", "Local EB", "Empirical Bayes rate, towards the unit and its neighbours"], ["spatial", "Spatial rate", "unit and its neighbours pooled"]] as const;
+/** The smoothed rates' columns: [key, heading, what it is, its name in a sentence] in the table's order. */
+const RATE_COLS = [["raw", "Raw rate", "events over population", "raw rate"],
+  ["eb", "EB", "Empirical Bayes rate, towards the overall rate", "EB rate"],
+  ["local", "Local EB", "Empirical Bayes rate, towards the unit and its neighbours", "local EB rate"],
+  ["spatial", "Spatial rate", "unit and its neighbours pooled", "spatial rate"]] as const;
 
 /** A count's rate per a population, raw and smoothed (GET /api/explore/rates), on request: the units with the highest
  * raw rates and where smoothing puts them, every unit as CSV, and any of the rates on the map in quantile classes. */
@@ -554,15 +556,15 @@ function RatesPart(props: { unit: CjUnit; x: string; pers: { key: string; label:
     const cl = classify(Object.fromEntries(d.rows.map((r) => [r.id, r[c[0]] * scale])), "quantile");
     props.onKinds({ key: `rates:${d.key}:${d.per.key}:${c[0]}`, level, levelName: props.unit.name,
       choropleth: { level, steps: cl.steps, units: cl.units, noData: cl.noData },
-      legend: { title: `${d.label}, ${c[1].toLowerCase()} ${per1}`, kind: `Quantile classes of the ${c[2]}`,
+      legend: { title: `${d.label}, ${c[3]} ${per1}`, kind: `Quantile classes of the ${c[2]}`,
         rows: cl.breaks.map((_, k) => ({ text: classText(cl, k), step: cl.steps[k]! })),
         noData: "No count or no population", source: "Rates as R’s spdep smooths them; how they compare, not why." },
       rest: true });
-    props.announce(`The ${c[1].toLowerCase()} is drawn on the map.`);
+    props.announce(`The ${c[3]} is drawn on the map.`);
   };
   const save = () => {
     if (!d) return;
-    const head = ["id", "name", "events", "population", "raw", "expected", "excess", "eb", "local", "spatial"] as const;
+    const head = ["id", "name", "events", "population", "raw", "expected", "excess", "eb", "local", "spatial"] as const;   // rates per 1
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([[head.join(","), ...d.rows.map((r) => head.map((h) => csvCell(String(r[h]))).join(","))].join("\n") + "\n"], { type: "text/csv" }));
     a.download = `rates-${d.key}-${d.per.key}-${d.unit}.csv`;
@@ -591,13 +593,13 @@ function RatesPart(props: { unit: CjUnit; x: string; pers: { key: string; label:
           <thead><tr><th scope="col">{capitalise(props.unit.name)}</th><th scope="col">Events</th><th scope="col">{d.per.label}</th>
             {RATE_COLS.map((c) => <th key={c[0]} scope="col">{c[1]}</th>)}<th scope="col">Excess</th></tr></thead>
           <tbody>{top.map((r) => (
-            <tr key={r.id}><th scope="row">{r.name}</th><td className="num">{count(r.events)}</td><td className="num">{count(r.population)}</td>
+            <tr key={r.id}><th scope="row">{r.name}</th>{[r.events, r.population].map((v, i) => <td key={i} className="num">{Number.isInteger(v) ? count(v) : fn(v, 2)}</td>)}
               {RATE_COLS.map((c) => <td key={c[0]} className="num">{fn(r[c[0]] * scale, 3)}</td>)}<td className="num">{fn(r.excess, 2)}</td></tr>
           ))}</tbody>
         </table>
         <div className="ex-actions">
           {level !== null && props.onKinds ? RATE_COLS.map((c) => (
-            <button key={c[0]} type="button" className="btn btn-small" onClick={() => map(c)}><MapIcon size={14} aria-hidden="true" /> Map the {c[1].toLowerCase()}</button>))
+            <button key={c[0]} type="button" className="btn btn-small" onClick={() => map(c)}><MapIcon size={14} aria-hidden="true" /> Map the {c[3]}</button>))
             : <p className="note">The map draws rates at a boundary level, not on hexagons.</p>}
           <button type="button" className="btn btn-small" onClick={save}><Download size={14} aria-hidden="true" /> Every {props.unit.name.toLowerCase()}’s rates (CSV)</button>
         </div>

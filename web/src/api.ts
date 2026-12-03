@@ -542,7 +542,6 @@ export interface ByGroup {
   n: number; missing: number; no_group: number;
   rows: { id: string; name: string; n: number; mean: number; sd: number | null; min: number; q25: number; median: number; q75: number; max: number }[];
 }
-/** One set of inequality measures (src/anora/analysis/inequality.py): theil_l is null with a 0. */
 /** GET /api/explore/rates: a count's rate per population, raw and smoothed (src/anora/analysis/rates.py; spdep's
  * EBest, EBlocal with geoda = TRUE, probmap). b: the overall rate; a: the Empirical Bayes prior's variance. */
 export interface Rates {
@@ -552,6 +551,7 @@ export interface Rates {
     eb: number; spatial: number; local: number }[];
 }
 
+/** One set of inequality measures (src/anora/analysis/inequality.py): theil_l is null with a 0. */
 export interface InequalityMeasures { n: number; mean: number; gini: number; theil_t: number; theil_l: number | null; cv: number }
 /** GET /api/explore/inequality: how unequal one variable is across the units, weighted, split within and between groups. */
 export interface Inequality extends InequalityMeasures {

@@ -256,6 +256,9 @@ def test_explore_hide_and_blinding(analysed, tmp_path):
     assert p.explore("n_shrines", "lights", controls=[("population", "log1p")])["binned_controls"][0]["tf"] == "log1p"
     with pytest.raises(Refused, match="welfare is blinded"):
         p.correlations(["lights", "welfare"])
+    for x, per in (("n_shrines", "welfare"), ("welfare", "population")):
+        with pytest.raises(Refused, match="welfare is blinded"):
+            p.rates(x, per)
     assert p.correlations(["lights", "n_shrines"])["n"][0][1] > 0
     assert p.describe(["lights"])["rows"][0]["n"] > 0
     with pytest.raises(Refused, match="welfare is blinded"):
