@@ -20,6 +20,7 @@ import numpy as np
 
 
 def _polys(g: dict) -> list:
+    """The polygons of a geometry as a list (a Polygon is a list of one); each polygon a list of rings."""
     return [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
 
 
@@ -39,11 +40,13 @@ def bbox_of(g: dict) -> list[float]:
 
 
 def in_ring(x: float, y: float, r: list) -> bool:
+    """Even-odd ray casting: is (x, y) inside ring r? Points on an edge may fall either way."""
     c = False
     j = len(r) - 1
     for i in range(len(r)):
         xi, yi = r[i][0], r[i][1]
         xj, yj = r[j][0], r[j][1]
+        # Edge (j, i) straddles the horizontal line through y, and crosses it to the right of x.
         if (yi > y) != (yj > y) and x < ((xj - xi) * (y - yi)) / (yj - yi) + xi:
             c = not c
         j = i
@@ -51,6 +54,7 @@ def in_ring(x: float, y: float, r: list) -> bool:
 
 
 def in_poly(x: float, y: float, rings: list) -> bool:
+    """Inside the outer ring (rings[0]) and in none of the holes (rings[1:])."""
     if not in_ring(x, y, rings[0]):
         return False
     for k in range(1, len(rings)):
@@ -60,6 +64,7 @@ def in_poly(x: float, y: float, rings: list) -> bool:
 
 
 def in_geom(x: float, y: float, g: dict) -> bool:
+    """Is (lon x, lat y) in a Polygon or MultiPolygon? Any other geometry type holds nothing."""
     if g["type"] == "Polygon":
         return in_poly(x, y, g["coordinates"])
     if g["type"] == "MultiPolygon":
@@ -108,6 +113,7 @@ def _in_ring_many(x: np.ndarray, y: np.ndarray, ring: np.ndarray) -> np.ndarray:
 
 
 def _in_geom_many(x: np.ndarray, y: np.ndarray, g: dict) -> np.ndarray:
+    """in_geom for many points; holes are tested only while some point is still inside."""
     if g["type"] not in ("Polygon", "MultiPolygon"):
         return np.zeros(x.shape[0], dtype=bool)
     out = np.zeros(x.shape[0], dtype=bool)
@@ -128,7 +134,7 @@ def feat_at_many(geoms: list[dict], lats, lngs, bboxes: list | None = None) -> l
     lat = np.asarray(lats, dtype=np.float64)
     lng = np.asarray(lngs, dtype=np.float64)
     res = np.full(lat.shape[0], -1, dtype=np.int64)
-    open_ = np.ones(lat.shape[0], dtype=bool)
+    open_ = np.ones(lat.shape[0], dtype=bool)  # not yet placed: a point keeps its first polygon, as feat_at
     for i, g in enumerate(geoms):
         b = bboxes[i]
         cand = open_ & ~((lng < b[0]) | (lng > b[2]) | (lat < b[1]) | (lat > b[3]))
@@ -177,6 +183,7 @@ def contiguity_hex(ids: list[str]) -> list[list[int]]:
 
 # ---- lines 3629-3658 ---------------------------------------------------------------------------
 def _sign(a: float) -> float:
+    """Math.sign: -1, 0 or 1, and NaN for NaN."""
     if math.isnan(a):
         return math.nan
     return 1.0 if a > 0 else (-1.0 if a < 0 else 0.0)
@@ -192,11 +199,13 @@ def centroid_polygon(geom: dict) -> list[float]:
             a = 0.0
             x = 0.0
             y = 0.0
+            # Shoelace sums over the closed ring (GeoJSON repeats the first point last): 2*area and moments.
             for m in range(len(r) - 1):
                 c = r[m][0] * r[m + 1][1] - r[m + 1][0] * r[m][1]
                 a += c
                 x += (r[m][0] + r[m + 1][0]) * c
                 y += (r[m][1] + r[m + 1][1]) * c
+            # Whatever the ring's winding, the outer ring adds and a hole (k > 0) subtracts.
             s = (1 if k == 0 else -1) * _sign(a)
             A += (s * a) / 2
             cx += s * x
@@ -236,6 +245,7 @@ def admin_of(
     id's first five characters), else the district polygon containing it, else None. Hexagons need
     the tehsil and district ids and geometries.
     """
+    # Pakistan's ids nest by prefix: a district id is a tehsil id's first 5 characters, a province its first 3.
     if unit == "tehsil":
         dist = [f[:5] for f in ids]
     elif unit == "district":
@@ -243,7 +253,7 @@ def admin_of(
     elif unit == "province":
         dist = [None for _ in ids]
     else:
-        lat_lng = [h3.cell_to_latlng(c) for c in ids]
+        lat_lng = [h3.cell_to_latlng(c) for c in ids]  # h3 returns (lat, lng), the reverse of GeoJSON
         las = [p[0] for p in lat_lng]
         los = [p[1] for p in lat_lng]
         t = feat_at_many(tehsil_geoms, las, los)

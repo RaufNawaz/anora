@@ -8,6 +8,7 @@ from anora.stats.context import Context
 
 
 def _tf_expr(tf: str, k: str, log1p: str) -> str:
+    """The Stata expression for column k under tf (z-scoring is done later); log1p is passed in whole."""
     if tf.startswith("log1p"):
         return log1p
     if tf.startswith("asinh"):
@@ -32,6 +33,7 @@ def stata_code(ctx: Context, e: dict) -> str:
     T = test_data(ctx, e)
     rows, groups, keys = T["rows"], T["groups"], T["keys"]
     short = {k: stata_name(k, i) for i, k in enumerate(keys)}
+    # Widths for `input`'s str# types: the longest id and group value (str0 is invalid, hence 1).
     idw = max([1, *(js_len(r[0]) for r in rows)])
     ng = len(groups)
     gw = [max([1, *(js_len(r[1 + j] or "") for r in rows)]) for j in range(ng)]
@@ -50,6 +52,7 @@ def stata_code(ctx: Context, e: dict) -> str:
         vpart = " ".join("." if v is None else v for v in r[1 + ng:])
         L.append(f'"{r[0]}" {gpart}{vpart}')
     L.append("end")
+    # String groups become numeric g_<group>, which i.g_ and vce(cluster g_) need.
     L.extend(f"encode {g}, generate(g_{g})" for g in groups)
     names = []
     for nm, v in vars_:
@@ -67,6 +70,7 @@ def stata_code(ctx: Context, e: dict) -> str:
     if s["model"] == "poisson" and s.get("fe"):
         L.append(f"bysort g_{s['fe']}: egen double __any = max(y * touse)")
         L.append("replace touse = 0 if __any == 0")
+    # z-scores on the final sample only (after markout), as the viewer standardises.
     for nm, v in vars_:
         if v["tf"].endswith("z"):
             L.append(f"quietly summarize {nm} if touse")

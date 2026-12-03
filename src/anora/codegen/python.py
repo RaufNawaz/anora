@@ -31,10 +31,12 @@ def _lit(v) -> str:
 
 
 def _str_lit(v) -> str:
+    """An id or group id as a quoted Python string literal, or None."""
     return "None" if v is None else repr(v)
 
 
 def _tf_expr(tf: str, k: str) -> str:
+    """The pandas expression for column k under tf (z-scoring is added after it)."""
     if tf.startswith("log1p"):
         return f'np.log1p(d["{k}"])'
     if tf.startswith("asinh"):
@@ -83,6 +85,7 @@ def python_code(ctx: Context, e: dict) -> str:
     ]
     for r in rows:
         parts = [_str_lit(r[0]), *(_str_lit(v) for v in r[1:1 + ng]), *(_lit(v) for v in r[1 + ng:])]
+        # A one-element tuple needs its trailing comma, or Python reads it as a parenthesised value.
         L.append(f"    ({', '.join(parts)}{',' if len(parts) == 1 else ''}),")
     L += [
         "]",
@@ -169,6 +172,7 @@ def python_code(ctx: Context, e: dict) -> str:
         L += [
             "# Converged when the deviance changes by less than 1e-12 relative, as the viewer",
             "m = sm.GLM(y, Xm, family=sm.families.Poisson(), offset=off)",
+            # statsmodels stops when |change in deviance| <= tol + rtol |deviance|; tiny tol leaves the relative rule.
             "m = m.fit(maxiter=100, tol=1e-13, rtol=1e-12)",
             "if not m.converged:",
             '    raise SystemExit("the Poisson fit did not converge")',

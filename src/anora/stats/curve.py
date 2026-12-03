@@ -13,10 +13,10 @@ from anora.stats.design import cj_data, cluster_of, group_ok
 from anora.stats.dist import crit, pval
 from anora.stats.models import fit_ols, fit_poisson
 
-SC_MAX = 1536
-SC_TF = ["none", "log1p", "asinh"]
+SC_MAX = 1536  # the viewer's cap on specifications: 2^6 control subsets x 4 units x 3 tf x 2 fe
+SC_TF = ["none", "log1p", "asinh"]  # the outcome transforms the curve tries (z-scoring stripped first)
 
-_Z_SUFFIX = re.compile(r"_?z$")
+_Z_SUFFIX = re.compile(r"_?z$")  # "log1p_z" -> "log1p", "z" -> "" (then "none")
 
 
 def _uniq(xs: list) -> list:
@@ -39,6 +39,7 @@ def curve_specs(ctx: Context, e: dict, dims: dict) -> list[dict]:
     vary = s["c"][: ctx.sc_max_c]
     fixed = s["c"][ctx.sc_max_c:]
     if dims.get("c") and vary:
+        # Bit i of mask m includes vary[i]: all 2^len(vary) subsets, the empty one first.
         subsets = [[v for i, v in enumerate(vary) if m & (1 << i)] + fixed for m in range(1 << len(vary))]
     else:
         subsets = [s["c"]]
@@ -57,6 +58,7 @@ def curve_specs(ctx: Context, e: dict, dims: dict) -> list[dict]:
     else:
         tfs = [ytf]
     sfe = s.get("fe") or None
+    # The entry's own choice, then its opposite: none if it had fixed effects, else the top group's.
     fes = _uniq([sfe, None if sfe else (ctx.top_group or "province")]) if dims.get("fe") else [sfe]
     out = []
     for u in units:
@@ -64,8 +66,10 @@ def curve_specs(ctx: Context, e: dict, dims: dict) -> list[dict]:
             for fe in fes:
                 if fe and not group_ok(ctx, fe, u, True):
                     continue
+                # Clusters not defined at this unit fall back to the model's robust default.
                 se = s["se"] if group_ok(ctx, cluster_of(s["se"]), u) else ("hc1" if s["model"] == "ols" else "robust")
                 for c in subsets:
+                    # Hexagons only have H3 weights; polygon levels cannot use them, so h3 becomes contig.
                     out.append({
                         **s,
                         "unit": u,
@@ -115,6 +119,7 @@ def quick_fit(ctx: Context, spec: dict, j: int) -> dict:
     few = d["n"] - d["k"] < ctx.min_df
     df = math.inf if pois else F["dfP"]
     q = None if few else crit(df)
+    # Standardised: b sd(x)/sd(y) for OLS; for Poisson b sd(x), on the log-mu scale.
     sc = sd_of(d["X"][j]) / (1 if pois else sd_of(d["y"]))
     return {
         "b": b,

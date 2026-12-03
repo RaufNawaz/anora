@@ -23,11 +23,12 @@ from anora.stats.linalg import _seqsum
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.rng import mulberry32
 
-MAX_PASSES = 16
-BWS = [25, 50, 100, 150, 250, 400, 600]
+MAX_PASSES = 16  # the most neighbour-smoothing passes the placebo tries (the viewer's cap)
+BWS = [25, 50, 100, 150, 250, 400, 600]  # Gaussian-kernel bandwidths in km, the viewer's grid
 
 
 def _f64(c) -> np.ndarray:
+    """A float64 view of a column (no copy when it already is one)."""
     return np.asarray(c, dtype=np.float64)
 
 
@@ -64,7 +65,7 @@ def refit(ctx: Context, d: dict, keep, pois: bool, cls: bool):
     if n < d["k"] + 2:
         return None
     ixa = np.asarray(ix, dtype=np.intp)
-    n_named = len(d["X"]) - d["nFe"]
+    n_named = len(d["X"]) - d["nFe"]  # X columns: [const, x, c] then nFe fixed-effect dummies
     X = []
     for j, c in enumerate(d["X"]):
         col = _f64(c)[ixa]
@@ -79,9 +80,9 @@ def refit(ctx: Context, d: dict, keep, pois: bool, cls: bool):
     G = fit_poisson(X, y, off, n, cl) if pois else fit_ols(X, y, n, cl)
     if "error" in G or (G["G"] is not None and G["G"] < 2):
         return None
-    df = math.inf if pois else G["dfP"]
+    df = math.inf if pois else G["dfP"]  # Poisson tests are z-tests (normal reference)
     V = G["Vc"] if cls else G["Vr"]
-    few = n - d["k"] < ctx.min_df
+    few = n - d["k"] < ctx.min_df  # too few residual df: report b but no p
     return {
         "n": n,
         "b": list(G["beta"]),
@@ -96,10 +97,11 @@ def _share_drop(ctx: Context, u: str, d: dict, spec: dict | None, idx: list[int]
 
     Returns (keep-predicate or None, row). A skipped check is {"skipped": why}.
     """
-    up = ctx.units[ctx.units.index(u) + 1]
+    up = ctx.units[ctx.units.index(u) + 1]  # ctx.units runs finest to coarsest
     if ctx.fragility_unit is not None:
         uid = ctx.fragility_unit
         levels = [g for g in ctx.units[ctx.units.index(u):] if g != "hex"]
+        # The named id may sit at any level from u upwards; a unit is hit if any of its groups matches.
         hit = [any(ctx.group_of(g, u)[f] == uid for g in levels) for f in idx]
         where = next((g for g in levels if uid in ctx.tables[g].ids), None)
         if where is None or not any(hit):
@@ -163,18 +165,21 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
     utab = ctx.tables[u]
 
     def d_name(id_):
+        """The name of a district-level id, or 'no <district>' for a unit outside every one."""
         j = d_at.get(id_) if id_ else None
         return f"no {ctx.unit1[near]}" if j is None else dtab.names[j]
 
     near_ids = A.dist if ctx.group_ids is None else ctx.group_of(near, u) if u == "hex" else None
 
     def nm(i):
+        """The display name of sample row i; a hexagon is named by its id and its district."""
         f = idx[i]
         if u == "hex":
             return f"hexagon {utab.ids[f]} ({d_name(near_ids[f])} {ctx.unit1[near]})"
         return utab.names[f]
 
     def prov_name(id_):
+        """The name of a top-level group id (a province for Pakistan)."""
         i = p_at.get(id_)
         return (id_ or "outside any province") if i is None else ptab.names[i]
 
@@ -193,13 +198,14 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
             r = r + G[a][b] * X[b]
         h = h + X[a] * r
     if pois:
-        h = h * _f64(F["fitted"])[:n]
+        h = h * _f64(F["fitted"])[:n]  # weighted hat diagonal: W = mu, so h_i = mu_i x_i'(X'WX)^-1 x_i
     hl = h.tolist()
     e2l = (resid**2).tolist()
-    sc = 1.0 if pois else s2
+    sc = 1.0 if pois else s2  # Poisson resid are Pearson residuals, already scaled (dispersion 1)
     hmax, ih, dmax, id_ = -1.0, -1, -1.0, -1
     for i in range(n):
         hi = hl[i]
+        # Cook's D = e_i^2 h_i / (k s^2 (1 - h_i)^2); a unit with h_i = 1 is fitted exactly, D infinite.
         D = _div(e2l[i] * hi, k * sc * (1 - hi) ** 2) if hi < 1 else math.inf
         if hi > hmax:
             hmax, ih = hi, i
@@ -207,13 +213,14 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
             dmax, id_ = D, i
 
     def keep_but(pred):
+        """The keep mask for refit: every sample row except those pred selects."""
         return [not pred(i) for i in range(n)]
 
     top_ids = ctx.group_of(top, u)
     prov = [top_ids[f] for f in idx]
     provs = sorted({p for p in prov if p})
     out = {
-        "lev": {"h": hmax, "name": nm(ih), "mean": k / n},
+        "lev": {"h": hmax, "name": nm(ih), "mean": k / n},  # mean leverage is trace(H)/n = k/n
         "top": {"name": nm(id_), "D": dmax, "fit": refit(ctx, d, keep_but(lambda i: i == id_), pois, cls)},
     }
     if ctx.fragility_rule == "share":
@@ -254,11 +261,13 @@ class _Pad:
     column by column: unit i's sum adds its neighbours in list order, as the JavaScript loop does."""
 
     def __init__(self, lists):
+        """Store, for each position c up to the longest list, every unit's c-th neighbour and a mask."""
         m = len(lists)
         w = max((len(a) for a in lists), default=0)
         self.len = np.array([len(a) for a in lists], dtype=np.float64)
         self.cols = []
         for c in range(w):
+            # Units with fewer than c+1 neighbours get index 0, masked out so it is never added.
             mask = np.array([len(a) > c for a in lists], dtype=bool)
             ix = np.array([a[c] if len(a) > c else 0 for a in lists], dtype=np.intp)
             self.cols.append((ix, mask))
@@ -277,7 +286,7 @@ def _gauss(rnd, m: int) -> np.ndarray:
     out = np.empty(m)
     log, sqrt, cos, tau = math.log, math.sqrt, math.cos, 2 * math.pi
     for i in range(m):
-        a = rnd() or 1e-12
+        a = rnd() or 1e-12  # rnd() can return exactly 0, and log(0) is -inf
         c = rnd()
         out[i] = sqrt(-2 * log(a)) * cos(tau * c)
     return out
@@ -290,24 +299,27 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
     matched to its Moran's I (neighbour passes; and, except for hexagons, a Gaussian kernel), the
     regression refitted, and p = (1 + #{|t*| >= |t|}) / (1 + R), the larger of the two families.
     """
+    # Noise is drawn and smoothed over every unit at level u (allnb), then read off at the sample (nb).
     allnb = ctx.geometry[u].contiguity
     fs_n = len(allnb)
     idx = np.asarray(d["idx"], dtype=np.intp)
-    pos = {int(f): j for j, f in enumerate(idx.tolist())}
+    pos = {int(f): j for j, f in enumerate(idx.tolist())}  # table row -> sample row
     nb = [[pos[g] for g in allnb[f] if g in pos] for f in idx.tolist()]
-    rnd = mulberry32(spec["seed"] + 2)
+    rnd = mulberry32(spec["seed"] + 2)  # seed+1 is Moran's permutations; +2 keeps the streams apart
 
     pad_all = _Pad(allnb)
     deg1 = pad_all.len + 1
     pad_nb = _Pad(nb)
     has_nb = pad_nb.len > 0
     nb_len = pad_nb.len[has_nb]
-    s0 = int(np.count_nonzero(has_nb))
+    s0 = int(np.count_nonzero(has_nb))  # S0 of a row-standardised W: one per unit with a neighbour
 
     def smooth(z):
+        """One pass: each unit becomes the mean of itself and its neighbours."""
         return pad_all.acc(z, z) / deg1
 
     def moran_i(v):
+        """Moran's I with row-standardised contiguity weights among the sample units."""
         v = _f64(v)
         n_ = len(v)
         m = _seqsum(v)
@@ -320,6 +332,7 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
         return ((n_ / s0) * num) / den if (s0 and den and not math.isnan(den)) else 0
 
     def draw(passes):
+        """Neighbour-family noise: white noise over every unit, smoothed `passes` times."""
         z = _gauss(rnd, fs_n)
         for _ in range(passes):
             z = smooth(z)
@@ -342,16 +355,19 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
         cen = ctx.geometry[u].centroids
         lon = np.array([cen[f][0] for f in idx.tolist()], dtype=np.float64)
         lat = np.array([cen[f][1] for f in idx.tolist()], dtype=np.float64)
+        # Equirectangular distance in km: longitude shrunk by cos of the mean latitude (pi/360 = half deg->rad).
         DY = (lat[:, None] - lat[None, :]) * km
         DX = (lon[:, None] - lon[None, :]) * km * np.cos((lat[:, None] + lat[None, :]) * (math.pi / 360))
         Q = -(DX * DX + DY * DY)
 
     def kmat(bw):
+        """Gaussian kernel exp(-d^2 / 2 bw^2), each row divided by its (left-to-right) sum."""
         K = np.exp(Q / (2 * bw * bw))
         w = np.add.accumulate(K, axis=1)[:, -1]
         return K / w[:, None]
 
     def kdraw(K):
+        """Kernel-family noise: K times white noise over the sample units."""
         z = _gauss(rnd, n)
         return np.add.accumulate(K * z[None, :], axis=1)[:, -1]
 
@@ -369,6 +385,7 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
     X0 = [_f64(c) for c in d["X"]]
 
     def run(j, gen):
+        """Replace column j by gen() placebo_r times; R fits that succeeded and the placebo p."""
         V0 = F["Vc"] if cls else F["Vr"]
         t0 = _abs_t(F["beta"][j], V0[j][j])
         hits = 0
@@ -382,14 +399,15 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
             V = G["Vc"] if cls else G["Vr"]
             t = _abs_t(G["beta"][j], V[j][j])
             R += 1
-            if t >= t0 - 1e-12:
+            if t >= t0 - 1e-12:  # the tolerance counts a tie with the real |t| as a hit despite rounding
                 hits += 1
         return {"R": R, "p": (hits + 1) / (R + 1) if R else None}
 
     out = []
     for xi in range(len(spec["x"])):
-        j = 1 + xi
+        j = 1 + xi  # X columns: [const, x..., c..., FE dummies]
         Ix = moran_i(X0[j])
+        # The number of passes (and below, the bandwidth) whose noise I is closest to the variable's.
         passes = 0
         for s in range(1, MAX_PASSES + 1):
             if abs(curve[s] - Ix) < abs(curve[passes] - Ix):
@@ -415,7 +433,8 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
                 "R": nbr["R"],
                 "pN": nbr["p"],
                 "pK": ker["p"] if ker else None,
-                "p": max(ps) if ps else None,
+                "p": max(ps) if ps else None,  # the more conservative family
+                # Even the smoothest noise has a lower I than the variable, so the match falls short.
                 "capped": passes == MAX_PASSES and Ix > curve[MAX_PASSES],
             }
         )

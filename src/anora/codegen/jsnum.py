@@ -22,6 +22,7 @@ __all__ = ["js_str", "to_exponential", "to_fixed", "to_precision"]
 
 
 def _nonfinite(x: float) -> str | None:
+    """JavaScript's text for NaN and the infinities; None for a finite x."""
     if math.isnan(x):
         return "NaN"
     if math.isinf(x):
@@ -30,6 +31,7 @@ def _nonfinite(x: float) -> str | None:
 
 
 def _num(x) -> float:
+    """Number(x) for a bool or a number."""
     if isinstance(x, bool):
         return 1.0 if x else 0.0
     return float(x)
@@ -38,7 +40,7 @@ def _num(x) -> float:
 def _shortest(x: float) -> tuple[str, int]:
     """Shortest round-trip digits of |x| > 0 (no trailing zeros) and n, the decimal point position:
     |x| = 0.d1d2...dk * 10**n."""
-    d = Decimal(repr(abs(x)))
+    d = Decimal(repr(abs(x)))  # Python's repr is already the shortest round-trip form
     digits = "".join(map(str, d.as_tuple().digits)).rstrip("0")
     stripped = len(d.as_tuple().digits) - len(digits)
     exp = d.as_tuple().exponent + stripped        # |x| = int(digits) * 10**exp
@@ -60,6 +62,8 @@ def js_str(x) -> str:
     sign = "-" if x < 0 else ""
     s, n = _shortest(x)
     k = len(s)
+    # Number::toString's cases, in the spec's order: an integer, a point inside the digits,
+    # a leading "0.000", else exponential.
     if k <= n <= 21:
         return sign + s + "0" * (n - k)
     if 0 < n <= 21:
@@ -77,11 +81,12 @@ def _round_sig(a: float, p: int) -> tuple[str, int]:
     """Digits (exactly p of them) of the integer n with p digits closest to |a| / 10**(e-p+1), ties
     to the larger n, and the exponent e, for a > 0."""
     with localcontext() as ctx:
+        # A double's exact decimal has at most ~770 significant digits; 1200 keeps every step exact.
         ctx.prec = 1200
         d = Decimal(a)
         e = d.adjusted()
         n = int(d.scaleb(p - 1 - e).quantize(Decimal(1), rounding=ROUND_HALF_UP))
-        if n >= 10 ** p:
+        if n >= 10 ** p:  # rounding carried into a new digit (9.99 -> 10.0): shift one place
             n //= 10
             e += 1
     return str(n), e
@@ -102,7 +107,7 @@ def to_precision(x, p: int) -> str:
         m, e = "0" * p, 0
     else:
         m, e = _round_sig(x, p)
-        if e < -6 or e >= p:
+        if e < -6 or e >= p:  # the spec's switch to exponential notation
             a, b = m[0], m[1:]
             mant = a + ("." + b if p != 1 else "")
             return sign + mant + "e" + ("+" if e >= 0 else "-") + str(abs(e))
@@ -122,17 +127,17 @@ def to_fixed(x, f: int = 0) -> str:
     if nf is not None:
         return nf
     if abs(x) >= 1e21:
-        return js_str(x)
+        return js_str(x)  # the spec falls back to ToString from 1e21 up
     sign = ""
     if x < 0:
         sign, x = "-", -x
     with localcontext() as ctx:
-        ctx.prec = 1200
+        ctx.prec = 1200  # exact, as in _round_sig
         n = int(Decimal(x).scaleb(f).quantize(Decimal(1), rounding=ROUND_HALF_UP))
     m = "0" if n == 0 else str(n)
     if f != 0:
         k = len(m)
-        if k <= f:
+        if k <= f:  # pad with leading zeros so at least one digit precedes the point
             m = "0" * (f + 1 - k) + m
             k = f + 1
         m = m[: k - f] + "." + m[k - f:]

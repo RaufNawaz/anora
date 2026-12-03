@@ -23,8 +23,10 @@ def r_code(ctx: Context, e: dict) -> str:
     L.extend(f"# expected sign of x{i + 1} ({v['key']}): {signl(v.get('sign'))}" for i, v in enumerate(s["x"]))
     if s.get("places"):
         raise NotImplementedError("the places filter is not supported")
+    # Ids and group ids read as text, so numeric-looking codes are never converted (or lose leading zeros).
     col_classes = ", ".join(f'{g} = "character"' for g in ["id", *groups])
-    complete = ", ".join(f'"{k}"' for k in [*keys, *T["used"]])
+    # Complete cases over the test's columns and the groups it uses (fixed effects, clusters).
+    complete =", ".join(f'"{k}"' for k in [*keys, *T["used"]])
     L += [
         "# Two packages from CRAN, installed on first use",
         'for (p in c("sandwich", "lmtest")) if (!requireNamespace(p, quietly = TRUE)) install.packages(p)',
@@ -51,7 +53,7 @@ def r_code(ctx: Context, e: dict) -> str:
         tf, k = v["tf"], v["key"]
         expr = f"log1p(d${k})" if tf.startswith("log1p") else f"asinh(d${k})" if tf.startswith("asinh") else f"d${k}"
         L.append(f"d${nm} <- {expr}")
-        if tf.endswith("z"):
+        if tf.endswith("z"):  # scale() uses the n - 1 SD, as the viewer does
             L.append(f"d${nm} <- as.numeric(scale(d${nm}))")
     f = "y ~ " + " + ".join([nm for nm, _ in vars_[1:]] + ([f"factor({s['fe']})"] if s.get("fe") else []))
     if s["model"] == "poisson":

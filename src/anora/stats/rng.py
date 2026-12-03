@@ -20,6 +20,7 @@ def _to_uint32(a) -> int:
 
 
 def _imul(a: int, b: int) -> int:
+    """Math.imul: the low 32 bits of the product (same bits signed or unsigned)."""
     return (a * b) & _M
 
 
@@ -29,11 +30,12 @@ def mulberry32(seed):
 
     def rnd() -> float:
         nonlocal state
-        a = (state + 0x6D2B79F5) & _M
+        a = (state + 0x6D2B79F5) & _M  # mulberry32's Weyl increment (Tommy Ettinger's constants)
         state = a
+        # JavaScript's >>> on uint32 is Python's >> on a non-negative int, so the shifts match.
         t = _imul(a ^ (a >> 15), 1 | a)
         t = ((t + _imul(t ^ (t >> 7), 61 | t)) & _M) ^ t
-        return ((t ^ (t >> 14)) & _M) / 4294967296
+        return ((t ^ (t >> 14)) & _M) / 4294967296  # / 2^32 maps the uint32 into [0, 1)
 
     return rnd
 

@@ -26,15 +26,17 @@ from anora.external import _kill_tree, find_rscript, find_stata, rscript_places,
 from anora.external import run_stata as _stata_batch
 from anora.stats.context import Context
 
-REL = 1e-6
-TIMEOUT = 300.0
-TAIL_LINES = 40
+REL = 1e-6  # relative tolerance: other packages' optimisers and summation orders differ in late digits
+TIMEOUT = 300.0  # seconds per run
+TAIL_LINES = 40  # output lines kept for a RunError or log_tail
 
+# Lines the appended Stata and R tails print: "ANORA_TERM <name> <b> <se>" and "ANORA_N <n>".
 TERM = re.compile(r"^ANORA_TERM\s+(\S+)\s+(\S+)\s+(\S+)\s*$")
 N = re.compile(r"^ANORA_N\s+(\d+)\s*$")
+# The generated Python prints "N = <n>" and "<name> <b> <se>" itself.
 _PY_N = re.compile(r"^N = (\d+)$")
 _PY_TERM = re.compile(r"^(constant|[xc]\d+) (\S+) (\S+)$")
-_STATA_ERR = re.compile(r"^r\(\d+\);")
+_STATA_ERR = re.compile(r"^r\(\d+\);")  # Stata's error line, e.g. "r(111);", ends a batch run
 
 
 class RunError(Exception):
@@ -46,6 +48,7 @@ class RunError(Exception):
 
 
 def _tail(text: str, n: int = TAIL_LINES) -> str:
+    """The last n lines of text."""
     return "\n".join(text.splitlines()[-n:])
 
 
@@ -67,6 +70,7 @@ def want(entry: dict) -> tuple[int, dict[str, tuple[float, float]]]:
 
 
 def rel(a: float, b: float) -> float:
+    """|a - b| relative to the larger magnitude; 0 when both are 0."""
     m = max(abs(a), abs(b))
     return 0.0 if m == 0 else abs(a - b) / m
 
@@ -87,12 +91,13 @@ def compare(entry: dict, got: dict) -> dict:
         for what, a, x in (("b", gb, wb), ("se", gse, wse)):
             r = rel(a, x)
             worst = max(worst, r)
-            if not r <= REL:
+            if not r <= REL:  # `not <=` also flags a NaN
                 problems.append(f"{nm} {what}: got {a!r}, expected {x!r} (relative difference {r:.3g})")
     return {"ok": not problems, "worst": worst, "problems": problems}
 
 
 def _number(lang: str, text: str) -> float:
+    """float(text), or a RunError naming the language whose output it came from."""
     try:
         return float(text)
     except ValueError:
@@ -102,6 +107,7 @@ def _number(lang: str, text: str) -> float:
 # ---- parsing what each program printed -----------------------------------------------------------
 
 def parse_python(stdout: str) -> tuple[int | None, dict]:
+    """N and {term: (b, se)} from the generated Python's output; N is None if it was not printed."""
     n, got = None, {}
     for line in stdout.splitlines():
         m = _PY_N.match(line)
@@ -119,11 +125,11 @@ def stata_tail(entry: dict) -> str:
     lines = [
         "",
         "* Appended by anora.codegen.runlocal: the estimates at full precision",
-        "set linesize 255",
+        "set linesize 255",  # Stata's maximum, so a long display line is not wrapped
         'display "ANORA_N " %12.0f e(N)',
     ]
     for nm in w:
-        v = "_cons" if nm == "constant" else nm
+        v = "_cons" if nm == "constant" else nm  # the do-file names the terms y, x1.., c1.. too
         lines.append(f'display "ANORA_TERM {nm} " %24.17g _b[{v}] " " %24.17g _se[{v}]')
     return "\n".join(lines) + "\n"
 
@@ -158,6 +164,7 @@ for (.nm in rownames(.anora_ct)) cat("ANORA_TERM", .nm, sprintf("%.17g", .anora_
 
 
 def parse_r(stdout: str) -> tuple[int | None, dict]:
+    """N and the named terms from R's output; fixed-effect rows (factor(...)) are skipped."""
     n, got = None, {}
     for line in stdout.splitlines():
         m = N.match(line)
@@ -184,7 +191,7 @@ def r_packages(code: str) -> list[str]:
     return found
 
 
-@cache
+@cache  # one Rscript start per (R, packages) per process: it takes seconds
 def r_missing(rscript: str, packages: tuple[str, ...]) -> tuple[str, ...]:
     """The packages R cannot load, asked of R itself (nothing is installed)."""
     if not packages:
@@ -218,6 +225,7 @@ def _run(args: list[str], cwd: Path, timeout: float, lang: str) -> str:
 
 
 def _write(path: Path, text: str) -> Path:
+    """Write text as UTF-8 with LF line ends on every platform, creating the folder if needed."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
     return path
