@@ -508,6 +508,8 @@ export interface PlanState {
 export interface ExploreVar {
   key: string; tf: string; label: string; n: number; missing: number; mean?: number; sd?: number | null; min?: number;
   q25?: number; median?: number; q75?: number; max?: number; bins: { lo: number; hi: number; n: number }[];
+  /** Stata's kdensity with its defaults (Epanechnikov, h its default bandwidth); null for under 2 values or a constant. */
+  density?: { h: number; at: number[]; density: number[] } | null;
 }
 export interface ExplorePair { id: string; name: string; x: number; y: number }
 export interface Exploration {

@@ -968,8 +968,11 @@ function Histogram({ s, units }: { s: ExploreVar; units: string }) {
   const H = Math.min(260, Math.max(180, W * 0.45));
   const bins = s.bins;
   if (!bins.length) return <p className="note">No {units} have a value.</p>;
-  const x0 = bins[0]!.lo, x1 = bins[bins.length - 1]!.hi;
-  const top = bins.reduce((m, b) => Math.max(m, b.n), 0);
+  const kd = s.density;
+  // The density in counts per bar (density x units x bar width; the bars are of equal width), so it shares the axis.
+  const per = s.n * (bins[bins.length - 1]!.hi - bins[0]!.lo) / bins.length;
+  const x0 = Math.min(bins[0]!.lo, kd?.at[0] ?? Infinity), x1 = Math.max(bins[bins.length - 1]!.hi, kd?.at[kd.at.length - 1] ?? -Infinity);
+  const top = bins.reduce((m, b) => Math.max(m, b.n), kd ? kd.density.reduce((m, v) => Math.max(m, v * per), 0) : 0);
   const yt = ticks(0, top, 4).filter((t) => Number.isInteger(t));
   const y1 = Math.max(top, yt[yt.length - 1] ?? top);
   const sx = (v: number) => L + ((v - x0) / (x1 - x0 || 1)) * (W - L - R);
@@ -988,7 +991,7 @@ function Histogram({ s, units }: { s: ExploreVar; units: string }) {
       {W > 0 && (
         <svg width={W} height={H} role="img" aria-labelledby="ex-h-title ex-h-desc">
           <title id="ex-h-title">{`Distribution of ${name} over ${count(s.n)} ${units}`}</title>
-          <desc id="ex-h-desc">{`${bins.length} bins from ${fn(x0)} to ${fn(x1)}; the tallest holds ${count(top)} ${units}. The table below gives the quartiles.`}</desc>
+          <desc id="ex-h-desc">{`${bins.length} bins from ${fn(bins[0]!.lo)} to ${fn(bins[bins.length - 1]!.hi)}${kd ? ", with a kernel density curve" : ""}. The table below gives the quartiles.`}</desc>
           <g className="ex-axis">
             {yt.map((t) => <g key={t}><line x1={L} x2={W - R} y1={sy(t)} y2={sy(t)} /><text x={L - 6} y={sy(t) + 4} textAnchor="end">{tick(t, y1)}</text></g>)}
             {xt.map((t) => <text key={t} x={sx(t)} y={H - B + 16} textAnchor="middle">{tick(t, Math.max(Math.abs(x0), Math.abs(x1)))}</text>)}
@@ -1005,10 +1008,12 @@ function Histogram({ s, units }: { s: ExploreVar; units: string }) {
               </g>
             );
           })}
+          {kd && <polyline className="ex-density" points={kd.at.map((a, i) => `${sx(a)},${sy(kd.density[i]! * per)}`).join(" ")} />}
           <line className="ex-base" x1={L} x2={W - R} y1={sy(0)} y2={sy(0)} />
         </svg>
       )}
       <TipBox tip={tip} W={W} />
+      {kd && <p className="note">The line: a kernel density, as Stata’s kdensity draws it (Epanechnikov, its default bandwidth {fn(kd.h, 3)}), scaled to the bars.</p>}
     </div>
   );
 }

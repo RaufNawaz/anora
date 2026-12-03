@@ -140,6 +140,25 @@ def summary(vals: list[float | None]) -> dict:
                 "bins": [{"lo": float(lo), "hi": float(hi), "n": int(n)} for lo, hi, n in zip(edges[:-1], edges[1:], counts)]}
 
 
+def kdensity(vals: list[float | None], points: int = 50) -> dict | None:
+    """Stata's kdensity with its defaults, over the values that are not None: the Epanechnikov kernel as Stata scales
+    it (variance 1: K(z) = 3 / (4 sqrt 5) (1 - z^2 / 5) for |z| < sqrt 5), the bandwidth h = 0.9 m / N^(1/5) with
+    m = min(sd, IQR / 1.349) (the sd where the IQR is 0; the quartiles as summarize, detail takes them), at min(N, 50)
+    points evenly from min - h to max + h. {h, at, density}; None for fewer than 2 values or a constant."""
+    a = np.sort(np.array([v for v in vals if v is not None], dtype=np.float64))
+    if len(a) < 2 or a[0] == a[-1]:
+        return None
+    sd = a.std(ddof=1)
+    q25, q75 = np.quantile(a, [0.25, 0.75], method="averaged_inverted_cdf")
+    m = min(sd, (q75 - q25) / 1.349)
+    h = 0.9 * (m if m > 0 else sd) / len(a) ** 0.2
+    at = np.linspace(a[0] - h, a[-1] + h, min(len(a), points))
+    lo, hi = np.searchsorted(a, at - h * 5 ** 0.5), np.searchsorted(a, at + h * 5 ** 0.5, side="right")
+    # Only the values within the kernel's reach of each point: short sorted slices, never a points x N matrix.
+    d = [float(np.clip(1 - ((g - a[i:j]) / h) ** 2 / 5, 0, None).sum()) for g, i, j in zip(at, lo, hi, strict=True)]
+    return {"h": float(h), "at": at.tolist(), "density": (np.array(d) * 0.75 / 5 ** 0.5 / (len(a) * h)).tolist()}
+
+
 def binned(x, y, W=None, J: int | None = None) -> list[dict]:
     """A binned scatter (Cattaneo, Crump, Farrell and Feng 2024, "On binscatter"): J bins of x at its quantiles
     (default min(20, n // 10), at least 2), and in each the mean of y. With controls W (n x m), each bin's point is
@@ -198,7 +217,7 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
     t = ctx.tables.get(unit)
     xs = column(ctx, unit, x, tf_x)
     out = {"unit": unit, "units": ctx.unitn.get(unit, unit), "n_units": len(t.ids), "note": NOTE,
-           "x": {"key": x, "tf": tf_x, "label": ctx.variables[x].label, **summary(xs)}}
+           "x": {"key": x, "tf": tf_x, "label": ctx.variables[x].label, **summary(xs), "density": kdensity(xs)}}
     if y is None:
         return out | {"between": between(ctx, unit, xs)}
     ys = column(ctx, unit, y, tf_y)
@@ -213,7 +232,7 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
     r, rho = (v if v is not None and math.isfinite(v) else None for v in (r, rho))
     # Lee's L only where r exists: it needs the same variation in both.
     lee = lee_l(px, py, neighbours(ctx, {}, unit, both)["nb"]) if r is not None else None
-    return out | {"y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label, **summary(ys)},
+    return out | {"y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label, **summary(ys), "density": kdensity(ys)},
                   "pairs": [{"id": t.ids[i], "name": t.names[i], "x": xs[i], "y": ys[i]} for i in both],
                   "n_pairs": len(both), "r": r, "rho": rho, "lee": lee,
                   "binned": binned(px[full], py[full], W) if len(full) >= 4 else [],
@@ -358,7 +377,8 @@ def describe(ctx: Context, unit: str, keys: list[str]) -> dict:
         a = np.array([v for v in col if v is not None], dtype=np.float64)
         d = a - a.mean() if len(a) else a
         m2 = float((d * d).mean()) if len(a) else 0.0
-        mom = {"skewness": float((d ** 3).mean() / m2 ** 1.5), "kurtosis": float((d ** 4).mean() / m2 ** 2)} if m2 > 0             else {"skewness": None, "kurtosis": None}
+        mom = ({"skewness": float((d ** 3).mean() / m2 ** 1.5), "kurtosis": float((d ** 4).mean() / m2 ** 2)} if m2 > 0
+               else {"skewness": None, "kurtosis": None})
         rows.append({"key": k, "label": ctx.variables[k].label, **s, **mom})
         if s["missing"]:
             gaps[k] = [x is None for x in col]

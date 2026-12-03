@@ -2,8 +2,10 @@
 pairs and correlations, transforms, unknown names refused, and a planned outcome withheld while blinded."""
 from __future__ import annotations
 
+import json
 import math
 import shutil
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -36,6 +38,18 @@ def test_one_variable(built):
     assert r["x"]["n"] == len(vals) and r["x"]["mean"] == pytest.approx(np.mean(vals))
     assert r["x"]["median"] == pytest.approx(np.median(vals)) and sum(b["n"] for b in r["x"]["bins"]) == len(vals)
     assert "pairs" not in r and "no p-value" in r["note"]
+
+
+@pytest.mark.parametrize("case", ["skewed", "iqr_zero"])
+def test_kernel_density_matches_stata(case):
+    """Stata 19's kdensity, nograph generate() at its defaults (stata_kdensity.json): the bandwidth, the grid from
+    min - h to max + h at min(N, 50) points, and the Epanechnikov density, including the sd fallback for an IQR of 0."""
+    ref = json.loads((Path(__file__).parent / "stata_kdensity.json").read_text())[case]
+    kd = ex.kdensity(ref["x"] + [None])
+    assert kd["h"] == pytest.approx(ref["bwidth"], rel=1e-12)
+    np.testing.assert_allclose(kd["at"], ref["at"], rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(kd["density"], ref["density"], rtol=1e-10, atol=1e-15)
+    assert ex.kdensity([3.0, 3.0, None]) is None and ex.kdensity([1.0]) is None
 
 
 def test_variance_between_groups(built):
@@ -291,7 +305,7 @@ def test_describe_matches_one_variable(built):
     one = ex.explore(ctx, sp.FINE_KEY, "welfare")["x"]
     sk, ku = d["rows"][0].pop("skewness"), d["rows"][0].pop("kurtosis")
     assert len(d["rows"]) == 2 and d["rows"][0] == {"key": "welfare", "label": d["rows"][0]["label"],
-                                                    **{k: v for k, v in one.items() if k not in ("bins", "tf")}}
+                                                    **{k: v for k, v in one.items() if k not in ("bins", "tf", "density")}}
     from scipy.stats import kurtosis, skew  # summarize, detail's: moments about the mean, divided by n
     w = [v for v in ex.column(ctx, sp.FINE_KEY, "welfare", "none") if v is not None]
     assert sk == pytest.approx(skew(w), rel=1e-12) and ku == pytest.approx(kurtosis(w, fisher=False), rel=1e-12)
