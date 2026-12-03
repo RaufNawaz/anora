@@ -154,7 +154,9 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     the average of (I - rho W)^-1 (b 1 + theta W 1) (anora.spatial.lag.mean_total), b / (1 - rho) without
     isolates. direct and indirect: the total split into the unit's own and through its neighbours (LeSage and
     Pace 2009, from tr((I - rho W)^-1); spreg's "full"; None over ML_MAX units), the Durbin's with theta's share.
-    lag_error: why the lag model could not be fitted, its fields then None, the other models fitted all the same.
+    sdem: the Spatial Durbin error model, the error model with the same W x added (spatialreg's errorsarlm with
+    Durbin = TRUE, spreg's GM_Error or ML_Error with slx_lags=1): lambda, b and theta, no feedback, so b is the own
+    unit's association and theta the neighbours'. lag_error: why the lag model could not be fitted, its fields then None, the other models fitted all the same.
     Not logged. ValueError for a Poisson test, no unit with a neighbour, a bad method, or ML over ML_MAX units."""
     s = e["spec"]
     if method not in ("gm", "ml"):
@@ -254,6 +256,22 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         moran["sdm"] = resid_moran(yv - rd["rho"] * _lag(Wr, yv) - Xd @ np.asarray(rd["b"]), nbw["nb"])
     except ValueError as x:
         sdm = {"error": str(x)}
+    try:                                               # Spatial Durbin error: the error model on [X, W x]
+        Xd = np.column_stack([X, *wx(d)])
+        ed = (ml_error(yv, Xd, nbw["nb"]) if ml else gm_error_het(yv, Xd, nbw["nb"]) if robust
+              else gm_error(yv, Xd, nbw["nb"]))
+        Vd, kd, nt = np.asarray(ed["V"]), Xd.shape[1], len(terms)
+        se = lambda j: float(np.sqrt(max(Vd[j, j], 0.0)))
+        sdem = {"lam": ed["lam"], "at_bound": ed.get("at_bound", abs(ed["lam"]) >= 0.99),
+                "se_lam": se(kd) if ml or robust else None, "p_lam": ed["p"][kd] if ml or robust else None,
+                "terms": [{"b": ed["b"][j], "se": se(j), "p": ed["p"][j], "theta": ed["b"][k + j - 1],
+                           "se_theta": se(k + j - 1), "p_theta": ed["p"][k + j - 1]} for j in range(1, nt + 1)]}
+        if ml:
+            sdem.update(ll=ed["ll"], aic=-2 * ed["ll"] + 2 * (kd + 1))
+        u = yv - Xd @ np.asarray(ed["b"])
+        moran["sdem"] = resid_moran(u - ed["lam"] * _lag(Wr, u), nbw["nb"])
+    except ValueError as x:
+        sdem = {"error": str(x)}
     fit = {}
     if ml:                                             # log likelihoods and AIC counting rho or lambda (spreg's ML_Error leaves lambda out)
         eo = yv - X @ np.linalg.lstsq(X, yv, rcond=None)[0]
@@ -265,7 +283,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
             "isolates": sum(1 for a in nbw["nb"] if not a), "robust": robust, "clustered": d["cl"] is not None,
             "rho": rho, "se_rho": None if r is None else float(np.sqrt(max(Vl[k, k], 0.0))),
             "p_rho": None if r is None else r["p"][k], "lag_error": lag_error, "terms": rows,
-            "spatial_error": err, "slx": slx, "sdm": sdm, "moran": moran, **fit,
+            "spatial_error": err, "slx": slx, "sdm": sdm, "sdem": sdem, "moran": moran, **fit,
             **({} if ml or r is None else {"ak": r["ak"], "p_ak": r["p_ak"], "hac": [
                 {"cut": c, "se": None if V is None else [float(np.sqrt(V[j][j])) for j in range(1, len(terms) + 1)],
                  "se_rho": None if V is None else float(np.sqrt(V[k][k]))} for c, V in zip(cuts, r["V_hac"], strict=True)]})}

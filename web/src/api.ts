@@ -642,7 +642,10 @@ export interface SpatialLag {
   sdm: { rho: number; se_rho: number; p_rho: number | null; ll?: number; aic?: number; comfac: number | null; p_comfac: number | null;
     terms: { b: number; se: number; p: number | null; theta: number; se_theta: number; p_theta: number | null; total: number | null;
       direct: number | null; indirect: number | null }[] } | { error: string };
-  moran: Partial<Record<"ols" | "lag" | "error" | "slx" | "sdm", { I: number | null; p: number | null; perms: number }>>;
+  /** The Spatial Durbin error model: the error model with W x added (errorsarlm, Durbin = TRUE). */
+  sdem?: { lam: number; at_bound: boolean; se_lam: number | null; p_lam: number | null; ll?: number; aic?: number;
+    terms: { b: number; se: number; p: number | null; theta: number; se_theta: number; p_theta: number | null }[] } | { error: string };
+  moran: Partial<Record<"ols" | "lag" | "error" | "slx" | "sdm" | "sdem", { I: number | null; p: number | null; perms: number }>>;
   slx: { df: number } | { error: string };
 }
 /** GET /api/analyses/{id}/tobit: an OLS test refitted as Tobit (Stata's tobit, R's survreg). */

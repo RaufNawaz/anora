@@ -995,6 +995,12 @@ def test_spatial_lag_refit(built, se):
     assert sd["rho"] == rd["rho"] and sd["terms"][0]["b"] == rd["b"][1] and sd["terms"][0]["theta"] == rd["b"][2]
     assert sd["terms"][0]["total"] == (None if abs(rd["rho"]) >= 1 else pytest.approx((rd["b"][1] + rd["b"][2]) / (1 - rd["rho"])))
     assert "I" in r["moran"]["sdm"]
+    # Spatial Durbin error: the error model on [X, W x] (errorsarlm Durbin = TRUE; test_spatial_lag.py checks that)
+    from anora.spatial.lag import gm_error, gm_error_het
+    ed = (gm_error_het if se != "classical" else gm_error)(y1, Xs, nb1)
+    se_ = r["sdem"]
+    assert se_["lam"] == ed["lam"] and se_["terms"][0]["b"] == ed["b"][1] and se_["terms"][0]["theta"] == ed["b"][2]
+    assert (se_["se_lam"] is None) == (se == "classical") and "I" in r["moran"]["sdem"]
     from anora.spatial.lag import common_factor
     Vr = np.asarray(rd["V"])[np.ix_([1, 2, 3], [1, 2, 3])]
     assert [sd["comfac"], sd["p_comfac"]] == list(common_factor(rd["b"][1:2], rd["b"][2:3], rd["rho"], Vr))
@@ -1014,6 +1020,7 @@ def test_spatial_lag_refit(built, se):
     assert rm["rho"] == ml_lag(cj["y"], np.column_stack(cj["X"]), nb)["rho"] and not rm["robust"]
     assert "ak" not in rm
     assert rm["aic"] == pytest.approx(-2 * rm["ll"] + 2 * (len(cj["X"]) + 1)) and "se_lam" in rm["spatial_error"]
+    assert rm["sdem"]["aic"] == pytest.approx(-2 * rm["sdem"]["ll"] + 2 * (len(cj["X"]) + 2))
     with pytest.raises(ValueError, match="method"):
         more.lag_of(ctx, {"id": "l", "spec": s}, "ols")
 

@@ -69,6 +69,23 @@ def test_spatial_durbin_is_the_lag_model_with_w_x():
     assert m["ll"] == pytest.approx(REF["sdm_ml"]["ll"], abs=1e-6)
 
 
+def test_spatial_durbin_error_matches_spatialreg():
+    """R's spatialreg errorsarlm(y ~ X, Durbin = TRUE, method = "eigen") on this y, X and W (spatialreg_sdem.json):
+    the ML error model on [1, X, W X]."""
+    from anora.spatial.lmtests import _lag, _row_std
+    ref = json.loads((Path(__file__).parent / "spatialreg_sdem.json").read_text())
+    n = len(REF["y"])
+    X0 = np.array(REF["X"])
+    Wr = _row_std(REF["nb"], n)
+    X = np.column_stack([np.ones(n), X0, *[_lag(Wr, X0[:, j]) for j in range(X0.shape[1])]])
+    m = ml_error(REF["y"], X, REF["nb"])
+    assert [m["lam"], *m["b"]] == pytest.approx(ref["coef"], abs=1e-7)
+    V = np.array(m["V"])
+    assert np.sqrt(np.diag(V)[:X.shape[1]]) == pytest.approx(ref["se"], abs=1e-7)
+    assert np.sqrt(V[-1, -1]) == pytest.approx(ref["lambda_se"], abs=1e-6)
+    assert m["ll"] == pytest.approx(ref["ll"], abs=1e-6)
+
+
 def test_mean_direct_matches_spreg_full_impacts():
     from anora.spatial.lag import mean_direct
     n = len(REF["y"])
