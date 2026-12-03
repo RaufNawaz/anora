@@ -44,7 +44,7 @@ def gm_lag(y, X, nb: list[list[int]], robust: bool = False, coords=None, cuts=()
         raise ValueError("the neighbours' averages of the regressors add nothing to them, so W y is not identified")
     Zh = H @ np.linalg.lstsq(H, Z, rcond=None)[0]           # Z projected on the instruments
     A = Zh.T @ Zh
-    if np.linalg.matrix_rank(A) < k + 1:
+    if np.linalg.matrix_rank(Zh) < k + 1:       # Zh, not A: A squares the condition number
         raise ValueError("the instrumented regressors are collinear")
     Ai = np.linalg.inv(A)
     d = Ai @ Zh.T @ y
@@ -130,7 +130,7 @@ def gm_sac(y, X, nb: list[list[int]], robust: bool = False) -> dict:
         """2SLS of yv on Z with instruments H: (coefficients, (Z'P Z)^-1), P the projection on H."""
         Zh = H @ np.linalg.lstsq(H, Z, rcond=None)[0]
         A = Zh.T @ Zh
-        if np.linalg.matrix_rank(A) < k + 1:
+        if np.linalg.matrix_rank(Zh) < k + 1:       # Zh, not A: A squares the condition number
             raise ValueError("the instrumented regressors are collinear")
         Ai = np.linalg.inv(A)
         return Ai @ (Zh.T @ yv), Ai
@@ -155,18 +155,21 @@ def gm_sac(y, X, nb: list[list[int]], robust: bool = False) -> dict:
             "at_bound": max(abs(float(d[k])), abs(lam)) >= LAMBDA_BOUND - 1e-6}
 
 
-def gm_error(y, X, nb: list[list[int]]) -> dict:
-    """y: n; X: n x k (the constant first); nb[i]: positions of unit i's neighbours. Returns {b (k), lam, V (k x k),
-    z, p, sig2, at_bound}. ValueError when no unit has a neighbour or the filtered regressors are collinear."""
+def gm_error(y, X, nb: list[list[int]], D=None) -> dict:
+    """y: n; X: n x k (the constant first); nb[i]: positions of unit i's neighbours; D: n x R regime indicators to
+    give every coefficient its own value by regime (gm_error_regimes), X filtered before it is split, as spreg.
+    Returns {b (k, or R k), lam, V, z, p, sig2, at_bound}. ValueError when no unit has a neighbour or the filtered
+    regressors are collinear."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
-    n, k = X.shape
+    XR = _by(X, D)
+    n, k = XR.shape
     if not any(nb):
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial error process")
-    _check_fit(y, X)
+    _check_fit(y, XR)
     W = _row_std(nb, n)
-    lam = _gm_lambda(W, y - X @ np.linalg.lstsq(X, y, rcond=None)[0])
-    xs = X - lam * np.column_stack([_lag(W, X[:, j]) for j in range(k)])
+    lam = _gm_lambda(W, y - XR @ np.linalg.lstsq(XR, y, rcond=None)[0])
+    xs = _by(X - lam * np.column_stack([_lag(W, X[:, j]) for j in range(X.shape[1])]), D)
     ys = y - lam * _lag(W, y)
     if np.linalg.matrix_rank(xs) < k:
         raise ValueError("the filtered regressors are collinear")
@@ -284,16 +287,18 @@ def _het_lambda(G, g, Pi=None) -> float:
     return float(minimize_scalar(f, bounds=(lo, hi), method="bounded", options={"xatol": 1e-13}).x)
 
 
-def gm_error_het(y, X, nb: list[list[int]]) -> dict:
+def gm_error_het(y, X, nb: list[list[int]], D=None) -> dict:
     """The spatial error model robust to heteroskedasticity of unknown form, as spreg's GM_Error_Het with its
     defaults (Arraiz, Drukker, Kelejian and Prucha 2010; one iteration, no step 1c): lambda from the OLS residuals'
     two moments, b by OLS on y and X filtered by it, lambda again from those residuals' moments weighted by the
     inverse of their heteroskedasticity-robust covariance, b's covariance a sandwich and lambda's from the moments
     (z-tests). Returns {b (k), lam, V ((k + 1) x (k + 1), b then lambda), z, p, at_bound}. lambda is searched to
     the end (a grid, then a bounded search); spreg's L-BFGS-B agrees to about 1e-7 but can stop short or at
-    ±0.99 in small samples, where this lambda has the lower objective."""
+    ±0.99 in small samples, where this lambda has the lower objective. D: as gm_error's (spreg's
+    GM_Error_Het_Regimes: b from X filtered then split by regime, its covariance from X split then filtered)."""
     y = np.asarray(y, dtype=np.float64)
-    X = np.asarray(X, dtype=np.float64)
+    X0 = np.asarray(X, dtype=np.float64)
+    X = _by(X0, D)
     n, k = X.shape
     if not any(nb):
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial error process")
@@ -303,7 +308,7 @@ def gm_error_het(y, X, nb: list[list[int]]) -> dict:
     u = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
     A1, G, g = _het_parts(W, u)
     lam1 = _het_lambda(G, g)
-    Xs, ys = X - lam1 * (W @ X), y - lam1 * (W @ y)
+    Xs, ys = _by(X0 - lam1 * (W @ X0), D), y - lam1 * (W @ y)
     if np.linalg.matrix_rank(Xs) < k:
         raise ValueError("the filtered regressors are collinear")
     b = np.linalg.lstsq(Xs, ys, rcond=None)[0]
@@ -332,33 +337,26 @@ def gm_lag_regimes(y, X, nb: list[list[int]], regimes, robust: bool = False) -> 
     covariance homoskedastic (sigma² = e'e / n) or White's (robust); and Chow's tests that the coefficients do not
     differ (anora.stats.regimes.chow_wald). y: n; X: n x k (the constant first); regimes: n labels. Returns
     {labels, n_by, b (R x k), rho, se_rho, p_rho, joint, cols}. ValueError for fewer than 2 regimes, a regime with
-    no more units than k, no unit with a neighbour, or W y not identified."""
+    no more units than its 2k - 1 instruments, no unit with a neighbour, or W y not identified."""
     from anora.stats.regimes import chow_wald
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     n, k = X.shape
-    labels, g = np.unique(np.asarray(regimes), return_inverse=True)
+    labels, n_by, D, XR = _regime_frame(X, regimes)
     R = len(labels)
-    if R < 2:
-        raise ValueError("one regime: there is nothing to compare")
-    n_by = np.bincount(g, minlength=R)
-    if (n_by <= k).any():
-        r = int(np.argmax(n_by <= k))
-        raise ValueError(f"regime {labels[r]} has {n_by[r]} units: too few to fit its own {k} coefficients")
+    if (n_by <= 2 * k - 1).any():                      # as many instruments as units: W y would go uninstrumented there
+        r = int(np.argmax(n_by <= 2 * k - 1))
+        raise ValueError(f"regime {labels[r]} has {n_by[r]} units: too few for its {2 * k - 1} instruments")
     if not any(nb):
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial lag")
     _check_fit(y, X)
     W = _row_std(nb, n)
-    D = np.eye(R)[g]                                   # n x R regime indicators
-    XR = np.column_stack([X * D[:, [r]] for r in range(R)])
-    if np.linalg.matrix_rank(XR) < R * k:
-        raise ValueError("in a regime a variable does not vary, or is a combination of the others")
     WX = np.column_stack([_lag(W, X[:, j]) for j in range(1, k)])
-    H = np.column_stack([XR, *(WX * D[:, [r]] for r in range(R))])
+    H = np.column_stack([XR, _by(WX, D)])
     Z = np.column_stack([XR, _lag(W, y)])
     Zh = H @ np.linalg.lstsq(H, Z, rcond=None)[0]
     A = Zh.T @ Zh
-    if np.linalg.matrix_rank(A) < R * k + 1:
+    if np.linalg.matrix_rank(Zh) < R * k + 1:
         raise ValueError("the neighbours' averages of the regressors add nothing to them, so W y is not identified")
     Ai = np.linalg.inv(A)
     d = Ai @ (Zh.T @ y)
@@ -368,6 +366,51 @@ def gm_lag_regimes(y, X, nb: list[list[int]], regimes, robust: bool = False) -> 
     se = float(np.sqrt(max(V[-1, -1], 0.0)))
     return {"labels": labels.tolist(), "n_by": n_by.tolist(), "b": d[:-1].reshape(R, k).tolist(), "rho": float(d[-1]),
             "se_rho": se, "p_rho": float(2 * norm.sf(abs(d[-1] / se))) if se > 0 else None, "joint": joint, "cols": cols}
+
+
+def _by(A, D):
+    """A's columns interacted with each regime indicator (D: n x R), regime by regime; A itself when D is None."""
+    return A if D is None else np.column_stack([A * D[:, [r]] for r in range(D.shape[1])])
+
+
+def _regime_frame(X, regimes):
+    """(labels, n_by, D, X by regime) for a model whose every coefficient differs across regimes. ValueError for
+    fewer than 2 regimes, a regime with no more units than X has columns, or a variable constant within a regime."""
+    k = X.shape[1]
+    labels, g = np.unique(np.asarray(regimes), return_inverse=True)
+    R = len(labels)
+    if R < 2:
+        raise ValueError("one regime: there is nothing to compare")
+    n_by = np.bincount(g, minlength=R)
+    if (n_by <= k).any():
+        r = int(np.argmax(n_by <= k))
+        raise ValueError(f"regime {labels[r]} has {n_by[r]} units: too few to fit its own {k} coefficients")
+    D = np.eye(R)[g]                                   # n x R regime indicators
+    XR = _by(X, D)
+    if np.linalg.matrix_rank(XR) < R * k:
+        raise ValueError("in a regime a variable does not vary, or is a combination of the others")
+    return labels, n_by, D, XR
+
+
+def gm_error_regimes(y, X, nb: list[list[int]], regimes, robust: bool = False) -> dict:
+    """The spatial error model with every coefficient of X free to differ across regimes and one lambda, as spreg's
+    GM_Error_Regimes (robust: GM_Error_Het_Regimes) with its defaults (regime_err_sep False): gm_error or
+    gm_error_het on X by regime, with X filtered by lambda before it is split by regime, as spreg does. Chow's
+    tests as gm_lag_regimes'. Returns {labels, n_by, b (R x k), lam, se_lam and p_lam (robust only), joint, cols};
+    ValueError as gm_lag_regimes'."""
+    from anora.stats.regimes import chow_wald
+    X = np.asarray(X, dtype=np.float64)
+    labels, n_by, D, _ = _regime_frame(X, regimes)
+    R, k = len(labels), X.shape[1]
+    r = (gm_error_het if robust else gm_error)(y, X, nb, D)
+    b, V = np.asarray(r["b"]), np.asarray(r["V"])
+    joint, cols = chow_wald(np.r_[b, r["lam"]] if robust else b, V, R, k)    # V: b's, then lambda's when robust
+    out = {"labels": labels.tolist(), "n_by": n_by.tolist(), "b": b.reshape(R, k).tolist(), "lam": r["lam"],
+           "at_bound": r["at_bound"], "joint": joint, "cols": cols}
+    if robust:
+        out["se_lam"] = float(np.sqrt(V[-1, -1]))
+        out["p_lam"] = r["p"][-1]
+    return out
 
 RHO_CAP = 0.9                                          # GM_Combo_Het caps each 2SLS rho at +-0.9 (spreg, to keep step 2 identified)
 

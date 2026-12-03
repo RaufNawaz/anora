@@ -315,3 +315,38 @@ def test_lag_regimes_match_spreg(case, rb):
     assert [r["joint"]["stat"]] + [x["stat"] for x in r["cols"]] == pytest.approx(ref["chow"], rel=1e-10)
     with pytest.raises(ValueError, match="one regime"):
         gm_lag_regimes(np.array(c["y"]), np.array(c["X"]), c["nb"], ["a"] * len(c["y"]))
+
+
+def test_lag_regimes_scale_and_small_regimes():
+    """A variable on the scale of 1e7 fits (the rank is checked on Zh, not Zh'Zh, which squares its condition number),
+    with the same rho as at unit scale; a regime with no more units than its 2k - 1 instruments is refused."""
+    from anora.spatial.lag import gm_lag, gm_lag_regimes
+    c = json.loads((Path(__file__).parent / "spreg_lag_regimes.json").read_text())["cases"][0]
+    y, X, nb, reg = np.array(c["y"]), np.array(c["X"]), c["nb"], c["regimes"]
+    Xb = X.copy()
+    Xb[:, 1] *= 1e7
+    assert gm_lag_regimes(y, Xb, nb, reg)["rho"] == pytest.approx(gm_lag_regimes(y, X, nb, reg)["rho"], rel=1e-8)
+    assert gm_lag(y, Xb, nb)["rho"] == pytest.approx(gm_lag(y, X, nb)["rho"], rel=1e-8)
+    k = X.shape[1]
+    small = list(reg)
+    for i in range(2 * k - 1):
+        small[i] = "tiny"
+    with pytest.raises(ValueError, match="instruments"):
+        gm_lag_regimes(y, X, nb, small)
+
+
+@pytest.mark.parametrize("case", [0, 1])
+@pytest.mark.parametrize("rb", ["none", "white"])
+def test_error_regimes_match_spreg(case, rb):
+    """spreg 1.9.2's GM_Error_Regimes and GM_Error_Het_Regimes (spreg_error_regimes.json) on the lag-regimes cases:
+    X filtered, then split by regime. spreg's lambda search stops short, so agreement is to about 1e-6."""
+    from anora.spatial.lag import gm_error_regimes
+    here = Path(__file__).parent
+    c = json.loads((here / "spreg_lag_regimes.json").read_text())["cases"][case]
+    ref = json.loads((here / "spreg_error_regimes.json").read_text())["cases"][case][rb]
+    r = gm_error_regimes(np.array(c["y"]), np.array(c["X"]), c["nb"], c["regimes"], robust=rb == "white")
+    assert [*np.ravel(r["b"]), r["lam"]] == pytest.approx(ref["betas"], rel=1e-5, abs=1e-6)
+    assert [r["joint"]["stat"]] + [x["stat"] for x in r["cols"]] == pytest.approx(ref["chow"], rel=1e-4)
+    assert ("se_lam" in r) == (rb == "white")
+    if rb == "white":
+        assert r["se_lam"] == pytest.approx(np.sqrt(ref["vm"][-1][-1]), rel=1e-4)

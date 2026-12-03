@@ -755,6 +755,10 @@ export interface Regimes {
   /** The same regimes in the spatial lag model with one rho (spreg's GM_Lag_Regimes): b by regime in regimes' order. */
   lag: { rho: number; se_rho: number; p_rho: number | null; joint: { stat: number; df: number; p: number };
     cols: { stat: number; df: number; p: number }[]; b: number[][] } | { error: string };
+  /** The same in the spatial error model with one lambda (spreg's GM_Error_Regimes; GM_Error_Het_Regimes when vc is
+   * "white", the only case with lambda's standard error). */
+  error: { lam: number; se_lam?: number; p_lam?: number | null; at_bound: boolean; joint: { stat: number; df: number; p: number };
+    cols: { stat: number; df: number; p: number }[]; b: number[][] } | { error: string };
 }
 /** GET /api/analyses/{id}/correlogram: Moran's I of the test's residuals by distance band. */
 export interface ResidualCorrelogram {

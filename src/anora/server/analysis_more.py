@@ -65,9 +65,11 @@
                                          controls) under the test's own covariance (Stata's lincom); 422 for bad w
     GET  /api/analyses/{id}/regimes?group=province&vc=classical
                                          {id, unit, n, no_group, fe, group, plural, vc, terms: [{key, tf, role}],
-                                         joint, cols: [{stat, df, p}], regimes: [{id, name, n, b}]}: the OLS test
-                                         with every coefficient free across the groups and Chow's Wald tests
-                                         (spreg's OLS_Regimes; its fixed effects left out); 409 for Poisson
+                                         joint, cols: [{stat, df, p}], regimes: [{id, name, n, b}], lag, error}:
+                                         the OLS test with every coefficient free across the groups and Chow's Wald
+                                         tests (spreg's OLS_Regimes; its fixed effects left out); lag and error the
+                                         same in the spatial lag and error models ({rho or lam, joint, cols, b} or
+                                         {error}); 409 for Poisson
     GET  /api/analyses/{id}/dispersion   {id, unit, n, k, df, fe, se, pearson, deviance: {stat, df, ratio, p},
                                          nb1: {dispersion, z, p}, nb2: {alpha, z, p}, ic}: overdispersion checks of
                                          a Poisson test (Stata's estat gof, AER::dispersiontest); 409 for OLS

@@ -40,6 +40,7 @@ from anora.spatial.lag import (
     common_factor,
     gm_error,
     gm_error_het,
+    gm_error_regimes,
     gm_lag,
     gm_lag_regimes,
     gm_sac,
@@ -479,7 +480,8 @@ def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict
     that they do not. The test's fixed effects are left out: the regimes' own intercepts take their place, and
     units in no group are dropped. lag: the same regimes in the spatial lag model, one rho (spreg's
     GM_Lag_Regimes; anora.spatial.lag.gm_lag_regimes, White's covariance when vc is "white"): rho, b by regime in
-    the regimes' order, and its Chow tests, or {error}. ValueError for a Poisson test, a grouping the unit cannot
+    the regimes' order, and its Chow tests, or {error}. error: the same in the spatial error model, one lambda
+    (spreg's GM_Error_Regimes, GM_Error_Het_Regimes when vc is "white"; lambda's standard error only then). ValueError for a Poisson test, a grouping the unit cannot
     take, or a regime with too few units."""
     s = e["spec"]
     if s["model"] != "ols":
@@ -494,19 +496,28 @@ def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict
     keep = np.array([bool(x) for x in g])               # a unit in no group has no regime to belong to
     yk, gk = np.asarray(d["y"], dtype=np.float64)[keep], [x for x in g if x]
     r = chow(yk, X[keep], gk, vc)
-    try:                                               # the spatial lag model by regime, neighbours among the units kept
+    try:                                               # neighbours among the units kept
         nb = neighbours(ctx, s, s["unit"], [i for i, k_ in zip(d["idx"], keep, strict=True) if k_])["nb"]
-        lr = gm_lag_regimes(yk, X[keep], nb, gk, robust=vc == "white")
-        lag = {k_: lr[k_] for k_ in ("rho", "se_rho", "p_rho", "joint", "cols", "b")}
     except ValueError as x:
-        lag = {"error": str(x)}
+        nb = str(x)
+
+    def spatial(fit, keys):                            # a spatial model by regime, or {error}
+        if isinstance(nb, str):
+            return {"error": nb}
+        try:
+            m = fit(yk, X[keep], nb, gk, robust=vc == "white")
+        except ValueError as x:
+            return {"error": str(x)}
+        return {k_: m[k_] for k_ in keys if k_ in m}
+    lag = spatial(gm_lag_regimes, ("rho", "se_rho", "p_rho", "joint", "cols", "b"))
+    err = spatial(gm_error_regimes, ("lam", "se_lam", "p_lam", "at_bound", "joint", "cols", "b"))
     tab = ctx.tables.get(group)
     names = dict(zip(tab.ids, tab.names, strict=True)) if tab is not None else {}
     return {"id": e["id"], "unit": s["unit"], "n": int(keep.sum()), "no_group": int((~keep).sum()),
             "fe": bool(d.get("nFe")), "group": group, "plural": ctx.group_label(group, True), "vc": vc,
             "terms": [{"key": "_cons", "tf": "none", "role": "const"}, *terms], "joint": r["joint"], "cols": r["cols"],
             "regimes": [{"id": i, "name": names.get(i, i), "n": n, "b": b}
-                        for i, n, b in zip(r["labels"], r["n_by"], r["b"], strict=True)], "lag": lag}
+                        for i, n, b in zip(r["labels"], r["n_by"], r["b"], strict=True)], "lag": lag, "error": err}
 
 
 def _loo(X, y) -> dict:
