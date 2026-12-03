@@ -878,6 +878,8 @@ function Result({ d, onMap }: { d: Exploration; onMap?: () => void }) {
           </p>
           <Scatter d={d} />
           {d.binned && d.binned.length > 0 && <p className="note">{binsText(d)}</p>}
+          {d.lowess && d.lowess.length > 1 && <p className="note">The line: a lowess smooth of all the {d.units} with both values, as Stata’s lowess
+            draws it (bandwidth 0.8, local linear, not adjusted for any control).</p>}
         </>
         : <Histogram s={d.x} units={d.units} />}
       {d.between && d.between.length > 0 && (
@@ -1030,8 +1032,8 @@ function Scatter({ d }: { d: Exploration }) {
     pairs.reduce<[number, number]>(([lo, hi], p) => [Math.min(lo, f(p)), Math.max(hi, f(p))], [Infinity, -Infinity]);
   const pad = ([lo, hi]: [number, number]): [number, number] => { const m = (hi - lo || 1) * 0.04; return [lo - m, hi + m]; };
   const [x0, x1] = pad(range((p) => p.x));
-  const bins = d.binned ?? [];
-  const [y0, y1] = pad(bins.reduce<[number, number]>(([lo, hi], b) => [Math.min(lo, b.y), Math.max(hi, b.y)], range((p) => p.y)));
+  const bins = d.binned ?? [], lw = d.lowess ?? [];
+  const [y0, y1] = pad([...bins, ...lw].reduce<[number, number]>(([lo, hi], b) => [Math.min(lo, b.y), Math.max(hi, b.y)], range((p) => p.y)));
   const sx = (v: number) => L + ((v - x0) / (x1 - x0)) * (W - L - R);
   const sy = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
   const xt = ticks(x0, x1, W < 520 ? 4 : 6).filter((t) => t >= x0 && t <= x1);
@@ -1066,6 +1068,7 @@ function Scatter({ d }: { d: Exploration }) {
           </g>
           <g>{bins.map((b) => <rect key={b.lo} className="ex-bin" x={sx(b.x) - 5} y={sy(b.y) - 5} width={10} height={10}
             transform={`rotate(45 ${sx(b.x)} ${sy(b.y)})`} />)}</g>
+          {lw.length > 1 && <polyline className="ex-density" points={lw.map((p) => `${sx(p.x)},${sy(p.y)}`).join(" ")} />}
           {on && <circle className="ex-on-dot" cx={sx(on.x)} cy={sy(on.y)} r={r + 2} />}
         </svg>
       )}

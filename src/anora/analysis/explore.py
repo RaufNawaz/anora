@@ -159,6 +159,30 @@ def kdensity(vals: list[float | None], points: int = 50) -> dict | None:
     return {"h": float(h), "at": at.tolist(), "density": (np.array(d) * 0.75 / 5 ** 0.5 / (len(a) * h)).tolist()}
 
 
+def lowess(x, y, bwidth: float = 0.8, points: int = 100) -> list[dict]:
+    """Stata's lowess y x at its defaults (local linear, tricube weights, no robustness iterations): with the units in
+    x's order (ties in input order) and k = floor((N bwidth - 0.5) / 2), unit i's line is fitted to the k units either
+    side of it, weighted (1 - (|x_j - x_i| / D)^3)^3, D = 1.0001 times the distance to the farther end of that window.
+    Evaluated at up to `points` units evenly spaced in rank (every unit when N <= points), so the cost is points x N,
+    not N^2. [{x, y}] in x's order; [] for under 3 units or a constant x."""
+    o = np.argsort(np.asarray(x, dtype=np.float64), kind="stable")
+    xs, ys = np.asarray(x, dtype=np.float64)[o], np.asarray(y, dtype=np.float64)[o]
+    N = len(xs)
+    if N < 3 or xs[0] == xs[-1]:
+        return []
+    k = int((N * bwidth - 0.5) // 2)
+    out = []
+    for i in np.unique(np.linspace(0, N - 1, min(N, points)).round().astype(int)):
+        lo, hi = max(0, i - k), min(N - 1, i + k)
+        xx, yy = xs[lo:hi + 1], ys[lo:hi + 1]
+        D = 1.0001 * max(xs[hi] - xs[i], xs[i] - xs[lo])
+        w = (1 - (np.abs(xx - xs[i]) / D) ** 3) ** 3 if D > 0 else np.ones(len(xx))   # D = 0: the window is one tie
+        mx, my = w @ xx / w.sum(), w @ yy / w.sum()
+        sxx = w @ (xx - mx) ** 2
+        out.append({"x": float(xs[i]), "y": float(my + (w @ ((xx - mx) * (yy - my)) / sxx) * (xs[i] - mx) if sxx > 0 else my)})
+    return out
+
+
 def binned(x, y, W=None, J: int | None = None) -> list[dict]:
     """A binned scatter (Cattaneo, Crump, Farrell and Feng 2024, "On binscatter"): J bins of x at its quantiles
     (default min(20, n // 10), at least 2), and in each the mean of y. With controls W (n x m), each bin's point is
@@ -234,7 +258,7 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
     lee = lee_l(px, py, neighbours(ctx, {}, unit, both)["nb"]) if r is not None else None
     return out | {"y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label, **summary(ys), "density": kdensity(ys)},
                   "pairs": [{"id": t.ids[i], "name": t.names[i], "x": xs[i], "y": ys[i]} for i in both],
-                  "n_pairs": len(both), "r": r, "rho": rho, "lee": lee,
+                  "n_pairs": len(both), "r": r, "rho": rho, "lee": lee, "lowess": lowess(px, py),
                   "binned": binned(px[full], py[full], W) if len(full) >= 4 else [],
                   "binned_controls": [{"key": k, "tf": tf, "label": ctx.variables[k].label} for k, tf in c or []],
                   "binned_n": len(full), "partial_r": _partial_r(px[full], py[full], W) if cs else None}

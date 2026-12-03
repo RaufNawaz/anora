@@ -52,6 +52,17 @@ def test_kernel_density_matches_stata(case):
     assert ex.kdensity([3.0, 3.0, None]) is None and ex.kdensity([1.0]) is None
 
 
+@pytest.mark.parametrize(("case", "col", "bw"), [("wavy", "s8", 0.8), ("wavy", "s3", 0.3), ("seven", "s8", 0.8)])
+def test_lowess_matches_stata(case, col, bw):
+    """Stata 19's lowess y x, generate() (stata_lowess.json) at every unit (N <= points), in x's order."""
+    ref = json.loads((Path(__file__).parent / "stata_lowess.json").read_text())[case]
+    got = ex.lowess(ref["x"], ref["y"], bwidth=bw)
+    o = np.argsort(ref["x"])
+    np.testing.assert_allclose([p["x"] for p in got], np.array(ref["x"])[o], rtol=0, atol=0)
+    np.testing.assert_allclose([p["y"] for p in got], np.array(ref[col])[o], rtol=1e-12)
+    assert len(ex.lowess(np.arange(500.0), np.arange(500.0) ** 2)) == 100 and ex.lowess([1, 1, 1], [1, 2, 3]) == []
+
+
 def test_variance_between_groups(built):
     ctx = project_context_for(built)
     r = ex.explore(ctx, sp.FINE_KEY, "welfare")
