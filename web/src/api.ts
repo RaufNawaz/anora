@@ -540,6 +540,8 @@ export interface InequalityMeasures { n: number; mean: number; gini: number; the
 export interface Inequality extends InequalityMeasures {
   unit: string; units: string; key: string; tf: string; label: string; weight: string | null; weight_label: string | null;
   missing: number; zeros: number;
+  /** The Lorenz curve from (0, 0) to (1, 1): p the share of units (or weight) smallest first, l their share of the total. */
+  lorenz: { p: number; l: number }[];
   groups: null | {
     group: string; name: string; plural: string; no_group: number; total: InequalityMeasures;
     rows: (InequalityMeasures & { id: string; name: string; pop_share: number; value_share: number })[];

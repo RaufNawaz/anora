@@ -491,6 +491,7 @@ function InequalityPart(props: { unit: string; x: Pick; weights: { key: string; 
             ))}
           </tbody>
         </table>
+        <Lorenz d={d} />
         {d.groups && d.groups.total.theil_t > 1e-12 && <p className="note">
           Of Theil T over the {count(d.groups.total.n)} units in a {d.groups.name} ({f(d.groups.total.theil_t)}), {pct(d.groups.within_t / d.groups.total.theil_t)} is
           within {d.groups.plural} and {pct(d.groups.between_t / d.groups.total.theil_t)} between their means
@@ -499,6 +500,33 @@ function InequalityPart(props: { unit: string; x: Pick; weights: { key: string; 
           The parts add up exactly (Shorrocks’s decomposition){d.groups.no_group ? `; ${count(d.groups.no_group)} units outside any ${d.groups.name} are left out of the split` : ""}.</p>}
       </div>}
     </section>
+  );
+}
+
+/** The Lorenz curve (the share of the total held by the smallest share p of the units, or of their weight) against
+ * the diagonal of equality; the Gini is twice the area between them. */
+function Lorenz({ d }: { d: Inequality }) {
+  const S = 240, M = 40, E = 10, side = S - M - E;
+  const sx = (p: number) => M + p * side, sy = (l: number) => E + (1 - l) * side;
+  const who = d.weight_label ? `of ${d.weight_label.toLowerCase()}` : `of ${d.units}`;
+  const name = termName(d.label, d.tf);
+  return (
+    <figure className="ex-lorenz">
+      <svg viewBox={`0 0 ${S} ${S}`} width={S} height={S} role="img" aria-labelledby="ex-lz-title">
+        <title id="ex-lz-title">{`Lorenz curve of ${name}: the share of the total held by the smallest share ${who}; Gini ${fn(d.gini ?? 0, 3)}`}</title>
+        <g className="ex-axis">
+          {[0, 0.5, 1].map((t) => <g key={t}>
+            <line x1={M} x2={S - E} y1={sy(t)} y2={sy(t)} />
+            <text x={M - 6} y={sy(t) + 4} textAnchor="end">{`${100 * t}%`}</text>
+            <text x={sx(t)} y={S - M + 16} textAnchor="middle">{`${100 * t}%`}</text></g>)}
+          <text className="ex-axis-name" x={M + side / 2} y={S - 4} textAnchor="middle">{`Share ${who}, smallest first`}</text>
+        </g>
+        <line className="ex-fit" x1={sx(0)} y1={sy(0)} x2={sx(1)} y2={sy(1)} />
+        <polyline className="ex-density" points={d.lorenz.map((q) => `${sx(q.p)},${sy(q.l)}`).join(" ")} />
+      </svg>
+      <figcaption className="note">The curve: the share of all {name.toLowerCase()} held by the smallest share {who}; the dashed diagonal is
+        equality, and the Gini ({fn(d.gini ?? 0, 3)}) is twice the area between them.</figcaption>
+    </figure>
   );
 }
 

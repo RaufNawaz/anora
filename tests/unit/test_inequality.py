@@ -43,6 +43,22 @@ def test_measures_match_definitions_and_integer_weights_match_repeated_units():
     assert big["cv"] == pytest.approx(small["cv"]) and big["gini"] == pytest.approx(small["gini"])
 
 
+@pytest.mark.parametrize("weighted", [False, True])
+def test_lorenz_curve_gives_the_gini(weighted):
+    """Every unit's point: the area under the straight segments gives measures()' Gini (ties and 0s included); the
+    curve runs (0, 0) to (1, 1), never falls, and is thinned to the points asked for, ends kept."""
+    r = np.random.default_rng(5)
+    y = np.r_[r.lognormal(0, 1, 300), [0.0, 0.0, 2.0, 2.0, 2.0]]
+    w = r.uniform(0.2, 4, len(y)) if weighted else np.ones(len(y))
+    c = iq.lorenz(y, w, points=10_000)
+    p, l = np.array([q["p"] for q in c]), np.array([q["l"] for q in c])
+    assert len(c) == len(y) + 1 and (c[0], c[-1]) == ({"p": 0.0, "l": 0.0}, {"p": 1.0, "l": 1.0})
+    assert (np.diff(p) > 0).all() and (np.diff(l) >= 0).all()
+    assert 1 - (np.diff(p) * (l[1:] + l[:-1])).sum() == pytest.approx(iq.measures(y, w)["gini"], rel=1e-12)
+    thin = iq.lorenz(y, w)
+    assert len(thin) == 101 and thin[-1] == c[-1] and all(q in c for q in thin)
+
+
 def test_view_and_exact_theil_split(built):  # noqa: F811
     ctx = project_context_for(built)
     r = iq.inequality(ctx, sp.FINE_KEY, "n_shrines", "none", weight="population", group=sp.TOP_KEY)

@@ -46,9 +46,22 @@ def measures(y, w) -> dict:
     return {"n": len(y), "mean": mu, "gini": gini, "theil_t": t, "theil_l": ell, "cv": cv}
 
 
+def lorenz(y, w, points: int = 100) -> list[dict]:
+    """The Lorenz curve of values y >= 0 (not all 0) with weights w > 0: [{p, l}], p the share of the weight held by
+    the units up to each one in y's order (smallest first), l their share of the total w y; from (0, 0) to (1, 1), at
+    up to `points` units evenly spaced in rank (every unit when there are no more). Between two points the curve is
+    straight, so 1 - sum (p_k - p_k-1)(l_k + l_k-1) over every unit is measures()' Gini."""
+    y, w = np.asarray(y, dtype=np.float64), np.asarray(w, dtype=np.float64)
+    o = np.argsort(y, kind="stable")
+    p, v = np.cumsum(w[o]), np.cumsum(w[o] * y[o] / y.max())   # divided by the max so the running total stays finite
+    at = np.unique(np.linspace(0, len(y) - 1, min(len(y), points)).round().astype(int))
+    return [{"p": 0.0, "l": 0.0}] + [{"p": float(p[i] / p[-1]), "l": float(v[i] / v[-1])} for i in at]
+
+
 def inequality(ctx: Context, unit: str, x: str, tf: str = "none", weight: str | None = None,
                group: str | None = None) -> dict:
-    """{unit, units, key, tf, label, weight, weight_label, n, missing, zeros, mean, gini, theil_t, theil_l, cv, groups}
+    """{unit, units, key, tf, label, weight, weight_label, n, missing, zeros, mean, gini, theil_t, theil_l, cv, lorenz
+    (lorenz()), groups}
     over the units with a value (and a weight above 0; one of 0 counts in missing). groups (with a grouping): {group,
     name, plural, no_group, total (measures() over the units in a group), rows: [{id, name, measures..., pop_share,
     value_share}], within_t, between_t, within_l, between_l} (the L parts None with a 0). ExploreError for a negative
@@ -69,7 +82,8 @@ def inequality(ctx: Context, unit: str, x: str, tf: str = "none", weight: str | 
         raise ExploreError("every value is 0")
     out = {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
            "weight": weight, "weight_label": ctx.variables[weight].label if weight else None,
-           "missing": len(vals) - len(keep), "zeros": int((y == 0).sum()), **measures(y, w), "groups": None}
+           "missing": len(vals) - len(keep), "zeros": int((y == 0).sum()), **measures(y, w), "lorenz": lorenz(y, w),
+           "groups": None}
     if group is None:
         return out
     names = group_names(ctx, unit, group)

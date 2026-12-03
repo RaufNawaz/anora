@@ -130,6 +130,8 @@
 .ex-axis .ex-axis-name { fill: var(--text); font-size: 12px; font-weight: 500; }
 .ex-base { stroke: var(--text-muted); stroke-width: 1; }
 .ex-bar { fill: var(--ex-mark); }
+.ex-lorenz { margin: 12px 0; }
+.ex-lorenz svg { max-width: 100%; height: auto; }
 .ex-density { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; pointer-events: none; }
 .ex-bar.ex-on { fill: color-mix(in srgb, var(--ex-mark) 70%, var(--surface)); }
 .ex-hit { fill: transparent; }
