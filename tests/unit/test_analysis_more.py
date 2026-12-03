@@ -133,6 +133,8 @@ def test_lm_tests_for_spatial_dependence(client):
         1 / len(bs) / len(lists[b]) for a, bs in enumerate(lists) for b in bs if (b, a) in back)
     S0 = d["n"] - d["isolates"]
     assert d["tests"]["lm_error"]["stat"] == pytest.approx((S0 * e["moran"]["I"]) ** 2 / T, rel=1e-9)
+    ex = d["moran_exact"]                                              # the exact test's I is not scaled by n / S0
+    assert ex["I"] == pytest.approx(e["moran"]["I"] * S0 / d["n"], rel=1e-9) and 0 < ex["p"] <= 1
     assert c.get("/api/analyses/99/lm").status_code == 404
     dg = c.get(f"/api/analyses/{i}/diagnostics").json()
     assert dg["n"] == 36 and [t["role"] for t in dg["terms"]] == ["x"] * len(sp.spec()["x"]) + ["c"] * len(sp.spec()["c"])

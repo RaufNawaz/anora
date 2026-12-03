@@ -272,6 +272,11 @@ export function LmTestsPart(props: { e: Entry }) {
         {d.isolates ? `, ${count(d.isolates)} without a neighbour` : ""}. The robust forms hold when the other
         process is also present; together they suggest a spatial lag or error model to try. They estimate none, and
         they do not say why.</p>
+      {d.moran_exact && ("error" in d.moran_exact
+        ? <p className="note">Exact Moran’s I test: {d.moran_exact.error}.</p>
+        : <p className="note">Moran’s I of the residuals, {fn(d.moran_exact.I, 3)}: exact p {fp(d.moran_exact.p)} (standard deviate
+          {" "}{fn(d.moran_exact.sd, 2)}; Tiefelsdorf’s exact distribution under normal errors, as spdep’s lm.morantest.exact),
+          more reliable than the usual normal approximation in small samples.</p>)}
     </>
   );
 }

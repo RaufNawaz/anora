@@ -556,7 +556,11 @@ export interface PlanView { plan: Plan | null; state: PlanState; pending: string
 export interface PlanEvent { event: string; ts: string; by: string; hash: string; plan_sha256: string; n_planned: number }
 export interface Flag { key: string; severity: "warning" | "note"; term: string; text: string }
 export interface LmTest { stat: Num; df: number; p: Num }
-export interface LmTests { id: TestId; unit: string; n: number; k: number; w: string; isolates: number; tests: LmSet; others: { w: string; isolates: number; tests: LmSet }[] }
+export interface LmTests {
+  id: TestId; unit: string; n: number; k: number; w: string; isolates: number; tests: LmSet; others: { w: string; isolates: number; tests: LmSet }[];
+  /** Moran's I of the residuals with its exact p (spdep's lm.morantest.exact); null over 3,000 units. */
+  moran_exact: { I: number; sd: number; p: number } | { error: string } | null;
+}
 /** GET /api/analyses/{id}/predictive: an OLS test's fit out of sample, with and without its explanatory variables. */
 export interface PredictiveFit { r2: number | null; rmse: number; r2_loo: number | null; rmse_loo: number | null; n_loo: number }
 export interface Predictive {

@@ -74,7 +74,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.code(id, lang)`, `.run_local(id, lang)` | the generated Stata, R or Python; `anora run` | analyses/runs/ (run_local) |
 | `.curve(id, x=0, c=, u=, tf=, fe=)` | the specification curve | analyses/curves/ |
 | `.every_unit(id)` | the test at every unit, each logged as a re-run | analyses/log.jsonl |
-| `.lm(id)` | LM tests for a spatial lag or error after an OLS test | nothing |
+| `.lm(id)` | LM tests for a spatial lag or error after an OLS test, and Moran's I of its residuals with the exact p (as spdep's lm.morantest.exact; up to 3,000 units) | nothing |
 | `.diagnostics(id)` | VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET of an OLS test, and the normal Q-Q points of its standardised residuals | nothing |
 | `.residual_correlogram(id, perms=999)` | Moran's I of a test's residuals (Pearson residuals for Poisson) by distance band up to its own Conley cutoffs | nothing |
 | `.quantile(id, q=0.5)` | an OLS test refitted as a quantile regression at q, beside its OLS coefficients (R's rq with summary.rq se="ker", Stata's qreg; heteroskedasticity-robust, not clustered) | nothing |
