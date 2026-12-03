@@ -995,7 +995,8 @@ def iv_of(ctx: Context, e: dict, x: int, z: list[str]) -> dict:
     fixest), its explanatory variable x (an index over them) instrumented by the variables z (keys, untransformed, at
     the test's unit; not in the test), the other terms and fixed effects exogenous, under the test's own kind of
     standard errors: each term's OLS coefficient beside the 2SLS one, the first stage's F of the instruments with
-    their coefficients, the endogeneity test, Sargan's test when there is more than one instrument, and the
+    their coefficients (OLS on the same units: the test's own when no unit is missing an instrument), the
+    endogeneity test, Sargan's test when there is more than one instrument, and the
     Anderson-Rubin test of 0 (with one instrument its 95% set, valid however weak the instrument). Units
     missing an instrument are left out (n says how many remain). Not logged. ValueError for a Poisson test, a bad x
     or z, or a fit that fails."""
@@ -1023,8 +1024,12 @@ def iv_of(ctx: Context, e: dict, x: int, z: list[str]) -> dict:
     cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
     if n - X.shape[1] < ctx.min_df:
         raise ValueError(f"{n} units leave {n - X.shape[1]} residual degrees of freedom, fewer than {ctx.min_df}")
-    r = fit_2sls(np.asarray(d["y"], dtype=np.float64)[:n], X, 1 + x, Zx, cl, s.get("se"))
+    yv = np.asarray(d["y"], dtype=np.float64)[:n]
+    r = fit_2sls(yv, X, 1 + x, Zx, cl, s.get("se"))
     bi, Vi = np.asarray(r["b"]), np.asarray(r["V"])
+    if n != d0["n"]:                                   # OLS on the 2SLS sample (and its z-scores), not the test's
+        from anora.stats.iv import _ols
+        b, V, _, _ = _ols(yv, X, cl, s.get("se"))
     rows = [{**t, "endogenous": j == x, "b_ols": float(b[j + 1]), "se_ols": float(np.sqrt(max(V[j + 1, j + 1], 0.0))),
              "b": float(bi[j + 1]), "se": float(np.sqrt(max(Vi[j + 1, j + 1], 0.0))), "p": r["p"][j + 1]}
             for j, t in enumerate(terms)]

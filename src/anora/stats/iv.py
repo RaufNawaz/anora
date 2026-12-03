@@ -40,9 +40,10 @@ def _ols(y, X, cl, se):
     return b, V, u, df
 
 
-def _ar(y, xe, Z, m, cl, se, df):
-    """The Anderson-Rubin test of b = 0 and, with one instrument (the last column of Z), its 95% set."""
-    _, Vr, _, _ = _ols(y, Z, cl, se)
+def _ar(y, xe, Z, m, cl, se):
+    """The Anderson-Rubin test of b = 0 and, with one instrument (the last column of Z), its 95% set; F with the
+    reduced form's degrees of freedom (n - columns of Z, or G - 1)."""
+    _, Vr, _, df = _ols(y, Z, cl, se)
     pr = np.linalg.lstsq(Z, y, rcond=None)[0][-m:]
     try:
         stat = float(pr @ np.linalg.solve(Vr[-m:, -m:], pr)) / m
@@ -103,6 +104,9 @@ def fit_2sls(y, X, endo: int, Zx, cl=None, se: str = "robust") -> dict:
     # first stage: the endogenous column on Z, the excluded instruments' joint Wald test under the same covariance
     g, Vg, v, df1 = _ols(X[:, endo], Z, cl, se)
     gz, Vz = g[-m:], Vg[-m:, -m:]
+    xc = X[:, endo] - X[:, endo].mean()
+    if float(v @ v) <= 1e-10 * float(xc @ xc):
+        raise ValueError("the instruments predict the instrumented variable exactly (one may be the same variable)")
     try:
         Ff = float(gz @ np.linalg.solve(Vz, gz)) / m
     except np.linalg.LinAlgError:
@@ -128,4 +132,4 @@ def fit_2sls(y, X, endo: int, Zx, cl=None, se: str = "robust") -> dict:
             "first": {"F": Ff, "df1": m, "df2": int(df1), "p": float(fdist.sf(Ff, m, df1)),
                       "b": gz.tolist(), "se": np.sqrt(np.maximum(np.diag(Vz), 0.0)).tolist()},
             "endog": {"F": He, "p": float(fdist.sf(He, 1, dfc))}, "sargan": sargan,
-            "ar": _ar(y, X[:, endo], Z, m, cl, se, df)}
+            "ar": _ar(y, X[:, endo], Z, m, cl, se)}

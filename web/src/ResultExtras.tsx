@@ -1469,7 +1469,7 @@ export function IvPart(props: { e: Entry; vars: Variables; label: (key: string) 
           <p className="note">The test refitted by two-stage least squares (as Stata’s ivregress 2sls, small and R’s fixest):
             {" "}{termName(props.label(s.x[d.x]?.key ?? ""), s.x[d.x]?.tf ?? "none")} replaced by its prediction from {d.first.z.map((z) => `${props.label(z.key)} (${fn(z.b, 3)}, se ${fn(z.se, 3)})`).join(" and ")}
             {" "}and the test’s other variables{d.fe ? " and fixed effects" : ""}, on {count(d.n)} units{d.n !== d.n_test ? ` (the test had ${count(d.n_test)}; units missing an instrument are left out)` : ""}.
-            Standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are; OLS’s are the test’s own.
+            Standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are{d.n !== d.n_test ? "; OLS refitted on the same units" : "; OLS’s are the test’s own"}.
             {" "}First stage: F({d.first.df1}, {d.first.df2}) = {fn(d.first.F, 2)}{weak ? ", under 10: the instruments are weak, and 2SLS is biased toward OLS with tests that reject too often" : ""}.
             {" "}Endogeneity test (the first-stage residual added to OLS): F = {fn(d.endog.F, 2)}, p {fp(d.endog.p)}; a small p says OLS and 2SLS differ by more than chance.
             {d.ar ? ` Anderson–Rubin test that the instrumented variable’s coefficient is 0, which holds however weak the instruments are: F(${d.ar.df1}, ${d.ar.df2}) = ${fn(d.ar.F, 2)}, p ${fp(d.ar.p)}${

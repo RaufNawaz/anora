@@ -862,6 +862,24 @@ def test_iv_refit_puts_the_instruments_in_the_first_stage(built, se):
     assert r["terms"][0]["endogenous"] and not r["terms"][1]["endogenous"] and r["sargan"]["df"] == 1
     assert r["first"]["F"] == pytest.approx(f["first"]["F"]) and [z["key"] for z in r["first"]["z"]] == ["population", "b"]
     assert r["terms"][0]["b_ols"] == pytest.approx(float(more._refit(ctx, s)[3][1]), rel=1e-12) and r["n"] == r["n_test"]
+    real = more.cj_data
+
+    def short(ctx_, spec, u):                          # an instrument missing at the first unit
+        d = real(ctx_, spec, u)
+        if len(spec["c"]) == len(s["c"]):
+            return d
+        cut = (lambda a: None if a is None else np.asarray(a)[1:])
+        return {**d, "n": d["n"] - 1, "X": [np.asarray(c)[1:d["n"]] for c in d["X"]], "y": cut(d["y"]), "cl": cut(d["cl"]),
+                "idx": cut(d["idx"])}
+    more.cj_data = short
+    try:
+        rs = more.iv_of(ctx, {"id": "i", "spec": s}, 0, ["population", "b"])
+    finally:
+        more.cj_data = real
+    import statsmodels.api as sm
+    o = sm.OLS(np.asarray(cj["y"])[1:], X[1:, :3]).fit()
+    assert rs["n"] == r["n"] - 1 and rs["n_test"] == r["n"]
+    assert rs["terms"][0]["b_ols"] == pytest.approx(o.params[1], rel=1e-10) != r["terms"][0]["b_ols"]
     for x, z, why in ((1, ["b"], "x:"), (0, [], "z:"), (0, ["lights"], "twice"), (0, ["nope"], "unknown variable")):
         with pytest.raises(ValueError, match=why):
             more.iv_of(ctx, {"id": "i", "spec": s}, x, z)

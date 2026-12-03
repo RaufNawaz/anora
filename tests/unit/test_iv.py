@@ -85,3 +85,17 @@ def test_refusals(data):
     y, X, _, _ = data
     with pytest.raises(ValueError, match="collinear"):
         fit_2sls(y, X, 1, X[:, [2]])
+    with pytest.raises(ValueError, match="exactly"):
+        fit_2sls(y, X, 1, X[:, [1]] * 2 + 1)
+
+
+def test_anderson_rubin_df_is_the_reduced_forms(data):
+    """With three instruments the AR F has n - (columns of Z) degrees of freedom, as statsmodels' F test of the
+    reduced form (and ivreg2's N - L)."""
+    y, X, Zx, _ = data
+    Z3 = np.column_stack([Zx, Zx[:, 0] * Zx[:, 1]])
+    r = fit_2sls(y, X, 1, Z3, se="classical")
+    Z = np.column_stack([X[:, [0, 2]], Z3])
+    ft = sm.OLS(y, Z).fit().f_test(np.eye(5)[2:])
+    assert r["ar"]["df2"] == len(y) - 5 and r["ar"]["F"] == pytest.approx(float(ft.fvalue), rel=1e-10)
+    assert r["ar"]["p"] == pytest.approx(float(ft.pvalue), rel=1e-10)
