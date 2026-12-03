@@ -831,9 +831,10 @@ export function NegBinPart(props: { e: Entry; label: (key: string) => string }) 
   );
 }
 
-/** An OLS test refitted as a spatial lag model (GET /api/analyses/{id}/lag; spreg's GM_Lag). */
 /** A total or its part with its delta-method standard error, or — when there is none (over 3,000 units). */
 const withSe = (v: number | null, se: number | null) => v === null ? "—" : `${fn(v, 3)} (${fn(se, 3)})`;
+
+/** An OLS test refitted as a spatial lag model (GET /api/analyses/{id}/lag; spreg's GM_Lag). */
 
 export function SpatialLagPart(props: { e: Entry; label: (key: string) => string }) {
   const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
@@ -903,7 +904,7 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
         {d.clustered ? ", not clustered as the test’s are" : ""}. In a lag model b is the association with the neighbours’
         outcomes held fixed; b / (1 − ρ) averages it with the feedback through them counted (LeSage and Pace’s total), split
         into the part at the unit’s own outcome and the part through its neighbours’ (their direct and indirect, from the trace of
-        (I − ρW)⁻¹ as spreg’s “full”; — over 3,000 units), each with its delta-method standard error (as Stata’s spregress postestimation gives){d.isolates > 0 ? "; the total averages (I − ρW)⁻¹ b over the units, which the units without neighbours bring below b / (1 − ρ), where spreg keeps b / (1 − ρ)" : ""}.
+        (I − ρW)⁻¹ as spreg’s “full”; — over 3,000 units), each with its delta-method standard error (Stata’s formula after spregress, on this fit’s estimates){d.isolates > 0 ? "; the total averages (I − ρW)⁻¹ b over the units, which the units without neighbours bring below b / (1 − ρ), where spreg keeps b / (1 − ρ)" : ""}.
         {err ? <> The spatial error model ({ml ? "by maximum likelihood, as spreg’s ML_Error" : d.robust ? "as spreg’s GM_Error_Het" : "as spreg’s GM_Error"}) keeps y = Xb but lets the residuals follow their neighbours’,
           {ml ? " with homoskedastic standard errors throughout."
             : d.robust ? " its standard errors robust to heteroskedasticity (Arraiz, Drukker, Kelejian and Prucha 2010), λ’s from its moments."

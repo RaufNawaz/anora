@@ -654,7 +654,7 @@ export interface SpatialLag {
   method: "gm" | "ml"; ll?: number; aic?: number; ak?: number; p_ak?: number;
   hac?: { cut: number; se: number[] | null; se_rho: number | null }[]; ll_ols?: number; aic_ols?: number;
   rho: number | null; se_rho: number | null; p_rho: number | null; lag_error?: string | null;
-  /** total, direct and indirect: with delta-method standard errors (se_*), as Stata's after spregress; null over 3,000 units (direct, indirect) or |ρ| ≥ 1. */
+  /** total, direct and indirect: with delta-method standard errors (se_*), Stata's formula after spregress on this fit; null over 3,000 units (direct, indirect) or |ρ| ≥ 1. */
   terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number | null; se: number | null; p: number | null; total: number | null;
     direct: number | null; indirect: number | null; se_total: number | null; se_direct: number | null; se_indirect: number | null;
     b_err?: number; se_err?: number; p_err?: number;

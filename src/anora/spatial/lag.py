@@ -223,39 +223,6 @@ def resid_moran(e, nb: list[list[int]], perms: int = MORAN_PERMS, seed: int = 1)
     return {"I": i0, "p": (1 + min(hits, perms - hits)) / (perms + 1), "perms": perms}
 
 
-def mean_direct(nb: list[list[int]], rho: float) -> float | None:
-    """tr((I - rho W)^-1) / n, the average own-unit multiplier of a lag model (LeSage and Pace 2009; spreg's "full"
-    spat_impacts), with W row-standardised: the part of the average association b that sits at a unit's own
-    outcome, the rest of the total (mean_total) running through its neighbours'. None when |rho| >= 1 or there are
-    more than ML_MAX units (a dense n x n solve). For the Spatial Durbin model, tr((I - rho W)^-1 W) / n =
-    (mean_direct - 1) / rho, which holds with isolates too."""
-    from anora.spatial.ml import ML_MAX, _dense, _eigvals
-    n = len(nb)
-    if abs(rho) >= 1 or n > ML_MAX:
-        return None
-    links = {(i, int(j)) for i, a in enumerate(nb) for j in a}
-    if all((j, i) in links for i, j in links):        # links both ways: W's eigenvalues (cached, real) give the trace
-        ev = _eigvals(tuple(tuple(int(j) for j in a) for a in nb))
-        return float(np.sum(1 / (1 - rho * ev)).real) / n
-    return float(np.trace(np.linalg.inv(np.eye(n) - rho * _dense(nb, n)))) / n     # knn: eigvals of a non-symmetric W is slower
-
-
-def mean_total(nb: list[list[int]], rho: float) -> tuple[float, float] | None:
-    """(mean((I - rho W)^-1 1), mean((I - rho W)^-1 W 1)): the average totals per unit of b and of theta, by a
-    sparse solve at any n. Without isolates both are 1 / (1 - rho), spreg's total; an isolate's zero row makes them
-    smaller (spreg keeps 1 / (1 - rho) and so overstates the part through neighbours). None when |rho| >= 1."""
-    from scipy.sparse.linalg import spsolve
-    n = len(nb)
-    if abs(rho) >= 1:
-        return None
-    r, c, w = _row_std(nb, n)
-    W = _sp.csr_matrix((w, (r, c)), shape=(n, n))
-    A = (_sp.identity(n, format="csc") - rho * W).tocsc()
-    w1 = np.asarray(W.sum(axis=1)).ravel()
-    s1, sw = spsolve(A, np.ones(n)), spsolve(A, w1)
-    return float(s1.mean()), float(sw.mean())
-
-
 def total_split(nb: list[list[int]], rho: float, b, V, theta=None) -> list[dict] | None:
     """Each term's average total in a lag model split into direct and indirect parts (LeSage and Pace 2009) with delta-method
     standard errors in (b, theta, rho), as Stata's estat impact: total = mean((I - rho W)^-1 (b 1 + theta W 1)),

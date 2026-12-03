@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from anora.spatial.lag import gm_error, gm_error_het, gm_lag
+from anora.spatial.lag import gm_error, gm_error_het, gm_lag, total_split
 from anora.spatial.ml import ML_MAX, _dense, hausman, ml_error, ml_lag, ml_sac
 
 REF = json.loads((Path(__file__).parent / "spreg_gm_lag.json").read_text())
@@ -120,13 +120,19 @@ def test_spatial_hausman_matches_spatialreg():
     assert hausman(y, X, REF["nb"], e)["stat"] == pytest.approx(d @ np.linalg.inv(Vo - np.asarray(e["V"])[:X.shape[1], :X.shape[1]]) @ d, rel=1e-6)
 
 
-def test_mean_direct_matches_spreg_full_impacts():
-    from anora.spatial.lag import mean_direct
+def mult(nb, rho, theta=False):
+    """total_split's multiplier of b (or of theta): the split of a coefficient of 1."""
+    r = total_split(nb, rho, [0.0 if theta else 1.0], np.zeros((3, 3) if theta else (2, 2)), theta=[1.0] if theta else None)
+    return None if r is None else r[0]
+
+
+def test_direct_matches_spreg_full_impacts():
+    """The direct multiplier tr((I - rho W)^-1) / n as spreg's "full" spat_impacts; spreg's total 1 / (1 - rho)
+    ignores the fixture's isolate (unit 7), so only direct is compared."""
     n = len(REF["y"])
     r = gm_lag(REF["y"], np.column_stack([np.ones(n), np.array(REF["X"])]), REF["nb"])
-    a = mean_direct(REF["nb"], r["rho"])
-    assert [a, 1 / (1 - r["rho"]) - a, 1 / (1 - r["rho"])] == pytest.approx(REF["impacts_full"], rel=1e-10)
-    assert mean_direct(REF["nb"], 1.0) is None
+    assert mult(REF["nb"], r["rho"])["direct"] == pytest.approx(REF["impacts_full"][0], rel=1e-10)
+    assert mult(REF["nb"], 1.0) is None
 
 
 @pytest.mark.parametrize(("key", "y"), [("lag_y", REF["y"]), ("error_y", REF["error"]["y"])])
@@ -166,17 +172,16 @@ def test_common_factor_matches_spreg(key):
 
 def test_totals_count_isolates():
     """The fixture's unit 7 has no neighbours: the average total is mean((I - rho W)^-1 1), below 1 / (1 - rho)."""
-    from anora.spatial.lag import mean_total
     from anora.spatial.ml import _dense
     n = len(REF["y"])
     Wd = _dense(REF["nb"], n)
     S = np.linalg.inv(np.eye(n) - 0.6 * Wd)
-    t1, tw = mean_total(REF["nb"], 0.6)
+    t1, tw = mult(REF["nb"], 0.6)["total"], mult(REF["nb"], 0.6, theta=True)["total"]
     assert t1 == pytest.approx(S.sum() / n, rel=1e-10) and tw == pytest.approx((S @ Wd).sum() / n, rel=1e-10)
     assert t1 < 1 / (1 - 0.6)
     nb = [[j for j in a if j != 7] for a in REF["nb"]]     # no link to or from an isolate: still unit 7 alone
     full = [a if a else [(i + 1) % n] for i, a in enumerate(nb)]
-    assert mean_total(full, 0.6)[0] == pytest.approx(1 / (1 - 0.6), rel=1e-10) and mean_total(full, 1.0) is None
+    assert mult(full, 0.6)["total"] == pytest.approx(1 / (1 - 0.6), rel=1e-10) and mult(full, 1.0) is None
 
 
 def test_residual_moran_folds_its_p():
@@ -236,11 +241,10 @@ def test_refusals():
 
 def test_a_link_listed_twice_counts_once():
     """The app removes duplicate links upstream; the library calls must agree when one slips through (review #14)."""
-    from anora.spatial.lag import mean_direct
     nb2 = [a + a[:1] for a in REF["nb"]]
     n = len(REF["y"])
     X = np.column_stack([np.ones(n), np.array(REF["X"])])
-    assert mean_direct(nb2, 0.4) == pytest.approx(mean_direct(REF["nb"], 0.4), rel=1e-12)
+    assert mult(nb2, 0.4)["direct"] == pytest.approx(mult(REF["nb"], 0.4)["direct"], rel=1e-12)
     e1, e2 = ml_error(REF["y"], X, REF["nb"]), ml_error(REF["y"], X, nb2)
     assert e2["lam"] == pytest.approx(e1["lam"], abs=1e-10)
     assert hausman(REF["y"], X, nb2, e2)["stat"] == pytest.approx(hausman(REF["y"], X, REF["nb"], e1)["stat"], rel=1e-6)

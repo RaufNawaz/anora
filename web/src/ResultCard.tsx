@@ -100,6 +100,8 @@ export default function ResultCard(props: {
   const s = e.spec;
   const v = props.vars;
   const label = (k: string) => v.variables.find((x) => x.key === k)?.label ?? k;
+  // the groupings that contain the test's unit, for the checks that work across them
+  const groups = Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }));
   const unit = v.units.find((u) => u.key === e.unit);
   const groupName = (g: string) => v.units.find((u) => u.key === g)?.name ?? g;
   const pois = s.model === "poisson";
@@ -216,7 +218,7 @@ export default function ResultCard(props: {
               <h3 id="cj-infl-title">Influence and prediction</h3>
               <DfbetaPart e={e} label={label} unit={unit} onKinds={props.onKinds} announce={props.announce} />
               <PredictivePart e={e}
-                groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />
+                groups={groups} />
             </section>
           )}
 
@@ -235,9 +237,9 @@ export default function ResultCard(props: {
               {e.spec.model === "ols" && <DominancePart e={e} label={label} />}
               {e.spec.model === "ols" && <QuantilePart e={e} label={label} />}
               {e.spec.model === "ols" && <RegimesPart e={e} label={label}
-                groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />}
+                groups={groups} />}
               {e.spec.model === "ols" && <MixedPart e={e} label={label}
-                groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />}
+                groups={groups} />}
               {e.spec.model === "ols" && e.spec.se.startsWith("cl_") && <WildBootPart e={e} label={label} />}
               {e.spec.model === "ols" && <PermutationPart e={e} label={label}
                 groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, name: v.units.find((z) => z.key === g)?.name ?? g }))} />}

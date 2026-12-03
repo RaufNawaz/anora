@@ -1,7 +1,7 @@
 """A linear model with a random intercept by group (a province or district), as Stata's mixed y x || group: and
 lme4's lmer(y ~ x + (1 | group)): y_gi = x_gi b + u_g + e_gi, u_g ~ N(0, s_u²), e_gi ~ N(0, s_e²). Fitted by REML
 (lme4's default, Stata's reml) or ML (Stata's default), the likelihood profiled over the one ratio t = s_u² / s_e²:
-for a given t, b is GLS and s_e² has a closed form, so only t is searched (bounded, to the end). b's standard errors
+for a given t, b is GLS and s_e² has a closed form, so only t is searched (on log t, to the end). b's standard errors
 are model-based, s_e² (X' V^-1 X)^-1, as both report them. ICC = s_u² / (s_u² + s_e²), the share of the residual
 variance that lies between groups. LR test against OLS: chibar2(01), half chi2(1)'s tail since s_u² >= 0, as
 Stata's "LR test vs. linear model" (by REML, both likelihoods REML, as Stata). robust: b's covariance clustered by
@@ -55,17 +55,17 @@ def fit_mixed(y, X, groups, reml: bool = True, robust: bool = False) -> dict:
     if np.linalg.matrix_rank(X) < p:
         raise ValueError("the variables are collinear")
     sizes = np.bincount(g, minlength=G).astype(np.float64)
-    # t = s_u² / s_e² searched as w = t / (1 + t) in [0, 1): bounded, and w = 0 is OLS
-    f = lambda w: _profile(w / (1 - w), X, y, g, sizes, reml)[0]
-    ws = np.linspace(0, 0.999, 64)
-    i = int(np.argmin([f(w) for w in ws]))
-    lo, hi = ws[max(i - 1, 0)], ws[i + 1] if i + 1 < len(ws) else 1 - 1e-10
-    w = float(minimize_scalar(f, bounds=(lo, hi), method="bounded", options={"xatol": 1e-14}).x)
-    if f(0.0) <= f(w):                                 # the boundary: no variance between groups
-        w = 0.0
-    t = w / (1 - w)
-    dev, b, s2, A = _profile(t, X, y, g, sizes, reml)
+    # t = s_u² / s_e² searched on log t (a grid over e^-20..e^20, then a bounded search between the grid points
+    # around its minimum): t is then found to a relative 1e-12 even when nearly all the variance is between groups;
+    # t = 0 (OLS) is compared separately, the boundary the log cannot reach
+    f = lambda lt: _profile(np.exp(lt), X, y, g, sizes, reml)[0]
+    ls = np.linspace(-20, 20, 81)
+    i = int(np.argmin([f(v) for v in ls]))
+    lt = float(minimize_scalar(f, bounds=(ls[max(i - 1, 0)], ls[min(i + 1, len(ls) - 1)]), method="bounded",
+                               options={"xatol": 1e-12}).x)
     dev0 = _profile(0.0, X, y, g, sizes, reml)[0]
+    t = 0.0 if dev0 <= f(lt) else float(np.exp(lt))
+    dev, b, s2, A = _profile(t, X, y, g, sizes, reml)
     Ai = np.linalg.inv(A)
     if robust:                                         # each group's score in b, s_e² factored out (it cancels)
         a = t / (1 + t * sizes)

@@ -13,12 +13,12 @@ CASES = json.loads((Path(__file__).parent / "stata_mixed.json").read_text())["ca
 @pytest.mark.parametrize("case", range(len(CASES)))
 @pytest.mark.parametrize("m", ["ml", "reml"])
 def test_mixed_matches_stata(case, m):
-    """The log likelihood to 1e-9 (anora's is never lower: Stata stops its search earlier), the LR test against OLS
+    """The log likelihood to 1e-9 (anora's never lower but for rounding: Stata stops its search earlier), the LR test against OLS
     exactly, and b, its standard errors and the two standard deviations to Stata's convergence, about 1e-6."""
     c = CASES[case]
     st = c[m]
     r = fit_mixed(c["y"], c["X"], c["g"], reml=m == "reml")
-    assert r["ll"] == pytest.approx(st["ll"], abs=1e-9) and r["ll"] >= st["ll"]
+    assert r["ll"] == pytest.approx(st["ll"], abs=1e-9) and r["ll"] >= st["ll"] - 1e-12 * abs(st["ll"])
     assert r["lr"] == pytest.approx(st["chi2_c"], rel=1e-8) and r["p_lr"] == pytest.approx(st["p_c"], rel=1e-6)
     assert [*r["b"][1:], r["b"][0]] == pytest.approx(st["b"][:3], rel=1e-5, abs=1e-6)
     assert [*r["se"][1:], r["se"][0]] == pytest.approx(st["se"][:3], rel=1e-5, abs=1e-6)

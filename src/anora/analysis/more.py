@@ -178,10 +178,11 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     fixed effects; with them its instruments include the dummies' lags, which spreg's slx_vars leaves out): rho,
     each term's b and theta, and its total, or why it failed, with the common factor test that theta = -rho b
     (spreg's cfh_test; None with fixed effects, where the error model would also need the dummies' lags). total:
-    the average of (I - rho W)^-1 (b 1 + theta W 1) (anora.spatial.lag.mean_total), b / (1 - rho) without
+    the average of (I - rho W)^-1 (b 1 + theta W 1) (anora.spatial.lag.total_split), b / (1 - rho) without
     isolates. direct and indirect: the total split into the unit's own and through its neighbours (LeSage and
     Pace 2009, from tr((I - rho W)^-1); spreg's "full"; None over ML_MAX units), the Durbin's with theta's share; each with a delta-method standard error in
-    se_total, se_direct, se_indirect (anora.spatial.lag.total_split; as Stata's after spregress).
+    se_total, se_direct, se_indirect (anora.spatial.lag.total_split; Stata's formula after spregress,
+    on these fits' estimates: with an isolate Stata's GS2SLS also instruments with W 1, spreg's and these do not).
     sdem: the Spatial Durbin error model, the error model with the same W x added (spatialreg's errorsarlm with
     Durbin = TRUE, spreg's GM_Error or ML_Error with slx_lags=1): lambda, b and theta, no feedback, so b is the own
     unit's association and theta the neighbours'.
@@ -225,7 +226,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         Vl = np.asarray(r["V"])
         moran["lag"] = resid_moran(yv - rho * _lag(Wr, yv) - X @ np.asarray(r["b"]), nbw["nb"])
         ix = [*range(1, nt + 1), k]                     # the terms' b, then rho
-        imp = total_split(nbw["nb"], rho, r["b"][1:nt + 1], Vl[np.ix_(ix, ix)]) or [{}] * nt
+        imp = total_split(nbw["nb"], rho, r["b"][1:nt + 1], Vl[np.ix_(ix, ix)]) or [dict.fromkeys(SPLIT_KEYS)] * nt
         for j, row in enumerate(rows, start=1):
             row.update(b=r["b"][j], se=float(np.sqrt(max(Vl[j, j], 0.0))), p=r["p"][j], **imp[j - 1])
     try:
@@ -272,12 +273,11 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
              "theta": rd["b"][k + j - 1], "se_theta": float(np.sqrt(max(Vd[k + j - 1, k + j - 1], 0.0))),
              "p_theta": rd["p"][k + j - 1], **dict.fromkeys(SPLIT_KEYS)}
             for j in range(1, nt + 1)]}
-        ix = [*range(1, nt + 1), *range(k, k + nt), kd]   # b, theta, rho
+        ix = [*range(1, nt + 1), *range(k, k + nt), kd]   # b, theta, rho (also the common factor test's)
         for t, m in zip(sdm["terms"], total_split(nbw["nb"], rd["rho"], rd["b"][1:nt + 1], Vd[np.ix_(ix, ix)],
-                                              theta=rd["b"][k:k + nt]) or [{}] * nt, strict=True):
+                                              theta=rd["b"][k:k + nt]) or [dict.fromkeys(SPLIT_KEYS)] * nt, strict=True):
             t.update(m)
         if k == 1 + nt:                                # no fixed effects: the common factor test is the error model's
-            ix = [*range(1, nt + 1), *range(k, k + nt), kd]      # b, theta, rho
             cf, p_cf = common_factor(rd["b"][1:nt + 1], rd["b"][k:k + nt], rd["rho"], Vd[np.ix_(ix, ix)])
             sdm.update(comfac=cf, p_comfac=p_cf)
         else:
