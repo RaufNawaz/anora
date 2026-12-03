@@ -1186,7 +1186,7 @@ export function DfbetaPart(props: { e: Entry; label: (key: string) => string }) 
           </div>
           <p className="note">DFBETAS (Belsley, Kuh and Welsch 1980; as Stata’s dfbeta and R’s dfbetas): how many standard errors the coefficient of {name},
             {" "}{fn(d.b, 3)}, moves when one unit is left out, with every other regressor kept. {count(d.over)} of {count(d.n)} units pass the usual
-            {" "}2/√n = {fn(d.cut, 3)}{d.none > 0 ? `; ${count(d.none)} alone in their fixed-effect group move nothing and have none` : ""}. A large value
+            {" "}2/√n = {fn(d.cut, 3)}{d.none > 0 ? `; ${count(d.none)} with leverage 1 (alone in a fixed-effect group or a dummy) have none: nothing else can fit them` : ""}. A large value
             {" "}marks a unit to look at, not one to drop. Not logged.</p>
         </>
       )}
@@ -1510,7 +1510,7 @@ export function SplinePart(props: { e: Entry; label: (key: string) => string }) 
           <PredictionPlot d={{ rows: d.rows }} ref_={d.rows.map((r) => r.linear)} xName={name}
             yName={pois ? "Ratio to the median" : "Difference from the median"} />
           <p className="note">{name} as a restricted cubic spline with {d.knots.length} knots (at {d.knots.map((v) => fn(v, 3)).join(", ")}; Harrell’s
-            quantiles, as rms’s rcs and Stata’s mkspline), every other term as in the test. That the relation is a straight line: {stat(d.nonlinear)};
+            recommended quantiles; rms’s rcs moves the outer ones in samples under 100 or with many ties), every other term as in the test. That the relation is a straight line: {stat(d.nonlinear)};
             {" "}that there is none: {stat(d.overall)}, under the test’s own standard errors. The solid curve is the spline
             {pois ? " (as a ratio of expected counts)" : ""} relative to the median, {fn(d.median, 3)}, with a 95% band; the dashed line is the test’s
             {" "}straight line. A small p for the first says the straight line misses a bend; a large one does not show the line is right. Not logged.</p>
@@ -1550,15 +1550,15 @@ export function EquivalencePart(props: { e: Entry; label: (key: string) => strin
         </select>
         <span>within</span>
         <select className="cj-tf" value={std} aria-label="Smallest association of interest" disabled={busy} onChange={(ev) => { setStd(Number(ev.target.value)); reset(); }}>
-          {[0.05, 0.1, 0.2].map((v) => <option key={v} value={v}>±{v} SD {pois ? "of the log mean" : "of the outcome"} per SD</option>)}
+          {[0.05, 0.1, 0.2].map((v) => <option key={v} value={v}>±{v} {pois ? "on the log of the expected count" : "SD of the outcome"} per SD</option>)}
         </select>
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Testing…" : "Equivalence test (TOST)"}</button>
       </div>
       {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && !error && (
         <p className="note">Two one-sided tests (Schuirmann 1987; Lakens 2017) that the coefficient of {name}, {fn(d.est, 3)} (se {fn(d.se, 3)}),
-          lies between −{fn(d.bound, 3)} and {fn(d.bound, 3)}{d.std != null ? ` (±${d.std} SD ${pois ? "of the log mean" : "of the outcome"} per SD of ${name})` : ""}, under
-          the test’s own standard errors: p {fp(d.p_lower)} that it is not below −{fn(d.bound, 3)}, p {fp(d.p_upper)} that it is not above {fn(d.bound, 3)};
+          lies between −{fn(d.bound, 3)} and {fn(d.bound, 3)}{d.std != null ? ` (±${d.std} ${pois ? "on the log of the expected count" : "SD of the outcome"} per SD of ${name})` : ""}, under
+          the test’s own standard errors: p {fp(d.p_lower)} against its being at or below −{fn(d.bound, 3)}, p {fp(d.p_upper)} against its being at or above {fn(d.bound, 3)};
           {d.p == null ? " no p: too few degrees of freedom." : ` the equivalence p is the larger, ${fp(d.p)}. 90% interval ${fn(d.lo, 3)} to ${fn(d.hi, 3)}${inside
             ? ", inside the bounds: an association this large or larger is rejected at 5%."
             : ", not inside the bounds: the data do not rule out an association this large."}`}

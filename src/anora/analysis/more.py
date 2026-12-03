@@ -1247,8 +1247,8 @@ SPLINE_POINTS = 50
 
 
 def spline_of(ctx: Context, e: dict, x: int = 0, knots: int = 4) -> dict:
-    """Test e refitted with its x-th explanatory variable as a restricted cubic spline (anora.stats.spline; rms's
-    rcs, Stata's mkspline ..., cubic) with knots at Harrell's quantiles in the sample, every other term as in the
+    """Test e refitted with its x-th explanatory variable as a restricted cubic spline (anora.stats.spline, the
+    basis of rms's rcs) with knots at Harrell's recommended quantiles in the sample (knots_for), every other term as in the
     test: Wald tests under the test's own covariance that the k - 2 nonlinear terms are all 0 (the relation is
     linear: rms's anova "Nonlinear") and that every spline term is (no association), F after OLS, chi2 after
     Poisson; and the fitted curve relative to the variable's median (for Poisson, the ratio of expected counts)

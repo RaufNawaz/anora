@@ -6,7 +6,9 @@ rcs; Stata's mkspline, cubic): with knots t_1 < ... < t_k the variable itself an
 
 cubic between the knots and linear beyond the outer two, so the fit is linear in v exactly when the k - 2
 terms' coefficients are all 0. The same space as R's splines::ns(v, knots = t_2..t_{k-1}, Boundary.knots =
-c(t_1, t_k)) with v. Knots at Harrell's recommended quantiles (Regression Modeling Strategies, table 2.3), type 7.
+c(t_1, t_k)) with v. Knots at Harrell's recommended quantiles (Regression Modeling Strategies, table 2.3), type 7; rms's rcs places
+them so too except in samples under 100 or with heavily tied ends (Hmisc's rcspline.eval moves the outer knots),
+so its knots, and with them the curve, can differ there.
 """
 from __future__ import annotations
 
