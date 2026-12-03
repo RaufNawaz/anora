@@ -783,11 +783,11 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
       .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); });
   };
   const wardSeq = useRef(0);                         // only the latest request's answer is shown
-  const runWard = (k?: number, ks = keys, method: "ward" | "skater" = "ward") => {
-    last.current = () => runWard(k, ks, method);
+  const runWard = (k?: number, ks = keys, method: "ward" | "skater" = "ward", minSize = 1) => {
+    last.current = () => runWard(k, ks, method, minSize);
     setError(null);
     const unit = props.unit, me = ++wardSeq.current;
-    api.clusters(unit, ks, k, method).then((r) => { if (unit === at.current && me === wardSeq.current) setWd(r); })
+    api.clusters(unit, ks, k, method, minSize).then((r) => { if (unit === at.current && me === wardSeq.current) setWd(r); })
       .catch((e) => { if (unit === at.current && me === wardSeq.current) setError(capitalise((e as Error).message)); });
   };
   if (props.vars.length < 2) return null;
@@ -832,7 +832,7 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
         </div>
       )}
       {sc && <ScaleTable d={sc} />}
-      {wd && <WardTable d={wd} u={props.u} onK={(k) => runWard(k, wd.keys.map((x) => x.key), wd.method)} onKinds={props.onKinds} announce={props.announce} />}
+      {wd && <WardTable d={wd} u={props.u} onK={(k, min = wd.min_size) => runWard(k, wd.keys.map((x) => x.key), wd.method, min)} onKinds={props.onKinds} announce={props.announce} />}
     </section>
   );
 }
@@ -855,7 +855,7 @@ function wardKinds(d: WardClusters, u: CjUnit): KindsMap {
 }
 
 /** Ward's clusters of the picked variables (GET /api/explore/clusters): how many, each one's means, the map. */
-function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => void; onKinds?: (k: KindsMap) => void;
+function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undefined, min?: number) => void; onKinds?: (k: KindsMap) => void;
   announce: (t: string) => void }) {
   const { d, u } = props;
   const best = d.calinski.reduce((b, r) => ((r.f ?? -1) > (b.f ?? -1) ? r : b), d.calinski[0]!);
@@ -878,6 +878,12 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => voi
         <select id="ex-ward-k" value={d.k} onChange={(e) => props.onK(Number(e.target.value))}>
           {d.calinski.map((r) => <option key={r.k} value={r.k}>{`${r.k}: pseudo-F ${r.f == null ? "—" : fn(r.f, 1)}, R² ${fn(r.r2, 2)}${r.k === best.k ? " (highest F)" : ""}`}</option>)}
         </select>
+        {d.method === "skater" && <>
+          <label htmlFor="ex-ward-min">Smallest region</label>
+          {/* a new least size re-cuts the tree, so the number of regions goes back to the highest pseudo-F */}
+          <select id="ex-ward-min" value={d.min_size} onChange={(e) => props.onK(undefined, Number(e.target.value))}>
+            {[1, 2, 3, 5, 10, 20, 50].filter((m) => m === 1 || 2 * m <= d.n).map((m) => <option key={m} value={m}>{m === 1 ? "Any size" : `${m} ${d.units}`}</option>)}
+          </select></>}
       </div>
       <table className="cj-table">
         <caption className="note">{count(d.n)} {d.units} with every variable{d.missing ? ` (${count(d.missing)} lacking one left out)` : ""} in {d.k}

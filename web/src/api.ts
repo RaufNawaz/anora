@@ -386,8 +386,8 @@ export const api = {
     get<Neighbours>(`/api/explore/weights?${new URLSearchParams({ unit, weights, k: String(k) })}`),
   oaxaca: (q: { unit: string; y: string; by: string; x: string[] }) =>
     get<Oaxaca>(`/api/explore/oaxaca?${new URLSearchParams({ unit: q.unit, y: q.y, by: q.by, x: q.x.join(",") })}`),
-  clusters: (unit: string, keys: string[], k?: number, method: "ward" | "skater" = "ward") =>
-    get<WardClusters>(`/api/explore/clusters?${new URLSearchParams({ unit, keys: keys.join(","), method, ...(k ? { k: String(k) } : {}) })}`),
+  clusters: (unit: string, keys: string[], k?: number, method: "ward" | "skater" = "ward", minSize = 1) =>
+    get<WardClusters>(`/api/explore/clusters?${new URLSearchParams({ unit, keys: keys.join(","), method, min_size: String(minSize), ...(k ? { k: String(k) } : {}) })}`),
   scale: (unit: string, keys: string[]) => get<Scale>(`/api/explore/scale?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`),
   byGroup: (q: { unit: string; x: string; tf: string; group: string }) => get<ByGroup>(`/api/explore/bygroup?${new URLSearchParams(q)}`),
