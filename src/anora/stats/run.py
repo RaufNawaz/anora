@@ -82,6 +82,7 @@ def _slice16(s: str, n: int) -> str:
 
 
 def _len16(s: str) -> int:
+    """s.length: the number of UTF-16 code units (an astral character counts 2)."""
     return len(s.encode("utf-16-le", "surrogatepass")) // 2
 
 
@@ -137,8 +138,9 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
     if "error" in d:
         return {"unit": u, "error": d["error"]}
     pois = spec["model"] == "poisson"
-    cls = not pois and spec.get("se") == "classical"
+    cls = not pois and spec.get("se") == "classical"  # cls: report Vc (classical) rather than Vr (robust)
     F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"]) if pois else fit_ols(d["X"], d["y"], d["n"], d["cl"])
+    # One entry per named column of X, in X's order: [const, x..., c...]; FE dummies follow, unnamed.
     tv = (
         [{"key": None, "tf": "none", "role": "const"}]
         + [{**v, "role": "x"} for v in spec["x"]]
@@ -147,7 +149,7 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
     if "error" in F:
         if F["error"] == "collinear":
             fe = _js_string(spec.get("fe", _UNDEFINED))
-            if F["col"] >= len(tv):
+            if F["col"] >= len(tv):  # the offending column is a fixed-effect dummy
                 fes, fe = ctx.group_label(fe, True), ctx.group_label(fe)
                 msg = (
                     f"A regressor does not vary within {fes} at {ctx.unit1[u]} level (or one {fe} decides "
@@ -171,11 +173,12 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
         return {"unit": u, "error": msg}
 
     n, k = d["n"], d["k"]
-    df = math.inf if pois else F["dfP"]
-    few = n - k < ctx.min_df
-    q = None if few else crit(df)
+    df = math.inf if pois else F["dfP"]  # Poisson: normal reference; OLS: n - k, or G - 1 when clustered
+    few = n - k < ctx.min_df  # too few residual df: coefficients shown, no p-values or intervals
+    q = None if few else crit(df)  # the two-sided 95% critical value for the intervals
 
     def P(t):
+        """The two-sided p of t at this fit's df; None when there are too few df."""
         return None if few else pval(t, df)
 
     # Conley SEs: the score is the residual for OLS and y - mu for Poisson.
@@ -183,13 +186,14 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
     cent = ctx.geometry[u].centroids
     C = [cent[int(f)] for f in d["idx"]]
     sc = (np.asarray(d["y"], dtype=np.float64) - F["fitted"]) if pois else F["resid"]
+    # The same small-sample factors as Vr without clusters: n/(n-1) for Poisson, n/(n-k) (HC1) for OLS.
     VK = conley(F["XtXi"], d["X"], sc, C, n, cuts, n / (n - 1) if pois else n / (n - k), ctx.km)
     pl = None if few else placebo(ctx, spec, u, d, F, pois, cls)
 
     terms = []
     for j, v in enumerate(tv):
         b = F["beta"][j]
-        plj = pl[j - 1] if pl is not None and v["role"] == "x" else None
+        plj = pl[j - 1] if pl is not None and v["role"] == "x" else None  # pl has one entry per x, X col 1+
         seR = _sqrt(F["Vr"][j][j])
         seC = _sqrt(F["Vc"][j][j])
         seK = [_sqrt(V[j][j]) if V is not None else None for V in VK]
@@ -201,6 +205,7 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
             pH = None
         else:
             pp = plj.get("p") if plj is not None else None
+            # A missing p counts as 0, so it never raises the maximum.
             pH = _js_max(pS, *[0 if x is None else x for x in pK], 0 if pp is None else pp)
         sign = v.get("sign")
         terms.append({
@@ -228,12 +233,14 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
     # Joint Wald test of every non-intercept named coefficient (not the fixed effects).
     kq = len(terms) - 1
     Vsrc = F["Vc"] if cls else F["Vr"]
-    Vq = [r[1:kq + 1] for r in Vsrc[1:kq + 1]]
+    Vq = [r[1:kq + 1] for r in Vsrc[1:kq + 1]]  # the block of V for X columns 1..kq (x and c)
     G = F["G"]
+    # A cluster-robust V has rank at most G - 1, so with more restrictions than that it is singular.
     Vi = None if G is not None and kq > G - 1 else inv_small(Vq)
     bq = F["beta"][1:kq + 1]
     wald = None
     if Vi is not None and not few:
+        # W = b' V^-1 b; chi2(kq) for Poisson, W/kq ~ F(kq, df) for OLS.
         W = 0.0
         for a, ba in enumerate(bq):
             t = 0.0
@@ -269,6 +276,7 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
         out.update({"r2": F["r2"], "adj": F["adj"], "df": F["df"]})
         if G is not None:
             out["dfP"] = df
+    # Moran's I of the residuals: OLS passes its design (analytic Cliff-Ord moments), Poisson None (permutations).
     out["moran"] = moran_of(ctx, spec, u, d["idx"], F["resid"], None if pois else {"cols": d["X"], "XtXi": F["XtXi"]})
     if few and out["moran"]:
         out["moran"] = {**out["moran"], "z": None, "p": None}
@@ -285,6 +293,7 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
 def _json(v) -> str:
     """JSON.stringify of the hypothesis list (undefined inside an array is null)."""
     def clean(x):
+        """undefined becomes null in a list and is dropped from an object, as JSON.stringify does."""
         if x is _UNDEFINED:
             return None
         if isinstance(x, list):
@@ -347,9 +356,10 @@ def bh(log: list[dict]) -> dict:
                         first[k] = head_p(t)
     H = list(first.items())
     m = len(H)
-    o = sorted(range(m), key=lambda i: H[i][1])
+    o = sorted(range(m), key=lambda i: H[i][1])  # ranks by p, ascending; ties keep log order
     adj: dict[str, float] = {}
     run = 1
+    # Step-up: adjusted p_(r) = min over s >= r of p_(s) m / s, capped at 1 (run starts at 1).
     for r in range(m - 1, -1, -1):
         run = min(run, (H[o[r]][1] * m) / (r + 1))
         adj[H[o[r]][0]] = run
@@ -441,6 +451,6 @@ def valid_spec(ctx: Context, s, lenient: bool = False) -> str | None:
     if not _is_integer(mperms) or mperms < 99 or mperms > 9999:
         return "mperms must be a whole number, 99 to 9,999"
     seed = _get(s, "seed")
-    if not _is_integer(seed) or seed < 0 or seed > 4294967295:
+    if not _is_integer(seed) or seed < 0 or seed > 4294967295:  # mulberry32 takes a 32-bit unsigned seed
         return "seed must be a whole number"
     return None

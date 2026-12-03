@@ -16,7 +16,7 @@ import math
 
 import numpy as np
 
-KM = (6371.0088 * math.pi) / 180
+KM = (6371.0088 * math.pi) / 180  # km per degree of arc on the IUGG mean Earth radius
 
 _BLOCK = 2_000_000  # pairs per block of the distance matrix
 
@@ -37,7 +37,7 @@ def conley(B, X, u, C, n: int, cuts, fac: float, km: float = KM) -> list:
     nc = len(cuts)
     cmax = max(cuts)
     uu = np.asarray(u, dtype=np.float64)[:n]
-    G = np.empty((n, k), dtype=np.float64)
+    G = np.empty((n, k), dtype=np.float64)  # row i is the score g_i = u_i x_i
     for q in range(k):
         G[:, q] = np.asarray(X[q], dtype=np.float64)[:n] * uu
     M = [np.zeros((k, k), dtype=np.float64) for _ in cuts]
@@ -48,15 +48,15 @@ def conley(B, X, u, C, n: int, cuts, fac: float, km: float = KM) -> list:
     worst = max((abs(C[i][1]) for i in range(n)), default=0.0)
     if math.cos(math.radians(worst)) < cl / 1.1:
         cl = max(math.cos(math.radians(min(worst, 89.9))), 1e-9)
-    cell = (1.1 * cmax) / km
+    cell = (1.1 * cmax) / km  # cell side in degrees; the 1.1 is slack over the largest cutoff
     lon = np.array([C[i][0] for i in range(n)], dtype=np.float64)
     lat = np.array([C[i][1] for i in range(n)], dtype=np.float64)
     gx = [math.floor((C[i][0] * cl) / cell) for i in range(n)]
     gy = [math.floor(C[i][1] / cell) for i in range(n)]
-    grid: dict[tuple[int, int], list[int]] = {}
+    grid: dict[tuple[int, int], list[int]] = {}  # (gx, gy) -> units in that cell, in index order
     for i in range(n):
         grid.setdefault((gx[i], gy[i]), []).append(i)
-    rad = math.pi / 360
+    rad = math.pi / 360  # (lat_i + lat_j) * pi/360 is the pair's mean latitude in radians
     # A unit's own g_i enters M only where it is non-zero (the viewer's `if (!ga) continue`).
     live = (G != 0) & ~np.isnan(G)
     for (cx, cy), members in grid.items():
@@ -68,7 +68,7 @@ def conley(B, X, u, C, n: int, cuts, fac: float, km: float = KM) -> list:
                     J.extend(lst)
         J = np.asarray(J, dtype=np.int64)
         xj, yj, Gj = lon[J], lat[J], G[J]
-        step = max(1, _BLOCK // len(J))
+        step = max(1, _BLOCK // len(J))  # rows of I per block, so a block's matrices stay near _BLOCK
         for s0 in range(0, len(members), step):
             I = np.asarray(members[s0 : s0 + step], dtype=np.int64)
             xi = lon[I][:, None]
@@ -81,7 +81,7 @@ def conley(B, X, u, C, n: int, cuts, fac: float, km: float = KM) -> list:
             for c in range(nc):
                 # d >= cmax and d >= cuts[c] are skipped; cuts[c] <= cmax, so one test covers both.
                 W = np.where(~(d >= cuts[c]), 1 - d / cuts[c], 0.0)
-                S = W @ Gj
+                S = W @ Gj  # S[i] = sum_j K(d_ij) g_j, the pair i = j included at weight 1
                 for a in range(k):
                     m = Li[:, a]
                     if m.any():
@@ -89,6 +89,7 @@ def conley(B, X, u, C, n: int, cuts, fac: float, km: float = KM) -> list:
     out = []
     for Mc in M:
         Ml = Mc.tolist()
+        # M is symmetric in exact arithmetic; averaging removes the rounding asymmetry of the block sums.
         for a in range(k):
             for b in range(a + 1, k):
                 Ml[a][b] = Ml[b][a] = (Ml[a][b] + Ml[b][a]) / 2

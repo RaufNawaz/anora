@@ -34,6 +34,7 @@ def _view(c) -> np.ndarray:
 
 
 def _f64(c) -> np.ndarray:
+    """A float64 copy, so the caller's column is never modified in place."""
     return np.array(c, dtype=np.float64)
 
 
@@ -58,6 +59,7 @@ def _min(vals):
 
 
 def _reflect(h, j, x):
+    """Apply the Householder reflection h = (v, v'v) to x[j:] in place: x -= 2 v (v'x) / (v'v)."""
     if h is None:
         return
     v, vv = h
@@ -79,6 +81,7 @@ def qr_factor(cols, n):
         a = A[j][:n]
         s = _seqsum(a * a)
         r = math.sqrt(s) if s >= 0 else math.nan
+        # A zero or NaN column keeps scale 1, so the zero pivot is caught later rather than divided by.
         sc[j] = r if (r and not math.isnan(r)) else 1.0
         A[j][:n] /= sc[j]
     for j in range(k):
@@ -88,6 +91,7 @@ def qr_factor(cols, n):
         h = None
         if nrm > 0:
             v = a[j:].copy()
+            # v = a - alpha e1 with alpha of the opposite sign to a[j], which avoids cancellation.
             v[0] -= -nrm if a[j] > 0 else nrm
             vv = _seqsum(v * v)
             if vv > 0:
@@ -95,9 +99,11 @@ def qr_factor(cols, n):
         H.append(h)
         for l in range(j, k):
             _reflect(h, j, A[l])
+    # R[j][l]: row j, column l, read off the upper triangle of the reflected columns A[l].
     R = [[float(A[l][j]) if l >= j else 0 for l in range(k)] for j in range(k)]
 
     def qty(y):
+        """Q'y, by replaying the stored reflections on a copy of y."""
         x = _f64(y)
         for j, h in enumerate(H):
             _reflect(h, j, x)
@@ -128,6 +134,7 @@ def _qr_lapack(cols, n, y=None):
 
 
 def upper_inv(R):
+    """Inverse of an upper-triangular R by back substitution, row by row from the bottom."""
     k = len(R)
     if k > EXACT_K:
         Ra, X = np.array(R, dtype=np.float64), np.zeros((k, k))
@@ -185,12 +192,16 @@ def lsq(cols, y, n):
     k = F["k"]
     R = F["R"]
     d = [abs(R[j][j]) for j in range(k)]
+    # Columns have unit length, so a pivot under 1e-10 means the column is (numerically) in the span of
+    # those before it; `not (x > ...)` also catches NaN.
     bad = next((j for j, x in enumerate(d) if not (x > 1e-10)), -1)
     if bad >= 0:
         return {"error": "collinear", "col": bad}
     Ri = upper_inv(R)
     kappa = norm1(R) * norm1(Ri)
+    # 1e12 leaves about 4 significant digits of float64 in the coefficients; past it they are noise.
     if not (kappa < 1e12):
+        # The smallest pivot is the column most nearly a combination of the others.
         dm = _min(d)
         col = d.index(dm) if dm in d else -1
         return {"error": "collinear", "col": col, "kappa": kappa}
@@ -203,11 +214,13 @@ def lsq(cols, y, n):
     sc = F["sc"]
     beta = [0.0] * k
     XtXi = [[0.0] * k for _ in range(k)]
+    # beta = R^-1 Q'y on the scaled columns, then divided by each column's scale to undo it.
     for j in range(k):
         s = 0.0
         for l in range(j, k):
             s += Ri[j][l] * qy[l]
         beta[j] = s / sc[j]
+    # (X'X)^-1 = R^-1 R^-T, unscaled by sc[a] sc[b]; filled symmetrically from the upper triangle.
     for a in range(k):
         for b in range(a, k):
             s = 0.0
@@ -256,6 +269,7 @@ def cluster_sandwich(B, X, score, cl, n):
         return {"V": mm(mm(B, np.triu(M) + np.triu(M, 1).T), B), "G": len(S)}
     cols = [_view(c)[:n] for c in X]
     codes = list(cl[:n]) if not isinstance(cl, np.ndarray) else cl[:n].tolist()
+    # A dict keeps insertion order, as the JavaScript Map does: clusters in order of first appearance.
     members: dict = {}
     for i, c in enumerate(codes):
         members.setdefault(c, []).append(i)
@@ -278,6 +292,7 @@ def cluster_sandwich(B, X, score, cl, n):
 def inv_small(M):
     """Gauss-Jordan inverse with partial pivoting; None when a pivot is zero."""
     k = len(M)
+    # Augmented [M | I]; after elimination the right half is M^-1.
     A = [[float(x) for x in r] + [1.0 if i == j else 0.0 for j in range(k)] for i, r in enumerate(M)]
     for c in range(k):
         p = c

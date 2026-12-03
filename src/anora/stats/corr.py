@@ -46,9 +46,10 @@ def pct_ranks(vals) -> list[float | None]:
 
 
 def spearman(x, y) -> float:
+    """Spearman's rho: Pearson's r of the mid-ranks."""
     rx, ry = ranks(x), ranks(y)
     n = len(x)
-    mx = (n + 1) / 2
+    mx = (n + 1) / 2  # mid-ranks 1..n always average (n + 1) / 2, ties or not
     s = a = c = 0.0
     for i in range(n):
         s += (rx[i] - mx) * (ry[i] - mx)
@@ -76,6 +77,7 @@ def rank_of(vals, i: int) -> dict | None:
                 above += 1
             elif x < v:
                 below += 1
+    # pct: the share strictly below plus half the ties (v itself included), in percent.
     return {"rank": above + 1, "n": n, "pct": _js_round((100 * (below + (n - above - below) / 2)) / n)}
 
 
@@ -94,6 +96,7 @@ def _prep(a: list[float]) -> tuple[list[float], float]:
 
 
 def _dot_perm(a: list[float], b: list[float], p: list[int]) -> float:
+    """sum_i a[i] b[p[i]], left to right as the viewer sums it."""
     s = 0.0
     for i in range(len(a)):
         s += a[i] * b[p[i]]
@@ -136,6 +139,7 @@ def corr_perm(y, xs, R: int, seed: int) -> list[dict]:
         if not out:
             continue
         pa = np.array(p, dtype=np.intp)
+        # Every regressor's permuted dot product at once (fast, but not in the viewer's order; see _MARGIN).
         A = PcM @ Yc_a[pa]
         B = PRcM @ YRc_a[pa]
         for j, o in enumerate(out):
@@ -143,7 +147,7 @@ def corr_perm(y, xs, R: int, seed: int) -> list[dict]:
                 (A[j], "r", "cr", o["Pc"], o["Ps"], Yc, Ys),
                 (B[j], "rho", "cs", o["PRc"], o["PRs"], YRc, YRs),
             ):
-                thr = abs(o[key]) - 1e-12
+                thr = abs(o[key]) - 1e-12  # the viewer's tolerance: a rounding-level tie counts as a hit
                 v = abs(float(stat) / (s * YS))
                 if abs(v - thr) <= _MARGIN:
                     v = abs(_dot_perm(c, Yv, p) / (s * YS))

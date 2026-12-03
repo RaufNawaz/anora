@@ -56,11 +56,11 @@ def neighbours(ctx, spec, u, idx) -> dict:
         }
     kk = spec.get("k")
     if not kk or (isinstance(kk, float) and math.isnan(kk)):
-        kk = 6
-    k = max(1, min(kk, n - 1))
+        kk = 6  # the viewer's default k
+    k = max(1, min(kk, n - 1))  # a unit can have at most n - 1 others
     coords = ctx.geometry[u].centroids
     C = [coords[f] for f in idx]
-    cl = math.cos(math.pi / 6)
+    cl = math.cos(math.pi / 6)  # cos(30 deg): the viewer's fixed scale, about Pakistan's mean latitude
     if ctx.knn_mean_lat and C:
         cl = math.cos(math.radians(sum(c[1] for c in C) / len(C)))
     nb = []
@@ -71,7 +71,7 @@ def neighbours(ctx, spec, u, idx) -> dict:
                 dx = (a[0] - b[0]) * cl
                 dy = a[1] - b[1]
                 d.append((dx * dx + dy * dy, j))
-        d.sort()
+        d.sort()  # by squared distance, then by position j (the tie-break)
         nb.append(sorted(x[1] for x in d[:k]))
     return {"nb": nb, "w": f"{k} nearest centroids"}
 
@@ -86,8 +86,8 @@ class _Padded:
         for i, a in enumerate(lists):
             if a:
                 self.rows[i, : len(a)] = a
-        self.slots = [np.nonzero(self.deg > t)[0] for t in range(width)]
-        self.has = np.nonzero(self.deg > 0)[0]
+        self.slots = [np.nonzero(self.deg > t)[0] for t in range(width)]  # units with a t-th neighbour
+        self.has = np.nonzero(self.deg > 0)[0]  # units with any neighbour (non-isolates)
 
     def sums(self, v) -> np.ndarray:
         """For each unit, 0 + v[a[0]] + v[a[1]] + ... in list order."""
@@ -148,6 +148,7 @@ def _tr_prod(P, Q) -> float:
 
 
 def _moran_padded(P, z, zz, n, s0, p=None) -> float:
+    """moran_i on a prebuilt _Padded table, so permutations reuse it; zz is unchanged by permuting."""
     zp = z if p is None else z[p]
     lsum = P.sums(zp)
     has = P.has
@@ -206,10 +207,12 @@ def moran_of(ctx, spec, u, idx, e, X):
         tr = 0
         for a, r in enumerate(GP):
             tr = tr + r[a]
+        # tr(MA) = tr(A) - tr(HA) = -tr((X'X)^-1 X'AX): A has a zero diagonal (no unit neighbours itself).
         trMA = -tr
         sets = [set(a) for a in nb]
         trAAt = 0.0
         trAA = 0.0
+        # Sparse traces: tr(AA') = sum_i sum_j a_ij^2 = sum_i 1/deg_i; tr(AA) sums a_ij a_ji over mutual pairs.
         for i in range(n):
             a = nb[i]
             if not a:
@@ -218,12 +221,14 @@ def moran_of(ctx, spec, u, idx, e, X):
             for j in a:
                 if i in sets[j]:
                     trAA += 1 / (len(a) * len(nb[j]))
+        # Each trace of a product with H = X G X' is reduced to a k x k trace via tr(XGX'Q) = tr(G X'QX).
         trHAAt = _tr_prod(G, _cross(AtX, AtX))
         trHAtA = _tr_prod(G, _cross(AX, AX))
         trHAA = _tr_prod(G, _cross(AtX, AX))
         Pt = [[r[b] for r in Pm] for b in range(len(Pm[0]))]
         GPGPt = _tr_prod(GP, mm(G, Pt))
         GPGP = _tr_prod(GP, GP)
+        # Expanding M = I - H: tr(MAMA') and tr(MAMA), using tr(HA'HA) etc. computed above.
         trMAMAt = trAAt - trHAAt - trHAtA + GPGPt
         trMAMA = trAA - 2 * trHAA + GPGP
         with np.errstate(all="ignore"):
@@ -249,7 +254,7 @@ def moran_of(ctx, spec, u, idx, e, X):
         }
 
     R = spec["mperms"]
-    rnd = mulberry32(spec["seed"] + 1)
+    rnd = mulberry32(spec["seed"] + 1)  # +1: a stream apart from corr_perm's (seed) and the placebo's (+2)
     p = list(range(n))
     sims = []
     for _ in range(R):
@@ -266,6 +271,7 @@ def moran_of(ctx, spec, u, idx, e, X):
             vs += d * d
         sd = _f(np.sqrt(np.float64(vs) / np.float64(R - 1)))
         dev = abs(I0 - ms)
+        # Two-sided about the permutation mean; 1e-12 counts a rounding-level tie as at least as extreme.
         larger = sum(1 for s in sims if abs(s - ms) >= dev - 1e-12)
         zval = _f(np.float64(I0 - ms) / np.float64(sd))
     return {

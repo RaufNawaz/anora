@@ -19,6 +19,7 @@ def _div(a, b) -> float:
 
 
 def _f64(c) -> np.ndarray:
+    """A float64 copy of a column."""
     return np.array(c, dtype=np.float64)
 
 
@@ -53,10 +54,10 @@ def fit_ols(X, y, n, cl=None):
             G = C["G"]
             Vr = (np.array(C["V"]) * G / np.float64(G - 1) * _div(n - 1, n - k)).tolist()
         else:
-            Vr = (np.array(sandwich(L["XtXi"], Xc, e * e, n)) * n / np.float64(n - k)).tolist()
+            Vr = (np.array(sandwich(L["XtXi"], Xc, e * e, n)) * n / np.float64(n - k)).tolist()   # HC1: HC0 times n/(n-k), Stata's regress, robust
     return {
         "beta": L["beta"],
-        "Vc": (np.array(L["XtXi"]) * s2).tolist(),
+        "Vc": (np.array(L["XtXi"]) * s2).tolist(),                # classical: s^2 (X'X)^-1
         "Vr": Vr,
         "G": C["G"] if C is not None else None,
         "dfP": C["G"] - 1 if C is not None else n - k,
@@ -90,7 +91,7 @@ def fit_poisson(X, y, off, n, cl=None):
     Xc = [_f64(c)[:n] for c in X]
     yv = _f64(y)[:n]
     o = _f64(off)[:n] if off is not None else np.zeros(n)
-    mu = yv + 0.5
+    mu = yv + 0.5  # the usual GLM start: y + 0.5 keeps log(mu) finite where y = 0
     eta = np.log(mu)
     L = None
     dev = math.inf
@@ -99,12 +100,14 @@ def fit_poisson(X, y, off, n, cl=None):
     ysafe = np.where(pos, yv, 1.0)
 
     def dev_of(m):
+        """Poisson deviance 2 sum[y log(y/mu) - (y - mu)], with y log(y/mu) = 0 where y = 0."""
         with np.errstate(divide="ignore", invalid="ignore"):
             t = np.where(pos, yv * np.log(ysafe / m), 0.0) - (yv - m)
         return 2 * _seqsum(t)
 
     it = 0
     for it in range(1, 101):
+        # IRLS step: weights W = mu, working response z = eta - offset + (y - mu)/mu, both scaled by sqrt(W).
         sw = np.sqrt(mu)
         Xw = [c * sw for c in Xc]
         z = (eta - o + (yv - mu) / mu) * sw
@@ -112,10 +115,11 @@ def fit_poisson(X, y, off, n, cl=None):
         if "error" in L:
             return L
         eta = _lin(Xc, L["beta"], o, n)
-        if np.any(eta > 700):
+        if np.any(eta > 700):  # exp(709.8) overflows float64; stop before mu becomes inf
             return {"error": "diverged"}
         mu = np.exp(eta)
         d = dev_of(mu)
+        # The relative-change rule of R's glm.fit, |d - d_old| / (|d| + 0.1), at a tighter 1e-12.
         if abs(d - dev) / (abs(d) + 0.1) < 1e-12:
             dev = d
             conv = True
@@ -136,10 +140,11 @@ def fit_poisson(X, y, off, n, cl=None):
         Vr = [[_div(x * G, G - 1) for x in row] for row in C["V"]]
     else:
         Vr = [[_div(x * n, n - 1) for x in row] for row in sandwich(B["XtXi"], Xc, u2, n)]
+    # The null model's means: the intercept-only fit with the offset, mu0_i = exp(o_i) sum(y) / sum(exp(o)).
     sy = _seqsum(yv)
     eo = np.exp(o)
     se = _seqsum(eo)
-    cache: dict = {}
+    cache: dict = {}  # log(y!) memoised by y, since counts repeat
     lf = np.empty(n)
     for i, t in enumerate(yv.tolist()):
         v = cache.get(t)
@@ -150,7 +155,7 @@ def fit_poisson(X, y, off, n, cl=None):
     with np.errstate(divide="ignore", invalid="ignore"):
         ll = _seqsum(yv * np.log(mu) - mu - lf)
         ll0 = _seqsum(np.where(pos, yv * np.log(m0), 0.0) - m0 - lf)
-    pr = (yv - mu) / np.sqrt(mu)
+    pr = (yv - mu) / np.sqrt(mu)  # Pearson residuals; their sum of squares / (n - k) is the dispersion
     chi = _seqsum(pr * pr)
     return {
         "beta": L["beta"],

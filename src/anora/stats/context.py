@@ -30,6 +30,7 @@ class Variable:
     rate: bool = False               # the codebook marks it a rate or share (no share of its total)
 
     def is_count(self) -> bool:
+        """A count outcome Poisson may use: the codebook's flag, else the viewer's n_ key prefix."""
         return self.key.startswith("n_") if self.count is None else self.count
 
 
@@ -51,6 +52,7 @@ class UnitTable:
         return len(self.ids)
 
     def value(self, key: str, i: int):
+        """Unit i's value of key; None when missing or when the table has no such column."""
         col = self.columns.get(key)
         return None if col is None else col[i]
 
@@ -69,7 +71,9 @@ class UnitGeometry:
 
 @dataclass
 class Context:
-    units: list[str]                         # finest first: ["hex", "tehsil", "district", "province"]
+    """Every table, geometry, variable and setting a test reads; one per project (or per golden set)."""
+
+    units: list[str]                        # finest first: ["hex", "tehsil", "district", "province"]
     unit1: dict[str, str]                    # singular, in messages: {"hex": "hexagon", ...}
     unitn: dict[str, str]                    # plural, in messages: {"hex": "populated hexagons", ...}
     tables: dict[str, UnitTable]

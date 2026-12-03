@@ -45,7 +45,7 @@ def _to_fixed(x: float, d: int) -> str:
     if math.isnan(x):
         return "NaN"
     if abs(x) >= 1e21:
-        return repr(x)
+        return repr(x)  # toFixed falls back to exponential notation from 1e21 up
     if x == 0:
         x = 0.0  # (-0).toFixed(d) is "0.00..."
     return str(Decimal(x).quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP))
@@ -119,6 +119,7 @@ def good_parts(ctx: Context, c) -> bool:
 
 
 def term_name(ctx: Context, key: str, tf: str) -> str:
+    """The label of a variable as entered under transform tf, e.g. 'z(log(1 + Population))'."""
     lab = ctx.label(key)
     if tf == "log1p":
         return f"log(1 + {lab})"
@@ -130,10 +131,12 @@ def term_name(ctx: Context, key: str, tf: str) -> str:
 
 
 def group_ok(ctx: Context, g, u: str, fe: bool = False) -> bool:
+    """No group asked for, or a known group defined at unit u (for fixed effects, among ctx.fe_at)."""
     return not g or (isinstance(g, str) and g in ctx.groups and u in (ctx.fe_at if fe else ctx.groups)[g])
 
 
 def cluster_of(se) -> str | None:
+    """The group to cluster by from an se choice 'cl_<group>'; None for any other choice."""
     return se[3:] if isinstance(se, str) and se.startswith("cl_") else None
 
 
@@ -200,6 +203,7 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
                 f"(value {fmt(val(neg['key'], i))}), and dropping such units would select the sample on "
                 "the variable. Use asinh(x) instead, which is defined for negatives."
             }
+        # log(exposure) needs exposure > 0; a Poisson outcome must be a non-negative whole count.
         if (ex and val(ex, i) <= 0) or (pois and (yv < 0 or not _is_integer(yv))):
             n_bad += 1
             continue
@@ -217,14 +221,16 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
     n = len(idx)
     FE = codes([fe_ids[i] for i in idx]) if fe else None
     CL = codes([cl_ids[i] for i in idx]) if clv else None
-    n_fe = FE["G"] - 1 if FE else 0
+    n_fe = FE["G"] - 1 if FE else 0  # G - 1 dummies: the intercept stands for the base group
     k = 1 + len(spec["x"]) + len(spec["c"]) + n_fe
     if CL and CL["G"] < 2:
         return {"error": f"Every one of these {n} {ctx.unitn[u]} is in one {ctx.group_label(clv)}: no clusters."}
+    # The viewer's floor: at least 2 residual degrees of freedom (n - k >= 2).
     if n < k + 2:
         return {"error": f"Too few {ctx.unitn[u]} with every value ({n}) to estimate {k} coefficients."}
 
     def col(v):
+        """Variable v over the sample, transformed and z-scored as its tf says; None if it is constant."""
         a = np.array([val(v["key"], i) for i in idx], dtype=np.float64)
         f = tf_fn(v["tf"])
         if f is not None:
@@ -232,6 +238,7 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
         if n == 0 or bool(np.all(a == a[0])):
             return None
         if v["tf"].endswith("z"):
+            # Plain left-to-right loops and the n - 1 (sample) SD, to match the viewer's JavaScript bit for bit.
             lst = a.tolist()
             m = 0.0
             for x in lst:
@@ -253,6 +260,7 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
                 f"{ctx.unitn[u]}, so there is nothing to estimate."
             }
         X.append(a)
+    # vars_ starts with y, so X was [const, y, x..., c...]; take y out. X columns: [const, x, c, FE dummies].
     y = X.pop(1)
     # Fixed effects as dummies after every named regressor, the lowest group the base.
     if FE:
@@ -262,6 +270,7 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
         return {"error": f"The count is zero in every one of these {n} {ctx.unitn[u]}."}
     off = np.log(np.array([val(ex, i) for i in idx], dtype=np.float64)) if ex else None
 
+    # Per variable: k = distinct values - 1, m = units off the modal value, whole = every value an integer.
     distinct = {}
     for v in vars_:
         c: dict = {}

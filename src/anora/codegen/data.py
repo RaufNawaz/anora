@@ -15,9 +15,10 @@ import re
 from anora.codegen.jsnum import js_str, to_precision
 from anora.stats.context import Context
 
-ST_PROTOCOL = 2
+ST_PROTOCOL = 2  # the request format's version; the Stata service checks it
 SIGNL = {"+": "positive", "-": "negative", "0": "no prediction"}
 
+# C0 and C1 control characters, DEL, and the literal U+2028 / U+2029 line and paragraph separators.
 _ONE_LINE = re.compile("[\u0000-\u001f\u007f-\u009f  ]+")
 
 
@@ -87,6 +88,7 @@ def test_data(ctx: Context, e: dict) -> dict:
     for k in seq:
         if k not in keys:
             keys.append(k)
+    # The viewer's .sort().reverse(): for Pakistan, "province" before "district".
     groups = sorted((g for g in ctx.groups if group_ok(ctx, g, u)), key=_js_sort_key)[::-1]
     clv = cluster_of(s.get("se"))
     used = [g for g in groups if g == s.get("fe") or g == clv]
@@ -94,9 +96,10 @@ def test_data(ctx: Context, e: dict) -> dict:
     t = ctx.tables[u]
     cols = [t.columns.get(k) for k in keys]
     rows = []
+    # Row layout: [id, one id per group, one value per key], every cell a string or None (missing).
     for i, fid in enumerate(t.ids):
         row = [str(fid)]
-        row.extend((gid[g][i] or None) for g in groups)
+        row.extend((gid[g][i] or None) for g in groups)  # an empty group id is missing too
         row.extend(_num(None if c is None else c[i]) for c in cols)
         rows.append(row)
     return {"keys": keys, "groups": groups, "used": used, "rows": rows}
@@ -106,7 +109,8 @@ def stata_name(k: str, i: int) -> str:
     """Stata names are at most 32 characters: a longer key is cut and numbered."""
     if js_len(k) <= 32:
         return k
-    head = k.encode("utf-16-le", "surrogatepass")[:56].decode("utf-16-le", "surrogatepass")  # k.slice(0, 28)
+    # 28 code units + "_v" + the number keeps it within 32 for up to 99 keys.
+    head =k.encode("utf-16-le", "surrogatepass")[:56].decode("utf-16-le", "surrogatepass")  # k.slice(0, 28)
     return f"{head}_v{i + 1}"
 
 
@@ -117,6 +121,7 @@ def stata_request(ctx: Context, e: dict, extras) -> dict:
     short = {k: stata_name(k, i) for i, k in enumerate(T["keys"])}
 
     def v(x):
+        """A variable as the request names it: its short Stata column and its transform."""
         return {"col": short.get(x["key"]), "tf": x.get("tf")}
 
     return {
@@ -145,7 +150,7 @@ def stata_data_csv(q: dict) -> str:
 def viewer_result(e: dict, c: str) -> list[str]:
     """The viewer's own estimates, as comment lines (comment marker c) under the code."""
     se = "seC" if e["spec"]["se"] == "classical" else "seR"
-    seen: dict[str, int] = {}
+    seen: dict[str, int] = {}  # role -> count so far, naming terms x1, x2, c1 ... as the code does
     out = [f"{c} The viewer's estimates (N = {js_str(e['n'])}), which the code above reproduces:"]
     for t in e["terms"]:
         role = t["role"]
