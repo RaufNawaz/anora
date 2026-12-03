@@ -49,12 +49,14 @@ def measures(y, w) -> dict:
 def lorenz(y, w, points: int = 100) -> list[dict]:
     """The Lorenz curve of values y >= 0 (not all 0) with weights w > 0: [{p, l}], p the share of the weight held by
     the units up to each one in y's order (smallest first), l their share of the total w y; from (0, 0) to (1, 1), at
-    up to `points` units evenly spaced in rank (every unit when there are no more). Between two points the curve is
-    straight, so 1 - sum (p_k - p_k-1)(l_k + l_k-1) over every unit is measures()' Gini."""
+    up to `points` units evenly spaced in rank and `points` evenly spaced in weight (every unit when there are no
+    more): with most of the weight in a few ranks (cities), rank alone would draw one chord. Between two points the
+    curve is straight, so 1 - sum (p_k - p_k-1)(l_k + l_k-1) over every unit is measures()' Gini."""
     y, w = np.asarray(y, dtype=np.float64), np.asarray(w, dtype=np.float64)
     o = np.argsort(y, kind="stable")
     p, v = np.cumsum(w[o]), np.cumsum(w[o] * y[o] / y.max())   # divided by the max so the running total stays finite
-    at = np.unique(np.linspace(0, len(y) - 1, min(len(y), points)).round().astype(int))
+    at = np.unique(np.r_[np.linspace(0, len(y) - 1, min(len(y), points)).round().astype(int),
+                         np.searchsorted(p, np.linspace(0, p[-1], points)).clip(0, len(y) - 1)])
     return [{"p": 0.0, "l": 0.0}] + [{"p": float(p[i] / p[-1]), "l": float(v[i] / v[-1])} for i in at]
 
 

@@ -69,6 +69,8 @@ def test_lowess_matches_stata(case, col, bw):
     np.testing.assert_allclose([p["x"] for p in got], np.array(ref["x"])[o], rtol=0, atol=0)
     np.testing.assert_allclose([p["y"] for p in got], np.array(ref[col])[o], rtol=1e-12)
     assert len(ex.lowess(np.arange(500.0), np.arange(500.0) ** 2)) == 100 and ex.lowess([1, 1, 1], [1, 2, 3]) == []
+    assert ex.lowess([1.0, 2.0, 3.0], [1.0, 5.0, 2.0]) == []        # N = 3: k = 0, every window one unit wide, Stata's .
+    assert [p["x"] for p in ex.lowess([1.0, 1.0, 2.0, 2.0], [1.0, 2.0, 3.0, 4.0])] == [1.0, 2.0]   # 2 of 4 missing
 
 
 def test_variance_between_groups(built):

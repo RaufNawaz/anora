@@ -513,18 +513,19 @@ function Lorenz({ d }: { d: Inequality }) {
   return (
     <figure className="ex-lorenz">
       <svg viewBox={`0 0 ${S} ${S}`} width={S} height={S} role="img" aria-labelledby="ex-lz-title">
-        <title id="ex-lz-title">{`Lorenz curve of ${name}: the share of the total held by the smallest share ${who}; Gini ${fn(d.gini ?? 0, 3)}`}</title>
+        <title id="ex-lz-title">{`Lorenz curve of ${name}: the share of the total held by the units with the least, against their share ${who}; Gini ${fn(d.gini ?? 0, 3)}`}</title>
         <g className="ex-axis">
           {[0, 0.5, 1].map((t) => <g key={t}>
             <line x1={M} x2={S - E} y1={sy(t)} y2={sy(t)} />
             <text x={M - 6} y={sy(t) + 4} textAnchor="end">{`${100 * t}%`}</text>
             <text x={sx(t)} y={S - M + 16} textAnchor="middle">{`${100 * t}%`}</text></g>)}
-          <text className="ex-axis-name" x={M + side / 2} y={S - 4} textAnchor="middle">{`Share ${who}, smallest first`}</text>
+          <text className="ex-axis-name" x={M + side / 2} y={S - 4} textAnchor="middle">{`Share ${who}, least ${name} first`}</text>
+          <text className="ex-axis-name" x={12} y={E + 2} transform={`rotate(-90 12 ${E + 2})`} textAnchor="end">{`Share of all ${name}`}</text>
         </g>
         <line className="ex-fit" x1={sx(0)} y1={sy(0)} x2={sx(1)} y2={sy(1)} />
         <polyline className="ex-density" points={d.lorenz.map((q) => `${sx(q.p)},${sy(q.l)}`).join(" ")} />
       </svg>
-      <figcaption className="note">The curve: the share of all {name.toLowerCase()} held by the smallest share {who}; the dashed diagonal is
+      <figcaption className="note">The curve: the share of all {name} held by the units with the least of it, against their share {who}; the dashed diagonal is
         equality, and the Gini ({fn(d.gini ?? 0, 3)}) is twice the area between them.</figcaption>
     </figure>
   );

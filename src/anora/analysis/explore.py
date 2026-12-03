@@ -165,7 +165,8 @@ def lowess(x, y, bwidth: float = 0.8, points: int = 100) -> list[dict]:
     x's order (ties in input order) and k = floor((N bwidth - 0.5) / 2), unit i's line is fitted to the k units either
     side of it, weighted (1 - (|x_j - x_i| / D)^3)^3, D = 1.0001 times the distance to the farther end of that window.
     Evaluated at up to `points` units evenly spaced in rank (every unit when N <= points), so the cost is points x N,
-    not N^2. [{x, y}] in x's order; [] for under 3 units or a constant x."""
+    not N^2. [{x, y}] in x's order, leaving out a unit whose window has no width (D = 0: N = 3, or a window of one
+    tied x), as Stata gives it missing; [] for under 3 units or a constant x."""
     o = np.argsort(np.asarray(x, dtype=np.float64), kind="stable")
     xs, ys = np.asarray(x, dtype=np.float64)[o], np.asarray(y, dtype=np.float64)[o]
     N = len(xs)
@@ -175,12 +176,19 @@ def lowess(x, y, bwidth: float = 0.8, points: int = 100) -> list[dict]:
     out = []
     for i in np.unique(np.linspace(0, N - 1, min(N, points)).round().astype(int)):
         lo, hi = max(0, i - k), min(N - 1, i + k)
-        xx, yy = xs[lo:hi + 1], ys[lo:hi + 1]
         D = 1.0001 * max(xs[hi] - xs[i], xs[i] - xs[lo])
-        w = (1 - (np.abs(xx - xs[i]) / D) ** 3) ** 3 if D > 0 else np.ones(len(xx))   # D = 0: the window is one tie
-        mx, my = w @ xx / w.sum(), w @ yy / w.sum()
-        sxx = w @ (xx - mx) ** 2
-        out.append({"x": float(xs[i]), "y": float(my + (w @ ((xx - mx) * (yy - my)) / sxx) * (xs[i] - mx) if sxx > 0 else my)})
+        if D == 0:
+            continue
+        # Centred at x_i (exact): x - mean(x) would cancel at large x (1e-7 off at 1e9); t*t*t beats ** 3's pow.
+        d, yy = xs[lo:hi + 1] - xs[i], ys[lo:hi + 1]
+        t = np.abs(d) / D
+        t = 1 - t * t * t
+        w = t * t * t
+        S = w.sum()
+        md, my = (w @ d) / S, (w @ yy) / S
+        d -= md
+        sxx = w @ (d * d)
+        out.append({"x": float(xs[i]), "y": float(my - (w @ (d * yy)) / sxx * md if sxx > 0 else my)})
     return out
 
 

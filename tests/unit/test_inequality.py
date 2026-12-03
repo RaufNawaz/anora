@@ -56,7 +56,19 @@ def test_lorenz_curve_gives_the_gini(weighted):
     assert (np.diff(p) > 0).all() and (np.diff(l) >= 0).all()
     assert 1 - (np.diff(p) * (l[1:] + l[:-1])).sum() == pytest.approx(iq.measures(y, w)["gini"], rel=1e-12)
     thin = iq.lorenz(y, w)
-    assert len(thin) == 101 and thin[-1] == c[-1] and all(q in c for q in thin)
+    assert len(thin) <= 201 and thin[-1] == c[-1] and all(q in c for q in thin)
+
+
+def test_lorenz_thinned_by_weight_too():
+    """Most of the weight in the top 100 of 10,000 ranks: the thinned curve still gives the Gini (rank alone drew
+    one chord, its area a Gini of 0.009 beside 0.322)."""
+    r = np.random.default_rng(1)
+    y = np.sort(r.lognormal(0, 1, 10_000))
+    w = np.ones(len(y))
+    w[-100:] = 1e4
+    c = iq.lorenz(y, w)
+    p, l = np.array([q["p"] for q in c]), np.array([q["l"] for q in c])
+    assert 1 - (np.diff(p) * (l[1:] + l[:-1])).sum() == pytest.approx(iq.measures(y, w)["gini"], abs=0.01)
 
 
 def test_view_and_exact_theil_split(built):  # noqa: F811
