@@ -44,9 +44,8 @@ from anora.spatial.lag import (
     gm_lag,
     gm_lag_regimes,
     gm_sac,
-    mean_direct,
-    mean_total,
     resid_moran,
+    total_split,
 )
 from anora.spatial.lmtests import _lag, _row_std, lm_durbin, lm_tests
 from anora.spatial.ml import ML_MAX, hausman, ml_error, ml_lag, ml_sac
@@ -158,6 +157,9 @@ def lm_of(ctx: Context, e: dict) -> dict:
             "moran_exact": exact, "durbin": durbin}
 
 
+SPLIT_KEYS = ("total", "se_total", "direct", "se_direct", "indirect", "se_indirect")   # anora.spatial.lag.total_split
+
+
 def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     """An OLS test refitted as a spatial lag model, y = rho W y + X b + e, by S2SLS (anora.spatial.lag; spreg's
     GM_Lag) on its own units, neighbours, variables and fixed effects: each term's OLS coefficient (the test's own
@@ -178,7 +180,8 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     (spreg's cfh_test; None with fixed effects, where the error model would also need the dummies' lags). total:
     the average of (I - rho W)^-1 (b 1 + theta W 1) (anora.spatial.lag.mean_total), b / (1 - rho) without
     isolates. direct and indirect: the total split into the unit's own and through its neighbours (LeSage and
-    Pace 2009, from tr((I - rho W)^-1); spreg's "full"; None over ML_MAX units), the Durbin's with theta's share.
+    Pace 2009, from tr((I - rho W)^-1); spreg's "full"; None over ML_MAX units), the Durbin's with theta's share; each with a delta-method standard error in
+    se_total, se_direct, se_indirect (anora.spatial.lag.total_split; as Stata's after spregress).
     sdem: the Spatial Durbin error model, the error model with the same W x added (spatialreg's errorsarlm with
     Durbin = TRUE, spreg's GM_Error or ML_Error with slx_lags=1): lambda, b and theta, no feedback, so b is the own
     unit's association and theta the neighbours'.
@@ -216,16 +219,15 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     moran = {"ols": resid_moran(yv - X @ np.asarray(b, dtype=np.float64)[:k], nbw["nb"])}
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     rows = [{**t, "b_ols": float(b[j]), "se_ols": float(np.sqrt(max(V[j, j], 0.0))), "b": None, "se": None, "p": None,
-             "total": None, "direct": None, "indirect": None} for j, t in enumerate(terms, start=1)]
+             **dict.fromkeys(SPLIT_KEYS)} for j, t in enumerate(terms, start=1)]
+    nt = len(terms)
     if r is not None:
         Vl = np.asarray(r["V"])
         moran["lag"] = resid_moran(yv - rho * _lag(Wr, yv) - X @ np.asarray(r["b"]), nbw["nb"])
-        mt = mean_total(nbw["nb"], rho)
-        a = mean_direct(nbw["nb"], rho)
+        ix = [*range(1, nt + 1), k]                     # the terms' b, then rho
+        imp = total_split(nbw["nb"], rho, r["b"][1:nt + 1], Vl[np.ix_(ix, ix)]) or [{}] * nt
         for j, row in enumerate(rows, start=1):
-            row.update(b=r["b"][j], se=float(np.sqrt(max(Vl[j, j], 0.0))), p=r["p"][j],
-                       total=None if mt is None else r["b"][j] * mt[0])
-            row.update(direct=None if a is None else a * row["b"], indirect=None if a is None else row["total"] - a * row["b"])
+            row.update(b=r["b"][j], se=float(np.sqrt(max(Vl[j, j], 0.0))), p=r["p"][j], **imp[j - 1])
     try:
         er = (ml_error(d["y"], X, nbw["nb"]) if ml else gm_error_het(d["y"], X, nbw["nb"]) if robust
               else gm_error(d["y"], X, nbw["nb"]))
@@ -263,25 +265,23 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     try:                                               # Spatial Durbin: the lag model on [X, W x]
         Xd = np.column_stack([X, *wx(d)])
         rd = ml_lag(yv, Xd, nbw["nb"]) if ml else gm_lag(yv, Xd, nbw["nb"], robust=robust)
-        mtd = mean_total(nbw["nb"], rd["rho"])
-        Vd, kd, nt = np.asarray(rd["V"]), Xd.shape[1], len(terms)
+        Vd, kd = np.asarray(rd["V"]), Xd.shape[1]
         # Xd = [X (k columns), W x_1..W x_nt]: theta_j is column k + j - 1, and rho follows at kd
         sdm = {"rho": rd["rho"], "se_rho": float(np.sqrt(max(Vd[kd, kd], 0.0))), "p_rho": rd["p"][kd], "terms": [
             {"b": rd["b"][j], "se": float(np.sqrt(max(Vd[j, j], 0.0))), "p": rd["p"][j],
              "theta": rd["b"][k + j - 1], "se_theta": float(np.sqrt(max(Vd[k + j - 1, k + j - 1], 0.0))),
-             "p_theta": rd["p"][k + j - 1],
-             "total": None if mtd is None else rd["b"][j] * mtd[0] + rd["b"][k + j - 1] * mtd[1]}
+             "p_theta": rd["p"][k + j - 1], **dict.fromkeys(SPLIT_KEYS)}
             for j in range(1, nt + 1)]}
+        ix = [*range(1, nt + 1), *range(k, k + nt), kd]   # b, theta, rho
+        for t, m in zip(sdm["terms"], total_split(nbw["nb"], rd["rho"], rd["b"][1:nt + 1], Vd[np.ix_(ix, ix)],
+                                              theta=rd["b"][k:k + nt]) or [{}] * nt, strict=True):
+            t.update(m)
         if k == 1 + nt:                                # no fixed effects: the common factor test is the error model's
             ix = [*range(1, nt + 1), *range(k, k + nt), kd]      # b, theta, rho
             cf, p_cf = common_factor(rd["b"][1:nt + 1], rd["b"][k:k + nt], rd["rho"], Vd[np.ix_(ix, ix)])
             sdm.update(comfac=cf, p_comfac=p_cf)
         else:
             sdm.update(comfac=None, p_comfac=None)
-        ad = mean_direct(nbw["nb"], rd["rho"])
-        for t in sdm["terms"]:                         # tr((I - rho W)^-1 W) / n = (ad - 1) / rho, and 0 at rho = 0
-            dt = None if ad is None else ad * t["b"] + ((ad - 1) / rd["rho"] if rd["rho"] else 0.0) * t["theta"]
-            t.update(direct=dt, indirect=None if dt is None else t["total"] - dt)
         if ml:
             sdm.update(ll=rd["ll"], aic=-2 * rd["ll"] + 2 * (kd + 1))
         moran["sdm"] = resid_moran(yv - rd["rho"] * _lag(Wr, yv) - Xd @ np.asarray(rd["b"]), nbw["nb"])
@@ -291,7 +291,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         Xd = np.column_stack([X, *wx(d)])
         ed = (ml_error(yv, Xd, nbw["nb"]) if ml else gm_error_het(yv, Xd, nbw["nb"]) if robust
               else gm_error(yv, Xd, nbw["nb"]))
-        Vd, kd, nt = np.asarray(ed["V"]), Xd.shape[1], len(terms)
+        Vd, kd = np.asarray(ed["V"]), Xd.shape[1]
         se = lambda j: float(np.sqrt(max(Vd[j, j], 0.0)))
         sdem = {"lam": ed["lam"], "at_bound": ed.get("at_bound", abs(ed["lam"]) >= 0.99),
                 "se_lam": se(kd) if ml or robust else None, "p_lam": ed["p"][kd] if ml or robust else None,
@@ -306,7 +306,6 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
     try:                                               # SAC: lag and error together (sacsarlm by ML, GM_Combo by GMM)
         rs = ml_sac(yv, X, nbw["nb"]) if ml else gm_sac(yv, X, nbw["nb"], robust=robust)
         Vs_ = np.asarray(rs["V"])
-        mts, ads = mean_total(nbw["nb"], rs["rho"]), mean_direct(nbw["nb"], rs["rho"])
         sac = {"method": method, "rho": rs["rho"], "se_rho": float(np.sqrt(max(Vs_[k, k], 0.0))), "p_rho": rs["p"][k],
                "lam": rs["lam"], "se_lam": None, "p_lam": None, "ll": None, "aic": None, "terms": [],
                "at_bound": rs.get("at_bound", max(abs(rs["rho"]), abs(rs["lam"])) >= 0.99)}
@@ -314,12 +313,10 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
             sac.update(se_lam=float(np.sqrt(max(Vs_[k + 1, k + 1], 0.0))), p_lam=rs["p"][k + 1])
         if ml:
             sac.update(ll=rs["ll"], aic=-2 * rs["ll"] + 2 * (k + 2))
-        for j in range(1, len(terms) + 1):
-            bj = rs["b"][j]
-            tot = None if mts is None else bj * mts[0]
-            dr = None if ads is None else ads * bj
-            sac["terms"].append({"b": bj, "se": float(np.sqrt(max(Vs_[j, j], 0.0))), "p": rs["p"][j], "total": tot,
-                                 "direct": dr, "indirect": None if tot is None or dr is None else tot - dr})
+        ix = [*range(1, nt + 1), k]                     # the terms' b, then rho
+        imp = total_split(nbw["nb"], rs["rho"], rs["b"][1:nt + 1], Vs_[np.ix_(ix, ix)]) or [dict.fromkeys(SPLIT_KEYS)] * nt
+        for j in range(1, nt + 1):
+            sac["terms"].append({"b": rs["b"][j], "se": float(np.sqrt(max(Vs_[j, j], 0.0))), "p": rs["p"][j], **imp[j - 1]})
         u = yv - rs["rho"] * _lag(Wr, yv) - X @ np.asarray(rs["b"])
         moran["sac"] = resid_moran(u - rs["lam"] * _lag(Wr, u), nbw["nb"])
     except ValueError as x:
@@ -518,6 +515,37 @@ def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict
             "terms": [{"key": "_cons", "tf": "none", "role": "const"}, *terms], "joint": r["joint"], "cols": r["cols"],
             "regimes": [{"id": i, "name": names.get(i, i), "n": n, "b": b}
                         for i, n, b in zip(r["labels"], r["n_by"], r["b"], strict=True)], "lag": lag, "error": err}
+
+
+def mixed_of(ctx: Context, e: dict, group: str, method: str = "reml") -> dict:
+    """An OLS test refitted with a random intercept by province or district (anora.stats.mixed: Stata's mixed y x ||
+    group:, lme4's (1 | group)), by REML or ML: how much of what the variables leave unexplained lies between the
+    groups (sd_u, sd_e, ICC) and the LR test that none does, with b and its model-based standard errors beside OLS's
+    on the same units. The test's fixed effects are left out (the random intercept takes their place) and units in
+    no group dropped, as regimes_of. ValueError for a Poisson test, a grouping the unit cannot take, a bad method, or
+    fewer than 2 groups."""
+    from anora.stats.mixed import fit_mixed
+    s = e["spec"]
+    if method not in ("reml", "ml"):
+        raise ValueError("method: reml or ml")
+    if s["model"] != "ols":
+        raise ValueError("the random-intercept model is for OLS; this test is Poisson")
+    if group not in ctx.groups or s["unit"] not in ctx.groups[group]:
+        raise ValueError(f"no {group} groups at the {ctx.unitn.get(s['unit'], s['unit'])}")
+    d = _data(ctx, s)
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"][:1 + len(terms)]])   # FE dummies cut off
+    of = ctx.group_of(group, s["unit"])
+    g = [of[int(i)] for i in d["idx"]]
+    keep = np.array([bool(x) for x in g])               # a unit in no group has no intercept of its own
+    yk, Xk = np.asarray(d["y"], dtype=np.float64)[keep], X[keep]
+    r = fit_mixed(yk, Xk, [x for x in g if x], reml=method == "reml")
+    ols = np.linalg.lstsq(Xk, yk, rcond=None)[0]
+    return {"id": e["id"], "unit": s["unit"], "n": int(keep.sum()), "no_group": int((~keep).sum()),
+            "fe": bool(d.get("nFe")), "group": group, "plural": ctx.group_label(group, True), "method": method,
+            "terms": [{**t, "b": r["b"][j], "se": r["se"][j], "p": r["p"][j], "b_ols": float(ols[j])}
+                      for j, t in enumerate([{"key": "_cons", "tf": "none", "role": "const"}, *terms])],
+            **{k_: r[k_] for k_ in ("sd_u", "sd_e", "icc", "ll", "ll_ols", "lr", "p_lr", "n_groups", "sizes")}}
 
 
 def _loo(X, y) -> dict:

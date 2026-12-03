@@ -1,0 +1,43 @@
+"""The random-intercept model (anora.stats.mixed) against Stata 19's mixed (stata_mixed.json)."""
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from anora.stats.mixed import fit_mixed
+
+CASES = json.loads((Path(__file__).parent / "stata_mixed.json").read_text())["cases"]
+
+
+@pytest.mark.parametrize("case", range(len(CASES)))
+@pytest.mark.parametrize("m", ["ml", "reml"])
+def test_mixed_matches_stata(case, m):
+    """The log likelihood to 1e-9 (anora's is never lower: Stata stops its search earlier), the LR test against OLS
+    exactly, and b, its standard errors and the two standard deviations to Stata's convergence, about 1e-6."""
+    c = CASES[case]
+    st = c[m]
+    r = fit_mixed(c["y"], c["X"], c["g"], reml=m == "reml")
+    assert r["ll"] == pytest.approx(st["ll"], abs=1e-9) and r["ll"] >= st["ll"]
+    assert r["lr"] == pytest.approx(st["chi2_c"], rel=1e-8) and r["p_lr"] == pytest.approx(st["p_c"], rel=1e-6)
+    assert [*r["b"][1:], r["b"][0]] == pytest.approx(st["b"][:3], rel=1e-5, abs=1e-6)
+    assert [*r["se"][1:], r["se"][0]] == pytest.approx(st["se"][:3], rel=1e-5, abs=1e-6)
+    assert [r["sd_u"], r["sd_e"]] == pytest.approx(np.exp(st["b"][3:5]), rel=1e-5, abs=1e-5)
+    assert r["icc"] == pytest.approx(r["sd_u"] ** 2 / (r["sd_u"] ** 2 + r["sd_e"] ** 2), rel=1e-12)
+
+
+def test_mixed_at_the_boundary_and_refusals():
+    """Groups whose units differ more within than between: no variance between them, so OLS (LR 0, p 1)."""
+    rng = np.random.default_rng(2)
+    g = np.repeat(np.arange(20), 5)
+    x = rng.normal(size=100)
+    y = x + np.tile([-2.0, -1.0, 0.0, 1.0, 2.0], 20)  # every group has the same mean: less between-group spread than chance
+    X = np.column_stack([np.ones(100), x])
+    r = fit_mixed(y, X, g)
+    ols = np.linalg.lstsq(X, y, rcond=None)[0]
+    assert r["sd_u"] == 0 and r["icc"] == 0 and r["lr"] == 0 and r["p_lr"] == 1.0
+    assert r["b"] == pytest.approx(ols.tolist(), rel=1e-12)
+    with pytest.raises(ValueError, match="one group"):
+        fit_mixed(y, X, np.zeros(100))
+    with pytest.raises(ValueError, match="collinear"):
+        fit_mixed(y, np.column_stack([X, 2 * x]), g)

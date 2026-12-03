@@ -1,0 +1,70 @@
+"""A linear model with a random intercept by group (a province or district), as Stata's mixed y x || group: and
+lme4's lmer(y ~ x + (1 | group)): y_gi = x_gi b + u_g + e_gi, u_g ~ N(0, s_u²), e_gi ~ N(0, s_e²). Fitted by REML
+(lme4's default, Stata's reml) or ML (Stata's default), the likelihood profiled over the one ratio t = s_u² / s_e²:
+for a given t, b is GLS and s_e² has a closed form, so only t is searched (bounded, to the end). b's standard errors
+are model-based, s_e² (X' V^-1 X)^-1, as both report them. ICC = s_u² / (s_u² + s_e²), the share of the residual
+variance that lies between groups. LR test against OLS: chibar2(01), half chi2(1)'s tail since s_u² >= 0, as
+Stata's "LR test vs. linear model" (by REML, both likelihoods REML, as Stata).
+"""
+from __future__ import annotations
+
+import numpy as np
+from scipy.optimize import minimize_scalar
+from scipy.stats import chi2, norm
+
+
+def _profile(t: float, X, y, g, sizes, reml: bool):
+    """-2 log likelihood (REML or ML) at ratio t, with b and s_e² at their profiled values."""
+    n, p = X.shape
+    a = t / (1 + t * sizes)                            # V_g^-1 = (I - a_g 1 1') / s_e² within group g
+    Xs, ys = np.zeros((len(sizes), p)), np.zeros(len(sizes))
+    np.add.at(Xs, g, X)
+    np.add.at(ys, g, y)
+    A = X.T @ X - (Xs * a[:, None]).T @ Xs            # X' V^-1 X * s_e²
+    c = X.T @ y - (Xs * a[:, None]).T @ ys
+    b = np.linalg.solve(A, c)
+    r = y - X @ b
+    rs = np.zeros(len(sizes))
+    np.add.at(rs, g, r)
+    q = float(r @ r - a @ (rs * rs))                  # r' V^-1 r * s_e²
+    logdet = float(np.sum(np.log1p(t * sizes)))
+    m = n - p if reml else n
+    s2 = q / m
+    dev = m * (1 + np.log(2 * np.pi * s2)) + logdet
+    if reml:
+        dev += np.linalg.slogdet(A)[1]
+    return dev, b, s2, A
+
+
+def fit_mixed(y, X, groups, reml: bool = True) -> dict:
+    """y: n; X: n x p (the constant first); groups: n labels. Returns {b, se, z, p, sd_u, sd_e, icc, ll, ll_ols, lr,
+    p_lr, n_groups, sizes: (min, mean, max)}. ValueError for fewer than 2 groups or a rank-deficient X."""
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    p = X.shape[1]
+    labels, g = np.unique(np.asarray(groups), return_inverse=True)
+    G = len(labels)
+    if G < 2:
+        raise ValueError("one group: a random intercept needs at least two")
+    if np.linalg.matrix_rank(X) < p:
+        raise ValueError("the variables are collinear")
+    sizes = np.bincount(g, minlength=G).astype(np.float64)
+    # t = s_u² / s_e² searched as w = t / (1 + t) in [0, 1): bounded, and w = 0 is OLS
+    f = lambda w: _profile(w / (1 - w), X, y, g, sizes, reml)[0]
+    ws = np.linspace(0, 0.999, 64)
+    i = int(np.argmin([f(w) for w in ws]))
+    lo, hi = ws[max(i - 1, 0)], ws[i + 1] if i + 1 < len(ws) else 1 - 1e-10
+    w = float(minimize_scalar(f, bounds=(lo, hi), method="bounded", options={"xatol": 1e-14}).x)
+    if f(0.0) <= f(w):                                 # the boundary: no variance between groups
+        w = 0.0
+    t = w / (1 - w)
+    dev, b, s2, A = _profile(t, X, y, g, sizes, reml)
+    dev0 = _profile(0.0, X, y, g, sizes, reml)[0]
+    V = s2 * np.linalg.inv(A)
+    se = np.sqrt(np.diag(V))
+    z = b / se
+    lr = max(dev0 - dev, 0.0)
+    return {"b": b.tolist(), "se": se.tolist(), "z": z.tolist(), "p": (2 * norm.sf(np.abs(z))).tolist(),
+            "sd_u": float(np.sqrt(t * s2)), "sd_e": float(np.sqrt(s2)), "icc": t / (1 + t),
+            "ll": -dev / 2, "ll_ols": -dev0 / 2, "lr": lr, "p_lr": float(0.5 * chi2.sf(lr, 1)) if lr > 0 else 1.0,
+            "n_groups": G, "sizes": [int(sizes.min()), float(sizes.mean()), int(sizes.max())], "reml": reml}

@@ -353,6 +353,8 @@ export const api = {
   diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
   dispersion: (id: TestId) => get<Dispersion>(`/api/analyses/${id}/dispersion`),
   dominance: (id: TestId) => get<Dominance>(`/api/analyses/${id}/dominance`),
+  mixed: (id: TestId, group: string, method: "reml" | "ml") =>
+    get<Mixed>(`/api/analyses/${id}/mixed?group=${encodeURIComponent(group)}&method=${method}`),
   regimes: (id: TestId, group: string, vc: "classical" | "white") =>
     get<Regimes>(`/api/analyses/${id}/regimes?group=${encodeURIComponent(group)}&vc=${vc}`),
   gwr: (id: TestId) => get<Gwr>(`/api/analyses/${id}/gwr`),
@@ -652,8 +654,9 @@ export interface SpatialLag {
   method: "gm" | "ml"; ll?: number; aic?: number; ak?: number; p_ak?: number;
   hac?: { cut: number; se: number[] | null; se_rho: number | null }[]; ll_ols?: number; aic_ols?: number;
   rho: number | null; se_rho: number | null; p_rho: number | null; lag_error?: string | null;
+  /** total, direct and indirect: with delta-method standard errors (se_*), as Stata's after spregress; null over 3,000 units (direct, indirect) or |ρ| ≥ 1. */
   terms: { key: string; tf: string; role: "x" | "c"; b_ols: number; se_ols: number; b: number | null; se: number | null; p: number | null; total: number | null;
-    direct: number | null; indirect: number | null;
+    direct: number | null; indirect: number | null; se_total: number | null; se_direct: number | null; se_indirect: number | null;
     b_err?: number; se_err?: number; p_err?: number;
     b_slx?: number; se_slx?: number; theta?: number; se_theta?: number; p_theta?: number | null }[];
   spatial_error: { lam: number; at_bound: boolean; se_lam?: number; p_lam?: number; ll?: number; aic?: number;
@@ -663,7 +666,7 @@ export interface SpatialLag {
   /** The Spatial Durbin model: the lag model with W x added (spreg's slx_lags=1). */
   sdm: { rho: number; se_rho: number; p_rho: number | null; ll?: number; aic?: number; comfac: number | null; p_comfac: number | null;
     terms: { b: number; se: number; p: number | null; theta: number; se_theta: number; p_theta: number | null; total: number | null;
-      direct: number | null; indirect: number | null }[] } | { error: string };
+      direct: number | null; indirect: number | null; se_total: number | null; se_direct: number | null; se_indirect: number | null }[] } | { error: string };
   /** The Spatial Durbin error model: the error model with W x added (errorsarlm, Durbin = TRUE). */
   sdem?: { lam: number; at_bound: boolean; se_lam: number | null; p_lam: number | null; ll?: number; aic?: number;
     terms: { b: number; se: number; p: number | null; theta: number; se_theta: number; p_theta: number | null }[] } | { error: string };
@@ -671,7 +674,8 @@ export interface SpatialLag {
    *  test, GM_Combo_Het (se_lam and p_lam set); ML: spatialreg's sacsarlm, all set. */
   sac?: { method: "gm" | "ml"; rho: number; se_rho: number; p_rho: number | null; lam: number; se_lam: number | null; p_lam: number | null;
     ll: number | null; aic: number | null; at_bound: boolean;
-    terms: { b: number; se: number; p: number | null; total: number | null; direct: number | null; indirect: number | null }[] } | { error: string } | null;
+    terms: { b: number; se: number; p: number | null; total: number | null; direct: number | null; indirect: number | null;
+      se_total: number | null; se_direct: number | null; se_indirect: number | null }[] } | { error: string } | null;
   moran: Partial<Record<"ols" | "lag" | "error" | "slx" | "sdm" | "sdem" | "sac", { I: number | null; p: number | null; perms: number }>>;
   slx: { df: number } | { error: string };
 }
@@ -745,6 +749,13 @@ export interface Lincom {
   id: TestId; unit: string; n: number; model: "ols" | "poisson"; terms: { key: string; tf: string; role: "x" | "c" }[];
   w: number[]; est: number; se: number; stat: number | null; df: number | null; p: number | null; few: boolean;
   lo: number | null; hi: number | null;
+}
+/** GET /api/analyses/{id}/mixed: the OLS test with a random intercept by group (Stata's mixed), its fixed effects left out. */
+export interface Mixed {
+  id: TestId; unit: string; n: number; no_group: number; fe: boolean; group: string; plural: string; method: "reml" | "ml";
+  terms: { key: string; tf: string; role: "const" | "x" | "c"; b: number; se: number; p: number; b_ols: number }[];
+  sd_u: number; sd_e: number; icc: number; ll: number; ll_ols: number; lr: number; p_lr: number; n_groups: number;
+  sizes: [number, number, number];
 }
 /** GET /api/analyses/{id}/regimes: the OLS test with every coefficient free across groups, and Chow's tests. */
 export interface Regimes {

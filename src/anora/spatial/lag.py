@@ -24,6 +24,13 @@ from scipy.stats import chi2, norm
 from anora.spatial.lmtests import _check_fit, _lag, _row_std
 
 
+def _full_rank(A, m: int) -> bool:
+    """Whether the cross-product A (Zh'Zh) has rank m once scaled to a unit diagonal: blind to the variables' units
+    (a population in the 1e7s fits) while still refusing a nearly collinear design, whose inverse would be noise."""
+    dz = np.sqrt(np.diag(A))
+    return bool((dz > 0).all()) and np.linalg.matrix_rank(A / np.outer(dz, dz)) >= m
+
+
 def gm_lag(y, X, nb: list[list[int]], robust: bool = False, coords=None, cuts=()) -> dict:
     """y: n; X: n x k (the constant first); nb[i]: positions of unit i's neighbours. Returns {b (k), rho, V
     ((k + 1) x (k + 1), b then rho), z, p, sig2, ak, p_ak, V_hac}; with coords ([lon, lat] per unit) and cuts (km),
@@ -44,7 +51,7 @@ def gm_lag(y, X, nb: list[list[int]], robust: bool = False, coords=None, cuts=()
         raise ValueError("the neighbours' averages of the regressors add nothing to them, so W y is not identified")
     Zh = H @ np.linalg.lstsq(H, Z, rcond=None)[0]           # Z projected on the instruments
     A = Zh.T @ Zh
-    if np.linalg.matrix_rank(Zh) < k + 1:       # Zh, not A: A squares the condition number
+    if not _full_rank(A, k + 1):
         raise ValueError("the instrumented regressors are collinear")
     Ai = np.linalg.inv(A)
     d = Ai @ Zh.T @ y
@@ -130,7 +137,7 @@ def gm_sac(y, X, nb: list[list[int]], robust: bool = False) -> dict:
         """2SLS of yv on Z with instruments H: (coefficients, (Z'P Z)^-1), P the projection on H."""
         Zh = H @ np.linalg.lstsq(H, Z, rcond=None)[0]
         A = Zh.T @ Zh
-        if np.linalg.matrix_rank(Zh) < k + 1:       # Zh, not A: A squares the condition number
+        if not _full_rank(A, k + 1):
             raise ValueError("the instrumented regressors are collinear")
         Ai = np.linalg.inv(A)
         return Ai @ (Zh.T @ yv), Ai
@@ -249,6 +256,57 @@ def mean_total(nb: list[list[int]], rho: float) -> tuple[float, float] | None:
     return float(s1.mean()), float(sw.mean())
 
 
+def total_split(nb: list[list[int]], rho: float, b, V, theta=None) -> list[dict] | None:
+    """Each term's average total in a lag model split into direct and indirect parts (LeSage and Pace 2009) with delta-method
+    standard errors in (b, theta, rho), as Stata's estat impact: total = mean((I - rho W)^-1 (b 1 + theta W 1)),
+    direct = tr((I - rho W)^-1 (b I + theta W)) / n, indirect = total - direct. b: the terms' coefficients;
+    theta: their W x coefficients (a Spatial Durbin model) or None; V: the covariance of [b, theta, rho] in that
+    order. Returns one {total, se_total, direct, se_direct, indirect, se_indirect} per term, direct and indirect
+    None over ML_MAX units (a dense n x n inverse); None when |rho| >= 1."""
+    from scipy.sparse.linalg import splu
+
+    from anora.spatial.ml import ML_MAX, _dense, _eigvals
+    n = len(nb)
+    if abs(rho) >= 1:
+        return None
+    r, c, w = _row_std(nb, n)
+    W = _sp.csr_matrix((w, (r, c)), shape=(n, n))
+    lu = splu((_sp.identity(n, format="csc") - rho * W).tocsc())
+    s = lu.solve(np.column_stack([np.ones(n), W @ np.ones(n)]))      # S 1 and S W 1, S = (I - rho W)^-1
+    T, dT = s.mean(0), lu.solve(np.asarray(W @ s)).mean(0)          # their means and the means' derivatives (dS = S W S)
+    D = dD = None                                      # tr(S) / n, tr(S W) / n and their derivatives in rho
+    if n <= ML_MAX:
+        links = {(i, int(j)) for i, a in enumerate(nb) for j in a}
+        if all((j, i) in links for i, j in links):    # real eigenvalues ev: tr(S^a W^m) = sum ev^m / (1 - rho ev)^a
+            ev = np.real(_eigvals(tuple(tuple(int(j) for j in a) for a in nb)))
+            f = 1 / (1 - rho * ev)
+            D, dD = np.array([f.mean(), (ev * f).mean()]), np.array([(ev * f * f).mean(), (ev * ev * f * f).mean()])
+        else:
+            Wd = _dense(nb, n)
+            S = np.linalg.inv(np.eye(n) - rho * Wd)
+            SW = S @ Wd
+            D = np.array([np.trace(S), np.trace(SW)]) / n
+            dD = np.array([np.sum(S * SW.T), np.sum(SW * SW.T)]) / n
+    b = np.asarray(b, dtype=np.float64)
+    nt = len(b)
+    th = np.zeros(nt) if theta is None else np.asarray(theta, dtype=np.float64)
+    V = np.asarray(V, dtype=np.float64)
+    out = []
+    for j in range(nt):
+        ix = [j, nt + j, -1] if theta is not None else [j, -1]
+        Vj = V[np.ix_(ix, ix)]
+        row = {}
+        for name, M, dM in (("total", T, dT), ("direct", D, dD), ("indirect", None if D is None else T - D, None if D is None else dT - dD)):
+            if M is None:                              # over ML_MAX units: no trace
+                row.update({name: None, "se_" + name: None})
+                continue
+            g = np.array([M[0], M[1], b[j] * dM[0] + th[j] * dM[1]])   # gradient of b M[0] + theta M[1] in (b, theta, rho)
+            g = g if theta is not None else g[[0, 2]]
+            row.update({name: float(b[j] * M[0] + th[j] * M[1]), "se_" + name: float(np.sqrt(max(g @ Vj @ g, 0.0)))})
+        out.append(row)
+    return out
+
+
 def _het_parts(W, u):
     """Kelejian and Prucha's (2010) two moments of residuals u under sparse W: (G (2 x 2), g (2)), with
     A1 = W'W - diag(W'W) (spreg's get_A1_het and _moments2eqs)."""
@@ -351,12 +409,12 @@ def gm_lag_regimes(y, X, nb: list[list[int]], regimes, robust: bool = False) -> 
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial lag")
     _check_fit(y, X)
     W = _row_std(nb, n)
-    WX = np.column_stack([_lag(W, X[:, j]) for j in range(1, k)])
+    WX = np.column_stack([_lag(W, X[:, j]) for j in range(1, k)]) if k > 1 else np.empty((n, 0))
     H = np.column_stack([XR, _by(WX, D)])
     Z = np.column_stack([XR, _lag(W, y)])
     Zh = H @ np.linalg.lstsq(H, Z, rcond=None)[0]
     A = Zh.T @ Zh
-    if np.linalg.matrix_rank(Zh) < R * k + 1:
+    if not _full_rank(A, R * k + 1):
         raise ValueError("the neighbours' averages of the regressors add nothing to them, so W y is not identified")
     Ai = np.linalg.inv(A)
     d = Ai @ (Zh.T @ y)

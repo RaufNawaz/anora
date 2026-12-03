@@ -333,6 +333,16 @@ def test_lag_regimes_scale_and_small_regimes():
         small[i] = "tiny"
     with pytest.raises(ValueError, match="instruments"):
         gm_lag_regimes(y, X, nb, small)
+    # nearly collinear (a float32 copy, or x + 1e-8 noise) is still refused, at any scale; a constant-only X gets a reason
+    near = np.column_stack([X, X[:, 1].astype(np.float32).astype(np.float64)])
+    near8 = np.column_stack([X, X[:, 1] + 1e-8 * np.random.default_rng(0).standard_normal(len(y))])
+    for Z in (near, near8, near8 * 1e7):
+        with pytest.raises(ValueError):
+            gm_lag(y, Z, nb)
+        with pytest.raises(ValueError):
+            gm_lag_regimes(y, Z, nb, reg)
+    with pytest.raises(ValueError, match="add nothing"):
+        gm_lag_regimes(y, X[:, :1], nb, reg)
 
 
 @pytest.mark.parametrize("case", [0, 1])
@@ -350,3 +360,37 @@ def test_error_regimes_match_spreg(case, rb):
     assert ("se_lam" in r) == (rb == "white")
     if rb == "white":
         assert r["se_lam"] == pytest.approx(np.sqrt(ref["vm"][-1][-1]), rel=1e-4)
+
+
+@pytest.mark.parametrize("w", ["contiguity", "knn"])
+@pytest.mark.parametrize("m", ["lag_ml", "lag_gs2sls", "sdm_ml"])
+def test_total_split_matches_stata_estat_impact(w, m):
+    """Stata 19's estat impact after spregress (stata_impacts.json): on Stata's own b and V, the direct, indirect and
+    total impacts and their delta-method standard errors, for the lag and Spatial Durbin models; symmetric contiguity
+    (W's eigenvalues) and 3 nearest neighbours with an isolate (a dense inverse)."""
+    from anora.spatial.lag import total_split
+    here = Path(__file__).parent
+    ref = json.loads((here / "stata_impacts.json").read_text())[w]
+    nb = ref["nb"] if w == "knn" else json.loads((here / "spreg_lag_regimes.json").read_text())["cases"][0]["nb"]
+    s = ref[m]
+    B, V = np.array(s["B"]), np.array(s["V"])
+    ix = [0, 1, 3, 4, 5] if m == "sdm_ml" else [0, 1, 3]        # x1 x2 [W:x1 W:x2] W:y in Stata's e(b)
+    r = total_split(nb, B[ix[-1]], B[:2], V[np.ix_(ix, ix)], theta=B[3:5] if m == "sdm_ml" else None)
+    ours = [t[k] for k in ("direct", "indirect", "total") for t in r]      # Stata's order: direct x1 x2, indirect, total
+    assert ours == pytest.approx(s["IB"], rel=1e-12)
+    assert [t["se_" + k] for k in ("direct", "indirect", "total") for t in r] == pytest.approx(np.sqrt(np.diag(s["IV"])), rel=1e-12)
+
+
+def test_gm_lag_total_split_matches_stata_gs2sls():
+    """gm_lag is Stata's spregress, gs2sls impower(1): its impacts and their standard errors as estat impact's."""
+    from anora.spatial.lag import gm_lag, total_split
+    here = Path(__file__).parent
+    c = json.loads((here / "spreg_lag_regimes.json").read_text())["cases"][0]
+    s = json.loads((here / "stata_impacts.json").read_text())["contiguity"]["lag_gs2sls"]
+    g = gm_lag(np.array(c["y"]), np.array(c["X"]), c["nb"])
+    k = len(g["b"])
+    V = np.asarray(g["V"])[np.ix_([1, 2, k], [1, 2, k])]
+    r = total_split(c["nb"], g["rho"], g["b"][1:3], V)
+    assert [t[x] for x in ("direct", "indirect", "total") for t in r] == pytest.approx(s["IB"], rel=1e-10)
+    assert [t["se_" + x] for x in ("direct", "indirect", "total") for t in r] == pytest.approx(np.sqrt(np.diag(s["IV"])), rel=1e-10)
+    assert total_split(c["nb"], 1.0, g["b"][1:3], V) is None

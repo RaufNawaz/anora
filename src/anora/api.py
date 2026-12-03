@@ -587,6 +587,15 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def mixed(self, id_: int | str, group: str, method: str = "reml") -> dict:
+        """An OLS test with a random intercept by province or district (Stata's mixed, REML or ML): the share of the
+        unexplained variance between groups (ICC) and its LR test (GET /api/analyses/{id}/mixed)."""
+        from anora.analysis import more
+        try:
+            return more.mixed_of(*reversed(self._open(id_)), group, method)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def dominance(self, id_: int | str) -> dict:
         """Each variable's Shapley share of an OLS test's R² (relaimpo's lmg; GET /api/analyses/{id}/dominance)."""
         from anora.analysis import more
@@ -704,7 +713,7 @@ class Project:
 
     def logit(self, id_: int | str, link: str = "logit") -> dict:
         """An OLS test of a 0/1 outcome refitted as a logit (Stata's logit and margins, dydx(*)): coefficients, odds
-        ratios and average slopes of the probability beside the linear probability model's (GET /api/analyses/{id}/logit); a share from 0 to 1 as a fractional logit (fracreg logit); link="probit" a probit (probit); "ologit" or "oprobit" an outcome with 3 to 10 ordered values as an ordered logit or probit (ologit, oprobit: cutpoints, no AMEs)."""
+        ratios and average slopes of the probability beside the linear probability model's (GET /api/analyses/{id}/logit); a share from 0 to 1 as a fractional logit (fracreg logit); link="probit" a probit (probit); "ologit" or "oprobit" an outcome with 3 to 10 ordered values as an ordered logit or probit (ologit, oprobit: cutpoints, and the average slope of the chance of each value)."""
         return self._check(id_, "logit_of", link)
 
     def lag(self, id_: int | str, method: str = "gm") -> dict:

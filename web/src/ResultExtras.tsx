@@ -10,7 +10,7 @@
 // places the Part in one of its sections, gated by the model (OLS or Poisson) and the SE choice.
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -331,6 +331,62 @@ export function DominancePart(props: { e: Entry; label: (key: string) => string 
         R’s relaimpo “lmg”, Stata’s domin), so the shares add up to what the variables give together. Correlated variables
         split what they share. Beta is the coefficient in standard deviations of the outcome per standard deviation of the
         variable (Stata’s regress, beta), on the test’s units. Both describe the fit in this sample, not what any variable does.</p>
+    </>
+  );
+}
+
+/** The OLS test with a random intercept by province or district (GET /api/analyses/{id}/mixed; Stata's mixed), on
+ * request: how much of what the variables leave unexplained lies between the groups. */
+export function MixedPart(props: { e: Entry; label: (key: string) => string; groups: { key: string; plural: string }[] }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [group, setGroup] = useState(props.groups[0]?.key ?? "");
+  const [method, setMethod] = useState<"reml" | "ml">("reml");
+  const [d, setD] = useState<Mixed | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const g = props.groups.some((z) => z.key === group) ? group : props.groups[0]?.key ?? "";
+  if (!props.groups.length) return null;
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.mixed(id, g, method).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  return (
+    <>
+      <div className="cj-actions">
+        {props.groups.length > 1 && <label>Within <select value={g} onChange={(ev) => { setGroup(ev.target.value); setD(null); }}>
+          {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
+        <label>Fitted by <select value={method} onChange={(ev) => { setMethod(ev.target.value as "reml" | "ml"); setD(null); }}>
+          <option value="reml">REML</option><option value="ml">maximum likelihood</option></select></label>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+          {busy ? "Computing…" : `How much of the rest lies between ${props.groups.find((z) => z.key === g)?.plural ?? g}?`}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && (
+        <>
+          <div className="cj-table-wrap">
+            <table className="cj-table">
+              <caption className="note">A random intercept for each of {count(d.n_groups)} {d.plural} ({d.sizes[0] === d.sizes[2] ? `${count(d.sizes[0])} units each`
+                : `${count(d.sizes[0])} to ${count(d.sizes[2])} units, ${fn(d.sizes[1], 1)} on average`}), as Stata’s mixed {d.method === "reml" ? "with reml" : "(maximum likelihood)"}.</caption>
+              <thead><tr><th scope="col">Variable</th><th scope="col">OLS, same units</th><th scope="col">Random intercept</th><th scope="col">p</th></tr></thead>
+              <tbody>
+                {d.terms.map((t) => (
+                  <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{t.role === "const" ? "Intercept" : termName(props.label(t.key), t.tf)}</th>
+                    <td className="num">{fn(t.b_ols, 3)}</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td><td className="num">{fp(t.p)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="note">Between {d.plural}: sd {fn(d.sd_u, 3)}; within: sd {fn(d.sd_e, 3)}. ICC = {fn(d.icc, 3)}: the share of
+            what the variables leave unexplained that lies between {d.plural}. LR test that it is none, χ̄²(01) = {fn(d.lr, 2)},
+            p {fp(d.p_lr)}.{d.sd_u === 0 ? " The best fit puts no variance between them, so it is OLS’s." : ""} Standard errors are model-based (one variance within, one between), not clustered.
+            {d.fe ? " The test’s fixed effects are left out: the random intercept stands in for them." : ""}
+            {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
+        </>
+      )}
     </>
   );
 }
@@ -773,6 +829,9 @@ export function NegBinPart(props: { e: Entry; label: (key: string) => string }) 
 }
 
 /** An OLS test refitted as a spatial lag model (GET /api/analyses/{id}/lag; spreg's GM_Lag). */
+/** A total or its part with its delta-method standard error, or — when there is none (over 3,000 units). */
+const withSe = (v: number | null, se: number | null) => v === null ? "—" : `${fn(v, 3)} (${fn(se, 3)})`;
+
 export function SpatialLagPart(props: { e: Entry; label: (key: string) => string }) {
   const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const [method, setMethod] = useState<"gm" | "ml">("gm");
@@ -814,8 +873,8 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
             {d.terms.map((t) => (
               <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
                 <td className="num">{fn(t.b_ols, 3)} ({fn(t.se_ols, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
-                <td className="num">{fp(t.p)}</td><td className="num">{t.total === null ? "—" : fn(t.total, 3)}</td>
-                <td className="num">{t.direct === null ? "—" : fn(t.direct, 3)}</td><td className="num">{t.indirect === null ? "—" : fn(t.indirect, 3)}</td>
+                <td className="num">{fp(t.p)}</td><td className="num">{withSe(t.total, t.se_total)}</td>
+                <td className="num">{withSe(t.direct, t.se_direct)}</td><td className="num">{withSe(t.indirect, t.se_indirect)}</td>
                 {err && <><td className="num">{fn(t.b_err, 3)} ({fn(t.se_err, 3)})</td><td className="num">{fp(t.p_err)}</td></>}</tr>
             ))}
             <tr><th scope="row">ρ, the neighbours’ average outcome</th><td className="num">—</td>
@@ -841,7 +900,7 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
         {d.clustered ? ", not clustered as the test’s are" : ""}. In a lag model b is the association with the neighbours’
         outcomes held fixed; b / (1 − ρ) averages it with the feedback through them counted (LeSage and Pace’s total), split
         into the part at the unit’s own outcome and the part through its neighbours’ (their direct and indirect, from the trace of
-        (I − ρW)⁻¹ as spreg’s “full”; — over 3,000 units){d.isolates > 0 ? "; the total averages (I − ρW)⁻¹ b over the units, which the units without neighbours bring below b / (1 − ρ), where spreg keeps b / (1 − ρ)" : ""}.
+        (I − ρW)⁻¹ as spreg’s “full”; — over 3,000 units), each with its delta-method standard error (as Stata’s spregress postestimation gives){d.isolates > 0 ? "; the total averages (I − ρW)⁻¹ b over the units, which the units without neighbours bring below b / (1 − ρ), where spreg keeps b / (1 − ρ)" : ""}.
         {err ? <> The spatial error model ({ml ? "by maximum likelihood, as spreg’s ML_Error" : d.robust ? "as spreg’s GM_Error_Het" : "as spreg’s GM_Error"}) keeps y = Xb but lets the residuals follow their neighbours’,
           {ml ? " with homoskedastic standard errors throughout."
             : d.robust ? " its standard errors robust to heteroskedasticity (Arraiz, Drukker, Kelejian and Prucha 2010), λ’s from its moments."
@@ -901,8 +960,8 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
                 <tr key={`sdm-${v.role}-${v.key}-${v.tf}`}><th scope="row">{termName(props.label(v.key), v.tf)}</th>
                   <td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td><td className="num">{fp(t.p)}</td>
                   <td className="num">{fn(t.theta, 3)} ({fn(t.se_theta, 3)})</td><td className="num">{fp(t.p_theta)}</td>
-                  <td className="num">{t.total === null ? "—" : fn(t.total, 3)}</td>
-                  <td className="num">{t.direct === null ? "—" : fn(t.direct, 3)}</td><td className="num">{t.indirect === null ? "—" : fn(t.indirect, 3)}</td></tr>);
+                  <td className="num">{withSe(t.total, t.se_total)}</td>
+                  <td className="num">{withSe(t.direct, t.se_direct)}</td><td className="num">{withSe(t.indirect, t.se_indirect)}</td></tr>);
             })}</tbody>
           </table>
           {d.sdm.comfac !== null ? <p className="note">Common factor test that each θ = −ρ b, when the Spatial Durbin model is the spatial error model
@@ -952,8 +1011,8 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
               return (
                 <tr key={`sac-${v.role}-${v.key}-${v.tf}`}><th scope="row">{termName(props.label(v.key), v.tf)}</th>
                   <td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td><td className="num">{fp(t.p)}</td>
-                  <td className="num">{t.total === null ? "—" : fn(t.total, 3)}</td><td className="num">{t.direct === null ? "—" : fn(t.direct, 3)}</td>
-                  <td className="num">{t.indirect === null ? "—" : fn(t.indirect, 3)}</td></tr>);
+                  <td className="num">{withSe(t.total, t.se_total)}</td><td className="num">{withSe(t.direct, t.se_direct)}</td>
+                  <td className="num">{withSe(t.indirect, t.se_indirect)}</td></tr>);
             })}</tbody>
           </table>
         </div>

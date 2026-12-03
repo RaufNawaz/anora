@@ -206,7 +206,7 @@ def test_lm_tests_for_spatial_dependence(client):
     with pytest.raises(Refused, match="blinded"):
         open_project(root).compare(j, i)
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dfbeta", "predictive", "dispersion",
-                 "correlogram", "dominance", "regimes", "lincom", "equivalence", "compare", "spline", "quantile", "residual-lisa", "gwr", "joint",
+                 "correlogram", "dominance", "regimes", "mixed", "lincom", "equivalence", "compare", "spline", "quantile", "residual-lisa", "gwr", "joint",
                  "interaction", "iv", "weighted", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
@@ -365,6 +365,31 @@ def test_regimes_of_a_test(built):
     with pytest.raises(ValueError, match="no hex groups"):
         more.regimes_of(ctx, {"id": "g", "spec": s}, "hex")
 
+
+
+def test_mixed_of_a_test(built):
+    """The random intercept by the top grouping: fit_mixed (checked against Stata in test_mixed) on the test's units
+    in a group, without its fixed effects; OLS beside it on the same units; refusals."""
+    from anora.stats.mixed import fit_mixed
+    ctx = project_context_for(built)
+    s = sp.spec(c=[])
+    cj = cj_data(ctx, s, s["unit"])
+    X = np.column_stack(cj["X"][:1 + len(s["x"])])
+    g = ctx.group_of(sp.TOP_KEY, s["unit"])
+    keep = [bool(g[int(i)]) for i in cj["idx"]]
+    yk, gk = np.asarray(cj["y"])[keep], [g[int(i)] for i in cj["idx"] if g[int(i)]]
+    for m in ("reml", "ml"):
+        d = more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY, m)
+        r = fit_mixed(yk, X[keep], gk, reml=m == "reml")
+        assert [t["b"] for t in d["terms"]] == r["b"] and d["icc"] == r["icc"] and d["p_lr"] == r["p_lr"]
+        assert [t["b_ols"] for t in d["terms"]] == pytest.approx(np.linalg.lstsq(X[keep], yk, rcond=None)[0].tolist())
+        assert d["terms"][0]["role"] == "const" and d["n"] == sum(keep) and d["method"] == m
+    with pytest.raises(ValueError, match="no hex groups"):
+        more.mixed_of(ctx, {"id": "m", "spec": s}, "hex")
+    with pytest.raises(ValueError, match="reml or ml"):
+        more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY, "gee")
+    with pytest.raises(ValueError, match="Poisson"):
+        more.mixed_of(ctx, {"id": "m", "spec": {**s, "model": "poisson"}}, sp.TOP_KEY)
 
 @pytest.mark.parametrize("se", ["classical", "hc1", "cl_" + sp.TOP_KEY])
 def test_lincom_matches_statsmodels(built, se):
