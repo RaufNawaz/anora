@@ -1974,6 +1974,7 @@ function QuantileProcess(props: { fits: Quantile[]; label: (key: string) => stri
 
 function ProcessPlot(props: { name: string; ols: number; pts: { q: number; b: number; lo: number; hi: number }[] }) {
   const box = useRef<HTMLDivElement>(null);
+  const tid = useId();                              // a variable's name can hold spaces: not an id
   const W = useWidth(box);
   const H = 200;
   const pad = { l: 56, r: 10, t: 10, b: 30 };
@@ -1986,8 +1987,8 @@ function ProcessPlot(props: { name: string; ols: number; pts: { q: number; b: nu
   return (
     <div className="cj-plot" ref={box}>
       {W > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby={`qp-${props.name}`}>
-          <title id={`qp-${props.name}`}>{`${props.name}: the coefficient from the 10th percentile (${fn(P[0]!.b, 3)}) to the 90th (${fn(P[P.length - 1]!.b, 3)}); OLS ${fn(props.ols, 3)}`}</title>
+        <svg width={W} height={H} role="img" aria-labelledby={tid}>
+          <title id={tid}>{`${props.name}: the coefficient from the 10th percentile (${fn(P[0]!.b, 3)}) to the 90th (${fn(P[P.length - 1]!.b, 3)}); OLS ${fn(props.ols, 3)}`}</title>
           <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
           <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />
           {y0 < 0 && y1 > 0 && <line className="plot-zero" x1={pad.l} x2={W - pad.r} y1={sy(0)} y2={sy(0)} />}
