@@ -32,7 +32,7 @@
                                          (odds ratios, AMEs) or a probit, or of 3 to 10 ordered values as an ordered
                                          logit or probit; 422 for a bad link
     GET  /api/analyses/{id}/negbin       a Poisson test refitted as negative binomial (NB2, Stata's nbreg)
-    GET  /api/analyses/{id}/hurdle       a Poisson test refitted as a hurdle model (pscl's hurdle, a logit and a
+    GET  /api/analyses/{id}/hurdle[?dist=negbin]   a Poisson test refitted as a hurdle model (pscl's hurdle, a logit and a
                                          zero-truncated Poisson)
     GET  /api/analyses/{id}/zip[?inflate=vars&dist=negbin]  a Poisson test refitted as zero-inflated Poisson (Stata's
                                          zip) or negative binomial (zinb), the inflation a constant or on the test's
@@ -452,10 +452,12 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         return refit(id_, e, ctx, more.huber_of)
 
     @app.get("/api/analyses/{id_}/hurdle")
-    def hurdle(id_: str):
-        """A Poisson test refitted as a hurdle model."""
+    def hurdle(id_: str, dist: str = "poisson"):
+        """A Poisson test refitted as a hurdle model (dist negbin: its count part negative binomial)."""
+        if dist not in ("poisson", "negbin"):
+            raise HTTPException(422, detail="dist: poisson or negbin")
         e, ctx = current(id_)
-        return refit(id_, e, ctx, more.hurdle_of)
+        return refit(id_, e, ctx, more.hurdle_of, dist)
 
     @app.get("/api/analyses/{id_}/zip")
     def zip_refit(id_: str, inflate: str = "cons", dist: str = "poisson"):

@@ -776,10 +776,11 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
-    def hurdle(self, id_: int | str) -> dict:
+    def hurdle(self, id_: int | str, dist: str = "poisson") -> dict:
         """A Poisson test refitted as a hurdle model (R's pscl::hurdle): a logit of any count and a zero-truncated
-        Poisson of the positive counts, each term's coefficients beside Poisson's (GET /api/analyses/{id}/hurdle)."""
-        return self._check(id_, "hurdle_of")
+        Poisson of the positive counts (dist="negbin": negative binomial, as tnbreg, with alpha), each term's
+        coefficients beside Poisson's (GET /api/analyses/{id}/hurdle)."""
+        return self._check(id_, "hurdle_of", dist)
 
     def zip(self, id_: int | str, inflate: str = "cons", dist: str = "poisson") -> dict:
         """A Poisson test refitted as zero-inflated Poisson (Stata's zip) or, dist="negbin", negative binomial (zinb,

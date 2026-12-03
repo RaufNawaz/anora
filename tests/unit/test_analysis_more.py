@@ -888,6 +888,25 @@ def test_poisson_dispersion(built):
         more.zip_of(ctx, {"id": "p", "spec": s}, inflate="x")
     with pytest.raises(ValueError, match="dist"):
         more.zip_of(ctx, {"id": "p", "spec": s}, dist="zigp")
+    with pytest.raises(ValueError, match="dist"):
+        more.hurdle_of(ctx, {"id": "p", "spec": s}, dist="zigp")
+    # the hurdle's count part negative binomial: fit_truncated_nb (checked against Stata in test_hurdle), or its refusal
+    from anora.stats.hurdle import fit_truncated_nb
+    more.cj_data = inflated
+    try:
+        try:
+            tn = fit_truncated_nb(Xh[pos], yh[pos], oh[pos], None if cj["cl"] is None else np.asarray(cj["cl"])[pos])
+        except ValueError as err:
+            with pytest.raises(ValueError, match=str(err)[:15]):
+                more.hurdle_of(ctx, {"id": "p", "spec": s}, dist="negbin")
+        else:
+            hn = more.hurdle_of(ctx, {"id": "p", "spec": s}, dist="negbin")
+            assert hn["dist"] == "negbin" and hn["terms"][0]["b"] == pytest.approx(tn["b"][1], rel=1e-8)
+            assert hn["alpha"] == pytest.approx(tn["alpha"], rel=1e-7)
+            assert hn["terms"][0]["g"] == hu["terms"][0]["g"]              # the any-count logit is the same
+    finally:
+        more.cj_data = real
+    assert hu["dist"] == "poisson" and hu["alpha"] is None
     # dist negbin: fit_zinb (checked against Stata in test_zeroinfl) on the same refit, or its refusal carried through
     from anora.stats.zeroinfl import fit_zinb
     more.cj_data = inflated

@@ -339,7 +339,7 @@ export const api = {
   equivalence: (id: TestId, x: number, std: number) => get<Equivalence>(`/api/analyses/${id}/equivalence?x=${x}&std=${std}`),
   lincom: (id: TestId, w: number[]) => get<Lincom>(`/api/analyses/${id}/lincom?w=${w.join(",")}`),
   negbin: (id: TestId) => get<NegBin>(`/api/analyses/${id}/negbin`),
-  hurdle: (id: TestId) => get<Hurdle>(`/api/analyses/${id}/hurdle`),
+  hurdle: (id: TestId, dist: "poisson" | "negbin" = "poisson") => get<Hurdle>(`/api/analyses/${id}/hurdle?dist=${dist}`),
   zip: (id: TestId, inflate: "cons" | "vars" = "cons", dist: "poisson" | "negbin" = "poisson") =>
     get<ZeroInflated>(`/api/analyses/${id}/zip?inflate=${inflate}&dist=${dist}`),
   logit: (id: TestId, link: Logit["link"] = "logit") => get<Logit>(`/api/analyses/${id}/logit?link=${link}`),
@@ -618,6 +618,8 @@ export interface Quantile {
 }
 /** GET /api/analyses/{id}/hurdle: a Poisson test refitted as a hurdle model (pscl's hurdle). */
 export interface Hurdle {
+  /** the count part: zero-truncated Poisson or (negbin, as tnbreg) negative binomial with alpha and its SE. */
+  dist: "poisson" | "negbin"; alpha: number | null; se_alpha: number | null;
   id: TestId; unit: string; n: number; fe: boolean; clustered: boolean; zeros: number; positive: number; dropped: number; dropped_count: number;
   terms: { key: string; tf: string; role: "x" | "c"; b_poisson: number; se_poisson: number; b: number; se: number; p: number | null;
     g: number; se_g: number; p_g: number | null }[];

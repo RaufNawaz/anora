@@ -1,0 +1,64 @@
+"""Shared pieces of the maximum-likelihood count models (zeroinfl.fit_zinb, hurdle.fit_truncated_nb): the search
+for the maximum from an analytic gradient, and the sandwich covariance from each unit's scores.
+"""
+from __future__ import annotations
+
+import numpy as np
+from scipy.optimize import minimize
+
+
+def fit_ml(f, t):
+    """Maximise log L from t, f(t) -> (log L, its gradient or each unit's scores, summed here): BFGS on the analytic gradient, then Newton steps on that
+    gradient's central differences, halved until log L does not fall (BFGS's own stop is short of rounding). A
+    non-finite log L counts as -inf. Returns (t, log L, gradient, Hessian), the Hessian by central differences of
+    the gradient (step 1e-6 max(1, |t_i|)), symmetrised."""
+    def neg(u):
+        """-log L and its gradient; +inf where log L is not finite."""
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            v, g = f(u)
+        g = np.asarray(g)
+        return (-v, -(g.sum(axis=0) if g.ndim == 2 else g)) if np.isfinite(v) else (np.inf, np.zeros(len(u)))
+
+    def hess(u):
+        """log L's Hessian by central differences of the gradient."""
+        h = 1e-6 * np.maximum(1, np.abs(u))
+        E = np.eye(len(u))
+        H = np.array([(neg(u - h[i] * E[i])[1] - neg(u + h[i] * E[i])[1]) / (2 * h[i]) for i in range(len(u))])
+        return (H + H.T) / 2
+    t = minimize(neg, np.asarray(t, dtype=np.float64), jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": 5000}).x
+    for _ in range(20):
+        v, gr = neg(t)
+        H = hess(t)
+        try:
+            step = np.linalg.solve(-H, -gr)
+        except np.linalg.LinAlgError:
+            break
+        lam = 1.0
+        while lam > 1e-6 and not neg(t + lam * step)[0] <= v:
+            lam /= 2
+        if lam <= 1e-6 or not np.all(np.isfinite(step)):
+            break
+        t = t + lam * step
+        if np.abs(lam * step).max() < 1e-11 * (1 + np.abs(t).max()):
+            break
+    v, gr = neg(t)
+    return t, -v, -gr, hess(t)
+
+
+def score_sandwich(H, S, cl=None):
+    """The sandwich covariance from log L's Hessian H and each unit's scores S (n x k): robust, times n / (n - 1), or
+    clustered by cl, times G / (G - 1), as Stata's vce(robust) and vce(cluster). ValueError when H is not negative
+    definite (no proper maximum: the covariance would have negative or nan variances) or there is one cluster."""
+    if not np.linalg.eigvalsh(H).max() < 0:
+        raise ValueError("the fit has no proper maximum: a parameter is not identified on these data")
+    Hi = np.linalg.inv(-H)
+    n = len(S)
+    if cl is None:
+        return Hi @ (S.T @ S) @ Hi * n / (n - 1)
+    _, gi = np.unique(np.asarray(cl), return_inverse=True)
+    G = int(gi.max()) + 1
+    if G < 2:
+        raise ValueError("one cluster: a clustered covariance needs at least two")
+    Sg = np.zeros((G, S.shape[1]))
+    np.add.at(Sg, gi, S)
+    return Hi @ (Sg.T @ Sg) @ Hi * G / (G - 1)

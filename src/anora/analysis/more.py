@@ -1062,7 +1062,7 @@ def _flat_groups_out(X, yv, cl, nt):
     return X, yv, cl, dropped
 
 
-def hurdle_of(ctx: Context, e: dict) -> dict:
+def hurdle_of(ctx: Context, e: dict, dist: str = "poisson") -> dict:
     """A Poisson test refitted as a hurdle model (R's pscl::hurdle, zero.dist "binomial"): a logit of whether a unit
     has any count, and a zero-truncated Poisson (anora.stats.hurdle) of the positive counts, both with the test's
     variables, exposure (the count part), fixed effects and kind of standard errors (robust or clustered): each
@@ -1070,12 +1070,18 @@ def hurdle_of(ctx: Context, e: dict) -> dict:
     logit leaves out the groups with no zero or no positive count, and the count part the groups with none positive
     or whose positive counts are all 1 (dropped_count). Refused when every positive count is 1.
     The two parts' log likelihoods add up to the hurdle's, so AIC is given beside Poisson's when no unit is left out.
-    Not logged. ValueError for an OLS test, no zeros, or a part that cannot be fitted."""
+    dist "negbin": the count part a zero-truncated negative binomial (anora.stats.hurdle.fit_truncated_nb, Stata's
+    tnbreg, pscl's dist "negbin"), with alpha and its SE. Not logged. ValueError for an OLS test, a bad dist, no zeros,
+    or a part that cannot be fitted."""
     from scipy.special import gammaln
     from scipy.stats import norm
+
+    from anora.stats.hurdle import fit_truncated_nb
     s = e["spec"]
     if s["model"] != "poisson":
         raise ValueError("the hurdle refit is of a Poisson test; this test is OLS")
+    if dist not in ("poisson", "negbin"):
+        raise ValueError("dist: poisson or negbin")
     d, _, _, b, V = _refit(ctx, s)
     n = d["n"]
     X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
@@ -1097,8 +1103,8 @@ def hurdle_of(ctx: Context, e: dict) -> dict:
     keep = _whole_groups(Xp, nt, yp == 1)              # a group whose counts are all 1: its dummy runs off
     dropped_count = int((~keep).sum())
     Xp = _live_fe(Xp[keep], nt)
-    rc = fit_truncated_poisson(Xp, yp[keep], None if off is None else off[pos][keep],
-                               None if cl is None else cl[pos][keep])
+    rc = (fit_truncated_nb if dist == "negbin" else fit_truncated_poisson)(
+        Xp, yp[keep], None if off is None else off[pos][keep], None if cl is None else cl[pos][keep])
     gz, Vz, bc, Vc = (np.asarray(r[key]) for r in (rz, rc) for key in ("b", "V"))
 
     def sp(v, var):
@@ -1116,9 +1122,10 @@ def hurdle_of(ctx: Context, e: dict) -> dict:
     ll = rz["ll"] + rc["ll"]                           # the hurdle's log likelihood: the two parts add up
     return {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "clustered": cl is not None,
             "zeros": zeros, "positive": int(pos.sum()), "dropped": dropped, "dropped_count": dropped_count, "terms": rows,
+            "dist": dist, "alpha": rc.get("alpha"), "se_alpha": rc.get("se_alpha"),
             "aic_poisson": -2 * ll_p + 2 * X.shape[1],
             # units left out: the hurdle's sample is not Poisson's, so the AICs would not compare
-            "aic": None if dropped or dropped_count else -2 * ll + 2 * (Xz.shape[1] + Xp.shape[1])}
+            "aic": None if dropped or dropped_count else -2 * ll + 2 * (Xz.shape[1] + Xp.shape[1] + (dist == "negbin"))}
 
 
 ORDERED_MAX = 10                                       # an ordered model's outcome: 3 to this many distinct values

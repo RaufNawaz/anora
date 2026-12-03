@@ -3,6 +3,9 @@ TruncatedLFPoisson: coefficients, the log likelihood, and the robust and cluster
 own scores, the Hessian by differencing them (its hessian is numerical)."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 from statsmodels.discrete.truncated_model import TruncatedLFPoisson
@@ -55,3 +58,32 @@ def test_the_hurdle_matches_pscl():
     z = fit_logit(X, pos.astype(float))
     assert c["b"] == pytest.approx(ref["count"], rel=1e-5) and z["b"] == pytest.approx(ref["zero"], rel=1e-5)
     assert c["ll"] + z["ll"] == pytest.approx(ref["ll"], rel=1e-9)
+
+
+TNB = json.loads((Path(__file__).parent / "stata_tnbreg.json").read_text())["cases"]
+
+
+@pytest.mark.parametrize("case", range(len(TNB)), ids=[c["name"] for c in TNB])
+def test_truncated_nb_matches_stata(case):
+    """Stata's tnbreg ..., ll(0) (robust; with exposure; clustered; alpha 0.03): log likelihood at or above Stata's,
+    b and ln alpha to its convergence (ln alpha 1e-4 where it is flat: case d, SE 2), the sandwich SEs."""
+    from anora.stats.hurdle import fit_truncated_nb
+    c = TNB[case]
+    st = c["stata"]
+    X = np.array(c["X"])
+    r = fit_truncated_nb(X, c["y"], np.log(c["pop"]) if "pop" in c else None, c["cl"] if c["name"] == "c" else None)
+    se = np.sqrt(np.diag(r["V"]))
+    assert r["ll"] >= st["ll"] - 1e-9 and r["ll"] == pytest.approx(st["ll"], abs=1e-8)
+    assert [*r["b"][1:], r["b"][0]] == pytest.approx(st["b"][:3], abs=2e-5)
+    assert np.log(r["alpha"]) == pytest.approx(st["b"][3], abs=1e-4)
+    assert [*se[1:], se[0]] == pytest.approx(st["se"][:3], rel=5e-5)
+    assert r["se_alpha"] / r["alpha"] == pytest.approx(st["se"][3], rel=1e-3)   # flat in ln alpha at case d (alpha 0.03)
+
+
+def test_truncated_nb_refuses_no_overdispersion():
+    from anora.stats.hurdle import fit_truncated_nb
+    rng = np.random.default_rng(3)
+    X = np.column_stack([np.ones(600), rng.normal(size=600)])
+    y = 1 + rng.binomial(4, 0.5, 600).astype(float)   # less spread than Poisson: alpha runs to its edge at 0
+    with pytest.raises(ValueError, match="alpha runs to 0"):
+        fit_truncated_nb(X, y)

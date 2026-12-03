@@ -756,6 +756,7 @@ export function HurdlePart(props: { e: Entry; label: (key: string) => string }) 
   const shown = useRef(props.e.id);
   shown.current = props.e.id;
   const [d, setD] = useState<Hurdle | null>(null);
+  const [dist, setDist] = useState<"poisson" | "negbin">("poisson");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
@@ -763,10 +764,14 @@ export function HurdlePart(props: { e: Entry; label: (key: string) => string }) 
     setBusy(true);
     setError(null);
     const id = props.e.id;
-    api.hurdle(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+    api.hurdle(id, dist).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
   };
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
-  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+  if (!d) return <div className="cj-actions">
+    <select className="cj-tf" value={dist} aria-label="How many" disabled={busy} onChange={(ev) => setDist(ev.target.value as "poisson" | "negbin")}>
+      <option value="poisson">How many: truncated Poisson</option><option value="negbin">How many: truncated negative binomial (tnbreg)</option>
+    </select>
+    <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Fitting…" : "Refit as a hurdle model (any count, then how many)"}</button></div>;
   return (
     <>
@@ -783,8 +788,8 @@ export function HurdlePart(props: { e: Entry; label: (key: string) => string }) 
         </table>
       </div>
       <p className="note">The test refitted as a hurdle model (as R’s pscl::hurdle): a logit of whether a unit has any count
-        ({count(d.zeros)} of {count(d.n)} have none), and a zero-truncated Poisson of how many among the {count(d.positive)} that
-        have some{d.fe ? ", both with the fixed effects" : ""}{d.dropped > 0 ? `; the logit leaves out ${count(d.dropped)} units in groups with no zero or no positive count` : ""}{d.dropped_count > 0 ? `; the count part leaves out ${count(d.dropped_count)} units in groups whose counts are all 1` : ""}.
+        ({count(d.zeros)} of {count(d.n)} have none), and a zero-truncated {d.dist === "negbin" ? "negative binomial (as Stata’s tnbreg)" : "Poisson"} of how many among the {count(d.positive)} that
+        have some{d.fe ? ", both with the fixed effects" : ""}{d.dist === "negbin" && d.alpha !== null ? ` (their variance μ + αμ², α = ${fn(d.alpha, 3)} (${fn(d.se_alpha, 3)}))` : ""}{d.dropped > 0 ? `; the logit leaves out ${count(d.dropped)} units in groups with no zero or no positive count` : ""}{d.dropped_count > 0 ? `; the count part leaves out ${count(d.dropped_count)} units in groups whose counts are all 1` : ""}.
         Standard errors in parentheses {d.clustered ? "clustered" : "robust"} as the test’s are. A variable can go with whether there is
         any count and not with how many, or the reverse. {d.aic !== null ? `AIC ${fn(d.aic_poisson, 1)} for Poisson, ${fn(d.aic, 1)} for the hurdle (lower is better).` : ""} Not logged.</p>
     </>
