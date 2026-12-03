@@ -386,7 +386,7 @@ export const api = {
     get<Neighbours>(`/api/explore/weights?${new URLSearchParams({ unit, weights, k: String(k) })}`),
   oaxaca: (q: { unit: string; y: string; by: string; x: string[] }) =>
     get<Oaxaca>(`/api/explore/oaxaca?${new URLSearchParams({ unit: q.unit, y: q.y, by: q.by, x: q.x.join(",") })}`),
-  clusters: (unit: string, keys: string[], k?: number, method: "ward" | "skater" = "ward", minSize = 1) =>
+  clusters: (unit: string, keys: string[], k?: number, method: ClusterMethod = "ward", minSize = 1) =>
     get<WardClusters>(`/api/explore/clusters?${new URLSearchParams({ unit, keys: keys.join(","), method, min_size: String(minSize), ...(k ? { k: String(k) } : {}) })}`),
   scale: (unit: string, keys: string[]) => get<Scale>(`/api/explore/scale?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`),
@@ -606,15 +606,19 @@ export interface Oaxaca {
 
 /** GET /api/explore/clusters: Ward's clusters of the units on 2 to 10 variables standardized, or SKATER's regions
  * (contiguous on the map) (src/anora/analysis/cluster.py). */
+/** Ward's hierarchical clusters, SKATER's contiguous regions, or k-medoids (PAM) around typical units. */
+export type ClusterMethod = "ward" | "skater" | "medoids";
+
 export interface WardClusters {
-  unit: string; units: string; method: "ward" | "skater"; min_size: number; n: number; missing: number; k: number; keys: { key: string; label: string }[];
+  unit: string; units: string; method: ClusterMethod; min_size: number; n: number; missing: number; k: number; keys: { key: string; label: string }[];
   /** Some units equally far apart: another program may break the ties otherwise and cut other clusters. */
   ties: boolean;
   /** The Calinski-Harabasz pseudo-F (null where each cluster's units are alike) and R² for each k from 2 to 8 that
    * the tree can be cut at (a k where joins tie is left out). */
   calinski: { k: number; f: number | null; r2: number; silhouette: number }[];
   /** Cluster 1 the largest; means in each variable's own units, in keys' order. */
-  groups: { cluster: number; n: number; means: number[]; silhouette: number }[]; means: number[];
+  /** medoid: k-medoids only, the cluster's typical unit (a real one). */
+  groups: { cluster: number; n: number; means: number[]; silhouette: number; medoid?: { id: string; name: string } }[]; means: number[];
   members: { id: string; name: string; cluster: number }[];
 }
 

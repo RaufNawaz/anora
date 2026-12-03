@@ -4,7 +4,7 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type ByGroup, type Inequality, type Rates, type Neighbours, type Oaxaca, type Scale, type WardClusters, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
+import { api, type CjUnit, type ByGroup, type Inequality, type Rates, type Neighbours, type Oaxaca, type Scale, type WardClusters, type ClusterMethod, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { classify, classText } from "./Data";
@@ -772,7 +772,7 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
       .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); });
   };
   const wardSeq = useRef(0);                         // only the latest request's answer is shown
-  const runWard = (k?: number, ks = keys, method: "ward" | "skater" = "ward", minSize = 1) => {
+  const runWard = (k?: number, ks = keys, method: ClusterMethod = "ward", minSize = 1) => {
     last.current = () => runWard(k, ks, method, minSize);
     setError(null);
     const unit = props.unit, me = ++wardSeq.current;
@@ -803,7 +803,9 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
         <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 10} onClick={() => runWard()}
           title="Ward’s hierarchical clustering: which units are alike on all of these at once?">Group alike units</button>
         <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 10} onClick={() => runWard(undefined, keys, "skater")}
-          title="SKATER: regions of units next to each other on the map and alike on all of these">Group into regions</button></div>
+          title="SKATER: regions of units next to each other on the map and alike on all of these">Group into regions</button>
+        <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 10} onClick={() => runWard(undefined, keys, "medoids")}
+          title="k-medoids (PAM): clusters around typical units, each a real one">Group around typical units</button></div>
       {error && <Failure text={error} onRetry={() => last.current()} />}
       {d && (
         <div className="cj-table-wrap">
@@ -829,13 +831,14 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
 /** Ward's clusters (or SKATER's regions) as a map layer: one categorical colour per cluster, the largest first. */
 function wardKinds(d: WardClusters, u: CjUnit): KindsMap {
   const level = u.level!, sk = d.method === "skater", one = sk ? "Region" : "Cluster";
+  const how = sk ? "SKATER regions" : d.method === "medoids" ? "k-medoids clusters" : "Ward’s clusters";
   const steps = d.groups.map((g) => g.cluster);
   return {
     key: `${d.method}:${d.keys.map((k) => k.key).join(",")}:${d.k}`, level, levelName: u.name,
     choropleth: { level, steps, palette: "cat", units: steps.map((c) => d.members.filter((m) => m.cluster === c).map((m) => m.id)),
       noData: [] },
     legend: { title: `${one}s on ${d.keys.map((k) => k.label).join(", ")}`,
-      kind: `${sk ? "SKATER regions" : "Ward’s clusters"} of the ${d.units}, the variables standardized`,
+      kind: `${how} of the ${d.units}, the variables standardized`,
       rows: d.groups.map((g) => ({ text: `${one} ${g.cluster}`, step: g.cluster })), noData: "Without every variable",
       source: `Alike on these variables${sk ? " and next to each other" : ", wherever they lie on the map"}; not why.` },
     rest: true,
@@ -875,20 +878,25 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undef
           {sk
             ? <> regions by SKATER (as R spdep’s skater): each region’s {d.units} are next to each other on the map, cut from the tree that links
               neighbours alike on the variables standardized{d.min_size > 1 ? `, none under ${count(d.min_size)} ${d.units}` : ""}.</>
-            : <> clusters by Ward’s method on the variables standardized (as Stata’s cluster wardslinkage and cluster generate). The map is not used,
-              so a cluster need not be one region.</>}
+            : d.method === "medoids"
+              ? <> clusters by k-medoids (PAM, as R’s cluster::pam): each gathers the {d.units} nearest one of its own, its typical {u?.name.toLowerCase() ?? "unit"},
+                on the variables standardized. The map is not used, so a cluster need not be one region.</>
+              : <> clusters by Ward’s method on the variables standardized (as Stata’s cluster wardslinkage and cluster generate). The map is not used,
+                so a cluster need not be one region.</>}
           {" "}They hold {fn(100 * r2, 0)}% of the standardized variation between them. The pseudo-F (Calinski and Harabasz, as Stata’s cluster stop)
           is highest at {best.k}, and the average silhouette width (as R’s cluster::silhouette: near 1 a unit sits well inside its own, near 0 between two,
           below 0 nearer another) is widest at {wide.k}; guides to how many, not tests. Means in each variable’s own units.
           {d.ties ? ` Some units are equally far apart, so another program may ${sk ? "cut other regions" : "join them in another order and cut other clusters"}.` : ""}</caption>
         <thead><tr><th scope="col">{capitalise(one)}</th><th scope="col">{capitalise(d.units)}</th>
+          {d.method === "medoids" && <th scope="col">Typical {u?.name.toLowerCase() ?? "unit"}</th>}
           {d.keys.map((k) => <th key={k.key} scope="col">{k.label}</th>)}<th scope="col">Silhouette</th></tr></thead>
         <tbody>
           {d.groups.map((g) => (
             <tr key={g.cluster}><th scope="row"><span className="ex-swatch" style={{ background: `var(--cat-${g.cluster})` }} aria-hidden="true" /> {g.cluster}</th>
-              <td className="num">{count(g.n)}</td>{g.means.map((m, i) => <td key={i} className="num">{fn(m, 3)}</td>)}<td className="num">{minus(fn(g.silhouette, 2))}</td></tr>
+              <td className="num">{count(g.n)}</td>{g.medoid && <td>{g.medoid.name}</td>}
+              {g.means.map((m, i) => <td key={i} className="num">{fn(m, 3)}</td>)}<td className="num">{minus(fn(g.silhouette, 2))}</td></tr>
           ))}
-          <tr><th scope="row">All</th><td className="num">{count(d.n)}</td>{d.means.map((m, i) => <td key={i} className="num">{fn(m, 3)}</td>)}
+          <tr><th scope="row">All</th><td className="num">{count(d.n)}</td>{d.method === "medoids" && <td />}{d.means.map((m, i) => <td key={i} className="num">{fn(m, 3)}</td>)}
             <td className="num">{minus(fn(d.calinski.find((r) => r.k === d.k)?.silhouette ?? NaN, 2))}</td></tr>
         </tbody>
       </table>

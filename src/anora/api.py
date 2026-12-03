@@ -447,7 +447,8 @@ class Project:
         """Which units are alike on the variables keys: Ward's clusters on them standardized, k of them (None: the
         highest Calinski-Harabasz pseudo-F of 2 to 8), with each cluster's means and every unit's cluster
         (anora.analysis.cluster; Stata's cluster wardslinkage, cluster generate and cluster stop). method="skater":
-        regions contiguous on the map instead (R spdep's skater), none smaller than min_size units. Refused as
+        regions contiguous on the map instead (R spdep's skater), none smaller than min_size units; "medoids":
+        k-medoids around typical units (R cluster's pam). Each k's silhouette width beside its pseudo-F. Refused as
         correlations() is."""
         from anora.analysis.cluster import clusters
         return self._open_keys(lambda ctx, u, ks: clusters(ctx, u, ks, k, method, min_size), keys, unit)

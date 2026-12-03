@@ -100,7 +100,7 @@ def test_skater_regions_are_contiguous(built, monkeypatch, tmp_path):  # noqa: F
     for c in range(1, 5):
         mine = [i for i, m in enumerate(r["members"]) if m["cluster"] == c]
         assert connected_components(A[mine][:, mine], directed=False)[0] == 1
-    with pytest.raises(ex.ExploreError, match="ward .clusters. or skater"):
+    with pytest.raises(ex.ExploreError, match="ward .clusters., skater"):
         cl.clusters(ctx, sp.FINE_KEY, keys, method="kmeans")
     with TestClient(create_app(built, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as c:
         url = f"/api/explore/clusters?unit={sp.FINE_KEY}&keys=lights,n_shrines&method=skater&min_size=2"
@@ -121,3 +121,20 @@ def test_silhouettes_match_r():
         got = [s.mean()] + [s[parts[k] == c].mean() for c in range(1, k + 1)]
         np.testing.assert_allclose(got, R[str(k)], rtol=0, atol=1e-12)
     assert cl.silhouettes(np.array([[0.0], [1.0], [5.0]]), {2: np.array([1, 1, 2])})[2][2] == 0.0
+
+
+def test_medoids_match_r_pam(built, monkeypatch):  # noqa: F811
+    """PAM's medoids and clusters as R cluster's pam(dist(Z), k) for k = 2 to 8 (clusters as a one-to-one map of
+    labels); the view names each cluster's typical unit, one of its own; over MAX_MEDOIDS units it is refused."""
+    R = json.loads((Path(__file__).parent / "r_pam.json").read_text())
+    parts, centre = cl.medoids(np.array(R["Z"]), range(2, 9))
+    for f in R["fits"]:
+        k = f["k"]
+        assert sorted(centre[k]) == f["med"] and len(set(zip(parts[k].tolist(), f["g"], strict=True))) == k
+    ctx = project_context_for(built)
+    r = cl.clusters(ctx, sp.FINE_KEY, ["welfare", "lights", "n_shrines"], k=3, method="medoids")
+    for g in r["groups"]:
+        assert any(m["id"] == g["medoid"]["id"] and m["cluster"] == g["cluster"] for m in r["members"])
+    monkeypatch.setattr(cl, "MAX_MEDOIDS", 10)
+    with pytest.raises(ex.ExploreError, match="limited to 10"):
+        cl.clusters(ctx, sp.FINE_KEY, ["welfare", "lights"], method="medoids")
