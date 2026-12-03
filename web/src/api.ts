@@ -562,6 +562,8 @@ export interface Predictive {
 export interface Dfbeta {
   id: TestId; unit: string; n: number; key: string; tf: string; b: number; cut: number; over: number; none: number;
   rows: { id: string; name: string; dfbeta: number; b_without: number }[];
+  /** Every unit's, for the map. */
+  all: { id: string; dfbeta: number }[];
 }
 export interface AvPlot { id: TestId; unit: string; n: number; key: string; tf: string; b: number; points: { id: string; name: string; x: number; y: number }[] }
 export interface Permutation { id: TestId; unit: string; n: number; key: string; tf: string; vc: "classical" | "hc1" | "cluster"; within: string | null; plural: string | null; t: number; p: number; B: number; seed: number }

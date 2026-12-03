@@ -479,6 +479,7 @@ def test_dfbeta_matches_statsmodels(built):
     assert r["over"] == int(np.sum(np.abs(ref) > r["cut"])) and r["none"] == 0
     top = np.argsort(-np.abs(ref), kind="stable")[:more.DFBETA_TOP]
     assert [x["dfbeta"] for x in r["rows"]] == pytest.approx(ref[top].tolist(), rel=1e-8)
+    assert [x["dfbeta"] for x in r["all"]] == pytest.approx(ref.tolist(), rel=1e-8)
     i = int(top[0])                                             # the refit without the first unit listed
     keep = np.arange(len(y)) != i
     assert r["rows"][0]["b_without"] == pytest.approx(float(np.linalg.lstsq(X[keep], y[keep], rcond=None)[0][1]), rel=1e-9)

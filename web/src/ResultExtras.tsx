@@ -420,6 +420,25 @@ export function GwrPart(props: { e: Entry; label: (key: string) => string; unitP
   );
 }
 
+/** DFBETAS on the map's diverging palette: past ±2/√n, between 1/√n and 2/√n, and within ±1/√n. */
+function dfbetaKinds(d: Dfbeta, label: string, u: CjUnit): KindsMap {
+  const T = d.cut, z = d.cut / 2;
+  const step = (v: number) => (v <= -T ? 1 : v < -z ? 2 : v <= z ? 3 : v < T ? 4 : 5);
+  const rows = [
+    { step: 5, text: `${fn(T, 3)} or more (raises it)` }, { step: 4, text: `${fn(z, 3)} to ${fn(T, 3)}` },
+    { step: 3, text: `Within ±${fn(z, 3)}` }, { step: 2, text: `−${fn(T, 3)} to −${fn(z, 3)}` },
+    { step: 1, text: `−${fn(T, 3)} or less (lowers it)` },
+  ];
+  const level = u.level!;
+  return {
+    key: `dfbeta:${d.id}:${d.key}:${d.tf}`, level, levelName: u.name, rest: true,
+    choropleth: { level, steps: rows.map((r) => r.step), palette: "div",
+      units: rows.map((r) => d.all.filter((x) => step(x.dfbeta) === r.step).map((x) => x.id)), noData: [] },
+    legend: { title: `DFBETAS: ${label}`, rows, noData: "Not in the test, or leverage 1", kind: `How far leaving each unit out moves the coefficient in test ${d.id}, in standard errors`,
+      source: "Where single units carry the coefficient; 2/√n is the usual mark." },
+  };
+}
+
 /** A local coefficient on the map's diverging palette: about 0 neutral (within a tenth of the largest), then small and
  * large (beyond the median size) on each side. */
 function gwrKinds(d: Gwr, j: number, label: string, u: CjUnit): KindsMap {
@@ -1146,7 +1165,8 @@ export function PredictivePart(props: { e: Entry; groups: { key: string; plural:
 }
 
 /** DFBETAS of an OLS test's explanatory variable (GET /api/analyses/{id}/dfbeta; Stata's dfbeta). */
-export function DfbetaPart(props: { e: Entry; label: (key: string) => string }) {
+export function DfbetaPart(props: { e: Entry; label: (key: string) => string; unit?: CjUnit; onKinds?: (k: KindsMap) => void;
+  announce?: (t: string) => void }) {
   const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const s = props.e.spec;
   const [x, setX] = useState(0);
@@ -1188,6 +1208,12 @@ export function DfbetaPart(props: { e: Entry; label: (key: string) => string }) 
             {" "}{fn(d.b, 3)}, moves when one unit is left out, with every other regressor kept. {count(d.over)} of {count(d.n)} units pass the usual
             {" "}2/√n = {fn(d.cut, 3)}{d.none > 0 ? `; ${count(d.none)} with leverage 1 (alone in a fixed-effect group or a dummy) have none: nothing else can fit them` : ""}. A large value
             {" "}marks a unit to look at, not one to drop. Not logged.</p>
+          {props.onKinds && props.unit?.level != null && (
+            <div className="cj-actions"><button type="button" className="btn btn-small" onClick={() => {
+              props.onKinds!(dfbetaKinds(d, name, props.unit!));
+              props.announce?.(`Each unit’s DFBETAS for ${name} is drawn on the map.`);
+            }}><MapIcon size={14} aria-hidden="true" /> Map every unit’s DFBETAS</button></div>
+          )}
         </>
       )}
     </>

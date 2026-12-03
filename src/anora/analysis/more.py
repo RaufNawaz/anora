@@ -654,7 +654,8 @@ def dfbeta_of(ctx: Context, e: dict, x: int = 0) -> dict:
     dfbetas): for each unit, how far its coefficient moves when that unit is left out, (b - b_(i)) / (s_(i)
     sqrt((X'X)^-1_jj)), by the leave-one-out formulas (no refits), with every regressor and fixed effect of the
     test. The DFBETA_TOP largest in size, with the coefficient each leaves behind, and how many pass the usual 2 /
-    sqrt(n). A unit with leverage 1 (alone in its fixed-effect group) moves nothing else and has none. Not logged.
+    sqrt(n), and all: every unit's, for the map. A unit with leverage 1 (alone in its fixed-effect group) moves
+    nothing else and has none. Not logged.
     ValueError for a Poisson test, a bad x, or too few units."""
     s = e["spec"]
     if s["model"] != "ols":
@@ -687,7 +688,8 @@ def dfbeta_of(ctx: Context, e: dict, x: int = 0) -> dict:
     return {"id": e["id"], "unit": s["unit"], "n": n, "key": v["key"], "tf": v["tf"], "b": float(b[j]), "cut": cut,
             "over": int(np.sum(np.abs(dfb[ok]) > cut)), "none": int(n - ok.sum()),
             "rows": [{"id": t.ids[idx[i]], "name": t.names[idx[i]], "dfbeta": float(dfb[i]),
-                      "b_without": float(b[j] - shift[i])} for i in order]}
+                      "b_without": float(b[j] - shift[i])} for i in order],
+            "all": [{"id": t.ids[idx[i]], "dfbeta": float(dfb[i])} for i in range(n) if ok[i]]}
 
 
 WILD_B = 9999

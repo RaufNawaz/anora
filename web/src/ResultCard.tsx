@@ -212,7 +212,7 @@ export default function ResultCard(props: {
           {!e.stale && e.spec.model === "ols" && (
             <section aria-labelledby="cj-infl-title">
               <h3 id="cj-infl-title">Influence and prediction</h3>
-              <DfbetaPart e={e} label={label} />
+              <DfbetaPart e={e} label={label} unit={unit} onKinds={props.onKinds} announce={props.announce} />
               <PredictivePart e={e}
                 groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />
             </section>
