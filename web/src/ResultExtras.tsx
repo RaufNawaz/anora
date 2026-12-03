@@ -10,7 +10,7 @@
 // places the Part in one of its sections, gated by the model (OLS or Poisson) and the SE choice.
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -341,13 +341,14 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
   const shown = useRef(props.e.id);
   shown.current = props.e.id;
   const [group, setGroup] = useState(props.groups[0]?.key ?? "");
-  const [method, setMethod] = useState<"reml" | "ml">("reml");
+  const pois = props.e.spec.model === "poisson";
+  const [method, setMethod] = useState<MixedMethod>(pois ? "aghq" : "reml");
   const [vc, setVc] = useState<"model" | "robust">("model");
   const [x, setX] = useState<number | null>(null);
   const [d, setD] = useState<Mixed | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  useEffect(() => { setD(null); setError(null); setBusy(false); setMethod(pois ? "aghq" : "reml"); setVc("model"); setX(null); }, [props.e.id, pois]);
   const g = props.groups.some((z) => z.key === group) ? group : props.groups[0]?.key ?? "";
   if (!props.groups.length) return null;
   const within = d?.terms.some((t) => t.b_fe !== null) ?? false;   // no column of dashes when the tests could not run
@@ -362,15 +363,16 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
       <div className="cj-actions">
         {props.groups.length > 1 && <label>Within <select value={g} onChange={(ev) => { setGroup(ev.target.value); setD(null); }}>
           {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
-        <label>Fitted by <select value={method} onChange={(ev) => { const m = ev.target.value as "reml" | "ml"; setMethod(m); if (m === "reml") setVc("model"); setD(null); }}>
-          <option value="reml">REML</option><option value="ml">maximum likelihood</option></select></label>
-        <label>Errors <select value={vc} onChange={(ev) => { const v = ev.target.value as "model" | "robust"; setVc(v); if (v === "robust") { setMethod("ml"); setX(null); } setD(null); }}>
+        <label>Fitted by <select value={method} onChange={(ev) => { const m = ev.target.value as MixedMethod; setMethod(m); if (m === "reml") setVc("model"); setD(null); }}>
+          {pois ? <><option value="aghq">maximum likelihood, 30 quadrature points</option><option value="laplace">Laplace approximation (glmer’s default)</option></>
+            : <><option value="reml">REML</option><option value="ml">maximum likelihood</option></>}</select></label>
+        {!pois && <><label>Errors <select value={vc} onChange={(ev) => { const v = ev.target.value as "model" | "robust"; setVc(v); if (v === "robust") { setMethod("ml"); setX(null); } setD(null); }}>
           <option value="model">model-based</option><option value="robust">robust, clustered by group (ML)</option></select></label>
         <label>Slope free too <select value={x ?? ""} onChange={(ev) => { const v = ev.target.value === "" ? null : Number(ev.target.value); setX(v); if (v !== null) setVc("model"); setD(null); }}>
           <option value="">none</option>
-          {props.e.spec.x.map((v, i) => <option key={`${v.key}-${v.tf}`} value={i}>{termName(props.label(v.key), v.tf)}</option>)}</select></label>
+          {props.e.spec.x.map((v, i) => <option key={`${v.key}-${v.tf}`} value={i}>{termName(props.label(v.key), v.tf)}</option>)}</select></label></>}
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
-          {busy ? "Computing…" : `How much of the rest lies between ${props.groups.find((z) => z.key === g)?.plural ?? g}?`}</button>
+          {busy ? "Computing…" : `How much ${pois ? "of the variation" : "of the rest"} lies between ${props.groups.find((z) => z.key === g)?.plural ?? g}?`}</button>
       </div>
       {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && !error && (
@@ -378,8 +380,10 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
           <div className="cj-table-wrap">
             <table className="cj-table">
               <caption className="note">A random intercept for each of {count(d.n_groups)} {d.plural} ({d.sizes[0] === d.sizes[2] ? `${count(d.sizes[0])} units each`
-                : `${count(d.sizes[0])} to ${count(d.sizes[2])} units, ${fn(d.sizes[1], 1)} on average`}), as Stata’s mixed {d.method === "reml" ? "with reml" : "(maximum likelihood)"}.</caption>
-              <thead><tr><th scope="col">Variable</th><th scope="col">OLS, same units</th><th scope="col">Random intercept</th><th scope="col">p</th>{within && <th scope="col">Within {d.plural} (fixed effects)</th>}</tr></thead>
+                : `${count(d.sizes[0])} to ${count(d.sizes[2])} units, ${fn(d.sizes[1], 1)} on average`}), as Stata’s {d.model === "poisson"
+                ? `mepoisson ${d.method === "laplace" ? "with intmethod(laplace) and lme4’s glmer" : "with 30 adapted quadrature points (intpoints(30)), the integral to rounding"}`
+                : `mixed ${d.method === "reml" ? "with reml" : "(maximum likelihood)"}`}.</caption>
+              <thead><tr><th scope="col">Variable</th><th scope="col">{d.model === "poisson" ? "Poisson" : "OLS"}, same units</th><th scope="col">Random intercept</th><th scope="col">p</th>{within && <th scope="col">Within {d.plural} (fixed effects)</th>}</tr></thead>
               <tbody>
                 {d.terms.map((t) => (
                   <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{t.role === "const" ? "Intercept" : termName(props.label(t.key), t.tf)}</th>
@@ -389,12 +393,17 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
               </tbody>
             </table>
           </div>
-          <p className="note">Between {d.plural}: sd {fn(d.sd_u, 3)}; within: sd {fn(d.sd_e, 3)}. ICC = {fn(d.icc, 3)}: the share of
+          {d.sd_e === null || d.icc === null ? <p className="note">Between {d.plural}: sd {fn(d.sd_u, 3)} on the log scale{d.sd_u > 0 ? `: a group one sd
+            above the middle has ${fn(Math.exp(d.sd_u), 2)} times the counts the variables would put there` : ""}. LR test that no variance lies between
+            them, χ̄²(01) = {fn(d.lr, 2)}, p {fp(d.p_lr)}.{d.sd_u === 0 ? " The best fit puts none between them, so it is Poisson’s." : ""} Standard
+            errors are model-based, not clustered.{d.fe ? " The test’s fixed effects are left out: the random intercept stands in for them." : ""}
+            {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
+          : <p className="note">Between {d.plural}: sd {fn(d.sd_u, 3)}; within: sd {fn(d.sd_e, 3)}. ICC = {fn(d.icc, 3)}: the share of
             what the variables leave unexplained that lies between {d.plural}. LR test that it is none, χ̄²(01) = {fn(d.lr, 2)},
             p {fp(d.p_lr)}.{d.sd_u === 0 ? " The best fit puts no variance between them, so it is OLS’s." : ""} {d.vc === "robust" ? `Standard errors clustered by ${d.plural}, as Stata’s vce(robust).` : "Standard errors are model-based (one variance within, one between), not clustered."}
             {d.fe ? " The test’s fixed effects are left out: the random intercept stands in for them." : ""}
-            {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>
-          {"error" in d.tests ? <p className="note">Hausman’s and Mundlak’s tests could not be run: {d.tests.error}.</p> : (
+            {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>}
+          {d.tests === null ? null : "error" in d.tests ? <p className="note">Hausman’s and Mundlak’s tests could not be run: {d.tests.error}.</p> : (
             <p className="note">Is a random intercept enough? It assumes the {d.plural}’ intercepts are unrelated to the variables;
               the within column does not. Hausman’s test (Stata’s hausman fe re) compares the within column with xtreg, re’s Swamy–Arora
               fit, which is close to, but not the same as, the random intercept column: χ²({d.tests.h_df}) = {fn(d.tests.h, 2)}

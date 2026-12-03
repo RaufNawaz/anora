@@ -517,33 +517,44 @@ def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict
                         for i, n, b in zip(r["labels"], r["n_by"], r["b"], strict=True)], "lag": lag, "error": err}
 
 
-def mixed_of(ctx: Context, e: dict, group: str, method: str = "reml", vc: str = "model", x: int | None = None) -> dict:
-    """An OLS test refitted with a random intercept by province or district (anora.stats.mixed: Stata's mixed y x ||
-    group:, lme4's (1 | group)), by REML or ML: how much of what the variables leave unexplained lies between the
-    groups (sd_u, sd_e, ICC) and the LR test that none does, with b and its model-based standard errors beside OLS's
-    on the same units. The test's fixed effects are left out (the random intercept takes their place) and units in
-    no group dropped, as regimes_of. vc "robust": b's standard errors clustered by group (Stata's vce(robust); ML
-    only). x: the index of an explanatory variable whose slope may differ by group too (fit_mixed_slope; Stata's
-    || group: x, cov(unstructured)): slope = {x, terms' b, se and p, sd_u0, sd_u1, corr, sd_e, ll, lr and p_lr
-    against the random intercept alone (conservative, as lrtest), groups: [{id, name, slope}]} or {error}. Beside it,
-    whether a random intercept is enough (fe_re_tests): each term's b_fe and se_fe within groups (fixed effects; None
-    for the constant and what does not vary within groups) and tests = {h, h_df, h_p (Hausman, Stata's hausman fe re),
-    mundlak, mundlak_df, mundlak_p (the group means' coefficients all 0, clustered by group), sd_u, sd_e (xtreg re's
-    Swamy-Arora)} or {error}. ValueError
-    for a Poisson test, a grouping the unit cannot take, a bad method, vc or x, robust with REML or with x, or fewer
-    than 2 groups."""
-    from anora.stats.mixed import fe_re_tests, fit_mixed, fit_mixed_slope
+def mixed_of(ctx: Context, e: dict, group: str, method: str | None = None, vc: str = "model", x: int | None = None) -> dict:
+    """A test refitted with a random intercept by province or district (anora.stats.mixed), with b and its
+    model-based standard errors beside the test's own model on the same units (b_ols: OLS's or Poisson's), and the
+    LR test that no variance lies between the groups (ll_ols: that model's log likelihood). The test's fixed effects
+    are left out (the random intercept takes their place) and units in no group dropped, as regimes_of.
+
+    OLS (method reml, the default, or ml): Stata's mixed y x || group:, lme4's (1 | group): how much of what the
+    variables leave unexplained lies between the groups (sd_u, sd_e, ICC). vc "robust": b's standard errors clustered
+    by group (Stata's vce(robust); ML only). x: the index of an explanatory variable whose slope may differ by group
+    too (fit_mixed_slope; Stata's || group: x, cov(unstructured)): slope = {x, terms' b, se and p, sd_u0, sd_u1, corr,
+    sd_e, ll, lr and p_lr against the random intercept alone (conservative, as lrtest), groups: [{id, name, slope}]}
+    or {error}. Beside it, whether a random intercept is enough (fe_re_tests): each term's b_fe and se_fe within
+    groups (fixed effects; None for the constant and what does not vary within groups) and tests = {h, h_df, h_p
+    (Hausman, Stata's hausman fe re), mundlak, mundlak_df, mundlak_p (the group means' coefficients all 0, clustered by
+    group), sd_u, sd_e (xtreg re's Swamy-Arora)} or {error}.
+
+    Poisson (method aghq, the default, or laplace): Stata's mepoisson y x, exposure() || group: and glmer, by maximum
+    likelihood with 30 adapted quadrature points (the integral to rounding) or the Laplace approximation (glmer's
+    default); sd_u on the log scale (each group's counts are exp(u) times the others'); sd_e, icc, slope and tests
+    None, vc model only.
+
+    ValueError for a grouping the unit cannot take, a method that is not the model's, a bad vc or x, robust with REML,
+    with x or with Poisson, or fewer than 2 groups."""
+    from anora.stats.mixed import fe_re_tests, fit_mepoisson, fit_mixed, fit_mixed_slope
     s = e["spec"]
-    if method not in ("reml", "ml"):
-        raise ValueError("method: reml or ml")
+    pois = s["model"] == "poisson"
+    methods = ("aghq", "laplace") if pois else ("reml", "ml")
+    method = method or methods[0]
+    if method not in methods:
+        raise ValueError(f"method for a{' Poisson' if pois else 'n OLS'} test: {' or '.join(methods)}")
     if vc not in ("model", "robust"):
         raise ValueError("vc: model or robust")
     if x is not None and not 0 <= x < len(s["x"]):
         raise ValueError(f"x: one of the test's explanatory variables, numbered 0 to {len(s['x']) - 1}")
     if x is not None and vc == "robust":
         raise ValueError("the random slope's standard errors are model-based only; choose vc model")
-    if s["model"] != "ols":
-        raise ValueError("the random-intercept model is for OLS; this test is Poisson")
+    if pois and (vc == "robust" or x is not None):
+        raise ValueError("a Poisson test's random intercept has model-based standard errors and no random slope")
     if group not in ctx.groups or s["unit"] not in ctx.groups[group]:
         raise ValueError(f"no {group} groups at the {ctx.unitn.get(s['unit'], s['unit'])}")
     d = _data(ctx, s)
@@ -552,29 +563,37 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str = "reml", vc: str = 
     of = ctx.group_of(group, s["unit"])
     g = [of[int(i)] for i in d["idx"]]
     keep = np.array([bool(v) for v in g])               # a unit in no group has no intercept of its own
+    gk = [v for v in g if v]
     yk, Xk = np.asarray(d["y"], dtype=np.float64)[keep], X[keep]
-    r = fit_mixed(yk, Xk, [v for v in g if v], reml=method == "reml", robust=vc == "robust")
-    ols = np.linalg.lstsq(Xk, yk, rcond=None)[0]
-    slope = None
-    if x is not None:                                  # the slope may fail (fewer than 3 groups) while the intercept fits
-        try:
-            rs = fit_mixed_slope(yk, Xk, 1 + x, [v for v in g if v], reml=method == "reml")
-            tab = ctx.tables.get(group)
-            names = dict(zip(tab.ids, tab.names, strict=True)) if tab is not None else {}
-            slope = {"x": x, "terms": [{"b": rs["b"][j], "se": rs["se"][j], "p": rs["p"][j]} for j in range(len(rs["b"]))],
-                     **{k_: rs[k_] for k_ in ("sd_u0", "sd_u1", "corr", "sd_e", "ll", "lr", "p_lr")},
-                     "groups": [{"id": i, "name": names.get(i, i), "slope": v} for i, v in zip(rs["labels"], rs["slopes"], strict=True)]}
+    p = Xk.shape[1]
+    slope, tests, fr = None, None, {"b_fe": [None] * p, "se_fe": [None] * p}
+    if pois:
+        off = None if d.get("off") is None else np.asarray(d["off"], dtype=np.float64)[keep]
+        r = fit_mepoisson(yk, Xk, gk, off, nq=30 if method == "aghq" else 1)
+        r = {**r, "sd_e": None, "icc": None, "ll_ols": r["ll_pois"]}
+        b0 = r["b_pois"]
+    else:
+        r = fit_mixed(yk, Xk, gk, reml=method == "reml", robust=vc == "robust")
+        b0 = np.linalg.lstsq(Xk, yk, rcond=None)[0].tolist()
+        if x is not None:                              # the slope may fail (fewer than 3 groups) while the intercept fits
+            try:
+                rs = fit_mixed_slope(yk, Xk, 1 + x, gk, reml=method == "reml")
+                tab = ctx.tables.get(group)
+                names = dict(zip(tab.ids, tab.names, strict=True)) if tab is not None else {}
+                slope = {"x": x, "terms": [{"b": rs["b"][j], "se": rs["se"][j], "p": rs["p"][j]} for j in range(len(rs["b"]))],
+                         **{k_: rs[k_] for k_ in ("sd_u0", "sd_u1", "corr", "sd_e", "ll", "lr", "p_lr")},
+                         "groups": [{"id": i, "name": names.get(i, i), "slope": v} for i, v in zip(rs["labels"], rs["slopes"], strict=True)]}
+            except ValueError as err:
+                slope = {"error": str(err)}
+        try:                                           # needs a variable that varies within groups, and groups to spare
+            fr = fe_re_tests(yk, Xk, gk)
+            tests = {k_: fr[k_] for k_ in ("h", "h_df", "h_p", "mundlak", "mundlak_df", "mundlak_p", "sd_u", "sd_e")}
         except ValueError as err:
-            slope = {"error": str(err)}
-    try:                                               # needs a variable that varies within groups, and groups to spare
-        fr = fe_re_tests(yk, Xk, [v for v in g if v])
-        tests = {k_: fr[k_] for k_ in ("h", "h_df", "h_p", "mundlak", "mundlak_df", "mundlak_p", "sd_u", "sd_e")}
-    except ValueError as err:
-        fr, tests = {"b_fe": [None] * Xk.shape[1], "se_fe": [None] * Xk.shape[1]}, {"error": str(err)}
-    return {"id": e["id"], "unit": s["unit"], "n": int(keep.sum()), "no_group": int((~keep).sum()), "slope": slope,
-            "fe": bool(d.get("nFe")), "group": group, "plural": ctx.group_label(group, True), "method": method,
-            "vc": vc, "tests": tests,
-            "terms": [{**t, "b": r["b"][j], "se": r["se"][j], "p": r["p"][j], "b_ols": float(ols[j]),
+            tests = {"error": str(err)}
+    return {"id": e["id"], "unit": s["unit"], "model": s["model"], "n": int(keep.sum()), "no_group": int((~keep).sum()),
+            "slope": slope, "fe": bool(d.get("nFe")), "group": group, "plural": ctx.group_label(group, True),
+            "method": method, "vc": vc, "tests": tests,
+            "terms": [{**t, "b": r["b"][j], "se": r["se"][j], "p": r["p"][j], "b_ols": float(b0[j]),
                        "b_fe": fr["b_fe"][j], "se_fe": fr["se_fe"][j]}
                       for j, t in enumerate([{"key": "_cons", "tf": "none", "role": "const"}, *terms])],
             **{k_: r[k_] for k_ in ("sd_u", "sd_e", "icc", "ll", "ll_ols", "lr", "p_lr", "n_groups", "sizes")}}

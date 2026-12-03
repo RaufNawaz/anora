@@ -422,8 +422,23 @@ def test_mixed_of_a_test(built):
         more.mixed_of(ctx, {"id": "m", "spec": s}, "hex")
     with pytest.raises(ValueError, match="reml or ml"):
         more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY, "gee")
-    with pytest.raises(ValueError, match="Poisson"):
-        more.mixed_of(ctx, {"id": "m", "spec": {**s, "model": "poisson"}}, sp.TOP_KEY)
+    # a Poisson test: fit_mepoisson (checked against Stata in test_mixed), with the test's exposure if any
+    from anora.stats.mixed import fit_mepoisson
+    pois = sp.spec(model="poisson", se="robust", y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[])
+    cp = cj_data(ctx, pois, pois["unit"])
+    kp = [bool(g[int(i)]) for i in cp["idx"]]
+    Xp = np.column_stack(cp["X"][:2])[kp]
+    off = None if cp.get("off") is None else np.asarray(cp["off"])[kp]
+    for m, nq in (("aghq", 30), ("laplace", 1)):
+        d = more.mixed_of(ctx, {"id": "p", "spec": pois}, sp.TOP_KEY, m)
+        r = fit_mepoisson(np.asarray(cp["y"])[kp], Xp, [g[int(i)] for i in cp["idx"] if g[int(i)]], off, nq)
+        assert [t["b"] for t in d["terms"]] == r["b"] and [t["b_ols"] for t in d["terms"]] == r["b_pois"]
+        assert d["model"] == "poisson" and d["method"] == m and d["ll_ols"] == r["ll_pois"] and d["icc"] is None and d["tests"] is None
+    assert more.mixed_of(ctx, {"id": "p", "spec": pois}, sp.TOP_KEY)["method"] == "aghq"
+    with pytest.raises(ValueError, match="aghq or laplace"):
+        more.mixed_of(ctx, {"id": "p", "spec": pois}, sp.TOP_KEY, "reml")
+    with pytest.raises(ValueError, match="no random slope"):
+        more.mixed_of(ctx, {"id": "p", "spec": pois}, sp.TOP_KEY, x=0)
 
 @pytest.mark.parametrize("se", ["classical", "hc1", "cl_" + sp.TOP_KEY])
 def test_lincom_matches_statsmodels(built, se):

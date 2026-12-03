@@ -353,7 +353,7 @@ export const api = {
   diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
   dispersion: (id: TestId) => get<Dispersion>(`/api/analyses/${id}/dispersion`),
   dominance: (id: TestId) => get<Dominance>(`/api/analyses/${id}/dominance`),
-  mixed: (id: TestId, group: string, method: "reml" | "ml", vc: "model" | "robust", x: number | null) =>
+  mixed: (id: TestId, group: string, method: MixedMethod, vc: "model" | "robust", x: number | null) =>
     get<Mixed>(`/api/analyses/${id}/mixed?group=${encodeURIComponent(group)}&method=${method}&vc=${vc}${x === null ? "" : `&x=${x}`}`),
   regimes: (id: TestId, group: string, vc: "classical" | "white") =>
     get<Regimes>(`/api/analyses/${id}/regimes?group=${encodeURIComponent(group)}&vc=${vc}`),
@@ -750,17 +750,21 @@ export interface Lincom {
   w: number[]; est: number; se: number; stat: number | null; df: number | null; p: number | null; few: boolean;
   lo: number | null; hi: number | null;
 }
-/** GET /api/analyses/{id}/mixed: the OLS test with a random intercept by group (Stata's mixed), its fixed effects left out. */
+/** OLS: REML or ML (Stata's mixed); Poisson: 30 adapted quadrature points or Laplace (Stata's mepoisson). */
+export type MixedMethod = "reml" | "ml" | "aghq" | "laplace";
+/** GET /api/analyses/{id}/mixed: the test with a random intercept by group, its fixed effects left out. b_ols and
+ * ll_ols: the test's own model (OLS or Poisson) on the same units. */
 export interface Mixed {
-  id: TestId; unit: string; n: number; no_group: number; fe: boolean; group: string; plural: string; method: "reml" | "ml"; vc: "model" | "robust";
+  id: TestId; unit: string; model: "ols" | "poisson"; n: number; no_group: number; fe: boolean; group: string; plural: string;
+  method: MixedMethod; vc: "model" | "robust";
   terms: { key: string; tf: string; role: "const" | "x" | "c"; b: number; se: number; p: number; b_ols: number;
     b_fe: number | null; se_fe: number | null }[];
-  sd_u: number; sd_e: number; icc: number; ll: number; ll_ols: number; lr: number; p_lr: number; n_groups: number;
+  sd_u: number; sd_e: number | null; icc: number | null; ll: number; ll_ols: number; lr: number; p_lr: number; n_groups: number;
   sizes: [number, number, number];
   /** Is a random intercept enough? Hausman (Stata's hausman fe re, b_fe the within-group fit) and Mundlak's test
    * (the group means' coefficients all 0, clustered by group); sd_u and sd_e as xtreg, re (Swamy-Arora). */
   tests: { h: number; h_df: number; h_p: number | null; mundlak: number | null; mundlak_df: number; mundlak_p: number | null;
-    sd_u: number; sd_e: number } | { error: string };
+    sd_u: number; sd_e: number } | { error: string } | null;
   /** With x: that variable's slope random too (cov(unstructured)), each group's slope, the LR test against the
    * random intercept alone (conservative, as Stata's lrtest). */
   slope: { x: number; terms: { b: number; se: number; p: number }[]; sd_u0: number; sd_u1: number; corr: number | null;

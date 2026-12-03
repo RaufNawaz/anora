@@ -157,3 +157,33 @@ def test_fe_re_tests_edge_cases_match_stata(case):
     assert [r["h_df"], r["mundlak_df"]] == [c["h_df"], c["mundlak_df"]]
     assert [r["h"], r["h_p"], r["mundlak"], r["mundlak_p"], r["sd_u"]] == pytest.approx(
         [c["h"], c["h_p"], c["mundlak"], c["mundlak_p"], c["sigma_u"]], rel=1e-8, abs=1e-12)
+
+
+POIS = [(c, m) for c in json.loads((Path(__file__).parent / "stata_mixed.json").read_text())["poisson"]
+        for m in ("mc30", "laplace") if m in c]
+
+
+@pytest.mark.parametrize("case", range(len(POIS)), ids=[f"{c['name']}-{m}" for c, m in POIS])
+def test_mepoisson_matches_stata(case):
+    """Stata's mepoisson ... || g: with 30 adapted quadrature points or the Laplace approximation (one with an
+    exposure, one with no variance between groups, where it is Poisson's fit): the log likelihood, b, its standard
+    errors (Stata's numerical Hessian, as ours) and s_u² to Stata's convergence; Poisson's log likelihood exactly."""
+    from anora.stats.mixed import fit_mepoisson
+    c, m = POIS[case]
+    st = c[m]
+    r = fit_mepoisson(c["y"], c["X"], c["g"], np.log(c["pop"]) if "pop" in c else None, 30 if m == "mc30" else 1)
+    assert r["ll"] >= st["ll"] - 1e-9 and r["ll"] == pytest.approx(st["ll"], abs=1e-7)
+    assert r["ll_pois"] == pytest.approx(c["poisson_ll"], abs=1e-9)
+    assert [*r["b"][1:], r["b"][0]] == pytest.approx(st["b"][:3], rel=2e-6)
+    assert [*r["se"][1:], r["se"][0]] == pytest.approx(st["se"][:3], rel=2e-6)
+    assert r["sd_u"] ** 2 == pytest.approx(st["b"][3], rel=1e-5, abs=1e-12)
+    assert r["lr"] == pytest.approx(st["chi2_c"], rel=1e-6, abs=1e-8)
+
+
+def test_mepoisson_refusals():
+    from anora.stats.mixed import fit_mepoisson
+    c = POIS[0][0]
+    with pytest.raises(ValueError, match="at least two"):
+        fit_mepoisson(c["y"], c["X"], ["a"] * len(c["y"]))
+    with pytest.raises(ValueError, match="collinear"):
+        fit_mepoisson(c["y"], np.column_stack([c["X"], 2 * np.array(c["X"])[:, 1]]), c["g"])

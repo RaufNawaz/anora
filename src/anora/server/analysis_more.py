@@ -73,10 +73,12 @@
     GET  /api/analyses/{id}/mixed?group=province&method=reml&vc=model&x=0
                                          {id, unit, n, no_group, fe, group, plural, method, vc, terms: [{key, tf, role,
                                          b, se, p, b_ols}], sd_u, sd_e, icc, ll, ll_ols, lr, p_lr, n_groups, sizes, slope}:
-                                         the OLS test with a random intercept by group (Stata's mixed, REML or ML;
-                                         its fixed effects left out; vc=robust clusters b's errors by group, ML only);
-                                         x: x's slope random too (slope: {terms, sd_u0, sd_u1, corr, lr, p_lr, groups:
-                                         [{id, name, slope}]} or {error}); 409 for Poisson, REML or x with vc=robust
+                                         the test with a random intercept by group, its fixed effects left out. OLS
+                                         (Stata's mixed, method reml or ml; vc=robust clusters b's errors by group, ML
+                                         only); x: x's slope random too (slope: {terms, sd_u0, sd_u1, corr, lr, p_lr,
+                                         groups: [{id, name, slope}]} or {error}); tests: Hausman and Mundlak. Poisson
+                                         (Stata's mepoisson, method aghq or laplace; sd_e, icc, tests None); 409 for a
+                                         method not the model's, REML or x with vc=robust, x or robust with Poisson
     GET  /api/analyses/{id}/dispersion   {id, unit, n, k, df, fe, se, pearson, deviance: {stat, df, ratio, p},
                                          nb1: {dispersion, z, p}, nb2: {alpha, z, p}, ic}: overdispersion checks of
                                          a Poisson test (Stata's estat gof, AER::dispersiontest); 409 for OLS
@@ -285,10 +287,10 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         return refit(id_, e, ctx, more.regimes_of, group, vc)
 
     @app.get("/api/analyses/{id_}/mixed")
-    def mixed(id_: str, group: str, method: str = "reml", vc: str = "model", x: int | None = None):
-        """The OLS test with a random intercept by group."""
-        if method not in ("reml", "ml") or vc not in ("model", "robust"):
-            raise HTTPException(422, detail="method: reml or ml; vc: model or robust")
+    def mixed(id_: str, group: str, method: str | None = None, vc: str = "model", x: int | None = None):
+        """The test with a random intercept by group (OLS: method reml or ml; Poisson: aghq or laplace)."""
+        if method not in (None, "reml", "ml", "aghq", "laplace") or vc not in ("model", "robust"):
+            raise HTTPException(422, detail="method: reml or ml (OLS), aghq or laplace (Poisson); vc: model or robust")
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.mixed_of, group, method, vc, x)
 

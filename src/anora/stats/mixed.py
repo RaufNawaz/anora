@@ -9,12 +9,14 @@ group, as Stata's vce(robust) (ML only, as Stata): G / (G - 1) A^-1 (sum over gr
 and s_g = X_g' V_g^-1 r_g the group's score in b (Stata's observed information keeps b's block apart from the
 variances', which is why this closed form is its fixed-effect block). fit_mixed_slope: a random slope too, on one
 variable, the two random effects' covariance unstructured, with each group's slope. fe_re_tests: whether a random
-intercept is enough, Stata's hausman fe re and Mundlak's test robust to clustering.
+intercept is enough, Stata's hausman fe re and Mundlak's test robust to clustering. fit_mepoisson: a Poisson test's
+random intercept, as Stata's mepoisson and lme4's glmer(family = poisson).
 """
 from __future__ import annotations
 
 import numpy as np
 from scipy.optimize import minimize, minimize_scalar
+from scipy.special import gammaln, logsumexp
 from scipy.stats import chi2, norm
 
 
@@ -257,3 +259,106 @@ def fe_re_tests(y, X, groups) -> dict:
             "se_re": np.sqrt(np.diag(Vre)).tolist(), "sd_u": float(np.sqrt(s2u)), "sd_e": float(np.sqrt(s2e)),
             "h": h, "h_df": h_df, "h_p": float(chi2.sf(h, h_df)) if h_df else None, "mundlak": m, "mundlak_df": len(km),
             "mundlak_p": float(chi2.sf(m, len(km))) if km else None}
+
+
+def _mep_ll(X, y, off, g, G: int, nq: int):
+    """log L(b, log s_u) of Poisson with a random intercept u_g ~ N(0, s_u²), each group's integral over u by
+    nq-point Gauss-Hermite adapted to its integrand's mode and curvature (Stata's mcaghermite; nq = 1 is the Laplace
+    approximation, lme4's glmer default and Stata's intmethod(laplace)). The mode by Newton from 0, all groups at
+    once (each integrand is log-concave in u). Only group sums of the data enter."""
+    x, w = np.polynomial.hermite.hermgauss(nq)
+    lw = np.log(w) + x ** 2                            # Gauss-Hermite weights for an integrand not times e^-x²
+    sy = np.bincount(g, y, G)
+    const = np.bincount(g, gammaln(y + 1), G)
+    p = X.shape[1]
+
+    def ll(th) -> float:
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):   # a far step: -inf, which the search rejects
+            s2 = np.exp(2 * th[p])
+            eta = X @ th[:p] + off
+            Se, sye = np.bincount(g, np.exp(eta), G), np.bincount(g, y * eta, G)
+            u = np.zeros(G)
+            for _ in range(100):
+                step = (sy - Se * np.exp(u) - u / s2) / (Se * np.exp(u) + 1 / s2)
+                u += step
+                if not np.max(np.abs(step)) > 1e-12:   # converged, or nan
+                    break
+            tau = 1 / np.sqrt(Se * np.exp(u) + 1 / s2)    # the integrand's sd at its mode
+            v = u[:, None] + np.sqrt(2) * tau[:, None] * x
+            h = sye[:, None] + sy[:, None] * v - Se[:, None] * np.exp(v) - v ** 2 / (2 * s2)
+            r = float(np.sum(np.log(np.sqrt(2) * tau) + logsumexp(lw + h, axis=1) - const - 0.5 * np.log(2 * np.pi * s2)))
+        return r if np.isfinite(r) else -np.inf
+    return ll
+
+
+def _grad_hess(f, th, h):
+    """f's gradient and Hessian at th by central differences, step h[i] in coordinate i."""
+    k = len(th)
+    E = np.diag(h)
+    gr, H = np.zeros(k), np.zeros((k, k))
+    for i in range(k):
+        gr[i] = (f(th + E[i]) - f(th - E[i])) / (2 * h[i])
+        for j in range(i, k):
+            H[i, j] = H[j, i] = (f(th + E[i] + E[j]) - f(th + E[i] - E[j]) - f(th - E[i] + E[j])
+                                 + f(th - E[i] - E[j])) / (4 * h[i] * h[j])
+    return gr, H
+
+
+def _poisson(X, y, off):
+    """Poisson by Newton: b, its model-based covariance (the inverse information), log likelihood."""
+    b = np.linalg.lstsq(X, np.log(y + 0.5) - off, rcond=None)[0]
+    for _ in range(100):
+        mu = np.exp(X @ b + off)
+        step = np.linalg.solve(X.T @ (X * mu[:, None]), X.T @ (y - mu))
+        b = b + step
+        if np.max(np.abs(step)) < 1e-12:
+            break
+    mu = np.exp(X @ b + off)
+    ll = float(np.sum(y * np.log(np.where(y > 0, mu, 1)) - mu - gammaln(y + 1)))
+    return b, np.linalg.inv(X.T @ (X * mu[:, None])), ll
+
+
+def fit_mepoisson(y, X, groups, off=None, nq: int = 30) -> dict:
+    """Poisson with a random intercept by group: log E(y_gi) = x_gi b + off_gi + u_g, u_g ~ N(0, s_u²), by maximum
+    likelihood, as Stata's mepoisson y x, exposure() || group: and glmer. nq quadrature points per group (_mep_ll):
+    30 (the default) is the integral to rounding (Stata's intpoints(30)); 1 is the Laplace approximation. Stata's
+    own default, 7 points adapted by mean and variance, is about 1e-4 from the integral in log likelihood. BFGS on
+    (b, log s_u) from the Poisson fit, then Newton on central differences; b's standard errors from that Hessian
+    (Stata's OIM). With no variance between groups (s_u below 1e-6, or the log likelihood not above Poisson's) it is
+    Poisson's fit, as Stata's. LR test against Poisson: chibar2(01). Returns {b, se, z, p, b_pois, sd_u, ll, ll_pois,
+    lr, p_lr, n_groups, sizes, nq}. ValueError for fewer than 2 groups or a rank-deficient X."""
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    p = X.shape[1]
+    off = np.zeros(len(y)) if off is None else np.asarray(off, dtype=np.float64)
+    labels, g = np.unique(np.asarray(groups), return_inverse=True)
+    G = len(labels)
+    if G < 2:
+        raise ValueError("one group: a random intercept needs at least two")
+    if np.linalg.matrix_rank(X) < p:
+        raise ValueError("the variables are collinear")
+    bp, Vp, llp = _poisson(X, y, off)
+    ll = _mep_ll(X, y, off, g, G, nq)
+    best = min((minimize(lambda t: -ll(t), np.r_[bp, ls], method="BFGS", options={"gtol": 1e-10})
+                for ls in (np.log(0.3), 0.0)), key=lambda r: r.fun)  # two starts for s_u: 0.3 and 1
+    th = best.x
+    for _ in range(5):                                 # Newton steps: BFGS's own gradient stops short of rounding
+        gr, H = _grad_hess(ll, th, 1e-4 * np.maximum(1, np.abs(th)))
+        nt = th - np.linalg.solve(H, gr)
+        if not ll(nt) > ll(th):
+            break
+        th = nt
+    lv = ll(th)
+    if th[p] < np.log(1e-6) or lv - llp < 1e-10 * abs(llp):
+        b, V, sd, lv = bp, Vp, 0.0, llp
+    else:
+        H = _grad_hess(ll, th, 1e-4 * np.maximum(1, np.abs(th)))[1]
+        b, V, sd = th[:p], np.linalg.inv(-H)[:p, :p], float(np.exp(th[p]))
+    se = np.sqrt(np.diag(V))
+    z = b / se
+    sizes = np.bincount(g, minlength=G)
+    lr = max(2 * (lv - llp), 0.0)
+    return {"b": b.tolist(), "se": se.tolist(), "z": z.tolist(), "p": (2 * norm.sf(np.abs(z))).tolist(),
+            "b_pois": bp.tolist(), "sd_u": sd, "ll": lv, "ll_pois": llp, "lr": lr,
+            "p_lr": float(0.5 * chi2.sf(lr, 1)) if lr > 0 else 1.0, "n_groups": G,
+            "sizes": [int(sizes.min()), float(sizes.mean()), int(sizes.max())], "nq": nq}

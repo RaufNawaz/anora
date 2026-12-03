@@ -238,8 +238,7 @@ export default function ResultCard(props: {
               {e.spec.model === "ols" && <QuantilePart e={e} label={label} />}
               {e.spec.model === "ols" && <RegimesPart e={e} label={label}
                 groups={groups} />}
-              {e.spec.model === "ols" && <MixedPart e={e} label={label}
-                groups={groups} />}
+              <MixedPart e={e} label={label} groups={groups} />
               {e.spec.model === "ols" && e.spec.se.startsWith("cl_") && <WildBootPart e={e} label={label} />}
               {e.spec.model === "ols" && <PermutationPart e={e} label={label}
                 groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, name: v.units.find((z) => z.key === g)?.name ?? g }))} />}
