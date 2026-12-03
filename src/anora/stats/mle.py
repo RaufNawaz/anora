@@ -7,6 +7,15 @@ import numpy as np
 from scipy.optimize import minimize
 
 
+def full_rank(X) -> bool:
+    """Whether X's columns are linearly independent, judged on them scaled to unit length (as anora.stats.linalg.lsq
+    judges OLS's): numpy's matrix_rank on raw columns in very different units (GDP in dollars beside a share) takes
+    the small singular values for rounding and calls a well-identified design collinear."""
+    X = np.asarray(X, dtype=np.float64)
+    m = np.sqrt((X * X).sum(axis=0))
+    return int(np.linalg.matrix_rank(X / np.where(m > 0, m, 1.0))) == X.shape[1]
+
+
 def fit_ml(f, t):
     """Maximise log L from t, f(t) -> (log L, its gradient or each unit's scores, summed here): BFGS on the analytic gradient, then Newton steps on that
     gradient's central differences, halved until log L does not fall (BFGS's own stop is short of rounding). A

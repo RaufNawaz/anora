@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from anora.stats.mle import score_sandwich
+from anora.stats.mle import full_rank, score_sandwich
 
 MAX_ITER = 100
 SEPARATED = ("a variable separates the outcome within groups (it predicts which units are 1 in some groups), so the "
@@ -66,7 +66,7 @@ def fit_clogit(X, y, groups, cl=None, robust: bool = False) -> dict:
     means = np.zeros((G, k))
     np.add.at(means, gi, X)
     Xd = X - (means / np.bincount(gi)[:, None])[gi]    # within groups: what the conditional logit identifies
-    if np.linalg.matrix_rank(Xd) < k:
+    if not full_rank(Xd):
         raise ValueError("a variable is constant within every group, or the variables are collinear within groups: "
                          "the groups absorb it")
     from anora.stats.logit import separated

@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.special import digamma, expit, gammaln
 
-from anora.stats.mle import score_sandwich
+from anora.stats.mle import full_rank, score_sandwich
 
 MAX_ITER = 100
 
@@ -30,11 +30,11 @@ def fit_truncated_poisson(X, y, off=None, cl=None) -> dict:
     ValueError for a zero count, collinear columns or a fit that does not converge."""
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
-    n, k = X.shape
+    n = len(X)
     if (y <= 0).any():
         raise ValueError("the truncated part is of the positive counts")
     off = np.zeros(n) if off is None else np.asarray(off, dtype=np.float64)
-    if np.linalg.matrix_rank(X) < k:
+    if not full_rank(X):
         raise ValueError("the columns are collinear among the units with a positive count")
     b = np.linalg.lstsq(X, np.log(y) - off, rcond=None)[0]
     for _ in range(MAX_ITER):

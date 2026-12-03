@@ -16,13 +16,26 @@ from anora.stats.mle import score_sandwich
 MAX_ITER = 200
 
 
+def _separates_up_front(Z, y, cons):
+    """ValueError where an inflation variable separates the zeros from the positive counts (logit.separated on Z and
+    y == 0: a direction with Z d >= 0 at every zero and <= 0 at every positive count): log L then rises without bound
+    along it, one coefficient running off (a dummy that is 1 only where the count is 0, say), which the fitted share
+    stops short of rounding to 1 and the scaled Hessian, flat along that one axis, does not show."""
+    from anora.stats.logit import separated
+    if not cons and separated(Z, (y == 0).astype(float)):
+        raise ValueError(SEPARATES)
+
+
+SEPARATES = ("a variable separates the excess zeros (every unit with some of its values has a count of 0): the "
+             "inflation's coefficients run off; drop it from inflate")
+
+
 def _separates(Z, g, cons):
     """ValueError where an inflation variable separates the excess zeros: some units' share pi = expit(Z g) rounds to
     1, its coefficients running off with flat log L (Stata: convergence not achieved), so no SE is real. pi near 0
     (Z g far below 0) is harmless; a coefficient running off without pi reaching 1 is score_sandwich's ridge refusal."""
     if not cons and (expit(Z @ g) == 1.0).any():
-        raise ValueError("a variable separates the excess zeros (every unit with some of its values has a count of 0): "
-                         "the inflation's coefficients run off; drop it from inflate")
+        raise ValueError(SEPARATES)
 
 
 def _parts(theta, X, y, off, hessian=False, Z=None):
@@ -77,6 +90,7 @@ def fit_zip(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     obs0 = int((y == 0).sum())
     if obs0 == 0:
         raise ValueError("no unit has a count of 0, so there are no zeros to inflate")
+    _separates_up_front(Z, y, cons)
     excess = (obs0 - float(np.exp(-mu0).sum())) / n
     t = np.r_[b0, logit(min(max(excess, 0.02), 0.9)), np.zeros(m - 1)]
     converged = False
@@ -180,6 +194,7 @@ def fit_zinb(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     obs0 = int((y == 0).sum())
     if obs0 == 0:
         raise ValueError("no unit has a count of 0, so there are no zeros to inflate")
+    _separates_up_front(Z, y, cons)
     try:
         nb = fit_nb2(X, y, b0, off)
     except ValueError as x:                            # nbreg's alpha runs to 0, yet the excess zeros may hide one: start at 0.1

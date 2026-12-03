@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from anora.stats.mle import score_sandwich
+from anora.stats.mle import full_rank, score_sandwich
 
 MAX_ITER = 100
 
@@ -23,8 +23,10 @@ def fit_gamma(X, y, cl=None, robust: bool = True, ame_cols=()) -> dict:
     n, k = X.shape
     if not (y > 0).all():
         raise ValueError("a gamma model is of an outcome above 0 in every unit; with zeros, refit the test as Poisson")
-    if np.linalg.matrix_rank(X) < k:
+    if not full_rank(X):
         raise ValueError("the variables are collinear")
+    if n <= k:
+        raise ValueError("a gamma model needs more units than variables (its dispersion is estimated from the rest)")
 
     def q(b):
         """The quasi log likelihood in b alone: -sum(y / mu + log mu)."""

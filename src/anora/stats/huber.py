@@ -12,6 +12,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.stats import norm
 
+from anora.stats.mle import full_rank
+
 TUNE = 1.345
 MAX_ITER = 1000
 _MAD = float(norm.ppf(0.75))
@@ -58,7 +60,7 @@ def fit_huber(X, y, t: float = TUNE, groups=None) -> dict:
         return b, yd - Xd @ b                          # the full fit's residuals: the group means fit exactly
 
     Xc = X if groups is None else _demean(X, g, G, np.ones(n))
-    if np.linalg.matrix_rank(Xc) < kk:
+    if not full_rank(Xc):
         raise ValueError("the columns are collinear")
     tiny = 1e-12 * max(float(np.std(y)), 1e-300)
     b, r = fit(np.ones(n))

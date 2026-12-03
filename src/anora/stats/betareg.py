@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.special import digamma, expit, gammaln
 
-from anora.stats.mle import fit_ml, score_sandwich
+from anora.stats.mle import fit_ml, full_rank, score_sandwich
 
 
 def _parts(theta, X, y, ly, l1y, full=True):
@@ -41,7 +41,7 @@ def fit_beta(X, y, cl=None, robust: bool = False, ame_cols=()) -> dict:
     if not ((y > 0) & (y < 1)).all():
         raise ValueError("beta regression is of shares strictly between 0 and 1; with 0s or 1s, refit as the "
                          "fractional logit")
-    if np.linalg.matrix_rank(X) < k:
+    if not full_rank(X):
         raise ValueError("the variables are collinear")
     ly, l1y = np.log(y), np.log1p(-y)
     b0 = np.linalg.lstsq(X, ly - l1y, rcond=None)[0]   # start: OLS of the logit of y, phi from the moments
