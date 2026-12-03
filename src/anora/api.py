@@ -411,6 +411,13 @@ class Project:
         is blinded)."""
         return self._open_keys("correlations", keys, unit, method)
 
+    def segregation(self, a: str, b: str, *, group: str | None = None, unit: str | None = None) -> dict:
+        """How unevenly two counts a and b (two groups' populations) are spread over the units: Duncan's
+        dissimilarity D, isolation and exposure, Theil's H (anora.analysis.segregation; Stata's seg), and with a
+        grouping D within each group. Refused as correlations() is for a blinded count."""
+        from anora.analysis.segregation import segregation
+        return self._open_keys(lambda ctx, u, ks: segregation(ctx, u, *ks, group), [a, b], unit)
+
     def scale(self, keys, *, unit: str | None = None) -> dict:
         """How well the variables keys hang together as one index (a composite's parts, say): Cronbach's alpha with
         each item's correlation with the rest and the alpha without it, and the principal components of their

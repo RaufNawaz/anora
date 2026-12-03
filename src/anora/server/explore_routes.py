@@ -25,6 +25,9 @@
                                                            blinded like x in /api/explore.
     GET /api/explore/bygroup?unit=U&x=K&group=G[&tf=TF]   x summarised within each group G (a province or
                                                            district level): n, mean, sd, quartiles; blinded like x.
+    GET /api/explore/segregation?unit=U&a=K1&b=K2[&group=G]   how unevenly two counts spread over the units:
+                                                           dissimilarity D, isolation, exposure, Theil's H (as seg),
+                                                           D within each group G; blinded like x, both counts.
     GET /api/explore/inequality?unit=U&x=K[&tf=TF][&w=K2][&group=G]   Gini, Theil T and L and CV of x across the
                                                            units, weighted by w, the Theil indices split within and
                                                            between the groups G; blinded like x, and w too.
@@ -93,6 +96,12 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
     def by_group(unit: str, x: str, group: str, tf: str = "none"):
         """x summarised within each group."""
         return answer(bg.by_group, unit, x, tf, group)
+
+    @app.get("/api/explore/segregation")
+    def segregation(unit: str, a: str, b: str, group: str | None = None):
+        """How unevenly the counts a and b are spread over the units (anora.analysis.segregation)."""
+        from anora.analysis.segregation import segregation
+        return answer(segregation, unit, a, b, group or None)
 
     @app.get("/api/explore/inequality")
     def inequality(unit: str, x: str, tf: str = "none", w: str | None = None, group: str | None = None):

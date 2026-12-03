@@ -4,7 +4,7 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type ByGroup, type Inequality, type Scale, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
+import { api, type CjUnit, type ByGroup, type Inequality, type Scale, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count } from "./format";
@@ -181,6 +181,8 @@ export default function ExploreView(props: {
           </>}
       <Correlations unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} />
       <Describe unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} blinded={here.filter((z) => blinded.includes(z.key)).length} />
+      <SegregationPart unit={unit} counts={here.filter((z) => z.count && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))}
+        groups={Object.entries(v.groups).filter(([, us]) => us.includes(unit)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />
     </section>
   );
 }
@@ -189,6 +191,70 @@ const DESC_COLS = [["n", "n"], ["missing", "Missing"], ["mean", "Mean"], ["sd", 
   ["median", "Median"], ["q75", "75%"], ["max", "Max"]] as const;
 
 /** Every variable at the unit summarised in one table (Stata's summarize), on request, with a CSV. */
+/** How unevenly two counts (two groups' populations) are spread over the units (GET /api/explore/segregation):
+ * dissimilarity, isolation, exposure and Theil's H, and D within each province or district. */
+function SegregationPart(props: { unit: string; counts: { key: string; label: string }[]; groups: { key: string; plural: string }[] }) {
+  const [a, setA] = useState("");
+  const [b, setB] = useState("");
+  const [group, setGroup] = useState("");
+  const [d, setD] = useState<Segregation | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const ka = props.counts.some((z) => z.key === a) ? a : props.counts[0]?.key ?? "";
+  const kb = props.counts.some((z) => z.key === b) && b !== ka ? b : props.counts.find((z) => z.key !== ka)?.key ?? "";
+  const g = props.groups.some((z) => z.key === group) ? group : "";
+  const want = `${props.unit}|${ka}|${kb}|${g}`;
+  const shown = useRef(want);
+  shown.current = want;
+  useEffect(() => { setD(null); setError(null); }, [want]);
+  if (props.counts.length < 2) return null;
+  const run = () => {
+    const at = want;
+    setError(null);
+    api.segregation({ unit: props.unit, a: ka, b: kb, ...(g ? { group: g } : {}) })
+      .then((r) => { if (at === shown.current) setD(r); })
+      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); });
+  };
+  const f = (v: number) => fn(v, 3);
+  return (
+    <section className="ex-corr" aria-labelledby="ex-seg-title">
+      <h4 id="ex-seg-title">How unevenly two counts are spread</h4>
+      <div className="ex-actions">
+        <label className="visually-hidden" htmlFor="ex-seg-a">First count</label>
+        <select id="ex-seg-a" value={ka} onChange={(e) => setA(e.target.value)}>
+          {props.counts.map((z) => <option key={z.key} value={z.key}>{z.label}</option>)}</select>
+        <label className="visually-hidden" htmlFor="ex-seg-b">Second count</label>
+        <select id="ex-seg-b" value={kb} onChange={(e) => setB(e.target.value)}>
+          {props.counts.filter((z) => z.key !== ka).map((z) => <option key={z.key} value={z.key}>{z.label}</option>)}</select>
+        {props.groups.length > 0 && <>
+          <label className="visually-hidden" htmlFor="ex-seg-g">Within</label>
+          <select id="ex-seg-g" value={g} onChange={(e) => setGroup(e.target.value)}>
+            <option value="">Over all the units</option>
+            {props.groups.map((z) => <option key={z.key} value={z.key}>And within each of the {z.plural}</option>)}</select></>}
+        <button type="button" className="btn btn-small" onClick={run}>Measure</button>
+      </div>
+      {error && <Failure text={error} onRetry={run} />}
+      {d && <>
+        <p className="note">Over {count(d.n)} {d.units}{d.missing ? ` (${count(d.missing)} lacking a count left out` : ""}{d.missing && d.empty ? "; " : d.empty ? " (" : ""}{d.empty ? `${count(d.empty)} with neither left out` : ""}{d.missing || d.empty ? ")" : ""}:
+          the dissimilarity index D is {f(d.d)}, the share of either {d.a_label.toLowerCase()} or {d.b_label.toLowerCase()} that would have to sit in other units
+          for each unit to hold the two in the overall ratio (0 even, 1 apart; as Stata’s seg and dissim). The average unit of {d.a_label.toLowerCase()} holds
+          {" "}{fn(100 * d.isolation_a, 1)}% {d.a_label.toLowerCase()} (isolation) and {fn(100 * d.exposure_ab, 1)}% {d.b_label.toLowerCase()} (exposure);
+          the average unit of {d.b_label.toLowerCase()}, {fn(100 * d.isolation_b, 1)}% and {fn(100 * d.exposure_ba, 1)}%. Theil’s H is {f(d.h)} (the share of the
+          two counts’ mixing lost in the units). Each index depends on the units drawn: smaller units find more unevenness.</p>
+        {d.groups && <div className="cj-table-wrap">
+          <table className="cj-table">
+            <caption className="note">Within each of the {d.groups.plural}, over its {d.units}
+              {d.groups.without ? `; ${count(d.groups.without)} without both counts left out` : ""}{d.groups.no_group ? `; ${count(d.groups.no_group)} ${d.units} outside any` : ""}.</caption>
+            <thead><tr><th scope="col">{capitalise(d.groups.name)}</th>{["Units", "D", `Isolation of ${d.a_label.toLowerCase()}`, "Theil’s H"].map((t) => <th key={t} scope="col">{t}</th>)}</tr></thead>
+            <tbody>{d.groups.rows.map((r) => (
+              <tr key={r.id}><th scope="row">{r.name}</th><td className="num">{count(r.units)}</td><td className="num">{f(r.d)}</td>
+                <td className="num">{fn(100 * r.isolation_a, 1)}%</td><td className="num">{f(r.h)}</td></tr>))}</tbody>
+          </table>
+        </div>}
+      </>}
+    </section>
+  );
+}
+
 function Describe(props: { unit: string; vars: { key: string; label: string }[]; blinded: number }) {
   const [d, setD] = useState<Described | null>(null);
   const [busy, setBusy] = useState(false);

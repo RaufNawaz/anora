@@ -380,6 +380,7 @@ export const api = {
     unit: s.unit, x: s.x.map((v) => `${v.key}:${v.tf}`).join(","), c: (s.c ?? []).map((v) => `${v.key}:${v.tf}`).join(","), fe: s.fe ?? "",
   })}`),
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
+  segregation: (q: { unit: string; a: string; b: string; group?: string }) => get<Segregation>(`/api/explore/segregation?${new URLSearchParams(q)}`),
   scale: (unit: string, keys: string[]) => get<Scale>(`/api/explore/scale?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`),
   byGroup: (q: { unit: string; x: string; tf: string; group: string }) => get<ByGroup>(`/api/explore/bygroup?${new URLSearchParams(q)}`),
@@ -553,6 +554,13 @@ export interface Described {
   rows: { key: string; label: string; n: number; missing: number; mean?: number; sd?: number | null; min?: number; q25?: number; median?: number; q75?: number; max?: number }[];
   /** Units with every variable; the commonest sets of variables missing together (misstable patterns); units in the rest. */
   complete: number; patterns: { missing: string[]; n: number }[]; rest: number;
+}
+/** One set of segregation indices of two counts (src/anora/analysis/segregation.py). */
+export interface SegIndices { a: number; b: number; d: number; isolation_a: number; exposure_ab: number; isolation_b: number; exposure_ba: number; h: number }
+/** GET /api/explore/segregation: how unevenly two counts are spread over the units, overall and within each group. */
+export interface Segregation extends SegIndices {
+  unit: string; units: string; a_label: string; b_label: string; n: number; missing: number; empty: number;
+  groups: null | { group: string; name: string; plural: string; no_group: number; without: number; rows: (SegIndices & { id: string; name: string; units: number })[] };
 }
 /** GET /api/explore/scale: Cronbach's alpha and the principal components of 2 to 30 variables (src/anora/analysis/scale.py). */
 export interface Scale {
