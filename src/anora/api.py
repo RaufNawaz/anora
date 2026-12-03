@@ -419,6 +419,15 @@ class Project:
         from anora.analysis.segregation import segregation
         return self._open_keys(lambda ctx, u, ks: segregation(ctx, u, *ks, group), [a, b], unit)
 
+    def oaxaca(self, y, by, x, *, tf: str = "none", unit: str | None = None) -> dict:
+        """The gap in y's mean between the units where the 0/1 variable by is 1 and where it is 0, split by
+        Oaxaca-Blinder into the part from different levels of the variables x (keys, or (key, tf) pairs) and the part
+        from different coefficients, twofold (pooled, with by) and threefold (anora.analysis.decompose; Stata's oaxaca).
+        Refused as correlations() is for a blinded variable."""
+        from anora.analysis.decompose import oaxaca
+        terms = [{"key": t, "tf": "none"} if isinstance(t, str) else {"key": t[0], "tf": t[1]} for t in x]
+        return self._open_keys(lambda ctx, u, ks: oaxaca(ctx, u, y, tf, by, terms), [y, by, *(t["key"] for t in terms)], unit)
+
     def clusters(self, keys, k: int | None = None, *, unit: str | None = None) -> dict:
         """Which units are alike on the variables keys: Ward's clusters on them standardized, k of them (None: the
         highest Calinski-Harabasz pseudo-F of 2 to 8), with each cluster's means and every unit's cluster

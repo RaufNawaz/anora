@@ -4,7 +4,7 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type ByGroup, type Inequality, type Scale, type WardClusters, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
+import { api, type CjUnit, type ByGroup, type Inequality, type Oaxaca, type Scale, type WardClusters, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count } from "./format";
@@ -184,6 +184,7 @@ export default function ExploreView(props: {
       <Correlations unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} u={v.units.find((z) => z.key === unit)}
         onKinds={props.onKinds} announce={props.announce} />
       <Describe unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} blinded={here.filter((z) => blinded.includes(z.key)).length} />
+      <OaxacaPart unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} />
       <SegregationPart unit={unit} counts={here.filter((z) => z.count && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))}
         expo={v.expo} groups={groupsAt(unit)} />
     </section>
@@ -196,6 +197,87 @@ const DESC_COLS = [["n", "n"], ["missing", "Missing"], ["mean", "Mean"], ["sd", 
 /** How unevenly two counts (two separate groups' populations) are spread over the units (GET /api/explore/segregation):
  * dissimilarity, isolation, exposure and Theil's H, and each within each province or district. expo: the population
  * variables, which hold any group of people, so pairing one with a group is warned against. */
+/** The gap in one variable between the units where a 0/1 variable is 1 and where it is 0, split by Oaxaca-Blinder
+ * (GET /api/explore/oaxaca), on request. */
+function OaxacaPart(props: { unit: string; vars: { key: string; label: string }[] }) {
+  const [y, setY] = useState("");
+  const [by, setBy] = useState("");
+  const [xs, setXs] = useState<string[]>([]);
+  const [d, setD] = useState<Oaxaca | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const has = (k: string) => props.vars.some((z) => z.key === k);
+  const ky = has(y) ? y : "", kb = has(by) && by !== ky ? by : "";
+  const kx = xs.filter((k) => has(k) && k !== ky && k !== kb);
+  const want = `${props.unit}|${ky}|${kb}|${kx.join(",")}`;
+  const shown = useRef(want);
+  shown.current = want;
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [want]);
+  if (props.vars.length < 3) return null;
+  const run = () => {
+    const at = want;
+    setBusy(true);
+    setError(null);
+    api.oaxaca({ unit: props.unit, y: ky, by: kb, x: kx })
+      .then((r) => { if (at === shown.current) setD(r); })
+      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
+      .finally(() => { if (at === shown.current) setBusy(false); });
+  };
+  const f = (v: number) => fn(v, 3);
+  const share = (v: number) => (d && Math.abs(d.gap) > 0 ? ` (${fn(100 * v / d.gap, 0)}%)` : "");
+  return (
+    <section className="ex-corr" aria-labelledby="ex-oax-title">
+      <h4 id="ex-oax-title">A gap between two sets of units, split</h4>
+      <div className="ex-actions">
+        <label htmlFor="ex-oax-y">Gap in</label>
+        <select id="ex-oax-y" value={ky} onChange={(e) => setY(e.target.value)}>
+          <option value="">choose a variable</option>
+          {props.vars.map((z) => <option key={z.key} value={z.key}>{z.label}</option>)}</select>
+        <label htmlFor="ex-oax-by">between the units where</label>
+        <select id="ex-oax-by" value={kb} onChange={(e) => setBy(e.target.value)}>
+          <option value="">choose a 0/1 variable</option>
+          {props.vars.filter((z) => z.key !== ky).map((z) => <option key={z.key} value={z.key}>{z.label}</option>)}</select>
+        <span>is 1 and 0</span>
+      </div>
+      <fieldset className="ex-corr-pick">
+        <legend className="note">Split by the levels of</legend>
+        {props.vars.filter((z) => z.key !== ky && z.key !== kb).map((z) => (
+          <label key={z.key} className="choice"><input type="checkbox" checked={kx.includes(z.key)}
+            onChange={(e) => setXs((k) => (e.target.checked ? [...k, z.key] : k.filter((v) => v !== z.key)))} /> {z.label}</label>
+        ))}
+      </fieldset>
+      <div className="ex-actions">
+        <button type="button" className="btn btn-small" disabled={busy || !ky || !kb || kx.length < 1 || kx.length > 10} onClick={run}>
+          {busy ? "Splitting…" : "Split the gap"}</button>
+      </div>
+      {error && <Failure text={error} onRetry={run} />}
+      {d && <div className="cj-table-wrap">
+        <table className="cj-table">
+          <caption className="note">{d.y.label}: {f(d.mean_a)} over the {count(d.n_a)} {d.units} where {d.by.label} is 1 and {f(d.mean_b)} over
+            the {count(d.n_b)} where it is 0, a gap of {f(d.gap)}{d.missing ? ` (${count(d.missing)} lacking a value left out)` : ""}. Split as Oaxaca and
+            Blinder (Jann 2008, Stata’s oaxaca): the part from the two sets’ different levels of the variables, and the part from their different
+            coefficients, which also holds whatever the variables leave out. Twofold: one OLS on both sets with the 0/1 variable gives the
+            reference coefficients (pooled). Threefold: those of the units at 0. A split, not a reason for the gap; no p-values.</caption>
+          <thead><tr><th scope="col">Part</th><th scope="col">Twofold (pooled)</th><th scope="col">Threefold (the 0s’ coefficients)</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">From different levels</th><td className="num">{f(d.twofold.levels)}{share(d.twofold.levels)}</td>
+              <td className="num">{f(d.threefold.levels)}{share(d.threefold.levels)}</td></tr>
+            {d.x.map((x, i) => (
+              <tr key={x.key}><th scope="row" className="ex-sub">of which {x.label}</th><td className="num">{f(d.twofold.by[i]!)}</td>
+                <td className="num">{f(d.threefold.by[i]!)}</td></tr>
+            ))}
+            <tr><th scope="row">From different coefficients</th><td className="num">{f(d.twofold.coefficients)}{share(d.twofold.coefficients)}</td>
+              <td className="num">{f(d.threefold.coefficients)}{share(d.threefold.coefficients)}</td></tr>
+            <tr><th scope="row">Both at once (interaction)</th><td className="num">—</td>
+              <td className="num">{f(d.threefold.interaction)}{share(d.threefold.interaction)}</td></tr>
+            <tr><th scope="row">Gap</th><td className="num">{f(d.gap)}</td><td className="num">{f(d.gap)}</td></tr>
+          </tbody>
+        </table>
+      </div>}
+    </section>
+  );
+}
+
 function SegregationPart(props: { unit: string; counts: { key: string; label: string }[]; expo: string[]; groups: { key: string; plural: string }[] }) {
   const [a, setA] = useState("");
   const [b, setB] = useState("");

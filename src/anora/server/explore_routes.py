@@ -16,6 +16,10 @@
     GET /api/explore/scale?unit=U&keys=K1,K2,...          how well the variables hang together as one index:
                                                            Cronbach's alpha (alpha, asis item) and the principal
                                                            components (pca); keys required, as above.
+    GET /api/explore/oaxaca?unit=U&y=K[&tf=TF]&by=K&x=K[:TF],...
+                                                           the gap in y between the units where by is 1 and where it
+                                                           is 0, split by Oaxaca-Blinder (twofold, pooled; threefold);
+                                                           y, by and every x blinded.
     GET /api/explore/clusters?unit=U&keys=K1,K2,...[&k=K]  Ward's clusters of the units on the variables standardized
                                                            (cluster wardslinkage), the pseudo-F for 2 to 8 clusters
                                                            (cluster stop); keys required, as above.
@@ -83,6 +87,13 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
         """Cronbach's alpha and the principal components of the keys."""
         from anora.analysis.scale import scale
         return answer(scale, unit, [k for k in keys.split(",") if k])
+
+    @app.get("/api/explore/oaxaca")
+    def oaxaca(unit: str, y: str, by: str, x: str, tf: str = "none"):
+        """The Oaxaca-Blinder split of y's gap between the units where by is 1 and where it is 0."""
+        from anora.analysis.decompose import oaxaca
+        terms = [{"key": k, "tf": t or "none"} for k, _, t in (v.partition(":") for v in x.split(",") if v)]
+        return answer(oaxaca, unit, y, tf, by, terms)
 
     @app.get("/api/explore/clusters")
     def clusters(unit: str, keys: str = "", k: int | None = None):

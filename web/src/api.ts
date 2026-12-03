@@ -382,6 +382,8 @@ export const api = {
   })}`),
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   segregation: (q: { unit: string; a: string; b: string; group?: string }) => get<Segregation>(`/api/explore/segregation?${new URLSearchParams(q)}`),
+  oaxaca: (q: { unit: string; y: string; by: string; x: string[] }) =>
+    get<Oaxaca>(`/api/explore/oaxaca?${new URLSearchParams({ unit: q.unit, y: q.y, by: q.by, x: q.x.join(",") })}`),
   clusters: (unit: string, keys: string[], k?: number) =>
     get<WardClusters>(`/api/explore/clusters?${new URLSearchParams({ unit, keys: keys.join(","), ...(k ? { k: String(k) } : {}) })}`),
   scale: (unit: string, keys: string[]) => get<Scale>(`/api/explore/scale?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
@@ -574,6 +576,15 @@ export interface Segregation extends SegIndices {
   unit: string; units: string; a: string; b: string; a_label: string; b_label: string; n: number; missing: number; empty: number;
   groups: null | { group: string; name: string; plural: string; no_group: number; without: number; rows: (SegIndices & { id: string; name: string; units: number })[] };
 }
+/** GET /api/explore/oaxaca: the gap in y between the units where by is 1 (A) and 0 (B), split by Oaxaca-Blinder
+ * (src/anora/analysis/decompose.py). "by" in the parts: one number per variable in x, in x's order. */
+export interface Oaxaca {
+  unit: string; units: string; missing: number; y: { key: string; tf: string; label: string }; by: { key: string; label: string };
+  x: { key: string; tf: string; label: string }[]; gap: number; mean_a: number; mean_b: number; n_a: number; n_b: number;
+  twofold: { levels: number; coefficients: number; by: number[] };
+  threefold: { levels: number; coefficients: number; interaction: number; by: number[] };
+}
+
 /** GET /api/explore/clusters: Ward's clusters of the units on 2 to 10 variables standardized (src/anora/analysis/cluster.py). */
 export interface WardClusters {
   unit: string; units: string; n: number; missing: number; k: number; keys: { key: string; label: string }[];
