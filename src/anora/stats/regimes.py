@@ -37,8 +37,11 @@ def chow(y, X, regimes, vc: str = "classical") -> dict:
     b = ZtZi @ (Z.T @ y)
     e = y - Z @ b
     for r in range(R):
-        yr = y[g == r]                                 # uncentred: rounding scales with the mean (spatial _check_fit)
-        if float(e[g == r] @ e[g == r]) <= 1e-26 * float(yr @ yr):
+        # uncentred y'y (rounding scales with the mean, as spatial _check_fit), and lstsq residuals: inv(Z'Z)'s
+        # leave ~1e-22 of y'y on an exact fit with a mildly ill-conditioned X (y = 0.5 year - 1000)
+        yr, Xr = y[g == r], X[g == r]
+        er = yr - Xr @ np.linalg.lstsq(Xr, yr, rcond=None)[0]
+        if float(er @ er) <= 1e-26 * float(yr @ yr):
             raise ValueError(f"the fit in regime {labels[r]} is exact, so the tests are undefined")
     if vc == "classical":
         V = ZtZi * float(e @ e) / (n - R * k)

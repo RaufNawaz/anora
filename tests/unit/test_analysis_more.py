@@ -531,6 +531,12 @@ def test_a_check_refuses_a_spec_that_no_longer_validates(built):
         more.diagnostics_of(project_context_for(built), {"id": "z", "spec": s})
 
 
+def test_a_check_takes_an_old_entry_without_weights(built):
+    """The viewer validated logged (v1) entries leniently: no neighbour weights is not a reason to refuse a check."""
+    s = {**sp.spec(), "weights": None}
+    assert more.diagnostics_of(project_context_for(built), {"id": "w", "spec": s})["n"] > 0
+
+
 def test_added_controls_are_validated_alone(built):
     """IV's instruments and the WLS weight join as controls; the cap of 20 is the logged test's, so a test with 20
     controls can still take one more, while a repeat or unknown variable is refused."""

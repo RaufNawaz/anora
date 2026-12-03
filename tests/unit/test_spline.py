@@ -40,6 +40,8 @@ def test_rcs_is_linear_beyond_the_outer_knots():
 
 
 def test_knots_refuse_ties():
+    with pytest.raises(ValueError, match="distinct"):  # quantiles 5, 10, 10: Hmisc switches to other knots
+        knots_for([*range(1, 6), *[10] * 30, *range(11, 36)], 3)
     with pytest.raises(ValueError, match="distinct"):
         knots_for([0.0] * 50 + [1.0] * 3, 4)
     with pytest.raises(ValueError, match="3, 4 or 5"):

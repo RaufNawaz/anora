@@ -45,6 +45,8 @@ def knots_for(v, k: int) -> list[float]:
         raise few
     lo = 0.5 if m == 2 else OUTER[k]                  # Hmisc: two knots left (both ends tied) start at the median
     t = [float(np.median(xx))] if m == 1 else np.quantile(xx, np.linspace(lo, 1 - OUTER[k], m)).tolist()
+    if len(set(t)) < min(m, 3):                        # Hmisc switches to other knots here, before moving any
+        raise few
     if m > 1 and len(xx) < 100:                        # small samples: the outer knots 5 values in from each end
         if not first:
             t[0] = float(xx[4])

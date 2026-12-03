@@ -39,5 +39,8 @@ def test_refusals():
     y = np.r_[1 + 2 * np.arange(4.0), rng.normal(size=4)]                                 # exact in regime a
     with pytest.raises(ValueError, match="exact"):
         chow(y, np.column_stack([np.ones(8), np.arange(8.0)]), ["a"] * 4 + ["b"] * 4, "white")
+    year = np.arange(1990, 2020.0)                     # exact, X mildly ill-conditioned: inv(Z'Z) leaves ~1e-22 y'y
+    with pytest.raises(ValueError, match="exact"):
+        chow(0.5 * year - 1000, np.column_stack([np.ones(30), year]), np.repeat(["a", "b", "c"], 10))
     with pytest.raises(ValueError, match="covariance"):
         chow(np.arange(6.0), X, ["a"] * 3 + ["b"] * 3, "hc3")

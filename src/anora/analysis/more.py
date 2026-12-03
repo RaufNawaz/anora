@@ -809,8 +809,9 @@ def predictions_of(ctx: Context, e: dict, x: int = 0, points: int = PRED_POINTS)
 
 def _data(ctx: Context, s: dict) -> dict:
     """Test spec s's data at its unit (cj_data; valid_spec first, which registers a composite's parts), its error a
-    ValueError. A logged spec passed valid_spec when logged, but a variable removed since would fail it now."""
-    if (why := valid_spec(ctx, s)) is not None:
+    ValueError. A logged spec passed valid_spec when logged, but a variable removed since would fail it now. Lenient
+    as the viewer is with logged entries: an old (v1) entry may have no neighbour weights."""
+    if (why := valid_spec(ctx, s, lenient=True)) is not None:
         raise ValueError(why)
     d = cj_data(ctx, s, s["unit"])
     if "error" in d:
@@ -823,7 +824,7 @@ def _plus(ctx: Context, s: dict, keys, what: str) -> dict:
     are present. Only the new ones are validated: the test's own passed when it was logged, and the cap of 20
     controls is the logged test's, not a refit's. ValueError "<what>: <why>" when one cannot be used."""
     new = [{"key": k, "tf": "none"} for k in keys]
-    why = valid_spec(ctx, {**s, "c": new})
+    why = valid_spec(ctx, {**s, "c": new}, lenient=True)
     if why is None and {v["key"] for v in s["c"]} & set(keys):
         why = "a variable appears twice"
     if why:
