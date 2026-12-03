@@ -227,6 +227,11 @@ def test_refusals():
         for c in (0.0, 1e6 + 0.1):                                     # a constant outcome: rho runs to 1 (lag), sigma to 0
             with pytest.raises(ValueError, match="does not vary"):
                 f(np.full(n, c), X, ring)
+        with pytest.raises(ValueError, match="exact"):              # rounding scales with the mean, not the spread
+            f(1e8 + X @ [1.0, 2.0], X, ring)
+    noisy = 1e8 + np.random.default_rng(1).normal(size=n) * 1e-3     # tiny spread about a large mean is still data
+    for f in (ml_lag, ml_error, gm_error, gm_error_het):
+        f(noisy, X, ring)
 
 
 def test_a_link_listed_twice_counts_once():

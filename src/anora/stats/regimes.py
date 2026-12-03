@@ -37,8 +37,8 @@ def chow(y, X, regimes, vc: str = "classical") -> dict:
     b = ZtZi @ (Z.T @ y)
     e = y - Z @ b
     for r in range(R):
-        yr = y[g == r] - y[g == r].mean()
-        if float(e[g == r] @ e[g == r]) <= 1e-20 * max(float(yr @ yr), 1e-300):
+        yr = y[g == r]                                 # uncentred: rounding scales with the mean (spatial _check_fit)
+        if float(e[g == r] @ e[g == r]) <= 1e-26 * float(yr @ yr):
             raise ValueError(f"the fit in regime {labels[r]} is exact, so the tests are undefined")
     if vc == "classical":
         V = ZtZi * float(e @ e) / (n - R * k)

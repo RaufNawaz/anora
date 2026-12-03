@@ -35,12 +35,15 @@ def _lag(W, v):
 
 def _check_fit(y, X) -> None:
     """ValueError when y is constant or X fits it exactly: every spatial model is then undefined (the ML likelihood
-    is unbounded, the GM moments divide by a zero variance). Rounding leaves ~1e-16 |y|, hence the 1e-20 scales."""
+    is unbounded, the GM moments divide by a zero variance). Both are measured against the uncentred y'y: rounding
+    leaves about 1e-31 of it at any mean (centring or fitting y = 1e8 + x leaves ~1e-8 per unit), while real
+    variation, even 1e8 + N(0, 1e-3), is 1e-22 of it or more."""
     yc = y - y.mean()
-    if float(yc @ yc) <= 1e-20 * float(y @ y):
+    yy = float(y @ y)
+    if float(yc @ yc) <= 1e-26 * yy:
         raise ValueError("the outcome does not vary, so the spatial models are undefined")
     e = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
-    if float(e @ e) <= 1e-20 * float(yc @ yc):
+    if float(e @ e) <= 1e-26 * yy:
         raise ValueError("the fit is exact (every residual is zero), so the spatial models are undefined")
 
 
@@ -57,8 +60,7 @@ def lm_tests(y, X, nb: list[list[int]]) -> dict:
     s2 = float(e @ e) / n
     if not any(nb):
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial process to test")
-    yc = y - y.mean()
-    if s2 * n <= 1e-20 * float(yc @ yc):                    # R² = 1 to rounding
+    if s2 * n <= 1e-26 * float(y @ y):                      # R² = 1 to rounding, against y'y as _check_fit
         raise ValueError("the fit is exact (every residual is zero), so the LM tests are undefined")
     r, c, w = W
     # tr(W'W) = sum of squared weights; tr(WW) = sum over i -> j of w_ij w_ji
