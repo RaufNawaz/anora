@@ -83,7 +83,7 @@ class Blind:
         # (segregation), the 0/1 variable by (oaxaca) and the controls c ("key:tf").
         if method == "GET" and parts[1:] in (["explore"], ["lisa"], ["power"], ["explore", "correlogram"],
                                              ["explore", "bygroup"], ["explore", "inequality"],
-                                             ["explore", "segregation"], ["explore", "oaxaca"]):
+                                             ["explore", "segregation"], ["explore", "oaxaca"], ["explore", "rates"]):
             q = query or {}
             cs = {v.partition(":")[0] for v in q.get("c", "").split(",")}
             listed = parts[1] == "power" or parts[1:] == ["explore", "oaxaca"]

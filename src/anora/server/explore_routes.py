@@ -24,6 +24,11 @@
                                                            the gap in y between the units where by is 1 and where it
                                                            is 0, split by Oaxaca-Blinder (twofold, pooled; threefold);
                                                            y, by and every x blinded.
+    GET /api/explore/rates?unit=U&x=K&per=P[&weights=contig|knn][&k=6]
+                                                           a count's rate per population, raw, as Empirical Bayes
+                                                           towards the overall rate and towards each unit's
+                                                           neighbourhood, the spatial rate and the excess risk
+                                                           (spdep's EBest, EBlocal, probmap); x and per blinded.
     GET /api/explore/clusters?unit=U&keys=K1,K2,...[&k=K][&method=ward|skater][&min_size=M]
                                                            Ward's clusters of the units on the variables standardized
                                                            (cluster wardslinkage), or SKATER's contiguous regions
@@ -141,6 +146,12 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
         """How unequal x is across the units: Gini, Theil T and L, CV, weighted by w, split within and between groups."""
         from anora.analysis.inequality import inequality
         return answer(inequality, unit, x, tf, w or None, group or None)
+
+    @app.get("/api/explore/rates")
+    def rates(unit: str, x: str, per: str, weights: str = "contig", k: int = 6):
+        """x's rate per population per, raw and smoothed (anora.analysis.rates)."""
+        from anora.analysis.rates import rates
+        return answer(rates, unit, x, per, weights, k)
 
     @app.get("/api/explore/correlogram")
     def correlogram(unit: str, x: str, tf: str = "none", perms: int = 999, seed: int = 1):

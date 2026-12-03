@@ -494,6 +494,13 @@ class Project:
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
 
+    def rates(self, x, per, *, weights: str = "contig", k: int = 6, unit: str | None = None) -> dict:
+        """The count x's rate per the population column per at each unit: raw, Empirical Bayes towards the overall rate
+        and towards the unit's neighbourhood, the spatial rate and the excess risk (anora.analysis.rates; R spdep's
+        EBest, EBlocal with geoda = TRUE, probmap; GeoDa's Rates maps). Refused for a blinded variable."""
+        from anora.analysis.rates import rates
+        return self._open_keys(lambda ctx, u, ks: rates(ctx, u, x, per, weights, k), [x, per], unit)
+
     def describe(self, keys, *, unit: str | None = None) -> dict:
         """Each of the variables keys at a unit: n, missing, mean, sd, min, quartiles, max (Stata's summarize), and how
         their gaps fall together: complete and the commonest patterns (misstable patterns).
