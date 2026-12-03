@@ -1312,14 +1312,29 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
       <option value="logit">Logit (a 0/1 outcome or a share)</option><option value="probit">Probit (a 0/1 outcome)</option>
       <option value="ologit">Ordered logit (3 to 10 ordered values)</option><option value="oprobit">Ordered probit (3 to 10 ordered values)</option>
       <option value="firth">Firth’s logit (a 0/1 outcome, finite under separation)</option>
+      <option value="mlogit">Multinomial logit (3 to 10 unordered values)</option>
     </select>
     <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Fitting…" : `Refit as ${LINK_NAME[link]}`}</button></div>;
   const probit = d.link === "probit" || d.link === "oprobit";
   const ordered = d.cuts !== undefined;
   const firth = d.link === "firth";
+  const multi = d.link === "mlogit";
   return (
     <>
-      <div className="cj-table-wrap">
+      {multi ? <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Value (against {d.base})</th><th scope="col">Multinomial logit</th>
+            <th scope="col">p</th><th scope="col">Relative-risk ratio</th><th scope="col">Every value, p</th></tr></thead>
+          <tbody>{d.terms.flatMap((t) => (t.by ?? []).map((v, i) => (
+            <tr key={`${t.role}-${t.key}-${t.tf}-${v.value}`}>
+              {i === 0 && <th scope="rowgroup" rowSpan={t.by!.length}>{termName(props.label(t.key), t.tf)}</th>}
+              {i === 0 && <td className="num" rowSpan={t.by!.length}>{fn(t.b_lpm, 3)} ({fn(t.se_lpm, 3)})</td>}
+              <td className="num">{v.value}</td><td className="num">{fn(v.b, 3)} ({fn(v.se, 3)})</td><td className="num">{fp(v.p)}</td>
+              <td className="num">{fn(v.rrr, 3)}</td>
+              {i === 0 && <td className="num" rowSpan={t.by!.length}>{t.joint ? `${fp(t.joint.p)} (χ²(${t.joint.df}) = ${fn(t.joint.stat, 2)})` : "—"}</td>}</tr>
+          )))}</tbody>
+        </table>
+      </div> : <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">{ordered ? "OLS" : "Linear probability"}</th><th scope="col">{capitalise(LINK_NAME[d.link])}</th><th scope="col">p</th>
             {firth && <th scope="col">95% interval (profile)</th>}{!probit && <th scope="col">Odds ratio</th>}{!ordered && !firth && <th scope="col">Average slope</th>}
@@ -1333,8 +1348,8 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
               {d.brant && "joint" in d.brant && <td className="num">{t.brant ? fp(t.brant.p) : "—"}</td>}</tr>
           ))}</tbody>
         </table>
-      </div>
-      {ordered && d.levels && <div className="cj-table-wrap">
+      </div>}
+      {(ordered || multi) && d.levels && <div className="cj-table-wrap">
         <table className="cj-table">
           <caption className="note">The average change in the chance of each value per unit of the variable, standard errors in
             parentheses (as Stata’s margins, dydx(*) predict(outcome(#))); each row sums to zero.</caption>
@@ -1345,7 +1360,14 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
           ))}</tbody>
         </table>
       </div>}
-      <p className="note">{d.cuts
+      <p className="note">{multi
+        ? <>The test refitted as a multinomial logit (as Stata’s mlogit, R’s nnet::multinom) with its variables{d.fe ? " and fixed effects" : ""},
+          standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are. The values are
+          not taken as ordered: each value but {d.base} (the most frequent, the base) has its own coefficients, the log of the ratio of its chance to {d.base}’s,
+          and exp(b) is that ratio’s multiple per unit of the variable (a relative-risk ratio). “Every value, p” tests that the variable’s coefficients are 0
+          for every value at once (as Stata’s test after mlogit). The {d.n} units by value: {(d.levels ?? []).map((v, i) => `${v} (${count(d.counts?.[i] ?? 0)})`).join(", ")}.
+          McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}. If the values have an order, the ordered logit uses it and needs fewer coefficients.</>
+        : d.cuts
         ? <>The test refitted as an {LINK_NAME[d.link]} (as Stata’s {d.link}, R’s MASS::polr) with its variables{d.fe ? " and fixed effects" : ""},
           standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are: the chance of
           a higher value rises with b, which is {probit ? "on the scale of a standard normal’s quantile" : "a log odds of being above any cutpoint (the odds ratio is exp(b), the same at every cutpoint)"}.
@@ -1378,7 +1400,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
   );
 }
 
-const LINK_NAME: Record<Logit["link"], string> = { logit: "logit", probit: "probit", ologit: "ordered logit", oprobit: "ordered probit", firth: "Firth’s logit" };
+const LINK_NAME: Record<Logit["link"], string> = { logit: "logit", probit: "probit", ologit: "ordered logit", oprobit: "ordered probit", firth: "Firth’s logit", mlogit: "multinomial logit" };
 
 /** VIFs, Breusch-Pagan, White, Jarque-Bera, RESET and a Q-Q plot of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
 export function DiagnosticsPart(props: { e: Entry; label: (key: string) => string }) {

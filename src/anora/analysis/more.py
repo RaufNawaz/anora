@@ -1151,7 +1151,8 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     link "firth": Firth's penalized logit of a 0/1 outcome (anora.stats.logit.fit_firth, R's logistf), finite under
     separation, so no group is left out: b with logistf's model-based SEs whatever the test's, p from penalized
     likelihood-ratio tests, lo and hi the profile 95% interval, odds; ame and pseudo_r2 None; separated: whether a
-    plain logit would have no finite fit."""
+    plain logit would have no finite fit. link "mlogit": an outcome with 3 to ORDERED_MAX unordered values as a
+    multinomial logit (anora.stats.mlogit, Stata's mlogit, its base the most frequent value): see _mlogit."""
     s = e["spec"]
     if s["model"] != "ols":
         raise ValueError("the logit refit is of an OLS test of a 0/1 outcome; this test is Poisson")
@@ -1160,12 +1161,14 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
     yv = np.asarray(d["y"], dtype=np.float64)[:n]
     cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
-    if link not in ("logit", "probit", "ologit", "oprobit", "firth"):
-        raise ValueError("link: logit, probit, ologit, oprobit or firth")
+    if link not in ("logit", "probit", "ologit", "oprobit", "firth", "mlogit"):
+        raise ValueError("link: logit, probit, ologit, oprobit, firth or mlogit")
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     nt = len(terms)
     if link in ("ologit", "oprobit"):
         return _ordered(e, d, b, V, X, yv, cl, terms, link)
+    if link == "mlogit":
+        return _mlogit(e, d, b, V, X, yv, cl, terms)
     if not ((yv >= 0) & (yv <= 1)).all():
         raise ValueError("a probit is of an outcome that is 0 or 1 in every unit" if link == "probit"
                          else "a logit is of an outcome that is 0 or 1, or a share from 0 to 1, in every unit")
@@ -1238,6 +1241,56 @@ def _ordered(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict], link: str) ->
     return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": dropped, "fe": bool(d.get("nFe")), "se": s.get("se"),
             "clustered": d["cl"] is not None, "share": None, "terms": rows, "frac": False, "link": link,
             "pseudo_r2": 1 - r["ll"] / r["ll0"], "cuts": cuts, "levels": lv, "counts": r["counts"], "brant": bt}
+
+def _mlogit(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict]) -> dict:
+    """logit_of's multinomial branch (link mlogit), on the test's refitted data. Each term's row: the OLS coefficient
+    (b_lpm, se_lpm); by: per value but the base, b, se, p and the relative-risk ratio exp(b) (Stata's mlogit, rrr);
+    joint: the Wald test that the term's coefficients are 0 in every equation (Stata's test x after mlogit), chi2
+    with J - 1 df; ame_by: per value, the average slope of its chance and its SE (margins, dydx(x)
+    predict(outcome(#))). b, se, p, odds and ame None (no one coefficient). With fixed effects every group must have
+    units at every value, else that group's intercept for the missing value runs off: ValueError then."""
+    from scipy.stats import chi2, norm
+
+    from anora.stats.mlogit import fit_mlogit
+    s = e["spec"]
+    m = len(np.unique(yv))
+    if not 3 <= m <= ORDERED_MAX:
+        raise ValueError(f"a multinomial logit is of an outcome with 3 to {ORDERED_MAX} values; this one takes {m}"
+                         + (": refit it as a logit or probit" if m == 2 else ""))
+    nt = len(terms)
+    if X.shape[1] > 1 + nt:                            # the groups: each dummy's column, 0 for the base group
+        g = np.zeros(len(yv), dtype=np.int64)
+        for j in range(1 + nt, X.shape[1]):
+            g[X[:, j] == 1] = j
+        _, vi = np.unique(yv, return_inverse=True)
+        seen = np.zeros((X.shape[1], m), dtype=bool)
+        seen[g, vi] = True
+        short = int((~seen[np.unique(g)]).any(axis=1).sum())
+        if short:
+            raise ValueError(f"with fixed effects, a multinomial logit needs units at every value in every group; "
+                             f"{short} of {len(np.unique(g))} groups lack one (their intercept for it would run off): "
+                             "refit the test without fixed effects")
+    r = fit_mlogit(X, yv, cl, robust=s.get("se") != "classical", ame_cols=range(1, 1 + nt))
+    lv, base = r["levels"], r["base"]
+    rest = [j for j in range(m) if j != base]
+    B, Vr, k = np.asarray(r["B"]), np.asarray(r["V"]), X.shape[1]
+    rows = []
+    for c, t in enumerate(terms, start=1):
+        idx = [a * k + c for a in range(m - 1)]        # the term's coefficient in each equation (Stata's e(b) order)
+        bc, Vc = B[rest, c], Vr[np.ix_(idx, idx)]
+        se = np.sqrt(np.maximum(np.diag(Vc), 0.0))
+        stat = float(bc @ np.linalg.solve(Vc, bc))
+        rows.append({**t, "b_lpm": float(b[c]), "se_lpm": float(np.sqrt(max(V[c, c], 0.0))), "b": None, "se": None,
+                     "p": None, "odds": None, "ame": None, "ame_se": None,
+                     "by": [{"value": lv[j], "b": float(bj), "se": float(sj), "rrr": float(np.exp(bj)),
+                             "p": float(2 * norm.sf(abs(bj) / sj)) if sj > 0 else None}
+                            for j, bj, sj in zip(rest, bc, se, strict=True)],
+                     "joint": {"stat": stat, "df": m - 1, "p": float(chi2.sf(stat, m - 1))},
+                     "ame_by": [{"ame": r["ame"][j][c - 1], "se": r["ame_se"][j][c - 1]} for j in range(m)]})
+    return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": 0, "fe": bool(d.get("nFe")), "se": s.get("se"),
+            "clustered": d["cl"] is not None, "share": None, "terms": rows, "frac": False, "link": "mlogit",
+            "pseudo_r2": 1 - r["ll"] / r["ll0"], "levels": lv, "counts": r["counts"], "base": lv[base]}
+
 
 def tobit_of(ctx: Context, e: dict, limits: str = "lower") -> dict:
     """An OLS test refitted as a Tobit model (anora.stats.tobit; Stata's tobit y x, ll [ul], R's survreg), the

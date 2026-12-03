@@ -148,6 +148,8 @@ def test_lm_tests_for_spatial_dependence(client):
     ro = c.get(f"/api/analyses/{i}/logit?link=ologit")                              # a continuous outcome
     assert ro.status_code == 409 and "3 to 10" in ro.json()["detail"]
     assert c.get(f"/api/analyses/{i}/logit?link=cloglog").status_code == 422
+    rml = c.get(f"/api/analyses/{i}/logit?link=mlogit")                             # the same continuous outcome
+    assert rml.status_code == 409 and "3 to 10" in rml.json()["detail"]
     assert c.get(f"/api/analyses/{i}/mixed?group={sp.TOP_KEY}&vc=cluster").status_code == 422
     rm = c.get(f"/api/analyses/{i}/mixed?group={sp.TOP_KEY}&method=reml&vc=robust")      # robust needs ML, as Stata
     assert rm.status_code == 409 and "maximum likelihood" in rm.json()["detail"]
@@ -1581,6 +1583,44 @@ def test_ordered_logit_and_probit_refits(built, se):
         more.logit_of(ctx, {"id": "d", "spec": {**s, "y": {"key": "d", "tf": "none"}}}, "ologit")
     with pytest.raises(ValueError, match="3 to 10"):
         more.logit_of(ctx, {"id": "a", "spec": {**s, "y": {"key": "a", "tf": "none"}}}, "oprobit")
+
+
+@pytest.mark.parametrize("se", ["classical", "hc1"])
+def test_multinomial_logit_refit(built, se):
+    """link mlogit: anora.stats.mlogit (checked against Stata in test_mlogit) on the test's own design; per value but
+    the base its coefficient, SE, p and exp(b); the joint Wald test over the equations; the AMEs per value; with fixed
+    effects refused where a group lacks a value."""
+    from scipy.stats import chi2
+
+    from anora.stats.mlogit import fit_mlogit
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "o", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se=se)
+    cj = cj_data(ctx, s, s["unit"])
+    X, y = np.column_stack(cj["X"]), np.asarray(cj["y"])
+    r = more.logit_of(ctx, {"id": "o", "spec": s}, "mlogit")
+    f = fit_mlogit(X, y, robust=se != "classical", ame_cols=[1])
+    t = r["terms"][0]
+    rest = [j for j in range(4) if j != f["base"]]
+    k = X.shape[1]
+    assert r["base"] == f["levels"][f["base"]] and [v["value"] for v in t["by"]] == [f["levels"][j] for j in rest]
+    assert [v["b"] for v in t["by"]] == [f["B"][j][1] for j in rest] and t["b"] is None and t["odds"] is None
+    assert [v["se"] for v in t["by"]] == pytest.approx([np.sqrt(f["V"][a * k + 1][a * k + 1]) for a in range(3)])
+    assert all(v["rrr"] == pytest.approx(np.exp(v["b"])) for v in t["by"])
+    idx = [a * k + 1 for a in range(3)]
+    bc = np.array([v["b"] for v in t["by"]])
+    stat = bc @ np.linalg.solve(np.asarray(f["V"])[np.ix_(idx, idx)], bc)
+    assert t["joint"]["stat"] == pytest.approx(stat) and t["joint"]["p"] == pytest.approx(chi2.sf(stat, 3))
+    assert [a["ame"] for a in t["ame_by"]] == [row[0] for row in f["ame"]] and r["link"] == "mlogit"
+    assert r["pseudo_r2"] == pytest.approx(1 - f["ll"] / f["ll0"]) and r["counts"] == f["counts"]
+    sf = sp.spec(y={"key": "o", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], fe=sp.TOP_KEY, se=se)
+    cf = cj_data(ctx, sf, sf["unit"])
+    Xf, yf = np.column_stack(cf["X"]), np.asarray(cf["y"])
+    yf[Xf[:, 2] == 1] = 3.0                            # one group all at one value: it lacks the others
+    with pytest.MonkeyPatch.context() as mp, pytest.raises(ValueError, match="every value in every group"):
+        mp.setattr(more, "cj_data", lambda *a, real=more.cj_data, **k: {**real(*a, **k), "y": yf})
+        more.logit_of(ctx, {"id": "o", "spec": sf}, "mlogit")
+    with pytest.raises(ValueError, match="refit it as a logit"):
+        more.logit_of(ctx, {"id": "d", "spec": {**s, "y": {"key": "d", "tf": "none"}}}, "mlogit")
 
 
 def test_logit_leaves_out_groups_whose_outcome_never_varies(built):

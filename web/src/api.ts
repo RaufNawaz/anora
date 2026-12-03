@@ -645,15 +645,19 @@ export interface NegBin {
  *  link ologit / oprobit: an outcome with 3 to 10 ordered values as an ordered logit or probit (cuts, levels, counts set; share and ame null). */
 export interface Logit {
   id: TestId; unit: string; n: number; dropped: number; fe: boolean; se: string; clustered: boolean; share: number | null; frac: boolean;
-  link: "logit" | "probit" | "ologit" | "oprobit" | "firth"; pseudo_r2: number | null;
+  link: "logit" | "probit" | "ologit" | "oprobit" | "firth" | "mlogit"; pseudo_r2: number | null;
+  /** mlogit only: the base value (the most frequent), whose coefficients are 0. */
+  base?: number;
   /** firth only: whether a plain logit would have no finite fit (a variable separates the outcome). */
   separated?: boolean;
-  terms: { key: string; tf: string; role: "x" | "c"; b_lpm: number; se_lpm: number; b: number; se: number; p: number | null;
+  terms: { key: string; tf: string; role: "x" | "c"; b_lpm: number; se_lpm: number; b: number | null; se: number | null; p: number | null;
     odds: number | null; ame: number | null; ame_se: number | null; brant?: { stat: number; df: number; p: number } | null;
     /** firth only: the 95% interval from the profile penalized likelihood (null where it does not close). */
     lo?: number | null; hi?: number | null;
-    /** ordered only: per value (as levels), the average slope of its chance and the SE. */
-    ame_by?: { ame: number; se: number }[] }[];
+    /** ordered and mlogit: per value (as levels), the average slope of its chance and the SE. */
+    ame_by?: { ame: number; se: number }[];
+    /** mlogit only: per value but the base, the coefficient, its SE and p, and the relative-risk ratio exp(b); joint: the Wald test that the term is 0 in every equation. */
+    by?: { value: number; b: number; se: number; p: number | null; rrr: number }[]; joint?: { stat: number; df: number; p: number } }[];
   cuts?: { below: number; above: number; cut: number; se: number }[]; levels?: number[]; counts?: number[];
   /** ologit only: Brant's parallel-lines test, joint over every column (fe: the fixed-effect dummies among them), or why it failed. */
   brant?: { joint: { stat: number; df: number; p: number }; fe: boolean } | { error: string } | null;
