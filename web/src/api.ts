@@ -324,6 +324,7 @@ export const api = {
   // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
   residuals: (id: TestId) => get<Residuals>(`/api/analyses/${id}/units`),
   lmTests: (id: TestId) => get<LmTests>(`/api/analyses/${id}/lm`),
+  predictive: (id: TestId, group: string) => get<Predictive>(`/api/analyses/${id}/predictive${group ? `?group=${encodeURIComponent(group)}` : ""}`),
   dfbeta: (id: TestId, x: number) => get<Dfbeta>(`/api/analyses/${id}/dfbeta?x=${x}`),
   avplot: (id: TestId, x: number) => get<AvPlot>(`/api/analyses/${id}/avplot?x=${x}`),
   wildboot: (id: TestId, x: number) => get<WildBoot>(`/api/analyses/${id}/wildboot?x=${x}`),
@@ -548,6 +549,14 @@ export interface PlanEvent { event: string; ts: string; by: string; hash: string
 export interface Flag { key: string; severity: "warning" | "note"; term: string; text: string }
 export interface LmTest { stat: Num; df: number; p: Num }
 export interface LmTests { id: TestId; unit: string; n: number; k: number; w: string; isolates: number; tests: LmSet; others: { w: string; isolates: number; tests: LmSet }[] }
+/** GET /api/analyses/{id}/predictive: an OLS test's fit out of sample, with and without its explanatory variables. */
+export interface PredictiveFit { r2: number | null; rmse: number; r2_loo: number | null; rmse_loo: number | null; n_loo: number }
+export interface Predictive {
+  id: TestId; unit: string; n: number; fe: boolean; full: PredictiveFit; without: PredictiveFit;
+  block: { group: string; plural: string; G: number; held: number; r2: number | null; rmse: number; r2_without: number | null; rmse_without: number;
+    worst: { id: string; name: string; n: number; rmse: number } } | null;
+  block_reason: string | null;
+}
 /** GET /api/analyses/{id}/dfbeta: DFBETAS of an OLS test's x, the units that move its coefficient most. */
 export interface Dfbeta {
   id: TestId; unit: string; n: number; key: string; tf: string; b: number; cut: number; over: number; none: number;

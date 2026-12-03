@@ -180,7 +180,7 @@ def test_lm_tests_for_spatial_dependence(client):
     from anora.api import Refused, open_project
     with pytest.raises(Refused, match="welfare is blinded"):
         open_project(root).iv(j, 0, "welfare")
-    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dfbeta", "dispersion",
+    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dfbeta", "predictive", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "equivalence", "spline", "quantile", "residual-lisa", "gwr", "joint",
                  "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
@@ -386,6 +386,36 @@ def test_spline_matches_statsmodels(built, se):
     assert len(r["rows"]) == more.SPLINE_POINTS and r["rows"][0]["x"] == pytest.approx(X0[:, 1].min())
     with pytest.raises(ValueError):
         more.spline_of(ctx, {"id": "s", "spec": s}, 0, 6)
+
+
+def test_predictive_press_and_block_cv(built):
+    import statsmodels.api as sm
+    from statsmodels.stats.outliers_influence import OLSInfluence
+    ctx = project_context_for(built)
+    s = sp.spec()
+    group = sp.TOP_KEY
+    r = more.predictive_of(ctx, {"id": "o", "spec": s}, group)
+    cj = cj_data(ctx, s, s["unit"])
+    X = np.column_stack(cj["X"])
+    y = np.asarray(cj["y"])
+    sst = float(np.sum((y - y.mean()) ** 2))
+    fit = sm.OLS(y, X).fit()
+    assert r["full"]["r2"] == pytest.approx(fit.rsquared, rel=1e-9)
+    assert r["full"]["r2_loo"] == pytest.approx(1 - OLSInfluence(fit).ess_press / sst, rel=1e-9)
+    Xr = np.delete(X, range(1, 1 + len(s["x"])), axis=1)
+    assert r["without"]["r2_loo"] == pytest.approx(1 - OLSInfluence(sm.OLS(y, Xr).fit()).ess_press / sst, rel=1e-9)
+    of = ctx.group_of(group, s["unit"])
+    g = np.array([of[int(i)] or "" for i in cj["idx"]])
+    pred = np.empty(len(y))
+    for lab in set(g) - {""}:
+        held = g == lab
+        pred[held] = X[held] @ sm.OLS(y[~held], X[~held]).fit().params
+    m = g != ""
+    assert r["block"]["G"] == len(set(g) - {""}) and r["block"]["held"] == int(m.sum())
+    assert r["block"]["r2"] == pytest.approx(1 - np.sum((y[m] - pred[m]) ** 2) / np.sum((y[m] - y[m].mean()) ** 2), rel=1e-9)
+    assert more.predictive_of(ctx, {"id": "o", "spec": s})["block"] is None
+    with pytest.raises(ValueError):
+        more.predictive_of(ctx, {"id": "o", "spec": s}, "nowhere")
 
 
 def test_dfbeta_matches_statsmodels(built):

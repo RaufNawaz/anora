@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -1088,6 +1088,63 @@ function IcNote(props: { ic: InfoCriteria }) {
 
 /** The added-variable plot (GET /api/analyses/{id}/avplot): the outcome against one explanatory variable, both with
  * every other regressor partialled out; its slope is the coefficient. */
+/** An OLS test's fit out of sample (GET /api/analyses/{id}/predictive): leave one out, leave each group out. */
+export function PredictivePart(props: { e: Entry; groups: { key: string; plural: string }[] }) {
+  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
+  const [group, setGroup] = useState(props.groups[0]?.key ?? "");
+  const [d, setD] = useState<Predictive | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const g = props.groups.some((z) => z.key === group) ? group : props.groups[0]?.key ?? "";
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const ask = ++asked.current;
+    api.predictive(props.e.id, g).then((r) => { if (ask === asked.current) setD(r); })
+      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
+  };
+  const r2 = (v: number | null | undefined) => (v == null ? "—" : fn(v, 3));
+  const xs = props.e.spec.x.length > 1 ? "the explanatory variables" : "the explanatory variable";
+  return (
+    <>
+      <div className="cj-actions">
+        {props.groups.length > 0 && (
+          <select className="cj-tf" value={g} aria-label="Hold out each" disabled={busy}
+            onChange={(ev) => { setGroup(ev.target.value); asked.current++; setD(null); setError(null); setBusy(false); }}>
+            {props.groups.map((z) => <option key={z.key} value={z.key}>leaving each of the {z.plural} out</option>)}
+          </select>
+        )}
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Predicting…" : "Out-of-sample fit"}</button>
+      </div>
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
+      {d && !error && (
+        <>
+          <div className="cj-table-wrap">
+            <table className="cj-table">
+              <thead><tr><th scope="col">Predicting each unit</th><th scope="col">R²</th><th scope="col">R² without {xs}</th>
+                <th scope="col">RMSE</th><th scope="col">RMSE without</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">From the fit itself</th><td className="num">{r2(d.full.r2)}</td><td className="num">{r2(d.without.r2)}</td>
+                  <td className="num">{fn(d.full.rmse, 3)}</td><td className="num">{fn(d.without.rmse, 3)}</td></tr>
+                <tr><th scope="row">From the other units (leave one out)</th><td className="num">{r2(d.full.r2_loo)}</td><td className="num">{r2(d.without.r2_loo)}</td>
+                  <td className="num">{fn(d.full.rmse_loo, 3)}</td><td className="num">{fn(d.without.rmse_loo, 3)}</td></tr>
+                {d.block && <tr><th scope="row">From the other {d.block.plural}</th><td className="num">{r2(d.block.r2)}</td><td className="num">{r2(d.block.r2_without)}</td>
+                  <td className="num">{fn(d.block.rmse, 3)}</td><td className="num">{fn(d.block.rmse_without, 3)}</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <p className="note">How well the test’s fit predicts units it was not fitted to, with and without {xs} (the controls and fixed effects kept):
+            leaving each unit out in turn (predicted R², from PRESS{d.full.n_loo < d.n ? `; ${count(d.n - d.full.n_loo)} alone in their fixed-effect group have no such prediction` : ""}){d.block
+              ? `, and predicting each of the ${count(d.block.G)} ${d.block.plural} from a fit on the others (spatial block cross-validation), which neighbours cannot flatter; the worst predicted is ${d.block.worst.name} (RMSE ${fn(d.block.worst.rmse, 3)}, ${count(d.block.worst.n)} units)`
+              : d.block_reason ? `; not by holding out whole groups: ${d.block_reason}` : ""}.
+            {" "}An R² below 0 predicts worse than the held-out mean. Prediction, not explanation. Not logged.</p>
+        </>
+      )}
+    </>
+  );
+}
+
 /** DFBETAS of an OLS test's explanatory variable (GET /api/analyses/{id}/dfbeta; Stata's dfbeta). */
 export function DfbetaPart(props: { e: Entry; label: (key: string) => string }) {
   const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped

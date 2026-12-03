@@ -446,6 +446,84 @@ def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict
                         for i, n, b in zip(r["labels"], r["n_by"], r["b"], strict=True)]}
 
 
+def _loo(X, y) -> dict:
+    """R² and RMSE in the sample and leaving each unit out (Allen's PRESS from the hat matrix, no refits); a unit
+    with leverage 1 has no leave-one-out prediction and is left out of PRESS."""
+    Q, _ = np.linalg.qr(X)
+    u = y - Q @ (Q.T @ y)
+    h = np.einsum("ij,ij->i", Q, Q)
+    ok = h < 1 - 1e-10
+    sst = float(np.sum((y - y.mean()) ** 2))
+    yo = y[ok]
+    press = float(np.sum((u[ok] / (1 - h[ok])) ** 2))
+    sso = float(np.sum((yo - yo.mean()) ** 2))
+    return {"r2": 1 - float(u @ u) / sst if sst > 0 else None, "rmse": math.sqrt(float(u @ u) / len(y)),
+            "r2_loo": 1 - press / sso if sso > 0 else None, "rmse_loo": math.sqrt(press / ok.sum()) if ok.any() else None,
+            "n_loo": int(ok.sum())}
+
+
+def _block(X, y, gi, G) -> tuple[float | None, float, list[float]]:
+    """Each group's units predicted from a fit on the others (gi: group number, -1 for none, never held out):
+    R² and RMSE over the held-out units, and each group's RMSE. ValueError when a fit without one group is
+    collinear."""
+    pred = np.full(len(y), np.nan)
+    for g in range(G):
+        test = gi == g
+        tr = ~test
+        if np.linalg.matrix_rank(X[tr]) < X.shape[1]:
+            raise ValueError("without one of the groups the test's columns are collinear")
+        pred[test] = X[test] @ np.linalg.lstsq(X[tr], y[tr], rcond=None)[0]
+    m = gi >= 0
+    r = y[m] - pred[m]
+    sst = float(np.sum((y[m] - y[m].mean()) ** 2))
+    each = [math.sqrt(float(np.mean((y[gi == g] - pred[gi == g]) ** 2))) for g in range(G)]
+    return (1 - float(r @ r) / sst if sst > 0 else None), math.sqrt(float(r @ r) / m.sum()), each
+
+
+def predictive_of(ctx: Context, e: dict, group: str | None = None) -> dict:
+    """An OLS test's fit out of sample, with and without its explanatory variables (the controls and fixed effects
+    kept), so what they add to prediction shows: R² and RMSE in the sample; leaving each unit out (predicted R²,
+    1 - PRESS / SST; Allen 1974); and with group, predicting each province or district from a fit on the others
+    (spatial block cross-validation; Roberts et al. 2017), which nearby units cannot flatter. Block
+    cross-validation is not given for a test with fixed effects (a held-out group's dummies were never fitted);
+    units in no group are always in the fit. Not logged. ValueError for a Poisson test, a grouping the unit
+    cannot take, fewer than 3 groups, or a fit without one group that is collinear."""
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("the out-of-sample fit here is for OLS; this test is Poisson")
+    if group is not None and (group not in ctx.groups or s["unit"] not in ctx.groups[group]):
+        raise ValueError(f"no {group} groups at the {ctx.unitn.get(s['unit'], s['unit'])}")
+    d, _, _, _, _ = _refit(ctx, s)
+    n = d["n"]
+    X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
+    y = np.asarray(d["y"], dtype=np.float64)[:n]
+    Xr = np.delete(X, range(1, 1 + len(s["x"])), axis=1)
+    out = {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "full": _loo(X, y),
+           "without": _loo(Xr, y), "block": None, "block_reason": None}
+    if group is None:
+        return out
+    if d.get("nFe"):
+        out["block_reason"] = "the test has fixed effects, whose dummies a held-out group's units were never fitted with"
+        return out
+    of = ctx.group_of(group, s["unit"])
+    g = [of[int(i)] for i in d["idx"]][:n]
+    labels = sorted({x for x in g if x})
+    if len(labels) < 3:
+        raise ValueError(f"{len(labels)} {ctx.group_label(group, True)} hold the test's units; block cross-validation needs at least 3")
+    at = {x: j for j, x in enumerate(labels)}
+    gi = np.array([at[x] if x else -1 for x in g])
+    r2, rmse, each = _block(X, y, gi, len(labels))
+    r2r, rmser, _ = _block(Xr, y, gi, len(labels))
+    tab = ctx.tables.get(group)
+    names = dict(zip(tab.ids, tab.names, strict=True)) if tab is not None else {}
+    w = int(np.argmax(each))
+    out["block"] = {"group": group, "plural": ctx.group_label(group, True), "G": len(labels),
+                    "held": int((gi >= 0).sum()), "r2": r2, "rmse": rmse, "r2_without": r2r, "rmse_without": rmser,
+                    "worst": {"id": labels[w], "name": names.get(labels[w], labels[w]), "n": int((gi == w).sum()),
+                              "rmse": each[w]}}
+    return out
+
+
 def diagnostics_of(ctx: Context, e: dict) -> dict:
     """The specification checks of an OLS test (anora.stats.diagnostics), refitted on its own units: a VIF for
     each explanatory variable and control, Breusch-Pagan on them, Jarque-Bera and RESET. ValueError for a

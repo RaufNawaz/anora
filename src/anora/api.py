@@ -596,6 +596,17 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def predictive(self, id_: int | str, group: str | None = None) -> dict:
+        """An OLS test's fit out of sample with and without its explanatory variables: in the sample, leaving each
+        unit out (PRESS), and with group, leaving each province or district out (spatial block cross-validation)
+        (GET /api/analyses/{id}/predictive)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.predictive_of(ctx, e, group)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def dfbeta(self, id_: int | str, x: int = 0) -> dict:
         """DFBETAS of an OLS test's explanatory variable x: the units that move its coefficient most when left out
         (GET /api/analyses/{id}/dfbeta)."""

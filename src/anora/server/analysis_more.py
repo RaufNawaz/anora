@@ -70,6 +70,9 @@
                                          (Cinelli and Hazlett 2020), classical standard errors; 409 for Poisson
     GET  /api/analyses/{id}/avplot?x=0   {id, unit, n, key, tf, b, points: [{id, name, x, y}]}: the added-variable
                                          plot of an OLS test (the slope is the coefficient); 409 for Poisson
+    GET  /api/analyses/{id}/predictive[?group=G]  an OLS test's fit out of sample, with and without its
+                                         explanatory variables: in sample, leave-one-out (PRESS), and leaving each
+                                         group G out (spatial block cross-validation); 409 for Poisson or a bad G
     GET  /api/analyses/{id}/dfbeta?x=0   {id, unit, n, key, tf, b, cut, over, none, rows: [{id, name, dfbeta,
                                          b_without}]}: DFBETAS of an OLS test's x (dfbetas); 409 for Poisson
     GET  /api/analyses/{id}/wildboot?x=0 {id, unit, n, key, tf, t, p, B, G, enumerated, seed}: the wild cluster
@@ -278,6 +281,14 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
         try:
             return _json(more.avplot_of(ctx, e, x))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/predictive")
+    def predictive(id_: str, group: str | None = None):
+        e, ctx = current(id_)
+        try:
+            return _json(more.predictive_of(ctx, e, group or None))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 
