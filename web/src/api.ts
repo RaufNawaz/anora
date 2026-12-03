@@ -382,6 +382,8 @@ export const api = {
   })}`),
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   segregation: (q: { unit: string; a: string; b: string; group?: string }) => get<Segregation>(`/api/explore/segregation?${new URLSearchParams(q)}`),
+  clusters: (unit: string, keys: string[], k?: number) =>
+    get<WardClusters>(`/api/explore/clusters?${new URLSearchParams({ unit, keys: keys.join(","), ...(k ? { k: String(k) } : {}) })}`),
   scale: (unit: string, keys: string[]) => get<Scale>(`/api/explore/scale?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`),
   byGroup: (q: { unit: string; x: string; tf: string; group: string }) => get<ByGroup>(`/api/explore/bygroup?${new URLSearchParams(q)}`),
@@ -572,6 +574,16 @@ export interface Segregation extends SegIndices {
   unit: string; units: string; a: string; b: string; a_label: string; b_label: string; n: number; missing: number; empty: number;
   groups: null | { group: string; name: string; plural: string; no_group: number; without: number; rows: (SegIndices & { id: string; name: string; units: number })[] };
 }
+/** GET /api/explore/clusters: Ward's clusters of the units on 2 to 10 variables standardized (src/anora/analysis/cluster.py). */
+export interface WardClusters {
+  unit: string; units: string; n: number; missing: number; k: number; keys: { key: string; label: string }[];
+  /** The Calinski-Harabasz pseudo-F (null where every cluster is one point) and R² for each k from 2 to 8. */
+  calinski: { k: number; f: number | null; r2: number }[];
+  /** Cluster 1 the largest; means in each variable's own units, in keys' order. */
+  groups: { cluster: number; n: number; means: number[] }[]; means: number[];
+  members: { id: string; name: string; cluster: number }[];
+}
+
 /** GET /api/explore/scale: Cronbach's alpha and the principal components of 2 to 30 variables (src/anora/analysis/scale.py). */
 export interface Scale {
   /** alpha and alpha_std null below 0 (the variables covary negatively on average), as Stata's alpha shows '.'. */

@@ -4,7 +4,7 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type ByGroup, type Inequality, type Scale, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
+import { api, type CjUnit, type ByGroup, type Inequality, type Scale, type WardClusters, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count } from "./format";
@@ -181,7 +181,8 @@ export default function ExploreView(props: {
               weights={here.filter((z) => v.expo.includes(z.key) && z.key !== data.x.key && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))}
               groups={groupsAt(u.key)} />}
           </>}
-      <Correlations unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} />
+      <Correlations unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} u={v.units.find((z) => z.key === unit)}
+        onKinds={props.onKinds} announce={props.announce} />
       <Describe unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} blinded={here.filter((z) => blinded.includes(z.key)).length} />
       <SegregationPart unit={unit} counts={here.filter((z) => z.count && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))}
         expo={v.expo} groups={groupsAt(unit)} />
@@ -577,15 +578,17 @@ function BoxPlots({ d }: { d: ByGroup }) {
 const rStep = (r: number) => (r <= -0.6 ? 1 : r <= -0.2 ? 2 : r < 0.2 ? 3 : r < 0.6 ? 4 : 5);
 
 /** A correlation matrix of chosen variables (GET /api/explore/correlations), on request. */
-function Correlations(props: { unit: string; vars: { key: string; label: string }[] }) {
+function Correlations(props: { unit: string; vars: { key: string; label: string }[]; u?: CjUnit;
+  onKinds?: (k: KindsMap) => void; announce: (t: string) => void }) {
   const [keys, setKeys] = useState<string[]>([]);
   const [how, setHow] = useState<"pearson" | "spearman">("pearson");
   const [d, setD] = useState<CorrMatrix | null>(null);
   const [sc, setSc] = useState<Scale | null>(null);
+  const [wd, setWd] = useState<WardClusters | null>(null);
   const [error, setError] = useState<string | null>(null);
   const at = useRef(props.unit);
   at.current = props.unit;
-  useEffect(() => { setD(null); setSc(null); setError(null); setKeys((k) => k.filter((x) => props.vars.some((v) => v.key === x))); },
+  useEffect(() => { setD(null); setSc(null); setWd(null); setError(null); setKeys((k) => k.filter((x) => props.vars.some((v) => v.key === x))); },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [props.unit]);
   const last = useRef<() => void>(() => undefined);   // what Retry repeats: the matrix or the index
@@ -601,6 +604,13 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
     setError(null);
     const unit = props.unit;
     api.scale(unit, keys).then((r) => { if (unit === at.current) setSc(r); })
+      .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); });
+  };
+  const runWard = (k?: number) => {
+    last.current = () => runWard(k);
+    setError(null);
+    const unit = props.unit;
+    api.clusters(unit, keys, k).then((r) => { if (unit === at.current) setWd(r); })
       .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); });
   };
   if (props.vars.length < 2) return null;
@@ -623,7 +633,9 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
         <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 30} onClick={run}>
         Correlate {count(keys.length)} variables</button>
         <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 30} onClick={runScale}
-          title="Cronbach’s alpha and the principal components: do these variables measure one thing?">As one index</button></div>
+          title="Cronbach’s alpha and the principal components: do these variables measure one thing?">As one index</button>
+        <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 10} onClick={() => runWard()}
+          title="Ward’s hierarchical clustering: which units are alike on all of these at once?">Group alike units</button></div>
       {error && <Failure text={error} onRetry={() => last.current()} />}
       {d && (
         <div className="cj-table-wrap">
@@ -641,7 +653,73 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
         </div>
       )}
       {sc && <ScaleTable d={sc} />}
+      {wd && <WardTable d={wd} u={props.u} onK={runWard} onKinds={props.onKinds} announce={props.announce} />}
     </section>
+  );
+}
+
+/** Ward's clusters as a map layer: one categorical colour per cluster, the largest first. */
+function wardKinds(d: WardClusters, u: CjUnit): KindsMap {
+  const level = u.level!;
+  const steps = d.groups.map((g) => g.cluster);
+  return {
+    key: `ward:${d.keys.map((k) => k.key).join(",")}:${d.k}`, level, levelName: u.name,
+    choropleth: { level, steps, palette: "cat", units: steps.map((c) => d.members.filter((m) => m.cluster === c).map((m) => m.id)),
+      noData: [] },
+    legend: { title: `Clusters on ${d.keys.map((k) => k.label).join(", ")}`, kind: `Ward’s clusters of the ${d.units}, the variables standardized`,
+      rows: d.groups.map((g) => ({ text: `Cluster ${g.cluster} (${count(g.n)})`, step: g.cluster })),
+      noData: "Without every variable", source: "Alike on these variables, not near each other; not why." },
+    rest: true,
+  };
+}
+
+/** Ward's clusters of the picked variables (GET /api/explore/clusters): how many, each one's means, the map. */
+function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => void; onKinds?: (k: KindsMap) => void;
+  announce: (t: string) => void }) {
+  const { d, u } = props;
+  const best = d.calinski.reduce((b, r) => ((r.f ?? -1) > (b.f ?? -1) ? r : b), d.calinski[0]!);
+  const r2 = d.calinski.find((r) => r.k === d.k)?.r2 ?? 0;
+  const map = props.onKinds && u && u.level !== null ? () => {
+    props.onKinds!(wardKinds(d, u));
+    props.announce(`The ${d.k} clusters are drawn on the map.`);
+  } : undefined;
+  const save = () => {
+    const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([["id,name,cluster", ...d.members.map((m) => [m.id, m.name, m.cluster].map((x) => q(String(x))).join(","))].join("\n") + "\n"], { type: "text/csv" }));
+    a.download = `clusters-${d.k}-${d.unit}.csv`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  };
+  return (
+    <div className="cj-table-wrap">
+      <div className="ex-actions">
+        <label htmlFor="ex-ward-k">Clusters</label>
+        <select id="ex-ward-k" value={d.k} onChange={(e) => props.onK(Number(e.target.value))}>
+          {d.calinski.map((r) => <option key={r.k} value={r.k}>{`${r.k}: pseudo-F ${r.f == null ? "—" : fn(r.f, 1)}, R² ${fn(r.r2, 2)}${r.k === best.k ? " (highest F)" : ""}`}</option>)}
+        </select>
+      </div>
+      <table className="cj-table">
+        <caption className="note">{count(d.n)} {d.units} with every variable{d.missing ? ` (${count(d.missing)} lacking one left out)` : ""} in {d.k} clusters by Ward’s method
+          on the variables standardized (as Stata’s cluster wardslinkage and cluster generate): the clusters hold {fn(100 * r2, 0)}% of the standardized
+          variation between them. The pseudo-F (Calinski and Harabasz, as cluster stop) is highest at {best.k}; a guide to how many, not a test.
+          The map is not used, so a cluster need not be one region. Means in each variable’s own units.</caption>
+        <thead><tr><th scope="col">Cluster</th><th scope="col">{capitalise(d.units)}</th>
+          {d.keys.map((k) => <th key={k.key} scope="col">{k.label}</th>)}</tr></thead>
+        <tbody>
+          {d.groups.map((g) => (
+            <tr key={g.cluster}><th scope="row"><span className="ex-swatch" style={{ background: `var(--cat-${g.cluster})` }} aria-hidden="true" /> {g.cluster}</th>
+              <td className="num">{count(g.n)}</td>{g.means.map((m, i) => <td key={i} className="num">{fn(m, 3)}</td>)}</tr>
+          ))}
+          <tr><th scope="row">All</th><td className="num">{count(d.n)}</td>{d.means.map((m, i) => <td key={i} className="num">{fn(m, 3)}</td>)}</tr>
+        </tbody>
+      </table>
+      <div className="ex-actions">
+        {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button>
+          : u?.level === null && <p className="note">The map draws clusters at a boundary level, not on hexagons.</p>}
+        <button type="button" className="btn btn-small" onClick={save}><Download size={14} aria-hidden="true" /> Every {d.units.replace(/s$/, "")}’s cluster (CSV)</button>
+      </div>
+    </div>
   );
 }
 

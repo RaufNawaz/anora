@@ -43,7 +43,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - `src/anora/analysis/explore.py` and its siblings: the Explore views, descriptive, no p-values, each with a route in
   `server/explore_routes.py` whose variables `server/plan_routes.py` blinds: `bygroup.py` (a variable within each
   group), `inequality.py` (Gini, Theil, CV, the Theil split), `segregation.py` (dissimilarity, isolation, exposure,
-  Theil's H of two counts), `scale.py` (Cronbach's alpha and principal components of several variables).
+  Theil's H of two counts), `scale.py` (Cronbach's alpha and principal components of several variables), `cluster.py` (Ward's clusters of the
+  units on several variables, drawn on the map in the categorical `--cat-*` palette).
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.

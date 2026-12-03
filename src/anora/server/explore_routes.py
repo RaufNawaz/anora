@@ -16,6 +16,9 @@
     GET /api/explore/scale?unit=U&keys=K1,K2,...          how well the variables hang together as one index:
                                                            Cronbach's alpha (alpha, asis item) and the principal
                                                            components (pca); keys required, as above.
+    GET /api/explore/clusters?unit=U&keys=K1,K2,...[&k=K]  Ward's clusters of the units on the variables standardized
+                                                           (cluster wardslinkage), the pseudo-F for 2 to 8 clusters
+                                                           (cluster stop); keys required, as above.
     GET /api/power?unit=U&x=K[:TF],...[&c=K[:TF],...][&fe=G][&alpha=0.05][&power=0.8]
                                                            the minimum detectable effect of each explanatory variable
                                                            in a planned OLS test (anora.analysis.power); reads no
@@ -80,6 +83,12 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
         """Cronbach's alpha and the principal components of the keys."""
         from anora.analysis.scale import scale
         return answer(scale, unit, [k for k in keys.split(",") if k])
+
+    @app.get("/api/explore/clusters")
+    def clusters(unit: str, keys: str = "", k: int | None = None):
+        """Ward's clusters of the units on the keys."""
+        from anora.analysis.cluster import clusters
+        return answer(clusters, unit, [key for key in keys.split(",") if key], k)
 
     @app.get("/api/explore/describe")
     def describe(unit: str, keys: str = ""):

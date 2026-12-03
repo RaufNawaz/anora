@@ -1,0 +1,70 @@
+"""Ward's clusters of the units (anora.analysis.cluster): the partitions and pseudo-F against Stata 19's cluster
+wardslinkage, cluster generate and cluster stop (stata_ward.json), and the view, route and blinding."""
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+import synthetic_project as sp
+from fastapi.testclient import TestClient
+from test_explore import built  # noqa: F401  (the module-scoped project)
+from test_server_analysis import W
+
+from anora.analysis import cluster as cl
+from anora.analysis import explore as ex
+from anora.analysis.context import project_context_for
+from anora.server.app import create_app
+
+REF = json.loads((Path(__file__).parent / "stata_ward.json").read_text())
+
+
+def test_partitions_and_pseudo_f_match_stata():
+    """The same units together at every k (Stata numbers clusters its own way: compared as a one-to-one map of
+    labels), and the pseudo-F to 1e-12."""
+    X = np.array(REF["X"])
+    Z = (X - X.mean(axis=0)) / X.std(axis=0, ddof=1)
+    parts = cl.ward(Z, range(2, 9))
+    for k, stata in REF["groups"].items():
+        g = parts[int(k)]
+        assert len(set(zip(g, stata, strict=True))) == int(k) == len(set(g))
+        assert (np.diff(np.bincount(g)[1:]) <= 0).all()            # numbered by size, largest first
+    T = (Z * Z).sum()
+    for k, f in REF["calinski"].items():
+        Wk = cl.within(Z, parts[int(k)])
+        assert (T - Wk) / (int(k) - 1) / (Wk / (len(Z) - int(k))) == pytest.approx(f, rel=1e-12)
+
+
+def test_view_route_and_blinding(built, tmp_path):  # noqa: F811
+    ctx = project_context_for(built)
+    r = cl.clusters(ctx, sp.FINE_KEY, ["welfare", "lights", "n_shrines"])
+    assert r["n"] + r["missing"] == len(ex.column(ctx, sp.FINE_KEY, "welfare", "none"))
+    assert r["k"] == max(r["calinski"], key=lambda t: t["f"])["k"] and len(r["groups"]) == r["k"]
+    assert sum(gr["n"] for gr in r["groups"]) == r["n"] == len(r["members"])
+    X = np.array([[ex.column(ctx, sp.FINE_KEY, k, "none")[i] for k in ("welfare", "lights", "n_shrines")]
+                  for i, u in enumerate(ctx.tables[sp.FINE_KEY].ids) if u in {m["id"] for m in r["members"]}])
+    assert np.allclose(sum(gr["n"] * np.array(gr["means"]) for gr in r["groups"]) / r["n"], X.mean(axis=0))
+    assert cl.clusters(ctx, sp.FINE_KEY, ["welfare", "lights"], k=3)["k"] == 3
+    with pytest.raises(ex.ExploreError, match="name 2 to"):
+        cl.clusters(ctx, sp.FINE_KEY, ["welfare"])
+    with pytest.raises(ex.ExploreError, match="choose 2 to"):
+        cl.clusters(ctx, sp.FINE_KEY, ["welfare", "lights"], k=9)
+    url = f"/api/explore/clusters?unit={sp.FINE_KEY}&keys=lights,n_shrines"
+    with TestClient(create_app(built, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as c:
+        assert c.get(url).status_code == 200 and c.get(url + "&k=2").json()["k"] == 2
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        assert c.put("/api/plan", headers=W, json=body).status_code == 200
+        assert c.get(url + ",welfare").status_code == 403 and c.get(url).status_code == 200
+
+
+def test_too_many_units_and_a_constant(monkeypatch):
+    """Over MAX_UNITS is refused before any distance is computed; a constant variable is named."""
+    from types import SimpleNamespace
+    rng = np.random.default_rng(0)
+    vals = {"a": list(rng.normal(size=30)), "b": [1.0] * 30}
+    ctx = SimpleNamespace(variables={"a": SimpleNamespace(label="A"), "b": SimpleNamespace(label="B")})
+    monkeypatch.setattr(cl, "column", lambda ctx, unit, key, tf: vals[key])
+    with pytest.raises(ex.ExploreError, match="B takes one value"):
+        cl.clusters(ctx, "u", ["a", "b"])
+    monkeypatch.setattr(cl, "MAX_UNITS", 20)
+    with pytest.raises(ex.ExploreError, match="limited to 20"):
+        cl.clusters(ctx, "u", ["a", "b"])

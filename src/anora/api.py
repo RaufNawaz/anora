@@ -419,6 +419,14 @@ class Project:
         from anora.analysis.segregation import segregation
         return self._open_keys(lambda ctx, u, ks: segregation(ctx, u, *ks, group), [a, b], unit)
 
+    def clusters(self, keys, k: int | None = None, *, unit: str | None = None) -> dict:
+        """Which units are alike on the variables keys: Ward's clusters on them standardized, k of them (None: the
+        highest Calinski-Harabasz pseudo-F of 2 to 8), with each cluster's means and every unit's cluster
+        (anora.analysis.cluster; Stata's cluster wardslinkage, cluster generate and cluster stop). Refused as
+        correlations() is."""
+        from anora.analysis.cluster import clusters
+        return self._open_keys(lambda ctx, u, ks: clusters(ctx, u, ks, k), keys, unit)
+
     def scale(self, keys, *, unit: str | None = None) -> dict:
         """How well the variables keys hang together as one index (a composite's parts, say): Cronbach's alpha with
         each item's correlation with the rest and the alpha without it, and the principal components of their

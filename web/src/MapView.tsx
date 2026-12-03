@@ -123,7 +123,7 @@ export interface Choropleth {
   noData: string[];
   /** The tokens the steps index: --data-<n> (absent), --div-<n> (the diverging palette) or
    * --biv-<n> (compare two: step = 3 x the second column's tertile + the first's + 1). */
-  palette?: "data" | "div" | "biv";
+  palette?: "data" | "div" | "biv" | "cat";
 }
 
 /** A parent level drawn as context over a finer level or over the hexagons. */

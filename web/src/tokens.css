@@ -113,6 +113,17 @@
   --biv-7: #cd7a27;
   --biv-8: #7c6c21;
   --biv-9: #1a5117;
+  /* The categorical palette (Explore's clusters: one colour per cluster, never an order): the dataviz reference's eight
+     hues in its order. Validated (OKLab, adjacent pairs): normal vision dE at least 20.5, CVD 11.8 (protan); four
+     slots under 3:1 on white, so the clusters always come with a legend and a table of their means. */
+  --cat-1: #257de0;
+  --cat-2: #f47230;
+  --cat-3: #00b894;
+  --cat-4: #f2a600;
+  --cat-5: #ee7fac;
+  --cat-6: #008a17;
+  --cat-7: #6a4ce2;
+  --cat-8: #ec4647;
 
   /* type (bundled: main.tsx) */
   --font: "Geist Variable", system-ui, "Segoe UI", sans-serif;
@@ -208,5 +219,13 @@
   --biv-7: #edaf68;
   --biv-8: #ebc68a;
   --biv-9: #eee3bd;
+  --cat-1: #338ced;   /* the same hues stepped for the dark surface: dE at least 21.1, CVD 10.1, all 3:1 or more */
+  --cat-2: #e76624;
+  --cat-3: #00a888;
+  --cat-4: #d28e05;
+  --cat-5: #e24d8b;
+  --cat-6: #0aac23;
+  --cat-7: #9887ef;
+  --cat-8: #eb6263;
   color-scheme: dark;
 }
