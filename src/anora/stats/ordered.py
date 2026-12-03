@@ -29,14 +29,15 @@ def separated_ordered(X, yi, J: int) -> bool:
     and delta in the cutpoints, delta non-decreasing, along which no unit's probability falls, kappa_j - x'b rising
     for every unit below the top and kappa_{j-1} - x'b falling for every unit above the bottom, and some unit's rises.
     The binary case (anora.stats.logit.separated) is J = 2. A linear programme on X's columns scaled to a largest
-    value of 1, slacks maximised in a box; False when it runs past the logit's LP_SECONDS."""
+    value of 1 once centred, slacks maximised in a box; False when it runs past the logit's LP_SECONDS."""
     from scipy.optimize import linprog
 
     from anora.stats.logit import LP_SECONDS
     X = np.asarray(X, dtype=np.float64)
     n, k = X.shape
-    mx = np.abs(X).max(axis=0)
-    Q = X / np.where(mx > 0, mx, 1.0)
+    Q = X - X.mean(axis=0)                             # centred: the cutpoints absorb a shift, and a large mean would
+    mx = np.abs(Q).max(axis=0)                         # otherwise scale a column's variation below the LP's cutoff
+    Q = Q / np.where(mx > 0, mx, 1.0)
     rows = []                                          # each row r: r @ [d, delta] >= 0
     up, lo = yi < J - 1, yi > 0
     E = np.eye(J - 1)
@@ -138,9 +139,37 @@ def fit_ordered(X, y, cl=None, robust: bool = True, link: str = "logit") -> dict
         Sg = np.zeros((G, m))
         np.add.at(Sg, gi, S)
         V = Hi @ (Sg.T @ Sg) @ Hi * G / (G - 1)
+    ame, ame_se = _ame(X, th[:k], th[k:], V, pdf, dpdf)
     return {"b": th[:k].tolist(), "cuts": th[k:].tolist(), "V": V.tolist(), "ll": ll,
             "ll0": float((counts * np.log(counts / n)).sum()), "levels": levels.tolist(), "counts": counts.tolist(),
-            "iter": it}
+            "ame": ame.tolist(), "ame_se": ame_se.tolist(), "iter": it}
+
+
+def _ame(X, b, cuts, V, pdf, dpdf):
+    """Average slopes of the chance of each value (k x J), as Stata's margins, dydx(*) predict(outcome(#)) after
+    ologit / oprobit: mean_i of -b_l (f(kappa_j - eta_i) - f(kappa_{j-1} - eta_i)), with delta-method standard errors
+    from V (b then the cutpoints)."""
+    n, k = X.shape
+    J = len(cuts) + 1
+    kap = np.r_[-np.inf, cuts, np.inf]
+    eta = X @ b
+    ame, se = np.zeros((k, J)), np.zeros((k, J))
+    for j in range(J):
+        a, c = kap[j + 1] - eta, kap[j] - eta
+        df = pdf(a) - pdf(c)                           # d P(y = j) / d eta = -(f(a) - f(c))
+        ddf = dpdf(a) - dpdf(c)
+        mdf, xd = float(df.mean()), X.T @ ddf / n      # mean of (f'(a) - f'(c)) x, one per column
+        for l in range(k):
+            g = np.zeros(k + J - 1)                    # gradient of -b_l mean(df) in (b, cutpoints)
+            g[:k] = b[l] * xd
+            g[l] -= mdf
+            if j < J - 1:
+                g[k + j] = -b[l] * float(dpdf(a).mean())
+            if j > 0:
+                g[k + j - 1] = b[l] * float(dpdf(c).mean())
+            ame[l, j] = -b[l] * mdf
+            se[l, j] = np.sqrt(max(float(g @ V @ g), 0.0))
+    return ame, se
 
 
 def brant(X, y) -> dict:

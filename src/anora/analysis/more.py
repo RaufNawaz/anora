@@ -995,7 +995,8 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     run off; for a share, the groups where it is 0 throughout or 1 throughout). link "probit" refits a 0/1 outcome
     as a probit instead (anora.stats.logit.fit_probit, Stata's probit), odds None. link "ologit" or "oprobit"
     refits an outcome with 3 to ORDERED_MAX ordered values as an ordered logit or probit (anora.stats.ordered,
-    Stata's ologit and oprobit, R's MASS::polr): b_lpm is then the OLS coefficient, ame None, and cuts the
+    Stata's ologit and oprobit, R's MASS::polr): b_lpm is then the OLS coefficient, ame None and ame_by the average
+    slope of the chance of each value with its SE (margins, dydx(*) predict(outcome(#))), and cuts the
     cutpoints between successive values, with the groups whose units are all at the lowest or all at the highest
     value left out (their dummy would run off); for ologit, brant: Brant's parallel-lines test (anora.stats.ordered.brant,
     Stata's brant), joint over every column (fixed-effect dummies too, fe then True) and per term (each row's brant),
@@ -1052,8 +1053,9 @@ def _ordered(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict], link: str) ->
     Vr = np.asarray(r["V"])
     Vo[1:, 1:] = Vr[:k, :k]                            # _beside skips the constant, which the ordered model has not
     rows = _beside(terms, b, V, bo, Vo, "lpm")
-    for row in rows:
-        row.update(odds=float(np.exp(row["b"])) if link == "ologit" else None, ame=None, ame_se=None)
+    for j, row in enumerate(rows):                     # ame_by: the average slope of each value's chance, per value
+        row.update(odds=float(np.exp(row["b"])) if link == "ologit" else None, ame=None, ame_se=None,
+                   ame_by=[{"ame": a, "se": e} for a, e in zip(r["ame"][j], r["ame_se"][j], strict=True)])
     bt = None
     if link == "ologit":                               # the parallel-lines test is of the ordered logit
         try:

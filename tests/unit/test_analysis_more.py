@@ -1352,6 +1352,7 @@ def test_ordered_logit_and_probit_refits(built, se):
         f = fit_ordered(X[:, 1:], y, robust=se != "classical", link=link[1:])
         t = r["terms"][0]
         assert t["b"] == f["b"][0] and t["se"] == pytest.approx(np.sqrt(f["V"][0][0])) and t["ame"] is None
+        assert [a["ame"] for a in t["ame_by"]] == f["ame"][0] and [a["se"] for a in t["ame_by"]] == f["ame_se"][0]
         assert t["odds"] == (pytest.approx(np.exp(f["b"][0])) if link == "ologit" else None)
         assert [c["cut"] for c in r["cuts"]] == f["cuts"] and r["levels"] == [0.0, 1.0, 2.0, 3.0] and r["link"] == link
         assert r["cuts"][0]["below"] == 0.0 and r["cuts"][0]["above"] == 1.0 and r["pseudo_r2"] == 1 - f["ll"] / f["ll0"]

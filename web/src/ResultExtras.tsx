@@ -1177,6 +1177,17 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
           ))}</tbody>
         </table>
       </div>
+      {ordered && d.levels && <div className="cj-table-wrap">
+        <table className="cj-table">
+          <caption className="note">The average change in the chance of each value per unit of the variable, standard errors in
+            parentheses (as Stata’s margins, dydx(*) predict(outcome(#))); each row sums to zero.</caption>
+          <thead><tr><th scope="col">Variable</th>{d.levels.map((v) => <th key={v} scope="col" className="num">{v}</th>)}</tr></thead>
+          <tbody>{d.terms.map((t) => (
+            <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+              {(t.ame_by ?? []).map((a, i) => <td key={i} className="num">{fn(a.ame, 3)} ({fn(a.se, 3)})</td>)}</tr>
+          ))}</tbody>
+        </table>
+      </div>}
       <p className="note">{d.cuts
         ? <>The test refitted as an {LINK_NAME[d.link]} (as Stata’s {d.link}, R’s MASS::polr) with its variables{d.fe ? " and fixed effects" : ""},
           standard errors in parentheses {d.clustered ? "clustered" : d.se === "classical" ? "classical" : "robust"} as the test’s are: the chance of
@@ -1184,7 +1195,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
           {" "}The {d.n} units by value: {d.levels!.map((v, i) => `${v} (${count(d.counts?.[i] ?? 0)})`).join(", ")}. Cutpoints: {d.cuts.map((c) =>
             `${c.below} | ${c.above}: ${fn(c.cut, 3)} (${fn(c.se, 3)})`).join("; ")}. McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
           {d.brant && ("joint" in d.brant
-            ? ` The model assumes one slope for every cutpoint; Brant’s test of that (as Stata’s brant), over every variable${d.brant.fe ? " and fixed effect" : ""}: χ²(${d.brant.joint.df}) = ${fn(d.brant.joint.stat, 2)}, p ${fp(d.brant.joint.p)}. A small p says the slopes differ between cutpoints, so one odds ratio summarises them poorly.`
+            ? ` The model assumes one slope for every cutpoint; Brant’s test of that (as Stata’s brant), over every variable${d.brant.fe ? " and fixed effect" : ""}: χ²(${d.brant.joint.df}) = ${fn(d.brant.joint.stat, 2)}, p ${fp(d.brant.joint.p)}. A small p says the slopes differ between cutpoints, so one odds ratio summarises them poorly.${d.brant.fe ? " The joint test includes each group’s dummy, so one small group can carry it: read the variables’ own p’s too." : ""}`
             : ` Brant’s test of one slope for every cutpoint could not be run: ${d.brant.error}.`)}
           {d.dropped > 0 ? ` ${count(d.dropped)} units in groups all at the lowest or all at the highest value are left out (their group’s intercept would run off).` : ""}</>
         : d.frac

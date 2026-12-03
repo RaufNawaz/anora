@@ -62,3 +62,28 @@ def test_quasi_separation_is_refused_and_a_middle_level_dummy_is_not():
             fit_ordered(np.column_stack([x, (rng.random(200) < 0.1) & (y == 0)]), y, link=link)
         r = fit_ordered(np.column_stack([x, (rng.random(200) < 0.3) & (y == 1)]), y, link=link)
         assert abs(r["b"][1]) < 5
+
+
+@pytest.mark.parametrize("case", [0, 1])
+def test_average_slopes_by_value_match_marginaleffects(case):
+    """The average slope of the chance of each value (margins, dydx(*) predict(outcome(#))) and its delta-method SE
+    against marginaleffects' avg_slopes on clm with Richardson extrapolation; each row sums to 0 over the values."""
+    c = REF[case]
+    r = fit_ordered(np.array(c["X"]), np.array(c["y"]), robust=False, link=c["link"])
+    m = len(c["ame"])
+    assert np.array(r["ame"])[:m] == pytest.approx(np.array(c["ame"]), rel=1e-8, abs=1e-12)
+    assert np.array(r["ame_se"])[:m] == pytest.approx(np.array(c["ame_se"]), rel=1e-6)
+    assert np.abs(np.array(r["ame"]).sum(axis=1)).max() < 1e-12
+
+
+def test_separation_seen_in_a_column_with_a_large_mean():
+    """The LP centres each column: 1000 + 0.1 x (a dummy on one top unit) separates, though scaled by its largest
+    value alone its variation fell below the LP's cutoff (review of 329698e)."""
+    from anora.stats.ordered import separated_ordered
+    rng = np.random.default_rng(2)
+    x = rng.normal(size=300)
+    y = np.digitize(x + rng.logistic(size=300), [-1, 0, 1])
+    top = np.zeros(300)
+    top[np.flatnonzero(y == 3)[0]] = 1
+    assert separated_ordered(np.column_stack([x, 1000 + 0.1 * top]), y, 4)
+    assert not separated_ordered(np.column_stack([x, 1000 + rng.normal(size=300)]), y, 4)

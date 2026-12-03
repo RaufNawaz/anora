@@ -639,7 +639,9 @@ export interface Logit {
   id: TestId; unit: string; n: number; dropped: number; fe: boolean; se: string; clustered: boolean; share: number | null; frac: boolean;
   link: "logit" | "probit" | "ologit" | "oprobit"; pseudo_r2: number | null;
   terms: { key: string; tf: string; role: "x" | "c"; b_lpm: number; se_lpm: number; b: number; se: number; p: number | null;
-    odds: number | null; ame: number | null; ame_se: number | null; brant?: { stat: number; df: number; p: number } | null }[];
+    odds: number | null; ame: number | null; ame_se: number | null; brant?: { stat: number; df: number; p: number } | null;
+    /** ordered only: per value (as levels), the average slope of its chance and the SE. */
+    ame_by?: { ame: number; se: number }[] }[];
   cuts?: { below: number; above: number; cut: number; se: number }[]; levels?: number[]; counts?: number[];
   /** ologit only: Brant's parallel-lines test, joint over every column (fe: the fixed-effect dummies among them), or why it failed. */
   brant?: { joint: { stat: number; df: number; p: number }; fe: boolean } | { error: string } | null;
