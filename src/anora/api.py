@@ -593,7 +593,8 @@ class Project:
         Mundlak's tests; vc="robust" clusters b's errors by group, ML only; x: that explanatory variable's slope random
         too, with each group's slope. Poisson (Stata's mepoisson, method "aghq", 30 quadrature points, or "laplace";
         or negative binomial, "nb", as menbreg, with alpha): sd_u on the log scale and the LR test against the model
-        without it (GET /api/analyses/{id}/mixed)."""
+        without it. An OLS test of a 0/1 outcome with method "logit": Stata's melogit, sd_u on the log-odds scale, the
+        latent ICC (GET /api/analyses/{id}/mixed)."""
         from anora.analysis import more
         try:
             return more.mixed_of(*reversed(self._open(id_)), group, method, vc, x)

@@ -210,3 +210,40 @@ def test_menbreg_matches_stata(case):
     assert np.log(r["alpha"]) == pytest.approx(st["b"][3], abs=1e-6)
     assert r["sd_u"] ** 2 == pytest.approx(st["b"][4], rel=1e-4)   # case c's, 0.014, is flat in the likelihood
     assert r["lr"] == pytest.approx(st["chi2_c"], rel=1e-6, abs=1e-7)
+
+
+def test_menbreg_with_no_overdispersion_within_groups():
+    """Counts Poisson within groups, spread only between them: alpha runs to 0 with the random intercept in, and the
+    fit is mepoisson's (it raised a singular-matrix error); Stata 19's menbreg ends at ln alpha -14.6 with
+    ll -989.085394719, b_x .32624959 (se .03024405), as mepoisson's to 1e-6."""
+    from anora.stats.mixed import fit_menbreg, fit_mepoisson
+    r = np.random.default_rng(4)
+    n, G = 600, 30
+    g, x, u = r.integers(0, G, n), r.normal(size=n), r.normal(0, .5, G)
+    y = r.poisson(np.exp(.5 + .3 * x + u[g]))
+    X = np.column_stack([np.ones(n), x])
+    nb, mp = fit_menbreg(y, X, g), fit_mepoisson(y, X, g)
+    assert nb["alpha"] == 0 and nb["b"] == mp["b"] and nb["se"] == mp["se"] and nb["ll"] == mp["ll"]
+    assert nb["ll"] == pytest.approx(-989.085394719, abs=1e-5) and nb["b"][1] == pytest.approx(.32624959, rel=1e-5)
+    assert nb["se"][1] == pytest.approx(.03024405, rel=1e-4) and nb["lr"] == pytest.approx(2 * (nb["ll"] - nb["ll_nb"]))
+
+
+LOGIT = json.loads((Path(__file__).parent / "stata_mixed.json").read_text())["logit"]
+
+
+@pytest.mark.parametrize("case", range(len(LOGIT)), ids=[c["name"] for c in LOGIT])
+def test_melogit_matches_stata(case):
+    """Stata's melogit ... || g:, intpoints(30) (one with x on a 1e4 scale, one with little between groups, one of
+    groups of 1 to 3 units): the log likelihood, b, its standard errors and s_u² to Stata's convergence; logit's
+    log likelihood to rounding."""
+    from anora.stats.mixed import fit_melogit
+    c = LOGIT[case]
+    st = c["stata"]
+    r = fit_melogit(c["y"], c["X"], c["g"])
+    assert r["ll"] >= st["ll"] - 1e-9 and r["ll"] == pytest.approx(st["ll"], abs=1e-8)
+    assert r["ll_logit"] == pytest.approx(st["ll_logit"], abs=1e-9)
+    assert [*r["b"][1:], r["b"][0]] == pytest.approx(st["b"][:3], rel=1e-5)
+    assert [*r["se"][1:], r["se"][0]] == pytest.approx(st["se"][:3], rel=1e-5)
+    assert r["sd_u"] ** 2 == pytest.approx(st["b"][3], rel=1e-5)
+    assert r["icc"] == pytest.approx(st["b"][3] / (st["b"][3] + np.pi ** 2 / 3), rel=1e-5)
+    assert r["lr"] == pytest.approx(st["chi2_c"], rel=1e-6, abs=1e-7)

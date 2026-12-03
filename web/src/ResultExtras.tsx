@@ -349,6 +349,7 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { setD(null); setError(null); setBusy(false); setMethod(pois ? "aghq" : "reml"); setVc("model"); setX(null); }, [props.e.id, pois]);
+  const glm = pois || method === "logit";             // model-based errors, no random slope, no Hausman
   const g = props.groups.some((z) => z.key === group) ? group : props.groups[0]?.key ?? "";
   if (!props.groups.length) return null;
   const within = d?.terms.some((t) => t.b_fe !== null) ?? false;   // no column of dashes when the tests could not run
@@ -363,17 +364,18 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
       <div className="cj-actions">
         {props.groups.length > 1 && <label>Within <select value={g} onChange={(ev) => { setGroup(ev.target.value); setD(null); }}>
           {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
-        <label>Fitted by <select value={method} onChange={(ev) => { const m = ev.target.value as MixedMethod; setMethod(m); if (m === "reml") setVc("model"); setD(null); }}>
+        <label>Fitted by <select value={method} onChange={(ev) => { const m = ev.target.value as MixedMethod; setMethod(m); if (m === "reml" || m === "logit") setVc("model"); if (m === "logit") setX(null); setD(null); }}>
           {pois ? <><option value="aghq">maximum likelihood, 30 quadrature points</option><option value="laplace">Laplace approximation (glmer’s default)</option>
             <option value="nb">negative binomial counts, 30 quadrature points</option></>
-            : <><option value="reml">REML</option><option value="ml">maximum likelihood</option></>}</select></label>
-        {!pois && <><label>Errors <select value={vc} onChange={(ev) => { const v = ev.target.value as "model" | "robust"; setVc(v); if (v === "robust") { setMethod("ml"); setX(null); } setD(null); }}>
+            : <><option value="reml">REML</option><option value="ml">maximum likelihood</option>
+              <option value="logit">logit of a 0/1 outcome, 30 quadrature points</option></>}</select></label>
+        {!glm && <><label>Errors <select value={vc} onChange={(ev) => { const v = ev.target.value as "model" | "robust"; setVc(v); if (v === "robust") { setMethod("ml"); setX(null); } setD(null); }}>
           <option value="model">model-based</option><option value="robust">robust, clustered by group (ML)</option></select></label>
         <label>Slope free too <select value={x ?? ""} onChange={(ev) => { const v = ev.target.value === "" ? null : Number(ev.target.value); setX(v); if (v !== null) setVc("model"); setD(null); }}>
           <option value="">none</option>
           {props.e.spec.x.map((v, i) => <option key={`${v.key}-${v.tf}`} value={i}>{termName(props.label(v.key), v.tf)}</option>)}</select></label></>}
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
-          {busy ? "Computing…" : pois ? `How much do ${props.groups.find((z) => z.key === g)?.plural ?? g} differ beyond the variables?`
+          {busy ? "Computing…" : glm ? `How much do ${props.groups.find((z) => z.key === g)?.plural ?? g} differ beyond the variables?`
             : `How much of the rest lies between ${props.groups.find((z) => z.key === g)?.plural ?? g}?`}</button>
       </div>
       {error && <Failure text={capitalise(error)} onRetry={load} />}
@@ -385,8 +387,9 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
                 : `${count(d.sizes[0])} to ${count(d.sizes[2])} units, ${fn(d.sizes[1], 1)} on average`}), as Stata’s {d.model === "poisson"
                 ? d.method === "nb" ? "menbreg with 30 adapted quadrature points (intpoints(30)): negative binomial counts, more spread than Poisson allows"
                   : `mepoisson ${d.method === "laplace" ? "with intmethod(laplace) and lme4’s glmer" : "with 30 adapted quadrature points (intpoints(30)), the integral to rounding"}`
+                : d.method === "logit" ? "melogit with 30 adapted quadrature points (intpoints(30)): a logit of the 0/1 outcome"
                 : `mixed ${d.method === "reml" ? "with reml" : "(maximum likelihood)"}`}.</caption>
-              <thead><tr><th scope="col">Variable</th><th scope="col">{d.method === "nb" ? "Negative binomial" : d.model === "poisson" ? "Poisson" : "OLS"}, same units</th><th scope="col">Random intercept</th><th scope="col">p</th>{within && <th scope="col">Within {d.plural} (fixed effects)</th>}</tr></thead>
+              <thead><tr><th scope="col">Variable</th><th scope="col">{d.method === "nb" ? "Negative binomial" : d.method === "logit" ? "Logit" : d.model === "poisson" ? "Poisson" : "OLS"}, same units</th><th scope="col">Random intercept</th><th scope="col">p</th>{within && <th scope="col">Within {d.plural} (fixed effects)</th>}</tr></thead>
               <tbody>
                 {d.terms.map((t) => (
                   <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{t.role === "const" ? "Intercept" : termName(props.label(t.key), t.tf)}</th>
@@ -396,9 +399,11 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
               </tbody>
             </table>
           </div>
-          {d.sd_e === null || d.icc === null ? <p className="note">Between {d.plural}: sd {fn(d.sd_u, 3)} on the log scale{d.sd_u > 0 ? `: a group one sd
-            above the median group is expected to have ${fn(Math.exp(d.sd_u), 2)} times its counts at the same values of the variables` : ""}. LR test that no variance lies between
-            them, χ̄²(01) = {fn(d.lr, 2)}, p {fp(d.p_lr)}.{d.sd_u === 0 ? ` The best fit puts none between them, so it is ${d.method === "nb" ? "nbreg" : "Poisson"}’s.` : ""}{d.alpha === null ? ""
+          {d.sd_e === null || d.icc === null || d.method === "logit" ? <p className="note">Between {d.plural}: sd {fn(d.sd_u, 3)} on the {d.method === "logit" ? "log-odds" : "log"} scale{d.sd_u > 0 ? `: a group one sd
+            above the median group ${d.method === "logit" ? "has" : "is expected to have"} ${fn(Math.exp(d.sd_u), 2)} times its ${d.method === "logit" ? "odds" : "counts"} at the same values of the variables` : ""}.{d.method === "logit" && d.icc !== null
+              ? ` ICC on the latent scale (Stata’s estat icc) ${fn(d.icc, 3)}.` : ""} LR test that no variance lies between
+            them, χ̄²(01) = {fn(d.lr, 2)}, p {fp(d.p_lr)}.{d.sd_u === 0 ? ` The best fit puts none between them, so it is ${d.method === "nb" ? "nbreg" : d.method === "logit" ? "logit" : "Poisson"}’s.` : ""}{d.alpha === null ? ""
+              : d.alpha === 0 ? " No overdispersion beyond the groups: α runs to 0, so the fit is mepoisson’s."
               : ` Overdispersion α = ${fn(d.alpha, 3)}: the counts’ variance is μ + αμ².`} Standard
             errors are model-based, not clustered.{d.fe ? " The test’s fixed effects are left out: the random intercept stands in for them." : ""}
             {d.no_group ? ` ${count(d.no_group)} units in no group are left out.` : ""}</p>

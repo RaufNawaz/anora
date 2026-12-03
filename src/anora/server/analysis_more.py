@@ -76,7 +76,8 @@
                                          the test with a random intercept by group, its fixed effects left out. OLS
                                          (Stata's mixed, method reml or ml; vc=robust clusters b's errors by group, ML
                                          only); x: x's slope random too (slope: {terms, sd_u0, sd_u1, corr, lr, p_lr,
-                                         groups: [{id, name, slope}]} or {error}); tests: Hausman and Mundlak. Poisson
+                                         groups: [{id, name, slope}]} or {error}); tests: Hausman and Mundlak; a
+                                         0/1 outcome by melogit, method logit (sd_e, slope, tests None). Poisson
                                          (Stata's mepoisson, method aghq or laplace, or menbreg, nb, with alpha;
                                          sd_e, icc, tests None); 409 for a
                                          method not the model's, REML or x with vc=robust, x or robust with Poisson
@@ -293,9 +294,9 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     @app.get("/api/analyses/{id_}/mixed")
     def mixed(id_: str, group: str, method: str | None = None, vc: str = "model", x: int | None = None):
-        """The test with a random intercept by group (OLS: method reml or ml; Poisson: aghq, laplace or nb)."""
-        if method not in (None, "reml", "ml", "aghq", "laplace", "nb") or vc not in ("model", "robust"):
-            raise HTTPException(422, detail="method: reml or ml (OLS), aghq, laplace or nb (Poisson); vc: model or robust")
+        """The test with a random intercept by group (OLS: method reml, ml or logit; Poisson: aghq, laplace or nb)."""
+        if method not in (None, "reml", "ml", "logit", "aghq", "laplace", "nb") or vc not in ("model", "robust"):
+            raise HTTPException(422, detail="method: reml, ml or logit (OLS), aghq, laplace or nb (Poisson); vc: model or robust")
         e, ctx = current(id_)
         return refit(id_, e, ctx, more.mixed_of, group, method, vc, x)
 

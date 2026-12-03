@@ -538,14 +538,23 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str | None = None, vc: s
     default); sd_u on the log scale (a group's expected counts are exp(u) times a group's at u = 0, at the same
     values of the variables); sd_e, icc, slope and tests
     None, vc model only. Method nb: negative binomial (NB2) counts instead (Stata's menbreg, 30 points), alpha their
-    overdispersion, b_ols and ll_ols nbreg's.
+    overdispersion, b_ols and ll_ols nbreg's. Method logit, for an OLS test of a 0/1 outcome: Stata's melogit with 30
+    points, sd_u on the log-odds scale, icc on the latent scale (estat icc), b_ols and ll_ols logit's; sd_e, slope and
+    tests None, vc model only.
 
     ValueError for a grouping the unit cannot take, a method that is not the model's, a bad vc or x, robust with REML,
-    with x or with Poisson, or fewer than 2 groups."""
-    from anora.stats.mixed import fe_re_tests, fit_menbreg, fit_mepoisson, fit_mixed, fit_mixed_slope
+    with x, with Poisson or with logit, an outcome not 0/1 for logit, or fewer than 2 groups."""
+    from anora.stats.mixed import (
+        fe_re_tests,
+        fit_melogit,
+        fit_menbreg,
+        fit_mepoisson,
+        fit_mixed,
+        fit_mixed_slope,
+    )
     s = e["spec"]
     pois = s["model"] == "poisson"
-    methods = ("aghq", "laplace", "nb") if pois else ("reml", "ml")
+    methods = ("aghq", "laplace", "nb") if pois else ("reml", "ml", "logit")
     method = method or methods[0]
     if method not in methods:
         raise ValueError(f"method for a{' Poisson' if pois else 'n OLS'} test: {' or '.join(methods)}")
@@ -555,8 +564,8 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str | None = None, vc: s
         raise ValueError(f"x: one of the test's explanatory variables, numbered 0 to {len(s['x']) - 1}")
     if x is not None and vc == "robust":
         raise ValueError("the random slope's standard errors are model-based only; choose vc model")
-    if pois and (vc == "robust" or x is not None):
-        raise ValueError("a Poisson test's random intercept has model-based standard errors and no random slope")
+    if (pois or method == "logit") and (vc == "robust" or x is not None):
+        raise ValueError(f"a {'Poisson' if pois else 'logit'} random intercept has model-based standard errors and no random slope")
     if group not in ctx.groups or s["unit"] not in ctx.groups[group]:
         raise ValueError(f"no {group} groups at the {ctx.unitn.get(s['unit'], s['unit'])}")
     d = _data(ctx, s)
@@ -578,6 +587,9 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str | None = None, vc: s
             r = fit_mepoisson(yk, Xk, gk, off, nq=30 if method == "aghq" else 1)
             r, b0 = {**r, "ll_ols": r["ll_pois"], "alpha": None}, r["b_pois"]
         r = {**r, "sd_e": None, "icc": None}
+    elif method == "logit":
+        r = fit_melogit(yk, Xk, gk)
+        r, b0 = {**r, "ll_ols": r["ll_logit"], "sd_e": None}, r["b_logit"]
     else:
         r = fit_mixed(yk, Xk, gk, reml=method == "reml", robust=vc == "robust")
         b0 = np.linalg.lstsq(Xk, yk, rcond=None)[0].tolist()

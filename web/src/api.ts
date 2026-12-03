@@ -753,7 +753,7 @@ export interface Lincom {
 }
 /** OLS: REML or ML (Stata's mixed); Poisson: 30 adapted quadrature points or Laplace (Stata's mepoisson), or
  * negative binomial counts (nb, Stata's menbreg). */
-export type MixedMethod = "reml" | "ml" | "aghq" | "laplace" | "nb";
+export type MixedMethod = "reml" | "ml" | "logit" | "aghq" | "laplace" | "nb";
 /** GET /api/analyses/{id}/boxcox: the Box-Cox power of an OLS test's outcome as recorded (Stata's boxcox,
  * model(lhsonly)), b at that power, LR tests of -1, 0 (log) and 1. */
 export interface BoxCox {
@@ -762,7 +762,7 @@ export interface BoxCox {
   terms: { key: string; tf: string; role: "const" | "x" | "c"; b: number }[];
 }
 /** GET /api/analyses/{id}/mixed: the test with a random intercept by group, its fixed effects left out. b_ols and
- * ll_ols: the test's own model (OLS or Poisson) on the same units. */
+ * ll_ols: the model without it (OLS, Poisson, nbreg or logit) on the same units. */
 export interface Mixed {
   id: TestId; unit: string; model: "ols" | "poisson"; n: number; no_group: number; fe: boolean; group: string; plural: string;
   method: MixedMethod; vc: "model" | "robust"; alpha: number | null;

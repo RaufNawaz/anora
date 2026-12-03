@@ -473,6 +473,19 @@ def test_mixed_of_a_test(built):
         more.mixed_of(ctx, {"id": "p", "spec": pois}, sp.TOP_KEY, "reml")
     with pytest.raises(ValueError, match="no random slope"):
         more.mixed_of(ctx, {"id": "p", "spec": pois}, sp.TOP_KEY, x=0)
+    # a 0/1 outcome by melogit (checked against Stata in test_mixed)
+    from anora.stats.mixed import fit_melogit
+    sb = sp.spec(y={"key": "d", "tf": "none"}, c=[])
+    cb = cj_data(ctx, sb, sb["unit"])
+    kb = [bool(g[int(i)]) for i in cb["idx"]]
+    r = fit_melogit(np.asarray(cb["y"])[kb], np.column_stack(cb["X"][:1 + len(sb["x"])])[kb], [g[int(i)] for i in cb["idx"] if g[int(i)]])
+    d = more.mixed_of(ctx, {"id": "b", "spec": sb}, sp.TOP_KEY, "logit")
+    assert [t["b"] for t in d["terms"]] == r["b"] and [t["b_ols"] for t in d["terms"]] == r["b_logit"]
+    assert d["icc"] == r["icc"] and d["ll_ols"] == r["ll_logit"] and d["sd_e"] is None and d["tests"] is None and d["slope"] is None
+    with pytest.raises(ValueError, match="logit random intercept"):
+        more.mixed_of(ctx, {"id": "b", "spec": sb}, sp.TOP_KEY, "logit", x=0)
+    with pytest.raises(ValueError, match="0 or 1"):
+        more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY, "logit")
 
 @pytest.mark.parametrize("se", ["classical", "hc1", "cl_" + sp.TOP_KEY])
 def test_lincom_matches_statsmodels(built, se):
