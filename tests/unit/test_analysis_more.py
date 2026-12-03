@@ -1342,7 +1342,7 @@ def test_logit_refit_of_a_binary_outcome(built, se):
 def test_ordered_logit_and_probit_refits(built, se):
     """link ologit / oprobit: anora.stats.ordered (checked against R in test_ordered) on the test's own design
     without its constant; b_lpm the OLS coefficient, odds for the logit only, no AME; refusals name why."""
-    from anora.stats.ordered import fit_ordered
+    from anora.stats.ordered import brant, fit_ordered
     ctx = project_context_for(built)
     s = sp.spec(y={"key": "o", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se=se)
     cj = cj_data(ctx, s, s["unit"])
@@ -1355,6 +1355,11 @@ def test_ordered_logit_and_probit_refits(built, se):
         assert t["odds"] == (pytest.approx(np.exp(f["b"][0])) if link == "ologit" else None)
         assert [c["cut"] for c in r["cuts"]] == f["cuts"] and r["levels"] == [0.0, 1.0, 2.0, 3.0] and r["link"] == link
         assert r["cuts"][0]["below"] == 0.0 and r["cuts"][0]["above"] == 1.0 and r["pseudo_r2"] == 1 - f["ll"] / f["ll0"]
+        if link == "ologit":                           # Brant's parallel-lines test (checked against R in test_ordered)
+            bt = brant(X[:, 1:], y)
+            assert r["brant"] == {"joint": bt["joint"], "fe": False} and t["brant"] == bt["cols"][0]
+        else:
+            assert r["brant"] is None and "brant" not in t
     sf = sp.spec(y={"key": "o", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], fe=sp.TOP_KEY, se=se)
     cf = cj_data(ctx, sf, sf["unit"])
     Xf, yf = np.column_stack(cf["X"]), np.asarray(cf["y"])
@@ -1365,6 +1370,12 @@ def test_ordered_logit_and_probit_refits(built, se):
     keep = Xf[:, 2] == 0
     ff = fit_ordered(np.delete(Xf[keep], [0, 2], axis=1), yf[keep], robust=se != "classical")
     assert rf["dropped"] == int((~keep).sum()) and rf["n"] == int(keep.sum()) and rf["terms"][0]["b"] == ff["b"][0]
+    yg = np.where(Xf[:, 2] == 1, 0.0, np.where(Xf[:, 3] == 1, 1.0, np.clip(yf, 1, 3)))
+    # group 2 holds every 0, group 3 is all 1: once group 2 goes, 1 is the lowest value, so group 3 goes too
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(more, "cj_data", lambda *a, real=more.cj_data, **k: {**real(*a, **k), "y": yg})
+        rg = more.logit_of(ctx, {"id": "o", "spec": sf}, "ologit")
+    assert rg["dropped"] == int(((Xf[:, 2] == 1) | (Xf[:, 3] == 1)).sum()) and rg["levels"][0] == 1.0
     with pytest.raises(ValueError, match="refit it as a logit"):
         more.logit_of(ctx, {"id": "d", "spec": {**s, "y": {"key": "d", "tf": "none"}}}, "ologit")
     with pytest.raises(ValueError, match="3 to 10"):

@@ -64,7 +64,7 @@ from anora.stats.jackknife import jackknife, jackknife_poisson
 from anora.stats.logit import fit_logit, fit_probit
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
-from anora.stats.ordered import fit_ordered
+from anora.stats.ordered import brant, fit_ordered
 from anora.stats.oster import oster
 from anora.stats.permtest import PERM_B, freedman_lane
 from anora.stats.quantreg import rq
@@ -997,7 +997,9 @@ def logit_of(ctx: Context, e: dict, link: str = "logit") -> dict:
     refits an outcome with 3 to ORDERED_MAX ordered values as an ordered logit or probit (anora.stats.ordered,
     Stata's ologit and oprobit, R's MASS::polr): b_lpm is then the OLS coefficient, ame None, and cuts the
     cutpoints between successive values, with the groups whose units are all at the lowest or all at the highest
-    value left out (their dummy would run off). Not logged. ValueError for a Poisson test, a bad link, an outcome
+    value left out (their dummy would run off); for ologit, brant: Brant's parallel-lines test (anora.stats.ordered.brant,
+    Stata's brant), joint over every column (fixed-effect dummies too, fe then True) and per term (each row's brant),
+    or {error} when a binary split cannot be fitted. Not logged. ValueError for a Poisson test, a bad link, an outcome
     outside 0 to 1 (for probit, not 0/1; ordered: not 3 to ORDERED_MAX values), separation, or one cluster left."""
     s = e["spec"]
     if s["model"] != "ols":
@@ -1039,9 +1041,10 @@ def _ordered(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict], link: str) ->
         raise ValueError(f"an ordered model is of an outcome with 3 to {ORDERED_MAX} ordered values; this one takes {m}"
                          + (": refit it as a logit or probit" if m == 2 else ""))
     nt = len(terms)
-    keep = _whole_groups(X, nt, yv == yv.min(), yv == yv.max())
-    dropped = int((~keep).sum())
-    if dropped:
+    dropped = 0
+    while len(yv) and not (keep := _whole_groups(X, nt, yv == yv.min(), yv == yv.max())).all():
+        # again until none is left: dropping groups can leave another all at the new lowest or highest value
+        dropped += int((~keep).sum())
         X, yv, cl = _live_fe(X[keep], nt), yv[keep], None if cl is None else cl[keep]
     r = fit_ordered(X[:, 1:], yv, cl, robust=s.get("se") != "classical", link=link[1:])
     k = X.shape[1] - 1
@@ -1051,12 +1054,21 @@ def _ordered(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict], link: str) ->
     rows = _beside(terms, b, V, bo, Vo, "lpm")
     for row in rows:
         row.update(odds=float(np.exp(row["b"])) if link == "ologit" else None, ame=None, ame_se=None)
+    bt = None
+    if link == "ologit":                               # the parallel-lines test is of the ordered logit
+        try:
+            bt = brant(X[:, 1:], yv)
+        except ValueError as x:
+            bt = {"error": str(x)}
+        for j, row in enumerate(rows):
+            row["brant"] = bt["cols"][j] if "cols" in bt else None
+        bt = {"error": bt["error"]} if "error" in bt else {"joint": bt["joint"], "fe": k > nt}
     lv = r["levels"]
     cuts = [{"below": lv[j], "above": lv[j + 1], "cut": c, "se": float(np.sqrt(max(Vr[k + j, k + j], 0.0)))}
             for j, c in enumerate(r["cuts"])]
     return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": dropped, "fe": bool(d.get("nFe")), "se": s.get("se"),
             "clustered": d["cl"] is not None, "share": None, "terms": rows, "frac": False, "link": link,
-            "pseudo_r2": 1 - r["ll"] / r["ll0"], "cuts": cuts, "levels": lv, "counts": r["counts"]}
+            "pseudo_r2": 1 - r["ll"] / r["ll0"], "cuts": cuts, "levels": lv, "counts": r["counts"], "brant": bt}
 
 def tobit_of(ctx: Context, e: dict, limits: str = "lower") -> dict:
     """An OLS test refitted as a Tobit model (anora.stats.tobit; Stata's tobit y x, ll [ul], R's survreg), the

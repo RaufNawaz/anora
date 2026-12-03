@@ -1166,12 +1166,14 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">{ordered ? "OLS" : "Linear probability"}</th><th scope="col">{capitalise(LINK_NAME[d.link])}</th><th scope="col">p</th>
-            {!probit && <th scope="col">Odds ratio</th>}{!ordered && <th scope="col">Average slope</th>}</tr></thead>
+            {!probit && <th scope="col">Odds ratio</th>}{!ordered && <th scope="col">Average slope</th>}
+            {d.brant && "joint" in d.brant && <th scope="col">Same slope at every cutpoint, p</th>}</tr></thead>
           <tbody>{d.terms.map((t) => (
             <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
               <td className="num">{fn(t.b_lpm, 3)} ({fn(t.se_lpm, 3)})</td><td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td>
               <td className="num">{fp(t.p)}</td>{!probit && <td className="num">{fn(t.odds, 3)}</td>}
-              {!ordered && <td className="num">{fn(t.ame, 3)} ({fn(t.ame_se, 3)})</td>}</tr>
+              {!ordered && <td className="num">{fn(t.ame, 3)} ({fn(t.ame_se, 3)})</td>}
+              {d.brant && "joint" in d.brant && <td className="num">{t.brant ? fp(t.brant.p) : "—"}</td>}</tr>
           ))}</tbody>
         </table>
       </div>
@@ -1181,6 +1183,9 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
           a higher value rises with b, which is {probit ? "on the scale of a standard normal’s quantile" : "a log odds of being above any cutpoint (the odds ratio is exp(b), the same at every cutpoint)"}.
           {" "}The {d.n} units by value: {d.levels!.map((v, i) => `${v} (${count(d.counts?.[i] ?? 0)})`).join(", ")}. Cutpoints: {d.cuts.map((c) =>
             `${c.below} | ${c.above}: ${fn(c.cut, 3)} (${fn(c.se, 3)})`).join("; ")}. McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
+          {d.brant && ("joint" in d.brant
+            ? ` The model assumes one slope for every cutpoint; Brant’s test of that (as Stata’s brant), over every variable${d.brant.fe ? " and fixed effect" : ""}: χ²(${d.brant.joint.df}) = ${fn(d.brant.joint.stat, 2)}, p ${fp(d.brant.joint.p)}. A small p says the slopes differ between cutpoints, so one odds ratio summarises them poorly.`
+            : ` Brant’s test of one slope for every cutpoint could not be run: ${d.brant.error}.`)}
           {d.dropped > 0 ? ` ${count(d.dropped)} units in groups all at the lowest or all at the highest value are left out (their group’s intercept would run off).` : ""}</>
         : d.frac
         ? <>The outcome is a share, so the test is refitted as a fractional logit (Papke and Wooldridge 1996, as Stata’s fracreg logit)
@@ -1193,7 +1198,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
           {" "}{fn(100 * (d.share ?? 0), 1)}% of the {d.n} units have the outcome 1; McFadden’s pseudo R² {fn(d.pseudo_r2, 3)}.
           The average slope is the change in the probability per unit of the variable, averaged over the units (margins, dydx(*)),
           comparable to the linear probability column{probit ? "; a probit coefficient is on the scale of a standard normal’s quantile, so read the average slope" : "; the odds ratio is exp(b)"}.
-          {d.dropped > 0 ? ` ${count(d.dropped)} units in groups whose outcome is all 0 or all 1 are left out, as Stata’s ${d.link} leaves them out.` : ""}</>}{d.fe ? ` A ${d.link} with fixed effects estimates one intercept per group, which biases its coefficients when groups are small.` : ""} Not logged.</p>
+          {d.dropped > 0 ? ` ${count(d.dropped)} units in groups whose outcome is all 0 or all 1 are left out, as Stata’s ${d.link} leaves them out.` : ""}</>}{d.fe ? ` ${ordered ? "An" : "A"} ${LINK_NAME[d.link]} with fixed effects estimates one intercept per group, which biases its coefficients when groups are small.` : ""} Not logged.</p>
     </>
   );
 }

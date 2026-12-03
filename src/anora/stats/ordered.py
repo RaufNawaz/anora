@@ -24,6 +24,31 @@ def _F(link):
     return norm.cdf, norm.pdf, dnorm
 
 
+def separated_ordered(X, yi, J: int) -> bool:
+    """Whether the ordered model has no finite maximum (complete or quasi-complete separation): a direction d in b
+    and delta in the cutpoints, delta non-decreasing, along which no unit's probability falls, kappa_j - x'b rising
+    for every unit below the top and kappa_{j-1} - x'b falling for every unit above the bottom, and some unit's rises.
+    The binary case (anora.stats.logit.separated) is J = 2. A linear programme on X's columns scaled to a largest
+    value of 1, slacks maximised in a box; False when it runs past the logit's LP_SECONDS."""
+    from scipy.optimize import linprog
+
+    from anora.stats.logit import LP_SECONDS
+    X = np.asarray(X, dtype=np.float64)
+    n, k = X.shape
+    mx = np.abs(X).max(axis=0)
+    Q = X / np.where(mx > 0, mx, 1.0)
+    rows = []                                          # each row r: r @ [d, delta] >= 0
+    up, lo = yi < J - 1, yi > 0
+    E = np.eye(J - 1)
+    rows.append(np.column_stack([-Q[up], E[yi[up]]]))  # delta_{y} - x d >= 0
+    rows.append(np.column_stack([Q[lo], -E[yi[lo] - 1]]))   # x d - delta_{y-1} >= 0
+    A = np.vstack(rows)
+    mono = np.column_stack([np.zeros((J - 2, k)), np.diff(E, axis=0)])   # delta_{j+1} - delta_j >= 0
+    r = linprog(-A.sum(axis=0), A_ub=-np.vstack([A, mono]), b_ub=np.zeros(len(A) + J - 2),
+                bounds=[(-1, 1)] * (k + J - 1), method="highs", options={"time_limit": LP_SECONDS})
+    return r.status == 0 and -r.fun > 1e-7 * n
+
+
 def fit_ordered(X, y, cl=None, robust: bool = True, link: str = "logit") -> dict:
     """X: n x k with no constant, y: the outcome (its distinct values, sorted, are the J ordered levels), cl: cluster
     labels or None, robust: the sandwich (else the inverse information, when cl is None). Returns {b (k), cuts
@@ -40,6 +65,9 @@ def fit_ordered(X, y, cl=None, robust: bool = True, link: str = "logit") -> dict
         raise ValueError("an ordered model needs an outcome with at least 3 values; with 2 it is a logit or probit")
     if cl is not None and len(np.unique(np.asarray(cl))) < 2:
         raise ValueError("the units left are all in one cluster, so clustered standard errors are not defined")
+    if separated_ordered(X, yi, J):
+        raise ValueError("a variable predicts the outcome perfectly for some units (separation), so the ordered "
+                         "model's coefficients are not finite")
     cdf, pdf, dpdf = _F(link)
     m = k + J - 1
     rows = np.arange(n)
@@ -94,6 +122,11 @@ def fit_ordered(X, y, cl=None, robust: bool = True, link: str = "logit") -> dict
     else:
         raise ValueError("the ordered model did not converge (a variable may predict the outcome perfectly)")
     S, H = derivs(th)
+    sc = 1 / np.sqrt(np.abs(np.diag(H)))               # unit diagonal: the units of X alone do not make it singular
+    ev = np.linalg.eigvalsh(-H * np.outer(sc, sc))
+    if ev[0] <= 1e-10 * ev[-1]:                        # quasi-separation: Newton's steps shrink to rounding while b runs off
+        raise ValueError("a variable predicts the outcome perfectly for some units (separation), or is collinear with "
+                         "others, so the coefficients are not finite")
     Hi = np.linalg.inv(-H)
     if cl is None and not robust:
         V = Hi
@@ -108,3 +141,53 @@ def fit_ordered(X, y, cl=None, robust: bool = True, link: str = "logit") -> dict
     return {"b": th[:k].tolist(), "cuts": th[k:].tolist(), "V": V.tolist(), "ll": ll,
             "ll0": float((counts * np.log(counts / n)).sum()), "levels": levels.tolist(), "counts": counts.tolist(),
             "iter": it}
+
+
+def brant(X, y) -> dict:
+    """Brant's (1990) test that an ordered logit's slopes are the same at every cutpoint (its parallel-lines or
+    proportional-odds assumption), as Stata's brant and R's brant::brant: the J - 1 binary logits of y above each
+    level but the top, their slopes stacked with Brant's covariance (each logit's inverse information on the
+    diagonal; between the splits m < l, (X'W_m X)^-1 X'W_ml X (X'W_l X)^-1 with W_ml = diag(pi_l (1 - pi_m)), X with
+    its constant), and Wald tests that they are equal: jointly, chi2((J - 2) k), and per column of X, chi2(J - 2).
+    X: n x k with no constant. Returns {joint: {stat, df, p}, cols: [{stat, df, p}]}. ValueError when a binary
+    logit cannot be fitted (separation in a split, say)."""
+    from scipy.stats import chi2
+
+    from anora.stats.logit import fit_logit
+    X = np.asarray(X, dtype=np.float64)
+    levels, yi = np.unique(np.asarray(y, dtype=np.float64), return_inverse=True)
+    n, k = X.shape
+    J = len(levels)
+    if J < 3:
+        raise ValueError("the parallel-lines test needs an outcome with at least 3 values")
+    X1 = np.column_stack([np.ones(n), X])
+    fits, pis, Ai = [], [], []
+    for m in range(J - 1):
+        try:
+            r = fit_logit(X1, (yi > m) * 1.0, robust=False)
+        except ValueError as e:
+            raise ValueError(f"the binary logit of the outcome above {levels[m]:g} cannot be fitted ({e})") from None
+        b = np.asarray(r["b"])
+        pi = 1 / (1 + np.exp(-(X1 @ b)))
+        fits.append(b[1:])
+        pis.append(pi)
+        Ai.append(np.linalg.inv((X1 * (pi * (1 - pi))[:, None]).T @ X1))   # = the logit's classical V
+    V = np.zeros(((J - 1) * k, (J - 1) * k))
+    for m in range(J - 1):
+        for l in range(m, J - 1):
+            B = Ai[m] if m == l else Ai[m] @ ((X1 * (pis[l] * (1 - pis[m]))[:, None]).T @ X1) @ Ai[l]
+            V[m * k:(m + 1) * k, l * k:(l + 1) * k] = B[1:, 1:]
+            V[l * k:(l + 1) * k, m * k:(m + 1) * k] = B[1:, 1:].T
+    beta = np.concatenate(fits)                        # split by split, k slopes each
+    C = np.zeros((J - 2, J - 1))                        # the first split's slope minus each later one's
+    C[:, 0] = 1.0
+    C[np.arange(J - 2), np.arange(1, J - 1)] = -1.0
+
+    def wald(D, b, Vb):
+        stat = float((D @ b) @ np.linalg.solve(D @ Vb @ D.T, D @ b))
+        return {"stat": stat, "df": D.shape[0], "p": float(chi2.sf(stat, D.shape[0]))}
+    cols = []
+    for j in range(k):
+        s = np.arange(j, (J - 1) * k, k)
+        cols.append(wald(C, beta[s], V[np.ix_(s, s)]))
+    return {"joint": wald(np.kron(C, np.eye(k)), beta, V), "cols": cols}
