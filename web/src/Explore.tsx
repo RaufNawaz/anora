@@ -4,9 +4,10 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type ByGroup, type Inequality, type Neighbours, type Oaxaca, type Scale, type WardClusters, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
+import { api, type CjUnit, type ByGroup, type Inequality, type Rates, type Neighbours, type Oaxaca, type Scale, type WardClusters, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
+import { classify, classText } from "./Data";
 import { capitalise, count, csvCell } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import { fn, termName } from "./ResultCard";
@@ -173,6 +174,9 @@ export default function ExploreView(props: {
               rates={!data.y && data.x.tf === "none" && v.variables.find((z) => z.key === data.x.key)?.count
                 ? here.filter((z) => v.expo.includes(z.key) && z.key !== data.x.key && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))
                 : []}
+              onKinds={props.onKinds} announce={props.announce} />}
+            {!data.y && u && data.x.tf === "none" && v.variables.find((z) => z.key === data.x.key)?.count && <RatesPart unit={u} x={data.x.key}
+              pers={here.filter((z) => v.expo.includes(z.key) && z.key !== data.x.key && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))}
               onKinds={props.onKinds} announce={props.announce} />}
             {!data.y && u && <CorrelogramPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }} />}
             {!data.y && u && <ByGroupPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }}
@@ -508,6 +512,96 @@ function ByGroupPart(props: { unit: string; x: Pick; groups: { key: string; plur
           </table>
         </div>
       </>}
+    </section>
+  );
+}
+
+/** The smoothed rates' columns: [key, heading, what it is] in the table's order. */
+const RATE_COLS = [["raw", "Raw rate", "events over population"], ["eb", "EB", "Empirical Bayes rate, towards the overall rate"],
+  ["local", "Local EB", "Empirical Bayes rate, towards the unit and its neighbours"], ["spatial", "Spatial rate", "unit and its neighbours pooled"]] as const;
+
+/** A count's rate per a population, raw and smoothed (GET /api/explore/rates), on request: the units with the highest
+ * raw rates and where smoothing puts them, every unit as CSV, and any of the rates on the map in quantile classes. */
+function RatesPart(props: { unit: CjUnit; x: string; pers: { key: string; label: string }[]; onKinds?: (k: KindsMap) => void;
+  announce: (t: string) => void }) {
+  const [per, setPer] = useState("");
+  const [d, setD] = useState<Rates | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pp = props.pers.some((z) => z.key === per) ? per : props.pers[0]?.key ?? "";
+  const want = `${props.unit.key}|${props.x}|${pp}`;
+  const shown = useRef(want);
+  shown.current = want;
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [want]);
+  if (!pp) return null;
+  const run = () => {
+    const at = want;
+    setBusy(true);
+    setError(null);
+    api.rates({ unit: props.unit.key, x: props.x, per: pp })
+      .then((r) => { if (at === shown.current) setD(r); })
+      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
+      .finally(() => { if (at === shown.current) setBusy(false); });
+  };
+  // shown per a power of 10, so the median positive rate reads as 1 or more (0.0004 is 4 per 10,000)
+  const pos = d ? d.rows.map((r) => r.raw).filter((v) => v > 0).sort((a, b) => a - b) : [];
+  const scale = pos.length ? 10 ** Math.max(0, Math.ceil(-Math.log10(pos[Math.floor(pos.length / 2)]!))) : 1;
+  const per1 = `per ${count(scale)} ${d?.per.label.toLowerCase() ?? ""}`;
+  const top = d ? [...d.rows].sort((a, b) => b.raw - a.raw).slice(0, 10) : [];
+  const level = props.unit.level;
+  const map = (c: (typeof RATE_COLS)[number]) => {
+    if (!d || level === null || !props.onKinds) return;
+    const cl = classify(Object.fromEntries(d.rows.map((r) => [r.id, r[c[0]] * scale])), "quantile");
+    props.onKinds({ key: `rates:${d.key}:${d.per.key}:${c[0]}`, level, levelName: props.unit.name,
+      choropleth: { level, steps: cl.steps, units: cl.units, noData: cl.noData },
+      legend: { title: `${d.label}, ${c[1].toLowerCase()} ${per1}`, kind: `Quantile classes of the ${c[2]}`,
+        rows: cl.breaks.map((_, k) => ({ text: classText(cl, k), step: cl.steps[k]! })),
+        noData: "No count or no population", source: "Rates as R’s spdep smooths them; how they compare, not why." },
+      rest: true });
+    props.announce(`The ${c[1].toLowerCase()} is drawn on the map.`);
+  };
+  const save = () => {
+    if (!d) return;
+    const head = ["id", "name", "events", "population", "raw", "expected", "excess", "eb", "local", "spatial"] as const;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([[head.join(","), ...d.rows.map((r) => head.map((h) => csvCell(String(r[h]))).join(","))].join("\n") + "\n"], { type: "text/csv" }));
+    a.download = `rates-${d.key}-${d.per.key}-${d.unit}.csv`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  };
+  return (
+    <section className="ex-corr" aria-labelledby="ex-rt-title">
+      <h4 id="ex-rt-title">The rate per population, smoothed</h4>
+      <div className="ex-actions">
+        <label className="visually-hidden" htmlFor="ex-rt-per">Per</label>
+        <select id="ex-rt-per" value={pp} onChange={(e) => setPer(e.target.value)}>
+          {props.pers.map((z) => <option key={z.key} value={z.key}>Per {z.label.toLowerCase()}</option>)}
+        </select>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={run}>{busy ? "Smoothing…" : "Smooth the rate"}</button>
+      </div>
+      {error && <Failure text={error} onRetry={run} />}
+      {d && <div className="cj-table-wrap">
+        <table className="cj-table">
+          <caption className="note">{d.label} {per1} over {count(d.n)} {d.units}{d.missing ? ` (${count(d.missing)} without both, or without a population, left out)` : ""}:
+            {" "}{fn(d.b * scale, 3)} overall. A rate over a small population swings on a handful of events, so the highest raw rates are often
+            {" "}the smallest {d.units}. Empirical Bayes (EB) pulls each rate towards the overall one, and local EB towards its neighbourhood
+            {" "}({d.w}), the more so the smaller the population it rests on; the spatial rate pools each unit with its neighbours. Excess is the
+            {" "}events over the number the overall rate expects. As R’s spdep (EBest, EBlocal as GeoDa, probmap) and GeoDa’s rate maps.
+            {" "}The ten highest raw rates:</caption>
+          <thead><tr><th scope="col">{capitalise(props.unit.name)}</th><th scope="col">Events</th><th scope="col">{d.per.label}</th>
+            {RATE_COLS.map((c) => <th key={c[0]} scope="col">{c[1]}</th>)}<th scope="col">Excess</th></tr></thead>
+          <tbody>{top.map((r) => (
+            <tr key={r.id}><th scope="row">{r.name}</th><td className="num">{count(r.events)}</td><td className="num">{count(r.population)}</td>
+              {RATE_COLS.map((c) => <td key={c[0]} className="num">{fn(r[c[0]] * scale, 3)}</td>)}<td className="num">{fn(r.excess, 2)}</td></tr>
+          ))}</tbody>
+        </table>
+        <div className="ex-actions">
+          {level !== null && props.onKinds ? RATE_COLS.map((c) => (
+            <button key={c[0]} type="button" className="btn btn-small" onClick={() => map(c)}><MapIcon size={14} aria-hidden="true" /> Map the {c[1].toLowerCase()}</button>))
+            : <p className="note">The map draws rates at a boundary level, not on hexagons.</p>}
+          <button type="button" className="btn btn-small" onClick={save}><Download size={14} aria-hidden="true" /> Every {props.unit.name.toLowerCase()}’s rates (CSV)</button>
+        </div>
+      </div>}
     </section>
   );
 }
