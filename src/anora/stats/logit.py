@@ -190,10 +190,10 @@ def fit_firth(X, y, cols=()) -> dict:
         info = X.T @ (X * w[:, None])
         return float((y * eta - np.logaddexp(0, eta)).sum() + 0.5 * np.linalg.slogdet(info)[1]), p, w, info
 
-    def fit(free, b):
+    def fit(free, b, maxit=200):
         """Maximise over the coordinates in free, the rest held at b's: (b, penalized ll, h, iterations)."""
         l0, p, w, info = pll(b)
-        for it in range(1, 201):
+        for it in range(1, maxit + 1):
             h = w * np.einsum("ij,jk,ik->i", X, np.linalg.inv(info), X)
             U = X.T @ (y - p + h * (0.5 - p))
             step = np.zeros(k)
@@ -210,7 +210,7 @@ def fit_firth(X, y, cols=()) -> dict:
         raise ValueError("Firth's logit did not converge")
 
     every = np.arange(k)
-    b, top, h, it = fit(every, np.zeros(k))
+    b, top, h, it = fit(every, np.zeros(k), 1000)     # complete separation at large n: b in the thousands, steps of 5
     w = pll(b)[2]
     V = np.linalg.inv(X.T @ (X * (w * (1 + h))[:, None]))
     crit = float(chi2.ppf(0.95, 1)) / 2
@@ -218,26 +218,39 @@ def fit_firth(X, y, cols=()) -> dict:
     for j in cols:
         free = every[every != j]
 
-        def drop(c, j=j, free=free):
-            """How far the profile at b_j = c falls below the top, less the 95% cut (0 at the interval's ends); inf
-            where b_j is so far out that the weights underflow and no fit exists (past the cut: brentq then closes
-            in on the crossing between it and b_j)."""
-            bb = b.copy()
-            bb[j] = c
-            try:
-                return top - fit(free, bb)[1] - crit
-            except (np.linalg.LinAlgError, ValueError):
+        last = [b]                                     # the previous profile point's fit: drop's second start
+
+        def drop(c, j=j, free=free, last=last):
+            """How far the profile at b_j = c falls below the top, less the 95% cut (0 at the interval's ends). The
+            profile can have more than one stationary point, so the fit starts from the top and from the previous
+            profile point and keeps the higher; inf where neither fits (b_j so far out that the weights underflow,
+            past the cut: brentq then closes in on the crossing between it and b_j)."""
+            best = None
+            for s in {id(v): v for v in (b, last[0])}.values():
+                bb = s.copy()
+                bb[j] = c
+                try:
+                    r = fit(free, bb)
+                except (np.linalg.LinAlgError, ValueError):
+                    continue
+                if best is None or r[1] > best[1]:
+                    best = r
+            if best is None:
                 return np.inf
+            last[0] = best[0]
+            return top - best[1] - crit
         stat = max(2 * (drop(0.0) + crit), 0.0)
         se = float(np.sqrt(V[j, j]))
         ends = []
         for sign in (-1, 1):                           # step out (doubling) until the profile falls past the cut
-            d, e = se, None
+            d, e, last[0] = se, None, b
             for _ in range(30):
                 if drop(b[j] + sign * d) > 0:
                     e = brentq(drop, *sorted((b[j], b[j] + sign * d)), xtol=1e-12)
                     break
                 d *= 2
+            if e is not None and abs(drop(e)) > 1e-6:  # brentq closed on a jump, not a crossing: no end to report
+                e = None
             ends.append(e)
         tests.append({"chi2": stat, "p": float(chi2.sf(stat, 1)), "lo": ends[0], "hi": ends[1]})
     return {"b": b.tolist(), "V": V.tolist(), "ll": top, "ll0": fit(np.array([0]), np.zeros(k))[1], "tests": tests,

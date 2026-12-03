@@ -59,7 +59,8 @@ def fit_boxcox(y, X) -> dict:
     d2 = (ll(lam + h) - 2 * top + ll(lam - h)) / h ** 2
     se = float(1 / np.sqrt(-d2)) if d2 < 0 and not at_bound else None
     w = _transform(u, lam)
-    k = np.exp(lam * lg)                               # gm^l
+    with np.errstate(over="ignore"):
+        k = np.exp(lam * lg)                           # gm^l (inf refused just below)
     if not np.isfinite(k) or k == 0:
         raise ValueError("the outcome's scale raised to theta is beyond floating point; rescale it")
     b = k * np.linalg.solve(R, Q.T @ w)

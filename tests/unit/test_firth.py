@@ -28,7 +28,16 @@ def test_firth_matches_logistf(case):
     ok = range(k - 2) if c["name"] == "c" else range(k)
     assert [f["tests"][j]["lo"] for j in ok] == pytest.approx([r["lo"][j] for j in ok], abs=1e-9)
     assert [f["tests"][j]["hi"] for j in ok] == pytest.approx([r["hi"][j] for j in ok], abs=1e-9)
-    assert separated(X, np.array(c["y"])) == (c["name"] in ("c", "d"))   # a: all 1 above x1 0.8, both below: not separated
+    assert separated(X, np.array(c["y"])) == (c["name"] in ("c", "d", "e"))   # a: all 1 above x1 0.8, both below: not
+    # separated. e (n 25, y = x1 > 0.7): the profile has more than one stationary point past b1 21.9, where a fit from
+    # the top alone ends 0.2 short of logistf's upper end and b0's lower end 0.5 short
+
+
+def test_firth_complete_separation_at_large_n():
+    """y = (x > 0) at n 2000: the penalized maximum sits at b1 in the thousands, past 200 Newton steps capped at 5."""
+    x = np.random.default_rng(1).standard_normal(2000)
+    f = fit_firth(np.column_stack([np.ones(2000), x]), (x > 0).astype(float), [1])
+    assert f["b"][1] > 500 and f["tests"][0]["lo"] > 50 and f["iter"] > 200
 
 
 def test_firth_refusals():
