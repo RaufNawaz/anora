@@ -24,7 +24,7 @@ def root(tmp_path_factory):
 def test_context_shape(root):
     ctx = project_context_for(root)
     assert ctx.units == ["hex", sp.FINE_KEY, sp.TOP_KEY]
-    assert ctx.unit1[sp.TOP_KEY] == sp.TOP and ctx.unitn[sp.FINE_KEY] == sp.FINE + "s"
+    assert ctx.unit1[sp.TOP_KEY] == sp.TOP and ctx.unitn[sp.FINE_KEY] == "first-level administrative subdivisions of the country"
     assert ctx.groups == {sp.TOP_KEY: ["hex", sp.FINE_KEY], sp.FINE_KEY: ["hex"]}
     assert ctx.top_group == sp.TOP_KEY and ctx.code_header == "Anora" and ctx.fragility_rule == "share"
     fine = ctx.tables[sp.FINE_KEY]
