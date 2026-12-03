@@ -41,6 +41,9 @@ export interface Classes {
   palette: "data" | "div" | "div6";
   /** sd classes: the mean and sample sd they are cut about, so a figure's key gives the cuts. */
   about?: { mean: number; sd: number };
+  /** Box and percentile maps: two cuts fall on one value, so its units share the lower class (as mapclassify's
+   * bin1d; GeoDa moves them towards the median), and a class can hold more than its name says. */
+  tied?: boolean;
 }
 
 /** Above this many values natural breaks are fitted to this many evenly spaced order statistics
@@ -113,7 +116,8 @@ function meanSd(sorted: number[]): { mean: number; sd: number } {
   return { mean: m, sd: Math.sqrt(sorted.reduce((a, v) => a + (v - m) ** 2, 0) / (n - 1)) };
 }
 
-/** The p-th percentile of sorted values, linear between order statistics (scipy's scoreatpercentile). */
+/** The p-th percentile of sorted values, linear between order statistics (scipy's scoreatpercentile). As a + f (b - a),
+ * not scipy's weighted sum: tied neighbours give exactly their value, so equal units never split across a cut. */
 function percentile(sorted: number[], p: number): number {
   const h = ((sorted.length - 1) * p) / 100, lo = Math.floor(h);
   return lo + 1 < sorted.length ? sorted[lo]! + (h - lo) * (sorted[lo + 1]! - sorted[lo]!) : sorted[lo]!;
@@ -169,7 +173,8 @@ export function classify(values: Record<string, number | null>, method: ClassMet
   const palette = method === "sd" ? "div" : method === "box" || method === "percentile" ? "div6" : "data";
   if (!n) return { breaks: [], max: NaN, steps: [], units: [], noData, method, palette };
   let breaks: number[] = [];
-  let fixed: number[] | null = null;                   // sd: each class's own step, so the mean stays the midpoint
+  let fixed: number[] | null = null;
+  let cuts: number[] = [];                   // sd: each class's own step, so the mean stays the midpoint
   if (method === "quantile") {
     for (let i = 0; i < CLASSES; i++) {
       const b = sorted[Math.floor((i * n) / CLASSES)]!;
@@ -179,8 +184,12 @@ export function classify(values: Record<string, number | null>, method: ClassMet
     breaks = lowerBounds(sorted, equalIntervals(sorted, CLASSES));
   } else if (PLACES[method]) {
     // one value: one class in the middle (a rounding sd would put 0.7 x 7 a sd below their own mean)
-    if (sorted[0] === sorted[n - 1]) { breaks = [sorted[0]!]; fixed = [3]; }
-    else ({ breaks, steps: fixed } = placed(sorted, method === "sd" ? stdMean(sorted) : method === "box" ? boxPlot(sorted) : percentiles(sorted)));
+    // (box and percentile: the class above the median, as GeoDa's <= from the median up)
+    if (sorted[0] === sorted[n - 1]) { breaks = [sorted[0]!]; fixed = [method === "sd" ? 3 : 4]; }
+    else {
+      cuts = method === "sd" ? stdMean(sorted) : method === "box" ? boxPlot(sorted) : percentiles(sorted);
+      ({ breaks, steps: fixed } = placed(sorted, cuts));
+    }
   } else {
     // shortcut: evenly spaced order statistics above JENKS_MAX values; mapclassify samples at random instead
     const fit = n <= JENKS_MAX ? sorted
@@ -197,12 +206,14 @@ export function classify(values: Record<string, number | null>, method: ClassMet
     units[k]!.push(id);
   }
   return { breaks, max: sorted[n - 1]!, steps, units, noData, method, palette,
-    ...(method === "sd" && n > 1 ? { about: meanSd(sorted) } : {}) };
+    ...(method === "sd" && n > 1 ? { about: meanSd(sorted) } : {}),
+    ...(method !== "sd" && cuts.some((u, j) => j > 0 && u === cuts[j - 1]) ? { tied: true } : {}) };
 }
 
 /** Why there are fewer than five classes, or "". */
 export function classNote(c: Classes): string {
-  if (PLACES[c.method]) return "";                   // each class keeps its place: an empty one is no news
+  // each class keeps its place: an empty one is no news, a tied cut is
+  if (PLACES[c.method]) return c.tied ? "equal values on a cut share the lower class, which can hold more than its name says" : "";
   const why = c.method === "quantile" ? "equal values share a class" : "an interval with no value is left out";
   return c.breaks.length < CLASSES && c.breaks.length > 0 ? `${c.breaks.length}: ${why}` : "";
 }

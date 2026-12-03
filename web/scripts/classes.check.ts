@@ -44,7 +44,7 @@ for (const [name, c] of Object.entries(sd.cases)) {
 for (const m of ["sd", "box", "percentile"] as ClassMethod[]) {
   for (const v of [2, 0.7, 1 / 3, 1e9 + 0.1]) {
     const flat = classify(Object.fromEntries(Array.from({ length: 7 }, (_, i) => [String(i), v])), m);
-    if (flat.steps.join() !== "3" || flat.units[0]!.length !== 7) { bad++; console.error(`${m} all ${v}: ${flat.steps}`); }
+    if (flat.steps.join() !== (m === "sd" ? "3" : "4") || flat.units[0]!.length !== 7) { bad++; console.error(`${m} all ${v}: ${flat.steps}`); }
   }
 }
 // box and percentile maps: mapclassify's BoxPlot and Percentiles bins (boxpct_bins.json), each class on its own step
