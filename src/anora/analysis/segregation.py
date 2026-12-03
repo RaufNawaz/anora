@@ -1,8 +1,12 @@
 """How unevenly two counts (two groups' populations, say) are spread over the units, as Stata's seg and dissim (R's
 OasisR, segregation): Duncan's dissimilarity index D, the isolation of each group and its exposure to the other
-(Bell's P*), and Theil's entropy index H; with a grouping, D within each group (province or district) beside the
-overall one. Descriptive, like explore(): no p-values. Every index depends on the units drawn (the modifiable areal
+(Bell's P*), and Theil's entropy index H; with a grouping, each index within each group (province or district) beside
+the overall one. Descriptive, like explore(): no p-values. Every index depends on the units drawn (the modifiable areal
 unit problem): smaller units find more of it.
+
+The two counts must be separate groups of the same kind (two religions' or castes' populations, girls' and boys'
+enrolment): each unit's total is taken as a + b, so a group paired with a population that already holds it gives
+wrong numbers (D comes out (1 - P) times the right one). Pair the group with the rest of the population instead.
 
 With a_i and b_i the two counts in unit i, t_i = a_i + b_i, A, B, T their totals, P = A / T:
   D      = 1/2 sum |a_i / A - b_i / B|            the share of either that would have to move to even it out
@@ -27,24 +31,30 @@ def _entropy(p):
 
 
 def indices(a, b) -> dict | None:
-    """{units, a, b, d, isolation_a, exposure_ab, isolation_b, exposure_ba, h} of counts a, b >= 0 over units with
-    t > 0; None when either total is 0 (no index defined)."""
+    """{units, total_a, total_b, d, isolation_a, exposure_ab, isolation_b, exposure_ba, h} of counts a, b >= 0 over
+    units with t > 0; None when either total is 0 (no index defined). D and H exactly 0 when every unit holds the two
+    in one ratio (not rounding noise of either sign)."""
     a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    top = max(a.max(initial=0), b.max(initial=0))
+    a, b = (a / top, b / top) if top > 0 else (a, b)   # every index is scale-free; this keeps the totals finite
     t = a + b
     a, b, t = a[t > 0], b[t > 0], t[t > 0]
     A, B, T = a.sum(), b.sum(), t.sum()
     if A == 0 or B == 0:
         return None
     E = float(_entropy(A / T))
-    return {"units": len(t), "a": float(A), "b": float(B), "d": float(np.abs(a / A - b / B).sum() / 2),
+    even = np.ptp(a / t) <= 1e-12                      # one ratio everywhere: no unevenness at all
+    return {"units": len(t), "total_a": float(A * top), "total_b": float(B * top),
+            "d": 0.0 if even else float(np.abs(a / A - b / B).sum() / 2),
             "isolation_a": float((a / A) @ (a / t)), "exposure_ab": float((a / A) @ (b / t)),
             "isolation_b": float((b / B) @ (b / t)), "exposure_ba": float((b / B) @ (a / t)),
-            "h": float(t @ (E - _entropy(a / t)) / (T * E))}
+            "h": 0.0 if even else float(t @ (E - _entropy(a / t)) / (T * E))}
 
 
 def segregation(ctx: Context, unit: str, a: str, b: str, group: str | None = None) -> dict:
-    """{unit, units, a, b, a_label, b_label, missing, empty, **indices(), groups: None or {group, name, plural,
-    no_group, rows: [{id, name, **indices()}] (groups with both counts only), without (groups left out)}}. missing:
+    """{unit, units, a, b (the keys), a_label, b_label, n, missing, empty, **indices() but units, groups: None or
+    {group, name, plural, no_group, rows: [{id, name, **indices()}] (groups with both counts only), without (groups
+    where one of the two is 0 throughout, left out)}}. a and b must be separate groups (see the module). missing:
     units without both counts; empty: units where both are 0 (they hold no one, so count in no index). ExploreError
     for the same variable twice, a negative count, a total of 0, or a grouping the unit cannot take or over
     MAX_GROUPS groups."""

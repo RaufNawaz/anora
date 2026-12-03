@@ -45,6 +45,8 @@ export default function ExploreView(props: {
   const v = props.vars;
   const [unit, setUnit] = useState(() => (v.units.find((u) => u.key !== "hex") ?? v.units[0])?.key ?? "");
   const here = v.variables.filter((z) => z.units.includes(unit));
+  // the groupings (provinces, districts) a unit level can be split by, with their plural names
+  const groupsAt = (u: string) => Object.entries(v.groups).filter(([, us]) => us.includes(u)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }));
   const [x, setX] = useState<Pick>(() => ({ key: here[0]?.key ?? "", tf: "none" }));
   const [picked, setPicked] = useState(false);        // the reader chose x: a late blinded list does not move it
   const [y, setY] = useState<Pick>({ key: "", tf: "none" });
@@ -174,15 +176,15 @@ export default function ExploreView(props: {
               onKinds={props.onKinds} announce={props.announce} />}
             {!data.y && u && <CorrelogramPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }} />}
             {!data.y && u && <ByGroupPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }}
-              groups={Object.entries(v.groups).filter(([, us]) => us.includes(u.key)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />}
+              groups={groupsAt(u.key)} />}
             {!data.y && u && (data.x.min ?? -1) >= 0 && <InequalityPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }}
               weights={here.filter((z) => v.expo.includes(z.key) && z.key !== data.x.key && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))}
-              groups={Object.entries(v.groups).filter(([, us]) => us.includes(u.key)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />}
+              groups={groupsAt(u.key)} />}
           </>}
       <Correlations unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} />
       <Describe unit={unit} vars={here.filter((z) => !blinded.includes(z.key))} blinded={here.filter((z) => blinded.includes(z.key)).length} />
       <SegregationPart unit={unit} counts={here.filter((z) => z.count && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))}
-        groups={Object.entries(v.groups).filter(([, us]) => us.includes(unit)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }))} />
+        expo={v.expo} groups={groupsAt(unit)} />
     </section>
   );
 }
@@ -190,64 +192,74 @@ export default function ExploreView(props: {
 const DESC_COLS = [["n", "n"], ["missing", "Missing"], ["mean", "Mean"], ["sd", "SD"], ["min", "Min"], ["q25", "25%"],
   ["median", "Median"], ["q75", "75%"], ["max", "Max"], ["skewness", "Skewness"], ["kurtosis", "Kurtosis"]] as const;
 
-/** Every variable at the unit summarised in one table (Stata's summarize), on request, with a CSV. */
-/** How unevenly two counts (two groups' populations) are spread over the units (GET /api/explore/segregation):
- * dissimilarity, isolation, exposure and Theil's H, and D within each province or district. */
-function SegregationPart(props: { unit: string; counts: { key: string; label: string }[]; groups: { key: string; plural: string }[] }) {
+/** How unevenly two counts (two separate groups' populations) are spread over the units (GET /api/explore/segregation):
+ * dissimilarity, isolation, exposure and Theil's H, and each within each province or district. expo: the population
+ * variables, which hold any group of people, so pairing one with a group is warned against. */
+function SegregationPart(props: { unit: string; counts: { key: string; label: string }[]; expo: string[]; groups: { key: string; plural: string }[] }) {
   const [a, setA] = useState("");
   const [b, setB] = useState("");
   const [group, setGroup] = useState("");
   const [d, setD] = useState<Segregation | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ka = props.counts.some((z) => z.key === a) ? a : props.counts[0]?.key ?? "";
-  const kb = props.counts.some((z) => z.key === b) && b !== ka ? b : props.counts.find((z) => z.key !== ka)?.key ?? "";
+  // b defaults to a count that is not a population (a population holds the group, the trap the note names)
+  const others = props.counts.filter((z) => z.key !== ka);
+  const kb = others.some((z) => z.key === b) ? b : (others.find((z) => !props.expo.includes(z.key)) ?? others[0])?.key ?? "";
   const g = props.groups.some((z) => z.key === group) ? group : "";
   const want = `${props.unit}|${ka}|${kb}|${g}`;
   const shown = useRef(want);
   shown.current = want;
-  useEffect(() => { setD(null); setError(null); }, [want]);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [want]);
   if (props.counts.length < 2) return null;
   const run = () => {
     const at = want;
+    setBusy(true);
     setError(null);
     api.segregation({ unit: props.unit, a: ka, b: kb, ...(g ? { group: g } : {}) })
       .then((r) => { if (at === shown.current) setD(r); })
-      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); });
+      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
+      .finally(() => { if (at === shown.current) setBusy(false); });
   };
   const f = (v: number) => fn(v, 3);
+  const pct = (v: number) => `${fn(100 * v, 1)}%`;
+  const mixed = props.expo.includes(ka) !== props.expo.includes(kb);   // one a population, the other not
   return (
     <section className="ex-corr" aria-labelledby="ex-seg-title">
       <h4 id="ex-seg-title">How unevenly two counts are spread</h4>
+      <p className="note">The two counts must be separate groups of the same kind, such as two religions’ populations or girls’ and boys’ enrolment:
+        each unit’s total is taken as their sum, so a group paired with a population that already holds it gives wrong numbers.</p>
       <div className="ex-actions">
         <label className="visually-hidden" htmlFor="ex-seg-a">First count</label>
         <select id="ex-seg-a" value={ka} onChange={(e) => setA(e.target.value)}>
           {props.counts.map((z) => <option key={z.key} value={z.key}>{z.label}</option>)}</select>
         <label className="visually-hidden" htmlFor="ex-seg-b">Second count</label>
         <select id="ex-seg-b" value={kb} onChange={(e) => setB(e.target.value)}>
-          {props.counts.filter((z) => z.key !== ka).map((z) => <option key={z.key} value={z.key}>{z.label}</option>)}</select>
+          {others.map((z) => <option key={z.key} value={z.key}>{z.label}</option>)}</select>
         {props.groups.length > 0 && <>
           <label className="visually-hidden" htmlFor="ex-seg-g">Within</label>
           <select id="ex-seg-g" value={g} onChange={(e) => setGroup(e.target.value)}>
             <option value="">Over all the units</option>
             {props.groups.map((z) => <option key={z.key} value={z.key}>And within each of the {z.plural}</option>)}</select></>}
-        <button type="button" className="btn btn-small" onClick={run}>Measure</button>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={run}>{busy ? "Measuring…" : "Measure"}</button>
       </div>
+      {mixed && <p className="note" role="status">One of these is a population: if it holds the other group, pair that group with the rest of the population instead.</p>}
       {error && <Failure text={error} onRetry={run} />}
       {d && <>
-        <p className="note">Over {count(d.n)} {d.units}{d.missing ? ` (${count(d.missing)} lacking a count left out` : ""}{d.missing && d.empty ? "; " : d.empty ? " (" : ""}{d.empty ? `${count(d.empty)} with neither left out` : ""}{d.missing || d.empty ? ")" : ""}:
+        <p className="note">Over {count(d.n)} {d.units}{d.missing ? ` (${count(d.missing)} lacking a count left out` : ""}{d.missing && d.empty ? "; " : d.empty ? " (" : ""}{d.empty ? `${count(d.empty)} where both are 0 left out` : ""}{d.missing || d.empty ? ")" : ""}:
           the dissimilarity index D is {f(d.d)}, the share of either {d.a_label.toLowerCase()} or {d.b_label.toLowerCase()} that would have to sit in other units
-          for each unit to hold the two in the overall ratio (0 even, 1 apart; as Stata’s seg and dissim). The average unit of {d.a_label.toLowerCase()} holds
-          {" "}{fn(100 * d.isolation_a, 1)}% {d.a_label.toLowerCase()} (isolation) and {fn(100 * d.exposure_ab, 1)}% {d.b_label.toLowerCase()} (exposure);
-          the average unit of {d.b_label.toLowerCase()}, {fn(100 * d.isolation_b, 1)}% and {fn(100 * d.exposure_ba, 1)}%. Theil’s H is {f(d.h)} (the share of the
-          two counts’ mixing lost in the units). Each index depends on the units drawn: smaller units find more unevenness.</p>
+          for each unit to hold the two in the overall ratio (0 even, 1 apart; as Stata’s seg and dissim). The average one of {d.a_label.toLowerCase()} is in a unit
+          that is {pct(d.isolation_a)} {d.a_label.toLowerCase()} (isolation; {pct(d.total_a / (d.total_a + d.total_b))} if evenly spread) and {pct(d.exposure_ab)} {d.b_label.toLowerCase()} (exposure);
+          the average one of {d.b_label.toLowerCase()}, {pct(d.isolation_b)} and {pct(d.exposure_ba)}. Theil’s H is {f(d.h)}: how much less mixed the units are than
+          the whole, as a share (0 each unit mixed as the whole, 1 each holding only one of the two). Each index depends on the units drawn: smaller units find more unevenness.</p>
         {d.groups && <div className="cj-table-wrap">
           <table className="cj-table">
             <caption className="note">Within each of the {d.groups.plural}, over its {d.units}
-              {d.groups.without ? `; ${count(d.groups.without)} without both counts left out` : ""}{d.groups.no_group ? `; ${count(d.groups.no_group)} ${d.units} outside any` : ""}.</caption>
+              {d.groups.without ? `; ${count(d.groups.without)} where one of the two is 0 throughout left out` : ""}{d.groups.no_group ? `; ${count(d.groups.no_group)} ${d.units} outside any` : ""}.</caption>
             <thead><tr><th scope="col">{capitalise(d.groups.name)}</th>{["Units", "D", `Isolation of ${d.a_label.toLowerCase()}`, "Theil’s H"].map((t) => <th key={t} scope="col">{t}</th>)}</tr></thead>
             <tbody>{d.groups.rows.map((r) => (
               <tr key={r.id}><th scope="row">{r.name}</th><td className="num">{count(r.units)}</td><td className="num">{f(r.d)}</td>
-                <td className="num">{fn(100 * r.isolation_a, 1)}%</td><td className="num">{f(r.h)}</td></tr>))}</tbody>
+                <td className="num">{pct(r.isolation_a)}</td><td className="num">{f(r.h)}</td></tr>))}</tbody>
           </table>
         </div>}
       </>}
@@ -255,6 +267,7 @@ function SegregationPart(props: { unit: string; counts: { key: string; label: st
   );
 }
 
+/** Every variable at the unit summarised in one table (Stata's summarize), on request, with a CSV. */
 function Describe(props: { unit: string; vars: { key: string; label: string }[]; blinded: number }) {
   const [d, setD] = useState<Described | null>(null);
   const [busy, setBusy] = useState(false);

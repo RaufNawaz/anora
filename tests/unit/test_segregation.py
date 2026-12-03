@@ -32,14 +32,16 @@ def test_indices_match_other_forms():
     assert r["isolation_a"] + r["exposure_ab"] == pytest.approx(1) and r["units"] == 59
     assert r["isolation_b"] + r["exposure_ba"] == pytest.approx(1)
     even, apart = sg.indices([10, 20, 30], [20, 40, 60]), sg.indices([5, 0], [0, 7])
-    assert even["d"] == pytest.approx(0, abs=1e-15) and even["h"] == pytest.approx(0, abs=1e-15)
+    assert even["d"] == 0.0 and even["h"] == 0.0                     # exactly, not +-1e-16
+    big, small = sg.indices([3e300, 1e300, 2e300], [1e300, 2e300, 2e300]), sg.indices([3, 1, 2], [1, 2, 2])
+    assert big["d"] == pytest.approx(small["d"]) and big["h"] == pytest.approx(small["h"]) and big["total_a"] == 6e300
     assert (apart["d"], apart["h"], apart["isolation_a"]) == (1.0, pytest.approx(1.0), 1.0)
     assert sg.indices([0, 0], [3, 4]) is None
 
 
 def test_view_route_and_blinding(built, tmp_path):  # noqa: F811
     ctx = project_context_for(built)
-    r = sg.segregation(ctx, sp.FINE_KEY, "n_shrines", "population", sp.TOP_KEY)
+    r = sg.segregation(ctx, sp.FINE_KEY, "n_shrines", "population", sp.TOP_KEY)   # not a meaningful pair: plumbing only
     assert r["n"] + r["missing"] + r["empty"] == len(ex.column(ctx, sp.FINE_KEY, "population", "none"))
     assert 0 <= r["d"] <= 1 and len(r["groups"]["rows"]) + r["groups"]["without"] == 3
     with pytest.raises(ex.ExploreError, match="negative"):

@@ -558,10 +558,10 @@ export interface Described {
   complete: number; patterns: { missing: string[]; n: number }[]; rest: number;
 }
 /** One set of segregation indices of two counts (src/anora/analysis/segregation.py). */
-export interface SegIndices { a: number; b: number; d: number; isolation_a: number; exposure_ab: number; isolation_b: number; exposure_ba: number; h: number }
+export interface SegIndices { total_a: number; total_b: number; d: number; isolation_a: number; exposure_ab: number; isolation_b: number; exposure_ba: number; h: number }
 /** GET /api/explore/segregation: how unevenly two counts are spread over the units, overall and within each group. */
 export interface Segregation extends SegIndices {
-  unit: string; units: string; a_label: string; b_label: string; n: number; missing: number; empty: number;
+  unit: string; units: string; a: string; b: string; a_label: string; b_label: string; n: number; missing: number; empty: number;
   groups: null | { group: string; name: string; plural: string; no_group: number; without: number; rows: (SegIndices & { id: string; name: string; units: number })[] };
 }
 /** GET /api/explore/scale: Cronbach's alpha and the principal components of 2 to 30 variables (src/anora/analysis/scale.py). */

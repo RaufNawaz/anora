@@ -27,7 +27,8 @@
                                                            district level): n, mean, sd, quartiles; blinded like x.
     GET /api/explore/segregation?unit=U&a=K1&b=K2[&group=G]   how unevenly two counts spread over the units:
                                                            dissimilarity D, isolation, exposure, Theil's H (as seg),
-                                                           D within each group G; blinded like x, both counts.
+                                                           each within each group G; a and b separate groups
+                                                           (each unit's total is a + b); blinded like x, both.
     GET /api/explore/inequality?unit=U&x=K[&tf=TF][&w=K2][&group=G]   Gini, Theil T and L and CV of x across the
                                                            units, weighted by w, the Theil indices split within and
                                                            between the groups G; blinded like x, and w too.
