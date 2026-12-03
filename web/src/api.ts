@@ -515,7 +515,9 @@ export interface ByGroup {
 /** GET /api/explore/correlogram: Moran's I among pairs of units in each distance band up to each Conley cutoff. */
 export interface Correlogram {
   unit: string; units: string; key: string; tf: string; label: string; n: number; perms: number; seed: number; note: string;
-  rows: { lo: number; hi: number; pairs: number; I: number | null; p: number | null; expected?: number }[];
+  rows: { lo: number; hi: number; pairs: number; I: number | null; p: number | null; expected?: number; gamma?: number | null }[];
+  /** The variable's variance (n - 1), which the semivariance rises towards. */
+  variance?: number;
 }
 
 export interface Described {

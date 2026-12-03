@@ -218,6 +218,29 @@ def test_explore_carries_the_binned_scatter(built):
     assert ex._partial_r(np.cos(np.arange(20.0)), np.sin(np.arange(20.0)), w * 1e-9) is not None
 
 
+def test_correlogram_semivariance(built):
+    ctx = project_context_for(built)
+    r = ex.correlogram(ctx, sp.FINE_KEY, "lights", perms=99)
+    vals = ex.column(ctx, sp.FINE_KEY, "lights", "none")
+    idx = [i for i, v in enumerate(vals) if v is not None]
+    cen = ctx.geometry[sp.FINE_KEY].centroids
+    v = np.array([vals[i] for i in idx])
+    lat = np.array([cen[i][1] for i in idx])
+    lon = np.array([cen[i][0] for i in idx])
+    for row in r["rows"]:
+        sq, N = 0.0, 0
+        for a in range(len(idx)):
+            for b in range(a + 1, len(idx)):
+                dy = (lat[a] - lat[b]) * ctx.km
+                dx = (lon[a] - lon[b]) * ctx.km * math.cos((lat[a] + lat[b]) * math.pi / 360)
+                d = math.hypot(dx, dy)
+                if (d >= 0 if row["lo"] == 0 else d > row["lo"]) and d <= row["hi"]:
+                    sq, N = sq + (v[a] - v[b]) ** 2, N + 1
+        assert row["pairs"] == N
+        assert row["gamma"] == (pytest.approx(sq / (2 * N), rel=1e-9) if N else None)
+    assert r["variance"] == pytest.approx(float(np.var(v, ddof=1)))
+
+
 def test_correlogram(built):
     ctx = project_context_for(built)
     r = ex.correlogram(ctx, sp.FINE_KEY, "welfare", perms=199)

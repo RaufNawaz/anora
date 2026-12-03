@@ -262,7 +262,9 @@ def correlogram(ctx: Context, unit: str, x: str, tf: str = "none", perms: int = 
     the project's Conley cutoffs ((0, c1], (c1, c2], ...): binary weights, I = (n / S0) sum_ij w_ij z_i z_j / sum z^2,
     with a folded pseudo p from permuting the values (seed fixed). Distances in km between centroids as the Conley
     kernel measures them. Where I falls to about 0 suggests how far the dependence reaches, and so which Conley
-    cutoffs matter. Descriptive, no test of a conjecture."""
+    cutoffs matter. Each band's semivariance too, gamma = sum (v_i - v_j)^2 / (2 N) over its N pairs (Matheron's,
+    as gstat's variogram), which rises towards the variance (variance, n - 1) as the dependence runs out.
+    Descriptive, no test of a conjecture."""
     if not isinstance(perms, int) or not 99 <= perms <= 9999:
         raise ExploreError("perms: a whole number from 99 to 9999")
     vals = column(ctx, unit, x, tf)
@@ -272,12 +274,13 @@ def correlogram(ctx: Context, unit: str, x: str, tf: str = "none", perms: int = 
         raise ExploreError(f"{n} units have a value; a correlogram needs at least 4")
     rows = band_moran(ctx, unit, idx, [vals[i] for i in idx], ctx.cuts_for(unit), perms, seed)
     return {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
-            "n": n, "perms": perms, "seed": seed, "rows": rows, "note": CORRELOGRAM_NOTE}
+            "n": n, "perms": perms, "seed": seed, "rows": rows, "note": CORRELOGRAM_NOTE,
+            "variance": float(np.var([vals[i] for i in idx], ddof=1))}
 
 
 def band_moran(ctx: Context, unit: str, idx, values, cuts, perms: int = 999, seed: int = 1) -> list[dict]:
     """Moran's I of values (one per table row in idx) in each distance band (0, c1], (c1, c2], ... between the
-    rows' centroids, with a folded permutation p: the rows of correlogram(). ExploreError past MAX_CORRELOGRAM
+    rows' centroids, with a folded permutation p, and the band's semivariance (gamma): the rows of correlogram(). ExploreError past MAX_CORRELOGRAM
     units or MAX_CG_WORK."""
     n = len(idx)
     if n > MAX_CORRELOGRAM:
@@ -301,9 +304,11 @@ def band_moran(ctx: Context, unit: str, idx, values, cuts, perms: int = 999, see
     for hi in cuts:
         W = (((D >= 0) if lo == 0 else (D > lo)) & (D <= hi)).astype(np.float64)    # a shared centroid is distance 0
         S0 = float(W.sum())
-        row = {"lo": lo, "hi": hi, "pairs": int(S0 // 2), "I": None, "p": None}
+        Wz = W @ z
+        row = {"lo": lo, "hi": hi, "pairs": int(S0 // 2), "I": None, "p": None,
+               "gamma": float(z @ (W.sum(axis=1) * z) - z @ Wz) / S0 if S0 else None}
         if S0 and zz > 0:
-            I = n / S0 * float(z @ (W @ z)) / zz
+            I = n / S0 * float(z @ Wz) / zz
             sims = n / S0 * np.einsum("ip,ip->p", Z, W @ Z) / zz
             tol = 1e-12 * max(1.0, abs(I))
             ge, le = int((sims >= I - tol).sum()), int((sims <= I + tol).sum())

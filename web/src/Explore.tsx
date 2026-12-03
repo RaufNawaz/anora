@@ -279,11 +279,13 @@ function CorrelogramPart(props: { unit: string; x: Pick }) {
       {d && (
         <div className="cj-table-wrap">
           <table className="cj-table">
-            <caption className="note">{count(d.n)} {d.units}, {count(d.perms)} permutations. {d.note}</caption>
-            <thead><tr><th scope="col">Distance (km)</th><th scope="col">Pairs</th><th scope="col">Moran’s I</th><th scope="col">Pseudo p</th></tr></thead>
+            <caption className="note">{count(d.n)} {d.units}, {count(d.perms)} permutations. {d.note}{d.variance != null
+              ? ` The semivariance, half the mean squared difference between the pairs (as gstat’s variogram), rises towards the variance, ${fn(d.variance, 3)}, where the dependence runs out.` : ""}</caption>
+            <thead><tr><th scope="col">Distance (km)</th><th scope="col">Pairs</th><th scope="col">Moran’s I</th><th scope="col">Pseudo p</th><th scope="col">Semivariance</th></tr></thead>
             <tbody>{d.rows.map((b) => (
               <tr key={b.hi}><th scope="row">{b.lo.toLocaleString()}–{b.hi.toLocaleString()}</th><td className="num">{count(b.pairs)}</td>
-                <td className="num">{b.I == null ? "—" : minus(fn(b.I, 3))}</td><td className="num">{b.p == null ? "—" : fn(b.p, 3)}</td></tr>
+                <td className="num">{b.I == null ? "—" : minus(fn(b.I, 3))}</td><td className="num">{b.p == null ? "—" : fn(b.p, 3)}</td>
+                <td className="num">{b.gamma == null ? "—" : fn(b.gamma, 3)}</td></tr>
             ))}</tbody>
           </table>
         </div>
