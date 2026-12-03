@@ -417,7 +417,8 @@ class Project:
             raise Refused(str(e)) from None
 
     def describe(self, keys, *, unit: str | None = None) -> dict:
-        """Each of the variables keys at a unit: n, missing, mean, sd, min, quartiles, max (Stata's summarize).
+        """Each of the variables keys at a unit: n, missing, mean, sd, min, quartiles, max (Stata's summarize), and how
+        their gaps fall together: complete and the commonest patterns (misstable patterns).
         Refused as correlations() is for a blinded variable."""
         return self._open_keys("describe", keys, unit)
 

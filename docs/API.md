@@ -64,7 +64,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.test(statement, outcome, x, signs, ...)` or `.test(spec)` | POST /api/conjectures, run at once | analyses/log.jsonl, analyses/units/ |
 | `.explore(x, y=None, unit=, controls=())` | the Explore view: a distribution, or two variables with r, rho and a binned scatter (adjusted for controls as Cattaneo et al. 2024); no p-value; refused for an outcome the plan blinds | nothing |
 | `.by_group(x, group, unit=)` | one variable summarised within each province or district (n, mean, sd, quartiles; Stata's tabstat, by()); refused for a blinded variable | nothing |
-| `.describe(keys, unit=)` | each variable's n, missing, mean, sd, min, quartiles and max (Stata's summarize); refused for a blinded outcome | nothing |
+| `.describe(keys, unit=)` | each variable's n, missing, mean, sd, min, quartiles and max (Stata's summarize), and how the gaps fall together: the units with every variable and the 10 commonest sets missing together (misstable patterns); refused for a blinded outcome | nothing |
 | `.power(x, controls=(), unit=, fe=, alpha=0.05, power=0.8)` | the smallest association each explanatory variable of a planned OLS test could detect, in SD per SD; reads no outcome; optimistic for neighbouring units | nothing |
 | `.correlations(keys, unit=, method="pearson" or "spearman")` | Pearson's r or Spearman's rho of every pair of 2 to 30 variables, with each pair's count; no p-value; refused for a blinded outcome | nothing |
 | `.correlogram(x, unit=, perms=, seed=)` | Moran's I of one variable in each distance band up to each Conley cutoff, with a permutation p; shows how far the dependence reaches; refused for a blinded variable | nothing |

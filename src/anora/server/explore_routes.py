@@ -11,7 +11,8 @@
                                                            with its count of units; no p-value. keys is required,
                                                            so blinding can check each one.
     GET /api/explore/describe?unit=U&keys=K1,K2,...       each variable's n, missing, mean, sd, min, quartiles and
-                                                           max (Stata's summarize); keys required, as above.
+                                                           max (Stata's summarize), and how the gaps fall together
+                                                           (misstable patterns); keys required, as above.
     GET /api/power?unit=U&x=K[:TF],...[&c=K[:TF],...][&fe=G][&alpha=0.05][&power=0.8]
                                                            the minimum detectable effect of each explanatory variable
                                                            in a planned OLS test (anora.analysis.power); reads no

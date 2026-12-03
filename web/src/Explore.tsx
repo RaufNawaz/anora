@@ -234,6 +234,19 @@ function Describe(props: { unit: string; vars: { key: string; label: string }[];
           </table>
         </div>
       )}
+      {shown && shown.patterns.length > 0 && (
+        <div className="cj-table-wrap">
+          <table className="cj-table">
+            <caption className="note">How the gaps fall together (as Stata’s misstable patterns): {count(shown.complete)} {shown.units} have every
+              variable; the commonest sets missing together{shown.rest ? `, and ${count(shown.rest)} more units in rarer sets` : ""}.</caption>
+            <thead><tr><th scope="col">Missing together</th><th scope="col">Units</th></tr></thead>
+            <tbody>{shown.patterns.map((p) => (
+              <tr key={p.missing.join(",")}><th scope="row">{p.missing.map((k) => shown.rows.find((r) => r.key === k)?.label ?? k).join(", ")}</th>
+                <td className="num">{count(p.n)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }

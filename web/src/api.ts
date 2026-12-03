@@ -521,6 +521,8 @@ export interface Correlogram {
 export interface Described {
   unit: string; units: string; note: string;
   rows: { key: string; label: string; n: number; missing: number; mean?: number; sd?: number | null; min?: number; q25?: number; median?: number; q75?: number; max?: number }[];
+  /** Units with every variable; the commonest sets of variables missing together (misstable patterns); units in the rest. */
+  complete: number; patterns: { missing: string[]; n: number }[]; rest: number;
 }
 export interface CorrMatrix { unit: string; units: string; method: "pearson" | "spearman"; keys: string[]; labels: string[]; r: (number | null)[][]; n: number[][]; note: string }
 export interface ExploreBin { lo: number; hi: number; x: number; y: number; n: number }

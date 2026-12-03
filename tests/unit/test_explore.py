@@ -242,6 +242,21 @@ def test_correlogram_refuses_a_run_of_minutes(built, monkeypatch):
         ex.correlogram(project_context_for(built), sp.FINE_KEY, "welfare", perms=999)
 
 
+def test_describe_missingness_patterns(built, monkeypatch):
+    ctx = project_context_for(built)
+    keys = [k for k in ctx.variables if sp.FINE_KEY in ctx.variables[k].units][:3]
+    gaps = {keys[0]: range(5), keys[1]: range(3, 7)}           # 0-2 the first, 3-4 both, 5-6 the second
+    real = ex.column
+    monkeypatch.setattr(ex, "column", lambda c, u, k, tf: [None if i in gaps.get(k, ()) else v
+                                                           for i, v in enumerate(real(c, u, k, tf))])
+    d = ex.describe(ctx, sp.FINE_KEY, keys)
+    n = len(ctx.tables[sp.FINE_KEY])
+    assert d["complete"] == n - 7 and d["rest"] == 0
+    assert d["patterns"] == [{"missing": [keys[0]], "n": 3}, {"missing": [keys[1]], "n": 2},
+                             {"missing": [keys[0], keys[1]], "n": 2}]
+    assert [r["missing"] for r in d["rows"]] == [5, 4, 0]
+
+
 def test_describe_matches_one_variable(built):
     ctx = project_context_for(built)
     d = ex.describe(ctx, sp.FINE_KEY, ["welfare", "lights", "welfare"])

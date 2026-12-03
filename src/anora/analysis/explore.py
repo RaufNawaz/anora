@@ -319,20 +319,36 @@ CORRELOGRAM_NOTE = ("Moran's I among pairs of units in each distance band (binar
 
 
 MAX_DESCRIBE = 500
+MAX_PATTERNS = 10                                      # the commonest missingness patterns listed
 
 
 def describe(ctx: Context, unit: str, keys: list[str]) -> dict:
     """Every named variable's summary at a unit, untransformed (Stata's summarize, detail-lite): n, missing, mean,
-    sd, min, quartiles, max. No histogram and no p-value. 1 to MAX_DESCRIBE distinct variables."""
+    sd, min, quartiles, max. No histogram and no p-value. 1 to MAX_DESCRIBE distinct variables. With them, how the
+    gaps fall together (Stata's misstable patterns, R's mice::md.pattern): complete, the units with every variable,
+    and patterns, the MAX_PATTERNS commonest sets of variables missing together ({missing: [keys], n}, the most units
+    first; the complete pattern left out), and how many units the rest hold."""
     keys = list(dict.fromkeys(keys))
     if not 1 <= len(keys) <= MAX_DESCRIBE:
         raise ExploreError(f"name 1 to {MAX_DESCRIBE} variables")
-    rows = []
+    rows, gaps = [], {}
     for k in keys:
-        s = summary(column(ctx, unit, k, "none"))
+        col = column(ctx, unit, k, "none")
+        s = summary(col)
         s.pop("bins")
         rows.append({"key": k, "label": ctx.variables[k].label, **s})
-    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "rows": rows, "note": NOTE}
+        if s["missing"]:
+            gaps[k] = [x is None for x in col]
+    n = len(ctx.tables[unit])
+    by: dict[tuple, int] = {}
+    for i in range(n):
+        p = tuple(k for k, g in gaps.items() if g[i])
+        by[p] = by.get(p, 0) + 1
+    complete = by.pop((), 0)
+    top = sorted(by.items(), key=lambda kv: (-kv[1], len(kv[0]), kv[0]))
+    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "rows": rows, "note": NOTE, "complete": complete,
+            "patterns": [{"missing": list(p), "n": c} for p, c in top[:MAX_PATTERNS]],
+            "rest": sum(c for _, c in top[MAX_PATTERNS:])}
 
 
 def lisa(ctx: Context, unit: str, x: str, tf: str = "none", weights: str = "contig", k: int = 6, perms: int = 999,
