@@ -752,8 +752,13 @@ class Project:
         index) instrumented by z (variable keys, a list or a comma-joined string): 2SLS beside OLS, the first stage's
         F, the endogeneity test, Sargan's when overidentified (GET /api/analyses/{id}/iv)."""
         from anora.analysis import more
+        from anora.analysis import prereg as pr
         zs = [k for k in z.split(",") if k] if isinstance(z, str) else [str(k) for k in z]
         e, ctx = self._open(id_)
+        blinded = set(pr.state(self.folder)["blinded"])
+        hit = sorted(set(zs) & blinded) or (["a composite"] if blinded and "composite" in zs else [])
+        if hit:
+            raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
         try:
             return more.iv_of(ctx, e, int(x), zs)
         except ValueError as err:

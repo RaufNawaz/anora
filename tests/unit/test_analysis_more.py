@@ -146,8 +146,17 @@ def test_lm_tests_for_spatial_dependence(client):
     hu = c.get(f"/api/analyses/{i}/huber").json()
     assert len(hu["terms"]) == 2 and 0 <= hu["down"] <= hu["n"] and len(hu["low"]) <= 5
     assert all(a["w"] <= b["w"] < 1 for a, b in zip(hu["low"], hu["low"][1:], strict=False))
+    r = c.post("/api/conjectures", headers=W, json=sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[]))
+    j = wait(c, r.json()["job"])["result"]["id"]
     body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
+    # an instrument is named by the query, not the test: a blinded outcome cannot come in that way
+    assert c.get(f"/api/analyses/{j}/iv?x=0&z=lights").status_code == 200
+    assert c.get(f"/api/analyses/{j}/iv?x=0&z=lights,welfare").status_code == 403
+    assert c.get(f"/api/analyses/{j}/iv?x=0&z=composite").status_code == 403
+    from anora.api import Refused, open_project
+    with pytest.raises(Refused, match="welfare is blinded"):
+        open_project(root).iv(j, 0, "welfare")
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr", "joint",
                  "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code"):

@@ -103,7 +103,12 @@ class Blind:
                                                                    "dispersion", "correlogram", "dominance", "regimes", "lincom", "joint", "interaction", "iv", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code", "quantile", "residual-lisa", "gwr"):
             key = parse_id(parts[2])
             e = next((x for x in read_log(self.root) if x.get("id") == key), None)
-            hit = None if e is None else sorted(_keys(e["spec"]) & blinded)
+            asked = set() if e is None else _keys(e["spec"])
+            if parts[3] == "iv":                       # the instruments are named by the query, not the test
+                asked |= {k for k in (query or {}).get("z", "").split(",") if k}
+                if blinded and "composite" in asked:
+                    return msg.format("a composite (it may hold one)")
+            hit = sorted(asked & blinded)
             return msg.format(", ".join(hit)) if hit else None
         if body is not None:
             hit = sorted(_keys(body) & blinded)
