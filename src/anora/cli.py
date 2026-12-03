@@ -904,7 +904,7 @@ CHECKS = {
     "dominance": "Shapley shares of R² and beta coefficients", "sensitivity": "omitted-variable bounds",
     "residual-correlogram": "Moran's I of the residuals by distance band (perms=)",
     "residual-lisa": "local Moran clusters of the residuals (perms=)", "regimes": "Chow tests across regimes (group=, vc=)",
-    "mixed": "a random intercept by group: ICC and LR test (group=, method=reml or ml, vc=model or robust)",
+    "mixed": "a random intercept by group: ICC and LR test (group=, method=reml or ml, vc=model or robust, x= for a random slope)",
     "avplot": "added-variable plot (x=)", "predictive": "out-of-sample R² with and without x: leave one out, leave each group out (group=)", "dfbeta": "DFBETAS: units that move x's coefficient most (x=)", "wildboot": "wild cluster bootstrap p (x=, B=, seed=)",
     "permutation": "Freedman-Lane permutation p (x=, B=, seed=, within=province)",
     "predictions": "predicted outcome across x (x=, points=)", "gwr": "geographically weighted regression",

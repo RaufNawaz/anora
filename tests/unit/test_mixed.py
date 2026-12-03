@@ -53,3 +53,37 @@ def test_mixed_robust_matches_stata(case):
     assert [*r["se"][1:], r["se"][0]] == pytest.approx(st["se"][:3], rel=1e-5)
     with pytest.raises(ValueError, match="maximum likelihood"):
         fit_mixed(c["y"], c["X"], c["g"], robust=True)
+
+
+SLOPE = [c for c in CASES if "ml_slope" in c]
+
+
+@pytest.mark.parametrize("case", range(len(SLOPE)))
+@pytest.mark.parametrize("m", ["ml", "reml"])
+def test_mixed_slope_matches_stata(case, m):
+    """Stata's mixed y x1 x2 || g: x1, cov(unstructured): the log likelihood (never lower but for rounding), b, its
+    standard errors, the slope's sd, the correlation and each group's slope (predict, reffects) to Stata's
+    convergence; the LR test against the random intercept as lrtest's, from the two log likelihoods. Case a has the
+    correlation at 1, where Stata's search stops about 1e-5 short."""
+    from anora.stats.mixed import fit_mixed_slope
+    c = SLOPE[case]
+    st = c[f"{m}_slope"]
+    tol = 1e-3 if c["name"] == "a" else 1e-5
+    r = fit_mixed_slope(c["y"], c["X"], 1, c["g"], reml=m == "reml")
+    assert r["ll"] >= st["ll"] - 1e-12 * abs(st["ll"]) and r["ll"] == pytest.approx(st["ll"], abs=1e-6)
+    assert [*r["b"][1:], r["b"][0]] == pytest.approx(st["b"][:3], rel=tol, abs=1e-6)
+    assert [*r["se"][1:], r["se"][0]] == pytest.approx(np.sqrt(st["var"][:3]), rel=tol)
+    assert [r["sd_u1"], r["sd_u0"], r["sd_e"]] == pytest.approx(np.exp([st["b"][3], st["b"][4], st["b"][6]]), rel=tol)
+    assert r["corr"] == pytest.approx(np.tanh(st["b"][5]), abs=tol)
+    assert r["slopes"] == pytest.approx((st["b"][0] + np.array(st["u1"])).tolist(), rel=tol, abs=1e-6)
+    assert r["lr"] == pytest.approx(2 * (st["ll"] - c[m]["ll"]), rel=tol, abs=1e-6)
+    assert r["ll_ri"] == pytest.approx(c[m]["ll"], abs=1e-6)
+
+
+def test_mixed_slope_refusals():
+    from anora.stats.mixed import fit_mixed_slope
+    c = SLOPE[0]
+    with pytest.raises(ValueError, match="other than the constant"):
+        fit_mixed_slope(c["y"], c["X"], 0, c["g"])
+    with pytest.raises(ValueError, match="three groups"):
+        fit_mixed_slope(c["y"], c["X"], 1, ["a", "b"] * (len(c["y"]) // 2) + ["a"] * (len(c["y"]) % 2))

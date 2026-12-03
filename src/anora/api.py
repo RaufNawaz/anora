@@ -587,13 +587,13 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
-    def mixed(self, id_: int | str, group: str, method: str = "reml", vc: str = "model") -> dict:
+    def mixed(self, id_: int | str, group: str, method: str = "reml", vc: str = "model", x: int | None = None) -> dict:
         """An OLS test with a random intercept by province or district (Stata's mixed, REML or ML): the share of the
-        unexplained variance between groups (ICC) and its LR test; vc="robust" clusters b's errors by group, ML only
-        (GET /api/analyses/{id}/mixed)."""
+        unexplained variance between groups (ICC) and its LR test; vc="robust" clusters b's errors by group, ML only;
+        x: that explanatory variable's slope random too, with each group's slope (GET /api/analyses/{id}/mixed)."""
         from anora.analysis import more
         try:
-            return more.mixed_of(*reversed(self._open(id_)), group, method, vc)
+            return more.mixed_of(*reversed(self._open(id_)), group, method, vc, x)
         except ValueError as err:
             raise Refused(str(err)) from None
 

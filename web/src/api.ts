@@ -353,8 +353,8 @@ export const api = {
   diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
   dispersion: (id: TestId) => get<Dispersion>(`/api/analyses/${id}/dispersion`),
   dominance: (id: TestId) => get<Dominance>(`/api/analyses/${id}/dominance`),
-  mixed: (id: TestId, group: string, method: "reml" | "ml", vc: "model" | "robust") =>
-    get<Mixed>(`/api/analyses/${id}/mixed?group=${encodeURIComponent(group)}&method=${method}&vc=${vc}`),
+  mixed: (id: TestId, group: string, method: "reml" | "ml", vc: "model" | "robust", x: number | null) =>
+    get<Mixed>(`/api/analyses/${id}/mixed?group=${encodeURIComponent(group)}&method=${method}&vc=${vc}${x === null ? "" : `&x=${x}`}`),
   regimes: (id: TestId, group: string, vc: "classical" | "white") =>
     get<Regimes>(`/api/analyses/${id}/regimes?group=${encodeURIComponent(group)}&vc=${vc}`),
   gwr: (id: TestId) => get<Gwr>(`/api/analyses/${id}/gwr`),
@@ -756,6 +756,10 @@ export interface Mixed {
   terms: { key: string; tf: string; role: "const" | "x" | "c"; b: number; se: number; p: number; b_ols: number }[];
   sd_u: number; sd_e: number; icc: number; ll: number; ll_ols: number; lr: number; p_lr: number; n_groups: number;
   sizes: [number, number, number];
+  /** With x: that variable's slope random too (cov(unstructured)), each group's slope, the LR test against the
+   * random intercept alone (conservative, as Stata's lrtest). */
+  slope: { x: number; terms: { b: number; se: number; p: number }[]; sd_u0: number; sd_u1: number; corr: number | null;
+    sd_e: number; ll: number; lr: number; p_lr: number; groups: { id: string; name: string; slope: number }[] } | { error: string } | null;
 }
 /** GET /api/analyses/{id}/regimes: the OLS test with every coefficient free across groups, and Chow's tests. */
 export interface Regimes {

@@ -517,20 +517,27 @@ def regimes_of(ctx: Context, e: dict, group: str, vc: str = "classical") -> dict
                         for i, n, b in zip(r["labels"], r["n_by"], r["b"], strict=True)], "lag": lag, "error": err}
 
 
-def mixed_of(ctx: Context, e: dict, group: str, method: str = "reml", vc: str = "model") -> dict:
+def mixed_of(ctx: Context, e: dict, group: str, method: str = "reml", vc: str = "model", x: int | None = None) -> dict:
     """An OLS test refitted with a random intercept by province or district (anora.stats.mixed: Stata's mixed y x ||
     group:, lme4's (1 | group)), by REML or ML: how much of what the variables leave unexplained lies between the
     groups (sd_u, sd_e, ICC) and the LR test that none does, with b and its model-based standard errors beside OLS's
     on the same units. The test's fixed effects are left out (the random intercept takes their place) and units in
     no group dropped, as regimes_of. vc "robust": b's standard errors clustered by group (Stata's vce(robust); ML
-    only). ValueError for a Poisson test, a grouping the unit cannot take, a bad method or vc, robust with REML, or
-    fewer than 2 groups."""
-    from anora.stats.mixed import fit_mixed
+    only). x: the index of an explanatory variable whose slope may differ by group too (fit_mixed_slope; Stata's
+    || group: x, cov(unstructured)): slope = {x, terms' b, se and p, sd_u0, sd_u1, corr, sd_e, ll, lr and p_lr
+    against the random intercept alone (conservative, as lrtest), groups: [{id, name, slope}]} or {error}. ValueError
+    for a Poisson test, a grouping the unit cannot take, a bad method, vc or x, robust with REML or with x, or fewer
+    than 2 groups."""
+    from anora.stats.mixed import fit_mixed, fit_mixed_slope
     s = e["spec"]
     if method not in ("reml", "ml"):
         raise ValueError("method: reml or ml")
     if vc not in ("model", "robust"):
         raise ValueError("vc: model or robust")
+    if x is not None and not 0 <= x < len(s["x"]):
+        raise ValueError(f"x: one of the test's explanatory variables, numbered 0 to {len(s['x']) - 1}")
+    if x is not None and vc == "robust":
+        raise ValueError("the random slope's standard errors are model-based only; choose vc model")
     if s["model"] != "ols":
         raise ValueError("the random-intercept model is for OLS; this test is Poisson")
     if group not in ctx.groups or s["unit"] not in ctx.groups[group]:
@@ -544,7 +551,18 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str = "reml", vc: str = 
     yk, Xk = np.asarray(d["y"], dtype=np.float64)[keep], X[keep]
     r = fit_mixed(yk, Xk, [x for x in g if x], reml=method == "reml", robust=vc == "robust")
     ols = np.linalg.lstsq(Xk, yk, rcond=None)[0]
-    return {"id": e["id"], "unit": s["unit"], "n": int(keep.sum()), "no_group": int((~keep).sum()),
+    slope = None
+    if x is not None:                                  # the slope may fail (fewer than 3 groups) while the intercept fits
+        try:
+            rs = fit_mixed_slope(yk, Xk, 1 + x, [v for v in g if v], reml=method == "reml")
+            tab = ctx.tables.get(group)
+            names = dict(zip(tab.ids, tab.names, strict=True)) if tab is not None else {}
+            slope = {"x": x, "terms": [{"b": rs["b"][j], "se": rs["se"][j], "p": rs["p"][j]} for j in range(len(rs["b"]))],
+                     **{k_: rs[k_] for k_ in ("sd_u0", "sd_u1", "corr", "sd_e", "ll", "lr", "p_lr")},
+                     "groups": [{"id": i, "name": names.get(i, i), "slope": v} for i, v in zip(rs["labels"], rs["slopes"], strict=True)]}
+        except ValueError as err:
+            slope = {"error": str(err)}
+    return {"id": e["id"], "unit": s["unit"], "n": int(keep.sum()), "no_group": int((~keep).sum()), "slope": slope,
             "fe": bool(d.get("nFe")), "group": group, "plural": ctx.group_label(group, True), "method": method,
             "vc": vc, "terms": [{**t, "b": r["b"][j], "se": r["se"][j], "p": r["p"][j], "b_ols": float(ols[j])}
                       for j, t in enumerate([{"key": "_cons", "tf": "none", "role": "const"}, *terms])],

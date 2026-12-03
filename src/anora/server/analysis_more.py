@@ -70,12 +70,13 @@
                                          tests (spreg's OLS_Regimes; its fixed effects left out); lag and error the
                                          same in the spatial lag and error models ({rho or lam, joint, cols, b} or
                                          {error}); 409 for Poisson
-    GET  /api/analyses/{id}/mixed?group=province&method=reml&vc=model
+    GET  /api/analyses/{id}/mixed?group=province&method=reml&vc=model&x=0
                                          {id, unit, n, no_group, fe, group, plural, method, vc, terms: [{key, tf, role,
-                                         b, se, p, b_ols}], sd_u, sd_e, icc, ll, ll_ols, lr, p_lr, n_groups, sizes}:
+                                         b, se, p, b_ols}], sd_u, sd_e, icc, ll, ll_ols, lr, p_lr, n_groups, sizes, slope}:
                                          the OLS test with a random intercept by group (Stata's mixed, REML or ML;
                                          its fixed effects left out; vc=robust clusters b's errors by group, ML only);
-                                         409 for Poisson or REML with vc=robust
+                                         x: x's slope random too (slope: {terms, sd_u0, sd_u1, corr, lr, p_lr, groups:
+                                         [{id, name, slope}]} or {error}); 409 for Poisson, REML or x with vc=robust
     GET  /api/analyses/{id}/dispersion   {id, unit, n, k, df, fe, se, pearson, deviance: {stat, df, ratio, p},
                                          nb1: {dispersion, z, p}, nb2: {alpha, z, p}, ic}: overdispersion checks of
                                          a Poisson test (Stata's estat gof, AER::dispersiontest); 409 for OLS
@@ -284,12 +285,12 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         return refit(id_, e, ctx, more.regimes_of, group, vc)
 
     @app.get("/api/analyses/{id_}/mixed")
-    def mixed(id_: str, group: str, method: str = "reml", vc: str = "model"):
+    def mixed(id_: str, group: str, method: str = "reml", vc: str = "model", x: int | None = None):
         """The OLS test with a random intercept by group."""
         if method not in ("reml", "ml") or vc not in ("model", "robust"):
             raise HTTPException(422, detail="method: reml or ml; vc: model or robust")
         e, ctx = current(id_)
-        return refit(id_, e, ctx, more.mixed_of, group, method, vc)
+        return refit(id_, e, ctx, more.mixed_of, group, method, vc, x)
 
     @app.get("/api/analyses/{id_}/dispersion")
     def dispersion(id_: str):

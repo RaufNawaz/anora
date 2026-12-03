@@ -392,6 +392,17 @@ def test_mixed_of_a_test(built):
     assert [t["se"] for t in d["terms"]] == fit_mixed(yk, X[keep], gk, reml=False, robust=True)["se"] and d["vc"] == "robust"
     with pytest.raises(ValueError, match="maximum likelihood"):
         more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY, "reml", "robust")
+    # a random slope on the first explanatory variable: fit_mixed_slope's (checked against Stata in test_mixed)
+    from anora.stats.mixed import fit_mixed_slope
+    d = more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY, "reml", "model", 0)
+    rs = fit_mixed_slope(yk, X[keep], 1, gk)
+    sl = d["slope"]
+    assert [z["slope"] for z in sl["groups"]] == rs["slopes"] and sl["lr"] == rs["lr"] and len(sl["groups"]) == 3
+    assert more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY)["slope"] is None
+    with pytest.raises(ValueError, match="model-based only"):
+        more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY, "ml", "robust", 0)
+    with pytest.raises(ValueError, match="numbered 0 to"):
+        more.mixed_of(ctx, {"id": "m", "spec": s}, sp.TOP_KEY, x=9)
     with pytest.raises(ValueError, match="no hex groups"):
         more.mixed_of(ctx, {"id": "m", "spec": s}, "hex")
     with pytest.raises(ValueError, match="reml or ml"):

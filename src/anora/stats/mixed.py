@@ -7,12 +7,13 @@ variance that lies between groups. LR test against OLS: chibar2(01), half chi2(1
 Stata's "LR test vs. linear model" (by REML, both likelihoods REML, as Stata). robust: b's covariance clustered by
 group, as Stata's vce(robust) (ML only, as Stata): G / (G - 1) A^-1 (sum over groups of s_g s_g') A^-1, A = X' V^-1 X
 and s_g = X_g' V_g^-1 r_g the group's score in b (Stata's observed information keeps b's block apart from the
-variances', which is why this closed form is its fixed-effect block).
+variances', which is why this closed form is its fixed-effect block). fit_mixed_slope: a random slope too, on one
+variable, the two random effects' covariance unstructured, with each group's slope.
 """
 from __future__ import annotations
 
 import numpy as np
-from scipy.optimize import minimize_scalar
+from scipy.optimize import minimize, minimize_scalar
 from scipy.stats import chi2, norm
 
 
@@ -85,3 +86,73 @@ def fit_mixed(y, X, groups, reml: bool = True, robust: bool = False) -> dict:
             "sd_u": float(np.sqrt(t * s2)), "sd_e": float(np.sqrt(s2)), "icc": t / (1 + t),
             "ll": -dev / 2, "ll_ols": -dev0 / 2, "lr": lr, "p_lr": float(0.5 * chi2.sf(lr, 1)) if lr > 0 else 1.0,
             "n_groups": G, "sizes": [int(sizes.min()), float(sizes.mean()), int(sizes.max())], "reml": reml, "robust": robust}
+
+
+def _sums(X, Z, y, g, G):
+    """Each group's Z'Z, Z'X and Z'y (G x q x q, G x q x p, G x q): all the slope model needs of the data."""
+    q, p = Z.shape[1], X.shape[1]
+    ZZ, ZX, Zy = np.zeros((G, q, q)), np.zeros((G, q, p)), np.zeros((G, q))
+    np.add.at(ZZ, g, Z[:, :, None] * Z[:, None, :])
+    np.add.at(ZX, g, Z[:, :, None] * X[:, None, :])
+    np.add.at(Zy, g, Z * y[:, None])
+    return ZZ, ZX, Zy
+
+
+def _profile_slope(theta, X, y, S, reml: bool):
+    """-2 log likelihood (REML or ML) with the random effects' covariance s_e² L L', L lower-triangular from theta (as
+    lme4), b and s_e² profiled out: V_g / s_e² = I + Z_g L L' Z_g' handled through M_g = I + L' Z_g'Z_g L (q x q)."""
+    n, p = X.shape
+    ZZ, ZX, Zy = S
+    q = ZZ.shape[1]
+    L = np.zeros((q, q))
+    L[np.tril_indices(q)] = theta
+    M = np.eye(q) + L.T @ ZZ @ L                       # G x q x q
+    Mc = np.linalg.cholesky(M)
+    U = np.linalg.solve(Mc, np.concatenate([L.T @ ZX, L.T @ Zy[:, :, None]], axis=2))
+    W = np.column_stack([X, y])
+    C = W.T @ W - np.einsum("gqi,gqj->ij", U, U)      # [X y]' V^-1 [X y] * s_e²
+    A, c = C[:p, :p], C[:p, p]
+    b = np.linalg.solve(A, c)
+    m = n - p if reml else n
+    s2 = float(C[p, p] - b @ c) / m
+    dev = m * (1 + np.log(2 * np.pi * s2)) + 2 * np.log(np.diagonal(Mc, axis1=1, axis2=2)).sum()
+    if reml:
+        dev += np.linalg.slogdet(A)[1]
+    return dev, b, s2, A, L, M
+
+
+def fit_mixed_slope(y, X, j: int, groups, reml: bool = True) -> dict:
+    """A random intercept and a random slope on X's column j (1 <= j < p) by group, their covariance unstructured,
+    as Stata's mixed y x || group: x_j, cov(unstructured) and lme4's (1 + x_j | group). (RE)ML profiled over the 3
+    parameters of L (lme4's theta) by L-BFGS-B. Returns {b, se, z, p, sd_u0, sd_u1, corr, sd_e, ll, ll_ri, lr, p_lr,
+    slopes: each group's b_j + u_1g (the BLUP, Stata's predict, reffects), labels}. lr: twice the gain in log
+    likelihood over the random intercept alone (fit_mixed), p from chi2(2), conservative (the variances are at
+    least 0), as Stata's lrtest. ValueError for fewer than 3 groups, a bad j, or a rank-deficient X."""
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    p = X.shape[1]
+    if not 1 <= j < p:
+        raise ValueError(f"j: a column of X other than the constant, 1 to {p - 1}")
+    ri = fit_mixed(y, X, groups, reml=reml)            # its refusals first (one group, collinear X)
+    labels, g = np.unique(np.asarray(groups), return_inverse=True)
+    G = len(labels)
+    if G < 3:
+        raise ValueError("a random slope needs at least three groups")
+    S = _sums(X, X[:, [0, j]], y, g, G)
+    f = lambda th: _profile_slope(th, X, y, S, reml)[0]
+    bounds = [(0, None), (None, None), (0, None)]      # L's diagonal >= 0
+    t0 = ri["sd_u"] / ri["sd_e"]                       # start from the random intercept's fit, and from a slope too
+    best = min((minimize(f, s0, method="L-BFGS-B", bounds=bounds, options={"ftol": 1e-15, "gtol": 1e-10, "maxiter": 2000})
+                for s0 in ([t0, 0.0, 0.1], [max(t0, 0.3), 0.0, 0.3])), key=lambda r: r.fun)
+    dev, b, s2, A, L, M = _profile_slope(best.x, X, y, S, reml)
+    Sig = s2 * L @ L.T
+    se = np.sqrt(np.diag(s2 * np.linalg.inv(A)))
+    z = b / se
+    _, ZX, Zy = S
+    u = L @ np.linalg.solve(M, (L.T @ (Zy - ZX @ b)[:, :, None]))[:, :, 0].T   # q x G: L M_g^-1 L' Z_g'(y_g - X_g b)
+    sd0, sd1 = np.sqrt(np.diag(Sig))
+    lr = max(ri["ll"] * -2 - dev, 0.0)
+    return {"b": b.tolist(), "se": se.tolist(), "z": z.tolist(), "p": (2 * norm.sf(np.abs(z))).tolist(),
+            "sd_u0": float(sd0), "sd_u1": float(sd1), "corr": float(Sig[0, 1] / (sd0 * sd1)) if sd0 * sd1 > 0 else None,
+            "sd_e": float(np.sqrt(s2)), "ll": -dev / 2, "ll_ri": ri["ll"], "lr": lr, "p_lr": float(chi2.sf(lr, 2)),
+            "labels": labels.tolist(), "slopes": (b[j] + u[1]).tolist(), "reml": reml}
