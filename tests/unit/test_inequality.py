@@ -36,6 +36,11 @@ def test_measures_match_definitions_and_integer_weights_match_repeated_units():
             assert got["theil_l"] == pytest.approx(want["theil_l"], rel=1e-12)
     assert iq.measures([5, 5, 5], [1, 2, 3])["gini"] == pytest.approx(0, abs=1e-15)
     assert iq.measures([0, 0, 0, 1], [1, 1, 1, 1])["gini"] == pytest.approx(0.75)   # one of n holds it all: (n-1)/n
+    assert iq.measures([0.1] * 7, range(1, 8)) | {"n": 0, "mean": 0} == {"n": 0, "mean": 0, "gini": 0.0, "theil_t": 0.0,
+                                                                         "theil_l": 0.0, "cv": 0.0}   # not +-1e-16
+    assert iq.measures([0, 0], [1, 1])["gini"] is None                 # a group of 0s: only T (0) defined, no NaN
+    big, small = iq.measures([1e200, 3e200, 7e200], [1, 2, 1]), iq.measures([1, 3, 7], [1, 2, 1])
+    assert big["cv"] == pytest.approx(small["cv"]) and big["gini"] == pytest.approx(small["gini"])
 
 
 def test_view_and_exact_theil_split(built):  # noqa: F811

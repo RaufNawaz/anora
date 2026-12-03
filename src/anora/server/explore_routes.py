@@ -22,6 +22,9 @@
                                                            blinded like x in /api/explore.
     GET /api/explore/bygroup?unit=U&x=K&group=G[&tf=TF]   x summarised within each group G (a province or
                                                            district level): n, mean, sd, quartiles; blinded like x.
+    GET /api/explore/inequality?unit=U&x=K[&tf=TF][&w=K2][&group=G]   Gini, Theil T and L and CV of x across the
+                                                           units, weighted by w, the Theil indices split within and
+                                                           between the groups G; blinded like x, and w too.
     GET /api/lisa?unit=U&x=K[&tf=TF][&weights=contig|knn][&k=6][&perms=999][&seed=1][&alpha=0.05][&adjust=fdr]
         [&stat=moran|gi|geary|join|match|losh][&y=K2&ty=TF][&per=POP]         local Moran's I (bivariate with y, or the multivariate local Geary c of x and y with stat=geary; of an EB rate with per) or Gi* hot spots (anora.analysis.explore.lisa);
                                                            422 and 403 as above.

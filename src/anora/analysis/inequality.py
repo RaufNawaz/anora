@@ -1,6 +1,7 @@
-"""How unequal one variable is across the units (Stata's ineqdeco, R's ineq): the Gini coefficient, Theil's T
-(GE(1)), the mean log deviation (Theil's L, GE(0)) and the coefficient of variation, each unit weighted by a variable
-such as population when one is given (as ineqdeco [aweight=]), and with a grouping, both Theil indices split exactly
+"""How unequal one variable is across the units (Stata's ineqdec0, which keeps 0s, as ineqdeco does without them;
+R's ineq): the Gini coefficient, Theil's T (GE(1)), the mean log deviation (Theil's L, GE(0)) and the coefficient of
+variation, each unit weighted by a variable such as population when one is given (as [aweight=]: a weight of 0 leaves
+the unit out, as Stata does), and with a grouping, both Theil indices split exactly
 into the inequality within the groups and between their means (Shorrocks 1980). Descriptive, like explore(): no
 p-values.
 
@@ -17,47 +18,53 @@ from __future__ import annotations
 
 import numpy as np
 
+from anora.analysis.bygroup import MAX_GROUPS, group_names
 from anora.analysis.explore import ExploreError, column
 from anora.stats.context import Context
 
-MAX_GROUPS = 200
-
 
 def measures(y, w) -> dict:
-    """{n, mean, gini, theil_t, theil_l, cv} of values y >= 0 with weights w > 0 (theil_l None with a 0)."""
+    """{n, mean, gini, theil_t, theil_l, cv} of values y >= 0 with weights w > 0 (theil_l None with a 0). Values all
+    equal: exactly 0 (not rounding noise of either sign), and with all 0 only theil_t (0) defined."""
     y, w = np.asarray(y, dtype=np.float64), np.asarray(w, dtype=np.float64)
     W = w.sum()
     mu = float(w @ y / W)
+    if np.ptp(y) == 0:
+        z = 0.0 if y[0] > 0 else None
+        return {"n": len(y), "mean": mu, "gini": z, "theil_t": 0.0, "theil_l": z, "cv": z}
+    y = y / y.max()                                    # every measure is scale-free; this keeps (y - mu)^2 finite
+    m = float(w @ y / W)
     o = np.argsort(y, kind="stable")
     ys, ws = y[o], w[o]
-    F = (np.cumsum(ws) - ws / 2) / W                   # each unit's midpoint in the weight distribution
-    gini = float(2 * (ws @ ((ys - mu) * (F - ws @ F / W))) / W / mu)
-    r = y / mu
+    F = (np.cumsum(ws) - ws / 2) / W                   # each unit's midpoint in the weight distribution (mean 1/2)
+    gini = float(2 * (ws @ ((ys - m) * (F - 0.5))) / W / m)
+    r = y / m
     with np.errstate(divide="ignore", invalid="ignore"):
         t = float(w @ np.where(r > 0, r * np.log(r), 0.0) / W)
         ell = float(w @ np.log(1 / r) / W) if (y > 0).all() else None
-    cv = float(np.sqrt(w @ (y - mu) ** 2 / W) / mu)
+    cv = float(np.sqrt(w @ (y - m) ** 2 / W) / m)
     return {"n": len(y), "mean": mu, "gini": gini, "theil_t": t, "theil_l": ell, "cv": cv}
 
 
 def inequality(ctx: Context, unit: str, x: str, tf: str = "none", weight: str | None = None,
                group: str | None = None) -> dict:
     """{unit, units, key, tf, label, weight, weight_label, n, missing, zeros, mean, gini, theil_t, theil_l, cv, groups}
-    over the units with a value (and a weight above 0). groups (with a grouping): {name, plural, no_group, rows:
-    [{id, name, measures..., pop_share, value_share}], within_t, between_t, within_l, between_l} (the L parts None
-    with a 0). ExploreError for a negative value, no unit left, a weight that is not above 0, or a grouping the unit
-    cannot take or over MAX_GROUPS groups."""
+    over the units with a value (and a weight above 0; one of 0 counts in missing). groups (with a grouping): {group,
+    name, plural, no_group, total (measures() over the units in a group), rows: [{id, name, measures..., pop_share,
+    value_share}], within_t, between_t, within_l, between_l} (the L parts None with a 0). ExploreError for a negative
+    value or weight, no unit left, every value 0 (overall or inside the groups), no unit in a group, or a grouping
+    the unit cannot take or over MAX_GROUPS groups."""
     vals = column(ctx, unit, x, tf)
     ws = column(ctx, unit, weight, "none") if weight else [1.0] * len(vals)
-    keep = [i for i, (v, w) in enumerate(zip(vals, ws, strict=True)) if v is not None and w is not None]
+    keep = [i for i, (v, w) in enumerate(zip(vals, ws, strict=True)) if v is not None and w]
     if not keep:
         raise ExploreError("no unit has a value" + (" and a weight" if weight else ""))
     y = np.array([vals[i] for i in keep], dtype=np.float64)
     w = np.array([ws[i] for i in keep], dtype=np.float64)
     if (y < 0).any():
         raise ExploreError("inequality measures are of a quantity that is 0 or above; this one has negative values")
-    if (w <= 0).any():
-        raise ExploreError("a weight must be above 0 in every unit")
+    if (w < 0).any():
+        raise ExploreError("a weight must be 0 or above in every unit")
     if y.max() == 0:
         raise ExploreError("every value is 0")
     out = {"unit": unit, "units": ctx.unitn.get(unit, unit), "key": x, "tf": tf, "label": ctx.variables[x].label,
@@ -65,10 +72,7 @@ def inequality(ctx: Context, unit: str, x: str, tf: str = "none", weight: str | 
            "missing": len(vals) - len(keep), "zeros": int((y == 0).sum()), **measures(y, w), "groups": None}
     if group is None:
         return out
-    if group not in ctx.groups or unit not in ctx.groups[group]:
-        allowed = [g for g, us in ctx.groups.items() if unit in us]
-        raise ExploreError(f"no {group} groups at the {ctx.unitn.get(unit, unit)}; "
-                           f"the groupings here are {', '.join(allowed) or 'none'}")
+    names = group_names(ctx, unit, group)
     gid = ctx.group_of(group, unit)
     g = np.array([gid[i] or "" for i in keep], dtype=object)
     inside = g != ""                                   # a unit outside every group is counted, not silently split
@@ -76,9 +80,10 @@ def inequality(ctx: Context, unit: str, x: str, tf: str = "none", weight: str | 
     if len(labels) > MAX_GROUPS:
         raise ExploreError(f"{len(labels):,} {ctx.group_label(group, True)}: a split here is limited to {MAX_GROUPS}")
     yg, wg, gg = y[inside], w[inside], g[inside]
+    if not len(yg) or yg.max() == 0:
+        raise ExploreError(f"every value inside the {ctx.group_label(group, True)} is 0" if len(yg)
+                           else f"no unit with a value lies in a {ctx.group_label(group)}")
     W, mu = wg.sum(), float(wg @ yg / wg.sum())
-    tab = ctx.tables.get(group)
-    names = dict(zip(tab.ids, tab.names, strict=True)) if tab is not None else {}
     rows = []
     for lab in labels:
         m = gg == lab

@@ -11,14 +11,22 @@ from anora.stats.context import Context
 MAX_GROUPS = 200
 
 
-def by_group(ctx: Context, unit: str, x: str, tf: str, group: str) -> dict:
-    """{unit, units, key, tf, label, group, name, plural, n, missing, no_group, rows: [{id, name, n, mean, sd, min,
-    q25, median, q75, max}]}, rows sorted by name. ExploreError for a grouping the unit cannot take, or more than
-    MAX_GROUPS groups."""
+def group_names(ctx: Context, unit: str, group: str) -> dict:
+    """{group id: its name} for a grouping the unit takes (shared with anora.analysis.inequality). ExploreError for a
+    grouping the unit cannot take."""
     if group not in ctx.groups or unit not in ctx.groups[group]:
         allowed = [g for g, us in ctx.groups.items() if unit in us]
         raise ExploreError(f"no {group} groups at the {ctx.unitn.get(unit, unit)}; "
                            f"the groupings here are {', '.join(allowed) or 'none'}")
+    tab = ctx.tables.get(group)
+    return dict(zip(tab.ids, tab.names, strict=True)) if tab is not None else {}
+
+
+def by_group(ctx: Context, unit: str, x: str, tf: str, group: str) -> dict:
+    """{unit, units, key, tf, label, group, name, plural, n, missing, no_group, rows: [{id, name, n, mean, sd, min,
+    q25, median, q75, max}]}, rows sorted by name. ExploreError for a grouping the unit cannot take, or more than
+    MAX_GROUPS groups."""
+    names = group_names(ctx, unit, group)
     vals = column(ctx, unit, x, tf)
     ids = ctx.group_of(group, unit)
     by: dict[str, list[float]] = {}
@@ -32,8 +40,6 @@ def by_group(ctx: Context, unit: str, x: str, tf: str, group: str) -> dict:
         by.setdefault(g, []).append(v)
     if len(by) > MAX_GROUPS:
         raise ExploreError(f"{len(by):,} {ctx.group_label(group, True)}: a summary here is limited to {MAX_GROUPS}")
-    tab = ctx.tables.get(group)
-    names = dict(zip(tab.ids, tab.names, strict=True)) if tab is not None else {}
     rows = []
     for g, a in by.items():
         a = np.asarray(a, dtype=np.float64)

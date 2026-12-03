@@ -399,9 +399,9 @@ function InequalityPart(props: { unit: string; x: Pick; weights: { key: string; 
           <caption className="note">{termName(d.label, d.tf)} over {count(d.n)} {d.units}{d.weight_label ? `, each weighted by its ${d.weight_label.toLowerCase()}` : ""}
             {d.missing ? ` (${count(d.missing)} without a value${d.weight ? " or weight" : ""} left out)` : ""}. Gini 0 is equality and 1 is one unit
             holding all of it; Theil T weighs gaps at the top, Theil L (the mean log deviation) gaps at the bottom and is undefined with a 0
-            {d.zeros ? ` (${count(d.zeros)} units are 0)` : ""}; CV is the standard deviation over the mean (as Stata’s ineqdeco, R’s ineq).</caption>
+            {d.zeros ? ` (${count(d.zeros)} units are 0)` : ""}; CV is the standard deviation over the mean (as Stata’s ineqdec0, R’s ineq).</caption>
           <thead><tr><th scope="col">{d.groups ? capitalise(d.groups.name) : "Units"}</th>
-            {(d.groups ? ["n", "Mean", "Gini", "Theil T", "Theil L", "CV", "Share of units", "Share of total"] : ["n", "Mean", "Gini", "Theil T", "Theil L", "CV"]).map((t) => <th key={t} scope="col">{t}</th>)}</tr></thead>
+            {(d.groups ? ["n", "Mean", "Gini", "Theil T", "Theil L", "CV", d.weight_label ? `Share of ${d.weight_label.toLowerCase()}` : "Share of units", "Share of total"] : ["n", "Mean", "Gini", "Theil T", "Theil L", "CV"]).map((t) => <th key={t} scope="col">{t}</th>)}</tr></thead>
           <tbody>
             <tr><th scope="row">All</th><td className="num">{count(d.n)}</td>{[d.mean, d.gini, d.theil_t, d.theil_l, d.cv].map((v, i) => <td key={i} className="num">{f(v)}</td>)}
               {d.groups && <><td className="num">—</td><td className="num">—</td></>}</tr>
@@ -412,11 +412,11 @@ function InequalityPart(props: { unit: string; x: Pick; weights: { key: string; 
             ))}
           </tbody>
         </table>
-        {d.groups && <p className="note">
+        {d.groups && d.groups.total.theil_t > 1e-12 && <p className="note">
           Of Theil T over the {count(d.groups.total.n)} units in a {d.groups.name} ({f(d.groups.total.theil_t)}), {pct(d.groups.within_t / d.groups.total.theil_t)} is
           within {d.groups.plural} and {pct(d.groups.between_t / d.groups.total.theil_t)} between their means
-          {d.groups.within_l != null && d.groups.between_l != null && d.groups.total.theil_l
-            ? `; of Theil L (${f(d.groups.total.theil_l)}), ${pct(d.groups.within_l / d.groups.total.theil_l)} within and ${pct(d.groups.between_l / d.groups.total.theil_l)} between` : ""}.
+          {d.groups.within_l != null && d.groups.between_l != null && (d.groups.total.theil_l ?? 0) > 1e-12
+            ? `; of Theil L (${f(d.groups.total.theil_l)}), ${pct(d.groups.within_l / (d.groups.total.theil_l ?? 1))} within and ${pct(d.groups.between_l / (d.groups.total.theil_l ?? 1))} between` : ""}.
           The parts add up exactly (Shorrocks’s decomposition){d.groups.no_group ? `; ${count(d.groups.no_group)} units outside any ${d.groups.name} are left out of the split` : ""}.</p>}
       </div>}
     </section>
