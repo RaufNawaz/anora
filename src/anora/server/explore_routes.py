@@ -13,6 +13,9 @@
     GET /api/explore/describe?unit=U&keys=K1,K2,...       each variable's n, missing, mean, sd, min, quartiles and
                                                            max (Stata's summarize), and how the gaps fall together
                                                            (misstable patterns); keys required, as above.
+    GET /api/explore/scale?unit=U&keys=K1,K2,...          how well the variables hang together as one index:
+                                                           Cronbach's alpha (alpha, asis item) and the principal
+                                                           components (pca); keys required, as above.
     GET /api/power?unit=U&x=K[:TF],...[&c=K[:TF],...][&fe=G][&alpha=0.05][&power=0.8]
                                                            the minimum detectable effect of each explanatory variable
                                                            in a planned OLS test (anora.analysis.power); reads no
@@ -67,6 +70,12 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
     def correlations(unit: str, keys: str = "", method: str = "pearson"):
         """Pearson's r or Spearman's rho of every pair of the keys."""
         return answer(ex.correlations, unit, [k for k in keys.split(",") if k], method)
+
+    @app.get("/api/explore/scale")
+    def scale(unit: str, keys: str = ""):
+        """Cronbach's alpha and the principal components of the keys."""
+        from anora.analysis.scale import scale
+        return answer(scale, unit, [k for k in keys.split(",") if k])
 
     @app.get("/api/explore/describe")
     def describe(unit: str, keys: str = ""):

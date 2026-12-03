@@ -411,6 +411,13 @@ class Project:
         is blinded)."""
         return self._open_keys("correlations", keys, unit, method)
 
+    def scale(self, keys, *, unit: str | None = None) -> dict:
+        """How well the variables keys hang together as one index (a composite's parts, say): Cronbach's alpha with
+        each item's correlation with the rest and the alpha without it, and the principal components of their
+        correlations (anora.analysis.scale; Stata's alpha, asis item and pca). Refused as correlations() is."""
+        from anora.analysis.scale import scale
+        return self._open_keys(scale, keys, unit)
+
     def by_group(self, x, group: str, *, unit: str | None = None) -> dict:
         """x (a key or (key, transform)) summarised within each group (a province or district level): n, mean, sd,
         quartiles (anora.analysis.bygroup). Refused for a blinded variable or a composite while anything is."""
@@ -476,7 +483,8 @@ class Project:
             raise Refused(str(e)) from None
 
     def _open_keys(self, what: str, keys, unit: str | None, *args) -> dict:
-        """explore.<what>(ctx, unit, keys, *args) unless the plan blinds a key; its errors as Refused."""
+        """explore.<what> (or what itself, a function) (ctx, unit, keys, *args) unless the plan blinds a key; its
+        errors as Refused."""
         from anora.analysis import explore as ex
         from anora.analysis import prereg as pr
         ctx, _ = self._cache().get()
@@ -486,7 +494,7 @@ class Project:
             raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
         unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
         try:
-            return getattr(ex, what)(ctx, unit, list(keys), *args)
+            return (what if callable(what) else getattr(ex, what))(ctx, unit, list(keys), *args)
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
 

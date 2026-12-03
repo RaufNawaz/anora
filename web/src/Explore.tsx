@@ -4,7 +4,7 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type ByGroup, type Inequality, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
+import { api, type CjUnit, type ByGroup, type Inequality, type Scale, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count } from "./format";
@@ -473,16 +473,23 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
   const [keys, setKeys] = useState<string[]>([]);
   const [how, setHow] = useState<"pearson" | "spearman">("pearson");
   const [d, setD] = useState<CorrMatrix | null>(null);
+  const [sc, setSc] = useState<Scale | null>(null);
   const [error, setError] = useState<string | null>(null);
   const at = useRef(props.unit);
   at.current = props.unit;
-  useEffect(() => { setD(null); setError(null); setKeys((k) => k.filter((x) => props.vars.some((v) => v.key === x))); },
+  useEffect(() => { setD(null); setSc(null); setError(null); setKeys((k) => k.filter((x) => props.vars.some((v) => v.key === x))); },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [props.unit]);
   const run = () => {
     setError(null);
     const unit = props.unit;
     api.correlations(unit, keys, how).then((r) => { if (unit === at.current) setD(r); })
+      .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); });
+  };
+  const runScale = () => {
+    setError(null);
+    const unit = props.unit;
+    api.scale(unit, keys).then((r) => { if (unit === at.current) setSc(r); })
       .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); });
   };
   if (props.vars.length < 2) return null;
@@ -503,7 +510,9 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
           <option value="spearman">Spearman’s rho (ranks)</option>
         </select>
         <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 30} onClick={run}>
-        Correlate {count(keys.length)} variables</button></div>
+        Correlate {count(keys.length)} variables</button>
+        <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 30} onClick={runScale}
+          title="Cronbach’s alpha and the principal components: do these variables measure one thing?">As one index</button></div>
       {error && <Failure text={error} onRetry={run} />}
       {d && (
         <div className="cj-table-wrap">
@@ -520,7 +529,35 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
           </table>
         </div>
       )}
+      {sc && <ScaleTable d={sc} />}
     </section>
+  );
+}
+
+/** Cronbach's alpha and the principal components of the picked variables (GET /api/explore/scale). */
+function ScaleTable({ d }: { d: Scale }) {
+  const shown = d.pca.eigenvalues.filter((e, i) => i === 0 || e >= 1).length;   // the first, and any above 1 (Kaiser)
+  return (
+    <div className="cj-table-wrap">
+      <table className="cj-table">
+        <caption className="note">How well the {d.items.length} variables hang together as one index, over the {count(d.n)} {d.units} with every one
+          {d.missing ? ` (${count(d.missing)} lacking one left out)` : ""}. Cronbach’s alpha {fn(d.alpha, 3)} (standardized {fn(d.alpha_std, 3)};
+          mean correlation {fn(d.mean_r, 3)}; as Stata’s alpha, asis): near 1 the variables rank the units alike, and an item whose alpha
+          without it is higher than {fn(d.alpha, 3)} pulls the other way. The loadings are the principal components of their correlations (as pca),
+          signed so they sum above 0.{d.items.some((i) => i.reversed) ? " Variables where lower is better are reversed first, as the composite reverses them." : ""}</caption>
+        <thead><tr><th scope="col">Variable</th><th scope="col">With the rest (r)</th><th scope="col">Alpha without it</th>
+          {Array.from({ length: shown }, (_, j) => <th key={j} scope="col">Component {j + 1}</th>)}</tr></thead>
+        <tbody>
+          {d.items.map((it, i) => (
+            <tr key={it.key}><th scope="row">{it.label}{it.reversed ? " (reversed)" : ""}</th>
+              <td className="num">{minus(fn(it.rest_r, 3))}</td><td className="num">{it.alpha_without == null ? "—" : minus(fn(it.alpha_without, 3))}</td>
+              {Array.from({ length: shown }, (_, j) => <td key={j} className="num">{minus(fn(d.pca.loadings[i]![j]!, 3))}</td>)}</tr>
+          ))}
+          <tr><th scope="row">Eigenvalue (share of the variance)</th><td /><td />
+            {Array.from({ length: shown }, (_, j) => <td key={j} className="num">{fn(d.pca.eigenvalues[j]!, 2)} ({fn(100 * d.pca.share[j]!, 1)}%)</td>)}</tr>
+        </tbody>
+      </table>
+    </div>
   );
 }
 

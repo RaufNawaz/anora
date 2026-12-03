@@ -380,6 +380,7 @@ export const api = {
     unit: s.unit, x: s.x.map((v) => `${v.key}:${v.tf}`).join(","), c: (s.c ?? []).map((v) => `${v.key}:${v.tf}`).join(","), fe: s.fe ?? "",
   })}`),
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
+  scale: (unit: string, keys: string[]) => get<Scale>(`/api/explore/scale?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`),
   byGroup: (q: { unit: string; x: string; tf: string; group: string }) => get<ByGroup>(`/api/explore/bygroup?${new URLSearchParams(q)}`),
   inequality: (q: { unit: string; x: string; tf: string; w?: string; group?: string }) => get<Inequality>(`/api/explore/inequality?${new URLSearchParams(q)}`),
@@ -552,6 +553,12 @@ export interface Described {
   rows: { key: string; label: string; n: number; missing: number; mean?: number; sd?: number | null; min?: number; q25?: number; median?: number; q75?: number; max?: number }[];
   /** Units with every variable; the commonest sets of variables missing together (misstable patterns); units in the rest. */
   complete: number; patterns: { missing: string[]; n: number }[]; rest: number;
+}
+/** GET /api/explore/scale: Cronbach's alpha and the principal components of 2 to 30 variables (src/anora/analysis/scale.py). */
+export interface Scale {
+  unit: string; units: string; n: number; missing: number; alpha: number; alpha_std: number; mean_r: number;
+  items: { key: string; label: string; reversed: boolean; rest_r: number; alpha_without: number | null }[];
+  pca: { eigenvalues: number[]; share: number[]; cumulative: number[]; loadings: number[][] };
 }
 export interface CorrMatrix { unit: string; units: string; method: "pearson" | "spearman"; keys: string[]; labels: string[]; r: (number | null)[][]; n: number[][]; note: string }
 export interface ExploreBin { lo: number; hi: number; x: number; y: number; n: number }
