@@ -10,7 +10,7 @@
 // places the Part in one of its sections, gated by the model (OLS or Poisson) and the SE choice.
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type BoxCox, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -1691,6 +1691,40 @@ export function PermutationPart(props: { e: Entry; label: (key: string) => strin
 }
 
 const pct = (v: number | null) => (v === null ? "—" : `${(100 * v).toFixed(1)}%`);
+
+/** Which power of the outcome fits best (GET /api/analyses/{id}/boxcox; Stata's boxcox, model(lhsonly)), on request. */
+export function BoxCoxPart(props: { e: Entry }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<BoxCox | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.boxcox(id).then((r) => { if (r.id === shown.current) setD(r); })
+      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Computing…" : "Which power of the outcome fits best (Box-Cox)?"}</button></div>;
+  const named: Record<string, string> = { "-1": "the reciprocal, 1/y", "0": "the log", "1": "y as it is" };
+  return (
+    <div className="cj-table-wrap">
+      <table className="cj-table">
+        <caption className="note">Box-Cox, as Stata’s boxcox with model(lhsonly): the outcome as recorded{d.tf === "none" ? "" : " (the test’s own transformation undone)"},
+          raised to the power θ that fits the test’s variables{d.fe ? " and fixed effects" : ""} best under normal errors. θ = {fn(d.theta, 3)}
+          {d.se === null || d.lo === null || d.hi === null ? "" : ` (${fn(d.se, 3)}; 95% interval ${fn(d.lo, 2)} to ${fn(d.hi, 2)})`}.{d.at_bound
+          ? " θ sits at the search’s edge, ±6: the likelihood may still rise beyond it." : ""} Each row: the LR test that θ is that value.</caption>
+        <thead><tr><th scope="col">θ</th><th scope="col">χ²(1)</th><th scope="col">p</th></tr></thead>
+        <tbody>{d.tests.map((t) => <tr key={t.theta}><th scope="row">{fn(t.theta, 0)}: {named[String(t.theta)]}</th>
+          <td className="num">{fn(t.chi2, 2)}</td><td className="num">{fp(t.p)}</td></tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
 
 /** How strong an omitted variable would have to be (GET /api/analyses/{id}/sensitivity; Cinelli and Hazlett 2020). */
 export function SensitivityPart(props: { e: Entry; label: (key: string) => string }) {

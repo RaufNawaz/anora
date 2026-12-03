@@ -332,6 +332,7 @@ export const api = {
   permutation: (id: TestId, x: number, within: string | null) =>
     get<Permutation>(`/api/analyses/${id}/permutation?x=${x}${within ? `&within=${encodeURIComponent(within)}` : ""}`),
   sensitivity: (id: TestId) => get<Sensitivity>(`/api/analyses/${id}/sensitivity`),
+  boxcox: (id: TestId) => get<BoxCox>(`/api/analyses/${id}/boxcox`),
   quantile: (id: TestId, q: number) => get<Quantile>(`/api/analyses/${id}/quantile?q=${q}`),
   compare: (id: TestId, other: TestId, x: number, std: number) => get<Compare>(`/api/analyses/${id}/compare?with=${encodeURIComponent(String(other))}&x=${x}&std=${std}`),
   spline: (id: TestId, x: number, knots: number) => get<Spline>(`/api/analyses/${id}/spline?x=${x}&knots=${knots}`),
@@ -752,6 +753,13 @@ export interface Lincom {
 }
 /** OLS: REML or ML (Stata's mixed); Poisson: 30 adapted quadrature points or Laplace (Stata's mepoisson). */
 export type MixedMethod = "reml" | "ml" | "aghq" | "laplace";
+/** GET /api/analyses/{id}/boxcox: the Box-Cox power of an OLS test's outcome as recorded (Stata's boxcox,
+ * model(lhsonly)), b at that power, LR tests of -1, 0 (log) and 1. */
+export interface BoxCox {
+  id: TestId; unit: string; n: number; tf: string; fe: boolean; theta: number; se: number | null; lo: number | null;
+  hi: number | null; ll: number; at_bound: boolean; sigma: number; tests: { theta: number; ll: number; chi2: number; p: number }[];
+  terms: { key: string; tf: string; role: "const" | "x" | "c"; b: number }[];
+}
 /** GET /api/analyses/{id}/mixed: the test with a random intercept by group, its fixed effects left out. b_ols and
  * ll_ols: the test's own model (OLS or Poisson) on the same units. */
 export interface Mixed {

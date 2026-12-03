@@ -719,6 +719,27 @@ def _classical(X, y):
 BENCH_K = (1, 2, 3)
 
 
+def boxcox_of(ctx: Context, e: dict) -> dict:
+    """Which power of an OLS test's outcome fits best (anora.stats.boxcox, Stata's boxcox y x, model(lhsonly)): the
+    outcome as recorded (the test's own transformation undone, so a logged outcome is checked against the log), on
+    the test's variables and fixed effects. Returns {id, unit, n, tf (the test's transformation of the outcome),
+    theta, se, lo, hi, ll, at_bound, sigma, tests: [{theta, ll, chi2, p}] for -1, 0 and 1, terms: [{key, tf, role,
+    b}] at theta}. ValueError for a Poisson test, an outcome not above 0 everywhere, or one that cannot be refitted."""
+    from anora.stats.boxcox import fit_boxcox
+    s = e["spec"]
+    if s["model"] != "ols":
+        raise ValueError("Box-Cox is for an OLS test; this test is Poisson")
+    raw = {**s, "y": {**s["y"], "tf": "none"}}
+    d = _data(ctx, raw)
+    X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
+    r = fit_boxcox(np.asarray(d["y"], dtype=np.float64), X)
+    terms = [{"key": "_cons", "tf": "none", "role": "const"},
+             *({"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role])]
+    return {"id": e["id"], "unit": s["unit"], "n": len(d["y"]), "tf": s["y"]["tf"], "fe": bool(d.get("nFe")),
+            **{k: r[k] for k in ("theta", "se", "lo", "hi", "ll", "at_bound", "sigma", "tests")},
+            "terms": [{**t, "b": r["b"][j]} for j, t in enumerate(terms)]}
+
+
 def sensitivity_of(ctx: Context, e: dict) -> dict:
     """Sensitivity of each explanatory variable's coefficient in an OLS test to an omitted variable (Cinelli and
     Hazlett 2020; anora.stats.sensitivity), from the test refitted with classical standard errors: the partial R²,

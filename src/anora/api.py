@@ -616,6 +616,15 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def boxcox(self, id_: int | str) -> dict:
+        """Which power of an OLS test's outcome (as recorded) fits best: Box-Cox's theta with its interval and LR tests
+        of -1, 0 (log) and 1 (as Stata's boxcox, model(lhsonly)) (GET /api/analyses/{id}/boxcox)."""
+        from anora.analysis import more
+        try:
+            return more.boxcox_of(*reversed(self._open(id_)))
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def sensitivity(self, id_: int | str) -> dict:
         """How strong an omitted variable would have to be to move an OLS test's coefficients (Cinelli and Hazlett
         2020, as sensemakr): partial R², robustness values, bounds benchmarked on each control

@@ -209,7 +209,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.get(f"/api/analyses/{j}/compare?with={i}").status_code == 403
     with pytest.raises(Refused, match="blinded"):
         open_project(root).compare(j, i)
-    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dfbeta", "predictive", "dispersion",
+    for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "boxcox", "wildboot", "avplot", "dfbeta", "predictive", "dispersion",
                  "correlogram", "dominance", "regimes", "mixed", "lincom", "equivalence", "compare", "spline", "quantile", "residual-lisa", "gwr", "joint",
                  "interaction", "iv", "weighted", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "jackknife", "tobit", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
@@ -369,6 +369,34 @@ def test_regimes_of_a_test(built):
     with pytest.raises(ValueError, match="no hex groups"):
         more.regimes_of(ctx, {"id": "g", "spec": s}, "hex")
 
+
+
+def test_boxcox_of_a_test(built):
+    """fit_boxcox (checked against Stata in test_boxcox) on the test's outcome as recorded, its own transformation
+    undone, with its variables and fixed effects; refusals."""
+    from anora.stats.boxcox import fit_boxcox
+    ctx = project_context_for(built)
+    s = sp.spec(fe=sp.TOP_KEY)
+    y = np.asarray(cj_data(ctx, s, s["unit"])["y"])
+    y = y - y.min() + 1                                 # an outcome above 0: the same column, shifted
+    cj = cj_data(ctx, s, s["unit"])
+    orig = more._data
+
+    def shifted(c, spec):                               # the outcome as recorded, shifted above 0
+        assert spec["y"]["tf"] == "none", "the test's transformation not undone"
+        return {**orig(c, spec), "y": y.tolist()}
+    r = fit_boxcox(y, np.column_stack(cj["X"]))
+    for tf in ("none", "log"):
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(more, "_data", shifted)
+            d = more.boxcox_of(ctx, {"id": "b", "spec": {**s, "y": {**s["y"], "tf": tf}}})
+        assert d["theta"] == r["theta"] and d["tests"] == r["tests"] and d["tf"] == tf and d["fe"]
+        assert [t["b"] for t in d["terms"]] == r["b"][:len(d["terms"])] and d["terms"][0]["role"] == "const"
+    if (np.asarray(cj_data(ctx, s, s["unit"])["y"]) <= 0).any():
+        with pytest.raises(ValueError, match="above 0"):
+            more.boxcox_of(ctx, {"id": "b", "spec": s})
+    with pytest.raises(ValueError, match="Poisson"):
+        more.boxcox_of(ctx, {"id": "b", "spec": {**s, "model": "poisson"}})
 
 
 def test_mixed_of_a_test(built):
