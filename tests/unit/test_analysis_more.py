@@ -164,7 +164,9 @@ def test_lm_tests_for_spatial_dependence(client):
     assert code.status_code == 200 and "attachment" in code.headers["content-disposition"]
     compile(code.text, "spreg.py", "exec")
     assert "GM_Lag(" in code.text and "TSLS(" in code.text and f"rho {lg.json()['rho']!r}" in code.text
+    assert "sdem = GM_Error" in code.text and f"lambda {lg.json()['sdem']['lam']!r}" in code.text
     assert "ML_Lag(" in c.get(f"/api/analyses/{i}/lag-code?method=ml").text
+    assert "sdem = ML_Error(y, Xd" in c.get(f"/api/analyses/{i}/lag-code?method=ml").text
     assert c.get(f"/api/analyses/{i}/lag-code?method=x").status_code == 422
     hu = c.get(f"/api/analyses/{i}/huber").json()
     assert len(hu["terms"]) == 2 and 0 <= hu["down"] <= hu["n"] and len(hu["low"]) <= 5

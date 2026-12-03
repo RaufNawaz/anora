@@ -2,7 +2,8 @@
 matrix (the constant, the test's variables, any fixed-effect dummies) and row-standardised neighbours, written
 into the script, fitted by spreg's GM_Lag and GM_Error (GM_Error_Het for a robust test), or ML_Lag and ML_Error,
 the Spatial Durbin model by passing [X, W x] to the lag model (so its instruments are Anora's: spreg's slx_vars
-leaves the fixed-effect dummies' lags out of them), and Anora's estimates at the end as comments.
+leaves the fixed-effect dummies' lags out of them) and the Spatial Durbin error model by passing it to the error
+model, and Anora's estimates at the end as comments.
 """
 from __future__ import annotations
 
@@ -55,7 +56,8 @@ def spreg_code(ctx: Context, e: dict, method: str = "gm") -> str:
     if ml:
         L += ["lag = ML_Lag(y, X, w, name_x=names, method='full')",
               "err = ML_Error(y, X, w, name_x=names, method='full')",
-              "sdm = ML_Lag(y, Xd, w, name_x=names_d, method='full')"]
+              "sdm = ML_Lag(y, Xd, w, name_x=names_d, method='full')",
+              "sdem = ML_Error(y, Xd, w, name_x=names_d, method='full')"]
     else:
         rb = "'white'" if robust else "None"
         fe = X.shape[1] - 1 > nt
@@ -63,8 +65,9 @@ def spreg_code(ctx: Context, e: dict, method: str = "gm") -> str:
               ("err = GM_Error_Het(y, X, w=w, name_x=names)" if robust else "err = GM_Error(y, X, w=w, name_x=names)"),
               "# Spatial Durbin by S2SLS: W y instrumented by the lags of [X, W x] that are not already in it",
               "Q = lag_spatial(w, " + (f"np.hstack([X[:, {nt}:], WX])" if fe else "WX") + ")",
-              f"sdm = TSLS(y, Xd, yend=lag_spatial(w, y), q=Q, robust={rb}, name_x=names_d, name_yend=['W_y'])"]
-    L += ["for name, m in (('spatial lag', lag), ('spatial error', err), ('Spatial Durbin', sdm)):",
+              f"sdm = TSLS(y, Xd, yend=lag_spatial(w, y), q=Q, robust={rb}, name_x=names_d, name_yend=['W_y'])",
+              ("sdem = GM_Error_Het(y, Xd, w=w, name_x=names_d)" if robust else "sdem = GM_Error(y, Xd, w=w, name_x=names_d)")]
+    L += ["for name, m in (('spatial lag', lag), ('spatial error', err), ('Spatial Durbin', sdm), ('Spatial Durbin error', sdem)):",
           "    print(name, 'coefficients:', np.round(m.betas.ravel(), 6))",
           "    print(name, 'standard errors:', np.round(np.sqrt(np.diag(m.vm)), 6))",
           "",
@@ -84,5 +87,11 @@ def spreg_code(ctx: Context, e: dict, method: str = "gm") -> str:
                  + "; ".join(f"{t} {r['b']!r}, W_{t} {r['theta']!r}" for t, r in zip(terms, sd["terms"], strict=True)))
     else:
         L.append(f"#   Spatial Durbin: not fitted ({one_line(sd['error'])})")
+    sm = d.get("sdem") or {"error": "not fitted"}
+    if "lam" in sm:
+        L.append(f"#   Spatial Durbin error: lambda {sm['lam']!r}; "
+                 + "; ".join(f"{t} {r['b']!r}, W_{t} {r['theta']!r}" for t, r in zip(terms, sm["terms"], strict=True)))
+    else:
+        L.append(f"#   Spatial Durbin error: not fitted ({one_line(sm['error'])})")
     L.append("# spreg stops its searches earlier than Anora: expect agreement to about 1e-6 for lambda and ML's rho.")
     return "\n".join(L) + "\n"
