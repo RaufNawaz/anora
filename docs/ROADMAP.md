@@ -28,8 +28,13 @@ licences for replication; bundling boundary files whose licence forbids redistri
 
 ## Where things live (for a maintainer picking this up)
 
-- `src/anora/stats/`: the estimators (OLS, Poisson, IV, logit/probit, ordered logit/probit, Tobit, Huber, splines, CR2, multiplicity), each
-  checked against statsmodels, Stata or R in `tests/unit` and `tests/parity` (never edit the goldens there).
+- `src/anora/stats/`: the estimators (OLS, Poisson, IV, logit/probit, ordered logit/probit, multinomial logit
+  (`mlogit.py`), conditional logit (`clogit.py`), Firth's logit, Tobit, Huber, gamma GLM (`gamma.py`), negative
+  binomial, zero-inflated and hurdle counts, Box-Cox, mixed models, splines, CR2, multiplicity), each checked against
+  statsmodels, Stata or R in `tests/unit` and `tests/parity` (never edit the goldens there). `mle.py` holds the pieces
+  the likelihood models share: `fit_ml` (BFGS, then Newton on the gradient's central differences) and
+  `score_sandwich` (the inverse information, robust or clustered covariance, and the one check for a proper maximum,
+  on the Hessian scaled to a unit diagonal) — a new likelihood model should use these rather than its own copies.
 - `src/anora/spatial/`: neighbours, Moran's I, LM tests, the spatial lag, error, Durbin and SAC models (GM and ML),
   local statistics (LISA, Gi*, Lee's L).
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
