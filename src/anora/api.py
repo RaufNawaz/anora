@@ -706,6 +706,16 @@ class Project:
         except ValueError as err:
             raise Refused(str(err)) from None
 
+    def hurdle(self, id_: int | str) -> dict:
+        """A Poisson test refitted as a hurdle model (R's pscl::hurdle): a logit of any count and a zero-truncated
+        Poisson of the positive counts, each term's coefficients beside Poisson's (GET /api/analyses/{id}/hurdle)."""
+        from anora.analysis import more
+        e, ctx = self._open(id_)
+        try:
+            return more.hurdle_of(ctx, e)
+        except ValueError as err:
+            raise Refused(str(err)) from None
+
     def zip(self, id_: int | str, inflate: str = "cons") -> dict:
         """A Poisson test refitted as zero-inflated Poisson (Stata's zip), the inflation a constant ("cons") or on
         the test's variables ("vars", inflate(varlist)): the share of excess zeros, the coefficients beside

@@ -5,7 +5,7 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type NegBin, type ZeroInflated, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Quantile, type Regimes, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -562,6 +562,46 @@ export function DispersionPart(props: { e: Entry }) {
         of 0; the fit predicts {fn(d.zeros.predicted, 1)} (the sum of each unit's Poisson chance of 0, as R's performance::check_zeroinflation). Many more observed than
         predicted may point to zero inflation: more zeros than one Poisson process gives.</p>
       <IcNote ic={d.ic} />
+    </>
+  );
+}
+
+/** A Poisson test refitted as a hurdle model (GET /api/analyses/{id}/hurdle; pscl's hurdle). */
+export function HurdlePart(props: { e: Entry; label: (key: string) => string }) {
+  const shown = useRef(props.e.id);
+  shown.current = props.e.id;
+  const [d, setD] = useState<Hurdle | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const load = () => {
+    setBusy(true);
+    setError(null);
+    const id = props.e.id;
+    api.hurdle(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+  };
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
+    {busy ? "Fitting…" : "Refit as a hurdle model (any count, then how many)"}</button></div>;
+  return (
+    <>
+      <div className="cj-table-wrap">
+        <table className="cj-table">
+          <thead><tr><th scope="col">Variable</th><th scope="col">Poisson</th><th scope="col">Any count (logit)</th><th scope="col">p</th>
+            <th scope="col">How many, if any</th><th scope="col">p</th></tr></thead>
+          <tbody>{d.terms.map((t) => (
+            <tr key={`${t.role}-${t.key}-${t.tf}`}><th scope="row">{termName(props.label(t.key), t.tf)}</th>
+              <td className="num">{fn(t.b_poisson, 3)} ({fn(t.se_poisson, 3)})</td>
+              <td className="num">{fn(t.g, 3)} ({fn(t.se_g, 3)})</td><td className="num">{fp(t.p_g)}</td>
+              <td className="num">{fn(t.b, 3)} ({fn(t.se, 3)})</td><td className="num">{fp(t.p)}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="note">The test refitted as a hurdle model (as R’s pscl::hurdle): a logit of whether a unit has any count
+        ({count(d.zeros)} of {count(d.n)} have none), and a zero-truncated Poisson of how many among the {count(d.positive)} that
+        have some{d.fe ? ", both with the fixed effects" : ""}{d.dropped > 0 ? `; the logit leaves out ${count(d.dropped)} units in groups with no zero or no positive count` : ""}.
+        Standard errors in parentheses {d.clustered ? "clustered" : "robust"} as the test’s are. A variable can go with whether there is
+        any count and not with how many, or the reverse. {d.aic !== null ? `AIC ${fn(d.aic_poisson, 1)} for Poisson, ${fn(d.aic, 1)} for the hurdle (lower is better).` : ""} Not logged.</p>
     </>
   );
 }

@@ -331,6 +331,7 @@ export const api = {
   quantile: (id: TestId, q: number) => get<Quantile>(`/api/analyses/${id}/quantile?q=${q}`),
   lincom: (id: TestId, w: number[]) => get<Lincom>(`/api/analyses/${id}/lincom?w=${w.join(",")}`),
   negbin: (id: TestId) => get<NegBin>(`/api/analyses/${id}/negbin`),
+  hurdle: (id: TestId) => get<Hurdle>(`/api/analyses/${id}/hurdle`),
   zip: (id: TestId, inflate: "cons" | "vars" = "cons") => get<ZeroInflated>(`/api/analyses/${id}/zip?inflate=${inflate}`),
   logit: (id: TestId) => get<Logit>(`/api/analyses/${id}/logit`),
   huber: (id: TestId) => get<Huber>(`/api/analyses/${id}/huber`),
@@ -567,6 +568,13 @@ export interface Gwr {
 export interface Quantile {
   id: TestId; unit: string; n: number; q: number; df: number; fe: boolean; clustered: boolean;
   terms: { key: string; tf: string; role: "x" | "c"; ols: number; b: number; se: number; p: number; lo: number; hi: number }[];
+}
+/** GET /api/analyses/{id}/hurdle: a Poisson test refitted as a hurdle model (pscl's hurdle). */
+export interface Hurdle {
+  id: TestId; unit: string; n: number; fe: boolean; clustered: boolean; zeros: number; positive: number; dropped: number;
+  terms: { key: string; tf: string; role: "x" | "c"; b_poisson: number; se_poisson: number; b: number; se: number; p: number | null;
+    g: number; se_g: number; p_g: number | null }[];
+  aic_poisson: number; aic: number | null;
 }
 /** GET /api/analyses/{id}/zip: a Poisson test refitted as zero-inflated Poisson (Stata's zip, inflate(_cons)). */
 export interface ZeroInflated {

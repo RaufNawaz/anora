@@ -150,7 +150,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     for part in ("lm", "units", "diagnostics", "predictions", "sensitivity", "wildboot", "avplot", "dispersion",
                  "correlogram", "dominance", "regimes", "lincom", "quantile", "residual-lisa", "gwr", "joint",
-                 "interaction", "permutation", "negbin", "zip", "logit", "huber", "tobit", "lag", "lag-code"):
+                 "interaction", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "tobit", "lag", "lag-code"):
         assert c.get(f"/api/analyses/{i}/{part}").status_code == 403, part
 
 
@@ -418,6 +418,8 @@ def test_poisson_dispersion(built):
     try:
         zp = more.zip_of(ctx, {"id": "p", "spec": s})
         zv = more.zip_of(ctx, {"id": "p", "spec": s}, inflate="vars")
+        hu = more.hurdle_of(ctx, {"id": "p", "spec": s})
+        cj = inflated(ctx, s, s["unit"])
     finally:
         more.cj_data = real
     assert 0.05 < zp["pi"] < 0.6 and zp["pi_lo"] < zp["pi"] < zp["pi_hi"] and zp["aic"] < zp["aic_poisson"]
@@ -427,6 +429,20 @@ def test_poisson_dispersion(built):
     assert zv["inflate"] == "vars" and zv["pi_lo"] is None and all("g" in t and t["se_g"] > 0 for t in zv["terms"])
     assert zv["aic"] - zp["aic"] <= 2 * len(zv["terms"]) + 1e-6   # the larger inflation fits at least as well
     assert zv["terms"][0]["b"] != zp["terms"][0]["b"] and "g" not in zp["terms"][0]
+    import statsmodels.api as sm
+
+    from anora.stats.hurdle import fit_truncated_poisson
+    Xh, yh = np.column_stack(cj["X"]), np.asarray(cj["y"], dtype=np.float64)
+    oh = np.zeros(len(yh)) if cj["off"] is None else np.asarray(cj["off"], dtype=np.float64)
+    pos = yh > 0
+    lg = sm.Logit(pos.astype(float), Xh).fit(disp=0)
+    tp = fit_truncated_poisson(Xh[pos], yh[pos], oh[pos], None if cj["cl"] is None else np.asarray(cj["cl"])[pos])
+    h0 = hu["terms"][0]
+    assert h0["g"] == pytest.approx(lg.params[1], rel=1e-7) and h0["b"] == pytest.approx(tp["b"][1], rel=1e-10)
+    assert hu["zeros"] == int((~pos).sum()) and hu["dropped"] == 0
+    assert hu["aic"] == pytest.approx(-2 * (lg.llf + tp["ll"]) + 2 * 2 * Xh.shape[1], rel=1e-8)
+    with pytest.raises(ValueError, match="OLS"):
+        more.hurdle_of(ctx, {"id": "o", "spec": sp.spec()})
     with pytest.raises(ValueError, match="inflate"):
         more.zip_of(ctx, {"id": "p", "spec": s}, inflate="x")
 

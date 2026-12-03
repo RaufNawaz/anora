@@ -30,6 +30,8 @@
                                          422 for q outside 0.05 to 0.95, 409 for Poisson
     GET  /api/analyses/{id}/logit        an OLS test of a 0/1 outcome refitted as a logit (odds ratios, AMEs)
     GET  /api/analyses/{id}/negbin       a Poisson test refitted as negative binomial (NB2, Stata's nbreg)
+    GET  /api/analyses/{id}/hurdle       a Poisson test refitted as a hurdle model (pscl's hurdle, a logit and a
+                                         zero-truncated Poisson)
     GET  /api/analyses/{id}/zip[?inflate=vars]  a Poisson test refitted as zero-inflated Poisson (Stata's zip),
                                          the inflation a constant or on the test's variables; 422 for a bad inflate
     GET  /api/analyses/{id}/huber        an OLS test refitted by Huber's M-estimator (statsmodels' RLM, rlm)
@@ -370,6 +372,14 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         e, ctx = current(id_)
         try:
             return _json(more.huber_of(ctx, e))
+        except ValueError as err:
+            raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/{id_}/hurdle")
+    def hurdle(id_: str):
+        e, ctx = current(id_)
+        try:
+            return _json(more.hurdle_of(ctx, e))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

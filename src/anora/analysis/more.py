@@ -43,6 +43,7 @@ from anora.stats.diagnostics import diagnostics, dispersion
 from anora.stats.dominance import lmg
 from anora.stats.gwr import gwr
 from anora.stats.huber import fit_huber
+from anora.stats.hurdle import fit_truncated_poisson
 from anora.stats.logit import fit_logit
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
@@ -695,6 +696,82 @@ def _refit(ctx: Context, s: dict, extra=None):
     return d, pois, F, b, V
 
 
+def _live_fe(X, nt):
+    """X with only the fixed-effect dummies (after the constant and nt terms) that are 1 somewhere; when the base
+    group is gone (the rest sum to 1, as the constant does), another becomes the base."""
+    fe = [j for j in range(1 + nt, X.shape[1]) if X[:, j].any()]
+    if fe and np.isclose(X[:, fe].sum(axis=1), 1).all():
+        fe = fe[1:]
+    return X[:, list(range(1 + nt)) + fe]
+
+
+def _flat_groups_out(X, yv, cl, nt):
+    """With fixed effects, leave out the units of the groups where a 0-to-1 outcome is all 0 or all 1 (their dummy
+    would run off, as Stata's logit drops them). Returns (X, yv, cl, how many units left out)."""
+    if X.shape[1] <= 1 + nt:
+        return X, yv, cl, 0
+    g = np.zeros(len(yv), dtype=np.int64)
+    for j in range(1 + nt, X.shape[1]):
+        g[X[:, j] == 1] = j
+    with np.errstate(invalid="ignore"):              # indices no group uses are 0 / 0, never read
+        m = np.bincount(g, weights=yv) / np.bincount(g)
+    keep = (m[g] > 0) & (m[g] < 1)
+    dropped = int((~keep).sum())
+    if dropped and keep.any():
+        X, yv, cl = _live_fe(X[keep], nt), yv[keep], None if cl is None else cl[keep]
+    return X, yv, cl, dropped
+
+
+def hurdle_of(ctx: Context, e: dict) -> dict:
+    """A Poisson test refitted as a hurdle model (R's pscl::hurdle, zero.dist "binomial"): a logit of whether a unit
+    has any count, and a zero-truncated Poisson (anora.stats.hurdle) of the positive counts, both with the test's
+    variables, exposure (the count part), fixed effects and kind of standard errors (robust or clustered): each
+    term's Poisson coefficient beside its count-part and any-count coefficients. With fixed effects the any-count
+    logit leaves out the groups with no zero or no positive count, and the count part the groups with none positive.
+    The two parts' log likelihoods add up to the hurdle's, so AIC is given beside Poisson's when no unit is left out.
+    Not logged. ValueError for an OLS test, no zeros, or a part that cannot be fitted."""
+    from scipy.special import gammaln
+    from scipy.stats import norm
+    s = e["spec"]
+    if s["model"] != "poisson":
+        raise ValueError("the hurdle refit is of a Poisson test; this test is OLS")
+    d, _, _, b, V = _refit(ctx, s)
+    n = d["n"]
+    X = np.column_stack([np.asarray(c, dtype=np.float64)[:n] for c in d["X"]])
+    y = np.asarray(d["y"], dtype=np.float64)[:n]
+    off = None if d["off"] is None else np.asarray(d["off"], dtype=np.float64)[:n]
+    cl = None if d["cl"] is None else np.asarray(d["cl"])[:n]
+    zeros = int((y == 0).sum())
+    if zeros == 0:
+        raise ValueError("no unit has a count of 0, so there is no hurdle to cross")
+    terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    nt = len(terms)
+    any_y = (y > 0).astype(np.float64)
+    Xz, yz, clz, dropped = _flat_groups_out(X, any_y, cl, nt)
+    rz = fit_logit(Xz, yz, clz, robust=True)
+    pos = y > 0
+    Xp = _live_fe(X[pos], nt)
+    rc = fit_truncated_poisson(Xp, y[pos], None if off is None else off[pos], None if cl is None else cl[pos])
+    gz, Vz, bc, Vc = (np.asarray(r[key]) for r in (rz, rc) for key in ("b", "V"))
+
+    def sp(v, var):
+        se = float(np.sqrt(max(var, 0.0)))
+        return se, (float(2 * norm.sf(abs(v / se))) if se > 0 else None)
+    rows = []
+    for j, t in enumerate(terms, start=1):
+        se_c, p_c = sp(bc[j], Vc[j, j])
+        se_g, p_g = sp(gz[j], Vz[j, j])
+        rows.append({**t, "b_poisson": float(b[j]), "se_poisson": float(np.sqrt(max(V[j, j], 0.0))),
+                     "b": float(bc[j]), "se": se_c, "p": p_c, "g": float(gz[j]), "se_g": se_g, "p_g": p_g})
+    mu0 = np.exp(X @ b + (0 if off is None else off))
+    ll_p = float((y * np.log(mu0) - mu0 - gammaln(y + 1)).sum())
+    ll = rz["ll"] + rc["ll"]
+    return {"id": e["id"], "unit": s["unit"], "n": n, "fe": bool(d.get("nFe")), "clustered": cl is not None,
+            "zeros": zeros, "positive": int(pos.sum()), "dropped": dropped, "terms": rows,
+            "aic_poisson": -2 * ll_p + 2 * X.shape[1],
+            "aic": None if dropped else -2 * ll + 2 * (Xz.shape[1] + Xp.shape[1])}
+
+
 def logit_of(ctx: Context, e: dict) -> dict:
     """An OLS test of a 0/1 outcome (a linear probability model) refitted as a logit (anora.stats.logit, Stata's
     logit and margins, dydx(*)) with the same variables, fixed effects and kind of standard errors (classical: the
@@ -718,20 +795,7 @@ def logit_of(ctx: Context, e: dict) -> dict:
     frac = not np.isin(yv, (0.0, 1.0)).all()
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     nt = len(terms)
-    dropped = 0
-    if X.shape[1] > 1 + nt:                            # fixed effects: leave out the groups where y is all 0 or all 1
-        g = np.zeros(n, dtype=np.int64)
-        for j in range(1 + nt, X.shape[1]):
-            g[X[:, j] == 1] = j
-        m = np.bincount(g, weights=yv) / np.bincount(g)
-        keep = (m[g] > 0) & (m[g] < 1)
-        dropped = int((~keep).sum())
-        if dropped and keep.any():
-            X, yv, cl = X[keep], yv[keep], None if cl is None else cl[keep]
-            fe = [j for j in range(1 + nt, X.shape[1]) if X[:, j].any()]
-            if fe and np.isclose(X[:, fe].sum(axis=1), 1).all():
-                fe = fe[1:]                            # the base group went: another becomes the base
-            X = X[:, list(range(1 + nt)) + fe]
+    X, yv, cl, dropped = _flat_groups_out(X, yv, cl, nt)
     r = fit_logit(X, yv, cl, robust=s.get("se") != "classical", frac=frac)
     bl, Vl = np.asarray(r["b"]), np.asarray(r["V"])
     rows = []
