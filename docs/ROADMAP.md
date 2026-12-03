@@ -28,7 +28,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
 
 ## Where things live (for a maintainer picking this up)
 
-- `src/anora/stats/`: the estimators (OLS, Poisson, IV, logit/probit, Tobit, Huber, splines, CR2, multiplicity), each
+- `src/anora/stats/`: the estimators (OLS, Poisson, IV, logit/probit, ordered logit/probit, Tobit, Huber, splines, CR2, multiplicity), each
   checked against statsmodels, Stata or R in `tests/unit` and `tests/parity` (never edit the goldens there).
 - `src/anora/spatial/`: neighbours, Moran's I, LM tests, the spatial lag, error, Durbin and SAC models (GM and ML),
   local statistics (LISA, Gi*, Lee's L).
