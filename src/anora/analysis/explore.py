@@ -152,7 +152,8 @@ def kdensity(vals: list[float | None], points: int = 50) -> dict | None:
     q25, q75 = np.quantile(a, [0.25, 0.75], method="averaged_inverted_cdf")
     m = min(sd, (q75 - q25) / 1.349)
     h = 0.9 * (m if m > 0 else sd) / len(a) ** 0.2
-    at = np.linspace(a[0] - h, a[-1] + h, min(len(a), points))
+    n = min(len(a), points)
+    at = (a[0] - h) + np.arange(n) * ((a[-1] - a[0] + 2 * h) / (n - 1))   # Stata's arithmetic: linspace differs by an ulp
     lo, hi = np.searchsorted(a, at - h * 5 ** 0.5), np.searchsorted(a, at + h * 5 ** 0.5, side="right")
     # Only the values within the kernel's reach of each point: short sorted slices, never a points x N matrix.
     d = [float(np.clip(1 - ((g - a[i:j]) / h) ** 2 / 5, 0, None).sum()) for g, i, j in zip(at, lo, hi, strict=True)]
@@ -181,6 +182,15 @@ def lowess(x, y, bwidth: float = 0.8, points: int = 100) -> list[dict]:
         sxx = w @ (xx - mx) ** 2
         out.append({"x": float(xs[i]), "y": float(my + (w @ ((xx - mx) * (yy - my)) / sxx) * (xs[i] - mx) if sxx > 0 else my)})
     return out
+
+
+def _drawn_density(vals) -> dict | None:
+    """kdensity() for the histogram, or None where its curve would mislead: 10 or fewer distinct values (a smooth hump
+    between categories), or a grid step wider than the bandwidth (a long tail: 50 points step over the peaks)."""
+    if len({v for v in vals if v is not None}) <= 10:
+        return None
+    kd = kdensity(vals)
+    return kd if kd and kd["at"][1] - kd["at"][0] <= kd["h"] else None
 
 
 def binned(x, y, W=None, J: int | None = None) -> list[dict]:
@@ -241,8 +251,9 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
     t = ctx.tables.get(unit)
     xs = column(ctx, unit, x, tf_x)
     out = {"unit": unit, "units": ctx.unitn.get(unit, unit), "n_units": len(t.ids), "note": NOTE,
-           "x": {"key": x, "tf": tf_x, "label": ctx.variables[x].label, **summary(xs), "density": kdensity(xs)}}
+           "x": {"key": x, "tf": tf_x, "label": ctx.variables[x].label, **summary(xs)}}
     if y is None:
+        out["x"]["density"] = _drawn_density(xs)
         return out | {"between": between(ctx, unit, xs)}
     ys = column(ctx, unit, y, tf_y)
     both = [i for i in range(len(xs)) if xs[i] is not None and ys[i] is not None]
@@ -256,7 +267,7 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
     r, rho = (v if v is not None and math.isfinite(v) else None for v in (r, rho))
     # Lee's L only where r exists: it needs the same variation in both.
     lee = lee_l(px, py, neighbours(ctx, {}, unit, both)["nb"]) if r is not None else None
-    return out | {"y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label, **summary(ys), "density": kdensity(ys)},
+    return out | {"y": {"key": y, "tf": tf_y, "label": ctx.variables[y].label, **summary(ys)},
                   "pairs": [{"id": t.ids[i], "name": t.names[i], "x": xs[i], "y": ys[i]} for i in both],
                   "n_pairs": len(both), "r": r, "rho": rho, "lee": lee, "lowess": lowess(px, py),
                   "binned": binned(px[full], py[full], W) if len(full) >= 4 else [],

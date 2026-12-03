@@ -1043,7 +1043,7 @@ function Histogram({ s, units }: { s: ExploreVar; units: string }) {
         </svg>
       )}
       <TipBox tip={tip} W={W} />
-      {kd && <p className="note">The line: a kernel density, as Stata’s kdensity draws it (Epanechnikov, its default bandwidth {fn(kd.h, 3)}), scaled to the bars.</p>}
+      {kd && <p className="note">The line: a kernel density, as Stata’s kdensity draws it (Epanechnikov, its default bandwidth {Number(kd.h.toPrecision(3)).toLocaleString()}), scaled to the bars.</p>}
     </div>
   );
 }

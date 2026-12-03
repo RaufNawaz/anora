@@ -52,6 +52,14 @@ def test_kernel_density_matches_stata(case):
     assert ex.kdensity([3.0, 3.0, None]) is None and ex.kdensity([1.0]) is None
 
 
+def test_density_drawn_only_where_it_reads():
+    """No curve for 10 or fewer values (a 0/1 variable) or a tail so long that 50 points step over the kernel."""
+    r = np.random.default_rng(2)
+    assert ex._drawn_density(list(r.normal(size=300))) is not None
+    assert ex._drawn_density([0.0, 1.0] * 100) is None
+    assert ex._drawn_density(list(r.lognormal(0, 2.5, 3000))) is None
+
+
 @pytest.mark.parametrize(("case", "col", "bw"), [("wavy", "s8", 0.8), ("wavy", "s3", 0.3), ("seven", "s8", 0.8)])
 def test_lowess_matches_stata(case, col, bw):
     """Stata 19's lowess y x, generate() (stata_lowess.json) at every unit (N <= points), in x's order."""
