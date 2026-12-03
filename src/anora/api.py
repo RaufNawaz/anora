@@ -448,7 +448,8 @@ class Project:
         highest Calinski-Harabasz pseudo-F of 2 to 8), with each cluster's means and every unit's cluster
         (anora.analysis.cluster; Stata's cluster wardslinkage, cluster generate and cluster stop). method="skater":
         regions contiguous on the map instead (R spdep's skater), none smaller than min_size units; "medoids":
-        k-medoids around typical units (R cluster's pam). Each k's silhouette width beside its pseudo-F. Refused as
+        k-medoids around typical units (R cluster's pam); "kmeans": Ward's clusters moved to the nearest mean
+        (Stata's cluster kmeans, start(group())). Each k's silhouette width beside its pseudo-F. Refused as
         correlations() is."""
         from anora.analysis.cluster import clusters
         return self._open_keys(lambda ctx, u, ks: clusters(ctx, u, ks, k, method, min_size), keys, unit)

@@ -606,8 +606,9 @@ export interface Oaxaca {
 
 /** GET /api/explore/clusters: Ward's clusters of the units on 2 to 10 variables standardized, or SKATER's regions
  * (contiguous on the map) (src/anora/analysis/cluster.py). */
-/** Ward's hierarchical clusters, SKATER's contiguous regions, or k-medoids (PAM) around typical units. */
-export type ClusterMethod = "ward" | "skater" | "medoids";
+/** Ward's hierarchical clusters, SKATER's contiguous regions, k-medoids (PAM) around typical units, or k-means
+ * started from Ward's clusters. */
+export type ClusterMethod = "ward" | "skater" | "medoids" | "kmeans";
 
 export interface WardClusters {
   unit: string; units: string; method: ClusterMethod; min_size: number; n: number; missing: number; k: number; keys: { key: string; label: string }[];

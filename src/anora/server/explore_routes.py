@@ -29,10 +29,11 @@
                                                            towards the overall rate and towards each unit's
                                                            neighbourhood, the spatial rate and the excess risk
                                                            (spdep's EBest, EBlocal, probmap); x and per blinded.
-    GET /api/explore/clusters?unit=U&keys=K1,K2,...[&k=K][&method=ward|skater|medoids][&min_size=M]
+    GET /api/explore/clusters?unit=U&keys=K1,K2,...[&k=K][&method=ward|skater|medoids|kmeans][&min_size=M]
                                                            Ward's clusters of the units on the variables standardized
                                                            (cluster wardslinkage), or SKATER's contiguous regions
-                                                           (spdep's skater), or k-medoids (R cluster's pam), the
+                                                           (spdep's skater), k-medoids (R cluster's pam) or k-means
+                                                           from Ward's (cluster kmeans, start(group())), the
                                                            pseudo-F for 2 to 8 (cluster stop) and silhouettes;
                                                            keys required, as above.
     GET /api/power?unit=U&x=K[:TF],...[&c=K[:TF],...][&fe=G][&alpha=0.05][&power=0.8]

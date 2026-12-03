@@ -805,7 +805,9 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
         <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 10} onClick={() => runWard(undefined, keys, "skater")}
           title="SKATER: regions of units next to each other on the map and alike on all of these">Group into regions</button>
         <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 10} onClick={() => runWard(undefined, keys, "medoids")}
-          title="k-medoids (PAM): clusters around typical units, each a real one">Group around typical units</button></div>
+          title="k-medoids (PAM): clusters around typical units, each a real one">Group around typical units</button>
+        <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 10} onClick={() => runWard(undefined, keys, "kmeans")}
+          title="k-means from Ward’s clusters: each unit moved to the cluster with the nearest mean">Group by nearest mean</button></div>
       {error && <Failure text={error} onRetry={() => last.current()} />}
       {d && (
         <div className="cj-table-wrap">
@@ -831,7 +833,7 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
 /** Ward's clusters (or SKATER's regions) as a map layer: one categorical colour per cluster, the largest first. */
 function wardKinds(d: WardClusters, u: CjUnit): KindsMap {
   const level = u.level!, sk = d.method === "skater", one = sk ? "Region" : "Cluster";
-  const how = sk ? "SKATER regions" : d.method === "medoids" ? "k-medoids clusters" : "Ward’s clusters";
+  const how = sk ? "SKATER regions" : d.method === "medoids" ? "k-medoids clusters" : d.method === "kmeans" ? "k-means clusters" : "Ward’s clusters";
   const steps = d.groups.map((g) => g.cluster);
   return {
     key: `${d.method}:${d.keys.map((k) => k.key).join(",")}:${d.k}`, level, levelName: u.name,
@@ -881,8 +883,11 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undef
             : d.method === "medoids"
               ? <> clusters by k-medoids (PAM, as R’s cluster::pam): each gathers the {d.units} nearest one of its own, its typical {u?.name.toLowerCase() ?? "unit"},
                 on the variables standardized. The map is not used, so a cluster need not be one region.</>
-              : <> clusters by Ward’s method on the variables standardized (as Stata’s cluster wardslinkage and cluster generate). The map is not used,
-                so a cluster need not be one region.</>}
+              : d.method === "kmeans"
+                ? <> clusters by k-means on the variables standardized, started from Ward’s clusters (as Stata’s cluster kmeans, start(group())):
+                  each of the {d.units} is in the cluster whose mean is nearest. The map is not used, so a cluster need not be one region.</>
+                : <> clusters by Ward’s method on the variables standardized (as Stata’s cluster wardslinkage and cluster generate). The map is not used,
+                  so a cluster need not be one region.</>}
           {" "}They hold {fn(100 * r2, 0)}% of the standardized variation between them. The pseudo-F (Calinski and Harabasz, as Stata’s cluster stop)
           is highest at {best.k}, and the average silhouette width (as R’s cluster::silhouette: near 1 a unit sits well inside its own, near 0 between two,
           below 0 nearer another) is widest at {wide.k}; guides to how many, not tests. Means in each variable’s own units.

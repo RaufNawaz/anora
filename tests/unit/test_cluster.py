@@ -101,7 +101,7 @@ def test_skater_regions_are_contiguous(built, monkeypatch, tmp_path):  # noqa: F
         mine = [i for i, m in enumerate(r["members"]) if m["cluster"] == c]
         assert connected_components(A[mine][:, mine], directed=False)[0] == 1
     with pytest.raises(ex.ExploreError, match="ward .clusters., skater"):
-        cl.clusters(ctx, sp.FINE_KEY, keys, method="kmeans")
+        cl.clusters(ctx, sp.FINE_KEY, keys, method="dbscan")
     with TestClient(create_app(built, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as c:
         url = f"/api/explore/clusters?unit={sp.FINE_KEY}&keys=lights,n_shrines&method=skater&min_size=2"
         assert c.get(url).json()["method"] == "skater"
@@ -145,3 +145,22 @@ def test_medoids_with_fewer_distinct_rows_than_k():
     Z = np.repeat(np.array([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]), 3, axis=0)
     parts, centre = cl.medoids(Z, range(2, 6))
     assert all(sorted(set(parts[k].tolist())) == list(range(1, k + 1)) and len(centre[k]) == k for k in parts)
+
+
+def test_kmeans_from_ward_matches_stata():
+    """The same units together as Stata's cluster kmeans, start(group(ward)) at every k (stata_kmeans.json), and
+    k-means never leaves more within-cluster variation than the Ward start it moves from."""
+    X = np.array(REF["X"])
+    Z = (X - X.mean(axis=0)) / X.std(axis=0, ddof=1)
+    stata = json.loads((Path(__file__).parent / "stata_kmeans.json").read_text())["groups"]
+    start = cl.ward(Z, range(2, 9))
+    parts = cl.kmeans(Z, start)
+    for k, g in parts.items():
+        assert len(set(zip(g, stata[str(k)], strict=True))) == k == len(set(g))
+        assert cl.within(Z, g) <= cl.within(Z, start[k]) and (g != start[k]).any()
+
+
+def test_kmeans_view(built):  # noqa: F811
+    """method="kmeans" through the view: a full partition at the chosen k, the method named."""
+    r = cl.clusters(project_context_for(built), sp.FINE_KEY, ["welfare", "lights", "n_shrines"], k=3, method="kmeans")
+    assert r["method"] == "kmeans" and r["k"] == len(r["groups"]) == 3 and sum(g["n"] for g in r["groups"]) == r["n"]

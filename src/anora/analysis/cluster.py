@@ -16,6 +16,8 @@ skater; anora.spatial.skater), cut from the minimum spanning tree of the units' 
 apart neighbours are on the standardized variables. The same table and pseudo-F describe them. method="medoids"
 gathers the units around k of their own, the medoids, each unit with its nearest (PAM, as R cluster's pam and GeoDa's
 k-medoids): a cluster's typical unit is a real one, and a few far-off units pull it less than they pull a mean.
+method="kmeans" starts from Ward's clusters and moves each unit to the cluster with the nearest mean until none
+moves (Stata's cluster kmeans, start(group()); a Ward start is deterministic where random starts are not).
 """
 from __future__ import annotations
 
@@ -48,6 +50,29 @@ def ward(Z, ks) -> dict:
         if g.max() + 1 < k:
             continue
         out[k] = _by_size(g)
+    return out
+
+
+def kmeans(Z, parts: dict) -> dict:
+    """{k: cluster number (1 = the largest) per row of Z}: each partition in parts (labels 1..k, here Ward's)
+    refined by k-means, Lloyd's batch steps: every row to the cluster with the nearest mean (the first of equals),
+    then the means again, until no row moves (Stata's cluster kmeans, k(k) start(group(g)): the same clusters at
+    k = 2 to 8 on the Ward fixture). A k where a cluster empties is left out."""
+    from scipy.spatial.distance import cdist
+    out = {}
+    for k, g in parts.items():
+        g = g - 1
+        for _ in range(10_000):                       # Stata's iterate() default
+            size = np.bincount(g, minlength=k)
+            if (size == 0).any():
+                break
+            C = np.zeros((k, Z.shape[1]))
+            np.add.at(C, g, Z)
+            new = cdist(Z, C / size[:, None], "sqeuclidean").argmin(axis=1)
+            if (new == g).all():
+                out[k] = _by_size(g)
+                break
+            g = new
     return out
 
 
@@ -181,12 +206,13 @@ def clusters(ctx: Context, unit: str, keys: list[str], k: int | None = None, met
     silhouette (the average width)}] (f None where each cluster's units are alike to rounding), groups: [{cluster, n,
     means (one per key, in its own units), silhouette, and with medoids medoid: {id, name}}], means (overall),
     members: [{id, name, cluster}]}. k: the clusters wanted, 2 to MAX_K (at most n - 1); None takes the one with the
-    highest pseudo-F. method: "ward", "skater" (regions, see regions(); min_size its least region) or "medoids" (PAM,
-    at most MAX_MEDOIDS units). ExploreError for under 2 or over MAX_VARS variables, too few units with all of them, over
+    highest pseudo-F. method: "ward", "skater" (regions, see regions(); min_size its least region), "medoids" (PAM,
+    at most MAX_MEDOIDS units) or "kmeans" (from Ward's, see kmeans()). ExploreError for under 2 or over MAX_VARS variables, too few units with all of them, over
     MAX_UNITS, a variable constant over them, or a k out of range or where the tree cannot be cut (ties)."""
     keys = list(dict.fromkeys(keys))
-    if method not in ("ward", "skater", "medoids"):
-        raise ExploreError("method: ward (clusters), skater (contiguous regions) or medoids (around typical units)")
+    if method not in ("ward", "skater", "medoids", "kmeans"):
+        raise ExploreError("method: ward (clusters), skater (contiguous regions), medoids (around typical units) or "
+                           "kmeans (Ward's clusters moved to the nearest mean)")
     if not 2 <= len(keys) <= MAX_VARS:
         raise ExploreError(f"name 2 to {MAX_VARS} variables")
     cols = [column(ctx, unit, key, "none") for key in keys]
@@ -217,6 +243,8 @@ def clusters(ctx: Context, unit: str, keys: list[str], k: int | None = None, met
             parts, centre = medoids(Z, range(2, top + 1))
     else:
         parts = ward(Z, range(2, top + 1))
+        if method == "kmeans":
+            parts = kmeans(Z, parts)          # shortcut: a k left out because a cluster emptied is reported as a tie
         if not parts or (k is not None and k not in parts):
             raise ExploreError("these units tie where the tree would be cut into " + (f"{k} clusters; choose "
                                + ", ".join(map(str, parts)) if parts else f"2 to {top} clusters"))
