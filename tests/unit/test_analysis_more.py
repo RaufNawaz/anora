@@ -1123,6 +1123,15 @@ def test_spatial_refit_survives_a_failed_lag_model(built, monkeypatch):
     assert "lag" not in r["moran"] and "error" in r["moran"]
 
 
+def test_gm_sac_lambda_at_its_bound_is_flagged(built, monkeypatch):
+    """The GM search stops at |lambda| = 0.98999998: gm_sac's own at_bound flags it, not a >= 0.99 test (review)."""
+    from anora.spatial.lag import gm_sac
+    ctx = project_context_for(built)
+    s = sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se="hc1")
+    monkeypatch.setattr(more, "gm_sac", lambda *a: {**gm_sac(*a), "rho": 0.1, "lam": 0.98999998, "at_bound": True})
+    assert more.lag_of(ctx, {"id": "l", "spec": s})["sac"]["at_bound"] is True
+
+
 @pytest.mark.parametrize("fe", [None, sp.TOP_KEY])
 def test_weighted_refit_matches_statsmodels(built, fe):
     """WLS as statsmodels' WLS: HC1, classical and clustered (Stata's regress [aw=], robust or vce(cluster))."""

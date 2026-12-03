@@ -306,7 +306,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         mts, ads = mean_total(nbw["nb"], rs["rho"]), mean_direct(nbw["nb"], rs["rho"])
         sac = {"method": method, "rho": rs["rho"], "se_rho": float(np.sqrt(max(Vs_[k, k], 0.0))), "p_rho": rs["p"][k],
                "lam": rs["lam"], "se_lam": None, "p_lam": None, "ll": None, "aic": None, "terms": [],
-               "at_bound": max(abs(rs["rho"]), abs(rs["lam"])) >= 0.99}
+               "at_bound": rs.get("at_bound", max(abs(rs["rho"]), abs(rs["lam"])) >= 0.99)}
         if ml:                                         # ML's information matrix covers lambda too
             sac.update(se_lam=float(np.sqrt(max(Vs_[k + 1, k + 1], 0.0))), p_lam=rs["p"][k + 1], ll=rs["ll"],
                        aic=-2 * rs["ll"] + 2 * (k + 2))
