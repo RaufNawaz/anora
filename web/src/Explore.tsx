@@ -689,11 +689,11 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
       .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); });
   };
   const wardSeq = useRef(0);                         // only the latest request's answer is shown
-  const runWard = (k?: number, ks = keys) => {
-    last.current = () => runWard(k, ks);
+  const runWard = (k?: number, ks = keys, method: "ward" | "skater" = "ward") => {
+    last.current = () => runWard(k, ks, method);
     setError(null);
     const unit = props.unit, me = ++wardSeq.current;
-    api.clusters(unit, ks, k).then((r) => { if (unit === at.current && me === wardSeq.current) setWd(r); })
+    api.clusters(unit, ks, k, method).then((r) => { if (unit === at.current && me === wardSeq.current) setWd(r); })
       .catch((e) => { if (unit === at.current && me === wardSeq.current) setError(capitalise((e as Error).message)); });
   };
   if (props.vars.length < 2) return null;
@@ -718,7 +718,9 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
         <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 30} onClick={runScale}
           title="Cronbach’s alpha and the principal components: do these variables measure one thing?">As one index</button>
         <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 10} onClick={() => runWard()}
-          title="Ward’s hierarchical clustering: which units are alike on all of these at once?">Group alike units</button></div>
+          title="Ward’s hierarchical clustering: which units are alike on all of these at once?">Group alike units</button>
+        <button type="button" className="btn btn-small" disabled={keys.length < 2 || keys.length > 10} onClick={() => runWard(undefined, keys, "skater")}
+          title="SKATER: regions of units next to each other on the map and alike on all of these">Group into regions</button></div>
       {error && <Failure text={error} onRetry={() => last.current()} />}
       {d && (
         <div className="cj-table-wrap">
@@ -736,22 +738,24 @@ function Correlations(props: { unit: string; vars: { key: string; label: string 
         </div>
       )}
       {sc && <ScaleTable d={sc} />}
-      {wd && <WardTable d={wd} u={props.u} onK={(k) => runWard(k, wd.keys.map((x) => x.key))} onKinds={props.onKinds} announce={props.announce} />}
+      {wd && <WardTable d={wd} u={props.u} onK={(k) => runWard(k, wd.keys.map((x) => x.key), wd.method)} onKinds={props.onKinds} announce={props.announce} />}
     </section>
   );
 }
 
-/** Ward's clusters as a map layer: one categorical colour per cluster, the largest first. */
+/** Ward's clusters (or SKATER's regions) as a map layer: one categorical colour per cluster, the largest first. */
 function wardKinds(d: WardClusters, u: CjUnit): KindsMap {
   const level = u.level!;
   const steps = d.groups.map((g) => g.cluster);
   return {
-    key: `ward:${d.keys.map((k) => k.key).join(",")}:${d.k}`, level, levelName: u.name,
+    key: `${d.method}:${d.keys.map((k) => k.key).join(",")}:${d.k}`, level, levelName: u.name,
     choropleth: { level, steps, palette: "cat", units: steps.map((c) => d.members.filter((m) => m.cluster === c).map((m) => m.id)),
       noData: [] },
-    legend: { title: `Clusters on ${d.keys.map((k) => k.label).join(", ")}`, kind: `Ward’s clusters of the ${d.units}, the variables standardized`,
-      rows: d.groups.map((g) => ({ text: `Cluster ${g.cluster}`, step: g.cluster })),
-      noData: "Without every variable", source: "Alike on these variables, wherever they lie on the map; not why." },
+    legend: { title: `${d.method === "skater" ? "Regions" : "Clusters"} on ${d.keys.map((k) => k.label).join(", ")}`,
+      kind: d.method === "skater" ? `SKATER regions of the ${d.units}, the variables standardized` : `Ward’s clusters of the ${d.units}, the variables standardized`,
+      rows: d.groups.map((g) => ({ text: `${d.method === "skater" ? "Region" : "Cluster"} ${g.cluster}`, step: g.cluster })),
+      noData: "Without every variable", source: d.method === "skater" ? "Alike on these variables and next to each other; not why."
+        : "Alike on these variables, wherever they lie on the map; not why." },
     rest: true,
   };
 }
@@ -764,29 +768,33 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => voi
   const r2 = d.calinski.find((r) => r.k === d.k)?.r2 ?? 0;
   const map = props.onKinds && u && u.level !== null ? () => {
     props.onKinds!(wardKinds(d, u));
-    props.announce(`The ${d.k} clusters are drawn on the map.`);
+    props.announce(`The ${d.k} ${d.method === "skater" ? "regions" : "clusters"} are drawn on the map.`);
   } : undefined;
   const save = () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([["id,name,cluster", ...d.members.map((m) => [m.id, m.name, m.cluster].map((x) => csvCell(String(x))).join(","))].join("\n") + "\n"], { type: "text/csv" }));
-    a.download = `clusters-${d.k}-${d.unit}.csv`;
+    a.download = `${d.method === "skater" ? "regions" : "clusters"}-${d.k}-${d.unit}.csv`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
   };
   return (
     <div className="cj-table-wrap">
       <div className="ex-actions">
-        <label htmlFor="ex-ward-k">Clusters</label>
+        <label htmlFor="ex-ward-k">{d.method === "skater" ? "Regions" : "Clusters"}</label>
         <select id="ex-ward-k" value={d.k} onChange={(e) => props.onK(Number(e.target.value))}>
           {d.calinski.map((r) => <option key={r.k} value={r.k}>{`${r.k}: pseudo-F ${r.f == null ? "—" : fn(r.f, 1)}, R² ${fn(r.r2, 2)}${r.k === best.k ? " (highest F)" : ""}`}</option>)}
         </select>
       </div>
       <table className="cj-table">
-        <caption className="note">{count(d.n)} {d.units} with every variable{d.missing ? ` (${count(d.missing)} lacking one left out)` : ""} in {d.k} clusters by Ward’s method
-          on the variables standardized (as Stata’s cluster wardslinkage and cluster generate): the clusters hold {fn(100 * r2, 0)}% of the standardized
-          variation between them. The pseudo-F (Calinski and Harabasz, as cluster stop) is highest at {best.k}; a guide to how many, not a test.
-          The map is not used, so a cluster need not be one region. Means in each variable’s own units.
-          {d.ties ? " Some units are equally far apart, so another program (Stata among them) may join them in another order and cut other clusters." : ""}</caption>
+        <caption className="note">{count(d.n)} {d.units} with every variable{d.missing ? ` (${count(d.missing)} lacking one left out)` : ""} in {d.k}
+          {d.method === "skater"
+            ? <> regions by SKATER (as R spdep’s skater): each region is {d.units} next to each other on the map, cut from the tree that links
+              neighbours alike on the variables standardized{d.min_size > 1 ? `, none under ${count(d.min_size)} ${d.units}` : ""}.</>
+            : <> clusters by Ward’s method on the variables standardized (as Stata’s cluster wardslinkage and cluster generate). The map is not used,
+              so a cluster need not be one region.</>}
+          {" "}They hold {fn(100 * r2, 0)}% of the standardized variation between them. The pseudo-F (Calinski and Harabasz, as Stata’s cluster stop)
+          is highest at {best.k}; a guide to how many, not a test. Means in each variable’s own units.
+          {d.ties ? ` Some units are equally far apart, so another program may ${d.method === "skater" ? "cut other regions" : "join them in another order and cut other clusters"}.` : ""}</caption>
         <thead><tr><th scope="col">Cluster</th><th scope="col">{capitalise(d.units)}</th>
           {d.keys.map((k) => <th key={k.key} scope="col">{k.label}</th>)}</tr></thead>
         <tbody>
@@ -800,7 +808,7 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number) => voi
       <div className="ex-actions">
         {map ? <button type="button" className="btn btn-small" onClick={map}><MapIcon size={14} aria-hidden="true" /> Show them on the map</button>
           : u?.level === null && <p className="note">The map draws clusters at a boundary level, not on hexagons.</p>}
-        <button type="button" className="btn btn-small" onClick={save}><Download size={14} aria-hidden="true" /> Every {u?.name.toLowerCase() ?? "unit"}’s cluster (CSV)</button>
+        <button type="button" className="btn btn-small" onClick={save}><Download size={14} aria-hidden="true" /> Every {u?.name.toLowerCase() ?? "unit"}’s {d.method === "skater" ? "region" : "cluster"} (CSV)</button>
       </div>
     </div>
   );

@@ -9,6 +9,10 @@ Ward's method joins, at each step, the two clusters whose merger adds least to t
 each unit to its cluster's mean; cutting the tree at k clusters gives the partition. With W that sum within the k
 clusters and T the total (about the overall mean), the pseudo-F is ((T - W) / (k - 1)) / (W / (n - k)) and R^2 is
 1 - W / T, the share of the (standardized) variation between the clusters.
+
+method="skater" asks instead for regions: clusters that are also contiguous on the map (SKATER, as R spdep's
+skater; anora.spatial.skater), cut from the minimum spanning tree of the units' contiguity graph weighted by how far
+apart neighbours are on the standardized variables. The same table and pseudo-F describe them.
 """
 from __future__ import annotations
 
@@ -17,6 +21,8 @@ import threading
 import numpy as np
 
 from anora.analysis.explore import ExploreError, column
+from anora.spatial.moran import neighbours
+from anora.spatial.skater import skater
 from anora.stats.context import Context
 
 MAX_VARS = 10
@@ -37,9 +43,35 @@ def ward(Z, ks) -> dict:
         g = fcluster(tree, k, "maxclust") - 1
         if g.max() + 1 < k:
             continue
-        order = np.argsort(-np.bincount(g), kind="stable")        # renumbered by size, largest first
-        out[k] = np.argsort(order)[g] + 1
+        out[k] = _by_size(g)
     return out
+
+
+def _by_size(g) -> np.ndarray:
+    """Labels 0..k-1 renumbered 1..k by size, the largest first (ties by label)."""
+    order = np.argsort(-np.bincount(g), kind="stable")
+    return np.argsort(order)[g] + 1
+
+
+def regions(ctx: Context, unit: str, ok: list[int], Z, top: int, min_size: int) -> dict:
+    """{k: region number (1 = the largest) per row of Z} for k = 2 to top, SKATER's cuts over the contiguity graph
+    among the units ok (table rows); fewer when no allowed cut is left. ExploreError when those units are not one
+    connected piece of the map (spdep's mstree needs one) or min_size is out of range."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    if not 1 <= min_size <= len(Z) // 2:
+        raise ExploreError(f"a region's least size: 1 to {len(Z) // 2} units")
+    nb = neighbours(ctx, {"weights": "contig"}, unit, ok)["nb"]
+    rows = [i for i, x in enumerate(nb) for _ in x]
+    A = coo_matrix((np.ones(len(rows)), (rows, [j for x in nb for j in x])), shape=(len(nb), len(nb)))
+    if (pieces := connected_components(A, directed=False)[0]) > 1:
+        lone = sum(not x for x in nb)
+        raise ExploreError(f"the {len(nb):,} units with every variable fall into {pieces:,} separate pieces on the map"
+                           + (f" ({lone:,} without a neighbour among them)" if lone else "")
+                           + ": regions are cut from one connected piece; Ward's clusters do not need one")
+    with _LOCK:                                     # a few seconds at MAX_UNITS: one at a time
+        cuts = skater(Z, nb, top, min_size)
+    return {r + 2: _by_size(g) for r, g in enumerate(cuts)}
 
 
 def tied(Z) -> bool:
@@ -61,13 +93,17 @@ def within(Z, g) -> float:
     return float((Z * Z).sum() - (S * S / n).sum())
 
 
-def clusters(ctx: Context, unit: str, keys: list[str], k: int | None = None) -> dict:
-    """{unit, units, n, missing, k, ties (tied()), keys: [{key, label}], calinski: [{k, f, r2}] (f None where each
+def clusters(ctx: Context, unit: str, keys: list[str], k: int | None = None, method: str = "ward",
+             min_size: int = 1) -> dict:
+    """{unit, units, method, min_size, n, missing, k, ties (tied()), keys: [{key, label}], calinski: [{k, f, r2}] (f None where each
     cluster's units are alike to rounding), groups: [{cluster, n, means (one per key, in its own units)}], means
     (overall), members: [{id, name, cluster}]}. k: the clusters wanted, 2 to MAX_K (at most n - 1); None takes the one
-    with the highest pseudo-F. ExploreError for under 2 or over MAX_VARS variables, too few units with all of them,
+    with the highest pseudo-F. method: "ward" or "skater" (regions, see regions(); min_size its least region).
+    ExploreError for under 2 or over MAX_VARS variables, too few units with all of them,
     over MAX_UNITS, a variable constant over them, or a k out of range or where the tree cannot be cut (ties)."""
     keys = list(dict.fromkeys(keys))
+    if method not in ("ward", "skater"):
+        raise ExploreError("method: ward (clusters) or skater (contiguous regions)")
     if not 2 <= len(keys) <= MAX_VARS:
         raise ExploreError(f"name 2 to {MAX_VARS} variables")
     cols = [column(ctx, unit, key, "none") for key in keys]
@@ -85,10 +121,16 @@ def clusters(ctx: Context, unit: str, keys: list[str], k: int | None = None) -> 
     n, top = len(Z), min(MAX_K, len(Z) - 1)
     if k is not None and not 2 <= k <= top:
         raise ExploreError(f"choose 2 to {top} clusters")
-    parts = ward(Z, range(2, top + 1))
-    if not parts or (k is not None and k not in parts):
-        raise ExploreError("these units tie where the tree would be cut into " + (f"{k} clusters; choose "
-                           + ", ".join(map(str, parts)) if parts else f"2 to {top} clusters"))
+    if method == "skater":
+        parts = regions(ctx, unit, ok, Z, top, min_size)
+        if not parts or (k is not None and k not in parts):
+            raise ExploreError(f"no cut leaves regions of at least {min_size} units"
+                               + (f" beyond {max(parts)} regions" if parts else ""))
+    else:
+        parts = ward(Z, range(2, top + 1))
+        if not parts or (k is not None and k not in parts):
+            raise ExploreError("these units tie where the tree would be cut into " + (f"{k} clusters; choose "
+                               + ", ".join(map(str, parts)) if parts else f"2 to {top} clusters"))
     T = float((Z * Z).sum())                                        # Z has mean 0: the total sum of squares
     table = []
     for kk, g in parts.items():
@@ -99,7 +141,7 @@ def clusters(ctx: Context, unit: str, keys: list[str], k: int | None = None) -> 
         k = max(table, key=lambda r: (r["f"] is not None, r["f"] or 0))["k"]
     g = parts[k]
     t = ctx.tables[unit]
-    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "n": n, "missing": len(cols[0]) - n, "k": k,
+    return {"unit": unit, "units": ctx.unitn.get(unit, unit), "method": method, "min_size": min_size, "n": n, "missing": len(cols[0]) - n, "k": k,
             "ties": tied(Z),
             "keys": [{"key": key, "label": ctx.variables[key].label} for key in keys], "calinski": table,
             "groups": [{"cluster": c, "n": int((g == c).sum()), "means": X[g == c].mean(axis=0).tolist()}

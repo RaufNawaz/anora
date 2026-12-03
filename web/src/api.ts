@@ -386,8 +386,8 @@ export const api = {
     get<Neighbours>(`/api/explore/weights?${new URLSearchParams({ unit, weights, k: String(k) })}`),
   oaxaca: (q: { unit: string; y: string; by: string; x: string[] }) =>
     get<Oaxaca>(`/api/explore/oaxaca?${new URLSearchParams({ unit: q.unit, y: q.y, by: q.by, x: q.x.join(",") })}`),
-  clusters: (unit: string, keys: string[], k?: number) =>
-    get<WardClusters>(`/api/explore/clusters?${new URLSearchParams({ unit, keys: keys.join(","), ...(k ? { k: String(k) } : {}) })}`),
+  clusters: (unit: string, keys: string[], k?: number, method: "ward" | "skater" = "ward") =>
+    get<WardClusters>(`/api/explore/clusters?${new URLSearchParams({ unit, keys: keys.join(","), method, ...(k ? { k: String(k) } : {}) })}`),
   scale: (unit: string, keys: string[]) => get<Scale>(`/api/explore/scale?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`),
   byGroup: (q: { unit: string; x: string; tf: string; group: string }) => get<ByGroup>(`/api/explore/bygroup?${new URLSearchParams(q)}`),
@@ -594,9 +594,10 @@ export interface Oaxaca {
   threefold: { levels: number; coefficients: number; interaction: number; by: number[] };
 }
 
-/** GET /api/explore/clusters: Ward's clusters of the units on 2 to 10 variables standardized (src/anora/analysis/cluster.py). */
+/** GET /api/explore/clusters: Ward's clusters of the units on 2 to 10 variables standardized, or SKATER's regions
+ * (contiguous on the map) (src/anora/analysis/cluster.py). */
 export interface WardClusters {
-  unit: string; units: string; n: number; missing: number; k: number; keys: { key: string; label: string }[];
+  unit: string; units: string; method: "ward" | "skater"; min_size: number; n: number; missing: number; k: number; keys: { key: string; label: string }[];
   /** Some units equally far apart: another program may break the ties otherwise and cut other clusters. */
   ties: boolean;
   /** The Calinski-Harabasz pseudo-F (null where each cluster's units are alike) and R² for each k from 2 to 8 that

@@ -441,13 +441,15 @@ class Project:
         terms = [{"key": t, "tf": "none"} if isinstance(t, str) else {"key": t[0], "tf": t[1]} for t in x]
         return self._open_keys(lambda ctx, u, ks: oaxaca(ctx, u, y, tf, by, terms), [y, by, *(t["key"] for t in terms)], unit)
 
-    def clusters(self, keys, k: int | None = None, *, unit: str | None = None) -> dict:
+    def clusters(self, keys, k: int | None = None, *, method: str = "ward", min_size: int = 1,
+                 unit: str | None = None) -> dict:
         """Which units are alike on the variables keys: Ward's clusters on them standardized, k of them (None: the
         highest Calinski-Harabasz pseudo-F of 2 to 8), with each cluster's means and every unit's cluster
-        (anora.analysis.cluster; Stata's cluster wardslinkage, cluster generate and cluster stop). Refused as
+        (anora.analysis.cluster; Stata's cluster wardslinkage, cluster generate and cluster stop). method="skater":
+        regions contiguous on the map instead (R spdep's skater), none smaller than min_size units. Refused as
         correlations() is."""
         from anora.analysis.cluster import clusters
-        return self._open_keys(lambda ctx, u, ks: clusters(ctx, u, ks, k), keys, unit)
+        return self._open_keys(lambda ctx, u, ks: clusters(ctx, u, ks, k, method, min_size), keys, unit)
 
     def scale(self, keys, *, unit: str | None = None) -> dict:
         """How well the variables keys hang together as one index (a composite's parts, say): Cronbach's alpha with
