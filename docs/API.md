@@ -109,7 +109,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.predictions(id, x=0, points=25)` | the average prediction across explanatory variable x with a 95% band (margins, at()); for Poisson also the average slope (margins, dydx()) | nothing |
 | `.export(out_dir, zip=False)` | `anora export` | out_dir (and out_dir.zip) |
 
-`curve`, `every_unit`, `lm`, `diagnostics`, `sensitivity`, `wildboot`, `avplot` and `predictions` are refused while the plan blinds a variable of the test, as the page's are.
+Every per-test check above (`curve`, `every_unit`, `lm`, `diagnostics`, `predictions`, `compare` and the rest) is refused while the plan blinds a variable of the test, as the page's are; `compare` also when it blinds one of the other test's, and `iv` one of the instruments named.
 
 `test` with keywords fills in the page's blank form (OLS, HC1, contiguity weights, 2,000
 permutations, 999 for Moran's I, seed 20261030, the finest unit that is not hexagons). Each variable
