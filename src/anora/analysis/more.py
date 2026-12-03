@@ -1247,7 +1247,7 @@ def _mlogit(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict]) -> dict:
     """logit_of's multinomial branch (link mlogit), on the test's refitted data. Each term's row: the OLS coefficient
     (b_lpm, se_lpm); by: per value but the base, b, se, p and the relative-risk ratio exp(b) (Stata's mlogit, rrr);
     joint: the Wald test that the term's coefficients are 0 in every equation (Stata's test x after mlogit), chi2
-    with J - 1 df; ame_by: per value, the average slope of its chance and its SE (margins, dydx(x)
+    with J - 1 df, None where their covariance is singular (clustered, fewer clusters than values); ame_by: per value, the average slope of its chance and its SE (margins, dydx(x)
     predict(outcome(#))). b, se, p, odds and ame None (no one coefficient). With fixed effects every group must have
     units at every value, else that group's intercept for the missing value runs off: ValueError then."""
     from scipy.stats import chi2, norm
@@ -1280,13 +1280,15 @@ def _mlogit(e: dict, d: dict, b, V, X, yv, cl, terms: list[dict]) -> dict:
         idx = [a * k + c for a in range(m - 1)]        # the term's coefficient in each equation (Stata's e(b) order)
         bc, Vc = B[rest, c], Vr[np.ix_(idx, idx)]
         se = np.sqrt(np.maximum(np.diag(Vc), 0.0))
-        stat = float(bc @ np.linalg.solve(Vc, bc))
+        # with fewer clusters than values the block has rank under J - 1 (V's rank is at most G - 1): no joint test
+        full = (se > 0).all() and (ev := np.linalg.eigvalsh(Vc / np.outer(se, se)))[0] > 1e-10 * ev[-1]
+        stat = float(bc @ np.linalg.solve(Vc, bc)) if full else None
         rows.append({**t, "b_lpm": float(b[c]), "se_lpm": float(np.sqrt(max(V[c, c], 0.0))), "b": None, "se": None,
                      "p": None, "odds": None, "ame": None, "ame_se": None,
                      "by": [{"value": lv[j], "b": float(bj), "se": float(sj), "rrr": float(np.exp(bj)),
                              "p": float(2 * norm.sf(abs(bj) / sj)) if sj > 0 else None}
                             for j, bj, sj in zip(rest, bc, se, strict=True)],
-                     "joint": {"stat": stat, "df": m - 1, "p": float(chi2.sf(stat, m - 1))},
+                     "joint": None if stat is None else {"stat": stat, "df": m - 1, "p": float(chi2.sf(stat, m - 1))},
                      "ame_by": [{"ame": r["ame"][j][c - 1], "se": r["ame_se"][j][c - 1]} for j in range(m)]})
     return {"id": e["id"], "unit": s["unit"], "n": len(yv), "dropped": 0, "fe": bool(d.get("nFe")), "se": s.get("se"),
             "clustered": d["cl"] is not None, "share": None, "terms": rows, "frac": False, "link": "mlogit",

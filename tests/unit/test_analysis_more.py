@@ -1647,6 +1647,8 @@ def test_multinomial_logit_refit(built, se):
         more.logit_of(ctx, {"id": "o", "spec": sf}, "mlogit")
     with pytest.raises(ValueError, match="refit it as a logit"):
         more.logit_of(ctx, {"id": "d", "spec": {**s, "y": {"key": "d", "tf": "none"}}}, "mlogit")
+    rc = more.logit_of(ctx, {"id": "o", "spec": {**s, "se": f"cl_{sp.TOP_KEY}"}}, "mlogit")   # 3 clusters, 4 values
+    assert rc["clustered"] and rc["terms"][0]["joint"] is None and all(v["p"] is not None for v in rc["terms"][0]["by"])
 
 
 def test_logit_leaves_out_groups_whose_outcome_never_varies(built):

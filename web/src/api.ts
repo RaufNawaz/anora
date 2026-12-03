@@ -658,7 +658,7 @@ export interface Logit {
     /** ordered and mlogit: per value (as levels), the average slope of its chance and the SE. */
     ame_by?: { ame: number; se: number }[];
     /** mlogit only: per value but the base, the coefficient, its SE and p, and the relative-risk ratio exp(b); joint: the Wald test that the term is 0 in every equation. */
-    by?: { value: number; b: number; se: number; p: number | null; rrr: number }[]; joint?: { stat: number; df: number; p: number } }[];
+    by?: { value: number; b: number; se: number; p: number | null; rrr: number }[]; joint?: { stat: number; df: number; p: number } | null }[];
   cuts?: { below: number; above: number; cut: number; se: number }[]; levels?: number[]; counts?: number[];
   /** ologit only: Brant's parallel-lines test, joint over every column (fe: the fixed-effect dummies among them), or why it failed. */
   brant?: { joint: { stat: number; df: number; p: number }; fe: boolean } | { error: string } | null;
