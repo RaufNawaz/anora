@@ -382,6 +382,8 @@ export const api = {
   })}`),
   describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
   segregation: (q: { unit: string; a: string; b: string; group?: string }) => get<Segregation>(`/api/explore/segregation?${new URLSearchParams(q)}`),
+  neighbours: (unit: string, weights: "contig" | "knn", k = 6) =>
+    get<Neighbours>(`/api/explore/weights?${new URLSearchParams({ unit, weights, k: String(k) })}`),
   oaxaca: (q: { unit: string; y: string; by: string; x: string[] }) =>
     get<Oaxaca>(`/api/explore/oaxaca?${new URLSearchParams({ unit: q.unit, y: q.y, by: q.by, x: q.x.join(",") })}`),
   clusters: (unit: string, keys: string[], k?: number) =>
@@ -576,6 +578,13 @@ export interface Segregation extends SegIndices {
   unit: string; units: string; a: string; b: string; a_label: string; b_label: string; n: number; missing: number; empty: number;
   groups: null | { group: string; name: string; plural: string; no_group: number; without: number; rows: (SegIndices & { id: string; name: string; units: number })[] };
 }
+/** GET /api/explore/weights: a unit level's neighbours (src/anora/analysis/weights.py; spdep's summary.nb, n.comp.nb). */
+export interface Neighbours {
+  unit: string; units: string; w: string; n: number; links: number; mean: number; median: number; min: number; max: number;
+  nonzero: number; asymmetric: number; islands: { id: string; name: string }[]; components: number; largest: number;
+  histogram: { neighbours: number; units: number }[]; most: { id: string; name: string; neighbours: number }[];
+}
+
 /** GET /api/explore/oaxaca: the gap in y between the units where by is 1 (A) and 0 (B), split by Oaxaca-Blinder
  * (src/anora/analysis/decompose.py). "by" in the parts: one number per variable in x, in x's order. */
 export interface Oaxaca {

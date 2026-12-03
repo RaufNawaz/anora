@@ -4,7 +4,7 @@
 // the lists say so before it is picked).
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type ByGroup, type Inequality, type Oaxaca, type Scale, type WardClusters, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
+import { api, type CjUnit, type ByGroup, type Inequality, type Neighbours, type Oaxaca, type Scale, type WardClusters, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { capitalise, count, csvCell } from "./format";
@@ -889,6 +889,36 @@ export function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
   };
 }
 
+/** How the chosen neighbours look (GET /api/explore/weights), on request: islands and separate pieces change what a
+ * local statistic or a spatial model can say about a unit. */
+function NeighboursCheck(props: { unit: string; weights: "contig" | "knn4" | "knn6" | "knn8" }) {
+  const [d, setD] = useState<Neighbours | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const want = `${props.unit}|${props.weights}`;
+  const shown = useRef(want);
+  shown.current = want;
+  useEffect(() => { setD(null); setError(null); }, [want]);
+  const run = () => {
+    const at = want;
+    setError(null);
+    const knn = props.weights !== "contig";
+    api.neighbours(props.unit, knn ? "knn" : "contig", knn ? Number(props.weights.slice(3)) : 6)
+      .then((r) => { if (at === shown.current) setD(r); })
+      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); });
+  };
+  if (error) return <Failure text={error} onRetry={run} />;
+  if (!d) return <button type="button" className="btn btn-small" onClick={run}>Check these neighbours</button>;
+  const few = d.islands.slice(0, 5).map((i) => i.name).join(", ");
+  return (
+    <p className="note">{capitalise(d.w)}: {count(d.n)} {d.units}, {fn(d.mean, 1)} neighbours each on average (median {fn(d.median, 1)},
+      {" "}{count(d.min)} to {count(d.max)}; {d.histogram.map((h) => `${count(h.units)} with ${count(h.neighbours)}`).join(", ")}).
+      {d.islands.length ? ` ${count(d.islands.length)} with none (${few}${d.islands.length > 5 ? ", …" : ""}): every local statistic leaves them out.` : " None without a neighbour."}
+      {d.components > 1 ? ` The map falls into ${count(d.components)} separate pieces (the largest ${count(d.largest)} ${d.units}); a spatial lag never crosses between them.` : ""}
+      {d.asymmetric ? ` ${count(d.asymmetric)} links run one way only (a unit among another’s nearest but not the reverse), as nearest neighbours do.` : ""}
+      {" "}As R’s spdep summarises them.</p>
+  );
+}
+
 /** Local Moran's I of the variable (GET /api/lisa): asked for, not run on every pick (a thousand permutations). */
 function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { key: string; tf: string };
   /** Populations a count can be a rate per (Empirical Bayes); empty when x is not an untransformed count. */
@@ -978,6 +1008,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
           <p className="note">Clusters can move with the neighbours chosen: try more than one before reading much into them.</p>
         </div>
       )}
+      <NeighboursCheck unit={props.unit.key} weights={weights} />
       {error && <Failure text={error} onRetry={() => void run()} />}
       {!d ? (
         <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run()}>
