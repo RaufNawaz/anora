@@ -15,6 +15,7 @@ const FORMATS = [{ f: "csv", name: "CSV" }, { f: "md", name: "Markdown" }, { f: 
 /** The last palette request to re-run a file that was acted on. */
 let rerunActed = 0;
 
+/** The log view: hide (POST /api/analyses/{id}/hide), adjusted p (GET /api/analyses/adjust), re-run a file (POST /api/analyses/rerun), review. */
 export default function Log(props: {
   log: Analyses;
   vars: Variables | null;

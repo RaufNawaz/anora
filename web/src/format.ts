@@ -6,6 +6,7 @@ const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 const nf2 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 
+/** A whole number with thousands separators (1,234). */
 export function count(n: number): string {
   return nf0.format(n);
 }
@@ -18,6 +19,7 @@ export function area(km2: number | null): string {
   return nf2.format(km2);
 }
 
+/** The first letter in upper case, to start a sentence with server text; empty for null. */
 export function capitalise(s: string | null | undefined): string {
   if (!s) return "";
   return s.charAt(0).toUpperCase() + s.slice(1);

@@ -10,6 +10,7 @@ import { Failure, Skeleton } from "./Panels";
 import { Markdown } from "./Paper";
 import "./outputs.css";
 
+/** The referee rounds view (GET /api/rounds): open a round, add requests, answer them, close it, and the report. */
 export default function RoundsView(props: { log: Analyses; announce: (t: string) => void }) {
   const [data, setData] = useState<RoundsData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -108,6 +109,7 @@ function RoundPart(props: { round: Round; log: Analyses; busy: boolean; act: (f:
   );
 }
 
+/** One request: its answer, linked tests and a note (POST /api/rounds/requests/{id}/answer). */
 function Request(props: { q: RoundRequest; log: Analyses; busy: boolean; act: (f: () => Promise<string>) => Promise<void> }) {
   const { q } = props;
   const [picking, setPicking] = useState(false);
@@ -151,6 +153,7 @@ function Request(props: { q: RoundRequest; log: Analyses; busy: boolean; act: (f
   );
 }
 
+/** The response table, fetched when first shown (GET /api/rounds/report?format=md). */
 function Report(props: { version: string }) {
   const [shown, setShown] = useState(false);
   const [text, setText] = useState<string | null>(null);

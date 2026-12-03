@@ -14,6 +14,7 @@ import type { BBox } from "./types";
 
 export type Format = "png" | "svg" | "pdf";
 export interface Preset { id: "single" | "double" | "slide"; label: string; widthIn?: number; px?: [number, number] }
+/** The figure sizes offered: print widths in inches, or a slide in pixels. */
 export const PRESETS: Preset[] = [
   { id: "single", label: "Journal, single column (3.5 in)", widthIn: 3.5 },
   { id: "double", label: "Journal, double column (7 in)", widthIn: 7 },
@@ -21,6 +22,7 @@ export const PRESETS: Preset[] = [
 ];
 /** CSS pixels per inch: the figure is laid out in CSS pixels, then scaled to the resolution. */
 const CSS_DPI = 96;
+/** The projection line printed on every figure (the map is Web Mercator, as on screen). */
 export const PROJECTION = "Projection: Web Mercator (EPSG:3857)";
 const FONT = "Helvetica, Arial, sans-serif";
 
@@ -263,6 +265,7 @@ function bboxOf(p: Prim): [number, number, number, number] {
   return [a, b, c, d];
 }
 
+/** Paint the primitives on a canvas (the PNG writer); toSvg and toPdf draw the same list. */
 export function drawCanvas(ctx: CanvasRenderingContext2D, prims: Prim[]) {
   const shape = (p: Prim) => {
     ctx.beginPath();
@@ -305,6 +308,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const f2 = (v: number) => String(Math.round(v * 100) / 100);
 const ringsD = (rings: [number, number][][]) => rings.map((r) => `M${r.map(([x, y]) => `${f2(x)} ${f2(y)}`).join("L")}Z`).join("");
 
+/** The primitives as an SVG document, `wIn` inches wide at print, laid out in a W x H viewBox. */
 export function toSvg(prims: Prim[], W: number, H: number, wIn: number, title: string): string {
   const out: string[] = [];
   let clips = 0;
@@ -424,6 +428,7 @@ export function withDpi(png: Uint8Array, dpi: number): Uint8Array {
   return out;
 }
 
+/** Download a blob under `name`; the object URL is freed a second later, once the click has used it. */
 export function save(name: string, data: Blob) {
   const url = URL.createObjectURL(data);
   const a = document.createElement("a");

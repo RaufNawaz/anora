@@ -18,6 +18,7 @@
 import type { LayerSpecification, Map as MlMap, SourceSpecification, StyleSpecification } from "maplibre-gl";
 import type { Theme } from "./theme";
 
+/** OpenFreeMap's style per theme: fetched once each by loadBasemap. */
 export const BASEMAP_URLS: Record<Theme, string> = {
   light: "https://tiles.openfreemap.org/styles/positron",
   dark: "https://tiles.openfreemap.org/styles/dark",
@@ -36,10 +37,13 @@ export const STYLE_WAIT_MS = 1000;
 export const M_BOTTOM = "anora-bottom";
 export const M_TOP = "anora-top";
 
+/** This module's load time: STYLE_WAIT_MS counts from it. */
 export const MODULE_T0 = performance.now();
+/** Each theme's style once fetched, or "failed", for a synchronous look before the map starts. */
 export const styleCache: Partial<Record<Theme, StyleSpecification | "failed">> = {};
 const styleRequests: Partial<Record<Theme, Promise<StyleSpecification | null>>> = {};
 
+/** A theme's basemap style, or null after a failure or the 8 s limit; one request per theme at a time. */
 export function loadBasemap(theme: Theme): Promise<StyleSpecification | null> {
   const asked = styleRequests[theme];
   if (asked) return asked;
@@ -86,6 +90,7 @@ function firstPlaceLabel(layers: LayerSpecification[]): string | undefined {
   return layers.find((l) => l.type === "symbol" && sourceLayer(l) === "place")?.id;
 }
 
+/** An invisible layer that only marks a place in the layer order (M_BOTTOM, M_TOP, ANCHOR). */
 export function marker(id: string): LayerSpecification {
   return { id, type: "background", layout: { visibility: "none" }, paint: {} };
 }
@@ -178,6 +183,7 @@ export function restrain(raw: StyleSpecification, theme: Theme): BasemapParts {
   };
 }
 
+/** The basemap without tiles: one background in --map-plain, used offline or until the style arrives. */
 export function plainParts(theme: Theme): BasemapParts {
   return {
     kind: "plain", theme, sources: {}, hidden: [], above: [],
@@ -237,6 +243,7 @@ export function applyBasemap(map: MlMap, from: BasemapParts, to: BasemapParts) {
   if (to.sprite && JSON.stringify(to.sprite) !== JSON.stringify(from.sprite)) map.setSprite(to.sprite as string);
 }
 
+/** A CSS custom property's value as the page's current theme sets it (the map paints in plain colours). */
 export function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }

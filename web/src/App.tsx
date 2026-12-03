@@ -128,6 +128,7 @@ interface FindOption {
   alts: string[];
 }
 
+/** The app shell: project (GET /api/project), map, level switcher, find box, sheets, palette and the address hash. */
 export default function App() {
   const [initial] = useState(readHash);
   const [theme, toggleTheme] = useTheme();
@@ -241,6 +242,7 @@ export default function App() {
     return numbers.includes(1) ? 1 : (numbers[0] ?? 0);
   }, []);
 
+  // cancelled: a retry (projectAttempt) or an unmount drops the earlier answer.
   useEffect(() => {
     let cancelled = false;
     setProjectError(null);
@@ -407,6 +409,7 @@ export default function App() {
   // The card for a selected unit.
   const selUnitId = selection?.kind === "unit" ? selection.id : null;
   const selUnitLevel = selection?.kind === "unit" ? selection.level : null;
+  // GET /api/units/{id}; cancelled drops the answer for a unit no longer selected.
   useEffect(() => {
     if (selUnitId === null || selUnitLevel === null) {
       setCard(null);
@@ -458,6 +461,7 @@ export default function App() {
   }, [level, selection, mapText(mapKey), writeAddress]);
 
   // Back, Forward, and a link pasted into this tab: read the address back in.
+  // A ref, so the listeners added once below always call this render's closure.
   const applyAddress = useRef<() => void>(() => {});
   applyAddress.current = () => {
     if (!project || window.location.hash === lastHash.current) return;
@@ -757,6 +761,7 @@ export default function App() {
     setChecksOpen(true);
   }
 
+  // Focus goes to an opened sheet's title, so keyboard and screen-reader users start inside it.
   useEffect(() => {
     if (checksOpen) {
       lastOpened.current = "checks";
@@ -1030,6 +1035,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // For web/scripts/verify.cjs, which waits on the basemap's state; no CSS reads it.
     document.documentElement.dataset.basemap = basemap;
   }, [basemap]);
 

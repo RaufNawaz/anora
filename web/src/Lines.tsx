@@ -19,6 +19,7 @@ export interface LinesRequest {
   layer: string;
 }
 
+/** The lines step: measures, filter and population chosen here; onImport sends them (POST /api/datasets/{key}/add). */
 export function LinesStep(props: {
   preview: Preview;
   datasets: Dataset[] | null;

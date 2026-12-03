@@ -3,6 +3,7 @@
 
 export type Snap = "peek" | "half" | "full";
 
+/** The heights in the order the button cycles through them. */
 export const SNAPS: Snap[] = ["peek", "half", "full"];
 
 /** A short window (the page scrolls there and the map is short): the full sheet leaves 12 px of

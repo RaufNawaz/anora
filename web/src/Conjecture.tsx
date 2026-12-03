@@ -34,6 +34,7 @@ const SIGNS: { value: Sign; text: string }[] = [
   { value: "0", text: "no prediction (exploratory)" },
 ];
 
+/** Each transform in the words the pickers show. */
 export const TF_TEXT: Record<string, string> = {
   none: "as it is", log1p: "log(1 + x)", z: "z-score", log1p_z: "z-score of log(1 + x)", asinh: "asinh", asinh_z: "z-score of asinh",
 };
@@ -53,6 +54,7 @@ function blankSpec(v: Variables): Spec {
 /** The form as it was left, kept while the page is open (the sheet unmounts when closed). */
 let draft: Spec | null = null;
 
+/** The cluster variable of a clustered SE choice ("cl_<key>"), else null. */
 export const clusterOf = (se: string) => (se.startsWith("cl_") ? se.slice(3) : null);
 
 /** The specification as sent: the viewer's specOf (Poisson's SEs are "robust" unless clustered). */
@@ -67,6 +69,7 @@ function specOf(s: Spec): Spec {
   };
 }
 
+/** The conjectures sheet: its views (explore, form, result, curve, log, paper, plan, rounds) over GET /api/variables, /api/analyses and /api/tools. */
 export function ConjectureSheet(props: {
   titleRef: Ref<HTMLHeadingElement>;
   size?: SheetSize;
@@ -203,6 +206,7 @@ export function ConjectureSheet(props: {
 
 // --- the form -----------------------------------------------------------------------------------
 
+/** The form: checked shortly after each change (POST /api/conjectures/check), run on submit (POST /api/conjectures). */
 function ConjectureForm(props: { vars: Variables; announce: (t: string) => void; onRan: (id: TestId) => void }) {
   const v = props.vars;
   const [spec, setSpecState] = useState<Spec>(() => (draft && v.units.some((u) => u.key === draft!.unit) ? draft : blankSpec(v)));
@@ -509,6 +513,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
   );
 }
 
+/** Variables by group, groups in first-seen order: one <optgroup> each. */
 export function groupBy(xs: CjVariable[]): [string, CjVariable[]][] {
   const m = new Map<string, CjVariable[]>();
   for (const x of xs) m.set(x.group, [...(m.get(x.group) ?? []), x]);

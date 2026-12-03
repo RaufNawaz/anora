@@ -8,6 +8,7 @@ import { capitalise, count } from "./format";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import { toast } from "./Toasts";
 
+/** The replication package sheet: the manifest (GET /api/export/manifest), then the zip built (POST /api/export). */
 export function ExportSheet(props: { titleRef: Ref<HTMLHeadingElement>; size?: SheetSize; onClose: () => void; announce: (t: string) => void }) {
   const [man, setMan] = useState<Manifest | null>(null);
   const [manError, setManError] = useState<string | null>(null);

@@ -21,6 +21,7 @@ function defaults(e: Entry): Required<CurveChoices> {
 /** The last curve drawn for each test, kept while the page is open. */
 const drawn = new Map<TestId, Curve>();
 
+/** The specification curve of a test: choices, a background job (POST /api/analyses/{id}/curve), then the chart. */
 export function CurveView(props: { entry: Entry; vars: Variables; announce: (t: string) => void }) {
   const e = props.entry;
   const v = props.vars;
@@ -30,6 +31,7 @@ export function CurveView(props: { entry: Entry; vars: Variables; announce: (t: 
   const [job, setJob] = useState<Job | null>(null);
   const [nSpecs, setNSpecs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // False once unmounted: pollJob stops asking and no state is set.
   const alive = useRef(true);
   useEffect(() => () => {
     alive.current = false;

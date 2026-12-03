@@ -348,6 +348,7 @@ interface UnitOption {
   parent: string;
 }
 
+/** The data sheet: upload (POST /api/datasets), preview, match units (/match), import (/import) or add lines (/add), then the checks. */
 export function DataSheet(props: {
   levels: LevelInfo[];
   /** Units by level, as the app has loaded them (for choosing a unit by name). */
@@ -757,6 +758,7 @@ function PreviewStep(props: {
   );
 }
 
+/** Matching a table's keys to units by hand; each choice is saved at once (PUT /api/datasets/{key}/verdicts). */
 function MatchStep(props: {
   dataKey: string;
   level: number;
