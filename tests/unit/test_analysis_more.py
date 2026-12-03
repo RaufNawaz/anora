@@ -1099,7 +1099,11 @@ def test_spatial_lag_refit(built, se):
     from anora.spatial.ml import ml_sac
     rs = ml_sac(cj["y"], X1, nb)
     assert rm["sac"]["rho"] == rs["rho"] and rm["sac"]["terms"][0]["b"] == rs["b"][1] and "I" in rm["moran"]["sac"]
-    assert rm["sac"]["aic"] == pytest.approx(-2 * rs["ll"] + 2 * (X1.shape[1] + 2)) and r["sac"] is None
+    assert rm["sac"]["aic"] == pytest.approx(-2 * rs["ll"] + 2 * (X1.shape[1] + 2)) and rm["sac"]["method"] == "ml"
+    from anora.spatial.lag import gm_sac  # by GMM: GM_Combo, lambda without an SE
+    gs = gm_sac(cj["y"], X1, nb)
+    assert r["sac"]["method"] == "gm" and r["sac"]["rho"] == gs["rho"] and r["sac"]["lam"] == gs["lam"]
+    assert r["sac"]["se_lam"] is None and r["sac"]["ll"] is None and "I" in r["moran"]["sac"]
     assert "hausman" not in r["spatial_error"]
     with pytest.raises(ValueError, match="method"):
         more.lag_of(ctx, {"id": "l", "spec": s}, "ols")

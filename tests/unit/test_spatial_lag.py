@@ -244,3 +244,20 @@ def test_a_link_listed_twice_counts_once():
     e1, e2 = ml_error(REF["y"], X, REF["nb"]), ml_error(REF["y"], X, nb2)
     assert e2["lam"] == pytest.approx(e1["lam"], abs=1e-10)
     assert hausman(REF["y"], X, nb2, e2)["stat"] == pytest.approx(hausman(REF["y"], X, REF["nb"], e1)["stat"], rel=1e-6)
+
+
+@pytest.mark.parametrize("w", ["rook", "knn"])
+def test_gm_sac_matches_spreg_gm_combo(w, monkeypatch):
+    """spreg 1.9.2's GM_Combo (spreg_lm_durbin.json: 64 units, rook and 4 nearest neighbours). spreg's L-BFGS-B stops
+    lambda's search early (here up to 3e-6 off), so with spreg's lambda put in, every number matches to rounding."""
+    from anora.spatial import lag
+    ref = json.loads((Path(__file__).parent / "spreg_lm_durbin.json").read_text())
+    y = np.array(ref["y"])
+    X = np.column_stack([np.ones(len(y)), ref["x1"], ref["x2"]])
+    gc = ref["gm_combo"][w]
+    r = lag.gm_sac(y, X, ref["nb"][w])
+    assert [*r["b"], r["rho"], r["lam"]] == pytest.approx(gc["betas"], abs=1e-5)
+    monkeypatch.setattr(lag, "_gm_lambda", lambda W, u: gc["betas"][-1])
+    r = lag.gm_sac(y, X, ref["nb"][w])
+    assert [*r["b"], r["rho"]] == pytest.approx(gc["betas"][:4], rel=1e-10)
+    assert np.array(r["V"]) == pytest.approx(np.array(gc["vm"])[:4, :4], rel=1e-10, abs=1e-15)

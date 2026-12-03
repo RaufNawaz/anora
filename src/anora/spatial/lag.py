@@ -80,17 +80,11 @@ def gm_lag(y, X, nb: list[list[int]], robust: bool = False, coords=None, cuts=()
 LAMBDA_BOUND = 0.99                                    # spreg's bounds on lambda
 
 
-def gm_error(y, X, nb: list[list[int]]) -> dict:
-    """y: n; X: n x k (the constant first); nb[i]: positions of unit i's neighbours. Returns {b (k), lam, V (k x k),
-    z, p, sig2, at_bound}. ValueError when no unit has a neighbour or the filtered regressors are collinear."""
-    y = np.asarray(y, dtype=np.float64)
-    X = np.asarray(X, dtype=np.float64)
-    n, k = X.shape
-    if not any(nb):
-        raise ValueError("no unit in the sample has a neighbour, so there is no spatial error process")
-    _check_fit(y, X)
-    W = _row_std(nb, n)
-    u = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+def _gm_lambda(W, u) -> float:
+    """lambda of an error process in residuals u by Kelejian and Prucha's (1999) three moments (spreg's
+    _momentsGM_Error and optim_moments), unweighted; searched to the end within +-LAMBDA_BOUND (a grid, then a
+    bounded search), where spreg's L-BFGS-B agrees to about 1e-7."""
+    n = len(u)
     wu = _lag(W, u)
     wwu = _lag(W, wu)
     w = W[2]                                           # tr(W'W): the sum of squared weights
@@ -108,7 +102,65 @@ def gm_error(y, X, nb: list[list[int]]) -> dict:
     grid = np.linspace(-LAMBDA_BOUND, LAMBDA_BOUND, 199)   # quartic in lambda: start from the best grid point
     i = int(np.argmin([ssr(v) for v in grid]))
     lo, hi = grid[max(i - 1, 0)], grid[min(i + 1, len(grid) - 1)]
-    lam = float(minimize_scalar(ssr, bounds=(lo, hi), method="bounded", options={"xatol": 1e-13}).x)
+    return float(minimize_scalar(ssr, bounds=(lo, hi), method="bounded", options={"xatol": 1e-13}).x)
+
+
+def gm_sac(y, X, nb: list[list[int]]) -> dict:
+    """The SAC model (a spatial lag and a spatial error process together) by GMM, as spreg's GM_Combo with its
+    defaults (Kelejian and Prucha 1998): 2SLS of y on X and W y with instruments X and W X; lambda from those
+    residuals' moments (_gm_lambda); 2SLS again on y, X and W y filtered by lambda (I - lambda W), same instruments.
+    Returns {b (k), rho, lam, V ((k + 1) x (k + 1), b then rho; spreg gives lambda no standard error), z, p, sig2,
+    at_bound}. ValueError as gm_lag's."""
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    n, k = X.shape
+    if not any(nb):
+        raise ValueError("no unit in the sample has a neighbour, so there is no spatial lag")
+    _check_fit(y, X)
+    W = _row_std(nb, n)
+    Wy = _lag(W, y)
+    H = np.column_stack([X, *(_lag(W, X[:, j]) for j in range(1, k))])
+    if np.linalg.matrix_rank(H) <= np.linalg.matrix_rank(X):
+        raise ValueError("the neighbours' averages of the regressors add nothing to them, so W y is not identified")
+
+    def tsls(yv, Z):
+        """2SLS of yv on Z with instruments H: (coefficients, (Z'P Z)^-1), P the projection on H."""
+        Zh = H @ np.linalg.lstsq(H, Z, rcond=None)[0]
+        A = Zh.T @ Zh
+        if np.linalg.matrix_rank(A) < k + 1:
+            raise ValueError("the instrumented regressors are collinear")
+        Ai = np.linalg.inv(A)
+        return Ai @ (Zh.T @ yv), Ai
+
+    Z = np.column_stack([X, Wy])
+    d, _ = tsls(y, Z)
+    lam = _gm_lambda(W, y - Z @ d)
+    f = lambda v: v - lam * _lag(W, v)                 # the filter I - lambda W, column by column
+    Zs = np.column_stack([f(Z[:, j]) for j in range(k + 1)])
+    ys = f(y)
+    d, Ai = tsls(ys, Zs)
+    es = ys - Zs @ d
+    sig2 = float(es @ es) / n
+    V = sig2 * Ai
+    se = np.sqrt(np.maximum(np.diag(V), 0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        z = np.where(se > 0, d / se, np.nan)
+    return {"b": d[:k].tolist(), "rho": float(d[k]), "lam": lam, "V": V.tolist(), "z": z.tolist(),
+            "p": [float(2 * norm.sf(abs(v))) if np.isfinite(v) else None for v in z], "sig2": sig2,
+            "at_bound": max(abs(float(d[k])), abs(lam)) >= LAMBDA_BOUND - 1e-6}
+
+
+def gm_error(y, X, nb: list[list[int]]) -> dict:
+    """y: n; X: n x k (the constant first); nb[i]: positions of unit i's neighbours. Returns {b (k), lam, V (k x k),
+    z, p, sig2, at_bound}. ValueError when no unit has a neighbour or the filtered regressors are collinear."""
+    y = np.asarray(y, dtype=np.float64)
+    X = np.asarray(X, dtype=np.float64)
+    n, k = X.shape
+    if not any(nb):
+        raise ValueError("no unit in the sample has a neighbour, so there is no spatial error process")
+    _check_fit(y, X)
+    W = _row_std(nb, n)
+    lam = _gm_lambda(W, y - X @ np.linalg.lstsq(X, y, rcond=None)[0])
     xs = X - lam * np.column_stack([_lag(W, X[:, j]) for j in range(k)])
     ys = y - lam * _lag(W, y)
     if np.linalg.matrix_rank(xs) < k:

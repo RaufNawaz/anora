@@ -661,7 +661,9 @@ export interface SpatialLag {
   sdem?: { lam: number; at_bound: boolean; se_lam: number | null; p_lam: number | null; ll?: number; aic?: number;
     terms: { b: number; se: number; p: number | null; theta: number; se_theta: number; p_theta: number | null }[] } | { error: string };
   /** ML only (else null): the SAC model, lag and error together (spatialreg's sacsarlm). */
-  sac?: { rho: number; se_rho: number; p_rho: number | null; lam: number; se_lam: number; p_lam: number | null; ll: number; aic: number; at_bound: boolean;
+  /** GM (spreg's GM_Combo): se_lam, p_lam, ll and aic null; ML (sacsarlm): all set. */
+  sac?: { method: "gm" | "ml"; rho: number; se_rho: number; p_rho: number | null; lam: number; se_lam: number | null; p_lam: number | null;
+    ll: number | null; aic: number | null; at_bound: boolean;
     terms: { b: number; se: number; p: number | null; total: number | null; direct: number | null; indirect: number | null }[] } | { error: string } | null;
   moran: Partial<Record<"ols" | "lag" | "error" | "slx" | "sdm" | "sdem" | "sac", { I: number | null; p: number | null; perms: number }>>;
   slx: { df: number } | { error: string };
