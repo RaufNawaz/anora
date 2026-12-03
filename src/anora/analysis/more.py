@@ -55,7 +55,7 @@ from anora.stats.classify import fit_stats
 from anora.stats.context import Context
 from anora.stats.cr2 import cr2
 from anora.stats.curve import SC_MAX, curve_specs, quick_fit
-from anora.stats.design import cj_data, cluster_of
+from anora.stats.design import cj_data, cluster_of, term_name
 from anora.stats.diagnostics import diagnostics, dispersion
 from anora.stats.dominance import lmg
 from anora.stats.gamma import fit_gamma
@@ -1496,7 +1496,8 @@ def gamma_of(ctx: Context, e: dict) -> dict:
 def ppml_of(ctx: Context, e: dict) -> dict:
     """An OLS test refitted by Poisson pseudo-maximum likelihood (anora.stats.ppml; Santos Silva and Tenreyro 2006,
     Stata's poisson, vce(robust) and ppmlhdfe) on its outcome untransformed: E[y] = exp(X b) with the same variables
-    and fixed effects (as dummies), so the 0s a log drops are kept and b reads as the log outcome's coefficient does
+    and fixed effects (as dummies), the 0s entering as they are (no 1 added before a log), and b reads as a log outcome's
+    coefficient does
     (exp(b) the ratio of the expected outcome per unit of the variable). Always the sandwich, clustered as the test
     is. Units whose 0 the variables predict exactly are left out first, as ppmlhdfe does (a fixed-effect group whose
     outcome is 0 throughout, say), and the dummies left empty with them. Each term's OLS coefficient (on the test's own
@@ -1519,6 +1520,9 @@ def ppml_of(ctx: Context, e: dict) -> dict:
     nt = len(terms)
     out = separated_rows(X, y)
     X, y, cl = _live_fe(X[~out], nt), y[~out], None if cl is None else cl[~out]
+    if gone := [term_name(ctx, t["key"], t["tf"]) for j, t in enumerate(terms, start=1) if np.ptp(X[:, j]) == 0]:
+        raise ValueError(f"{', '.join(gone)} takes one value once the {int(out.sum())} units whose 0 the variables "
+                         "predict exactly are left out, so PPML cannot estimate it")
     r = fit_ppml(X, y, cl, ame_cols=range(1, 1 + nt))
     rows = _beside(terms, b, V, np.asarray(r["b"]), np.asarray(r["V"]), "ols")
     for j, row in enumerate(rows):

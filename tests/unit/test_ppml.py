@@ -45,3 +45,20 @@ def test_refusals():
         fit_ppml(X, D["y"] - 1)
     with pytest.raises(ValueError, match="collinear"):
         fit_ppml(np.column_stack([X, X[:, 1] * 2]), D["y"])
+
+
+@pytest.mark.parametrize("far", [1e6, 1e10, 1e13])
+def test_a_far_out_zero_is_not_separated(far):
+    """Scaled on the positive rows: one unit at 0 with x far beyond the rest does not make x look null among the
+    positives (it was dropped from 1e10 on), while an all-0 fixed-effect group still is."""
+    r = np.random.default_rng(4)
+    x = r.uniform(0, 1, 60)
+    y = r.poisson(np.exp(0.5 + x)).astype(float)
+    y[0], x[0] = 0.0, far
+    X = np.column_stack([np.ones(60), x])
+    assert not separated_rows(X, y)[0]
+    g = np.zeros(60)
+    g[50:] = 1
+    y2 = y.copy()
+    y2[50:] = 0
+    assert separated_rows(np.column_stack([X, g]), y2)[50:].all()

@@ -1292,7 +1292,10 @@ export function PpmlPart(props: { e: Entry; label: (key: string) => string }) {
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Fitting…" : "Poisson pseudo-likelihood (the outcome untransformed, its 0s kept)"}</button></div>;
-  const logged = d.y_tf === "log1p" || d.y_tf === "log1p_z";
+  // Only an untransformed outcome puts the OLS column in the outcome's units; log(1 + y) is near log y only well above 1.
+  const same = d.y_tf === "none" ? ", and the average slope, in the outcome’s units, is comparable to the OLS column"
+    : d.y_tf === "log1p" ? ", and b is near the test’s coefficient on log(1 + the outcome) where the outcome is well above 1"
+    : ", and the OLS column is on the test’s transformed outcome, so neither b nor the average slope is in its units";
   return (
     <>
       <div className="cj-table-wrap">
@@ -1308,9 +1311,9 @@ export function PpmlPart(props: { e: Entry; label: (key: string) => string }) {
       </div>
       <p className="note">The test refitted by Poisson pseudo-maximum likelihood (Santos Silva and Tenreyro 2006; as Stata’s poisson, vce(robust) and ppmlhdfe)
         {d.fe ? " with its fixed effects" : ""} on the outcome untransformed: the log of the expected outcome is linear in the variables, as in a regression of
-        the log, but the {count(d.zeros)} units at 0 are kept and the fit holds when the spread varies with the variables; the outcome need not be a count.
+        the log, but the {count(d.zeros)} units at 0 enter as they are, with no 1 added before a log, and the fit holds when the spread varies with the variables; the outcome need not be a count.
         Standard errors in parentheses are {d.clustered ? "clustered as the test’s" : "robust"} (always the sandwich here). exp(b) is the ratio of the expected
-        outcome per unit of the variable{logged ? ", and b is comparable to the test’s coefficient on log(1 + the outcome)" : ", and the average slope, in the outcome’s units, is comparable to the OLS column"}.
+        outcome per unit of the variable{same}.
         {d.dropped > 0 ? ` ${count(d.dropped)} units whose 0 the variables predict exactly are left out, as ppmlhdfe leaves them out (with them the fit has no finite maximum).` : ""}
         {" "}Over {count(d.n)} units, mean fitted outcome {fn(d.mean, 3)}. Not logged.</p>
     </>

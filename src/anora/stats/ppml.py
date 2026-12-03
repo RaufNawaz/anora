@@ -21,26 +21,32 @@ MAX_ITER = 100
 def separated_rows(X, y) -> np.ndarray:
     """A mask of the units to leave out: those whose 0 is predicted exactly. d lies in the null space of the rows with
     y > 0 (an orthonormal basis N from their SVD), X_0 N u <= 0 at the 0s, and a linear programme maximises
-    -sum X_0 N u with u in [-1, 1]; the units with X_i N u < 0 are separated. Repeated until none is (leaving units
-    out can free another direction)."""
+    -sum X_0 N u with u in [-1, 1]; the units with X_i N u < 0 are separated. Repeated until none is (the LP's optimum
+    can leave a separable unit at exactly 0; the next pass catches it). Only 0s leave, so N is found once."""
     from scipy.optimize import linprog
 
     from anora.stats.logit import LP_SECONDS
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
-    X = X / np.where((m := np.abs(X).max(axis=0)) > 0, m, 1.0)   # unit-free: the tolerances below are absolute
-    out = np.zeros(len(y), dtype=bool)
-    while True:
-        pos, zero = (y > 0) & ~out, (y == 0) & ~out
-        if not zero.any():
-            return out
+    pos = y > 0
+    # Unit-free, scaled on the positive rows (the tolerances below are absolute): a 0 far out (x at 1e11 beside 1s)
+    # must not shrink x among the positives under the rank cut and make its direction look null.
+    m = np.abs(X[pos]).max(axis=0, initial=0.0)
+    X = X / np.where(m > 0, m, np.where((a := np.abs(X).max(axis=0)) > 0, a, 1.0))
+    if pos.any():
         # V' in full only when there are fewer rows than columns: else the k x k V' holds the null space, and the
         # n x n U of a full SVD would need gigabytes at 50,000 units
         _, sv, vt = np.linalg.svd(X[pos], full_matrices=int(pos.sum()) < X.shape[1])
-        N = vt[int((sv > 1e-10 * sv[0]).sum()):].T if pos.any() else np.eye(X.shape[1])
-        if N.shape[1] == 0:
+        N = vt[int((sv > 1e-10 * sv[0]).sum()):].T
+    else:
+        N = np.eye(X.shape[1])
+    out = np.zeros(len(y), dtype=bool)
+    while True:
+        zero = (y == 0) & ~out
+        if not zero.any() or N.shape[1] == 0:
             return out
         A = X[zero] @ N
+        A[np.abs(A).max(axis=1) <= 1e-9 * np.abs(X[zero]).max(axis=1)] = 0   # in the positives' span, to rounding
         r = linprog(A.sum(axis=0), A_ub=A, b_ub=np.zeros(len(A)), bounds=[(-1, 1)] * N.shape[1], method="highs",
                     options={"time_limit": LP_SECONDS})
         hit = np.zeros(len(y), dtype=bool)
