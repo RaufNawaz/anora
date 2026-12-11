@@ -18,8 +18,11 @@ runs at country scale.
 
 ## Fixed constraints (Rauf's decisions; the vision designs within them)
 
-Local-first: data never leaves the machine unless the researcher exports it. Deterministic code
-only: no AI model or assistant inside the app (26 November 2026). Results never worded causally.
+Local-first: data never leaves the machine unless the researcher exports it or grants it to an AI.
+AI is optional and off by default. The researcher connects their own key. Nothing is sent to a
+provider without a grant from the researcher for that kind of access. Anora works fully with no AI.
+(11 December 2026; this replaces "no AI model or assistant" of 26 November.) Deterministic code only:
+the AI calls the app's tools, it never computes a result. Results never worded causally.
 Nothing invented. GADM geometry and data never redistributed. macOS and Windows. Parity with the
 recorded goldens and with Stata and R is never loosened.
 
@@ -98,7 +101,6 @@ error, Durbin, with impacts) is not built: it is a new model in the log, a decis
 - A vector map exports geometry: Rauf ruled (2 December 2026) that vector or PNG export is allowed.
 - Event studies and spatial RD invite causal claims: labels stay neutral, caveats under results.
 - A catalog inside the app means a new release to update it (no Anora server).
-- No assistant: discovery is search over metadata; slower for novices, by design.
 - A hash chain proves nothing until its last hash is anchored outside the machine (a commit, a
   registry, a timestamp); the app must say so.
 - Merging two co-authors' logs changes BH-adjusted p-values after the fact; the report says so.

@@ -117,8 +117,8 @@ the committed atlas and the logged conjecture results.
 - Run in Stata / R on this computer and compare.
 
 **Phase 4 — it writes the code.**
-**Decided 26 November 2026: deterministic export only. No AI assistant, no model API; nothing
-leaves the machine.**
+**Decided 26 November 2026: deterministic export only.** Revised 11 December 2026 (docs/SPEC_WORKBENCH.md):
+**AI is optional and off by default. The researcher connects their own key. Nothing is sent to a provider without a grant from the researcher for that kind of access. Anora works fully with no AI.** The code itself stays deterministic.
 - **Deterministic code** (exists today for tests): extend to the whole chain, so a project
   exports a folder of scripts that rebuilds frame → layers → analysis table → estimates without
   Anora installed.
@@ -149,7 +149,7 @@ as a single HTML file (what the current viewer is).
 |---|---|---|
 | 1 | Form | **Local app with a Python engine** and a browser front end. Rust was asked about and set aside for the engine (the geospatial and statistics libraries are Python); it remains an option only as a Tauri desktop wrapper later. |
 | 2 | Audience | **Rauf and one collaborator first.** Installers, onboarding and outside-user polish come later. |
-| 3 | "Write the code" | **Deterministic export only.** No AI assistant. |
+| 3 | "Write the code" | **Deterministic export only.** AI optional and off by default, with the researcher's own key and grants (11 December 2026). |
 | 4 | Languages | **Stata, R and Python**, all first-class. |
 | 5 | Where it lives | **A plain local folder** (`~/code/anora`), cloned from the private GitHub repository `RaufNawaz/anora`. Not Google Drive. |
 | 6 | Name | **Anora.** |
