@@ -214,6 +214,9 @@ class Project:
     # header when the source has several level-0 rows. The user's own wording: Anora never
     # writes a default that characterises the rows. Empty means "not stated".
     study_area_label: str = ""
+    # [code] language: the one language of the project's code files ("stata", "r" or "python"; anora.workbench),
+    # "" until chosen, the first time the Code view opens.
+    code_language: str = ""
 
     # ---- paths
     @property
@@ -296,6 +299,8 @@ class Project:
             }
         if self.local is not None:
             data["local"] = self.local
+        if self.code_language:
+            data["code"] = {"language": self.code_language}
         return data
 
     def study_area(self) -> dict:
@@ -377,6 +382,7 @@ def load(folder) -> Project:
         notes=[str(x) for x in b.get("notes", [])],
         created=str(p.get("created", "")),
         local=data.get("local"),
+        code_language=str((data.get("code") or {}).get("language", "")),
         **_study_area_fields(data.get("study_area"), w),
     )
 

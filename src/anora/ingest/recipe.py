@@ -59,7 +59,8 @@ TEXT_FIELDS = ("label", "unit", "direction", "year", "caveat")
 # Written only once stated (as rate is), so a recipe written before they existed reads back unchanged:
 # modelled (true: the value is estimated, not measured on the unit) and method (how it was made).
 OPTIONAL_FIELDS = ("rate", "modelled", "method")
-KINDS = ("table", "points", "raster", "polygons", "bridged", "lines")
+# "code": a variable kept from a run of a code file (anora.workbench.variables), rebuilt by running the file again.
+KINDS = ("table", "points", "raster", "polygons", "bridged", "lines", "code")
 CODEBOOK_FIELDS = ("label", "unit", "direction", "count", "population", "year", "native_level", "caveat")
 RESERVED_KEYS = ("frame",)          # checks/frame.csv belongs to the frame
 
@@ -459,6 +460,8 @@ def replay(project: proj.Project, key: str) -> ImportResult:
     """Re-import dataset `key` from its recipe and saved matches (see the module's docstring).
     Raises IngestError when the pinned file is missing or its SHA-256 differs from the recipe's."""
     r = read_recipe(project, key)
+    if r.kind == "code":
+        raise IngestError(f"dataset {key} is made by {r.options.get('path')}; `anora rebuild` runs that file again")
     if r.kind != "table":
         import importlib
         module = {"points": "points", "raster": "raster", "polygons": "interpolate", "bridged": "crosswalk",

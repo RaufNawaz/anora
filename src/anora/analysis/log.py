@@ -241,6 +241,11 @@ def append_event(project_dir, event: dict) -> dict:
         return _raw(path)[-1]
 
 
+def events(project_dir, name: str) -> list[dict]:
+    """Every event line called name ("code-run", "hide", ...), oldest first, as stored."""
+    return [o for o in _raw(Path(project_dir) / LOG) if o.get("type") == "event" and o.get("event") == name]
+
+
 def read_log(project_dir) -> list[dict]:
     """Every test in the log, oldest first, with its events folded in ("cleared": true while hidden);
     [] when there is none. A v1 log is read as it is (log_format says which)."""
@@ -379,4 +384,6 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, m
         append(project_dir, e)
     if "_" in res:
         write_units(project_dir, e["id"], ctx, spec["unit"], res["_"])
+    from anora.workbench.conjecture import logged
+    logged(project_dir, ctx, e)         # code/conjectures/<id>, once the project has a code language
     return e

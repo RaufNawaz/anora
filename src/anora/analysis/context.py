@@ -156,7 +156,8 @@ def load_layers(project_dir) -> tuple[dict[str, pd.DataFrame], dict[str, dict]]:
         if r.is_file():
             data = tomllib.loads(r.read_text(encoding="utf-8"))
             codebook.update(_codebook_of(p.stem, data))
-            level = (data.get("match") or {}).get("level")
+            # A variable kept from code (anora.workbench) keeps its level in [code].
+            level = (data.get("match") or data.get("code") or {}).get("level")
             if isinstance(level, int) and not isinstance(level, bool):
                 df.attrs["level"] = level
     return layers, codebook

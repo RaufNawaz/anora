@@ -536,7 +536,8 @@ KIND_TEXT = {"points": "points counted into every unit and hexagon",
              "raster": "raster summarised over every unit and hexagon",
              "polygons": "other polygons' values interpolated onto every unit and hexagon by area",
              "bridged": "a table on old boundaries, bridged onto the frame's units through a crosswalk",
-             "lines": "lines measured on every unit and hexagon"}
+             "lines": "lines measured on every unit and hexagon",
+             "code": "a variable kept from a run of a code file (anora.workbench)"}
 
 
 def _noted(p: proj.Project, name: str, code: int) -> int:
