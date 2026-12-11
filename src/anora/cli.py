@@ -965,7 +965,13 @@ def cmd_run(args) -> int:
     ctx, _ = jb.ContextCache(p.folder).get()
     if jb.current_data_id(p.folder, ctx, e["spec"]) != e.get("dataId"):
         raise UsageError(f"the data changed since test #{args.analysis_id} was run; run it again first")
+    from anora.api import Refused, open_project
     name = jb.LANG_NAME[args.lang]
+    api = open_project(p.folder)
+    try:                            # through anora.api, so the CLI is refused as the page is (blinding)
+        api._blind_spec(e["spec"])
+    except Refused as err:
+        raise UsageError(f"test {args.analysis_id}: {err}") from None
     say(f"Test #{args.analysis_id} in {name} ({jb.program(args.lang) or 'not found'}); at most {jb.TIMEOUT:g} s.")
     res = jb.run_local(p.folder, ctx, e, args.lang)
     if res.get("error"):

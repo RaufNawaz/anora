@@ -277,6 +277,7 @@ class Project:
         r = rc.read_recipe(p, key)
         if column not in r.column_names:
             raise KeyError(f"dataset {key} has no column {column!r}; it has {', '.join(r.column_names)}")
+        self._blind([key if column == "value" else column])     # a lone "value" column goes by its dataset's key
         if level == "hex":
             from anora.frame.io import FILES
             ids = [str(c) for c in pd.read_parquet(p.frame_dir / FILES["crosswalk"], columns=["h3_id"])["h3_id"]]
@@ -322,6 +323,7 @@ class Project:
         ctx, _ = cache.get()
         spec = statement if isinstance(statement, dict) else self._spec(
             ctx, statement, outcome, x, signs, controls, unit, model, se, fe, exposure, weights, k, perms, mperms, seed)
+        self._blind_spec(spec)              # first, as the server's Blind middleware refuses before the route
         msg = valid_spec(ctx, spec)
         # The page also requires the statement; valid_spec does not, so it is checked here as the page does.
         if msg is None and not (isinstance(spec.get("statement"), str) and spec["statement"].strip()):
@@ -584,6 +586,21 @@ class Project:
             return ex.lisa(ctx, unit, kx, tx, y=ky, tf_y=ty, **kw)
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
+
+    def _blind(self, keys) -> None:
+        """Refused when the plan blinds one of keys, or one is "composite" (built from parts not named here) while
+        anything is blinded: the one check Project.layer, test, code and run_local share (anora.analysis.prereg)."""
+        from anora.analysis import prereg as pr
+        blinded = set(pr.state(self.folder)["blinded"])
+        hit = sorted(set(keys) & blinded) or (["a composite"] if blinded and "composite" in keys else [])
+        if hit:
+            raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
+
+    def _blind_spec(self, spec: dict) -> None:
+        """_blind of every variable a specification reads; its composite's parts are listed in it, so a composite
+        is refused only when one of them is blinded."""
+        from anora.server.plan_routes import _keys
+        self._blind((_keys(spec) | set(spec.get("composite") or []) | {spec.get("exposure")}) - {"composite", None})
 
     def _entry(self, id_: int | str) -> dict:
         """The logged entry with that id, its events folded in; KeyError when there is none."""
@@ -927,6 +944,7 @@ class Project:
         if gen is None:
             raise ValueError(f"no code in {lang!r}; the languages are stata, r and python")
         e, ctx = self._current(id_)
+        self._blind_spec(e["spec"])         # the code carries the test's data inline
         if e["spec"].get("composite"):      # the generators read "composite" from ctx; register it first
             ensure_composite(ctx, e["spec"]["composite"], e["spec"]["unit"])
         return gen(ctx, e)
@@ -936,6 +954,7 @@ class Project:
         limit), compare it with the test to 1e-6 and save the result as analyses/runs/<id>_<lang>.json."""
         from anora.analysis import jobs as jb
         e, ctx = self._current(id_)
+        self._blind_spec(e["spec"])         # the run prints the test's estimates
         return jb.run_local(self.folder, ctx, e, lang)
 
     def every_unit(self, id_: int | str) -> dict:
