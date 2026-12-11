@@ -123,11 +123,12 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     proc.wait()
 
 
-def run_stata(do_file: Path, timeout: float, stata: Path | None = None) -> Path:
+def run_stata(do_file: Path, timeout: float, stata: Path | None = None, env: dict | None = None) -> Path:
     """Run a do-file in Stata's batch mode and return the path of the log it wrote.
 
     Runs in do_file's directory (Stata writes `<stem>.log` there) as a direct subprocess, never
-    through a shell. After `timeout` seconds the process tree is killed and TimeoutError raised.
+    through a shell, with env as its environment (None: this process's). After `timeout` seconds
+    the process tree is killed and TimeoutError raised.
     Raises FileNotFoundError when Stata is not found (pass `stata` to choose one) and RuntimeError
     when Stata wrote no log. Errors inside the do-file do not raise: Stata reports them in the log
     as `r(<code>);`, which the caller reads.
@@ -144,6 +145,7 @@ def run_stata(do_file: Path, timeout: float, stata: Path | None = None) -> Path:
     args = [str(exe), "/e" if windows else "-b", "do", do_file.name]
     kw: dict = {
         "cwd": str(cwd), "stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT,
+        "env": env,
     }
     if _is_windows():
         kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP

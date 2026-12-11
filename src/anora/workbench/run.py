@@ -17,7 +17,9 @@ edited code are outside Benjamini-Hochberg; the "what was tried" appendix counts
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 import sys
 import time
 import uuid
@@ -53,9 +55,35 @@ def tail(lang: str, rel: str) -> str:
     }[lang]) + "\n"
 
 
+def _child_env() -> dict:
+    """This process's environment without the AI providers' keys (anora.ai.settings.ENV_KEYS), so a script, which
+    an AI may be granted to run, cannot print a key the researcher keeps in an environment variable."""
+    from anora.ai.settings import ENV_KEYS
+    keys = {k.upper() for k in ENV_KEYS.values()}
+    return {k: v for k, v in os.environ.items() if k.upper() not in keys}
+
+
+def _run(args: list[str], cwd: Path, timeout: float, lang: str) -> str:
+    """anora.codegen.runlocal._run with _child_env() as the environment: stdout and stderr together; RunError on a
+    non-zero exit or the time limit (tree stopped). A copy, as src/anora/codegen is not changed for the workbench."""
+    from anora.codegen.runlocal import RunError, _tail
+    from anora.external import _kill_tree
+    proc = subprocess.Popen(args, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, env=_child_env())
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        raise RunError(f"{lang} did not finish within {timeout:g} s; stopped it") from None
+    text = out.decode("utf-8", "replace")
+    if proc.returncode != 0:
+        raise RunError(f"{lang}: exit code {proc.returncode}", _tail(text))
+    return text
+
+
 def _execute(root: Path, lang: str, rel: str, script: str) -> str:
     """Run script (the file's text with its tail) in lang from the project folder; its output, or RunError."""
-    from anora.codegen.runlocal import TIMEOUT, RunError, _run
+    from anora.codegen.runlocal import TIMEOUT, RunError
     from anora.external import find_rscript, find_stata, rscript_places, run_stata, stata_places
     copy = root / "build" / "code" / "run" / (PurePosixPath(rel).stem + EXT[lang])
     copy.parent.mkdir(parents=True, exist_ok=True)
@@ -65,7 +93,7 @@ def _execute(root: Path, lang: str, rel: str, script: str) -> str:
             raise RunError("Stata not found: looked for " + ", ".join(stata_places()))
         copy.write_bytes(f'cd "{root.as_posix()}"\n{script}'.encode())
         try:
-            log = run_stata(copy, TIMEOUT, exe).read_text(encoding="utf-8", errors="replace")
+            log = run_stata(copy, TIMEOUT, exe, _child_env()).read_text(encoding="utf-8", errors="replace")
         except (TimeoutError, RuntimeError) as e:
             raise RunError(f"stata: {e}") from None
         m = re.search(r"(?m)^r\(\d+\);", log)

@@ -10,12 +10,13 @@ import shutil
 import httpx
 import pytest
 import synthetic_project as sp
-from test_ai_tools import workbench  # noqa: F401 - fixture
 from test_server_analysis import make
 
 from anora.ai import loop as lp
 from anora.ai import record
 from anora.ai import settings as st
+from anora.analysis.log import events
+from anora.workbench import files, set_language
 
 KEY = "sk-very-secret-key-0042"
 PROMPT = "Which variables are there? (a prompt that must not be stored)"
@@ -135,23 +136,33 @@ def test_rows_are_asked_per_dataset(ai):
     assert s.state()["pending"]["dataset"] == "census"
 
 
-def test_editing_and_running_code_are_asked_every_time(ai, workbench):  # noqa: F811
-    s, fake, _ = ai
-    fake.replies = [call("write_file", {"path": "code/a.do", "text": "x\ny\n"})]
+def code_file(root, body: str = "") -> str:
+    """code/a.py at the fine level in a Python project, body after its table lines; its text."""
+    set_language(root, "python")
+    files.create(root, "code/a.py", sp.FINE_KEY)
+    text = files.read(root, "code/a.py")["text"] + body
+    files.write(root, "code/a.py", text)
+    return text
+
+
+def test_editing_and_running_code_are_asked_every_time(ai):
+    s, fake, root = ai
+    new = code_file(root) + "print('ran')\n"
+    fake.replies = [call("write_file", {"path": "code/a.py", "text": new})]
     s.send("edit")
     p = s.state()["pending"]
-    assert p["scopes"] == ["once"] and "+y" in p["file"]["diff"]
+    assert p["scopes"] == ["once"] and "+print('ran')" in p["file"]["diff"]
     with pytest.raises(ValueError, match="at most"):
         s.answer("session")
-    fake.replies = [say("written"), call("run_file", {"path": "code/a.do"}, "c2")]
+    fake.replies = [say("written"), call("run_file", {"path": "code/a.py"}, "c2")]
     s.answer("once")
-    assert ("write", "code/a.do", "x\ny\n", None) in workbench
+    assert files.read(root, "code/a.py")["text"] == new
     s.send("run it")
     p = s.state()["pending"]
-    assert p["kind"] == 7 and p["warning"] == lp.KIND7 and p["file"]["text"] == "x\n" and p["scopes"] == ["once"]
-    fake.replies = [say("ran"), call("run_file", {"path": "code/a.do"}, "c3")]
+    assert p["kind"] == 7 and p["warning"] == lp.KIND7 and p["file"]["text"] == new and p["scopes"] == ["once"]
+    fake.replies = [say("ran"), call("run_file", {"path": "code/a.py"}, "c3")]
     s.answer("once")
-    assert workbench[-1] == ("run", "code/a.do", "ai:openai/model-1")
+    assert events(root, "code-run")[-1]["via"] == "ai:openai/model-1" and "ran" in fake.results()[-1]["content"]
     s.send("run it again")
     assert s.state()["pending"]["kind"] == 7                     # never granted beyond one run
     assert s.state()["pending"]["file"]["diff"] == ""             # unchanged since the researcher last saw it
@@ -195,18 +206,21 @@ def test_the_model_is_stopped_after_max_rounds(ai, monkeypatch):
     assert "Stopped after 2" in s.state()["steps"][-1]["text"] and len(fake.sent) == 2
 
 
-def test_after_a_whole_conversation_the_project_holds_no_key_and_no_prompt(ai, workbench, tmp_path):  # noqa: F811
+def test_after_a_whole_conversation_the_project_holds_no_key_and_no_prompt(ai, tmp_path, monkeypatch):
     s, fake, root = ai
+    monkeypatch.setenv(st.ENV_KEYS["openai"], KEY)              # where a script the AI runs could look for it
+    code_file(root, "import os\nprint('KEY', os.environ.get('OPENAI_API_KEY'))\n")
     fake.replies = [call("variables", {}), call("describe", {"keys": ["lights"], "unit": sp.FINE_KEY}, "c2"),
                     call("run_test", {"statement": "Shrines and welfare", "outcome": "welfare", "x": ["n_shrines"],
                                       "signs": "+"}, "c3"),
-                    call("run_file", {"path": "code/a.do"}, "c4"), say("THE-REPLY-TEXT")]
+                    call("run_file", {"path": "code/a.py"}, "c4"), say("THE-REPLY-TEXT")]
     s.send(PROMPT)
     for choice in ("always", "session", "session", "once"):
         s.answer(choice)
     assert s.state()["steps"][-1]["text"] == "THE-REPLY-TEXT"
     entry = json.loads((root / "analyses" / "log.jsonl").read_text(encoding="utf-8").splitlines()[-1])
     assert entry["via"] == "ai:openai/model-1"
+    assert "KEY None" in fake.sent[-1]["messages"][-1]["content"] and KEY not in json.dumps(fake.sent)
     for f in root.rglob("*"):
         if f.is_file():
             b = f.read_bytes()

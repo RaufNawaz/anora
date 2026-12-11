@@ -2,9 +2,9 @@
 what a tool sends back cut to a fixed length, a test the AI ran logged with "via", and every tool asked for a blinded
 variable refused.
 
-Waiting for the merge with project B (docs/PLAN_WORKBENCH_CONTRACT.md, "D"): Project.layer and Project.test do not
-check blinding in this worktree, so `rows` and `run_test` are marked xfail(strict) below; the file and run tools
-(kinds 5 to 7) are tested here against a stand-in anora.workbench, and against the real one at the merge.
+The file and run tools (kinds 5 to 7) are tested against the real anora.workbench: listed, read, written against the
+file's SHA-256 and run, the run logged with via, no blinded column in the script's table and no AI key in its
+environment. Only the shape test below records their calls in place of the module.
 """
 from __future__ import annotations
 
@@ -41,7 +41,8 @@ class Recorder:
 
 @pytest.fixture
 def workbench(monkeypatch):
-    """A stand-in anora.workbench with the signatures of the contract; returns its calls."""
+    """A recorder in place of anora.workbench with the contract's signatures, for the shape test, which runs on no
+    project folder; returns its calls."""
     calls = []
     files = types.ModuleType("anora.workbench.files")
     files.tree = lambda d: calls.append(("tree", d)) or [{"path": "code/a.do", "kind": "file", "writable": True, "size": 1}]
@@ -89,13 +90,6 @@ def test_no_tool_for_a_persons_acts():
     assert not [n for n in tl.TOOLS if any(w in n for w in words)]
 
 
-def test_the_code_tools_call_the_workbench_as_declared(workbench):
-    p = Recorder()
-    tl.TOOLS["write_file"].run(p, {"path": "code/a.do", "text": "y", "base_sha256": "s"}, "ai:x/y")
-    tl.TOOLS["run_file"].run(p, {"path": "code/a.do"}, "ai:x/y")
-    assert workbench == [("write", "code/a.do", "y", "s"), ("run", "code/a.do", "ai:x/y")]
-
-
 def test_arguments_the_model_wrote_are_checked():
     t = tl.TOOLS["describe"]
     assert "missing" in tl.problem(t, {})
@@ -138,6 +132,47 @@ def test_a_test_the_ai_ran_says_so_in_the_log(root):
     assert not err and len(json.loads(rows)["values"]) == 36
 
 
+def _sent(name, p, args):
+    """The JSON a tool sent back, asserting it is not an error."""
+    sent, err = tl.call(tl.TOOLS[name], p, args, "ai:x/y")
+    assert not err, sent
+    return json.loads(sent)
+
+
+def test_the_code_tools_on_the_real_workbench(root, monkeypatch):
+    from anora.analysis.log import events
+    from anora.workbench import files, set_language
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-not-for-scripts")
+    set_language(root, "python")
+    files.create(root, "code/a.py", sp.FINE_KEY)
+    p = anora.open(root)
+    assert "code/a.py" in [e["path"] for e in _sent("list_files", p, {})]
+    got = _sent("read_file", p, {"path": "code/a.py"})
+    text = got["text"] + 'import os\nprint("KEY", os.environ.get("OPENAI_API_KEY"))\nd["twice"] = 2 * d["lights"]\n'
+    _sent("write_file", p, {"path": "code/a.py", "text": text, "base_sha256": got["sha256"]})
+    sent, err = tl.call(tl.TOOLS["write_file"], p, {"path": "code/a.py", "text": "x", "base_sha256": got["sha256"]}, "v")
+    assert err and "changed on disk" in sent                      # the AI's stale copy does not overwrite
+    sent, err = tl.call(tl.TOOLS["write_file"], p, {"path": "data/a.py", "text": "x"}, "v")
+    assert err and "only text files under code/" in sent
+    run = _sent("run_file", p, {"path": "code/a.py"})
+    assert run["ok"], run["error"]
+    assert "KEY None" in run["output"] and [v["name"] for v in run["new"]] == ["twice"]
+    assert events(root, "code-run")[-1]["via"] == "ai:x/y"
+
+
+def test_a_script_the_ai_runs_never_sees_a_blinded_column(root):
+    from anora.analysis import prereg as pr
+    from anora.analysis.context import project_context_for
+    from anora.workbench import files, set_language
+    pr.draft(root, title="T", blind=True)
+    pr.add_test(root, project_context_for(root), sp.spec())
+    set_language(root, "python")
+    files.create(root, "code/a.py", sp.FINE_KEY)
+    files.write(root, "code/a.py", files.read(root, "code/a.py")["text"] + "print(sorted(d.columns))\n")
+    run = _sent("run_file", anora.open(root), {"path": "code/a.py"})
+    assert run["ok"] and "'lights'" in run["output"] and "welfare" not in run["output"], run["output"]
+
+
 BLINDED = {  # each tool that can be asked for a variable, asked for the blinded "welfare"
     "describe": {"keys": ["welfare"]}, "correlations": {"keys": ["lights", "welfare"]}, "distribution": {"x": "welfare"},
     "by_group": {"x": "welfare", "group": sp.TOP_KEY}, "inequality": {"x": "welfare"},
@@ -145,11 +180,9 @@ BLINDED = {  # each tool that can be asked for a variable, asked for the blinded
     "rows": {"dataset": "welfare", "column": "welfare", "level": "2"},
     "run_test": {"statement": "s", "outcome": "welfare", "x": ["n_shrines"], "signs": "+"},
 }
-MERGE = "Project.layer and Project.test refuse a blinded variable once project B is merged"
 
 
-@pytest.mark.parametrize("name", [pytest.param(n, marks=pytest.mark.xfail(reason=MERGE, strict=True))
-                                  if n in ("rows", "run_test") else n for n in BLINDED])
+@pytest.mark.parametrize("name", BLINDED)
 def test_every_tool_asked_for_a_blinded_variable_is_refused(root, name):
     from anora.analysis import prereg as pr
     from anora.analysis.context import project_context_for
