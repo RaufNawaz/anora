@@ -154,6 +154,31 @@ def _later_note(root: Path, text: str, unit: str, handed: dict, ctx) -> str:
             f"{'is' if len(left) == 1 else 'are'} not in it.") if left else ""
 
 
+def runnable(project_dir, rel: str) -> tuple[str, dict]:
+    """(language, the file as files.read gives it) when rel can run, else WorkbenchError (NotFound when it is not
+    there); the routes ask before queueing a run, so a bad path answers at once."""
+    lang = need_language(project_dir)
+    if not files.writable(rel) or not rel.endswith(EXT[lang]):
+        raise WorkbenchError(f"{rel}: a {lang} file under code/ (ending in {EXT[lang]}) runs")
+    return lang, files.read(project_dir, rel)
+
+
+def blinded_in(project_dir, run: dict) -> list[str]:
+    """The blinded variables the run's file names as whole words, or its new columns are (all of them when the
+    file is gone): a run result showing any is withheld while the plan blinds them, failing closed as
+    variables.blinded_with_code does."""
+    from anora.analysis import prereg as pr
+    blinded = set(pr.state(project_dir)["blinded"])
+    if not blinded:
+        return []
+    f = Path(project_dir) / run["path"]
+    if not f.is_file():
+        return sorted(blinded)
+    text = f.read_text(encoding="utf-8", errors="replace")
+    return sorted(b for b in blinded if re.search(rf"\b{re.escape(b)}\b", text)
+                  or b in {x["name"] for x in run["new"]})
+
+
 def run_file(project_dir, rel: str, by: str | None = None, *, run_id: str | None = None) -> dict:
     """Run the code file rel (under code/, in the project's language) and return its Run result, saved as
     build/code/runs/<id>.json; `by` is recorded as the code-run event's `via`. WorkbenchError before it starts
@@ -163,10 +188,7 @@ def run_file(project_dir, rel: str, by: str | None = None, *, run_id: str | None
     from anora.codegen.runlocal import RunError
     from anora.workbench import conjecture
     root = Path(project_dir)
-    lang = need_language(root)
-    if not files.writable(rel) or not rel.endswith(EXT[lang]):
-        raise WorkbenchError(f"{rel}: a {lang} file under code/ (ending in {EXT[lang]}) runs")
-    f = files.read(root, rel)
+    lang, f = runnable(root, rel)
     unit, run = f["unit"], {"id": run_id or uuid.uuid4().hex[:12], "path": rel, "unit": f["unit"], "language": lang,
                             "state": "running", "ok": False, "seconds": 0.0, "output": "", "error": None,
                             "units": None, "dropped": 0, "new": [], "refused": [], "sha256": f["sha256"]}
