@@ -72,7 +72,10 @@ def add_code_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
         call(wr.runnable, rel)
         run_id = uuid.uuid4().hex[:12]
         with lock:
-            live[run_id] = {"id": run_id, "path": rel, "state": "running", "ok": False, "error": None}
+            # The Run result's whole shape from the start, so the page can read new and refused while it runs.
+            live[run_id] = {"id": run_id, "path": rel, "unit": None, "language": None, "state": "running", "ok": False,
+                            "seconds": None, "output": "", "error": None, "units": None, "dropped": None, "new": [],
+                            "refused": []}
 
         def work():
             """Run it; whatever stops it before a result is saved is the result's error."""

@@ -46,6 +46,7 @@ def finished(c, run_id: str, limit: float = 120) -> dict:
     t0 = time.time()
     while time.time() - t0 < limit:
         r = c.get(f"/api/code/runs/{run_id}").json()
+        assert isinstance(r["new"], list) and isinstance(r["refused"], list), r      # the page reads both while it runs
         if r["state"] != "running":
             return r
         time.sleep(0.2)
