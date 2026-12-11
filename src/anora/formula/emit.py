@@ -7,7 +7,8 @@ missing-value rules where its own differ:
 - Stata gives missing for division by zero, the log of zero and the rest, but calls missing greater than any number
   and lets min and max skip it: comparisons, min and max are wrapped in cond(missing(...), ., ...), if is
   cond(c, a, b, .). z, mean, sd, rank and share are egen std, mean, sd, rank and total into temporary variables,
-  so the line is several lines then (tempvar, egen..., gen, drop).
+  so the line is several lines then (tempvar, gen and egen..., gen, drop). egen's argument is one variable, made
+  by gen first when it is an expression: egen reads sd(c - c), and even sd((c - c)), as the range of variables c-c.
 - R and Python give infinities where Stata gives missing. An infinity is turned into missing wherever it could
   become a finite number further on (the denominator of /, both sides of ^, exp's argument, comparisons, if's
   condition, min, max, missing and the column functions) and at the end, and nowhere else, so the usual line stays
@@ -199,14 +200,21 @@ class _Emitter:
         mask = " & ".join(f"pd.notna({g[0]})" for _, g in sides)
         return f"({text}).astype(float).where({mask})", ATOM
 
+    def temp(self, line: str) -> str:
+        """Stata: a new temporary variable made by line (its name at {}); its reference `_fK'."""
+        t = f"_f{len(self.temps) + 1}"
+        self.temps.append((t, line.format(t)))
+        return f"`{t}'"
+
     def aggregate(self, n: Node) -> tuple[str, int]:
         """z, mean, sd, rank or share over the units, leaving missing values out as Stata's egen does."""
         L, op = self.lang, n.op
         a = self.guarded(n.args[0])
         if L == "stata":
-            t = f"_f{len(self.temps) + 1}"
-            self.temps.append((t, f"egen double `{t}' = {EGEN[op]}({a[0]})"))
-            return (f"{par(a, 3)} / `{t}'", 3) if op == "share" else (f"`{t}'", ATOM)
+            if not (n.args[0].op == "var" or a[0].startswith("`")):     # egen reads sd(c - c), even
+                a = (self.temp(f"gen double `{{}}' = {a[0]}"), ATOM)     # sd((c - c)), as the range c-c
+            t = self.temp(f"egen double `{{}}' = {EGEN[op]}({a[0]})")
+            return (f"{a[0]} / {t}", 3) if op == "share" else (t, ATOM)
         if L == "r":
             return {"mean": (f"mean({a[0]}, na.rm = TRUE)", ATOM), "sd": (f"sd({a[0]}, na.rm = TRUE)", ATOM),
                     "z": (f"as.numeric(scale({a[0]}))", ATOM), "rank": (f'rank({a[0]}, na.last = "keep")', ATOM),

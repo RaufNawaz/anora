@@ -144,5 +144,7 @@ def test_stata_egen_lines():
     lines = emit(parse("y = share(z(a))"), "stata").split("\n")
     assert lines == ["tempvar _f1 _f2", "egen double `_f1' = std(a)", "egen double `_f2' = total(`_f1')",
                      "gen double y = `_f1' / `_f2'", "drop `_f1' `_f2'"]
+    lines = emit(parse("y = sd(c - b)"), "stata").split("\n")          # egen would read c - b as a range
+    assert lines[1:3] == ["gen double `_f1' = c - b", "egen double `_f2' = sd(`_f1')"]
     with pytest.raises(ValueError):
         emit(parse("y = a"), "julia")
