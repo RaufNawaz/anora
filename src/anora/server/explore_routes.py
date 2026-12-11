@@ -13,6 +13,11 @@
     GET /api/explore/describe?unit=U&keys=K1,K2,...       each variable's n, missing, mean, sd, min, quartiles and
                                                            max (Stata's summarize), and how the gaps fall together
                                                            (misstable patterns); keys required, as above.
+    GET /api/explore/rows?unit=U[&dataset=K][&sort=K|name|id][&desc=1][&q=TEXT][&offset=0][&limit=100]
+                                                           a page of the table at U (anora.analysis.browse): every
+                                                           variable there or one dataset's, sorted (missing last),
+                                                           filtered by part of a name or id, at most 500 rows; a
+                                                           blinded column's values are None, sorting by it is 422.
     GET /api/explore/scale?unit=U&keys=K1,K2,...          how well the variables hang together as one index:
                                                            Cronbach's alpha (alpha, asis item) and the principal
                                                            components (pca); keys required, as above.
@@ -124,6 +129,16 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
     def describe(unit: str, keys: str = ""):
         """Each key's summary statistics and the pattern of its gaps."""
         return answer(ex.describe, unit, [k for k in keys.split(",") if k])
+
+    @app.get("/api/explore/rows")
+    def rows(unit: str, dataset: str | None = None, sort: str | None = None, desc: bool = False, q: str = "",
+             offset: int = 0, limit: int = 100):
+        """A page of the table at the unit; browse.rows withholds blinded values itself (no Blind rule needed)."""
+        from anora.analysis import browse
+        from anora.analysis import prereg as pr
+        return answer(lambda ctx: browse.rows(
+            ctx, unit, dataset=dataset or None, blinded=frozenset(pr.state(project_dir)["blinded"]),
+            codebook=cache.get()[1], sort=sort or None, desc=desc, q=q, offset=offset, limit=limit))
 
     @app.get("/api/power")
     def power(unit: str, x: str, c: str = "", fe: str = "", alpha: float = 0.05, power: float = 0.8):

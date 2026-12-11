@@ -510,6 +510,23 @@ class Project:
         Refused as correlations() is for a blinded variable."""
         return self._open_keys("describe", keys, unit)
 
+    def rows(self, *, unit: str | None = None, dataset: str | None = None, sort: str | None = None, desc: bool = False,
+             q: str = "", offset: int = 0, limit: int = 100) -> dict:
+        """A page of the table at a unit, as the Data sheet's Browse shows it (anora.analysis.browse; GET
+        /api/explore/rows): every variable there (or one dataset's), sorted by a column, "name" or "id" (missing
+        last), filtered by part of a name or id, at most browse.PAGE_MAX rows. A blinded variable's values come back
+        None, and sorting by it is Refused."""
+        from anora.analysis import browse
+        from anora.analysis import explore as ex
+        from anora.analysis import prereg as pr
+        ctx, codebook = self._cache().get()
+        try:
+            return browse.rows(ctx, unit or next((u for u in ctx.units if u != "hex"), ctx.units[0]), dataset=dataset,
+                               blinded=frozenset(pr.state(self.folder)["blinded"]), codebook=codebook, sort=sort,
+                               desc=desc, q=q, offset=offset, limit=limit)
+        except ex.ExploreError as e:
+            raise Refused(str(e)) from None
+
     def power(self, x, controls=(), *, unit: str | None = None, fe: str | None = None, alpha: float = 0.05,
               power: float = 0.8) -> dict:
         """The minimum detectable effect of each explanatory variable of a planned OLS test (anora.analysis.power),
