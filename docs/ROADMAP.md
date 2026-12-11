@@ -48,6 +48,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   pam) or k-means started from Ward's (as Stata's cluster kmeans, start(group())), each with the pseudo-F, silhouette
   widths and a profile chart of each cluster's means in SDs, drawn on the map in the categorical `--cat-*` palette;
   parity fixtures `stata_ward.json`, `stata_kmeans.json`, `r_pam.json`, `r_silhouette.json`, `spdep_skater.json`).
+- `src/anora/analysis/browse.py`: the data browser (`Project.rows`, `GET /api/explore/rows`, `web/src/Browse.tsx` in the
+  Data sheet): a page of the joined table at a level, sorted and filtered by the server; it withholds blinded columns itself.
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
@@ -66,3 +68,4 @@ licences for replication; bundling boundary files whose licence forbids redistri
 
 Known limits: the Explore charts added on 2-3 December (rates, map classes, clusters' profile) were checked by `tsc`
 and the build, not yet in a browser; the full test suite was last run before them (only the touched test files since).
+The Browse table (11 December 2026) was checked by `tsc` and its own tests only; it has not been opened in a browser.
