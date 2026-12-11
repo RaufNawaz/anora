@@ -18,6 +18,7 @@ from anora.ai import grants as gr
 from anora.ai import providers, record, settings, tools
 
 MAX_ROUNDS = 25              # model turns per message: a model that only ever asks for tools stops here
+SHOWN = 4000                 # characters of what a call sent back that the page shows (web/src/Ai.tsx's SHOWN)
 SYSTEM = (
     "You help a researcher with an Anora project: a country's administrative units, datasets matched to them, and "
     "conjectures tested by regression with every test logged. Use the tools to look before you answer; every tool "
@@ -56,8 +57,12 @@ class Session:
         self.seen: dict[str, str] = {}       # code file -> its text when the researcher last saw it
 
     def state(self) -> dict:
-        """The conversation as the page shows it."""
-        return {"steps": self.steps, "pending": self.pending, "busy": self.busy}
+        """The conversation as the page shows it: what each call sent back cut to SHOWN characters (the provider had
+        it whole), as the page polls this while the AI works."""
+        def cut(c: dict) -> dict:
+            return {**c, "sent": c["sent"][:SHOWN] + "…"} if c["sent"] and len(c["sent"]) > SHOWN else c
+        steps = [{**s, "calls": [cut(c) for c in s["calls"]]} if s.get("calls") else s for s in self.steps]
+        return {"steps": steps, "pending": self.pending, "busy": self.busy}
 
     def _cfg(self) -> dict:
         """The connection; a new provider or address ends the session's grants and the conversation."""

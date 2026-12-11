@@ -260,3 +260,11 @@ def test_in_the_background(ai):
         import time
         time.sleep(0.02)
     assert s.state()["steps"][-1]["text"] == "done"
+
+
+def test_the_page_is_sent_what_it_shows_of_a_long_result(ai):
+    s = ai[0]
+    s.steps = [{"role": "assistant", "text": "", "calls": [{"sent": "x" * (lp.SHOWN + 10)}, {"sent": None}]}]
+    calls = s.state()["steps"][0]["calls"]
+    assert calls[0]["sent"] == "x" * lp.SHOWN + "…" and calls[1]["sent"] is None
+    assert len(s.steps[0]["calls"][0]["sent"]) == lp.SHOWN + 10            # kept whole for the provider

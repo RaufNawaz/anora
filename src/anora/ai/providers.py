@@ -39,17 +39,19 @@ class ProviderError(RuntimeError):
 
 
 class Provider:
-    """One connection: the provider's address, model and key, and an httpx client (transport: the tests' fake)."""
+    """One connection: the provider's address, model and key (transport: the tests' fake). Each request opens and
+    closes its own httpx client, so no connection is left open between turns."""
 
     def __init__(self, cfg: dict, transport: httpx.BaseTransport | None = None):
         """Hold cfg's address, model and key; transport None uses the network."""
         self.base, self.model, self.key = cfg["base_url"].rstrip("/"), cfg["model"], cfg.get("key")
-        self.client = httpx.Client(transport=transport, timeout=TIMEOUT)
+        self.transport = transport
 
     def _call(self, method: str, url: str, body: dict | None = None) -> dict:
         """The JSON answer to one request; ProviderError for no answer, an error status or an answer not JSON."""
         try:
-            r = self.client.request(method, url, headers=self.headers(), json=body)
+            with httpx.Client(transport=self.transport, timeout=TIMEOUT) as client:
+                r = client.request(method, url, headers=self.headers(), json=body)
         except httpx.HTTPError as e:
             raise ProviderError(f"could not reach {self.base}: {self._scrub(str(e))}") from None
         try:
