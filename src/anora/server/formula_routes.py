@@ -1,8 +1,10 @@
 """The formula box (a project only; anora.formula, docs/SPEC_WORKBENCH.md project C):
 
     POST /api/formula/check     {"text", "unit"} -> {"ok", "name", "uses", "latex", "code": {"stata", "r", "python"},
-                                "error": {"message", "at"} or null}. A formula that cannot be read, or names a
-                                variable not at the unit, is ok false with the message and its character position.
+                                "error": {"message", "at"} or null}. A formula that cannot be read, names a
+                                variable not at the unit, or makes a name a run would not keep
+                                (anora.workbench.variables.name_problem), is ok false with the message and its
+                                character position.
                                 Names only, so it answers while blinding is on.
     POST /api/formula/preview   {"text", "unit"} -> {"n", "missing", "min", "mean", "max", "bins"} of its values over
                                 the unit's units (bins as /api/explore's histogram). 422 for a formula check refuses;
@@ -23,6 +25,8 @@ from anora.analysis.explore import summary
 from anora.formula import FormulaError, emit, evaluate, parse, to_latex
 from anora.formula.emit import LANGUAGES
 from anora.formula.parse import walk
+from anora.server.analysis_more import cached_context
+from anora.workbench.variables import name_problem
 
 
 def add_formula_routes(app: FastAPI, project_dir) -> None:
@@ -35,10 +39,7 @@ def add_formula_routes(app: FastAPI, project_dir) -> None:
             raise HTTPException(404, detail="the formula box belongs to a project; this server is serving a frame folder")
         if not isinstance(body, dict) or not isinstance(body.get("text"), str) or not isinstance(body.get("unit"), str):
             raise HTTPException(422, detail='the body is {"text": "name = expression", "unit": a unit level}')
-        try:
-            ctx = cache.get()[0]
-        except (ValueError, OSError) as e:
-            raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
+        ctx = cached_context(cache)[0]
         table = ctx.tables.get(body["unit"])
         if table is None:
             raise HTTPException(422, detail=f"no unit level {body['unit']!r}; the levels are {', '.join(ctx.tables)}")
@@ -55,6 +56,8 @@ def add_formula_routes(app: FastAPI, project_dir) -> None:
     def check(body: Annotated[Any, Body()] = None):
         """The formula read, typeset and written in the three languages, or where it goes wrong."""
         f, _ = read(body)
+        if not isinstance(f, FormulaError) and (why := name_problem(f.name)):     # as a run would refuse it
+            f = FormulaError(f"{f.name}: {why}", 0)
         if isinstance(f, FormulaError):
             return {"ok": False, "name": None, "uses": [], "latex": None, "code": None,
                     "error": {"message": str(f), "at": f.at}}

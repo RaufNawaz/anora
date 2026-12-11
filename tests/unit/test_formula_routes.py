@@ -45,6 +45,12 @@ def test_check_says_where(client, text, at):
     assert not j["ok"] and j["error"]["at"] == at and j["code"] is None and j["latex"] is None, j
 
 
+@pytest.mark.parametrize("name", ["x2", "touse", "g_province", "share_of_literate_women_in_dist"])
+def test_check_refuses_a_name_a_run_would_not_keep(client, name):
+    j = client.post("/api/formula/check", headers=W, json={"text": f"{name} = lights", "unit": U}).json()
+    assert not j["ok"] and j["error"]["at"] == 0 and j["error"]["message"].startswith(name), j
+
+
 def test_bad_requests(client):
     assert client.post("/api/formula/check", headers=W, json={"text": "y = lights", "unit": "nope"}).status_code == 422
     assert client.post("/api/formula/check", headers=W, json={"text": 3, "unit": U}).status_code == 422
@@ -73,4 +79,4 @@ def test_preview_refused_while_blinded(client):
     r = client.post("/api/formula/preview", headers=W, json={"text": "y = lights + welfare", "unit": U})
     assert r.status_code == 403 and "welfare" in r.json()["detail"]
     assert client.post("/api/formula/preview", headers=W, json={"text": "y = lights", "unit": U}).status_code == 200
-    assert client.post("/api/formula/check", headers=W, json={"text": "y = welfare", "unit": U}).json()["ok"]
+    assert client.post("/api/formula/check", headers=W, json={"text": "gap = welfare", "unit": U}).json()["ok"]

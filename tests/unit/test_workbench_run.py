@@ -251,3 +251,9 @@ def test_runs_go_one_at_a_time_whoever_asks(root, monkeypatch):
     for t in ts:
         t.join()
     assert most[0] == 1
+
+
+def test_a_rename_moves_the_names_a_file_made(root):
+    wv.set_made(root, "code/a.py", ["gap"])
+    wv.moved(root, "code/a.py", "code/b.py")
+    assert wv.made(root) == {"code/b.py": ["gap"]}               # a new code/a.py may make gap again
