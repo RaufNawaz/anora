@@ -1,0 +1,114 @@
+/* The Code view (Code.tsx): a wide sheet over the map with the file tree beside the editor, the
+   tabs and the file's buttons above it, the output and the new variables below. Tokens only. */
+
+/* Wider than the other sheets: code needs the width. The unit card stays hidden under it. */
+.dock-left.dock-code { width: min(1120px, calc(100% - 2 * var(--inset))); }
+.stage:has(> .dock-code) > .dock-right { display: none; }
+.code-sheet { height: 100%; }
+.code-sheet .sheet-body { flex: 1 1 auto; }
+
+.code-choose { margin-bottom: 12px; padding: 12px 14px; border-radius: var(--radius); background: var(--surface-sunk); }
+.code-choose h3 { margin-bottom: 4px; font-size: var(--fs-md); }
+
+.code-body { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 12px; align-items: start; }
+
+/* --- the files ------------------------------------------------------------------------------- */
+
+.code-files { min-width: 0; }
+.code-file-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.code-form { margin-bottom: 8px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.code-form label { display: block; margin-bottom: 6px; font-size: var(--fs-sm); font-weight: 550; }
+.code-form input[type="text"], .code-form select { display: block; width: 100%; margin-top: 2px; font-family: var(--font-mono); }
+.code-form .cj-actions { margin-top: 6px; }
+.code-tree { margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.code-node {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 26px;
+  padding: 0 6px 0 calc(6px + var(--depth, 0) * 12px);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.code-node:hover { background: var(--surface-hover); }
+.code-node[aria-current="true"] { background: var(--accent-soft); color: var(--accent); }
+.code-node[data-readonly] { color: var(--text-muted); }
+.code-dir { font-weight: 550; }
+
+/* --- tabs, buttons and the editor ------------------------------------------------------------ */
+
+.code-main { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.code-tabs { display: flex; gap: 2px; overflow-x: auto; border-bottom: 1px solid var(--border); scrollbar-width: thin; }
+.code-tabs:empty { display: none; }
+.code-tab { display: inline-flex; align-items: center; flex: none; border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+.code-tab:has([aria-pressed="true"]) { background: var(--surface-sunk); box-shadow: inset 0 -2px 0 var(--accent); }
+.code-tab button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 4px 0 10px; border: 0; background: transparent; font-family: var(--font-mono); font-size: var(--fs-xs); cursor: pointer; }
+.code-tab .code-tab-x { padding: 0 6px; color: var(--text-muted); }
+.code-tab .code-tab-x:hover { color: var(--text); }
+/* The unsaved mark: a dot, with its word for screen readers beside it. */
+.code-dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--text); }
+
+.code-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.code-tools:empty { display: none; }
+.code-tools-gap { flex: 1 1 auto; }
+.code-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: var(--radius); background: var(--warn-bg); font-size: var(--fs-sm); }
+.code-ask p { flex: 1 1 100%; margin: 0; }
+
+.code-edit { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); height: clamp(240px, 52vh, 720px); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.code-edit[hidden] { display: none; }
+.code-edit[data-preview] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.code-editor { min-width: 0; height: 100%; }
+.code-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; pointer-events: none; }
+.code-preview { min-width: 0; overflow: auto; padding: 10px 14px; border-left: 1px solid var(--border); background: var(--surface); }
+.code-diff h3 { margin-bottom: 6px; font-size: var(--fs-sm); }
+.code-diff-view { height: clamp(240px, 52vh, 720px); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+
+/* --- the output and the variables a run made ------------------------------------------------- */
+
+.code-out h3 { margin-bottom: 6px; font-size: var(--fs-md); }
+.code-run + .code-run { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.code-run-head { margin-bottom: 4px; font-size: var(--fs-sm); }
+.code-log {
+  max-height: 260px;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: var(--radius);
+  background: var(--surface-sunk);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.code-new, .code-refused { margin: 0; padding: 0; list-style: none; }
+.code-var { padding: 8px 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+.code-var > p { margin-bottom: 4px; }
+.code-var-name { font-weight: 600; font-size: var(--fs-sm); }
+.code-var-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.code-var-pick label { display: flex; align-items: center; gap: 6px; }
+.code-var-pick input[type="text"] {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+.code-var-pick .choice { flex: 1 1 100%; }
+.code-var-pick .choice input { accent-color: var(--accent); }
+.code-refused li { padding: 4px 0; color: var(--text-muted); font-size: var(--fs-sm); }
+
+@media (max-width: 719px) {
+  .dock-left.dock-code { width: auto; }
+  .code-body { grid-template-columns: minmax(0, 1fr); }
+  .code-edit, .code-diff-view { height: 50vh; }
+  .code-edit[data-preview] { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr 1fr; }
+  .code-preview { border-left: 0; border-top: 1px solid var(--border); }
+}

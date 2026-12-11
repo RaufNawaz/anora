@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Blend, ChartScatter, ChartSpline, Check, Download, FileText, FileUp, Grid3x3, History, Hexagon, ImageDown, Layers, Link2, ListChecks, Lock, Map as MapIcon, MessageSquare, MapPin, Moon, Package, Plus, Route, Search, Sigma, Sun, TableProperties } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Blend, ChartScatter, ChartSpline, Check, CodeXml, Download, FileText, FileUp, Grid3x3, History, Hexagon, ImageDown, Layers, Link2, ListChecks, Lock, Map as MapIcon, MessageSquare, MapPin, Moon, Package, Plus, Route, Search, Sigma, Sun, TableProperties } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { ConjectureSheet, type CjStart } from "./Conjecture";
@@ -13,7 +13,7 @@ import { CLASS_TEXT, ResidualLegend, residualChoropleth, type ResidualMap } from
 import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, plural, withArticle } from "./format";
 import { readHash, sameMap, writeHash, type Col, type LevelKey, type MapKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
-import { CellCardView, ChecksPanel, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
+import { CellCardView, ChecksPanel, Skeleton, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
 import Palette, { MAC, type PaletteItem } from "./Palette";
 import { SNAPS, snapHeights, type Snap } from "./sheet";
 import Toasts from "./Toasts";
@@ -22,6 +22,9 @@ import { useTheme } from "./theme";
 import { cssVar } from "./basemap";
 import { toast } from "./Toasts";
 import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
+
+/** The Code view, with Monaco: loaded the first time it opens, so the map's first paint does not pay for it. */
+const CodeSheet = lazy(() => import("./Code"));
 
 /** The browser's WebGL renderer, from a throwaway context. */
 function webglRenderer(): string {
@@ -192,6 +195,7 @@ export default function App() {
   /** A test's residuals on the map, drawn in place of the dataset column until removed. */
   const [residual, setResidual] = useState<ResidualMap | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
   /** A render with nothing else changed, so the effect that fits to the selection runs. */
   const [, nudge] = useState(0);
 
@@ -207,6 +211,7 @@ export default function App() {
   const exportTitle = useRef<HTMLHeadingElement>(null);
   const figureTitle = useRef<HTMLHeadingElement>(null);
   const figureButton = useRef<HTMLButtonElement>(null);
+  const codeButton = useRef<HTMLButtonElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLElement>(null);
   const levelsEl = useRef<HTMLDivElement>(null);
@@ -891,6 +896,29 @@ export default function App() {
     if (figureOpen) figureTitle.current?.focus();
   }, [figureOpen]);
 
+  function closeCode() {
+    setCodeOpen(false);
+    setSnap("half");
+    codeButton.current?.focus();
+  }
+
+  /** The Code view (its title takes focus itself, once its module has loaded). */
+  function openCode() {
+    setChecksOpen(false);
+    setDataOpen(false);
+    setCjOpen(false);
+    setExportOpen(false);
+    setFigureOpen(false);
+    if (isSingle()) setSelection(null);
+    if (isNarrow()) setSnap("full");
+    setCodeOpen(true);
+  }
+
+  // One sheet on the left at a time: another opening closes the Code view (its tabs are kept).
+  useEffect(() => {
+    if (dataOpen || cjOpen || exportOpen || figureOpen || checksOpen) setCodeOpen(false);
+  }, [dataOpen, cjOpen, exportOpen, figureOpen, checksOpen]);
+
   /** The address, which reopens this map, on the clipboard. */
   async function copyLink() {
     try {
@@ -1012,6 +1040,12 @@ export default function App() {
     if (t?.closest("#figure-panel") || (figureOpen && !selection && !checksOpen)) {
       e.preventDefault();
       closeFigure();
+      return;
+    }
+    // Keys inside the editor never reach here (Code.tsx keeps them), so Esc in it is the editor's.
+    if (t?.closest("#code-panel") || (codeOpen && !selection && !checksOpen)) {
+      e.preventDefault();
+      closeCode();
       return;
     }
     let target: "card" | "checks" | null = null;
@@ -1356,6 +1390,7 @@ export default function App() {
       { id: "do:compare", group: "Maps", label: "Compare two columns", hint: modeWhy.compare ?? "tertiles of each, 3 × 3 classes", icon: <Blend size={15} />, run: () => showMode("compare") },
       { id: "do:composite", group: "Maps", label: "Composite of columns", hint: modeWhy.composite ?? "mean percentile rank", icon: <Blend size={15} />, run: () => showMode("composite") },
     ] : []),
+    { id: "do:code", group: "Actions", label: codeOpen ? "Close the code" : "Code", hint: "the project's files: edit, run, keep the variables a script makes", icon: <CodeXml size={15} />, run: () => (codeOpen ? closeCode() : openCode()) },
     { id: "do:checks", group: "Actions", label: checksOpen ? "Close the frame checks" : "Frame checks", hint: summary.text, icon: <ListChecks size={15} />, run: toggleChecks },
     { id: "do:theme", group: "Actions", label: theme === "dark" ? "Use the light theme" : "Use the dark theme", icon: theme === "dark" ? <Sun size={15} /> : <Moon size={15} />, run: toggleTheme },
     { id: "do:curve", group: "Conjectures", label: "Specification curve", hint: "of the test shown, or the latest", icon: <ChartSpline size={15} />, run: () => openCj({ view: "curve" }) },
@@ -1399,6 +1434,9 @@ export default function App() {
           <button ref={cjButton} type="button" className="cj-open" aria-expanded={cjOpen} aria-controls="cj-panel"
             aria-label="Conjectures" title="Test a conjecture, and the analysis log" onClick={toggleCj}>
             <Sigma size={18} aria-hidden="true" /><span className="cj-open-text">Conjectures</span></button>
+          <button ref={codeButton} type="button" className="cj-open" aria-expanded={codeOpen} aria-controls="code-panel"
+            aria-label="Code" title="The project's code: edit, run, keep new variables" onClick={() => (codeOpen ? closeCode() : openCode())}>
+            <CodeXml size={18} aria-hidden="true" /><span className="cj-open-text">Code</span></button>
           <button ref={checksButton} type="button" className={`chip chip-${summary.worst?.toLowerCase() ?? "none"}`}
             aria-expanded={checksOpen} aria-controls="checks-panel" onClick={toggleChecks}
             title={summary.worst && summary.worst !== "pass" ? `${summary.text} (${summary.tally})` : undefined}>
@@ -1625,6 +1663,14 @@ export default function App() {
           <div id="figure-panel" className={`dock dock-left${snapClass}`}>
             <FigureSheet titleRef={figureTitle} size={sheetSize} onClose={closeFigure} announce={announce}
               source={figureSource} hexagons={drawLevel === "hexagons"} />
+          </div>
+        )}
+
+        {codeOpen && (
+          <div id="code-panel" className={`dock dock-left dock-code${snapClass}`}>
+            <Suspense fallback={<div className="sheet" aria-busy="true"><p className="visually-hidden">Loading the code view.</p><Skeleton rows={6} /></div>}>
+              <CodeSheet size={sheetSize} onClose={closeCode} announce={announce} onKept={data.load} />
+            </Suspense>
           </div>
         )}
 
