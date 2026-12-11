@@ -145,3 +145,14 @@ The code workbench is `anora.workbench` (docs/SPEC_WORKBENCH.md; the app's Code 
 `create(path, rel, unit)`, `rename`, `delete` (only under code/); `run.run_file(path, rel)`, which runs a file on
 its level's table and returns what came back; `variables.keep(path, run, [{"name", "label", "replace"}])`;
 `conjecture.add_to_main(path, rel, write=False)`. `anora rebuild` re-runs the files whose variables were kept.
+
+## Formulas (`anora.formula`)
+
+The formula box's language, for scripts too: `parse("lit_gap = male_lit - female_lit")` (a `FormulaError` with
+`.at`, the character position, when it cannot be read), `evaluate(f, table)` over an `anora.stats.context.UnitTable`
+(None where missing), `emit(f, "stata" | "r" | "python")` (the line that makes the variable; Stata's `egen` steps for
+`z`, `mean`, `sd`, `rank`, `share`) and `to_latex(f)`. Numbers, keys, `+ - * / ^`, brackets, comparisons (0 or 1),
+`if(c, a, b)`, `log log1p asinh exp sqrt abs min max z mean sd rank share missing`. Division by zero, the log of 0 or
+less and a missing input give missing in all four; `z`, `mean`, `sd`, `rank` and `share` leave missing values out as
+Stata's `egen` does. The app: `POST /api/formula/check` and `POST /api/formula/preview` (refused for a blinded
+outcome); the module docstring of `anora.server.formula_routes` gives their bodies.

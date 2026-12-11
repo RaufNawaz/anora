@@ -1,0 +1,30 @@
+/* The formula box (Formula.tsx) and a note's preview (Notes.tsx). Colours and type from tokens.css only; buttons,
+   fields and notes are app.css's and data.css's, the histogram's bars Explore's (outputs.css). */
+
+.fx-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: calc(var(--radius) + 2px); }
+.fx-head { display: flex; align-items: center; justify-content: space-between; }
+.fx-head h3 { margin: 0; }
+.fx-box .field { margin: 0; }
+.fx-input { width: 100%; font-family: var(--font-mono); }
+.fx-box .note { margin: 0; }
+.fx-typeset { overflow-x: auto; padding: 4px 0; scrollbar-width: thin; }
+.fx-typeset .katex-display { margin: 0.2em 0; }
+.fx-error .error { margin: 0; }
+.fx-caret, .fx-code { margin: 4px 0 0; padding: 8px 10px; overflow-x: auto; background: var(--surface-sunk);
+  border: 1px solid var(--border); border-radius: var(--radius); font-family: var(--font-mono); font-size: 12px;
+  line-height: 1.5; white-space: pre; scrollbar-width: thin; }
+.fx-caret { color: var(--text-muted); }
+.fx-stats { margin: 0 0 4px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.fx-hist { display: block; width: 100%; max-width: 280px; height: auto; }
+.fx-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.notes-preview { line-height: 1.6; overflow-wrap: anywhere; }
+.notes-preview > :first-child { margin-top: 0; }
+.notes-preview pre, .notes-preview code { font-family: var(--font-mono); font-size: 12px; }
+.notes-preview pre { padding: 8px 10px; overflow-x: auto; background: var(--surface-sunk); border: 1px solid var(--border);
+  border-radius: var(--radius); }
+.notes-preview .katex-display { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.notes-preview table { border-collapse: collapse; }
+.notes-preview th, .notes-preview td { padding: 4px 8px; border: 1px solid var(--border); }
+.notes-preview blockquote { margin: 0; padding-left: 12px; border-left: 3px solid var(--border); color: var(--text-muted); }
