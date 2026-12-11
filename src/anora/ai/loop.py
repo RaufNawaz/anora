@@ -78,7 +78,7 @@ class Session:
         needed. wait False: that goes on in a thread and the page polls state(). With wait, providers.ProviderError
         when the provider fails (it is a note in the steps either way)."""
         with self.lock:
-            self._idle()
+            self.idle()
             if not isinstance(text, str) or not text.strip():
                 raise AiError("write a message")
             cfg = self._cfg()
@@ -92,7 +92,7 @@ class Session:
         """The researcher's answer to the pending request: "refuse", or a scope ("once", "session", "always")
         within the kind's limit. The call then runs (or is refused) and the conversation goes on, as in send."""
         with self.lock:
-            self._idle()
+            self.idle()
             cfg = self._cfg()
             if self.pending is None:
                 raise AiError("the AI is not asking for anything")
@@ -105,7 +105,7 @@ class Session:
             self.pending = None
             self._go(lambda: (self._run(view, cfg, choice != "refuse"), self._advance(cfg)), wait)
 
-    def _idle(self) -> None:
+    def idle(self) -> None:
         """AiError while a turn is still running."""
         if self.busy:
             raise AiError("the AI is still answering; wait for it")

@@ -41,7 +41,7 @@ class Fake:
         self.transport = httpx.MockTransport(self.handle)
 
     def handle(self, req):
-        self.sent.append(json.loads(req.content))
+        self.sent.append(json.loads(req.content) if req.content else {"get": str(req.url)})
         return httpx.Response(200, json=self.replies.pop(0))
 
     def results(self) -> list[dict]:
