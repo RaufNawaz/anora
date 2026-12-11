@@ -90,7 +90,7 @@ def saved_table(project_dir, run_id: str):
     f = Path(project_dir) / RUNS / f"{run_id}.csv"
     if not f.is_file():
         raise WorkbenchError(f"run {run_id} saved no table")
-    return pd.read_csv(f, dtype={"id": str}, keep_default_na=False, na_values=[""], float_precision="round_trip",
+    return pd.read_csv(f, dtype={"id": str}, keep_default_na=False, na_values=[""],
                        encoding="utf-8")
 
 

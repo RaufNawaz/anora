@@ -483,6 +483,7 @@ def cmd_rebuild(args) -> int:
     # graph.record() updates outs, so a later step is stale only if a step it needs came out different.
     outs = {n: (rec.get(n) or {}).get("out") for n in ns}
     code, failed, done, up = EXIT_OK, set(), 0, 0
+    reran: dict = {}                    # code files run in this rebuild, so a file making two variables runs once
     say("Rebuild: each step whose inputs or needed steps changed since build/graph.json recorded it"
         + (" (--all: every step)" if args.all else "") + ".")
     for name, node in ns.items():
@@ -504,6 +505,9 @@ def cmd_rebuild(args) -> int:
         elif kind == "crosswalk":
             say(f"  rebuilding crosswalks/{key}.tsv from crosswalks/{key}.toml")
             step = _report_crosswalk(p, cw.replay_crosswalk(p, key))
+        elif rc.read_recipe(p, key).kind == "code":
+            from anora.workbench.variables import rebuild_step
+            step = rebuild_step(p, key, reran, say)
         else:
             say(f"  replaying recipes/{key}.toml with matches/{key}.tsv")
             step = _report_import(p, rc.replay(p, key))

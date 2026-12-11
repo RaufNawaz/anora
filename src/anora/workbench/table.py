@@ -54,7 +54,7 @@ def block(project_dir, rel: str, unit: str, lang: str, ctx=None) -> str:
         "r": [f'd <- read.csv("{path}", colClasses = c({", ".join(text)}), encoding = "UTF-8")'],
         "python": ["import numpy as np", "import pandas as pd",
                    (f'd = pd.read_csv("{path}", dtype={{{", ".join(f"{x!r}: str" for x in ["id", "name", *g])}}}, '
-                   'keep_default_na=False, na_values=[""], float_precision="round_trip", encoding="utf-8")')],
+                   'keep_default_na=False, na_values=[""], encoding="utf-8")')],
     }[lang]
     return "\n".join([f"{c} anora: table {unit}", (f"{c} The {ctx.unitn.get(unit, unit)} table, written by Anora "
                       "before each run; these lines are Anora's and are rewritten."), *load, f"{c} anora: end table"])

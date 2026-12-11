@@ -109,6 +109,15 @@ def nodes(p: proj.Project) -> dict[str, Node]:
             hits = [ds] if col and ds in recipes else [x for x, q in recipes.items() if want in q.column_names and x != k]
             needs += [f"dataset:{x}" for x in hits]
             unknown += [] if hits else [f"population {pop}"]
+        if r.kind == "code":
+            # Run again when the file or its table's data changed: the imported datasets at its level (or at every
+            # level) and the code-made variables kept before it at its unit (anora.workbench.table).
+            needs += [f"dataset:{x}" for x, q in recipes.items() if x != k and (
+                q.kind != "code" and q.level in (None, o.get("level"))
+                or q.kind == "code" and q.options.get("unit") == o.get("unit") and q.options["number"] < o["number"])]
+            out[f"dataset:{k}"] = Node(f"dataset:{k}", [rc.recipe_path(p, k), root / o["path"]], [rc.layer_path(p, k)],
+                                       needs)
+            continue
         out[f"dataset:{k}"] = Node(f"dataset:{k}", [rc.recipe_path(p, k), rc.matches_path(p, k)],
                                    [rc.layer_path(p, k), rc.checks_path(p, k)], needs, unknown)
     for n in out.values():
