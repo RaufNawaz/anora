@@ -4,7 +4,8 @@ Missing values, the same in all four (Anora, Stata, R, Python):
 
 - An operator or function with a missing input gives missing, and so does any step whose result is not a finite
   number: division by zero, `log` of zero or less, `log1p` of -1 or less, `sqrt` of a negative, a negative number to
-  a fractional power, zero to a negative power, `exp` too large. Each step is checked, so no infinity passes on
+  a fractional power, zero to a negative power, `exp` too large. `^` with a missing side is missing even where numpy
+  and R give 1 (missing ^ 0, 1 ^ missing). Each step is checked, so no infinity passes on
   (1 / (x / 0) is missing, not 0). This is Stata's own rule; the R and Python lines turn infinities into missing.
 - A comparison with a missing side is missing (Stata itself would call missing greater than any number).
   `if(c, a, b)` is missing where c is. `min` and `max` of several values are missing where any value is.
@@ -20,7 +21,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.stats import rankdata
 
-from anora.formula.parse import FormulaError, Formula, Node
+from anora.formula.parse import Formula, FormulaError, Node
 from anora.stats.context import UnitTable
 
 _UNARY = {"log": np.log, "log1p": np.log1p, "asinh": np.arcsinh, "exp": np.exp, "sqrt": np.sqrt, "abs": np.abs,
@@ -55,7 +56,8 @@ def _ev(n: Node, t: UnitTable) -> np.ndarray:
     if n.op in _UNARY:
         r = _UNARY[n.op](xs[0])
     elif n.op in _BINARY:
-        r = _BINARY[n.op](xs[0], xs[1])
+        # numpy, like R, says nan ** 0 == 1 ** nan == 1; Stata and the rule say missing
+        r = np.where(np.isnan(xs[0]) | np.isnan(xs[1]), np.nan, _BINARY[n.op](xs[0], xs[1]))
     elif n.op in _COMPARE:
         r = np.where(np.isnan(xs[0]) | np.isnan(xs[1]), np.nan, _COMPARE[n.op](xs[0], xs[1]))
     elif n.op in ("min", "max"):
@@ -65,7 +67,7 @@ def _ev(n: Node, t: UnitTable) -> np.ndarray:
     elif n.op == "missing":
         r = np.isnan(xs[0]).astype(float)
     else:
-        r = _aggregate(n.op, np.broadcast_to(xs[0], (len(t),)))
+        r = _aggregate(n.op, xs[0])                      # parse saw to it that xs[0] is a column
     r = np.asarray(r, dtype=float)
     return np.where(np.isfinite(r), r, np.nan)
 

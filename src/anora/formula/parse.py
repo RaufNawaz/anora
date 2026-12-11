@@ -4,7 +4,9 @@ A formula is `name = expression`. An expression is made of numbers (12, 0.5, .5,
 brackets, one comparison (`== != < <= > >=`, giving 0 or 1), `if(condition, a, b)` and the functions in FUNCTIONS.
 Precedence, loosest first: a comparison; `+ -`; `* /`; a leading minus; `^`. So `-x^2` is -(x^2) and `^` groups
 right to left (2^3^2 is 2^9), as in mathematics, R and Python. Comparisons do not chain (`a < b < c` is refused:
-Python would read it as two comparisons, Stata as one after the other).
+Python would read it as two comparisons, Stata as one after the other). The argument of z, mean, sd, rank and share,
+and the condition of if, must differ between units (name a variable outside mean and sd): R would rank or scale a
+single number, and its ifelse would answer one unit only.
 """
 from __future__ import annotations
 
@@ -61,6 +63,11 @@ def walk(n: Node):
     yield n
     for a in n.args:
         yield from walk(a)
+
+
+def varies(n: Node) -> bool:
+    """Whether n can differ between units: it names a variable outside mean() and sd(), which are one number."""
+    return n.op == "var" or (n.op not in ("mean", "sd") and any(varies(a) for a in n.args))
 
 
 def parse(text: str) -> Formula:
@@ -175,6 +182,10 @@ class _Parser:
             if len(args) < lo or (hi is not None and len(args) > hi):
                 want = f"{lo} or more arguments" if hi is None else f"{lo} argument{'s' if lo > 1 else ''}"
                 raise FormulaError(f"{val} takes {want}, not {len(args)}", at)
+            if (val in AGGREGATES or val == "if") and not varies(args[0]):
+                what = "condition" if val == "if" else "argument"
+                raise FormulaError(f"{val}'s {what} is the same for every unit: it must name a variable "
+                                   "(outside mean and sd)", at)
             return Node(val, tuple(args), at=at)
         if kind == "name":
             return Node("var", value=val, at=at)

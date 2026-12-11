@@ -41,6 +41,8 @@ def test_parse_name_and_uses():
     ("y = a $ b", 6, "character"),
     ("1y = a", 0, "name"),
     ("y = a b", 6, "operator"),
+    ("y = mean(2)", 4, "same for every unit"),                # R and Python would rank or scale one number
+    ("y = if(sd(a) > 1, a, b)", 4, "same for every unit"),
 ])
 def test_errors_say_where(text, at, msg):
     with pytest.raises(FormulaError, match=msg) as e:
@@ -63,6 +65,8 @@ def test_arithmetic_and_missing():
     assert close(ev("y = a - b - 1"), [-2, 1, -4, -5, None, None])
     assert close(ev("y = a ^ 0.5"), [1, math.sqrt(2), 0, None, None, 2])     # no root of a negative
     assert close(ev("y = b ^ -1"), [0.5, None, 1 / 3, 0.4, 1, None])
+    assert close(ev("y = a ^ 0"), [1, 1, 1, 1, None, 1])                    # missing ^ 0 is missing, not 1
+    assert close(ev("y = 1 ^ b"), [1, 1, 1, 1, 1, None])
 
 
 def test_functions_and_domains():
@@ -94,7 +98,7 @@ def test_aggregates_as_stata_egen():
     assert close(ev("y = rank(b)"), [3, 1, 5, 4, 2, None])
     assert close(ev("y = rank(c)"), [1.5, 4, 4, 1.5, None, 4])                 # ties share the average rank
     assert close(ev("y = share(a)"), [x / 5.5 if x is not None else None for x in T.columns["a"]])
-    assert close(ev("y = sd(2)"), [0.0] * 6) and close(ev("y = rank(3)"), [3.5] * 6)
+    assert close(ev("y = z(a - mean(a))"), ev("y = z(a)"))
 
 
 def test_latex():
@@ -106,17 +110,29 @@ def test_latex():
     assert to_latex(parse("y = sqrt(abs(a))")) == r"\mathrm{y} = \sqrt{\left|\mathrm{a}\right|}"
 
 
+G = "(function(v) replace(v, !is.finite(v), NA))"      # R's guard: an infinity or NaN becomes NA
+
+
 @pytest.mark.parametrize("lang, text, line", [
     ("stata", "lit_gap = male_lit - female_lit", "gen double lit_gap = male_lit - female_lit"),
     ("r", "lit_gap = male_lit - female_lit", "d$lit_gap <- d$male_lit - d$female_lit"),
     ("python", "lit_gap = male_lit - female_lit", 'd["lit_gap"] = d["male_lit"] - d["female_lit"]'),
     ("stata", "y = log(pop / area)", "gen double y = ln(pop / area)"),
     ("python", "y = log(pop / area)", 'd["y"] = np.log(d["pop"] / d["area"]).replace([np.inf, -np.inf], np.nan)'),
-    ("r", "y = log(pop / area)", "d$y <- (function(v) replace(v, is.infinite(v), NA))(log(d$pop / d$area))"),
+    ("r", "y = log(pop / area)", f"d$y <- {G}(log(d$pop / d$area))"),
+    ("r", "y = 1 / (a / b)", f"d$y <- {G}(1 / {G}(d$a / d$b))"),           # an infinity never reaches 1 / x
     ("stata", "y = a > 2", "gen double y = cond(missing(a), ., a > 2)"),
+    ("python", "y = a > 2", 'd["y"] = (d["a"] > 2).astype(float).where(pd.notna(d["a"]))'),
+    ("r", "y = if(c, a, b)", "d$y <- ifelse(d$c != 0, d$a, d$b)"),
+    ("stata", "y = min(a, b)", "gen double y = cond(missing(a, b), ., min(a, b))"),
     ("stata", "y = -a ^ 2", "gen double y = -(a ^ 2)"),
-    ("stata", "y = 2 ^ 3 ^ 2", "gen double y = 2 ^ (3 ^ 2)"),
-    ("python", "y = x * (1 / 4)", 'd["y"] = d["x"] * 0.25'),
+    ("stata", "y = a ^ b ^ c", "gen double y = a ^ (b ^ c)"),
+    ("stata", "y = (a + b) * c - d / (e * f)", "gen double y = (a + b) * c - d / (e * f)"),
+    ("python", "y = a ^ 2", 'd["y"] = np.float_power(d["a"], 2)'),
+    ("python", "y = x * (1 / 4)", 'd["y"] = d["x"] * 0.25'),                  # numbers alone are worked out
+    ("r", "y = a + log(0)", "d$y <- d$a + NA"),
+    ("python", "y = rank(a)", 'd["y"] = d["a"].rank()'),
+    ("r", "y = z(a)", "d$y <- as.numeric(scale(d$a))"),
 ])
 def test_emit_lines(lang, text, line):
     assert emit(parse(text), lang) == line
@@ -125,5 +141,8 @@ def test_emit_lines(lang, text, line):
 def test_stata_egen_lines():
     lines = emit(parse("y = a - mean(a)"), "stata").split("\n")
     assert lines == ["tempvar _f1", "egen double `_f1' = mean(a)", "gen double y = a - `_f1'", "drop `_f1'"]
+    lines = emit(parse("y = share(z(a))"), "stata").split("\n")
+    assert lines == ["tempvar _f1 _f2", "egen double `_f1' = std(a)", "egen double `_f2' = total(`_f1')",
+                     "gen double y = `_f1' / `_f2'", "drop `_f1' `_f2'"]
     with pytest.raises(ValueError):
         emit(parse("y = a"), "julia")
