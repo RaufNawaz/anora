@@ -306,7 +306,7 @@ class Project:
     def test(self, statement: str | dict, outcome=None, x=None, signs=None, *, controls=(), unit: str | None = None,
              model: str = "ols", se: str | None = None, fe: str | None = None, exposure: str | None = None,
              weights: str = "contig", k: int = 6, perms: int = 2000, mperms: int = 999,
-             seed: int = 20261030) -> dict:
+             seed: int = 20261030, via: str | None = None) -> dict:
         """Run a conjecture and append it to analyses/log.jsonl (its per-unit values to
         analyses/units/<id>.json), as POST /api/conjectures does. Returns the logged entry, which holds
         "error" when the run itself failed (logged, as the page logs it). Raises Refused, with the
@@ -316,7 +316,7 @@ class Project:
         each control is a variable key or (key, transform); x and signs may be lists ("+", "-", or "0"
         for no prediction; a string such as "+-" gives one sign per variable). The defaults are the
         page's blank form (perms 2000, mperms 999, seed 20261030; the finest unit that is not hexagons);
-        se defaults to hc1 for OLS, robust for Poisson."""
+        se defaults to hc1 for OLS, robust for Poisson. via: "ai:<provider>/<model>" when an AI ran it (anora.ai)."""
         from anora.analysis.log import run_and_log
         from anora.stats.run import valid_spec
         cache = self._cache()
@@ -330,7 +330,7 @@ class Project:
             msg = "Write the conjecture in words first: it is saved with the test."
         if msg is not None:
             raise Refused(msg)
-        e = run_and_log(self.folder, ctx, spec)
+        e = run_and_log(self.folder, ctx, spec, via=via)
         if "refused" in e:                # run_and_log validates again; nothing was logged then
             raise Refused(e["refused"])
         return e

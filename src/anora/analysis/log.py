@@ -359,10 +359,10 @@ def write_units(project_dir, id_, ctx: Context, unit: str, hidden: dict) -> dict
 
 
 def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, maup_of=None,
-                info: dict | None = None) -> dict:
+                info: dict | None = None, via: str | None = None) -> dict:
     """Validate and run a specification at its unit and append the entry to the log, its per-unit
     values to analyses/units/<id>.json. maup_of: the id of the test this re-runs at another
-    unit; info: the entry's ctx (how the run came about).
+    unit; info: the entry's ctx (how the run came about); via: "ai:<provider>/<model>" for a test an AI ran.
 
     Returns {"refused": message} for a specification valid_spec refuses (nothing is logged), else
     the logged entry (which holds "error" when the run itself failed, as the viewer logs it).
@@ -380,7 +380,7 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, m
     who = author(project_dir)
     with _WRITE:  # the next id and its append in one step, so no other writer takes the same id
         e = {**entry_of(spec, res, _next_id(read_log(project_dir), who), ts, full[:14], maup_of, info),
-             "dataIdFull": full, "by": who}
+             "dataIdFull": full, "by": who, **({"via": via} if via else {})}
         append(project_dir, e)
     if "_" in res:
         write_units(project_dir, e["id"], ctx, spec["unit"], res["_"])

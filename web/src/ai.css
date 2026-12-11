@@ -1,0 +1,63 @@
+/* The AI panel (Ai.tsx). Colours and type from tokens.css only. */
+
+.ai-body pre {
+  max-height: 16em;
+  overflow: auto;
+  margin: 4px 0 8px;
+  padding: 8px;
+  border-radius: var(--radius);
+  background: var(--surface-sunk);
+  font-size: var(--fs-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-body h3 { margin: 16px 0 6px; font-size: var(--fs-md); font-weight: 600; }
+.ai-conn p, .ai-notice p { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+.ai-form { display: grid; gap: 10px; }
+.ai-form label { display: grid; gap: 4px; font-size: var(--fs-sm); color: var(--text-muted); }
+.ai-form input, .ai-form select, .ai-send textarea {
+  min-height: var(--control-h);
+  padding: 0.25em 8px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.ai-send textarea { width: 100%; resize: vertical; margin-top: 12px; }
+
+.ai-notice, .ai-ask {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+.ai-warning { font-weight: 600; }
+
+.ai-steps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.ai-step { font-size: var(--fs-sm); line-height: 1.55; overflow-wrap: anywhere; }
+.ai-step p { margin: 0 0 4px; white-space: pre-wrap; }
+.ai-user { justify-self: end; max-width: 85%; padding: 6px 10px; border-radius: var(--radius); background: var(--surface-sunk); }
+.ai-note { color: var(--text-muted); }
+.ai-call { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--border-strong); }
+.ai-call summary { cursor: pointer; color: var(--text-muted); }
+.ai-refused summary, .ai-failed summary { color: var(--text); }
+
+.ai-grants ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--fs-sm); }
+.ai-grants li { display: flex; align-items: flex-start; gap: 8px; }
+/* A switch that is on; pressing it takes the grant back. */
+.ai-switch {
+  flex: none;
+  position: relative;
+  width: 30px;
+  height: 18px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent);
+  cursor: pointer;
+}
+.ai-switch::after { content: ""; position: absolute; top: 3px; right: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); }
+.ai-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

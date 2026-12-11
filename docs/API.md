@@ -137,6 +137,12 @@ for a missing file.
 Every import is recorded in build/graph.json, as from the command line and the app, so `.rebuild()`
 knows it is up to date.
 
+The optional AI (`anora.ai`, the panel's routes under `/api/ai`, docs/SPEC_WORKBENCH.md section 7 D) works through
+these same methods: each of its tools is one method here (`anora.ai.tools.TOOLS`, with its kind of access), so it
+is refused where a script is. A test it runs is `.test(..., via="ai:<provider>/<model>")`, which the log entry keeps
+as `via`; each tool call it asks for is a line of analyses/ai.jsonl. It has no tool for `confirm`, `reject`, `hide` or
+`export`.
+
 Not in the API yet: re-running an exported log; plans, rounds, the review sheet and courses (use
 `anora plan`, `anora round`, `anora review`, `anora course`).
 

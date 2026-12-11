@@ -6,6 +6,8 @@ import { ConjectureSheet, type CjStart } from "./Conjecture";
 import { kindsFigureKey, KindsLegend, type KindsMap } from "./Crosswalk";
 import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer, type DataStart } from "./Data";
 import { ExportSheet } from "./Export";
+import { AiPanel } from "./Ai";
+import { Bot } from "lucide-react";
 import { over, type VectorLevel } from "./figure";
 import { FigureSheet, type FigureSource } from "./FigureSheet";
 import { defaultKey, multiFigureKey, multiHover, MultiLegend, MultiValue, singleFigureKey, useMulti, type FigureKey } from "./Maps";
@@ -188,6 +190,7 @@ export default function App() {
   const [cjStart, setCjStart] = useState<CjStart | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [figureOpen, setFigureOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   /** Compare two or a composite on the map, in place of the one column (null: not). */
   const [multiKey, setMultiKey] = useState<MapKey | null>(() => (initial.map && initial.map.mode !== "one" ? initial.map : null));
   /** "Copy link" says "Copied" for a moment. */
@@ -1384,6 +1387,7 @@ export default function App() {
     { id: "do:lines", group: "Actions", label: "Add lines", hint: "roads, rivers, rail: density, distance, buffers", icon: <Route size={15} />, run: () => openData("start") },
     { id: "do:boundary", group: "Actions", label: "Boundary years", hint: "old boundaries, a crosswalk, a table bridged", icon: <History size={15} />, run: () => openData("boundary") },
     { id: "do:export", group: "Actions", label: exportOpen ? "Close the export sheet" : "Export a replication package", icon: <Package size={15} />, run: () => (exportOpen ? closeExport() : openExport()) },
+    { id: "do:ai", group: "Actions", label: aiOpen ? "Close the AI panel" : "Connect an AI", hint: "optional; your own key", icon: <Bot size={15} />, run: () => { if (!aiOpen) { setChecksOpen(false); setDataOpen(false); setCjOpen(false); setExportOpen(false); setFigureOpen(false); } setAiOpen(!aiOpen); } },
     { id: "do:figure", group: "Maps", label: figureOpen ? "Close the figure sheet" : "Export the map as a figure", hint: "PNG at 300 dpi, SVG or PDF", icon: <ImageDown size={15} />, run: () => (figureOpen ? closeFigure() : openFigure()) },
     { id: "do:link", group: "Maps", label: "Copy a link to this map", hint: "the level, view, selection and data", icon: <Link2 size={15} />, run: () => void copyLink() },
     ...(hasLayers ? [
@@ -1657,6 +1661,10 @@ export default function App() {
           <div id="export-panel" className={`dock dock-left${snapClass}`}>
             <ExportSheet titleRef={exportTitle} size={sheetSize} onClose={closeExport} announce={announce} />
           </div>
+        )}
+
+        {aiOpen && (
+          <div id="ai-panel" className={`dock dock-left${snapClass}`}><AiPanel onClose={() => setAiOpen(false)} announce={announce} /></div>
         )}
 
         {figureOpen && (
