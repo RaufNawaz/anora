@@ -132,6 +132,8 @@ def test_a_test_the_ai_ran_says_so_in_the_log(root):
     assert not err, sent
     e = anora.open(root).log()[-1]
     assert e["via"] == "ai:openai/m1" and json.loads(sent)["via"] == "ai:openai/m1"
+    from anora.analysis.verify_log import verify
+    assert verify(root / "analyses" / "log.jsonl")[0]           # the chain holds with the new field
     rows, err = tl.call(tl.TOOLS["rows"], anora.open(root), {"dataset": "welfare", "column": "lights", "level": "2"}, "v")
     assert not err and len(json.loads(rows)["values"]) == 36
 
