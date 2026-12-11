@@ -9,6 +9,7 @@
 // unresolved keys writes no layer; nothing here says what the values mean.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { Download, History, Upload } from "lucide-react";
+import { BrowseTable } from "./Browse";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
 import { LinesStep } from "./Lines";
 import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
@@ -287,7 +288,9 @@ type Step =
   | { kind: "boundary"; preview: Preview | null }
   /** units: the old units of a crosswalk, for a bridged table (else the level's units). */
   | { kind: "match"; key: string; level: number; table: MatchTable; origin: Map<string, Group>; units?: UnitOption[] }
-  | { kind: "imported"; key: string; table: MatchTable };
+  | { kind: "imported"; key: string; table: MatchTable }
+  /** dataset null: every variable at the level (Browse all variables). */
+  | { kind: "browse"; dataset: string | null; level: number | null };
 
 /** What the command palette asks of the data sheet; `n` makes each new. */
 export interface DataStart { step: "start" | "boundary"; n: number }
@@ -367,6 +370,8 @@ export function DataSheet(props: {
   /** The crosswalk whose kinds are on the map, and drawing or removing them (App). */
   kindsShown?: string | null;
   onKinds?: (k: KindsMap | null) => void;
+  /** Select a unit on the map from a Browse row (App); level null: a hexagon. */
+  onSelectUnit?: (unitId: string, level: number | null) => void;
 }) {
   const [step, setStep] = useState<Step>(props.start?.step === "boundary" ? { kind: "boundary", preview: null } : { kind: "start" });
   useEffect(() => {
@@ -466,6 +471,9 @@ export function DataSheet(props: {
   } else if (step.kind === "imported") {
     title = step.key;
     kicker = step.table.failed ? "Not imported: a check FAILed" : "Imported";
+  } else if (step.kind === "browse") {
+    title = step.dataset ?? "All variables";
+    kicker = "Browse";
   }
 
   return (
@@ -509,7 +517,8 @@ export function DataSheet(props: {
               setStep({ kind: "boundary", preview: null });
             }}><History size={16} aria-hidden="true" /> Boundary years: a table on older units</button>
             <DatasetList datasets={props.datasets} error={props.datasetsError} shown={props.shown}
-              levelText={levelText} onShow={props.onShow} onReview={review} onRetry={props.onDatasets} />
+              levelText={levelText} onShow={props.onShow} onReview={review} onRetry={props.onDatasets}
+              onBrowse={(d) => setStep({ kind: "browse", dataset: d?.key ?? null, level: d?.level ?? null })} />
           </>
         )}
 
@@ -558,6 +567,16 @@ export function DataSheet(props: {
             }} />
         )}
 
+        {step.kind === "browse" && (
+          <>
+            <BrowseTable key={step.dataset ?? ""} dataset={step.dataset} level={step.level} announce={props.announce}
+              onSelect={(id, lv) => props.onSelectUnit?.(id, lv)} />
+            <div className="data-actions">
+              <button type="button" className="btn" onClick={() => setStep({ kind: "start" })}>Back to the datasets</button>
+            </div>
+          </>
+        )}
+
         {step.kind === "imported" && (
           <ImportedStep table={step.table} dataset={props.datasets?.find((d) => d.key === step.key) ?? null}
             reviewable={isTable(props.datasets?.find((d) => d.key === step.key))}
@@ -581,6 +600,8 @@ function DatasetList(props: {
   onShow: (key: string, column: string) => void;
   onReview: (d: Dataset) => void;
   onRetry: () => void;
+  /** Open Browse on one dataset, or (null) on every variable. */
+  onBrowse: (d: Dataset | null) => void;
 }) {
   if (props.error) return <Failure text={`The datasets could not be listed: ${props.error}`} onRetry={props.onRetry} />;
   if (!props.datasets) return <><p className="visually-hidden">Listing the datasets.</p><Skeleton rows={2} /></>;
@@ -588,6 +609,7 @@ function DatasetList(props: {
   return (
     <section className="datasets" aria-labelledby="datasets-title">
       <h3 id="datasets-title">In this project <span className="count num">{count(props.datasets.length)}</span></h3>
+      <button type="button" className="btn browse-all" onClick={() => props.onBrowse(null)}>Browse all variables</button>
       {props.datasets.map((d) => {
         const exact = (d.matches.exact_code ?? 0) + (d.matches.exact_name ?? 0);
         const state = d.layer ? "imported" : d.unresolved ? `${plural(d.unresolved, "key")} to decide` : d.failed ? "a check FAILed" : "not imported";
@@ -615,6 +637,7 @@ function DatasetList(props: {
                 })}
               </ul>
             ) : null}
+            {d.layer && <button type="button" className="link browse-one" onClick={() => props.onBrowse(d)}>Browse</button>}
             {isTable(d) && <button type="button" className="link" onClick={() => props.onReview(d)}>Review the matches</button>}
           </article>
         );

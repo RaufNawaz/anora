@@ -983,3 +983,4 @@ export interface Tools {
   python: { found: boolean; path: string | null; missing: string[] };
   timeout: number;
 }
+export { get, send };

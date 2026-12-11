@@ -1603,7 +1603,8 @@ export default function App() {
             <DataSheet levels={project.levels} names={names} datasets={data.datasets} datasetsError={data.datasetsError}
               shown={data.drawn?.shown ?? null} titleRef={dataTitle} size={sheetSize} onDatasets={data.load}
               onShow={(k, c) => showLayer(k, c)} onClose={closeData} announce={announce}
-              start={dataStart} kindsShown={kinds?.key ?? null} onKinds={showKinds} />
+              start={dataStart} kindsShown={kinds?.key ?? null} onKinds={showKinds}
+              onSelectUnit={(id, lv) => (lv === null ? goToCell(id) : goToUnit(id, lv))} />
           </div>
         )}
 

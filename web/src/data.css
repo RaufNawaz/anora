@@ -95,6 +95,39 @@
 .data-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .data-actions + .note { margin-top: 8px; }
 
+/* --- browse (Browse.tsx): the table at a level, names stuck to the left, headers to the top ------ */
+
+.browse-all { margin-bottom: 10px; }
+.browse-one { margin-right: 12px; }
+.browse-picks { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 10px; }
+.browse-picks label { display: grid; gap: 4px; flex: 1 1 160px; font-size: var(--fs-sm); font-weight: 550; }
+.browse-picks select, .browse-picks input {
+  min-height: var(--control-h);
+  padding: 0.25em 8px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+}
+.browse-wrap { overflow: auto; max-height: 60vh; margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--radius); }
+.browse-table thead th { position: sticky; top: 0; z-index: 1; }
+.browse-table th[scope="row"], .browse-table thead th:first-child { position: sticky; left: 0; background: var(--surface); }
+.browse-table thead th:first-child { z-index: 2; background: var(--surface-sunk); }
+.browse-table th[scope="row"] { font-weight: 400; text-align: left; }
+.browse-table tbody tr { cursor: pointer; }
+.browse-table tbody tr:hover td, .browse-table tbody tr:hover th { background: var(--surface-hover); }
+.browse-table td { text-align: right; }
+.browse-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.browse-sort:hover { color: var(--text); }
+.browse-why { display: block; font-weight: 400; font-style: italic; }
+.browse-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-muted); }
+.browse-pager > span { margin-right: auto; }
+@media (pointer: coarse) {
+  .browse-picks select, .browse-picks input { font-size: 16px; }
+}
+
 /* --- matching -------------------------------------------------------------------------------- */
 
 .match > .facts { margin-bottom: 8px; }
