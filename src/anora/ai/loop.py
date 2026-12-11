@@ -43,6 +43,7 @@ class Session:
         self.grants = gr.Grants(project_dir)
         self.lock = threading.Lock()
         self.provider_id: str | None = None
+        self.busy = False                    # a model turn or a tool is running (in the background, from the routes)
         self.clear()
 
     def clear(self) -> None:
@@ -56,7 +57,7 @@ class Session:
 
     def state(self) -> dict:
         """The conversation as the page shows it."""
-        return {"steps": self.steps, "pending": self.pending}
+        return {"steps": self.steps, "pending": self.pending, "busy": self.busy}
 
     def _cfg(self) -> dict:
         """The connection; a new provider or address ends the session's grants and the conversation."""
@@ -72,33 +73,62 @@ class Session:
             self.provider_id = pid
         return cfg
 
-    def send(self, text: str) -> None:
+    def send(self, text: str, wait: bool = True) -> None:
         """The researcher's message; the model then answers or asks for tools, until it is done or a grant is
-        needed. providers.ProviderError when the provider fails."""
-        if not isinstance(text, str) or not text.strip():
-            raise AiError("write a message")
-        cfg = self._cfg()
-        if self.pending is not None:
-            raise AiError("answer the AI's request first")
-        self.turns.append({"role": "user", "text": text})
-        self.steps.append({"role": "user", "text": text})
-        self._advance(cfg)
+        needed. wait False: that goes on in a thread and the page polls state(). With wait, providers.ProviderError
+        when the provider fails (it is a note in the steps either way)."""
+        with self.lock:
+            self._idle()
+            if not isinstance(text, str) or not text.strip():
+                raise AiError("write a message")
+            cfg = self._cfg()
+            if self.pending is not None:
+                raise AiError("answer the AI's request first")
+            self.turns.append({"role": "user", "text": text})
+            self.steps.append({"role": "user", "text": text})
+            self._go(lambda: self._advance(cfg), wait)
 
-    def answer(self, choice: str) -> None:
+    def answer(self, choice: str, wait: bool = True) -> None:
         """The researcher's answer to the pending request: "refuse", or a scope ("once", "session", "always")
-        within the kind's limit. The conversation then goes on."""
-        cfg = self._cfg()
-        if self.pending is None:
-            raise AiError("the AI is not asking for anything")
-        view, p = self.queue[0], self.pending
-        if choice != "refuse":
-            self.grants.grant(p["kind"], choice, p["dataset"])          # ValueError beyond the kind's limit
-            if p.get("file") and p["file"].get("shown") is not None:
-                self.seen[p["file"]["path"]] = p["file"]["shown"]
-        self.queue.pop(0)
-        self.pending = None
-        self._run(view, cfg, choice != "refuse")
-        self._advance(cfg)
+        within the kind's limit. The call then runs (or is refused) and the conversation goes on, as in send."""
+        with self.lock:
+            self._idle()
+            cfg = self._cfg()
+            if self.pending is None:
+                raise AiError("the AI is not asking for anything")
+            view, p = self.queue[0], self.pending
+            if choice != "refuse":
+                self.grants.grant(p["kind"], choice, p["dataset"])          # ValueError beyond the kind's limit
+                if p.get("file") and p["file"].get("shown") is not None:
+                    self.seen[p["file"]["path"]] = p["file"]["shown"]
+            self.queue.pop(0)
+            self.pending = None
+            self._go(lambda: (self._run(view, cfg, choice != "refuse"), self._advance(cfg)), wait)
+
+    def _idle(self) -> None:
+        """AiError while a turn is still running."""
+        if self.busy:
+            raise AiError("the AI is still answering; wait for it")
+
+    def _go(self, work, wait: bool) -> None:
+        """Do work now (wait) or in a thread, busy meanwhile; called holding self.lock."""
+        self.busy = True
+        if wait:
+            try:
+                work()
+            finally:
+                self.busy = False
+            return
+
+        def run():
+            try:
+                work()
+            except Exception as e:  # noqa: BLE001 - nobody waits on the thread: the page reads the note
+                if not isinstance(e, providers.ProviderError):          # _advance already noted a provider's error
+                    self.steps.append({"role": "note", "text": f"{type(e).__name__}: {e}"})
+            finally:
+                self.busy = False
+        threading.Thread(target=run, daemon=True).start()
 
     def _advance(self, cfg: dict) -> None:
         """Run the calls that need no answer, send their results, and ask the model again, until it answers
@@ -131,7 +161,7 @@ class Session:
             calls = [{"id": c["id"], "tool": c["name"], "args": c["args"], "granted": None, "sent": None, "error": False,
                       "kind": tools.TOOLS[c["name"]].kind if c["name"] in tools.TOOLS else None} for c in reply["calls"]]
             self.steps.append({"role": "assistant", "text": reply["text"], "note": reply["note"], "calls": calls})
-            self.queue = calls
+            self.queue = list(calls)          # a copy: the step keeps every call as it is answered
 
     def _ask(self, view: dict) -> dict | None:
         """What to ask the researcher before view's call runs, or None when it may run now (its kind is granted,
