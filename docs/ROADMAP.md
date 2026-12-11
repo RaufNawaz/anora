@@ -50,6 +50,17 @@ licences for replication; bundling boundary files whose licence forbids redistri
   parity fixtures `stata_ward.json`, `stata_kmeans.json`, `r_pam.json`, `r_silhouette.json`, `spdep_skater.json`).
 - `src/anora/analysis/browse.py`: the data browser (`Project.rows`, `GET /api/explore/rows`, `web/src/Browse.tsx` in the
   Data sheet): a page of the joined table at a level, sorted and filtered by the server; it withholds blinded columns itself.
+- The workbench (docs/SPEC_WORKBENCH.md; docs/PLAN_WORKBENCH_CONTRACT.md fixes the shapes its parts share):
+  `src/anora/workbench/` the code files (`files.py`: tree, read, write under code/ only; `table.py`: the table a file
+  loads; `conjecture.py`: a logged test's file and add to main; `run.py`: run_file, the code-run event, the table read
+  back, the AI providers' keys kept out of the child's environment; `variables.py`: keep, and blinding of code-made
+  variables), routes in `server/code_routes.py`, the Code view in `web/src/Code.tsx` (Monaco, loaded lazily) with
+  `codeApi.ts` and `stataLang.ts`; `anora rebuild` re-runs kept files. `src/anora/formula/` the formula language (parse,
+  evaluate with Stata's missing rules, emit in Stata, R and Python, LaTeX), `server/formula_routes.py`,
+  `web/src/Formula.tsx` (the box, in the Code view and the Data sheet) and `Notes.tsx`/`noteHtml.ts` (a note's preview).
+  `src/anora/ai/` the optional AI (settings and key outside the project, providers, tools as Project methods, grants,
+  the record in analyses/ai.jsonl, the loop), `server/ai_routes.py`, `web/src/Ai.tsx`. The appendix's disclosure
+  sentence counts code runs and the tests an AI ran (`paper/appendix.py`).
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
@@ -69,3 +80,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
 Known limits: the Explore charts added on 2-3 December (rates, map classes, clusters' profile) were checked by `tsc`
 and the build, not yet in a browser; the full test suite was last run before them (only the touched test files since).
 The Browse table (11 December 2026) was checked by `tsc` and its own tests only; it has not been opened in a browser.
+The workbench (11 December 2026: the Browse table, the Code view, the formula box and notes preview, the AI panel) was
+merged from five parallel builds and checked by `tsc`, the build and the touched test files only: none of it has been
+opened in a browser, and the full test suite has not been run since. Rauf postponed both until the laptop is on a
+charger. Not built: a variable kept from a file holding a formula-box line does not yet record the formula and its
+LaTeX in its codebook entry (spec 7 C); the inserted line would need to carry the formula, e.g. as a comment.
