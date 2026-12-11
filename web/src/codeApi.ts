@@ -1,7 +1,7 @@
 // The Code view's calls (Code.tsx): every /api/code route of src/anora/server/code_routes.py, typed as
 // docs/PLAN_WORKBENCH_CONTRACT.md fixes them. Reads go through api.ts's get, changes through its send
-// (the X-Anora header the server's write guard asks for); DELETE, which send does not take, is below.
-import { get, send, SERVER_DID_NOT_ANSWER } from "./api";
+// (the X-Anora header the server's write guard asks for); DELETE, which send does not take, through its request.
+import { get, request, send } from "./api";
 
 export type CodeLanguage = "stata" | "r" | "python";
 
@@ -10,7 +10,8 @@ export interface CodeUnit {
   key: string;
   name: string;
   plural: string;
-  main: string;
+  /** null until the project's language is chosen. */
+  main: string | null;
   main_exists: boolean;
 }
 
@@ -18,7 +19,7 @@ export interface CodeUnit {
 export interface CodeState {
   language: CodeLanguage | null;
   available: CodeLanguage[];
-  ext: string;
+  ext: string | null;
   units: CodeUnit[];
 }
 
@@ -58,7 +59,8 @@ export interface CodeRun {
   id: string;
   path: string;
   unit: string | null;
-  language: CodeLanguage;
+  /** null (as unit) while the run is queued or running. */
+  language: CodeLanguage | null;
   state: "running" | "done" | "failed";
   ok: boolean;
   seconds: number | null;
@@ -70,6 +72,8 @@ export interface CodeRun {
   dropped: number | null;
   new: NewVariable[];
   refused: { name: string; why: string }[];
+  /** The file's SHA-256 as it ran, once it has: the run rewrites the file when its table lines are out of date. */
+  sha256?: string;
 }
 
 /** POST /api/code/add-to-main: the level's main file before and after the conjecture file's body is appended. */
@@ -87,20 +91,6 @@ export interface Pick {
   replace: boolean;
 }
 
-/** DELETE with the write guard's header; the answer is 204, which api.ts's request would try to read as JSON. */
-async function del(path: string): Promise<void> {
-  let r: Response;
-  try {
-    r = await fetch(path, { method: "DELETE", headers: { "X-Anora": "1", Accept: "application/json" } });
-  } catch (e) {
-    console.error(`DELETE ${path} failed:`, e);
-    throw new Error(SERVER_DID_NOT_ANSWER);
-  }
-  if (r.ok) return;
-  const body = (await r.json().catch(() => null)) as { detail?: unknown } | null;
-  throw new Error(typeof body?.detail === "string" && body.detail ? body.detail : `the server answered ${r.status}`);
-}
-
 const q = encodeURIComponent;
 
 /** Every /api/code route by name. */
@@ -115,7 +105,8 @@ export const codeApi = {
   /** A new file with its table lines written for `unit`; `unit` null makes a note. */
   create: (path: string, unit: string | null) => send<CodeFile>("POST", "/api/code/file", { path, unit }),
   rename: (from: string, to: string) => send<{ path: string }>("POST", "/api/code/rename", { from, to }),
-  remove: (path: string) => del(`/api/code/file?path=${q(path)}`),
+  /** The answer is 204, read as text (empty), not JSON. */
+  remove: (path: string) => request<string>("DELETE", `/api/code/file?path=${q(path)}`, { headers: { "X-Anora": "1" } }, null, true),
   run: (path: string) => send<{ id: string }>("POST", "/api/code/run", { path }),
   runResult: (id: string) => get<CodeRun>(`/api/code/runs/${q(id)}`),
   keep: (run: string, picks: Pick[]) => send<{ kept: string[] }>("POST", "/api/code/keep", { run, picks }),

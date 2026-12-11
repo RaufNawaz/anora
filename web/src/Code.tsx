@@ -93,9 +93,9 @@ const num = (x: number | null) => (x === null ? "–" : String(Number(x.toPrecis
 const themeOf = () => (document.documentElement.dataset.theme === "dark" ? "vs-dark" : "vs");
 
 /** Where a new file goes: code/<name><ext>, or code/notes/<name>.md for a note (an extension typed is kept). */
-function newPath(kind: "file" | "note", name: string, ext: string): string {
+function newPath(kind: "file" | "note", name: string, ext: string | null): string {
   const n = name.trim().replace(/^\/+/, "");
-  const e = kind === "note" ? ".md" : ext;
+  const e = kind === "note" ? ".md" : (ext ?? "");
   return `${kind === "note" ? "code/notes/" : "code/"}${n.toLowerCase().endsWith(e.toLowerCase()) ? n : n + e}`;
 }
 
@@ -311,6 +311,10 @@ export default function CodeSheet(props: CodeSlots & {
         const r = await pollRun(id, (x) => setRuns([...done, x]), () => !alive.current);
         if (!r) return;
         done.push(r);
+        // The run rewrites a file whose table lines are out of date (after a rename, or the level's groups
+        // changing): read it again, unless it has edits of its own, so a save is not a conflict with that.
+        const t = tabsNow.current.find((x) => x.path === r.path);
+        if (t && r.sha256 && r.sha256 !== t.sha256 && !isDirty(t)) void reload(r.path);
       }
       props.announce(done.map(said).join(" "));
     } catch (e) {
@@ -427,7 +431,7 @@ export default function CodeSheet(props: CodeSlots & {
   }
 
   const unitName = (key: string | null) => st?.units.find((u) => u.key === key)?.name ?? key ?? "";
-  const mains = st?.units.filter((u) => u.main_exists) ?? [];
+  const mains = (st?.units ?? []).flatMap((u) => (u.main_exists && u.main ? [u.main] : []));
   const dirty = tab ? isDirty(tab) : false;
   const isMain = !!tab && !!st?.units.some((u) => u.main === tab.path);
   const shown = (entries ?? []).filter((e) => ![...collapsed].some((d) => e.path.startsWith(`${d}/`)));
@@ -546,12 +550,12 @@ export default function CodeSheet(props: CodeSlots & {
             )}
             <span className="code-tools-gap" />
             {mains.length === 1 && (
-              <button type="button" className="btn btn-small" disabled={running} title={mains[0]!.main}
-                onClick={() => void runFile(mains[0]!.main)}><Play size={14} aria-hidden="true" /> Run main</button>
+              <button type="button" className="btn btn-small" disabled={running} title={mains[0]}
+                onClick={() => void runFile(mains[0]!)}><Play size={14} aria-hidden="true" /> Run main</button>
             )}
             {mains.length > 1 && (
-              <button type="button" className="btn btn-small" disabled={running} title={mains.map((u) => u.main).join(", ")}
-                onClick={() => void runAll(mains.map((u) => u.main))}><Play size={14} aria-hidden="true" /> Run all</button>
+              <button type="button" className="btn btn-small" disabled={running} title={mains.join(", ")}
+                onClick={() => void runAll(mains)}><Play size={14} aria-hidden="true" /> Run all</button>
             )}
           </div>
 

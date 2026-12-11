@@ -241,7 +241,7 @@ export const SERVER_DID_NOT_ANSWER =
 /** A request to the server. A failure is thrown as an Error whose message is for the reader: the
  * server's own detail, or its status, or SERVER_DID_NOT_ANSWER; never the request path, which is
  * written to the console instead. */
-async function request<T>(method: string, path: string, init: RequestInit = {}, timeoutMs: number | null = REQUEST_LIMIT_MS, asText = false): Promise<T> {
+export async function request<T>(method: string, path: string, init: RequestInit = {}, timeoutMs: number | null = REQUEST_LIMIT_MS, asText = false): Promise<T> {
   let r: Response;
   try {
     // A time limit, so a stalled answer ends in a message and "Try again" makes a new request.
