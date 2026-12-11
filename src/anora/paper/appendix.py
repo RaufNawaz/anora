@@ -26,13 +26,16 @@ PLAN_WIDTHS = (".08", ".06", ".08", ".13", ".11", ".13", ".08", ".08", ".07", ".
 
 
 def disclosure(pp: c.Paper) -> str:
-    """The fixed sentence: N tests, M distinct hypotheses, H hidden (anora.stats.run.bh's m and hidden), and R runs
-    of code files (the log's code-run events, anora.workbench.run), which are outside the adjustment."""
+    """The fixed sentence: N tests, M distinct hypotheses, H hidden (anora.stats.run.bh's m and hidden), A of the N
+    run by an AI (log entries whose "via" is "ai:<provider>/<model>", anora.ai), and R runs of code files (the log's
+    code-run events, anora.workbench.run), which are outside the adjustment."""
     from anora.workbench.run import count
     n, m, h, r = len(pp.log), pp.bh["m"], pp.bh["hidden"], count(pp.root)
+    a = sum(str(e.get("via") or "").startswith("ai:") for e in pp.log)
     return (f"We ran {c.count(n, 'test')} of {c.count(m, 'distinct hypothesis', 'distinct hypotheses')}; "
             f"{h} of these tests {'is' if h == 1 else 'are'} not shown in the main text and "
-            f"{'remains' if h == 1 else 'remain'} in the multiple-testing adjustment. We also ran code files "
+            f"{'remains' if h == 1 else 'remain'} in the multiple-testing adjustment. An AI ran {a} of the "
+            f"{c.count(n, 'test')}. We also ran code files "
             f"{c.count(r, 'time')}; each run is logged, but none is in the adjustment, because what a hand-written "
             "script tests cannot be read from it.")
 

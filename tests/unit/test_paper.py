@@ -219,15 +219,19 @@ def test_the_appendix_counts_are_log_bh(project, pp):
     assert b["hidden"] == 1
     tail = ("each run is logged, but none is in the adjustment, because what a hand-written script tests cannot be "
             "read from it.")
-    assert a["text"][0] == (f"We ran {len(read_log(project[0]))} tests of {b['m']} distinct hypotheses; 1 of these "
+    n = len(read_log(project[0]))
+    assert a["text"][0] == (f"We ran {n} tests of {b['m']} distinct hypotheses; 1 of these "
                             "tests is not shown in the main text and remains in the multiple-testing adjustment. "
-                            f"We also ran code files 0 times; {tail}")
-    # A run of a code file is a code-run event in the log (anora.workbench.run), counted here and nowhere in BH.
+                            f"An AI ran 0 of the {n} tests. We also ran code files 0 times; {tail}")
+    # A run of a code file is a code-run event in the log (anora.workbench.run), counted here and nowhere in BH; a
+    # test an AI ran carries "via": "ai:<provider>/<model>" (anora.ai) and is counted as the AI's.
     from anora.analysis.log import append_event
     copy = project[0].parent / "with-a-code-run"
     shutil.copytree(project[0], copy)
     append_event(copy, {"event": "code-run", "file": "code/a.py", "finished": True})
-    assert appendix.disclosure(paper.load(copy)).endswith(f"We also ran code files 1 time; {tail}")
+    run_and_log(copy, project_context_for(copy), sp.spec(), via="ai:openai/m1")
+    assert appendix.disclosure(paper.load(copy)).endswith(
+        f"An AI ran 1 of the {n + 1} tests. We also ran code files 1 time; {tail}")
     assert log_bh(copy)["m"] == b["m"]
     assert [r[0] for r in a["rows"] if r[0]] == [str(e["id"]) for e in read_log(project[0])]
     hidden = next(r for r in a["rows"] if r[0] == project[1][2])
