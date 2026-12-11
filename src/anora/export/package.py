@@ -64,6 +64,7 @@ from anora.export import verify
 from anora.external import find_rscript, find_stata, run_stata
 from anora.paper import rounds_report
 from anora.stats.run import bh
+from anora.workbench.table import csv_rel
 
 PARTS = ("data", "code", "results")
 CODE = {"stata": ("do", stata_code), "r": ("R", r_code), "python": ("py", python_code)}
@@ -211,6 +212,14 @@ def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
     if "code" in pl.include and any(why is None for _, why in pl.entries):
         for lang, (ext, _) in CODE.items():
             add(f"code/{lang}/run_all.{ext}", f"runs every {LANG_NAME[lang]} script in log order")
+    if "code" in pl.include:
+        rels, mains = _workbench(p)
+        for r in rels:
+            add("workbench/" + r[len("code/"):], f"the project's code file {r}" + (
+                ": a main file, which makes the variables kept from code and re-runs the edited analyses" if r in mains
+                else ""))
+        for m in mains:
+            add(csv_rel(m), f"the table workbench/{m[len('code/'):]} loads, from the package's top folder")
     if "results" in pl.include and pl.log:
         for ext in ("csv", "md", "json"):
             add(f"results/log.{ext}", "the analysis log with Benjamini-Hochberg-adjusted p")
@@ -237,6 +246,32 @@ def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
     return {"project": {"country": p.country, "country_name": p.country_name, "provider": p.provider,
                         "redistributable": p.redistributable},
             "included": inc, "excluded": exc}
+
+
+def _workbench(p: proj.Project) -> tuple[list[str], list[str]]:
+    """The files under code/ the editor lists, and the main files among them (anora.workbench), which go out as
+    workbench/ with each main file's table at build/code/ (the path it loads)."""
+    from anora.workbench import files as wf
+    from anora.workbench.conjecture import main_files
+    rels = [e["path"] for e in wf.tree(p.folder) if e["kind"] == "file" and e["path"].startswith("code/")]
+    return rels, main_files(p.folder) if p.code_language else []
+
+
+def _write_workbench(pl: Plan, out: Path) -> None:
+    """Copy code/ into workbench/ byte for byte and write each main file's table at build/code/, unit names blanked
+    as data/ blanks them when the boundaries may not be redistributed."""
+    from anora.workbench import files as wf
+    from anora.workbench import table
+    rels, mains = _workbench(pl.p)
+    for r in rels:
+        dest = out / "workbench" / r[len("code/"):]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(pl.p.folder / r, dest)
+    ctx = pl.ctx or (jb.ContextCache(pl.p.folder).get()[0] if mains else None)
+    for m in mains:
+        unit = wf.read(pl.p.folder, m)["unit"]
+        if unit is not None:
+            table.write(pl.p.folder, ctx, m, unit, dest=out / csv_rel(m), names=pl.p.redistributable)
 
 
 def _runs(p: proj.Project) -> list[Path]:
@@ -531,7 +566,13 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
         L.append(f"- Boundaries {s.key}: the raw file is **not included**; " + (
             "the unit tables and boundary geometry built from it are included (data/)." if p.redistributable
             else "only the unit ids and their parents' ids are included; names, areas and geometry are not (rebuild them from the source file, whose SHA-256 is given here)."))
+    made = {k: (pl.recipes.get(k) or {}).get("code") or {} for k in dkeys
+            if ((pl.recipes.get(k) or {}).get("source") or {}).get("kind") == "code"}
     for k in dkeys:
+        if k in made:               # a variable kept from code: its program is in the package, not a source file
+            L.append(f"- Dataset {k}: made by the code file workbench/{made[k].get('path', '')[len('code/'):]}"
+                     + (f"; its values are in data/layers/{k}.csv." if k in pl.layers and has_data else "."))
+            continue
         L.append(f"- Dataset {k}: the original file is **not included**; " + (
             f"the values matched to units are included (data/layers/{k}.csv)." if k in pl.layers and has_data
             else "nothing of it is included."))
@@ -562,6 +603,12 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
         else:
             L += [f"The raw file is not copied; download it from {s.url or NR}. " + check(fname, s.sha256), ""]
     for k in dkeys:
+        if k in made:
+            src = (pl.recipes.get(k) or {}).get("source") or {}
+            L += [f"#### Dataset: {k}", "", (f"Made by `workbench/{made[k].get('path', '')[len('code/'):]}` at the "
+                  f"{made[k].get('unit')} level (the file's SHA-256 when the variable was kept: {src.get('sha256')})."),
+                  ""]
+            continue
         s, r = pl.dataset_source(k), pl.recipes.get(k, {})
         src, mt = r.get("source") or {}, r.get("match") or {}
         lv = mt.get("level")
@@ -640,6 +687,12 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
         L += ["| code/stata/run_all.do | every do-file above, in log order; output in run_all_output.log |",
               "| code/r/run_all.R | every R script above, in log order |",
               "| code/python/run_all.py | every Python script above, in log order |"]
+    mains = [x["path"] for x in man["included"] if x["path"].startswith("workbench/") and "a main file" in x["what"]]
+    L += [f"| {m} | a main file: the script that makes the variables kept from code and re-runs the edited analyses, "
+          f"in its one language; run it from the package's top folder (it loads build/code/{Path(m).stem}.csv) |"
+          for m in mains]
+    if any(x["path"].startswith("workbench/") for x in man["included"]):
+        L.append("| workbench/ | the project's own code folder as the researcher wrote it (code/ in the project) |")
     L += ["", "Licence for the code: " + NR + ".", ""]
     missing.append("licence for the code")
     L += ["## Instructions to replicators", "",
@@ -707,6 +760,8 @@ def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False
     if "data" in pl.include:
         _write_data(pl, out)
     code_ids = _write_code(pl, out) if "code" in pl.include else []
+    if "code" in pl.include:
+        _write_workbench(pl, out)
     b, views = _views(pl) if pl.log else (None, [])
     if "results" in pl.include and pl.log:
         _write_results(pl, out, b, views)

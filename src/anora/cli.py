@@ -483,6 +483,7 @@ def cmd_rebuild(args) -> int:
     # graph.record() updates outs, so a later step is stale only if a step it needs came out different.
     outs = {n: (rec.get(n) or {}).get("out") for n in ns}
     code, failed, done, up = EXIT_OK, set(), 0, 0
+    reran: dict = {}                    # code files run in this rebuild, so a file making two variables runs once
     say("Rebuild: each step whose inputs or needed steps changed since build/graph.json recorded it"
         + (" (--all: every step)" if args.all else "") + ".")
     for name, node in ns.items():
@@ -504,6 +505,9 @@ def cmd_rebuild(args) -> int:
         elif kind == "crosswalk":
             say(f"  rebuilding crosswalks/{key}.tsv from crosswalks/{key}.toml")
             step = _report_crosswalk(p, cw.replay_crosswalk(p, key))
+        elif rc.read_recipe(p, key).kind == "code":
+            from anora.workbench.variables import rebuild_step
+            step = rebuild_step(p, key, reran, say)
         else:
             say(f"  replaying recipes/{key}.toml with matches/{key}.tsv")
             step = _report_import(p, rc.replay(p, key))
@@ -536,7 +540,8 @@ KIND_TEXT = {"points": "points counted into every unit and hexagon",
              "raster": "raster summarised over every unit and hexagon",
              "polygons": "other polygons' values interpolated onto every unit and hexagon by area",
              "bridged": "a table on old boundaries, bridged onto the frame's units through a crosswalk",
-             "lines": "lines measured on every unit and hexagon"}
+             "lines": "lines measured on every unit and hexagon",
+             "code": "a variable kept from a run of a code file (anora.workbench)"}
 
 
 def _noted(p: proj.Project, name: str, code: int) -> int:
@@ -965,7 +970,13 @@ def cmd_run(args) -> int:
     ctx, _ = jb.ContextCache(p.folder).get()
     if jb.current_data_id(p.folder, ctx, e["spec"]) != e.get("dataId"):
         raise UsageError(f"the data changed since test #{args.analysis_id} was run; run it again first")
+    from anora.api import Refused, open_project
     name = jb.LANG_NAME[args.lang]
+    api = open_project(p.folder)
+    try:                            # through anora.api, so the CLI is refused as the page is (blinding)
+        api._blind_spec(e["spec"])
+    except Refused as err:
+        raise UsageError(f"test {args.analysis_id}: {err}") from None
     say(f"Test #{args.analysis_id} in {name} ({jb.program(args.lang) or 'not found'}); at most {jb.TIMEOUT:g} s.")
     res = jb.run_local(p.folder, ctx, e, args.lang)
     if res.get("error"):

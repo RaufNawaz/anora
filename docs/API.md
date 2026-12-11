@@ -123,6 +123,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.export(out_dir, zip=False)` | `anora export` | out_dir (and out_dir.zip) |
 
 Every per-test check above (`curve`, `every_unit`, `lm`, `diagnostics`, `predictions`, `compare` and the rest) is refused while the plan blinds a variable of the test, as the page's are; `compare` also when it blinds one of the other test's, and `iv` one of the instruments named.
+`layer`, `test`, `code` and `run_local` refuse a blinded variable too (a composite while anything is blinded), so a script and `anora run` are refused as the page is.
 
 `test` with keywords fills in the page's blank form (OLS, HC1, contiguity weights, 2,000
 permutations, 999 for Moran's I, seed 20261030, the finest unit that is not hexagons). Each variable
@@ -138,3 +139,9 @@ knows it is up to date.
 
 Not in the API yet: re-running an exported log; plans, rounds, the review sheet and courses (use
 `anora plan`, `anora round`, `anora review`, `anora course`).
+
+The code workbench is `anora.workbench` (docs/SPEC_WORKBENCH.md; the app's Code view, `/api/code`):
+`set_language(path, "stata" | "r" | "python")`; `files.tree`, `read`, `write(path, rel, text, base_sha256=None)`,
+`create(path, rel, unit)`, `rename`, `delete` (only under code/); `run.run_file(path, rel)`, which runs a file on
+its level's table and returns what came back; `variables.keep(path, run, [{"name", "label", "replace"}])`;
+`conjecture.add_to_main(path, rel, write=False)`. `anora rebuild` re-runs the files whose variables were kept.

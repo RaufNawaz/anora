@@ -387,13 +387,17 @@ def state(project_dir) -> dict:
     plan = read_plan(project_dir)
     ev = _events(project_dir)
     now = None if plan is None else plan_sha256(plan)
+    blinded = set(outcomes(plan)) if plan and plan["blind"] and not ev else set()
+    if blinded:     # with each variable made by a code file whose text names one (anora.workbench.variables)
+        from anora.workbench.variables import blinded_with_code
+        blinded = blinded_with_code(project_dir, blinded)
     return {"exists": plan is not None, "sealed": bool(ev), "sha256": now,
             "sealed_sha256": ev[-1]["plan_sha256"] if ev else None,
             "modified": bool(ev) and now != ev[-1]["plan_sha256"],
             "sealed_at": ev[0]["ts"] if ev else None, "sealed_by": ev[0]["by"] if ev else None,
             "seal_hash": ev[0]["hash"] if ev else None, "amendments": max(len(ev) - 1, 0),
             # Blinding ends at the seal: from then on every look at the data is labelled against the plan.
-            "blinded": sorted(outcomes(plan)) if plan and plan["blind"] and not ev else []}
+            "blinded": sorted(blinded)}
 
 
 def seal_events(project_dir) -> list[dict]:
