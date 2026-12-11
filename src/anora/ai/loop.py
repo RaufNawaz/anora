@@ -1,0 +1,180 @@
+"""The conversation with the AI, one per server: the researcher writes, the model answers or asks for tools, and
+each tool call either runs (its kind already granted) or waits for the researcher's answer (pending) before it
+runs or is refused. Every call is recorded (anora.ai.record) and shown under its step: what the AI asked to do and
+what was sent back.
+
+The conversation is kept in memory only: prompts and replies are never written to the project. A change of
+provider starts it again and ends the session's grants (the notice is shown again too; anora.ai.settings).
+Editing code (kind 6) shows the diff and running code (kind 7) shows the file, with what changed since the
+researcher last saw it, every time.
+"""
+from __future__ import annotations
+
+import difflib
+import threading
+from pathlib import Path
+
+from anora.ai import grants as gr
+from anora.ai import providers, record, settings, tools
+
+MAX_ROUNDS = 25              # model turns per message: a model that only ever asks for tools stops here
+SYSTEM = (
+    "You help a researcher with an Anora project: a country's administrative units, datasets matched to them, and "
+    "conjectures tested by regression with every test logged. Use the tools to look before you answer; every tool "
+    "call is shown to the researcher, and most need their permission, which they may refuse. Some acts are only "
+    "the researcher's: confirming or rejecting a match, sealing or amending a plan, hiding a test, deleting data, "
+    "exporting, and keeping a variable a run made. For those, say what you would do and let them do it. A test you "
+    "run is logged and counts in the multiple-testing family, so run one only when asked. Never word a result "
+    "causally. Blinded variables are refused to you as they are to the researcher.")
+KIND7 = ("A script can read and print any row of any dataset, so running it lets the AI see whatever the script "
+         "prints, whatever else you have granted.")
+
+
+class AiError(ValueError):
+    """A request the conversation cannot take now (nothing pending, not connected, the notice not read)."""
+
+
+class Session:
+    """The conversation for one project folder. transport: the tests' fake HTTP transport (None: the network)."""
+
+    def __init__(self, project_dir, transport=None):
+        """No conversation yet; the project's grants as stored."""
+        self.folder, self.transport = Path(project_dir), transport
+        self.grants = gr.Grants(project_dir)
+        self.lock = threading.Lock()
+        self.provider_id: str | None = None
+        self.clear()
+
+    def clear(self) -> None:
+        """Start the conversation again (the grants stay)."""
+        self.turns: list[dict] = []          # what the provider is sent (anora.ai.providers' form)
+        self.steps: list[dict] = []          # what the page shows
+        self.queue: list[dict] = []          # this model turn's calls not yet answered
+        self.results: list[dict] = []        # and the results of those that were
+        self.pending: dict | None = None
+        self.seen: dict[str, str] = {}       # code file -> its text when the researcher last saw it
+
+    def state(self) -> dict:
+        """The conversation as the page shows it."""
+        return {"steps": self.steps, "pending": self.pending}
+
+    def _cfg(self) -> dict:
+        """The connection; a new provider or address ends the session's grants and the conversation."""
+        cfg = settings.load()
+        if cfg is None:
+            raise AiError("no AI is connected; connect one first")
+        if not settings.public(cfg)["noticed"]:
+            raise AiError("read the notice of what is sent to the provider first")
+        if self.provider_id != (pid := f"{cfg['provider']} {cfg['base_url']}"):
+            if self.provider_id is not None:
+                self.grants.end_session()
+                self.clear()
+            self.provider_id = pid
+        return cfg
+
+    def send(self, text: str) -> None:
+        """The researcher's message; the model then answers or asks for tools, until it is done or a grant is
+        needed. providers.ProviderError when the provider fails."""
+        if not isinstance(text, str) or not text.strip():
+            raise AiError("write a message")
+        cfg = self._cfg()
+        if self.pending is not None:
+            raise AiError("answer the AI's request first")
+        self.turns.append({"role": "user", "text": text})
+        self.steps.append({"role": "user", "text": text})
+        self._advance(cfg)
+
+    def answer(self, choice: str) -> None:
+        """The researcher's answer to the pending request: "refuse", or a scope ("once", "session", "always")
+        within the kind's limit. The conversation then goes on."""
+        cfg = self._cfg()
+        if self.pending is None:
+            raise AiError("the AI is not asking for anything")
+        view, p = self.queue[0], self.pending
+        if choice != "refuse":
+            self.grants.grant(p["kind"], choice, p["dataset"])          # ValueError beyond the kind's limit
+            if p.get("file") and p["file"].get("shown") is not None:
+                self.seen[p["file"]["path"]] = p["file"]["shown"]
+        self.queue.pop(0)
+        self.pending = None
+        self._run(view, cfg, choice != "refuse")
+        self._advance(cfg)
+
+    def _advance(self, cfg: dict) -> None:
+        """Run the calls that need no answer, send their results, and ask the model again, until it answers
+        without a call, a call needs the researcher, or MAX_ROUNDS model turns have passed."""
+        provider, rounds = providers.make(cfg, self.transport), 0
+        while True:
+            while self.queue:
+                view = self.queue[0]
+                ask = self._ask(view)
+                if ask is not None:
+                    self.pending = ask
+                    return
+                self.queue.pop(0)
+                self._run(view, cfg, True)
+            if self.results:
+                self.turns.append({"role": "results", "results": self.results})
+                self.results = []
+            elif self.turns[-1]["role"] == "assistant":
+                return
+            if rounds == MAX_ROUNDS:
+                self.steps.append({"role": "note", "text": f"Stopped after {MAX_ROUNDS} turns of the model; write again to go on."})
+                return
+            rounds += 1
+            try:
+                reply = provider.chat(SYSTEM, self.turns, [t.schema() for t in tools.TOOLS.values()])
+            except providers.ProviderError as e:
+                self.steps.append({"role": "note", "text": str(e)})
+                raise
+            self.turns.append({"role": "assistant", "text": reply["text"], "raw": reply["raw"]})
+            calls = [{"id": c["id"], "tool": c["name"], "args": c["args"], "granted": None, "sent": None, "error": False,
+                      "kind": tools.TOOLS[c["name"]].kind if c["name"] in tools.TOOLS else None} for c in reply["calls"]]
+            self.steps.append({"role": "assistant", "text": reply["text"], "note": reply["note"], "calls": calls})
+            self.queue = calls
+
+    def _ask(self, view: dict) -> dict | None:
+        """What to ask the researcher before view's call runs, or None when it may run now (its kind is granted,
+        or it is malformed and only an error goes back)."""
+        tool = tools.TOOLS.get(view["tool"])
+        if tool is None or tools.problem(tool, view["args"]) is not None:
+            return None
+        dataset = view["args"].get(tool.dataset) if tool.dataset else None
+        if tool.kind not in (6, 7) and self.grants.allowed(tool.kind, dataset):
+            return None
+        ask = {"id": view["id"], "tool": tool.name, "kind": tool.kind, "text": gr.KINDS[tool.kind], "args": view["args"],
+               "dataset": dataset, "scopes": gr.scopes(tool.kind), "warning": KIND7 if tool.kind == 7 else None,
+               "file": None}
+        if tool.path:
+            ask["file"] = self._file(view["args"][tool.path], view["args"].get("text") if tool.kind == 6 else None)
+        return ask
+
+    def _file(self, path: str, new: str | None) -> dict:
+        """The file a code call names, for the prompt: kind 6, the diff from the file now to new; kind 7, its text
+        and the diff from when the researcher last saw it. shown: the text they will have seen once they answer."""
+        try:
+            from anora.workbench import files
+            now = files.read(self.folder, path)["text"]
+        except Exception as e:  # noqa: BLE001 - a new file, or one that cannot be read: the prompt says so
+            if new is None:
+                return {"path": path, "text": None, "diff": None, "shown": None, "error": str(e)}
+            now = ""
+        before, after = (now, new) if new is not None else (self.seen.get(path), now)
+        diff = None if before is None else "".join(difflib.unified_diff(
+            before.splitlines(keepends=True), after.splitlines(keepends=True), f"{path} (before)", f"{path} (after)"))
+        return {"path": path, "text": now if new is None else None, "diff": diff, "shown": after, "error": None}
+
+    def _run(self, view: dict, cfg: dict, granted: bool) -> None:
+        """Run view's call (or refuse it), record it, and keep its result for the model."""
+        tool = tools.TOOLS.get(view["tool"])
+        why = f"no tool {view['tool']!r}" if tool is None else tools.problem(tool, view["args"])
+        if why is not None:
+            sent, err, granted = why, True, False
+        elif not granted:
+            sent, err = "The researcher refused this request.", True
+        else:
+            from anora.api import Project
+            sent, err = tools.call(tool, Project(self.folder), view["args"], f"ai:{cfg['provider']}/{cfg['model']}")
+        view.update(granted=granted, sent=sent, error=err)
+        self.results.append({"id": view["id"], "content": sent, "error": err})
+        record.note(self.folder, cfg, view["tool"], view["args"], granted)
