@@ -199,6 +199,8 @@ export default function App() {
   const [residual, setResidual] = useState<ResidualMap | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [codeOpen, setCodeOpen] = useState(false);
+  /** A line from the Data sheet's formula box, waiting in the Code view to be inserted. */
+  const [codeLine, setCodeLine] = useState<{ line: string; unit: string } | null>(null);
   /** A render with nothing else changed, so the effect that fits to the selection runs. */
   const [, nudge] = useState(0);
 
@@ -921,6 +923,10 @@ export default function App() {
   useEffect(() => {
     if (dataOpen || cjOpen || exportOpen || figureOpen || checksOpen) setCodeOpen(false);
   }, [dataOpen, cjOpen, exportOpen, figureOpen, checksOpen]);
+  // The AI panel likewise (it closes the others itself when it opens).
+  useEffect(() => {
+    if (dataOpen || cjOpen || exportOpen || figureOpen || checksOpen || codeOpen) setAiOpen(false);
+  }, [dataOpen, cjOpen, exportOpen, figureOpen, checksOpen, codeOpen]);
 
   /** The address, which reopens this map, on the clipboard. */
   async function copyLink() {
@@ -1043,6 +1049,11 @@ export default function App() {
     if (t?.closest("#figure-panel") || (figureOpen && !selection && !checksOpen)) {
       e.preventDefault();
       closeFigure();
+      return;
+    }
+    if (t?.closest("#ai-panel") || (aiOpen && !selection && !checksOpen)) {
+      e.preventDefault();
+      setAiOpen(false);
       return;
     }
     // Keys inside the editor never reach here (Code.tsx keeps them), so Esc in it is the editor's.
@@ -1387,7 +1398,7 @@ export default function App() {
     { id: "do:lines", group: "Actions", label: "Add lines", hint: "roads, rivers, rail: density, distance, buffers", icon: <Route size={15} />, run: () => openData("start") },
     { id: "do:boundary", group: "Actions", label: "Boundary years", hint: "old boundaries, a crosswalk, a table bridged", icon: <History size={15} />, run: () => openData("boundary") },
     { id: "do:export", group: "Actions", label: exportOpen ? "Close the export sheet" : "Export a replication package", icon: <Package size={15} />, run: () => (exportOpen ? closeExport() : openExport()) },
-    { id: "do:ai", group: "Actions", label: aiOpen ? "Close the AI panel" : "Connect an AI", hint: "optional; your own key", icon: <Bot size={15} />, run: () => { if (!aiOpen) { setChecksOpen(false); setDataOpen(false); setCjOpen(false); setExportOpen(false); setFigureOpen(false); } setAiOpen(!aiOpen); } },
+    { id: "do:ai", group: "Actions", label: aiOpen ? "Close the AI panel" : "Connect an AI", hint: "optional; your own key", icon: <Bot size={15} />, run: () => { if (!aiOpen) { setChecksOpen(false); setDataOpen(false); setCjOpen(false); setExportOpen(false); setFigureOpen(false); setCodeOpen(false); } setAiOpen(!aiOpen); } },
     { id: "do:figure", group: "Maps", label: figureOpen ? "Close the figure sheet" : "Export the map as a figure", hint: "PNG at 300 dpi, SVG or PDF", icon: <ImageDown size={15} />, run: () => (figureOpen ? closeFigure() : openFigure()) },
     { id: "do:link", group: "Maps", label: "Copy a link to this map", hint: "the level, view, selection and data", icon: <Link2 size={15} />, run: () => void copyLink() },
     ...(hasLayers ? [
@@ -1646,7 +1657,8 @@ export default function App() {
               shown={data.drawn?.shown ?? null} titleRef={dataTitle} size={sheetSize} onDatasets={data.load}
               onShow={(k, c) => showLayer(k, c)} onClose={closeData} announce={announce}
               start={dataStart} kindsShown={kinds?.key ?? null} onKinds={showKinds}
-              onSelectUnit={(id, lv) => (lv === null ? goToCell(id) : goToUnit(id, lv))} />
+              onSelectUnit={(id, lv) => (lv === null ? goToCell(id) : goToUnit(id, lv))}
+              onFormula={(line, unit) => { setCodeLine({ line, unit }); openCode(); }} />
           </div>
         )}
 
@@ -1677,7 +1689,8 @@ export default function App() {
         {codeOpen && (
           <div id="code-panel" className={`dock dock-left dock-code${snapClass}`}>
             <Suspense fallback={<div className="sheet" aria-busy="true"><p className="visually-hidden">Loading the code view.</p><Skeleton rows={6} /></div>}>
-              <CodeSheet size={sheetSize} onClose={closeCode} announce={announce} onKept={data.load} />
+              <CodeSheet size={sheetSize} onClose={closeCode} announce={announce} onKept={data.load}
+                line={codeLine} onLineDone={() => setCodeLine(null)} />
             </Suspense>
           </div>
         )}

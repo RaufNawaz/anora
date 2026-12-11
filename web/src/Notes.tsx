@@ -1,7 +1,7 @@
-// A note's preview: Markdown with $...$ and $$...$$ typeset by KaTeX (src/notes.ts makes the HTML safe to set).
+// A note's preview: Markdown with $...$ and $$...$$ typeset by KaTeX (src/noteHtml.ts makes the HTML safe to set).
 import { useMemo } from "react";
 import "katex/dist/katex.min.css";
-import { renderNote } from "./notes";
+import { renderNote } from "./noteHtml";
 import "./formula.css";
 
 export function NotesPreview({ text }: { text: string }) {

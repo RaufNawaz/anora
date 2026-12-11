@@ -18,6 +18,8 @@ import JsonWorker from "monaco-editor/language/json/json.worker?worker";
 import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import { codeApi, pollRun, type CodeEntry, type CodeFile, type CodeLanguage, type CodeRun, type CodeState, type MainDiff, type NewVariable } from "./codeApi";
 import { capitalise, count, plural } from "./format";
+import { FormulaBox } from "./Formula";
+import { NotesPreview } from "./Notes";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import { registerStata } from "./stataLang";
 import "./code.css";
@@ -70,9 +72,10 @@ export function insertAtCursor(line: string): boolean {
   return true;
 }
 
-/** SLOTS the merge fills (project C), each shown only when given:
+/** SLOTS, each project C's by default (both come with this lazily loaded module, so KaTeX and markdown-it
+ * stay out of the map's first paint):
  *  - renderFormula: the formula box (<FormulaBox unit language onInsert onClose />), opened by a "Formula"
- *    button over a code file; pass `onInsert` through, it is insertAtCursor;
+ *    button over a code file; `onInsert` is insertAtCursor;
  *  - renderPreview: the notes preview (<NotesPreview text />), beside the editor while a .md tab is shown;
  *    `text` is the tab's text as typed, unsaved changes included. */
 export interface CodeSlots {
@@ -109,7 +112,12 @@ export default function CodeSheet(props: CodeSlots & {
   announce: (t: string) => void;
   /** A variable was kept: the app's dataset list is read again, so it shows in every picker. */
   onKept?: () => void;
+  /** A line written by the formula box in the Data sheet, for a file working on `unit`, until inserted or dismissed. */
+  line?: { line: string; unit: string } | null;
+  onLineDone?: () => void;
 }) {
+  const renderFormula = props.renderFormula ?? ((p) => <FormulaBox {...p} />);
+  const renderPreview = props.renderPreview ?? ((text: string) => <NotesPreview text={text} />);
   const [st, setSt] = useState<CodeState | null>(null);
   const [entries, setEntries] = useState<CodeEntry[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -423,7 +431,7 @@ export default function CodeSheet(props: CodeSlots & {
   const dirty = tab ? isDirty(tab) : false;
   const isMain = !!tab && !!st?.units.some((u) => u.main === tab.path);
   const shown = (entries ?? []).filter((e) => ![...collapsed].some((d) => e.path.startsWith(`${d}/`)));
-  const preview = tab && props.renderPreview && tab.path.toLowerCase().endsWith(".md") ? props.renderPreview(modelOf(tab.path)?.getValue() ?? "") : null;
+  const preview = tab && tab.path.toLowerCase().endsWith(".md") ? renderPreview(modelOf(tab.path)?.getValue() ?? "") : null;
 
   // Keys typed in an editor are the editor's: "/" is not the map's find, Esc does not close the sheet.
   const ownKeys = { onKeyDown: (e: { stopPropagation: () => void }) => e.stopPropagation() };
@@ -524,7 +532,7 @@ export default function CodeSheet(props: CodeSlots & {
               <button type="button" className="btn btn-small" disabled={!!diff} onClick={() => void showMain(tab.path)}>
                 <GitMerge size={14} aria-hidden="true" /> Add to main file</button>
             )}
-            {tab?.writable && tab.unit && st?.language && props.renderFormula && (
+            {tab?.writable && tab.unit && st?.language && (
               <button type="button" className="btn btn-small" aria-expanded={formula} onClick={() => setFormula((f) => !f)}>
                 <Sigma size={14} aria-hidden="true" /> Formula</button>
             )}
@@ -563,7 +571,17 @@ export default function CodeSheet(props: CodeSlots & {
             </div>
           )}
           {error && <Failure text={error} />}
-          {formula && tab?.unit && st?.language && props.renderFormula?.({
+          {props.line && (
+            <div className="code-ask" role="status">
+              <p>From the formula box, for a file on {unitName(props.line.unit)}: <code>{props.line.line}</code></p>
+              {tab?.writable && tab.unit === props.line.unit ? (
+                <button type="button" className="btn btn-small btn-primary"
+                  onClick={() => { if (insertAtCursor(props.line!.line)) props.onLineDone?.(); }}>Insert at the cursor</button>
+              ) : <p className="note">Open or make a code file that works on {unitName(props.line.unit)}, then insert it.</p>}
+              <button type="button" className="btn btn-small" onClick={() => props.onLineDone?.()}>Dismiss</button>
+            </div>
+          )}
+          {formula && tab?.unit && st?.language && renderFormula({
             unit: tab.unit, language: st.language, onInsert: (line) => void insertAtCursor(line), onClose: () => setFormula(false),
           })}
 

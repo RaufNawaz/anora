@@ -7,9 +7,10 @@
 // never in bulk (one keystroke may confirm the focused row); unmatched and ambiguous rows are
 // always shown and can be left out on purpose or confirmed to a chosen unit; a dataset with
 // unresolved keys writes no layer; nothing here says what the values mean.
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
-import { Download, History, Upload } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
+import { Download, History, Sigma, Upload } from "lucide-react";
 import { BrowseTable } from "./Browse";
+import { codeApi, type CodeState } from "./codeApi";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
 import { LinesStep } from "./Lines";
 import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
@@ -352,6 +353,40 @@ interface UnitOption {
   parent: string;
 }
 
+// Loaded when first opened, so KaTeX stays out of the map's first paint.
+const FormulaBox = lazy(() => import("./Formula").then((m) => ({ default: m.FormulaBox })));
+
+/** The formula box opened from the Data sheet: the level chosen here; Insert hands the line to the Code view (App),
+ * where it goes in at the cursor of a file working on that level. */
+function DataFormula({ onInsert, onClose }: { onInsert: (line: string, unit: string) => void; onClose: () => void }) {
+  const [st, setSt] = useState<CodeState | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [unit, setUnit] = useState("");
+  useEffect(() => {
+    codeApi.state().then((s) => {
+      setSt(s);
+      setUnit(s.units[0]?.key ?? "");
+    }).catch((e) => setErr(message(e)));
+  }, []);
+  if (err) return <Failure text={capitalise(err)} />;
+  if (!st) return <Skeleton rows={2} />;
+  if (!st.language) {
+    return <p className="note">Choose the project's code language in the Code view first: the formula box writes its line in it.{" "}
+      <button type="button" className="link" onClick={onClose}>Close</button></p>;
+  }
+  return (
+    <div className="data-formula">
+      <label>Works on{" "}
+        <select value={unit} onChange={(e) => setUnit(e.target.value)}>
+          {st.units.map((u) => <option key={u.key} value={u.key}>{capitalise(u.plural || u.name)}</option>)}
+        </select></label>
+      <Suspense fallback={<Skeleton rows={3} />}>
+        <FormulaBox unit={unit} language={st.language} onInsert={(line) => onInsert(line, unit)} onClose={onClose} />
+      </Suspense>
+    </div>
+  );
+}
+
 /** The data sheet: upload (POST /api/datasets), preview, match units (/match), import (/import) or add lines (/add), then the checks. */
 export function DataSheet(props: {
   levels: LevelInfo[];
@@ -372,6 +407,8 @@ export function DataSheet(props: {
   onKinds?: (k: KindsMap | null) => void;
   /** Select a unit on the map from a Browse row (App); level null: a hexagon. */
   onSelectUnit?: (unitId: string, level: number | null) => void;
+  /** The formula box's line, handed to the Code view (App) for a file working on unit. */
+  onFormula?: (line: string, unit: string) => void;
 }) {
   const [step, setStep] = useState<Step>(props.start?.step === "boundary" ? { kind: "boundary", preview: null } : { kind: "start" });
   useEffect(() => {
@@ -381,6 +418,7 @@ export function DataSheet(props: {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [formula, setFormula] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
 
@@ -516,6 +554,11 @@ export function DataSheet(props: {
               setError(null);
               setStep({ kind: "boundary", preview: null });
             }}><History size={16} aria-hidden="true" /> Boundary years: a table on older units</button>
+            {props.onFormula && (
+              <button type="button" className="btn xw-open" aria-expanded={formula} onClick={() => setFormula((f) => !f)}>
+                <Sigma size={16} aria-hidden="true" /> Formula: a new variable from others</button>
+            )}
+            {formula && props.onFormula && <DataFormula onInsert={props.onFormula} onClose={() => setFormula(false)} />}
             <DatasetList datasets={props.datasets} error={props.datasetsError} shown={props.shown}
               levelText={levelText} onShow={props.onShow} onReview={review} onRetry={props.onDatasets}
               onBrowse={(d) => setStep({ kind: "browse", dataset: d?.key ?? null, level: d?.level ?? null })} />

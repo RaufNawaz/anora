@@ -1,5 +1,5 @@
-// node web/scripts/notes.check.ts — a note's preview (src/notes.ts) typesets its maths and runs none of its HTML.
-import { renderNote } from "../src/notes.ts";
+// node web/scripts/notes.check.ts — a note's preview (src/noteHtml.ts) typesets its maths and runs none of its HTML.
+import { renderNote } from "../src/noteHtml.ts";
 
 let bad = 0;
 const expect = (name: string, ok: boolean, html: string) => { if (!ok) { bad++; console.error(`${name}: ${html}`); } };
