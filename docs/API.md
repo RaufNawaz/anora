@@ -137,3 +137,14 @@ knows it is up to date.
 
 Not in the API yet: re-running an exported log; plans, rounds, the review sheet and courses (use
 `anora plan`, `anora round`, `anora review`, `anora course`).
+
+## Formulas (`anora.formula`)
+
+The formula box's language, for scripts too: `parse("lit_gap = male_lit - female_lit")` (a `FormulaError` with
+`.at`, the character position, when it cannot be read), `evaluate(f, table)` over an `anora.stats.context.UnitTable`
+(None where missing), `emit(f, "stata" | "r" | "python")` (the line that makes the variable; Stata's `egen` steps for
+`z`, `mean`, `sd`, `rank`, `share`) and `to_latex(f)`. Numbers, keys, `+ - * / ^`, brackets, comparisons (0 or 1),
+`if(c, a, b)`, `log log1p asinh exp sqrt abs min max z mean sd rank share missing`. Division by zero, the log of 0 or
+less and a missing input give missing in all four; `z`, `mean`, `sd`, `rank` and `share` leave missing values out as
+Stata's `egen` does. The app: `POST /api/formula/check` and `POST /api/formula/preview` (refused for a blinded
+outcome); the module docstring of `anora.server.formula_routes` gives their bodies.

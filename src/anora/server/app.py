@@ -131,6 +131,7 @@ from anora.server.analysis_more import add_more_analysis_routes, cached_context
 from anora.server.crosswalk_routes import add_crosswalk_routes
 from anora.server.explore_routes import add_explore_routes
 from anora.server.export_routes import add_export_routes
+from anora.server.formula_routes import add_formula_routes
 from anora.server.ingest_routes import add_ingest_routes, project_or_404
 from anora.server.paper_routes import add_paper_routes
 from anora.server.plan_routes import add_plan_routes
@@ -949,6 +950,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     add_rounds_routes(app, proj.folder if proj is not None else None)
     add_explore_routes(app, proj.folder if proj is not None else None)
     add_review_routes(app, proj.folder if proj is not None else None)
+    add_formula_routes(app, proj.folder if proj is not None else None)
 
     dist = Path(web_dist) if web_dist is not None else DEFAULT_WEB_DIST
     if (dist / "index.html").is_file():
