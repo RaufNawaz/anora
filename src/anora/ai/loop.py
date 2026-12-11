@@ -101,9 +101,12 @@ class Session:
                 self.grants.grant(p["kind"], choice, p["dataset"])          # ValueError beyond the kind's limit
                 if p.get("file") and p["file"].get("shown") is not None:
                     self.seen[p["file"]["path"]] = p["file"]["shown"]
+            # An edit is accepted as the diff against the file as shown: written only onto that version ("" when
+            # there was none), so a change saved in between is a conflict, not lost.
+            base = (p["file"]["sha256"] or "") if p["kind"] == 6 else None
             self.queue.pop(0)
             self.pending = None
-            self._go(lambda: (self._run(view, cfg, choice != "refuse"), self._advance(cfg)), wait)
+            self._go(lambda: (self._run(view, cfg, choice != "refuse", base), self._advance(cfg)), wait)
 
     def idle(self) -> None:
         """AiError while a turn is still running."""
@@ -181,21 +184,25 @@ class Session:
 
     def _file(self, path: str, new: str | None) -> dict:
         """The file a code call names, for the prompt: kind 6, the diff from the file now to new; kind 7, its text
-        and the diff from when the researcher last saw it. shown: the text they will have seen once they answer."""
+        and the diff from when the researcher last saw it. shown: the text they will have seen once they answer;
+        sha256: the file's on disk as shown (None when there was none)."""
         try:
             from anora.workbench import files
-            now = files.read(self.folder, path)["text"]
+            f = files.read(self.folder, path)
+            now, sha = f["text"], f["sha256"]
         except Exception as e:  # noqa: BLE001 - a new file, or one that cannot be read: the prompt says so
             if new is None:
-                return {"path": path, "text": None, "diff": None, "shown": None, "error": str(e)}
-            now = ""
+                return {"path": path, "text": None, "diff": None, "shown": None, "sha256": None, "error": str(e)}
+            now, sha = "", None
         before, after = (now, new) if new is not None else (self.seen.get(path), now)
         diff = None if before is None else "".join(difflib.unified_diff(
             before.splitlines(keepends=True), after.splitlines(keepends=True), f"{path} (before)", f"{path} (after)"))
-        return {"path": path, "text": now if new is None else None, "diff": diff, "shown": after, "error": None}
+        return {"path": path, "text": now if new is None else None, "diff": diff, "shown": after, "sha256": sha,
+                "error": None}
 
-    def _run(self, view: dict, cfg: dict, granted: bool) -> None:
-        """Run view's call (or refuse it), record it, and keep its result for the model."""
+    def _run(self, view: dict, cfg: dict, granted: bool, base: str | None = None) -> None:
+        """Run view's call (or refuse it), record it, and keep its result for the model. base: an edit's
+        base_sha256, in place of the model's."""
         tool = tools.TOOLS.get(view["tool"])
         why = f"no tool {view['tool']!r}" if tool is None else tools.problem(tool, view["args"])
         if why is not None:
@@ -204,7 +211,8 @@ class Session:
             sent, err = "The researcher refused this request.", True
         else:
             from anora.api import Project
-            sent, err = tools.call(tool, Project(self.folder), view["args"], f"ai:{cfg['provider']}/{cfg['model']}")
+            args = view["args"] if base is None else {**view["args"], "base_sha256": base}
+            sent, err = tools.call(tool, Project(self.folder), args, f"ai:{cfg['provider']}/{cfg['model']}")
         view.update(granted=granted, sent=sent, error=err)
         self.results.append({"id": view["id"], "content": sent, "error": err})
         record.note(self.folder, cfg, view["tool"], view["args"], granted)

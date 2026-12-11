@@ -168,6 +168,26 @@ def test_editing_and_running_code_are_asked_every_time(ai):
     assert s.state()["pending"]["file"]["diff"] == ""             # unchanged since the researcher last saw it
 
 
+def test_an_edit_accepted_after_the_file_changed_does_not_overwrite_it(ai):
+    # The researcher accepts the diff against the file as it was shown; their save in between is kept.
+    s, fake, root = ai
+    base = code_file(root)
+    fake.replies = [call("write_file", {"path": "code/a.py", "text": base + "print('ai')\n"})]
+    s.send("edit")
+    mine = base + "print('mine')\n"
+    files.write(root, "code/a.py", mine)
+    fake.replies = [say("not written")]
+    s.answer("once")
+    assert files.read(root, "code/a.py")["text"] == mine
+    assert "changed on disk" in s.state()["steps"][1]["calls"][0]["sent"]
+    fake.replies = [call("write_file", {"path": "code/b.py", "text": "x = 1\n"}, "c2")]
+    s.send("a new file")
+    files.write(root, "code/b.py", "mine = 1\n")                 # made in between: not overwritten either
+    fake.replies = [say("not written")]
+    s.answer("once")
+    assert files.read(root, "code/b.py")["text"] == "mine = 1\n"
+
+
 def test_a_bad_call_goes_back_as_an_error_without_asking(ai):
     s, fake, root = ai
     fake.replies = [call("seal_plan", {}), call("describe", {"nope": 1}, "c2"), say("sorry")]
