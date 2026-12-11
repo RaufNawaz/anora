@@ -52,8 +52,9 @@ def workbench(monkeypatch):
                                                                                                              "sha256": "t"}
     run = types.ModuleType("anora.workbench.run")
     run.run_file = lambda d, rel, by=None: calls.append(("run", rel, by)) or {"id": "r", "ok": True, "output": "done"}
+    run.blinded_in = lambda d, res: []
     pkg = types.ModuleType("anora.workbench")
-    pkg.files, pkg.run = files, run
+    pkg.files, pkg.run, pkg.Blinded = files, run, Exception
     for name, m in (("anora.workbench", pkg), ("anora.workbench.files", files), ("anora.workbench.run", run)):
         monkeypatch.setitem(sys.modules, name, m)
     return calls
@@ -173,6 +174,22 @@ def test_a_script_the_ai_runs_never_sees_a_blinded_column(root):
     assert run["ok"] and "'lights'" in run["output"] and "welfare" not in run["output"], run["output"]
 
 
+def test_a_run_naming_a_blinded_variable_is_withheld_from_the_ai(root):
+    # As GET /api/code/runs/{id} withholds it from the page; the run is still logged.
+    from anora.analysis import prereg as pr
+    from anora.analysis.context import project_context_for
+    from anora.analysis.log import events
+    from anora.workbench import files, set_language
+    set_language(root, "python")
+    files.create(root, "code/a.py", sp.FINE_KEY)
+    files.write(root, "code/a.py", files.read(root, "code/a.py")["text"] + "print('welfare')\n")
+    pr.draft(root, title="T", blind=True)
+    pr.add_test(root, project_context_for(root), sp.spec())
+    sent, err = tl.call(tl.TOOLS["run_file"], anora.open(root), {"path": "code/a.py"}, "ai:x/y")
+    assert err and "blinded" in sent and "welfare" in sent, sent
+    assert events(root, "code-run")[-1]["via"] == "ai:x/y"
+
+
 BLINDED = {  # each tool that can be asked for a variable, asked for the blinded "welfare"
     "describe": {"keys": ["welfare"]}, "correlations": {"keys": ["lights", "welfare"]}, "distribution": {"x": "welfare"},
     "by_group": {"x": "welfare", "group": sp.TOP_KEY}, "inequality": {"x": "welfare"},
@@ -200,3 +217,6 @@ def test_every_tool_asked_for_a_blinded_variable_is_refused(root, name):
 def test_every_tool_that_names_a_variable_is_in_the_blinding_test():
     names = {n for n, t in tl.TOOLS.items() if set(t.params) & {"x", "keys", "outcome", "dataset", "test"}}
     assert names == set(BLINDED)
+    # A code file can name any variable: reading it and running it are checked in the tests above and in
+    # test_workbench_blinding (files.read refuses a conjecture file holding blinded values).
+    assert {n for n, t in tl.TOOLS.items() if t.kind in (5, 7) and "path" in t.params} == {"read_file", "run_file"}

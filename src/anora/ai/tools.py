@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 LIMIT = 20_000          # characters of JSON a tool sends back; the rest is cut, and the cut is said
+ROWS = 500              # units the rows tool sends a call, at most
 S, I = {"type": "string"}, {"type": "integer"}
 STRS = {"type": "array", "items": S}
 UNIT = {"type": "string", "description": "the unit level's key (see levels); the finest that is not hexagons if left out"}
@@ -45,22 +46,51 @@ class Tool:
                                  "additionalProperties": False}}
 
 
-def _workbench(name: str):
-    """anora.workbench.files or .run (project B), imported only when a code tool runs."""
-    import importlib
-    return importlib.import_module(f"anora.workbench.{name}")
-
-
 def _level(v):
     """A level as Project.layer takes it: "hex" or a number."""
     return "hex" if str(v) == "hex" else int(v)
 
 
 def _layer(p, a, via):
-    """One column of one dataset at every unit of a level: {unit id: value}, None where there is none."""
+    """One column of one dataset at a page of the units of a level: {unit id: value}, None where there is none;
+    total: how many units the level has."""
     s = p.layer(a["dataset"], a["column"], _level(a["level"]))
-    vals = {str(k): (None if isinstance(v, float) and math.isnan(v) else v) for k, v in s.items()}
-    return {"dataset": a["dataset"], "column": a["column"], "level": a["level"], "values": vals}
+    off = max(a.get("offset") or 0, 0)
+    page = s.iloc[off:off + min(max(a.get("limit") or ROWS, 1), ROWS)]
+    vals = {str(k): (None if isinstance(v, float) and math.isnan(v) else v) for k, v in page.items()}
+    return {"dataset": a["dataset"], "column": a["column"], "level": a["level"], "total": len(s), "offset": off,
+            "values": vals}
+
+
+def _files(p, a, via):
+    """The project's files the editor lists."""
+    from anora.workbench import files
+    return files.tree(p.folder)
+
+
+def _read(p, a, via):
+    """A file as the editor reads it."""
+    from anora.workbench import files
+    return files.read(p.folder, a["path"])
+
+
+def _write(p, a, via):
+    """A file under code/ written, refused when it is no longer the version at base_sha256."""
+    from anora.workbench import files
+    return files.write(p.folder, a["path"], a["text"], a.get("base_sha256"))
+
+
+def _run_file(p, a, via):
+    """A code file run (logged), its result withheld as GET /api/code/runs/{id} withholds it while it shows a
+    blinded variable."""
+    from anora.workbench import Blinded
+    from anora.workbench import run
+    res = run.run_file(p.folder, a["path"], by=via)
+    hit = run.blinded_in(p.folder, res)
+    if hit:
+        raise Blinded(f"outcome blinding is on until the plan is sealed: {res['path']} names {', '.join(hit)}, "
+                      "which the plan keeps blinded; the run is logged, its result is not sent")
+    return res
 
 
 def _imported(res) -> dict:
@@ -111,23 +141,23 @@ TOOLS = {t.name: t for t in [
     Tool("lm_tests", 3, "The LM tests for a spatial lag or error process after a logged OLS test.",
          lambda p, a, via: p.lm(a["test"]), {"test": TEST}, ("test",)),
     # 4 Rows (granted per dataset)
-    Tool("rows", 4, "One column of one dataset at every unit of a level: {unit id: value}.", _layer,
-         {"dataset": S, "column": S, "level": {"type": "string", "description": "a level number, or hex"}},
-         ("dataset", "column", "level"), dataset="dataset"),
+    Tool("rows", 4, f"One column of one dataset at the units of a level, {ROWS} at most a call from offset: "
+         "{unit id: value}, and total, how many units there are.", _layer,
+         {"dataset": S, "column": S, "level": {"type": "string", "description": "a level number, or hex"},
+          "offset": I, "limit": I}, ("dataset", "column", "level"), dataset="dataset"),
     # 5 Read code (anora.workbench.files: never build/ or the stored sources)
     Tool("list_files", 5, "The project's files that can be opened: path, kind, writable, size.",
-         lambda p, a, via: _workbench("files").tree(p.folder)),
+         _files),
     Tool("read_file", 5, "A text file of the project (POSIX path relative to its folder): its text and SHA-256.",
-         lambda p, a, via: _workbench("files").read(p.folder, a["path"]), {"path": S}, ("path",)),
+         _read, {"path": S}, ("path",)),
     # 6 Edit code: each write is shown to the researcher as a diff to accept
     Tool("write_file", 6, "Write a file under code/ (the researcher sees the diff and accepts or refuses it). "
          "base_sha256: the file's SHA-256 when read (left out for a new file).",
-         lambda p, a, via: _workbench("files").write(p.folder, a["path"], a["text"], a.get("base_sha256")),
-         {"path": S, "text": S, "base_sha256": S}, ("path", "text"), path="path"),
+         _write, {"path": S, "text": S, "base_sha256": S}, ("path", "text"), path="path"),
     # 7 Run code: asked for every run
     Tool("run_file", 7, "Run a code file in the project's language; returns the end of its output and the new "
          "variables it made (the researcher decides which to keep).",
-         lambda p, a, via: _workbench("run").run_file(p.folder, a["path"], by=via), {"path": S}, ("path",), path="path"),
+         _run_file, {"path": S}, ("path",), path="path"),
     # 8 Run a test: logged, and counted in Benjamini-Hochberg
     Tool("run_test", 8, "Run a conjecture as a logged test (it is logged and counts in Benjamini-Hochberg). x: the "
          "explanatory variables' keys; signs: one of + - 0 per x; controls: keys.", _test,

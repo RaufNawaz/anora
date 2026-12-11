@@ -136,7 +136,7 @@ from anora.server.export_routes import add_export_routes
 from anora.server.formula_routes import add_formula_routes
 from anora.server.ingest_routes import add_ingest_routes, project_or_404
 from anora.server.paper_routes import add_paper_routes
-from anora.server.plan_routes import add_plan_routes
+from anora.server.plan_routes import add_plan_routes, spec_keys
 from anora.server.review_routes import add_review_routes
 from anora.server.rounds_routes import add_rounds_routes
 
@@ -661,6 +661,11 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         if jb.current_data_id(proj.folder, ctx, e["spec"]) != e.get("dataId"):
             raise HTTPException(409, detail=f"the data changed since test #{id_} was run; run it again for code "
                                             "that matches its estimates")
+        # The code carries the test's data inline and its run prints the estimates: as Project.code refuses.
+        hit = sorted(spec_keys(e["spec"]) & set(prereg.state(proj.folder)["blinded"]))
+        if hit:
+            raise HTTPException(403, detail=f"outcome blinding is on until the plan is sealed: {', '.join(hit)} "
+                                            f"{'is' if len(hit) == 1 else 'are'} blinded (`anora plan seal` lifts it)")
         if e["spec"].get("composite"):
             ensure_composite(ctx, e["spec"]["composite"], e["spec"]["unit"])
         return e, ctx

@@ -224,3 +224,30 @@ def test_a_code_variable_is_blinded_by_its_files_text_and_rebuild_reruns_it(root
     assert not {"welfare", "gap", "gap3"} & set(cols) and "lights" in cols
     hdr = tb.write(root, project_context_for(root), "code/new.py", FINE)
     assert pd.read_csv(hdr["path"]).columns.tolist() == ["id", "name", TOP, *cols]
+
+
+def test_runs_go_one_at_a_time_whoever_asks(root, monkeypatch):
+    # The page's queue and the AI's run_file tool both call run_file: they share made.json and build/code/.
+    import threading
+    import time
+
+    from anora.workbench import run as wr
+    set_language(root, "python")
+    for rel in ("code/a.py", "code/b.py"):
+        files.write(root, rel, "x = 1\n")
+    now, most = [0], [0]
+
+    def slow(*a):
+        now[0] += 1
+        most[0] = max(most[0], now[0])
+        time.sleep(0.3)
+        now[0] -= 1
+        return ""
+
+    monkeypatch.setattr(wr, "_execute", slow)
+    ts = [threading.Thread(target=run_file, args=(root, rel)) for rel in ("code/a.py", "code/b.py")]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert most[0] == 1

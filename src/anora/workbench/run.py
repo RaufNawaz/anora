@@ -21,6 +21,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path, PurePosixPath
@@ -31,6 +32,7 @@ from anora.workbench import table as tb
 
 RUNS = Path("build") / "code" / "runs"
 OUTPUT_LINES = 200               # the end of the program's output kept in a result
+_ONE = threading.Lock()         # run_file's: one run at a time
 _GENERATED = re.compile(r"^(y|touse|constant|[xc]\d+|g_.+)$")      # the generated code's own working columns
 
 
@@ -193,14 +195,14 @@ def runnable(project_dir, rel: str) -> tuple[str, dict]:
 
 def blinded_in(project_dir, run: dict) -> list[str]:
     """The blinded variables the run's file names as whole words, or its new columns are (all of them when the
-    file is gone): a run result showing any is withheld while the plan blinds them, failing closed as
+    file is gone or changed since the run): a run result showing any is withheld while the plan blinds them, failing closed as
     variables.blinded_with_code does."""
     from anora.analysis import prereg as pr
     blinded = set(pr.state(project_dir)["blinded"])
     if not blinded:
         return []
     f = Path(project_dir) / run["path"]
-    if not f.is_file():
+    if not f.is_file() or files.sha256(f.read_bytes()) != run.get("sha256"):     # gone, or not the text that ran
         return sorted(blinded)
     text = f.read_text(encoding="utf-8", errors="replace")
     return sorted(b for b in blinded if re.search(rf"\b{re.escape(b)}\b", text)
@@ -210,7 +212,14 @@ def blinded_in(project_dir, run: dict) -> list[str]:
 def run_file(project_dir, rel: str, by: str | None = None, *, run_id: str | None = None) -> dict:
     """Run the code file rel (under code/, in the project's language) and return its Run result, saved as
     build/code/runs/<id>.json; `by` is recorded as the code-run event's `via`. WorkbenchError before it starts
-    (no language, not a code file of the language, no such unit)."""
+    (no language, not a code file of the language, no such unit). One run at a time in this process, whoever
+    asks (the page's queue, the AI, a rebuild): runs share build/code/ and made.json."""
+    with _ONE:
+        return _run_file(project_dir, rel, by, run_id)
+
+
+def _run_file(project_dir, rel: str, by: str | None, run_id: str | None) -> dict:
+    """run_file, holding _ONE."""
     from anora.analysis import jobs as jb
     from anora.analysis.log import append_event
     from anora.codegen.runlocal import RunError

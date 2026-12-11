@@ -66,6 +66,16 @@ def test_read_and_write_keep_inside_the_folder_and_change_only_code(root):
     assert files.write(root, "code/sub/b.py", "x = 2\n", base_sha256=w["sha256"])["sha256"] != w["sha256"]
 
 
+def test_another_spelling_of_a_hidden_file_is_refused_too(root):
+    # Windows and macOS map these to analyses/units/x-1.json and build/...: the check is on the path on disk.
+    (root / "build" / "code" / "runs").mkdir(parents=True, exist_ok=True)
+    (root / "build" / "code" / "runs" / "abc.json").write_text("{}", encoding="utf-8")
+    for bad in ("Analyses/units/x-1.json", "analyses/Units/x-1.json", "analyses./units/x-1.json",
+                "Build/code/runs/abc.json", "build./code/runs/abc.json"):
+        with pytest.raises(WorkbenchError):
+            files.read(root, bad)
+
+
 def test_a_link_out_of_the_folder_is_refused(root, tmp_path):
     outside = tmp_path / "secret.md"
     outside.write_text("secret", encoding="utf-8")

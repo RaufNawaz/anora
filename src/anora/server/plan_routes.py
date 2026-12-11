@@ -58,6 +58,11 @@ def _keys(obj) -> set:
     return out
 
 
+def spec_keys(spec: dict) -> set:
+    """Every variable a test's specification reads: its terms, its composite's parts and its exposure."""
+    return (_keys(spec) | {spec.get("exposure")}) - {"composite", None}
+
+
 class Blind:
     """Outcome blinding, as an ASGI middleware inside the host and write guards."""
 

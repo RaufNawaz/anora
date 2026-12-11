@@ -616,8 +616,8 @@ class Project:
     def _blind_spec(self, spec: dict) -> None:
         """_blind of every variable a specification reads; its composite's parts are listed in it, so a composite
         is refused only when one of them is blinded."""
-        from anora.server.plan_routes import _keys
-        self._blind((_keys(spec) | set(spec.get("composite") or []) | {spec.get("exposure")}) - {"composite", None})
+        from anora.server.plan_routes import spec_keys
+        self._blind(spec_keys(spec))
 
     def _entry(self, id_: int | str) -> dict:
         """The logged entry with that id, its events folded in; KeyError when there is none."""

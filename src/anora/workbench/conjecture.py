@@ -34,6 +34,13 @@ def test_of(rel: str):
     return parse_id(name.rsplit(".", 1)[0]) if head == CONJECTURES else None
 
 
+def blinded_in(project_dir, spec: dict) -> list[str]:
+    """The variables of a test's specification the plan blinds now (anora.server.plan_routes.spec_keys)."""
+    from anora.analysis import prereg as pr
+    from anora.server.plan_routes import spec_keys
+    return sorted(spec_keys(spec) & set(pr.state(project_dir)["blinded"]))
+
+
 def text(project_dir, ctx, e: dict, lang: str) -> str:
     """The conjecture file of logged entry e in lang (see the module's docstring)."""
     from anora.codegen.python import python_code
@@ -65,11 +72,8 @@ def write_for(project_dir, ctx, e: dict) -> str | None:
     if f.exists():
         return None
     body = text(project_dir, ctx, e, lang)
-    if "anora: table " not in body:     # data inline: not while the plan blinds a variable of the test
-        from anora.analysis import prereg as pr
-        from anora.server.plan_routes import _keys
-        if (_keys(e["spec"]) | set(e["spec"].get("composite") or [])) & set(pr.state(project_dir)["blinded"]):
-            return None
+    if "anora: table " not in body and blinded_in(project_dir, e["spec"]):    # data inline: not while blinded
+        return None
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_bytes(body.encode("utf-8"))
     return rel

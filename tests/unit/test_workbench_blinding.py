@@ -56,3 +56,44 @@ def test_the_command_line_refuses_it_too(blinded, capsys):
     assert cli.main(["run", str(e["id"]), "--lang", "python", "--project", str(b)]) == cli.EXIT_ERROR
     assert "welfare is blinded" in capsys.readouterr().err
     assert not (b / "analyses" / "runs" / f"{e['id']}_python.json").exists()
+
+
+def test_a_conjecture_file_with_its_data_inline_is_not_read_while_blinded(analysed, tmp_path):
+    # Written before the plan, with welfare's values inline (a composite); the plan then blinds welfare.
+    from anora.workbench import Blinded, conjecture, files, set_language
+    b = tmp_path / "p"
+    shutil.copytree(analysed, b)
+    rec = b / "recipes" / "shrines.toml"             # a composite takes indicators with a direction
+    rec.write_text(rec.read_text(encoding="utf-8").replace('direction = ""', 'direction = "higher is better"'),
+                   encoding="utf-8", newline="\n")
+    set_language(b, "python")
+    e = anora.open(b).test(sp.spec(y={"key": "lights", "tf": "none"}, c=[{"key": "composite", "tf": "none"}],
+                                   composite=["welfare", "n_shrines"]))
+    rel = conjecture.path_of(e["id"], "python")
+    assert "anora: table" not in files.read(b, rel)["text"]
+    pr.draft(b, title="T", blind=True)
+    pr.add_test(b, project_context_for(b), sp.spec())
+    with pytest.raises(Blinded, match="welfare"):
+        files.read(b, rel)
+
+
+def test_the_apps_generated_code_is_refused_for_a_blinded_test(blinded, tmp_path):
+    from fastapi.testclient import TestClient
+    from test_server_analysis import BASE
+
+    from anora.server.app import create_app
+    b, _, e = blinded
+    with TestClient(create_app(b, web_dist=tmp_path), base_url=BASE) as c:
+        r = c.get(f"/api/analyses/{e['id']}/code/python")
+        assert r.status_code == 403 and "welfare" in r.json()["detail"], r.text
+
+
+def test_an_exposure_is_a_variable_of_the_test_for_its_conjecture_file(blinded, monkeypatch):
+    from anora.workbench import conjecture, set_language
+    b, _, e = blinded
+    set_language(b, "python")
+    monkeypatch.setattr(conjecture, "text", lambda *a: "ROWS = []  # the data inline\n")
+    spec = sp.spec(y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[],
+                   model="poisson", exposure="welfare")
+    assert conjecture.write_for(b, None, {"id": "zz-9", "spec": spec}) is None
+    assert conjecture.write_for(b, None, {"id": "zz-9", "spec": {**spec, "exposure": None}}) is not None

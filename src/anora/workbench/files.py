@@ -9,7 +9,8 @@ created, written, renamed or deleted.
 `rel` is a POSIX path relative to the project folder; anything that resolves outside it (`..`, an absolute path, a
 drive, a link that leads out) is refused. Not listed, so never opened: build/ (large or binary, and the layers hold
 blinded values), dot-folders, analyses/units/ (each test's per-unit values) and data tables (.csv) outside code/ and
-checks/, which may hold blinded values too. A file's bytes are kept as written (no line-ending change), so its
+checks/, which may hold blinded values too; nor, while the plan blinds a variable of its test, a conjecture file
+holding the test's data inline. What is listed is decided on the path as the file system spells it. A file's bytes are kept as written (no line-ending change), so its
 SHA-256 is that of the text read back.
 """
 from __future__ import annotations
@@ -19,7 +20,7 @@ import os
 import re
 from pathlib import Path, PurePosixPath
 
-from anora.workbench import EXT, Conflict, NotFound, WorkbenchError, need_language
+from anora.workbench import EXT, Blinded, Conflict, NotFound, WorkbenchError, need_language
 
 TEXT = {".do", ".ado", ".r", ".py", ".md", ".tex", ".bib", ".txt", ".toml", ".tsv", ".csv", ".json", ".jsonl", ".yml",
         ".yaml", ".log", ".rmd", ".ipynb", ".sh", ".bat"}
@@ -100,7 +101,8 @@ def read(project_dir, rel: str) -> dict:
     path = resolve(project_dir, rel)
     if not path.is_file():
         raise NotFound(f"no file {rel}")
-    if not listed(rel):
+    real = on_disk(project_dir, path)
+    if not (listed(rel) and listed(real)):
         raise WorkbenchError(f"{rel} is not opened in the editor (build/, data tables and per-unit values are not)")
     data = path.read_bytes()
     if len(data) > MAX_BYTES:
@@ -109,13 +111,37 @@ def read(project_dir, rel: str) -> dict:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         raise WorkbenchError(f"{rel} is not UTF-8 text") from None
+    _not_blinded(project_dir, real, text)
     return {"path": rel, "text": text, "sha256": sha256(data), "writable": writable(rel), "unit": unit_of(text)}
+
+
+def on_disk(project_dir, path: Path) -> str:
+    """path as the file system spells it, relative to the project folder: Windows and macOS open
+    Analyses/units/..., build./... or an 8.3 short name as analyses/units/... and build/..., so what is listed and
+    writable is decided on this spelling, not the one asked for."""
+    return path.resolve().relative_to(Path(project_dir).resolve()).as_posix()
+
+
+def _not_blinded(project_dir, real: str, text: str) -> None:
+    """Blinded when real is a conjecture file holding its test's data inline (written before the plan) and the plan
+    now blinds a variable of that test, as anora.workbench.conjecture.write_for would not write it now."""
+    from anora.workbench import conjecture
+    test = conjecture.test_of(real)
+    if test is None or "anora: table " in text:
+        return
+    from anora.analysis.log import read_log
+    e = next((x for x in read_log(project_dir) if x.get("id") == test), None)
+    hit = conjecture.blinded_in(project_dir, e["spec"]) if e and e.get("spec") else []
+    if hit:
+        raise Blinded(f"{real} holds the data of test {test}, and outcome blinding is on until the plan is sealed: "
+                      f"{', '.join(hit)} {'is' if len(hit) == 1 else 'are'} blinded (`anora plan seal` lifts it)")
 
 
 def _code_file(project_dir, rel: str) -> Path:
     """The path of rel, refused unless it is a listed text file under code/."""
     path = resolve(project_dir, rel)
-    if not writable(rel) or not listed(rel):
+    real = on_disk(project_dir, path)
+    if not (writable(rel) and listed(rel) and writable(real) and listed(real)):
         raise WorkbenchError(f"{rel}: only text files under code/ can be changed in the editor")
     return path
 
