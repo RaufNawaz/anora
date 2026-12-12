@@ -1346,6 +1346,8 @@ function Histogram({ s, units }: { s: ExploreVar; units: string }) {
   const H = Math.min(260, Math.max(180, W * 0.45));
   const bins = s.bins;
   if (!bins.length) return <p className="note">No {units} have a value.</p>;
+  // One value everywhere is one bin as wide as the axis: a solid block of colour, not a distribution.
+  if (s.min === s.max) return <p className="note">Every one of the {count(s.n)} {units} with a value has {fn(s.min)}: there is no spread to draw.</p>;
   const kd = s.density;
   // The density in counts per bar (density x units x bar width; the bars are of equal width), so it shares the axis.
   const per = s.n * (bins[bins.length - 1]!.hi - bins[0]!.lo) / bins.length;

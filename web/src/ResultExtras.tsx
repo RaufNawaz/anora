@@ -94,14 +94,16 @@ export function ResidualLegend(props: { id: TestId; choropleth: Choropleth; else
 /** The element's width in CSS pixels, kept current. */
 export function useWidth(ref: RefObject<HTMLElement | null>): number {
   const [w, setW] = useState(0);
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  // After every render: a chart that first returned a note gets its element only on a later one.
+  useEffect(() => { if (ref.current !== el) setEl(ref.current); });
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(() => setW(Math.floor(el.clientWidth)));
     ro.observe(el);
     setW(Math.floor(el.clientWidth));
     return () => ro.disconnect();
-  }, [ref]);
+  }, [el]);
   return w;
 }
 
