@@ -33,11 +33,12 @@ from anora.paper import (
     sumstats,
     tables,
 )
-from anora.paper.common import Paper, PaperError, load
+from anora.paper.common import Paper, PaperError, chosen, load
 
 __all__ = [
     "FILES",
     "PLAN_FILES",
+    "TABLE_FILES",
     "Paper",
     "PaperError",
     "appendix",
@@ -61,22 +62,30 @@ FILES = {"appendix.md": "what was tried: every test, the disclosure sentence, th
          "methods.tex": "the same methods paragraph in LaTeX",
          "numbers.tex": "one LaTeX macro per reported number of the tests shown, keyed to log ids",
          "numbers.csv": "the same numbers in full, with each test's log line hash"}
+# Also written when a test is chosen (or, with none named, one is shown that ran): what main.tex \inputs.
+TABLE_FILES = {"table.tex": "the regression table of the chosen tests (booktabs), for main.tex to \\input",
+               "coefplot.svg": "the chosen tests' estimates with 95% intervals (convert to PDF to include it)"}
 # Also written when the project has a plan (analyses/plan.toml, anora.analysis.prereg).
 PLAN_FILES = {"plan_report.md": "the pre-registration: each planned test beside what was run, deviations, and "
                                 "Benjamini-Hochberg within the planned family and across all tests",
               "plan_report.tex": "the same report in LaTeX"}
 
 
-def write_all(pp: Paper, folder) -> list:
-    """The appendix (md, tex, docx), the methods paragraph (md, tex), numbers.tex/.csv for every test
-    shown that ran and, with a plan, plan_report.md/.tex, into folder (the export package's paper/). Returns the paths written."""
+def write_all(pp: Paper, folder, ids=None) -> list:
+    """The appendix (md, tex, docx), the methods paragraph (md, tex) of tests ids, numbers.tex/.csv for every test
+    shown that ran and those of ids, the table and coefficient plot of ids and, with a plan, plan_report.md/.tex,
+    into folder (the export package's paper/). ids None: every test shown that ran. Returns the paths written."""
     out = Path(folder)
+    # numbers.tex covers more than the table, so main.tex can cite a test it does not tabulate.
+    every = None if not ids else [e["id"] for e in pp.log if not e.get("error") and (not e.get("cleared") or e["id"] in ids)]
     texts = {"appendix.md": appendix.render(pp, "md"), "appendix.tex": appendix.render(pp, "tex"),
-             "methods.md": methods.render(pp, "md"), "methods.tex": methods.render(pp, "tex"),
-             "numbers.tex": numbers.render(pp, "tex"), "numbers.csv": numbers.render(pp, "csv")}
+             "methods.md": methods.render(pp, "md", ids), "methods.tex": methods.render(pp, "tex", ids),
+             "numbers.tex": numbers.render(pp, "tex", every), "numbers.csv": numbers.render(pp, "csv", every)}
     if read_plan(pp.root) is not None:
         texts |= {"plan_report.md": prereg_report.render(pp.root, "md"),
                   "plan_report.tex": prereg_report.render(pp.root, "tex")}
+    if chosen(pp, ids):
+        texts |= {"table.tex": tables.render(pp, ids, "tex"), "coefplot.svg": coefplot.render(pp, ids, "svg")}
     paths = [proj.write_text(out / k, v) for k, v in texts.items()]
     d = out / "appendix.docx"
     d.write_bytes(appendix.render(pp, "docx"))
