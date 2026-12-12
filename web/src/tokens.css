@@ -155,6 +155,31 @@
   --header-h: 52px;
   --inset: 16px;        /* panels floating over the map, from its edge */
 
+  /* the rail of sections and the docked section panel (rail.css; the colours follow the theme) */
+  --rail-w: 72px;                     /* the rail's width, beside the panel */
+  --rail-h: 56px;                     /* the bar's height on a narrow screen */
+  --rail-bg: var(--surface);
+  --rail-border: var(--border);
+  --rail-pad: 8px;                    /* inside the rail, around its items */
+  --rail-item-gap: 2px;               /* between items */
+  --rail-item-h: 52px;                /* an item: the icon and its word */
+  --rail-item-radius: var(--radius);
+  --rail-item-fg: var(--text-muted);
+  --rail-item-fg-current: var(--text);
+  --rail-item-bg-hover: var(--surface-hover);
+  --rail-item-bg-current: var(--accent-soft);
+  --rail-label-fs: var(--fs-xs);
+  --rail-current-w: 3px;              /* the bar beside the open section's item */
+  --rail-mark: var(--accent);         /* the count, the lock and the dot; and that bar */
+  --rail-mark-text: var(--accent-text);
+  --rail-mark-size: 16px;             /* the count's height (the dot is half of it) */
+  --panel-bg: var(--surface);
+  --panel-border: var(--border);
+  --panel-min-w: 300px;               /* the narrowest a docked panel is dragged to */
+  --panel-handle-w: 8px;              /* the resize handle's grip area, on the panel's right edge */
+  --panel-handle-active: var(--accent);
+  --map-min-w: 320px;                 /* the map left beside a panel, at the least */
+
   /* motion: answers an action and shows what changed; app.css turns it all off under
      prefers-reduced-motion */
   --dur-1: 120ms;       /* hover, press, small swaps */

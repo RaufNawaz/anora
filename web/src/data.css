@@ -1,8 +1,5 @@
 /* The data sheet, the legend and the data picker (Data.tsx). Colours and type from tokens.css only. */
 
-/* The header's "Add data" takes the controls' look (app.css); verify.cjs addresses .chip and
-   .actions .icon-btn alone, so this is neither. */
-
 .btn:disabled, .find-match:disabled, .suggestion:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn:disabled:hover { border-color: var(--border-control); background: var(--surface); }
 /* The step's action: the one filled button, in ink. */
@@ -236,7 +233,6 @@
 /* A sheet on the left covers the key's corner: the key moves to the sheet's right. */
 @media (min-width: 720px) {
   .stage:has(> .dock-left) .legend { left: calc(2 * var(--inset) + min(420px, 50% - 30px)); }
-  .stage:has(> .dock-cj) .legend { left: calc(2 * var(--inset) + min(720px, 60% - 30px)); }
 }
 
 @media (max-width: 719px) {

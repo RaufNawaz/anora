@@ -1,0 +1,199 @@
+/* The rail of sections and the docked section panel (Rail.tsx). Sizes, colours, radii and spacing
+   come from tokens.css only (--rail-*, --panel-*, --map-min-w), so a theme or a reader's own CSS can
+   restyle them there.
+
+   Class names kept stable for a reader's own CSS:
+     .workspace          the row under the header and the toolbar: the rail, the panel, the map
+                         (.stage); [data-whole] while the Code view takes the whole width
+     .rail               the rail (a nav landmark); .rail-main its stages, .rail-foot the items at its foot
+     .rail-item          a section's button: [data-section="data|explore|plan|test|code|paper|ai"],
+                         [aria-current="true"] on the open one
+     .rail-icon          the item's icon; .rail-label its word
+     .rail-mark          a mark on the icon: .rail-mark-count, .rail-mark-lock, .rail-mark-dot
+     .section-panel      the docked panel (#section-panel; [data-section] names the open section)
+     .section-host       one section's sheet inside it ([data-host]), kept while hidden
+     .section-resize     the panel's resize handle; .section-panel-dragging while it is dragged
+     .section-whole      the Code view's "Whole width" / "Show the map" button */
+
+.workspace { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
+.workspace > .stage { min-width: 0; }
+/* A short window, where the page scrolls: the row keeps the map's usable height (app.css). */
+@media (max-height: 560px) { .workspace { flex: 1 0 auto; min-height: 300px; } }
+
+/* --- the rail -------------------------------------------------------------------------------- */
+
+.rail {
+  position: relative;
+  z-index: 9;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--rail-item-gap);
+  width: var(--rail-w);
+  padding: var(--rail-pad);
+  background: var(--rail-bg);
+  border-right: 1px solid var(--rail-border);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.rail-main, .rail-foot { display: flex; flex-direction: column; gap: var(--rail-item-gap); }
+.rail-foot { padding-top: var(--rail-pad); border-top: 1px solid var(--rail-border); }
+
+.rail-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--rail-item-gap);
+  width: 100%;
+  min-height: var(--rail-item-h);
+  padding: var(--rail-item-gap);
+  border: 0;
+  border-radius: var(--rail-item-radius);
+  background: transparent;
+  color: var(--rail-item-fg);
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.rail-item:hover { background: var(--rail-item-bg-hover); color: var(--rail-item-fg-current); }
+.rail-item[aria-current="true"] { background: var(--rail-item-bg-current); color: var(--rail-item-fg-current); }
+/* The open section is marked by a bar as well as a fill (a fill alone is lost in forced colours). */
+.rail-item[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--rail-pad));
+  top: 25%;
+  bottom: 25%;
+  width: var(--rail-current-w);
+  border-radius: 0 var(--rail-current-w) var(--rail-current-w) 0;
+  background: var(--rail-mark);
+}
+.rail-icon { position: relative; display: inline-flex; }
+.rail-label { font-size: var(--rail-label-fs); font-weight: 500; line-height: 1.2; white-space: nowrap; }
+:root[data-theme="dark"] .rail-label { font-weight: 460; }
+
+.rail-mark {
+  position: absolute;
+  top: calc(var(--rail-mark-size) / -3);
+  left: calc(100% - var(--rail-mark-size) / 3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--rail-mark-size);
+  height: var(--rail-mark-size);
+  padding: 0 calc(var(--rail-mark-size) / 4);
+  border-radius: var(--radius-pill);
+  background: var(--rail-mark);
+  color: var(--rail-mark-text);
+  font-size: calc(var(--rail-mark-size) * 0.625);
+  font-weight: 650;
+  line-height: 1;
+}
+.rail-mark-lock { padding: 0; }
+.rail-mark-dot {
+  top: 0;
+  left: calc(100% - var(--rail-mark-size) / 4);
+  min-width: 0;
+  width: calc(var(--rail-mark-size) / 2);
+  height: calc(var(--rail-mark-size) / 2);
+  padding: 0;
+  box-shadow: 0 0 0 calc(var(--rail-mark-size) / 8) var(--rail-bg);
+}
+
+/* --- the docked panel (from 720 px: rail, panel, map side by side) ---------------------------- */
+
+.section-host { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+.section-host[hidden], .dock.section-panel[hidden] { display: none; }
+.section-resize { display: none; }
+.section-whole { margin-top: var(--rail-pad); }
+
+@media (min-width: 720px) {
+  /* Out of the map's way: the map's own column narrows, and MapLibre resizes to it. */
+  .dock.section-panel {
+    position: relative;
+    inset: auto;
+    z-index: 8;
+    flex: none;
+    width: clamp(var(--panel-min-w), var(--panel-w), calc(100% - var(--rail-w) - var(--map-min-w)));
+    max-height: none;
+    pointer-events: auto;
+    background: var(--panel-bg);
+    border-right: 1px solid var(--panel-border);
+  }
+  .section-host { flex: 1 1 auto; }
+  .section-panel .sheet {
+    flex: 1 1 auto;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--panel-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    animation: none;
+  }
+  .section-resize {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    bottom: 0;
+    right: calc(var(--panel-handle-w) / -2);
+    display: block;
+    width: var(--panel-handle-w);
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .section-resize::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(50% - var(--panel-handle-w) / 8);
+    width: calc(var(--panel-handle-w) / 4);
+    background: transparent;
+    transition: background-color var(--dur-1) var(--ease-out);
+  }
+  .section-resize:hover::after, .section-resize:focus-visible::after, .section-panel-dragging .section-resize::after {
+    background: var(--panel-handle-active);
+  }
+  .section-resize:focus-visible { outline-offset: calc(-1 * var(--panel-handle-w) / 4); }
+  .section-panel-dragging { user-select: none; }
+
+  /* The Code view over the whole width: laid over the map, which keeps its size (hidden, not shrunk
+     to nothing), so the map is as it was when it comes back. */
+  .workspace[data-whole] .dock.section-panel { position: absolute; top: 0; bottom: 0; left: var(--rail-w); right: 0; width: auto; }
+  .workspace[data-whole] > .stage { visibility: hidden; }
+  .workspace[data-whole] .section-resize { display: none; }
+}
+
+/* --- narrow screens: the rail is a bar along the bottom; the panel is the bottom sheet ---------- */
+
+@media (max-width: 719px) {
+  .workspace { flex-direction: column; }
+  .rail {
+    order: 1;
+    flex-direction: row;
+    width: auto;
+    height: calc(var(--rail-h) + env(safe-area-inset-bottom));
+    padding: 0 var(--rail-pad) env(safe-area-inset-bottom);
+    border-right: 0;
+    border-top: 1px solid var(--rail-border);
+    overflow: visible;
+  }
+  .rail-main, .rail-foot { flex-direction: row; align-items: stretch; }
+  .rail-main { flex: 6 1 0; }
+  .rail-foot { flex: 1 1 0; padding: 0 0 0 var(--rail-item-gap); border-top: 0; border-left: 1px solid var(--rail-border); }
+  .rail-item { flex: 1 1 0; min-width: 0; min-height: 0; border-radius: 0; }
+  .rail-item[aria-current="true"]::before { left: 25%; right: 25%; top: 0; bottom: auto; width: auto; height: var(--rail-current-w); border-radius: 0 0 var(--rail-current-w) var(--rail-current-w); }
+  .rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  /* The bottom sheet of today (app.css's .dock), standing on the bar. */
+  .dock.section-panel { z-index: 8; bottom: calc(var(--rail-h) + env(safe-area-inset-bottom)); }
+  .section-whole { display: none; }
+}
+
+@media (forced-colors: active) {
+  .rail-item[aria-current="true"]::before, .rail-mark { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .section-resize:hover::after, .section-panel-dragging .section-resize::after { forced-color-adjust: none; background: Highlight; }
+}

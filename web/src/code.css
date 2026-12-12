@@ -1,9 +1,6 @@
-/* The Code view (Code.tsx): a wide sheet over the map with the file tree beside the editor, the
+/* The Code view (Code.tsx): a wide section beside the map (Rail.tsx), with the file tree beside the editor, the
    tabs and the file's buttons above it, the output and the new variables below. Tokens only. */
 
-/* Wider than the other sheets: code needs the width. The unit card stays hidden under it. */
-.dock-left.dock-code { width: min(1120px, calc(100% - 2 * var(--inset))); }
-.stage:has(> .dock-code) > .dock-right { display: none; }
 .code-sheet { height: 100%; }
 .code-sheet .sheet-body { flex: 1 1 auto; }
 
@@ -106,7 +103,6 @@
 .code-refused li { padding: 4px 0; color: var(--text-muted); font-size: var(--fs-sm); }
 
 @media (max-width: 719px) {
-  .dock-left.dock-code { width: auto; }
   .code-body { grid-template-columns: minmax(0, 1fr); }
   .code-edit, .code-diff-view { height: 50vh; }
   .code-edit[data-preview] { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr 1fr; }

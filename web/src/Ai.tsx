@@ -16,7 +16,12 @@ const SHOWN = 4000;
 const SCOPE_TEXT: Record<AiScope, string> = { once: "Allow once", session: "Allow for this session", always: "Always for this project" };
 
 /** <AiPanel>: connect an AI, the notice, the conversation, its grants (docs/PLAN_WORKBENCH_CONTRACT.md, "D"). */
-export function AiPanel(props: { onClose: () => void; announce: (text: string) => void }) {
+export function AiPanel(props: {
+  onClose: () => void;
+  announce: (text: string) => void;
+  /** Whether an AI is connected, each time that changes (the rail's dot). */
+  onConnected?: (on: boolean) => void;
+}) {
   const [s, setS] = useState<AiState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
@@ -55,6 +60,11 @@ export function AiPanel(props: { onClose: () => void; announce: (text: string) =
   }
 
   const con = s?.connection ?? null;
+  const connected = s ? con !== null : null;
+  const onConnected = props.onConnected;
+  useEffect(() => {
+    if (connected !== null) onConnected?.(connected);
+  }, [connected, onConnected]);
   return (
     <Sheet className="ai-sheet" labelledBy="ai-title" busy={!s || working || s.busy}
       head={<SheetHead kicker="Optional, off by default" title="AI" titleId="ai-title" titleRef={title}

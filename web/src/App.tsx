@@ -1,13 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Blend, ChartScatter, ChartSpline, Check, CodeXml, Download, FileText, FileUp, Grid3x3, History, Hexagon, ImageDown, Layers, Link2, ListChecks, Lock, Map as MapIcon, MessageSquare, MapPin, Moon, Package, Plus, Route, Search, Sigma, Sun, TableProperties } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Blend, Bot, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, Search, Sigma, Sun, TableProperties } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
-import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
-import { ConjectureSheet, type CjStart } from "./Conjecture";
+import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type Analyses, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
+import { aiApi } from "./aiApi";
+import { ConjectureSheet, type CjStart, type View } from "./Conjecture";
 import { kindsFigureKey, KindsLegend, type KindsMap } from "./Crosswalk";
-import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer, type DataStart } from "./Data";
+import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer, type DataStart, type DataTab } from "./Data";
 import { ExportSheet } from "./Export";
 import { AiPanel } from "./Ai";
-import { Bot } from "lucide-react";
 import { over, type VectorLevel } from "./figure";
 import { FigureSheet, type FigureSource } from "./FigureSheet";
 import { defaultKey, multiFigureKey, multiHover, MultiLegend, MultiValue, singleFigureKey, useMulti, type FigureKey } from "./Maps";
@@ -17,6 +17,7 @@ import { readHash, sameMap, writeHash, type Col, type LevelKey, type MapKey } fr
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
 import { CellCardView, ChecksPanel, Skeleton, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
 import Palette, { MAC, type PaletteItem } from "./Palette";
+import { Rail, type RailMark, type RailSection } from "./Rail";
 import { SNAPS, snapHeights, type Snap } from "./sheet";
 import Toasts from "./Toasts";
 import Tooltip, { type TooltipHandle } from "./Tooltip";
@@ -125,6 +126,42 @@ function sameSelection(a: Selection, b: Selection): boolean {
   return navKey(0, a) === navKey(0, b);
 }
 
+/** The rail's sections, top to bottom in the order of a study, AI apart at the foot (docs/SPEC_NAVIGATION.md).
+ * Adding a section is one entry here and its sheet in App's `panels`. A tab's id is its address (`view=`). */
+const SECTIONS: Omit<RailSection, "panel" | "mark">[] = [
+  {
+    id: "data", label: "Data", icon: Database, width: "420px", hint: "the datasets, adding one, boundary years",
+    tabs: [
+      { id: "datasets", label: "Datasets", hint: "the project's datasets; browse their tables" },
+      { id: "add", label: "Add data", hint: "a CSV or Stata file, or lines: roads, rivers, rail" },
+      { id: "boundary", label: "Boundary years", hint: "old boundaries, a crosswalk, a table bridged" },
+    ],
+  },
+  { id: "explore", label: "Explore", icon: ChartScatter, width: "720px", host: "cj", hint: "a distribution, or two variables against each other; no test" },
+  { id: "plan", label: "Plan", icon: ClipboardList, width: "720px", host: "cj", hint: "the pre-registration plan: draft, seal, run, deviations report, export for OSF" },
+  {
+    id: "test", label: "Test", icon: Sigma, width: "720px", host: "cj", hint: "test a conjecture; its result, its curve, the analysis log",
+    tabs: [
+      { id: "test", label: "New test", hint: "write a conjecture and the sign you expect, then run it" },
+      { id: "result", label: "Result", hint: "of the test shown, or the latest" },
+      { id: "curve", label: "Specification curve", hint: "of the test shown, or the latest" },
+      { id: "log", label: "Analysis log", hint: "every test run, in order" },
+    ],
+  },
+  { id: "code", label: "Code", icon: CodeXml, width: "60vw", hint: "the project's files: edit, run, keep the variables a script makes" },
+  {
+    id: "paper", label: "Paper", icon: FileText, width: "720px", host: "cj", hint: "paper outputs and referee rounds",
+    tabs: [
+      { id: "paper", label: "Paper outputs", hint: "table, appendix, methods, numbers: LaTeX, Markdown, Word" },
+      { id: "rounds", label: "Referee rounds", hint: "requests, the tests that answer them, the response table" },
+    ],
+  },
+  { id: "ai", label: "AI", icon: Bot, width: "720px", foot: true, hint: "connect an AI: optional, with your own key" },
+];
+
+/** The section a tab (or a section's own id) belongs to. */
+const sectionOfTab = (tab: string) => SECTIONS.find((x) => x.id === tab || x.tabs?.some((t) => t.id === tab));
+
 interface FindOption {
   id: string;
   label: string;
@@ -172,8 +209,16 @@ export default function App() {
   const [findMatches, setFindMatches] = useState<{ options: FindOption[]; more: number } | null>(null);
   /** The text of the polite live region. */
   const [said, setSaid] = useState("");
-  const [dataOpen, setDataOpen] = useState(false);
-  /** What the palette asked the data sheet to show. */
+  /** The rail's open section (null: none, the map whole), and the tab each section is at (absent: its first). */
+  const [section, setSection] = useState<string | null>(null);
+  const [tabs, setTabs] = useState<Record<string, string>>({});
+  /** The Code view over the whole width, the map hidden. */
+  const [codeWhole, setCodeWhole] = useState(false);
+  /** The rail's marks: tests in the log, outcomes blinded by the plan, an AI connected. */
+  const [nTests, setNTests] = useState(0);
+  const [blinded, setBlinded] = useState(false);
+  const [aiOn, setAiOn] = useState(false);
+  /** What the rail, the palette or an address asked the data sheet to show. */
   const [dataStart, setDataStart] = useState<DataStart | null>(null);
   /** A crosswalk's kinds on the map, in place of any other layer until removed. */
   const [kindsSet, setKinds] = useState<KindsMap | null>(null);
@@ -185,12 +230,10 @@ export default function App() {
     const seen = new Set([...ch.units.flat(), ...ch.noData]);
     return { ...kindsSet, choropleth: { ...ch, noData: [...ch.noData, ...[...ids.keys()].filter((id) => !seen.has(id))] } };
   }, [kindsSet, names]);
-  const [cjOpen, setCjOpen] = useState(false);
-  /** What the palette asked the conjectures sheet to show or do. */
+  /** What the palette or an address asked the conjectures sheet to show or do. */
   const [cjStart, setCjStart] = useState<CjStart | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [figureOpen, setFigureOpen] = useState(false);
-  const [aiOpen, setAiOpen] = useState(false);
   /** Compare two or a composite on the map, in place of the one column (null: not). */
   const [multiKey, setMultiKey] = useState<MapKey | null>(() => (initial.map && initial.map.mode !== "one" ? initial.map : null));
   /** "Copy link" says "Copied" for a moment. */
@@ -198,7 +241,6 @@ export default function App() {
   /** A test's residuals on the map, drawn in place of the dataset column until removed. */
   const [residual, setResidual] = useState<ResidualMap | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [codeOpen, setCodeOpen] = useState(false);
   /** A line from the Data sheet's formula box, waiting in the Code view to be inserted. */
   const [codeLine, setCodeLine] = useState<{ line: string; unit: string } | null>(null);
   /** A render with nothing else changed, so the effect that fits to the selection runs. */
@@ -209,14 +251,9 @@ export default function App() {
   const cardTitle = useRef<HTMLHeadingElement>(null);
   const checksTitle = useRef<HTMLHeadingElement>(null);
   const checksButton = useRef<HTMLButtonElement>(null);
-  const dataTitle = useRef<HTMLHeadingElement>(null);
-  const dataButton = useRef<HTMLButtonElement>(null);
-  const cjTitle = useRef<HTMLHeadingElement>(null);
-  const cjButton = useRef<HTMLButtonElement>(null);
   const exportTitle = useRef<HTMLHeadingElement>(null);
   const figureTitle = useRef<HTMLHeadingElement>(null);
   const figureButton = useRef<HTMLButtonElement>(null);
-  const codeButton = useRef<HTMLButtonElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLElement>(null);
   const levelsEl = useRef<HTMLDivElement>(null);
@@ -237,6 +274,8 @@ export default function App() {
   /** While an address is being applied to the camera, the camera does not write the address. */
   const applyingAddress = useRef(false);
   const announceTimer = useRef<number | undefined>(undefined);
+  /** The conjectures section last open: the shared sheet keeps showing it while hidden. */
+  const lastCj = useRef("test");
 
   /** Say something through the live region (cleared first, so a repeated message is said again). */
   const announce = useCallback((text: string) => {
@@ -265,6 +304,7 @@ export default function App() {
       else if (typeof start === "number" && initial.unit) setSelection({ kind: "unit", id: initial.unit, level: start });
       // A link that names a unit or a cell but no view fits the map to it.
       if ((initial.unit || initial.cell) && !(initial.center && initial.zoom !== undefined)) pendingFit.current = true;
+      if (initial.view) openView(initial.view);
       document.title = `${areaName(p)}, Anora`;
     }).catch((e) => {
       if (!cancelled) setProjectError(message(e));
@@ -289,6 +329,14 @@ export default function App() {
     if (data.datasets && multiKey && !multi.valid) setMultiKey(null);
   }, [data.datasets, multiKey, multi.valid]);
   const hasLayers = !!data.datasets?.some((d) => d.layer);
+  // A project with no dataset opens on Data (unless its address names a section).
+  const openedOnData = useRef(false);
+  useEffect(() => {
+    if (openedOnData.current || !data.datasets) return;
+    openedOnData.current = true;
+    if (!data.datasets.length && !initial.view) openView("add");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.datasets]);
   /** What the map draws, for the address: undefined until the datasets are known. */
   const mapKey: MapKey | null | undefined = multiKey
     ?? (data.drawn ? { mode: "one", cols: [data.drawn.shown] } : data.datasets ? (hasLayers ? null : undefined) : undefined);
@@ -305,6 +353,23 @@ export default function App() {
     }).catch(() => { if (tries > 0) setTimeout(() => loadNames(level, tries - 1), 5000); });
     for (const lv of project.levels) loadNames(lv.level, 2);
   }, [project, loadChecks]);
+
+  // The rail's marks, read once here and then kept up by the views as they change them. A mark
+  // that cannot be read is left off: its section says what went wrong when it is opened.
+  const readPlanMark = useCallback(() => {
+    api.plan().then((p) => setBlinded(p.state.blinded.length > 0)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!project) return;
+    api.analyses().then((l) => setNTests(l.n)).catch(() => {});
+    readPlanMark();
+    aiApi.state().then((a) => setAiOn(a.connection !== null)).catch(() => {});
+  }, [project, readPlanMark]);
+  const onLog = useCallback((l: Analyses) => {
+    setNTests(l.n);
+    readPlanMark();
+  }, [readPlanMark]);
+  const onDataTab = useCallback((tab: DataTab) => setTabs((t) => (t.data === tab ? t : { ...t, data: tab })), []);
 
   // Levels 0 and 1 are drawn as context over the hexagons and over any level finer than 1.
   const contextOf = useCallback((lv: LevelKey | null): number[] => {
@@ -444,6 +509,9 @@ export default function App() {
   }, [selUnitId, selUnitLevel, cardAttempt]);
 
   // --- the address --------------------------------------------------------------------------
+  /** The tab a section is at: its own id where it has no tabs. */
+  const tabOf = (id: string) => tabs[id] ?? SECTIONS.find((x) => x.id === id)?.tabs?.[0]?.id ?? id;
+  const viewText = section ? tabOf(section) : undefined;
   const writeAddress = useCallback((mode: "push" | "replace") => {
     if (level === null) return;
     lastHash.current = writeHash({
@@ -453,10 +521,11 @@ export default function App() {
       unit: selection?.kind === "unit" ? selection.id : undefined,
       cell: selection?.kind === "cell" ? selection.id : undefined,
       map: mapKey,
+      view: viewText,
     }, mode);
     // mapKey is compared by what it says (mapText), not by identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [level, selection, mapText(mapKey)]);
+  }, [level, selection, mapText(mapKey), viewText]);
 
   useEffect(() => {
     if (level === null) return;
@@ -496,6 +565,8 @@ export default function App() {
     }
     tooltip.current?.show(null);
     pendingFocus.current = false;
+    // A link naming a section opens it; one without (every link made before the rail) leaves the panel as it is.
+    if (h.view) openView(h.view);
     if (h.center && h.zoom !== undefined) {
       pendingFit.current = false;
       view.current = { center: h.center, zoom: h.zoom };
@@ -531,8 +602,9 @@ export default function App() {
     const pad = { top: 32, right: 32, bottom: 32, left: 32 };
     if (isNarrow()) {
       Object.assign(pad, { top: 24, right: 24, left: 24, bottom: 24 });
-      // The dock, not the sheet: the sheet may still be sliding in (a transform).
-      const sheet = s.querySelector(".dock");
+      // The dock, not the sheet: the sheet may still be sliding in (a transform). The open
+      // section's panel stands over the map too, from outside it.
+      const sheet = document.querySelector("#section-panel:not([hidden])") ?? s.querySelector(".dock");
       if (sheet) pad.bottom = Math.round(r.bottom - sheet.getBoundingClientRect().top) + 24;
     } else {
       const right = s.querySelector(".dock-right");
@@ -763,9 +835,10 @@ export default function App() {
       closeChecks();
       return;
     }
-    if (isSingle()) setSelection(null);
-    setDataOpen(false);
-    setCjOpen(false);
+    if (isSingle()) {
+      setSelection(null);
+      setSection(null);
+    }
     setExportOpen(false);
     setFigureOpen(false);
     setChecksOpen(true);
@@ -781,43 +854,59 @@ export default function App() {
   const hasSelection = selection !== null;
   useEffect(() => {
     if (hasSelection) lastOpened.current = "card";
-    // One sheet at a time on a narrow screen: a selection closes the data sheet.
+    // One sheet at a time on a narrow screen: a selection closes the open section.
     if (hasSelection && isSingle()) {
-      setDataOpen(false);
-      setCjOpen(false);
+      setSection(null);
       setExportOpen(false);
       setFigureOpen(false);
     }
   }, [hasSelection]);
 
-  function closeData() {
-    setDataOpen(false);
-    setSnap("half");
-    dataButton.current?.focus();
-  }
-
-  function toggleData() {
-    if (dataOpen) {
-      closeData();
-      return;
-    }
+  // --- the rail's sections -------------------------------------------------------------------
+  /** Open a section (one at a time; the rail moves focus to its heading). The small sheets over the
+   * map close; on a narrow screen the card too, and the sheet rises. */
+  function openSection(id: string) {
     setChecksOpen(false);
-    setCjOpen(false);
     setExportOpen(false);
     setFigureOpen(false);
     if (isSingle()) setSelection(null);
     if (isNarrow()) setSnap("full");
-    setDataOpen(true);
+    setSection(id);
   }
 
-  useEffect(() => {
-    if (dataOpen) dataTitle.current?.focus();
-  }, [dataOpen]);
+  /** Close the open section, leaving the map whole (the rail moves focus back to its item). */
+  function closeSection() {
+    setSection(null);
+    // The palette's action is done with (the sheet stays mounted, so it would not be dropped otherwise).
+    setCjStart(null);
+    setSnap("half");
+  }
 
-  /** The data sheet at a step (from the palette). */
-  function openData(step: DataStart["step"]) {
-    setDataStart({ step, n: Date.now() });
-    if (!dataOpen) toggleData();
+  function toggleSection(id: string) {
+    if (section === id) closeSection();
+    else openSection(id);
+  }
+
+  /** Show a tab (or a section, at the tab it was at), opening its section. A data tab starts that tab afresh. */
+  function openTab(tab: string) {
+    const sec = sectionOfTab(tab);
+    if (!sec) return;
+    const t = tab === sec.id ? tabOf(sec.id) : tab;
+    setTabs((ts) => ({ ...ts, [sec.id]: t }));
+    if (sec.id === "data") setDataStart({ step: t as DataTab, n: Date.now() });
+    if (section !== sec.id) openSection(sec.id);
+  }
+
+  /** A conjectures view, with an action there (from the palette or an address): the sheet picks the test. */
+  function openCj(start: Omit<CjStart, "n">) {
+    setCjStart({ ...start, n: Date.now() });
+    openTab(start.view);
+  }
+
+  /** What an address or the palette names (`view=`): a conjectures view through openCj, else a tab. Unknown: nothing. */
+  function openView(view: string) {
+    if (sectionOfTab(view)?.host === "cj") openCj({ view: view as View });
+    else openTab(view);
   }
 
   /** Draw a crosswalk's kinds (null: remove them), switching to its level. */
@@ -829,47 +918,16 @@ export default function App() {
     announce(k.legend ? `${k.legend.title} drawn on the map.` : `The kinds of crosswalk ${k.key} drawn on the map.`);
   }
 
-  function closeCj() {
-    setCjOpen(false);
-    setCjStart(null);
-    setSnap("half");
-    cjButton.current?.focus();
-  }
-
-  function toggleCj() {
-    if (cjOpen) {
-      closeCj();
-      return;
-    }
-    setChecksOpen(false);
-    setDataOpen(false);
-    setExportOpen(false);
-    setFigureOpen(false);
-    if (isSingle()) setSelection(null);
-    if (isNarrow()) setSnap("full");
-    setCjOpen(true);
-  }
-
-  useEffect(() => {
-    if (cjOpen) cjTitle.current?.focus();
-  }, [cjOpen]);
-
-  /** The conjectures sheet at a view, with an action there (from the palette). */
-  function openCj(start: Omit<CjStart, "n">) {
-    setCjStart({ ...start, n: Date.now() });
-    if (!cjOpen) toggleCj();
-  }
-
   function closeExport() {
     setExportOpen(false);
     setSnap("half");
-    cjButton.current?.focus();
+    // Back to where it is opened from: the log, under Test.
+    document.querySelector<HTMLElement>('.rail-item[data-section="test"]')?.focus();
   }
 
   function openExport() {
     setChecksOpen(false);
-    setDataOpen(false);
-    setCjOpen(false);
+    if (isSingle()) setSection(null);
     setFigureOpen(false);
     if (isSingle()) setSelection(null);
     if (isNarrow()) setSnap("full");
@@ -888,8 +946,7 @@ export default function App() {
 
   function openFigure() {
     setChecksOpen(false);
-    setDataOpen(false);
-    setCjOpen(false);
+    if (isSingle()) setSection(null);
     setExportOpen(false);
     if (isSingle()) setSelection(null);
     // On a phone the sheet stays low, so the map it draws is in sight.
@@ -900,33 +957,6 @@ export default function App() {
   useEffect(() => {
     if (figureOpen) figureTitle.current?.focus();
   }, [figureOpen]);
-
-  function closeCode() {
-    setCodeOpen(false);
-    setSnap("half");
-    codeButton.current?.focus();
-  }
-
-  /** The Code view (its title takes focus itself, once its module has loaded). */
-  function openCode() {
-    setChecksOpen(false);
-    setDataOpen(false);
-    setCjOpen(false);
-    setExportOpen(false);
-    setFigureOpen(false);
-    if (isSingle()) setSelection(null);
-    if (isNarrow()) setSnap("full");
-    setCodeOpen(true);
-  }
-
-  // One sheet on the left at a time: another opening closes the Code view (its tabs are kept).
-  useEffect(() => {
-    if (dataOpen || cjOpen || exportOpen || figureOpen || checksOpen) setCodeOpen(false);
-  }, [dataOpen, cjOpen, exportOpen, figureOpen, checksOpen]);
-  // The AI panel likewise (it closes the others itself when it opens).
-  useEffect(() => {
-    if (dataOpen || cjOpen || exportOpen || figureOpen || checksOpen || codeOpen) setAiOpen(false);
-  }, [dataOpen, cjOpen, exportOpen, figureOpen, checksOpen, codeOpen]);
 
   /** The address, which reopens this map, on the clipboard. */
   async function copyLink() {
@@ -1030,15 +1060,11 @@ export default function App() {
     if (e.key !== "Escape") return;
     // Esc in a search box (find, or choosing a unit for a key) belongs to the box.
     if (t?.closest(".find, .unit-pick")) return;
-    // The data sheet: an Esc inside it, or elsewhere while it is the only sheet open.
-    if (t?.closest("#data-panel") || (dataOpen && !selection && !checksOpen)) {
+    // The open section: an Esc inside it. Keys inside the editor never reach here (Code.tsx keeps
+    // them), so Esc in it is the editor's.
+    if (t?.closest("#section-panel")) {
       e.preventDefault();
-      closeData();
-      return;
-    }
-    if (t?.closest("#cj-panel") || (cjOpen && !selection && !checksOpen)) {
-      e.preventDefault();
-      closeCj();
+      closeSection();
       return;
     }
     if (t?.closest("#export-panel") || (exportOpen && !selection && !checksOpen)) {
@@ -1051,15 +1077,10 @@ export default function App() {
       closeFigure();
       return;
     }
-    if (t?.closest("#ai-panel") || (aiOpen && !selection && !checksOpen)) {
+    // Elsewhere, while it is the only thing open.
+    if (section && !selection && !checksOpen) {
       e.preventDefault();
-      setAiOpen(false);
-      return;
-    }
-    // Keys inside the editor never reach here (Code.tsx keeps them), so Esc in it is the editor's.
-    if (t?.closest("#code-panel") || (codeOpen && !selection && !checksOpen)) {
-      e.preventDefault();
-      closeCode();
+      closeSection();
       return;
     }
     let target: "card" | "checks" | null = null;
@@ -1386,6 +1407,59 @@ export default function App() {
       ];
     },
   };
+  // The rail's sections: each one's sheet and mark. Explore, Plan, Test and Paper share the
+  // conjectures sheet (host "cj"), which shows the one open, or the last one open while hidden.
+  if (section && sectionOfTab(section)?.host === "cj") lastCj.current = section;
+  const cjSection = lastCj.current;
+  const panels: Record<string, ReactNode> = {
+    data: (
+      <DataSheet levels={project.levels} names={names} datasets={data.datasets} datasetsError={data.datasetsError}
+        shown={data.drawn?.shown ?? null} size={sheetSize} onDatasets={data.load}
+        onShow={(k, c) => showLayer(k, c)} onClose={closeSection} announce={announce}
+        start={dataStart} kindsShown={kinds?.key ?? null} onKinds={showKinds} onTab={onDataTab}
+        onSelectUnit={(id, lv) => (lv === null ? goToCell(id) : goToUnit(id, lv))}
+        onFormula={(line, unit) => { setCodeLine({ line, unit }); openSection("code"); }} />
+    ),
+    cj: (
+      <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce}
+        section={cjSection} views={(SECTIONS.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
+        viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")}
+        mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds} />
+    ),
+    code: (
+      <Suspense fallback={<div className="sheet" aria-busy="true"><p className="visually-hidden">Loading the code view.</p><Skeleton rows={6} /></div>}>
+        <CodeSheet size={sheetSize} onClose={closeSection} announce={announce} onKept={data.load}
+          line={codeLine} onLineDone={() => setCodeLine(null)}
+          headExtra={
+            <button type="button" className="btn btn-small section-whole" onClick={() => setCodeWhole((w) => !w)}>
+              {codeWhole ? <><MapIcon size={15} aria-hidden="true" /> Show the map</> : <><Maximize2 size={15} aria-hidden="true" /> Whole width</>}
+            </button>
+          } />
+      </Suspense>
+    ),
+    ai: <AiPanel onClose={closeSection} announce={announce} onConnected={setAiOn} />,
+  };
+  const marks: Record<string, RailMark | null> = {
+    data: data.datasets?.some((d) => d.unresolved > 0 || d.failed) ? { kind: "dot", text: "a dataset has keys to decide or failed a check" } : null,
+    plan: blinded ? { kind: "lock", text: "outcomes blinded until the plan is sealed" } : null,
+    test: nTests > 0 ? { kind: "count", n: nTests, text: `${plural(nTests, "test")} in the log` } : null,
+    ai: aiOn ? { kind: "dot", text: "an AI is connected" } : null,
+  };
+  const sections: RailSection[] = SECTIONS.map((x) => ({ ...x, mark: marks[x.id], panel: panels[x.host ?? x.id] }));
+  // The palette's actions that belong to a section, listed under its name after its tabs.
+  const paletteMore: Record<string, PaletteItem[]> = !paletteOpen ? {} : {
+    data: [{ id: "do:lines", group: "Data", label: "Add lines", hint: "roads, rivers, rail: density, distance, buffers", icon: <Route size={15} />, run: () => openView("add") }],
+    test: [
+      { id: "do:every", group: "Test", label: "Run the test at every unit", hint: "the test shown, or the latest", icon: <Grid3x3 size={15} />, run: () => openCj({ view: "result", action: "every" }) },
+      residual
+        ? { id: "do:resid", group: "Test", label: "Remove the residual map", hint: `test #${residual.id}`, icon: <MapIcon size={15} />, run: () => mapResidual(null) }
+        : { id: "do:resid", group: "Test", label: "Residual map", hint: "of the test shown, or the latest", icon: <MapIcon size={15} />, run: () => openCj({ view: "result", action: "residual" }) },
+      { id: "do:rerun", group: "Test", label: "Re-run a JSON file", hint: "a specification, a list or an export", icon: <FileUp size={15} />, run: () => openCj({ view: "log", action: "rerun" }) },
+      { id: "do:log-csv", group: "Test", label: "Export the log as CSV", icon: <Download size={15} />, run: () => download(logExportUrl("csv")) },
+      { id: "do:log-md", group: "Test", label: "Export the log as Markdown", icon: <Download size={15} />, run: () => download(logExportUrl("md")) },
+      { id: "do:log-json", group: "Test", label: "Export the log as JSON", icon: <Download size={15} />, run: () => download(logExportUrl("json")) },
+    ],
+  };
   // What the palette offers (built only while it is open: a unit at every level is thousands).
   const paletteItems: PaletteItem[] = !paletteOpen ? [] : [
     ...project.levels.map((l) => ({
@@ -1393,34 +1467,21 @@ export default function App() {
       icon: <Layers size={15} />, run: () => switchLevel(l.level),
     })),
     { id: "level:hexagons", group: "Levels", label: "Hexagons", hint: count(project.grid.n_cells), icon: <Hexagon size={15} />, run: () => switchLevel("hexagons") },
-    { id: "do:data", group: "Actions", label: dataOpen ? "Close the data sheet" : "Add data", icon: <Plus size={15} />, run: toggleData },
-    { id: "do:cj", group: "Actions", label: cjOpen ? "Close the conjectures" : "Test a conjecture", icon: <Sigma size={15} />, run: toggleCj },
-    { id: "do:lines", group: "Actions", label: "Add lines", hint: "roads, rivers, rail: density, distance, buffers", icon: <Route size={15} />, run: () => openData("start") },
-    { id: "do:boundary", group: "Actions", label: "Boundary years", hint: "old boundaries, a crosswalk, a table bridged", icon: <History size={15} />, run: () => openData("boundary") },
-    { id: "do:export", group: "Actions", label: exportOpen ? "Close the export sheet" : "Export a replication package", icon: <Package size={15} />, run: () => (exportOpen ? closeExport() : openExport()) },
-    { id: "do:ai", group: "Actions", label: aiOpen ? "Close the AI panel" : "Connect an AI", hint: "optional; your own key", icon: <Bot size={15} />, run: () => { if (!aiOpen) { setChecksOpen(false); setDataOpen(false); setCjOpen(false); setExportOpen(false); setFigureOpen(false); setCodeOpen(false); } setAiOpen(!aiOpen); } },
+    ...SECTIONS.flatMap((x) => [
+      { id: `section:${x.id}`, group: x.label, label: section === x.id ? `Close ${x.label}` : x.label, hint: x.hint,
+        icon: <x.icon size={15} />, run: () => toggleSection(x.id) },
+      ...(x.tabs ?? []).map((t) => ({ id: `tab:${t.id}`, group: x.label, label: t.label, hint: t.hint, icon: <x.icon size={15} />, run: () => openView(t.id) })),
+      ...(paletteMore[x.id] ?? []),
+    ]),
     { id: "do:figure", group: "Maps", label: figureOpen ? "Close the figure sheet" : "Export the map as a figure", hint: "PNG at 300 dpi, SVG or PDF", icon: <ImageDown size={15} />, run: () => (figureOpen ? closeFigure() : openFigure()) },
-    { id: "do:link", group: "Maps", label: "Copy a link to this map", hint: "the level, view, selection and data", icon: <Link2 size={15} />, run: () => void copyLink() },
+    { id: "do:link", group: "Maps", label: "Copy a link to this map", hint: "the level, view, selection, data and open section", icon: <Link2 size={15} />, run: () => void copyLink() },
     ...(hasLayers ? [
       { id: "do:compare", group: "Maps", label: "Compare two columns", hint: modeWhy.compare ?? "tertiles of each, 3 × 3 classes", icon: <Blend size={15} />, run: () => showMode("compare") },
       { id: "do:composite", group: "Maps", label: "Composite of columns", hint: modeWhy.composite ?? "mean percentile rank", icon: <Blend size={15} />, run: () => showMode("composite") },
     ] : []),
-    { id: "do:code", group: "Actions", label: codeOpen ? "Close the code" : "Code", hint: "the project's files: edit, run, keep the variables a script makes", icon: <CodeXml size={15} />, run: () => (codeOpen ? closeCode() : openCode()) },
+    { id: "do:export", group: "Actions", label: exportOpen ? "Close the export sheet" : "Export a replication package", icon: <Package size={15} />, run: () => (exportOpen ? closeExport() : openExport()) },
     { id: "do:checks", group: "Actions", label: checksOpen ? "Close the frame checks" : "Frame checks", hint: summary.text, icon: <ListChecks size={15} />, run: toggleChecks },
     { id: "do:theme", group: "Actions", label: theme === "dark" ? "Use the light theme" : "Use the dark theme", icon: theme === "dark" ? <Sun size={15} /> : <Moon size={15} />, run: toggleTheme },
-    { id: "do:curve", group: "Conjectures", label: "Specification curve", hint: "of the test shown, or the latest", icon: <ChartSpline size={15} />, run: () => openCj({ view: "curve" }) },
-    { id: "do:every", group: "Conjectures", label: "Run the test at every unit", hint: "the test shown, or the latest", icon: <Grid3x3 size={15} />, run: () => openCj({ view: "result", action: "every" }) },
-    residual
-      ? { id: "do:resid", group: "Conjectures", label: "Remove the residual map", hint: `test #${residual.id}`, icon: <MapIcon size={15} />, run: () => mapResidual(null) }
-      : { id: "do:resid", group: "Conjectures", label: "Residual map", hint: "of the test shown, or the latest", icon: <MapIcon size={15} />, run: () => openCj({ view: "result", action: "residual" }) },
-    { id: "do:log-csv", group: "Conjectures", label: "Export the log as CSV", icon: <Download size={15} />, run: () => download(logExportUrl("csv")) },
-    { id: "do:log-md", group: "Conjectures", label: "Export the log as Markdown", icon: <Download size={15} />, run: () => download(logExportUrl("md")) },
-    { id: "do:log-json", group: "Conjectures", label: "Export the log as JSON", icon: <Download size={15} />, run: () => download(logExportUrl("json")) },
-    { id: "do:explore", group: "Conjectures", label: "Explore the data", hint: "a distribution, or two variables against each other; no test", icon: <ChartScatter size={15} />, run: () => openCj({ view: "explore" }) },
-    { id: "do:paper", group: "Conjectures", label: "Paper outputs", hint: "table, appendix, methods, numbers: LaTeX, Markdown, Word", icon: <FileText size={15} />, run: () => openCj({ view: "paper" }) },
-    { id: "do:plan", group: "Conjectures", label: "Pre-registration plan", hint: "draft, seal, run, deviations report, export for OSF", icon: <Lock size={15} />, run: () => openCj({ view: "plan" }) },
-    { id: "do:rounds", group: "Conjectures", label: "Referee rounds", hint: "requests, the tests that answer them, the response table", icon: <MessageSquare size={15} />, run: () => openCj({ view: "rounds" }) },
-    { id: "do:rerun", group: "Conjectures", label: "Re-run a JSON file", hint: "a specification, a list or an export", icon: <FileUp size={15} />, run: () => openCj({ view: "log", action: "rerun" }) },
     ...(data.datasets ?? []).filter((d) => d.layer).flatMap((d) => d.columns.map((c) => ({
       id: `col:${d.key}:${c.name}`, group: "Data on the map", label: columnTitle(c, c.name), hint: d.file,
       icon: <TableProperties size={15} />, run: () => showLayer(d.key, c.name),
@@ -1444,14 +1505,6 @@ export default function App() {
           </p>
         </div>
         <div className="actions">
-          <button ref={dataButton} type="button" className="data-open" aria-expanded={dataOpen} aria-controls="data-panel"
-            onClick={toggleData}><Plus size={16} aria-hidden="true" /><span className="data-open-text">Add data</span></button>
-          <button ref={cjButton} type="button" className="cj-open" aria-expanded={cjOpen} aria-controls="cj-panel"
-            aria-label="Conjectures" title="Test a conjecture, and the analysis log" onClick={toggleCj}>
-            <Sigma size={18} aria-hidden="true" /><span className="cj-open-text">Conjectures</span></button>
-          <button ref={codeButton} type="button" className="cj-open" aria-expanded={codeOpen} aria-controls="code-panel"
-            aria-label="Code" title="The project's code: edit, run, keep new variables" onClick={() => (codeOpen ? closeCode() : openCode())}>
-            <CodeXml size={18} aria-hidden="true" /><span className="cj-open-text">Code</span></button>
           <button ref={checksButton} type="button" className={`chip chip-${summary.worst?.toLowerCase() ?? "none"}`}
             aria-expanded={checksOpen} aria-controls="checks-panel" onClick={toggleChecks}
             title={summary.worst && summary.worst !== "pass" ? `${summary.text} (${summary.tally})` : undefined}>
@@ -1560,160 +1613,132 @@ export default function App() {
         </div>
       </div>
 
-      <main className="stage" ref={stage} data-waiting={waiting ? "true" : undefined}>
-        <MapView
-          handle={mapHandle}
-          project={project}
-          theme={theme}
-          level={drawLevel}
-          geometry={shownGeometry}
-          allGeometry={geometry}
-          context={contextGeometry}
-          grid={grid}
-          selection={mapSelection}
-          initialView={{ center: initial.center, zoom: initial.zoom }}
-          levelName={levelName}
-          cellLabel={cellLabel}
-          onHover={(h: HoverInfo | null) => tooltip.current?.show(h)}
-          onSelect={onMapSelect}
-          onView={(center, zoom) => {
-            view.current = { center, zoom };
-            if (!applyingAddress.current) writeAddress("replace");
-          }}
-          onBasemap={setBasemap}
-          onDrawn={setDrawn}
-          credit={boundaryCredit(project, provider)}
-          onFatal={setMapFatal}
-          prebuildHexagons={wantHexagons}
-          onTapZoom={() => announce("Zoomed in: several areas were under your finger. Tap again to choose one.")}
-          choropleth={choropleth}
-          hoverDetail={multiDrawn ? (id, lv) => (lv === multiDrawn.level ? multiHover(multiDrawn, id) : null) : undefined}
-        />
+      <div className="workspace" data-whole={section === "code" && codeWhole ? "" : undefined}>
+        <Rail sections={sections} open={section} onToggle={toggleSection} snap={snap} />
+        <main className="stage" ref={stage} data-waiting={waiting ? "true" : undefined}>
+          <MapView
+            handle={mapHandle}
+            project={project}
+            theme={theme}
+            level={drawLevel}
+            geometry={shownGeometry}
+            allGeometry={geometry}
+            context={contextGeometry}
+            grid={grid}
+            selection={mapSelection}
+            initialView={{ center: initial.center, zoom: initial.zoom }}
+            levelName={levelName}
+            cellLabel={cellLabel}
+            onHover={(h: HoverInfo | null) => tooltip.current?.show(h)}
+            onSelect={onMapSelect}
+            onView={(center, zoom) => {
+              view.current = { center, zoom };
+              if (!applyingAddress.current) writeAddress("replace");
+            }}
+            onBasemap={setBasemap}
+            onDrawn={setDrawn}
+            credit={boundaryCredit(project, provider)}
+            onFatal={setMapFatal}
+            prebuildHexagons={wantHexagons}
+            onTapZoom={() => announce("Zoomed in: several areas were under your finger. Tap again to choose one.")}
+            choropleth={choropleth}
+            hoverDetail={multiDrawn ? (id, lv) => (lv === multiDrawn.level ? multiHover(multiDrawn, id) : null) : undefined}
+          />
 
-        {kinds ? (
-          <KindsLegend kinds={kinds} onClear={() => showKinds(null)}
-            elsewhere={drawLevel !== kinds.level ? { levelName: kinds.levelName, onShow: () => switchLevel(kinds.level) } : null} />
-        ) : residual && residualMap ? (
-          <ResidualLegend id={residual.id} choropleth={residualMap} onClear={() => mapResidual(null)}
-            elsewhere={drawLevel !== residual.level
-              ? { levelName: levelName(residual.level).toLowerCase(), onShow: () => switchLevel(residual.level) } : null} />
-        ) : multiKey ? (
-          <MultiLegend datasets={data.datasets} mapKey={multiKey} drawn={multiDrawn} error={multi.error} onRetry={multi.retry}
-            onKey={(k) => showMode(k.mode as "compare" | "composite", k)} onClear={() => showLayer(null)}
-            elsewhere={multiDrawn && drawLevel !== multiDrawn.level
-              ? { levelName: levelName(multiDrawn.level).toLowerCase(), onShow: () => switchLevel(multiDrawn.level) } : null} />
-        ) : data.drawn?.classes && (
-          <Legend dataset={data.drawn.dataset} column={data.drawn.shown.column} classes={data.drawn.classes} onClear={() => showLayer(null)} onMethod={data.setMethod}
-            elsewhere={drawLevel !== data.drawn.dataset.level
-              ? { levelName: levelName(data.drawn.dataset.level).toLowerCase(), onShow: () => switchLevel(data.drawn!.dataset.level) } : null} />
-        )}
-
-        <Tooltip handle={tooltip} stage={stage} />
-
-        <div className="status-line">
-          {waiting && pillShown && <span className="pill pill-loading">Loading</span>}
-          {mapFatal && <span className="pill pill-error" role="alert">{mapFatal}</span>}
-          {SOFTWARE_GL && level === "hexagons" && (
-            <span className="pill pill-software">This browser draws the map in software, without the graphics
-              card, so the hexagons will be slow. Its chrome://gpu page shows why.</span>
+          {kinds ? (
+            <KindsLegend kinds={kinds} onClear={() => showKinds(null)}
+              elsewhere={drawLevel !== kinds.level ? { levelName: kinds.levelName, onShow: () => switchLevel(kinds.level) } : null} />
+          ) : residual && residualMap ? (
+            <ResidualLegend id={residual.id} choropleth={residualMap} onClear={() => mapResidual(null)}
+              elsewhere={drawLevel !== residual.level
+                ? { levelName: levelName(residual.level).toLowerCase(), onShow: () => switchLevel(residual.level) } : null} />
+          ) : multiKey ? (
+            <MultiLegend datasets={data.datasets} mapKey={multiKey} drawn={multiDrawn} error={multi.error} onRetry={multi.retry}
+              onKey={(k) => showMode(k.mode as "compare" | "composite", k)} onClear={() => showLayer(null)}
+              elsewhere={multiDrawn && drawLevel !== multiDrawn.level
+                ? { levelName: levelName(multiDrawn.level).toLowerCase(), onShow: () => switchLevel(multiDrawn.level) } : null} />
+          ) : data.drawn?.classes && (
+            <Legend dataset={data.drawn.dataset} column={data.drawn.shown.column} classes={data.drawn.classes} onClear={() => showLayer(null)} onMethod={data.setMethod}
+              elsewhere={drawLevel !== data.drawn.dataset.level
+                ? { levelName: levelName(data.drawn.dataset.level).toLowerCase(), onShow: () => switchLevel(data.drawn!.dataset.level) } : null} />
           )}
-          {levelError && (
-            <span className="pill pill-error">
-              The map could not load this level: {levelError}{" "}
-              <button type="button" className="btn btn-small" onClick={() => {
-                setGeometryErrors({});
-                setGridError(null);
-              }}>Try again</button>
-            </span>
+
+          <Tooltip handle={tooltip} stage={stage} />
+
+          <div className="status-line">
+            {waiting && pillShown && <span className="pill pill-loading">Loading</span>}
+            {mapFatal && <span className="pill pill-error" role="alert">{mapFatal}</span>}
+            {SOFTWARE_GL && level === "hexagons" && (
+              <span className="pill pill-software">This browser draws the map in software, without the graphics
+                card, so the hexagons will be slow. Its chrome://gpu page shows why.</span>
+            )}
+            {levelError && (
+              <span className="pill pill-error">
+                The map could not load this level: {levelError}{" "}
+                <button type="button" className="btn btn-small" onClick={() => {
+                  setGeometryErrors({});
+                  setGridError(null);
+                }}>Try again</button>
+              </span>
+            )}
+            {gridError && level !== "hexagons" && selection?.kind === "cell" && (
+              <span className="pill pill-error">
+                Hexagons unavailable: {gridError}{" "}
+                <button type="button" className="btn btn-small" onClick={() => setGridError(null)}>Try again</button>
+              </span>
+            )}
+            {data.layerError && (
+              <span className="pill pill-error">
+                The data could not be drawn: {data.layerError}{" "}
+                <button type="button" className="btn btn-small" onClick={data.load}>Try again</button>
+              </span>
+            )}
+            {basemap === "unavailable" && (
+              <span className="pill">Basemap unavailable: the frame is shown on a plain background.</span>
+            )}
+          </div>
+
+          {checksOpen && (
+            <div id="checks-panel" className={`dock dock-left${snapClass}`}>
+              <ChecksPanel rows={checks} error={checksError} studyArea={project.study_area}
+                level0Name={levelName(0)} facts={facts} boundaries={project.boundaries ?? null} titleRef={checksTitle} size={sheetSize}
+                onRetry={loadChecks} onClose={closeChecks} />
+            </div>
           )}
-          {gridError && level !== "hexagons" && selection?.kind === "cell" && (
-            <span className="pill pill-error">
-              Hexagons unavailable: {gridError}{" "}
-              <button type="button" className="btn btn-small" onClick={() => setGridError(null)}>Try again</button>
-            </span>
+
+          {exportOpen && (
+            <div id="export-panel" className={`dock dock-left${snapClass}`}>
+              <ExportSheet titleRef={exportTitle} size={sheetSize} onClose={closeExport} announce={announce} />
+            </div>
           )}
-          {data.layerError && (
-            <span className="pill pill-error">
-              The data could not be drawn: {data.layerError}{" "}
-              <button type="button" className="btn btn-small" onClick={data.load}>Try again</button>
-            </span>
+
+          {figureOpen && (
+            <div id="figure-panel" className={`dock dock-left${snapClass}`}>
+              <FigureSheet titleRef={figureTitle} size={sheetSize} onClose={closeFigure} announce={announce}
+                source={figureSource} hexagons={drawLevel === "hexagons"} />
+            </div>
           )}
-          {basemap === "unavailable" && (
-            <span className="pill">Basemap unavailable: the frame is shown on a plain background.</span>
+
+          {selection?.kind === "unit" && (
+            <div className={`dock dock-right${snapClass}`}>
+              <UnitCardView card={card && card.unit.unit_id === selection.id && card.unit.level === selection.level ? card : null}
+                loading={cardLoading} error={cardError} titleRef={cardTitle} size={sheetSize} levelName={recordedLevelName}
+                onRetry={() => setCardAttempt((n) => n + 1)} onPick={goToUnit} onClose={closeCard}
+                extra={multiKey
+                  ? (multiDrawn && selection.level === multiDrawn.level ? <MultiValue m={multiDrawn} id={selection.id} /> : undefined)
+                  : data.drawn?.values && selection.level === data.drawn.dataset.level
+                    ? <DataValue dataset={data.drawn.dataset} column={data.drawn.shown.column} value={data.drawn.values[selection.id]} />
+                    : undefined} />
+            </div>
           )}
-        </div>
-
-        {checksOpen && (
-          <div id="checks-panel" className={`dock dock-left${snapClass}`}>
-            <ChecksPanel rows={checks} error={checksError} studyArea={project.study_area}
-              level0Name={levelName(0)} facts={facts} boundaries={project.boundaries ?? null} titleRef={checksTitle} size={sheetSize}
-              onRetry={loadChecks} onClose={closeChecks} />
-          </div>
-        )}
-
-        {dataOpen && (
-          <div id="data-panel" className={`dock dock-left${snapClass}`}>
-            <DataSheet levels={project.levels} names={names} datasets={data.datasets} datasetsError={data.datasetsError}
-              shown={data.drawn?.shown ?? null} titleRef={dataTitle} size={sheetSize} onDatasets={data.load}
-              onShow={(k, c) => showLayer(k, c)} onClose={closeData} announce={announce}
-              start={dataStart} kindsShown={kinds?.key ?? null} onKinds={showKinds}
-              onSelectUnit={(id, lv) => (lv === null ? goToCell(id) : goToUnit(id, lv))}
-              onFormula={(line, unit) => { setCodeLine({ line, unit }); openCode(); }} />
-          </div>
-        )}
-
-        {cjOpen && (
-          <div id="cj-panel" className={`dock dock-left dock-cj${snapClass}`}>
-            <ConjectureSheet titleRef={cjTitle} size={sheetSize} onClose={closeCj} announce={announce}
-              mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} start={cjStart} onExplored={showExplored} onKinds={showKinds} />
-          </div>
-        )}
-
-        {exportOpen && (
-          <div id="export-panel" className={`dock dock-left${snapClass}`}>
-            <ExportSheet titleRef={exportTitle} size={sheetSize} onClose={closeExport} announce={announce} />
-          </div>
-        )}
-
-        {aiOpen && (
-          <div id="ai-panel" className={`dock dock-left${snapClass}`}><AiPanel onClose={() => setAiOpen(false)} announce={announce} /></div>
-        )}
-
-        {figureOpen && (
-          <div id="figure-panel" className={`dock dock-left${snapClass}`}>
-            <FigureSheet titleRef={figureTitle} size={sheetSize} onClose={closeFigure} announce={announce}
-              source={figureSource} hexagons={drawLevel === "hexagons"} />
-          </div>
-        )}
-
-        {codeOpen && (
-          <div id="code-panel" className={`dock dock-left dock-code${snapClass}`}>
-            <Suspense fallback={<div className="sheet" aria-busy="true"><p className="visually-hidden">Loading the code view.</p><Skeleton rows={6} /></div>}>
-              <CodeSheet size={sheetSize} onClose={closeCode} announce={announce} onKept={data.load}
-                line={codeLine} onLineDone={() => setCodeLine(null)} />
-            </Suspense>
-          </div>
-        )}
-
-        {selection?.kind === "unit" && (
-          <div className={`dock dock-right${snapClass}`}>
-            <UnitCardView card={card && card.unit.unit_id === selection.id && card.unit.level === selection.level ? card : null}
-              loading={cardLoading} error={cardError} titleRef={cardTitle} size={sheetSize} levelName={recordedLevelName}
-              onRetry={() => setCardAttempt((n) => n + 1)} onPick={goToUnit} onClose={closeCard}
-              extra={multiKey
-                ? (multiDrawn && selection.level === multiDrawn.level ? <MultiValue m={multiDrawn} id={selection.id} /> : undefined)
-                : data.drawn?.values && selection.level === data.drawn.dataset.level
-                  ? <DataValue dataset={data.drawn.dataset} column={data.drawn.shown.column} value={data.drawn.values[selection.id]} />
-                  : undefined} />
-          </div>
-        )}
-        {selection?.kind === "cell" && cellCard && (
-          <div className={`dock dock-right${snapClass}`}>
-            <CellCardView id={selection.id} res={project.grid.h3_res} units={cellCard.units} nearest={cellCard.nearest} loading={cellCard.loading}
-              titleRef={cardTitle} size={sheetSize} onPick={goToUnit} onClose={closeCard} />
-          </div>
-        )}
-      </main>
+          {selection?.kind === "cell" && cellCard && (
+            <div className={`dock dock-right${snapClass}`}>
+              <CellCardView id={selection.id} res={project.grid.h3_res} units={cellCard.units} nearest={cellCard.nearest} loading={cellCard.loading}
+                titleRef={cardTitle} size={sheetSize} onPick={goToUnit} onClose={closeCard} />
+            </div>
+          )}
+        </main>
+      </div>
 
       <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{said}</p>
       <Toasts />

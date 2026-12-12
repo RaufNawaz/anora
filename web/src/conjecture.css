@@ -1,13 +1,6 @@
 /* "Test a conjecture": the sheet, the form, the result, the log (Conjecture.tsx, ResultCard.tsx,
    Log.tsx). Colours and type from tokens.css only. */
 
-/* The header's "Conjectures" takes the controls' look (app.css); verify.cjs and verify_data.cjs
-   address .chip, .data-open and .actions .icon-btn alone, so this is none of them. */
-.cj-open svg { display: none; }
-
-/* Wider than the other sheets: the estimates are a table of nine columns. */
-.dock-left.dock-cj { width: min(720px, calc(60% - 30px)); }
-
 /* The views and the languages: segmented, like the level switcher, the pressed one raised. */
 .cj-views, .cj-langs {
   display: inline-flex;
@@ -38,6 +31,8 @@
 .cj-view:disabled { opacity: 0.5; cursor: not-allowed; }
 .cj-view:focus-visible { position: relative; z-index: 2; }
 .cj-view .num { margin-left: 2px; color: var(--text-muted); }
+/* Why a tab cannot be used yet, in words beside the tabs. */
+.cj-why { margin-top: 6px; }
 /* A view's content arrives in place of the last one's. */
 .cj-pane { animation: view-in var(--dur-2) var(--ease-out); }
 @keyframes view-in { from { opacity: 0; transform: translateY(4px); } }
@@ -281,13 +276,8 @@
 }
 
 @media (max-width: 719px) {
-  /* The bottom sheet, full width like the others (app.css), not the desktop's wide column. */
-  .dock-left.dock-cj { width: auto; }
-  .cj-open { padding: 0 10px; width: var(--control-h); }
-  .cj-open svg { display: block; }
-  .cj-open-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .cj-view { min-height: 44px; flex: 0 0 auto; padding: 2px 10px; }
-  /* Eight views: one row that scrolls sideways, not three rows of buttons. */
+  /* A section's views: one row that scrolls sideways, not rows of buttons. */
   .cj-views { display: flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .cj-log-actions .link { min-height: 44px; }
 }

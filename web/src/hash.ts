@@ -5,6 +5,8 @@
 //   #level=2&...&mode=compare&cols=pop:density,pop:wells  compare two (or mode=composite, 2 or more)
 //   layer=none: nothing drawn. With none of layer, mode, cols the map keeps what it shows (an
 //   address written before these fields existed, or a link to a place).
+//   #level=2&...&view=log                                the open section's tab (Rail.tsx, App's
+//   sections); without it no section is opened (every address written before the rail).
 //
 // Deliberate navigation (a level change, a selection) adds a history entry with pushState, so
 // Back and Forward step through it; panning and zooming only rewrite the current entry with
@@ -21,6 +23,8 @@ export interface HashState {
   cell?: string;
   /** What the map draws: one column, two compared, or a composite; null: nothing. */
   map?: MapKey | null;
+  /** The open section's tab, or the section where it has no tabs (App checks it is one). */
+  view?: string;
 }
 
 export type Col = { key: string; column: string };
@@ -90,6 +94,8 @@ export function parseHash(raw: string): HashState {
     if (one?.length === 1) out.map = { mode: "one", cols: [one[0]!] };
   } else if (mode === "compare" && cols?.length === 2) out.map = { mode, cols: [cols[0]!, cols[1]!] };
   else if (mode === "composite" && cols && cols.length >= 2) out.map = { mode, cols };
+  const view = p.get("view");
+  if (view && /^[a-z]+$/.test(view)) out.view = view;
   return out;
 }
 
@@ -107,6 +113,7 @@ export function formatHash(s: HashState): string {
   if (s.unit) parts.push(`unit=${encodeURIComponent(s.unit)}`);
   if (s.cell) parts.push(`cell=${encodeURIComponent(s.cell)}`);
   if (s.map !== undefined) parts.push(formatMap(s.map));
+  if (s.view) parts.push(`view=${s.view}`);
   return parts.length ? `#${parts.join("&")}` : "";
 }
 

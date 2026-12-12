@@ -6,11 +6,11 @@
 // The owner's rules: the expected sign of every explanatory variable is chosen before the run and
 // restated above the result; every run is logged and counted in Benjamini-Hochberg; results are
 // worded as associations, never otherwise.
-import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type Spec, type SpecVar, type Tools, type TestId, type Variables } from "./api";
 import { CurveView } from "./Curve";
-import { capitalise, count } from "./format";
+import { capitalise, count, plural } from "./format";
 import Log from "./Log";
 import PaperView from "./Paper";
 import PlanView, { addToPlan } from "./Plan";
@@ -25,7 +25,7 @@ import "./conjecture.css";
 
 export type View = "explore" | "test" | "result" | "curve" | "log" | "paper" | "plan" | "rounds";
 
-/** What the command palette asks of the sheet: a view, and an action there; `n` makes each new. */
+/** What the command palette or an address asks of the sheet: a view, and an action there; `n` makes each new. */
 export interface CjStart { view: View; action?: "every" | "residual" | "rerun"; n: number }
 
 const SIGNS: { value: Sign; text: string }[] = [
@@ -69,10 +69,20 @@ function specOf(s: Spec): Spec {
   };
 }
 
-/** The conjectures sheet: its views (explore, form, result, curve, log, paper, plan, rounds) over GET /api/variables, /api/analyses and /api/tools. */
+/** Each view's tab, where its section has more than one. */
+const TAB_TEXT: Partial<Record<View, string>> = { test: "New test", result: "Result", curve: "Curve", log: "Log", paper: "Paper outputs", rounds: "Referee rounds" };
+
+/** The conjectures sheet, shared by four of the rail's sections (Explore, Plan, Test, Paper): their views over GET
+ * /api/variables, /api/analyses and /api/tools, read once. Which section and view are shown is App's; each section's
+ * pane is kept once shown, hidden while another section is open, so its state (the plan's draft, Explore's choices)
+ * outlives the switch. */
 export function ConjectureSheet(props: {
-  titleRef: Ref<HTMLHeadingElement>;
   size?: SheetSize;
+  /** The section shown, its tabs, and the view each section is at (App's). */
+  section: string;
+  views: View[];
+  viewOf: (section: string) => View;
+  onView: (v: View) => void;
   onClose: () => void;
   announce: (text: string) => void;
   /** The test whose residuals are on the map, and drawing or removing them (App). */
@@ -83,8 +93,15 @@ export function ConjectureSheet(props: {
   /** Draw the Explore view's variables on the map (App). */
   onExplored?: (cols: Col[], level: LevelKey) => void;
   onKinds?: (k: KindsMap) => void;
+  /** The log as read, each time (the rail's count of tests). */
+  onLog?: (log: Analyses) => void;
+  /** Open the Data section (where a section with no data sends the reader). */
+  onData?: () => void;
 }) {
-  const [view, setView] = useState<View>(props.start?.view ?? "test");
+  const view = props.viewOf(props.section);
+  // Sections shown so far: each keeps its pane.
+  const [seen, setSeen] = useState<string[]>([]);
+  if (!seen.includes(props.section)) setSeen([...seen, props.section]);
   const [vars, setVars] = useState<Variables | null>(null);
   const [varsError, setVarsError] = useState<string | null>(null);
   const [log, setLog] = useState<Analyses | null>(null);
@@ -101,7 +118,10 @@ export function ConjectureSheet(props: {
   };
   const loadLog = () => {
     setLogError(null);
-    return api.analyses().then(setLog).catch((e) => setLogError(message(e)));
+    return api.analyses().then((l) => {
+      setLog(l);
+      props.onLog?.(l);
+    }).catch((e) => setLogError(message(e)));
   };
   useEffect(() => {
     loadVars();
@@ -116,7 +136,7 @@ export function ConjectureSheet(props: {
     if (b && row) row.scrollTo?.({ left: row.scrollLeft + b.getBoundingClientRect().left - row.getBoundingClientRect().left - 24 });
   }, [view, shown]);
 
-  // A request from the palette: its view, on the test shown (else the latest that ran), and its action.
+  // A request from the palette or an address (App has opened its view): the test shown, else the latest that ran, and its action.
   const start = props.start;
   useEffect(() => {
     if (!start || !log) return;
@@ -125,7 +145,6 @@ export function ConjectureSheet(props: {
       if (last) setShown(last.id);
     }
     setFresh(null);
-    setView(start.view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start?.n, !log]);
   const action = start?.action === "every" || start?.action === "residual" ? { kind: start.action, n: start.n } : undefined;
@@ -135,70 +154,89 @@ export function ConjectureSheet(props: {
   const title = view === "explore" ? "Explore the data" : view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : view === "curve" ? "Specification curve"
     : view === "paper" ? "Paper outputs" : view === "plan" ? "Pre-registration" : view === "rounds" ? "Referee rounds"
     : entry ? `Test #${entry.id}` : "Result";
-  const kicker = log ? `Conjectures: ${count(log.n)} in the log` : "Conjectures";
+  const kicker = log ? `The analysis log: ${plural(log.n, "test")}` : "The analysis log";
 
   function open(id: TestId) {
     setShown(id);
-    setView("result");
+    props.onView("result");
   }
   function go(v: View) {
     setFresh(null);
-    setView(v);
+    props.onView(v);
   }
+  // A tab that cannot be used yet says why, in words beside the tabs.
+  const why: Partial<Record<View, string>> = !log ? {} : {
+    result: entry ? undefined : log.n ? "open a test from the Log" : "run a test first",
+    curve: ran ? undefined : log.n ? "open a test that ran from the Log" : "run a test first",
+  };
+  const whyShown = props.views.filter((v) => why[v]);
+  const noData = vars !== null && vars.variables.length === 0;
+
+  /** One view's content. */
+  const pane = (v: View) => (
+    <div key={v === "result" || v === "curve" ? `${v}-${shown}` : v} className="cj-pane">
+      {(v === "explore" || v === "test") && noData && (
+        <p className="note cj-empty">No dataset yet. Add one in{" "}
+          <button type="button" className="link" onClick={props.onData}>Data</button>.</p>
+      )}
+      {v === "explore" && !noData && (varsError
+        ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
+        : !vars ? <Skeleton rows={5} /> : <ExploreView vars={vars} announce={props.announce} onMap={props.onExplored} onKinds={props.onKinds} />)}
+      {v === "test" && !noData && (varsError
+        ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
+        : !vars ? <><p className="visually-hidden">Reading the project's variables.</p><Skeleton rows={5} /></>
+          : <ConjectureForm vars={vars} announce={props.announce}
+            onRan={(id) => {
+              setFresh(id);
+              void loadLog().then(() => open(id));
+            }} />)}
+      {v === "result" && entry && vars && log && (
+        <ResultCard entry={entry} vars={vars} m={log.m} others={log.entries} tools={tools} fresh={fresh === entry.id}
+          announce={props.announce} onChanged={() => void loadLog()} onOpen={(id) => { setFresh(null); open(id); }}
+          mapped={props.mapped} onMap={props.onMap} onKinds={props.onKinds} action={action} />
+      )}
+      {v === "result" && !entry && (log ? <p className="note">Result: {why.result}.</p> : <Skeleton rows={4} />)}
+      {v === "curve" && (ran && vars ? <CurveView entry={ran} vars={vars} announce={props.announce} />
+        : log ? <p className="note">Run a test first: the curve re-estimates a test that ran.</p> : <Skeleton rows={4} />)}
+      {v === "log" && (logError
+        ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
+        : !log ? <><p className="visually-hidden">Reading the log.</p><Skeleton rows={4} /></>
+          : <Log log={log} vars={vars} announce={props.announce} onOpen={(id) => { setFresh(null); open(id); }} onChanged={() => void loadLog()}
+            onExport={props.onExport} rerun={start?.action === "rerun" ? start.n : undefined} />)}
+      {v === "paper" && (logError
+        ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
+        : !log ? <Skeleton rows={4} /> : <PaperView log={log} announce={props.announce} />)}
+      {v === "plan" && (logError
+        ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
+        : !log ? <Skeleton rows={4} /> : <PlanView log={log} vars={vars} announce={props.announce} onChanged={() => void loadLog()} />)}
+      {v === "rounds" && (logError
+        ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
+        : !log ? <Skeleton rows={4} /> : <RoundsView log={log} announce={props.announce} />)}
+    </div>
+  );
 
   return (
     <Sheet className="cj-sheet" labelledBy="cj-title" busy={!vars && !varsError} size={props.size}
-      head={<SheetHead kicker={kicker} title={title} titleId="cj-title" titleRef={props.titleRef}
-        closeLabel="Close the conjectures sheet" onClose={props.onClose} size={props.size} what="conjectures sheet"
-        extra={
-          <div className="cj-views" role="group" aria-label="Show">
-            <button type="button" className="cj-view" aria-pressed={view === "explore"} onClick={() => go("explore")}>Explore</button>
-            <button type="button" className="cj-view" aria-pressed={view === "test"} onClick={() => go("test")}>Test</button>
-            <button type="button" className="cj-view" aria-pressed={view === "result"} disabled={!entry} onClick={() => go("result")}>
-              Result{entry ? ` #${entry.id}` : ""}</button>
-            <button type="button" className="cj-view" aria-pressed={view === "curve"} disabled={!ran} onClick={() => go("curve")}>Curve</button>
-            <button type="button" className="cj-view" aria-pressed={view === "log"} onClick={() => go("log")}>
-              Log <span className="num">{log ? count(log.n) : ""}</span></button>
-            <button type="button" className="cj-view" aria-pressed={view === "paper"} onClick={() => go("paper")}>Paper</button>
-            <button type="button" className="cj-view" aria-pressed={view === "plan"} onClick={() => go("plan")}>Plan</button>
-            <button type="button" className="cj-view" aria-pressed={view === "rounds"} onClick={() => go("rounds")}>Rounds</button>
-          </div>
-        } />}>
+      head={<SheetHead kicker={kicker} title={title} titleId="cj-title"
+        closeLabel="Close this section" onClose={props.onClose} size={props.size} what="panel"
+        extra={props.views.length > 1 && (
+          <>
+            <div className="cj-views" role="group" aria-label="Show">
+              {props.views.map((v) => (
+                <button key={v} type="button" className="cj-view" aria-pressed={view === v} disabled={!!why[v]}
+                  aria-describedby={why[v] ? "cj-why" : undefined} onClick={() => go(v)}>
+                  {TAB_TEXT[v] ?? v}{v === "result" && entry ? ` #${entry.id}` : ""}
+                  {v === "log" && <> <span className="num">{log ? count(log.n) : ""}</span></>}
+                </button>
+              ))}
+            </div>
+            {whyShown.length > 0 && (
+              <p id="cj-why" className="note cj-why">{whyShown.map((v) => `${TAB_TEXT[v]}: ${why[v]}.`).join(" ")}</p>
+            )}
+          </>
+        )} />}>
       <div ref={body}>
-        <div key={view === "result" || view === "curve" ? `${view}-${shown}` : view} className="cj-pane">
-          {view === "explore" && (varsError
-            ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
-            : !vars ? <Skeleton rows={5} /> : <ExploreView vars={vars} announce={props.announce} onMap={props.onExplored} onKinds={props.onKinds} />)}
-          {view === "test" && (varsError
-            ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
-            : !vars ? <><p className="visually-hidden">Reading the project's variables.</p><Skeleton rows={5} /></>
-              : <ConjectureForm vars={vars} announce={props.announce}
-                onRan={(id) => {
-                  setFresh(id);
-                  void loadLog().then(() => open(id));
-                }} />)}
-          {view === "result" && entry && vars && log && (
-            <ResultCard entry={entry} vars={vars} m={log.m} others={log.entries} tools={tools} fresh={fresh === entry.id}
-              announce={props.announce} onChanged={() => void loadLog()} onOpen={(id) => { setFresh(null); open(id); }}
-              mapped={props.mapped} onMap={props.onMap} onKinds={props.onKinds} action={action} />
-          )}
-          {view === "curve" && (ran && vars ? <CurveView entry={ran} vars={vars} announce={props.announce} />
-            : log ? <p className="note">Run a test first: the curve re-estimates a test that ran.</p> : <Skeleton rows={4} />)}
-          {view === "log" && (logError
-            ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
-            : !log ? <><p className="visually-hidden">Reading the log.</p><Skeleton rows={4} /></>
-              : <Log log={log} vars={vars} announce={props.announce} onOpen={(id) => { setFresh(null); open(id); }} onChanged={() => void loadLog()}
-                onExport={props.onExport} rerun={start?.action === "rerun" ? start.n : undefined} />)}
-          {view === "paper" && (logError
-            ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
-            : !log ? <Skeleton rows={4} /> : <PaperView log={log} announce={props.announce} />)}
-          {view === "plan" && (logError
-            ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
-            : !log ? <Skeleton rows={4} /> : <PlanView log={log} vars={vars} announce={props.announce} onChanged={() => void loadLog()} />)}
-          {view === "rounds" && (logError
-            ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
-            : !log ? <Skeleton rows={4} /> : <RoundsView log={log} announce={props.announce} />)}
-        </div>
+        {seen.map((s) => <div key={s} hidden={s !== props.section}>{pane(props.viewOf(s))}</div>)}
       </div>
     </Sheet>
   );
@@ -367,7 +405,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
         {spec.unit === "hex" && <p className="note">Hexagon-level tests take minutes: every check runs on every hexagon.</p>}
       </div>
 
-      {!here.length && <p className="note cj-empty">No variable has values at this level. Add data with “Add data”
+      {!here.length && <p className="note cj-empty">No variable has values at this level. Add data in Data
         (a dataset imported at this level, or below it for the hexagons) and come back.</p>}
 
       <fieldset className="field">

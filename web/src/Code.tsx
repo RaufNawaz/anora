@@ -115,6 +115,8 @@ export default function CodeSheet(props: CodeSlots & {
   /** A line written by the formula box in the Data sheet, for a file working on `unit`, until inserted or dismissed. */
   line?: { line: string; unit: string } | null;
   onLineDone?: () => void;
+  /** Under the title: the rail's whole-width button (App). */
+  headExtra?: ReactNode;
 }) {
   const renderFormula = props.renderFormula ?? ((p) => <FormulaBox {...p} />);
   const renderPreview = props.renderPreview ?? ((text: string) => <NotesPreview text={text} />);
@@ -443,7 +445,7 @@ export default function CodeSheet(props: CodeSlots & {
   return (
     <Sheet className="code-sheet" labelledBy="code-title" busy={(!st && !loadError) || running} size={props.size}
       head={<SheetHead kicker={st?.language ? `The project's code, in ${LANGUAGE_NAME[st.language]}` : "The project's code"} title="Code"
-        titleId="code-title" titleRef={titleRef} closeLabel="Close the code" onClose={props.onClose} size={props.size} what="code" />}>
+        titleId="code-title" titleRef={titleRef} closeLabel="Close the code" onClose={props.onClose} size={props.size} what="code" extra={props.headExtra} />}>
       {loadError && <Failure text={`The project's files could not be read: ${loadError}`} onRetry={load} />}
       {st && st.language === null && (
         <section className="code-choose" aria-labelledby="code-choose-title">

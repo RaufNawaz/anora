@@ -27,7 +27,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* --- the button pair and the controls ------------------------------------------------------ */
 
 /* Every control: an opaque fill, a 3:1 edge, a quiet hover, a 1px press; the focus ring instant. */
-.btn, .chip, .icon-btn, .data-open, .cj-open, .palette-open {
+.btn, .chip, .icon-btn, .palette-open {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -47,8 +47,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out),
     color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
 }
-.btn:hover, .chip:hover, .icon-btn:hover, .data-open:hover, .cj-open:hover, .palette-open:hover { background: var(--surface-hover); border-color: var(--text-muted); }
-.btn:active:not(:disabled), .chip:active, .icon-btn:active, .data-open:active, .cj-open:active, .palette-open:active { transform: translateY(1px); transition-duration: 60ms; }
+.btn:hover, .chip:hover, .icon-btn:hover, .palette-open:hover { background: var(--surface-hover); border-color: var(--text-muted); }
+.btn:active:not(:disabled), .chip:active, .icon-btn:active, .palette-open:active { transform: translateY(1px); transition-duration: 60ms; }
 .btn-small { min-height: 28px; padding: 0 10px; }
 .btn svg, .chip svg { flex: none; }
 
@@ -164,7 +164,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* The checks: a pill, with its verdict's mark. */
 .chip { border-radius: var(--radius-pill); padding: 0 12px 0 10px; font-size: var(--fs-sm); }
-.chip[aria-expanded="true"], .data-open[aria-expanded="true"], .cj-open[aria-expanded="true"] {
+.chip[aria-expanded="true"] {
   border-color: var(--text);
   background: var(--surface-hover);
 }
@@ -487,8 +487,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   pointer-events: none;
 }
 /* Each sheet takes at most half the stage, so the two never overlap. (Both are open together
-   only from 1024 px up; below that, opening one closes the other: App.tsx.) */
-.dock-right { right: var(--inset); width: min(380px, calc(50% - 30px)); --from-x: 14px; }
+   only from 1024 px up; below that, opening one closes the other: App.tsx.) The card keeps a
+   readable 300 px where a docked section has left the map narrow (Rail.tsx), at the cost of that rule. */
+.dock-right { right: var(--inset); width: max(min(380px, calc(50% - 30px)), min(300px, calc(100% - 2 * var(--inset)))); --from-x: 14px; }
 .dock-left { left: var(--inset); width: min(420px, calc(50% - 30px)); --from-x: -14px; }
 
 /* A sheet: its head stays put and its body scrolls. It slides in from its own edge and fades
@@ -998,9 +999,6 @@ ul.measured li + li { margin-top: 2px; }
   .maplibregl-ctrl-attrib-inner { white-space: normal; }
   .maplibregl-map:has(.maplibregl-compact-show) .maplibregl-ctrl-bottom-right { bottom: 62px; }
   .toasts { bottom: auto; top: 12px; }
-  /* The header's buttons as icons, so the checks' verdict keeps its room. */
-  .data-open { padding: 0; width: var(--control-h); }
-  .data-open-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 
 /* A touchscreen laptop: the primary pointer is the touchpad, but a finger may tap. */
@@ -1095,4 +1093,4 @@ ul.measured li + li { margin-top: 2px; }
 
 /* Light on dark reads heavier: a touch less weight at night. */
 :root[data-theme="dark"] body { font-weight: 380; }
-:root[data-theme="dark"] :is(.btn, .chip, .icon-btn, .data-open, .cj-open, .palette-open, .level-btn, .cj-view) { font-weight: 460; }
+:root[data-theme="dark"] :is(.btn, .chip, .icon-btn, .palette-open, .level-btn, .cj-view) { font-weight: 460; }

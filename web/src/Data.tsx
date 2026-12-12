@@ -8,7 +8,7 @@
 // always shown and can be left out on purpose or confirmed to a chosen unit; a dataset with
 // unresolved keys writes no layer; nothing here says what the values mean.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
-import { Download, History, Sigma, Upload } from "lucide-react";
+import { Download, Sigma, Upload } from "lucide-react";
 import { BrowseTable } from "./Browse";
 import { codeApi, type CodeState } from "./codeApi";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
@@ -291,10 +291,22 @@ type Step =
   | { kind: "match"; key: string; level: number; table: MatchTable; origin: Map<string, Group>; units?: UnitOption[] }
   | { kind: "imported"; key: string; table: MatchTable }
   /** dataset null: every variable at the level (Browse all variables). */
-  | { kind: "browse"; dataset: string | null; level: number | null };
+  | { kind: "browse"; dataset: string | null; level: number | null }
+  /** Choose a file to add (the drop). */
+  | { kind: "add" };
 
-/** What the command palette asks of the data sheet; `n` makes each new. */
-export interface DataStart { step: "start" | "boundary"; n: number }
+/** The data sheet's tabs: the datasets (and Browse), adding a file, boundary years; also their address (`view=`). */
+export type DataTab = "datasets" | "add" | "boundary";
+
+/** What the rail, the palette or an address asks of the data sheet: a tab; `n` makes each new. */
+export interface DataStart { step: DataTab; n: number }
+
+const DATA_TABS: { tab: DataTab; text: string }[] = [
+  { tab: "datasets", text: "Datasets" }, { tab: "add", text: "Add data" }, { tab: "boundary", text: "Boundary years" },
+];
+
+/** A tab's first step. */
+const stepOf = (t: DataTab | undefined): Step => (t === "boundary" ? { kind: "boundary", preview: null } : t === "add" ? { kind: "add" } : { kind: "start" });
 
 /** Only a table's matches can be reviewed from its pinned file (lines have none; a bridged
  * table's are matched again from Boundary years). */
@@ -395,7 +407,7 @@ export function DataSheet(props: {
   datasets: Dataset[] | null;
   datasetsError: string | null;
   shown: { key: string; column: string } | null;
-  titleRef: Ref<HTMLHeadingElement>;
+  titleRef?: Ref<HTMLHeadingElement>;
   size?: SheetSize;
   onDatasets: () => void;
   onShow: (key: string, column: string) => void;
@@ -409,12 +421,17 @@ export function DataSheet(props: {
   onSelectUnit?: (unitId: string, level: number | null) => void;
   /** The formula box's line, handed to the Code view (App) for a file working on unit. */
   onFormula?: (line: string, unit: string) => void;
+  /** The tab shown, each time it changes (App writes it in the address). */
+  onTab?: (tab: DataTab) => void;
 }) {
-  const [step, setStep] = useState<Step>(props.start?.step === "boundary" ? { kind: "boundary", preview: null } : { kind: "start" });
+  const [step, setStep] = useState<Step>(stepOf(props.start?.step));
   useEffect(() => {
-    if (props.start) setStep(props.start.step === "boundary" ? { kind: "boundary", preview: null } : { kind: "start" });
+    if (props.start) setStep(stepOf(props.start.step));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.start?.n]);
+  const tab: DataTab = step.kind === "start" || step.kind === "browse" ? "datasets" : step.kind === "boundary" ? "boundary" : "add";
+  const onTab = props.onTab;
+  useEffect(() => onTab?.(tab), [tab, onTab]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -494,7 +511,10 @@ export function DataSheet(props: {
 
   let title = "Data";
   let kicker = props.datasets ? plural(props.datasets.length, "dataset") : "Datasets";
-  if (step.kind === "preview") {
+  if (step.kind === "add") {
+    title = "Add data";
+    kicker = "Add data: a file";
+  } else if (step.kind === "preview") {
     title = step.preview.filename;
     kicker = "Add data: choose how to match";
   } else if (step.kind === "lines") {
@@ -517,12 +537,23 @@ export function DataSheet(props: {
   return (
     <Sheet className="data-sheet" labelledBy="data-title" busy={!!busy} size={props.size}
       head={<SheetHead kicker={kicker} title={title} titleId="data-title" titleRef={props.titleRef}
-        closeLabel="Close the data sheet" onClose={props.onClose} size={props.size} what="data sheet" />}>
+        closeLabel="Close the data sheet" onClose={props.onClose} size={props.size} what="data sheet"
+        extra={
+          <div className="cj-views" role="group" aria-label="Show">
+            {DATA_TABS.map((t) => (
+              <button key={t.tab} type="button" className="cj-view" aria-pressed={tab === t.tab} disabled={!!busy}
+                onClick={() => {
+                  setError(null);
+                  setStep(stepOf(t.tab));
+                }}>{t.text}</button>
+            ))}
+          </div>
+        } />}>
       <div ref={body}>
         {busy && <p className="note data-busy" role="status">{busy}…</p>}
         {error && <Failure text={capitalise(error)} />}
 
-        {step.kind === "start" && (
+        {step.kind === "add" && (
           <>
             <div className={`drop${dragging ? " drop-over" : ""}`}
               onDragOver={(e: DragEvent) => {
@@ -550,10 +581,11 @@ export function DataSheet(props: {
             <p className="note">The file is copied into this project (build/sources/, which is not tracked) and
               pinned by its SHA-256; it is never changed. Its keys are matched to one level's units: exact
               matches are taken, every other key is shown for you to confirm or leave out, one by one.</p>
-            <button type="button" className="btn xw-open" disabled={!!busy} onClick={() => {
-              setError(null);
-              setStep({ kind: "boundary", preview: null });
-            }}><History size={16} aria-hidden="true" /> Boundary years: a table on older units</button>
+          </>
+        )}
+
+        {step.kind === "start" && (
+          <>
             {props.onFormula && (
               <button type="button" className="btn xw-open" aria-expanded={formula} onClick={() => setFormula((f) => !f)}>
                 <Sigma size={16} aria-hidden="true" /> Formula: a new variable from others</button>
@@ -570,7 +602,7 @@ export function DataSheet(props: {
             existing={props.datasets?.map((d) => d.key) ?? []} busy={!!busy}
             onBack={() => {
               setError(null);
-              setStep({ kind: "start" });
+              setStep({ kind: "add" });
             }}
             onMatch={(key, req) => void match(key, req)} />
         )}
@@ -579,7 +611,7 @@ export function DataSheet(props: {
           <LinesStep preview={step.preview} datasets={props.datasets} existing={props.datasets?.map((d) => d.key) ?? []} busy={!!busy}
             onBack={() => {
               setError(null);
-              setStep({ kind: "start" });
+              setStep({ kind: "add" });
             }}
             onImport={(key, body) => void doImport(key, () => api.add(key, { ...body }))} />
         )}
