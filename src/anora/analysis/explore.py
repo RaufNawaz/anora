@@ -274,7 +274,8 @@ def explore(ctx: Context, unit: str, x: str, tf_x: str = "none", y: str | None =
     # Positions in both (not table rows) with every control too; reshape keeps W n x 0 without controls.
     full = [j for j, i in enumerate(both) if all(col[i] is not None for col in cs)]
     W = np.array([[col[both[j]] for col in cs] for j in full]).reshape(len(full), len(cs))
-    r = float(np.corrcoef(px, py)[0, 1]) if len(both) > 2 and px.std() > 0 and py.std() > 0 else None
+    # ptp, not std: a constant column's float std can be 1e-15, which gave a garbage r and divided rho by 0
+    r = float(np.corrcoef(px, py)[0, 1]) if len(both) > 2 and np.ptp(px) > 0 and np.ptp(py) > 0 else None
     rho = spearman(list(px), list(py)) if r is not None else None
     r, rho = (v if v is not None and math.isfinite(v) else None for v in (r, rho))
     # Lee's L only where r exists: it needs the same variation in both.
@@ -322,7 +323,7 @@ def correlations(ctx: Context, unit: str, keys: list[str], method: str = "pearso
             ok = ~np.isnan(cols[i]) & ~np.isnan(cols[j])
             a, b = cols[i][ok], cols[j][ok]
             n[i][j] = n[j][i] = int(ok.sum())
-            if len(a) > 2 and a.std() > 0 and b.std() > 0:
+            if len(a) > 2 and np.ptp(a) > 0 and np.ptp(b) > 0:
                 v = float(np.corrcoef(a, b)[0, 1]) if method == "pearson" else spearman(a.tolist(), b.tolist())
                 r[i][j] = r[j][i] = v if v is not None and math.isfinite(v) else None
     return {"unit": unit, "units": ctx.unitn.get(unit, unit), "method": method, "keys": keys,
