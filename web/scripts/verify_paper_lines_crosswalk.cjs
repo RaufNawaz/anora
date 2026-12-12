@@ -12,7 +12,9 @@
 // districts of Azad Kashmir, Bagh and Haveli merged into one). Then at 1400x900 and 390x844 (a touch
 // screen), light and dark:
 //   Paper: opens Paper from the rail (Paper outputs); the tests listed with the hidden one marked; stars off and
-//     said so; previews the table as LaTeX (\toprule) and Markdown (rendered, the test id in it);
+//     said so (under "Table options"); the table and the methods paragraph shown at once (Markdown, rendered);
+//     previews the table as LaTeX (\toprule) and Markdown (rendered, the test id in it); the write step offers
+//     main.tex and says whether TeX is installed; the export for submission is offered; under "More outputs"
 //     downloads it as LaTeX, Markdown and Word (a zip holding word/document.xml); the appendix has
 //     the disclosure sentence; the methods paragraph names the boundary source and lists where each
 //     sentence comes from; numbers.tex and .csv download.
@@ -210,6 +212,7 @@ async function runOne(browser, size, theme, n) {
     await openSection(page, act, "paper");
     await act(page.locator("[data-host=cj] .cj-views .cj-view", { hasText: /^Paper outputs$/ }));
     await page.waitForSelector("[data-host=cj] .paper");
+    const part0 = (what) => page.locator(`[data-host=cj] .paper-${what}`);
     const list = await page.evaluate(() => [...document.querySelectorAll("[data-host=cj] .paper-tests li")].map((li) => ({
       id: li.querySelector("input")?.value, checked: li.querySelector("input")?.checked, hidden: !!li.querySelector(".tag"),
     })));
@@ -217,12 +220,21 @@ async function runOne(browser, size, theme, n) {
     if (!row(shown)?.checked || row(shown)?.hidden) fail(ctx, `test #${shown}: ${JSON.stringify(row(shown))}`);
     else if (!row(hidden)?.hidden || row(hidden)?.checked) fail(ctx, `hidden test #${hidden}: ${JSON.stringify(row(hidden))}; want marked hidden, not ticked`);
     else ok(`tests listed (${list.length}); #${hidden} marked hidden`);
+    await part0("table").locator(".md table").waitFor({ timeout: 30000 });
+    await part0("methods").locator(".md").waitFor({ timeout: 30000 });
+    ok("the table and the methods paragraph are shown without a click");
+    const mainTex = page.locator("[data-host=cj] .paper-start, [data-host=cj] .paper-open");
+    await mainTex.first().waitFor({ timeout: 30000 }).catch(() => {});
+    if (!(await mainTex.count())) fail(ctx, "no main.tex button");
+    else if (!(await page.locator("[data-host=cj] .paper-export").count())) fail(ctx, "no export for submission");
+    else ok("write (main.tex) and export for submission are offered");
+    await act(page.locator("[data-host=cj] .paper-fold:not(.paper-more) > summary"));
     const stars = page.locator("[data-host=cj] input[name=paper-stars]");
     if (await stars.isChecked()) fail(ctx, "stars on by default");
     else if (!/Stars are off by default/.test(await page.locator("[data-host=cj] .paper-options").innerText())) fail(ctx, "no note that stars are off");
     else ok("stars off, and said so");
 
-    const part = (what) => page.locator(`[data-host=cj] .paper-${what}`);
+    const part = part0;
     await act(part("table").locator(".paper-preview", { hasText: "LaTeX" }));
     await part("table").locator("pre").waitFor({ timeout: 30000 });
     const tex = await part("table").locator("pre").innerText();
@@ -241,6 +253,7 @@ async function runOne(browser, size, theme, n) {
     else if (!files.md.bytes.toString("utf8").includes(shown)) fail(ctx, `${files.md.name} lacks test #${shown}`);
     else ok(`table downloaded: ${Object.values(files).map((x) => `${x.name} (${x.bytes.length} bytes)`).join(", ")}`);
 
+    await act(page.locator("[data-host=cj] .paper-more > summary"));
     await act(part("appendix").locator(".paper-preview", { hasText: "Markdown" }));
     await part("appendix").locator(".md").waitFor({ timeout: 30000 });
     const app = await part("appendix").locator(".md").innerText();
@@ -249,7 +262,6 @@ async function runOne(browser, size, theme, n) {
     const appx = await download(page, () => act(part("appendix").locator(".paper-download[data-format=docx]")));
     if (appx.bytes.subarray(0, 2).toString() !== "PK") fail(ctx, "the appendix .docx is not a zip");
 
-    await act(part("methods").locator(".paper-preview", { hasText: "Markdown" }));
     await part("methods").locator(".md").waitFor({ timeout: 30000 });
     const meth = await part("methods").locator(".md").innerText();
     const sources = await part("methods").locator(".md-list li").allInnerTexts();

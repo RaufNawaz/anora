@@ -151,6 +151,9 @@ export default function CodeSheet(props: CodeSlots & {
   onLineDone?: () => void;
   /** Under the title: the rail's whole-width button (App). */
   headExtra?: ReactNode;
+  /** A file to open (and list, as it may be new), then onFileDone. */
+  file?: string | null;
+  onFileDone?: () => void;
 }) {
   const renderFormula = props.renderFormula ?? ((p) => <FormulaBox {...p} />);
   const renderPreview = props.renderPreview ?? ((text: string) => <NotesPreview text={text} />);
@@ -318,6 +321,13 @@ export default function CodeSheet(props: CodeSlots & {
   saveActive.current = () => {
     if (tab) void save(tab.path);
   };
+
+  useEffect(() => {
+    if (!props.file) return;
+    load();
+    void open(props.file);
+    props.onFileDone?.();
+  }, [props.file]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Read a file again from disk into its tab (its unsaved changes are lost). */
   async function reload(path: string) {
