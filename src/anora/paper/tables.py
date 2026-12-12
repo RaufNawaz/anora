@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import math
 
 from anora.paper import common as c
@@ -179,7 +180,9 @@ def to_csv(t: dict) -> str:
 
 
 def to(t: dict, fmt: str, standalone: bool = False):
-    """t rendered as fmt: text (md, tex, csv) or bytes (docx)."""
+    """t rendered as fmt: text (md, tex, csv, json: the built table itself, for drawing on screen) or bytes (docx)."""
+    if fmt == "json":
+        return json.dumps(t, ensure_ascii=False)
     return {"md": to_md, "csv": to_csv, "docx": to_docx}[fmt](t) if fmt != "tex" else to_tex(t, standalone)
 
 

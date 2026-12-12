@@ -1,6 +1,6 @@
 """The paper endpoints (anora.paper), for a project only. GET only: nothing is written.
 
-    GET /api/paper/table?ids=rauf-1,rauf-2&format=tex|md|docx|csv[&ci=1][&stars=1][&eform=1][&standalone=1]
+    GET /api/paper/table?ids=rauf-1,rauf-2&format=tex|md|docx|csv|json[&ci=1][&stars=1][&eform=1][&standalone=1]
     GET /api/paper/coefplot?ids=rauf-1,rauf-2&format=svg|csv               estimates with 95% intervals
     GET /api/paper/sumstats?ids=rauf-1&format=tex|md|docx|csv[&standalone=1]   one test's sample, described
     GET /api/paper/quantiles?ids=rauf-1&format=tex|md|docx|csv[&standalone=1]  one OLS test at five quantiles
@@ -26,9 +26,9 @@ from anora import paper
 from anora import project as anora_project
 from anora.analysis.log import parse_id
 
-MEDIA = {"svg": "image/svg+xml; charset=utf-8", "md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "csv": "text/csv; charset=utf-8",
+MEDIA = {"json": "application/json", "svg": "image/svg+xml; charset=utf-8", "md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "csv": "text/csv; charset=utf-8",
          "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
-FORMATS = {"table": ("tex", "md", "docx", "csv"), "coefplot": ("svg", "csv"), "sumstats": ("tex", "md", "docx", "csv"), "quantiles": ("tex", "md", "docx", "csv"), "spatial": ("tex", "md", "docx", "csv"), "checks": ("tex", "md", "docx", "csv"), "appendix": ("tex", "md", "docx"), "methods": ("md", "tex"),
+FORMATS = {"table": ("tex", "md", "docx", "csv", "json"), "coefplot": ("svg", "csv"), "sumstats": ("tex", "md", "docx", "csv"), "quantiles": ("tex", "md", "docx", "csv"), "spatial": ("tex", "md", "docx", "csv"), "checks": ("tex", "md", "docx", "csv"), "appendix": ("tex", "md", "docx"), "methods": ("md", "tex"),
            "numbers": ("tex", "csv")}
 
 

@@ -289,6 +289,8 @@ def test_server_paper(project, pp, tmp_path):
         assert 'filename="paper_table.tex"' in r.headers["content-disposition"]
         r = cl.get(f"/api/paper/table?ids={t1}&format=csv")
         assert r.headers["content-type"].startswith("text/csv") and r.text == tables.render(pp, [t1], "csv")
+        r = cl.get(f"/api/paper/table?ids={t1},{t2}&format=json&stars=1")   # what Figures draws on screen
+        assert r.headers["content-type"].startswith("application/json") and r.json() == tables.build(pp, [t1, t2], stars=True)
         r = cl.get(f"/api/paper/table?ids={t1}&format=docx")
         assert r.status_code == 200 and zipfile.ZipFile(io.BytesIO(r.content)).testzip() is None
         assert r.text and "attachment" in r.headers["content-disposition"]

@@ -6,10 +6,12 @@
                                                            a binned scatter (adjusted for the controls c); no
                                                            p-value. 422 for an unknown unit, variable or
                                                            transform; 403 for a planned outcome while blinded.
-    GET /api/explore/correlations?unit=U&keys=K1,K2,...[&method=pearson|spearman]
+    GET /api/explore/correlations?unit=U&keys=K1,K2,...[&method=pearson|spearman][&format=md|tex|docx|csv|json]
                                                            Pearson's r or Spearman's rho of every pair (2 to 30 variables), each
                                                            with its count of units; no p-value. keys is required,
-                                                           so blinding can check each one.
+                                                           so blinding can check each one. With format, the
+                                                           same as a table (anora.paper.corrtable; download=1 and
+                                                           standalone=1 as the paper routes take them).
     GET /api/explore/describe?unit=U&keys=K1,K2,...       each variable's n, missing, mean, sd, min, quartiles and
                                                            max (Stata's summarize), and how the gaps fall together
                                                            (misstable patterns); keys required, as above.
@@ -63,9 +65,11 @@
 """
 from __future__ import annotations
 
+import json
+
 from fastapi import FastAPI, HTTPException
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from anora.analysis import bygroup as bg
 from anora.analysis import explore as ex
@@ -96,9 +100,20 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
         return answer(ex.explore, unit, x, tfx, y or None, tfy, cs)
 
     @app.get("/api/explore/correlations")
-    def correlations(unit: str, keys: str = "", method: str = "pearson"):
-        """Pearson's r or Spearman's rho of every pair of the keys."""
-        return answer(ex.correlations, unit, [k for k in keys.split(",") if k], method)
+    def correlations(unit: str, keys: str = "", method: str = "pearson", format: str | None = None,
+                     download: bool = False, standalone: bool = False):
+        """Pearson's r or Spearman's rho of every pair of the keys; with format, as a table."""
+        ks = [k for k in keys.split(",") if k]
+        if format is None:
+            return answer(ex.correlations, unit, ks, method)
+        from anora.paper import corrtable
+        from anora.server.paper_routes import MEDIA
+        if format not in corrtable.FORMATS:
+            raise HTTPException(422, detail=f"no correlations as {format!r}; the formats are {', '.join(corrtable.FORMATS)}")
+        body = corrtable.render(json.loads(answer(ex.correlations, unit, ks, method).body), format, standalone)
+        head = ({"Content-Disposition": f'attachment; filename="correlations_{unit}.{format}"'}
+                if download or format == "docx" else {})
+        return Response(body if isinstance(body, bytes) else body.encode("utf-8"), media_type=MEDIA[format], headers=head)
 
     @app.get("/api/explore/scale")
     def scale(unit: str, keys: str = ""):
