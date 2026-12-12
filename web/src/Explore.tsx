@@ -182,7 +182,8 @@ export default function ExploreView(props: {
             {!data.y && u && <CorrelogramPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }} />}
             {!data.y && u && <ByGroupPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }}
               groups={groupsAt(u.key)} />}
-            {!data.y && u && <RankPart unit={u.key} units={data.units} x={data.x.key} label={data.x.label} n={data.x.n}
+            {/* raw values only: RankPart ranks the column as imported, and n counts the transformed one */}
+            {!data.y && u && data.x.tf === "none" && <RankPart unit={u.key} units={data.units} x={data.x.key} label={data.x.label} n={data.x.n}
               layer={v.variables.find((z) => z.key === data.x.key)?.layer ?? null} />}
             {!data.y && u && (data.x.min ?? -1) >= 0 && <InequalityPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }}
               weights={here.filter((z) => v.expo.includes(z.key) && z.key !== data.x.key && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))}

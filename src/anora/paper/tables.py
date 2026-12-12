@@ -157,19 +157,24 @@ PREAMBLE = [r"\documentclass[11pt]{article}", r"\usepackage[T1]{fontenc}", r"\us
             r"\begin{document}"]
 
 
+def comment(s) -> str:
+    """Text for one LaTeX % line: a line break in a label would end the comment and the rest would compile."""
+    return " ".join(str(s).splitlines())
+
+
 def to_tex(t: dict, standalone: bool = False, bare: bool = False) -> str:
     """A built table as a LaTeX table float with its notes. Its first line is a comment naming the source,
     which the recomputed tables (sumstats, quantiles, spatial, checks) replace with their own. bare: the tabular
     alone, to \\input inside the author's own float (no preamble to clash with), the title and notes as comments."""
     if bare:
-        return "\n".join(["% Anora regression table from analyses/log.jsonl: " + t["title"],
-                          r"% Needs \usepackage{booktabs}. Notes:", *[f"% {n}" for n in t["notes"]],
+        return "\n".join(["% Anora regression table from analyses/log.jsonl: " + comment(t["title"]),
+                          r"% Needs \usepackage{booktabs}. Notes:", *[f"% {comment(n)}" for n in t["notes"]],
                           *tabular(t)]) + "\n"
     body = [r"\begin{table}[htbp]", r"\centering", rf"\caption{{{c.tex(t['title'])}}}", *tabular(t),
             r"\par\medskip", r"\begin{minipage}{\linewidth}\footnotesize",
             *[("Notes: " if i == 0 else "") + c.tex(n) + r"\par" for i, n in enumerate(t["notes"])],
             r"\end{minipage}", r"\end{table}"]
-    head = ["% Anora regression table from analyses/log.jsonl: " + t["title"]]
+    head = ["% Anora regression table from analyses/log.jsonl: " + comment(t["title"])]
     if standalone:
         return "\n".join([*head, *PREAMBLE, *body, r"\end{document}"]) + "\n"
     return "\n".join([*head, r"% Needs \usepackage{booktabs} in the preamble.", *body]) + "\n"

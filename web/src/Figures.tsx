@@ -47,7 +47,7 @@ export function JournalTable({ t, shade }: { t: BuiltTable; shade?: (i: number, 
               <tr key={k} className={t.rows[k - 1] === null ? "journal-rule" : undefined}>
                 {r.map((c, j) => (j === 0
                   ? <th key={j} scope="row">{c}</th>
-                  : <td key={j} style={shade?.(row, j - 1)}>{c.replace(/^-(?=\d)/, "−")}</td>))}
+                  : <td key={j} style={shade?.(row, j - 1)}>{c.replace(/-(?=\d)/g, "−")}</td>))}
               </tr>
             );
           })}</tbody>
@@ -81,6 +81,7 @@ export default function FiguresView(props: { log: Analyses; vars: Variables | nu
   const [picked, setPicked] = useState<TestId[]>(() => ran.filter((e) => !e.cleared).map((e) => e.id));
   const [ci, setCi] = useState(false);
   const [stars, setStars] = useState(false);
+  const [plotFailed, setPlotFailed] = useState<string | null>(null);   // the ids whose plot failed to load
   const [brief, setBrief] = useState(false);
   const ids = ran.filter((e) => picked.includes(e.id)).map((e) => String(e.id)).join(",");
   const params = { ids, ci, stars, brief };
@@ -110,7 +111,9 @@ export default function FiguresView(props: { log: Analyses; vars: Variables | nu
             <h3 className="fig-sub">Coefficient plot</h3>
             <p className="note">Each explanatory variable’s logged estimate with its 95% interval under the test’s own standard
               errors; rows from different outcomes or models are on different scales.</p>
-            <img className="fig-svg" src={paperUrl("coefplot", { ids, format: "svg" })} alt={`Coefficient plot of tests ${ids.replace(/,/g, ", ")}`} />
+            {plotFailed === ids ? <Failure text="The coefficient plot could not be drawn for these tests." onRetry={() => setPlotFailed(null)} />
+              : <img className="fig-svg" src={paperUrl("coefplot", { ids, format: "svg" })} alt={`Coefficient plot of tests ${ids.replace(/,/g, ", ")}`}
+                onError={() => setPlotFailed(ids)} />}
             <Downloads label="Coefficient plot" formats={["svg", "csv"]} href={(f) => paperUrl("coefplot", { ids, format: f, download: true })} />
           </>}
         </>}

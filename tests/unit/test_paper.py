@@ -491,3 +491,8 @@ def test_eform_shows_poisson_columns_as_rate_ratios(project, pp, tmp_path):
     assert ci["rows"][j + 1][1] == f"[{c.num(math.exp(t['loR']))}, {c.num(math.exp(t['hiR']))}]"
     with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
         assert cl.get(f"/api/paper/table?ids={t1},{t2}&format=md&eform=1").text == tables.render(pp, [t1, t2], "md", eform=True)
+
+
+def test_a_line_break_in_a_title_cannot_end_a_latex_comment():
+    from anora.paper import tables
+    assert tables.comment("A\n\\input{x}") == "A \\input{x}" and tables.comment("n1\r\nmore") == "n1 more"

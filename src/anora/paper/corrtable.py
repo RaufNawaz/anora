@@ -41,5 +41,5 @@ def render(d: dict, fmt: str, standalone: bool = False, bare: bool = False):
     t = build(d)
     if fmt == "tex":
         _, rest = tables.to_tex(t, standalone, bare).split("\n", 1)      # its first line says "from the log"
-        return f"% Anora correlations from the project's data: {t['title']}\n{rest}"
+        return f"% Anora correlations from the project's data: {tables.comment(t['title'])}\n{rest}"
     return tables.to(t, fmt)
