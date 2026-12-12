@@ -73,6 +73,19 @@ const h3 = require("h3-js");
 const fs = require("fs");
 const path = require("path");
 
+/** The rail's section panel (#section-panel, a .dock) stays in the page, hidden, once opened, and keeps its sheet; the
+ * sheets checked here are those over the map, so selectors of a .dock or a sheet's parts leave it out.
+ * A project with no dataset opens on the Data section (docs/SPEC_NAVIGATION.md). These checks are of the map, its card
+ * and the small sheets as a page opens without a section, so a section opened on load is closed, as a reader would:
+ * after the page has the datasets, wait briefly for it, and press its close button. */
+async function closeOpenedSection(p, loading) {
+  const datasets = p.waitForResponse((r) => new URL(r.url()).pathname === "/api/datasets", { timeout: 60000 }).catch(() => null);
+  await loading;
+  if (!(await datasets)) return;
+  const opened = await p.waitForFunction(() => document.querySelector("#section-panel")?.hidden === false, null, { timeout: 2000 }).then(() => true, () => false);
+  if (opened) await p.locator('#section-panel .section-host:not([hidden]) .sheet-head button[aria-label^="Close"]').click();
+}
+
 const [url, outDir, label = "run", mode = ""] = process.argv.slice(2);
 // "offline": every request to the basemap's host is refused, as on a machine with no network.
 const OFFLINE = mode === "offline";
@@ -232,7 +245,7 @@ function visibleOrder(state) {
 async function scan(page, want, limit = 40, settleMs = 0) {
   const box = await page.locator(".stage").boundingBox();
   // (Counted first: boundingBox() on a missing element waits out Playwright's 30 s timeout.)
-  const sheet = (await page.locator(".dock").count()) ? await page.locator(".dock").first().boundingBox() : null;
+  const sheet = (await page.locator(".dock:not(.section-panel)").count()) ? await page.locator(".dock:not(.section-panel)").first().boundingBox() : null;
   const hits = [];
   const seen = new Set();
   const nx = 20, ny = 14;
@@ -440,7 +453,7 @@ async function touchDrag(page, x, y0, y1) {
 /** The bottom sheet's height class (dock-peek, dock-half, dock-full) and its geometry. */
 async function sheetState(page) {
   return page.evaluate(() => {
-    const dock = document.querySelector(".dock");
+    const dock = document.querySelector(".dock:not(.section-panel)");
     const sheet = dock?.querySelector(".sheet")?.getBoundingClientRect();
     const st = document.querySelector(".stage").getBoundingClientRect();
     const snap = dock ? ([...dock.classList].find((c) => /^dock-(peek|half|full)$/.test(c)) ?? "").slice(5) : null;
@@ -539,7 +552,7 @@ async function runOne(browser, size, theme) {
   const act = (locator) => (phone ? locator.tap() : locator.click());
 
   const shots = [];
-  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await closeOpenedSection(page, page.goto(url, { waitUntil: "domcontentloaded" }));
   await page.waitForSelector(".level-btn", { timeout: 30000 });
   await page.waitForSelector(".maplibregl-canvas");
   await idle(page, ctx);
@@ -935,7 +948,7 @@ async function runOne(browser, size, theme) {
     await noCellWord(page, ctx, "unit card");
     // Council 2, item 22: the sheet fades in, except under reduced motion (the dark runs).
     {
-      const anim = await page.evaluate(() => getComputedStyle(document.querySelector(".sheet")).animationName);
+      const anim = await page.evaluate(() => getComputedStyle(document.querySelector(".dock-right .sheet")).animationName);
       if (theme === "dark" ? anim !== "none" : anim !== "sheet-in") fail(ctx, `sheet animation ${anim} (reduced motion ${theme === "dark"})`);
       else ok(`sheet animation: ${anim}`);
     }
@@ -949,7 +962,7 @@ async function runOne(browser, size, theme) {
         return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
       });
       const before = await sheetState(page);
-      await page.locator(".sheet-grow").tap();
+      await page.locator(".stage .sheet-grow").tap();
       await page.waitForTimeout(500);
       await idle(page, ctx);
       const grown = await sheetState(page);
@@ -962,13 +975,13 @@ async function runOne(browser, size, theme) {
       } else ok(`the sheet grew (half -> full, ${Math.round(before.height)} -> ${Math.round(grown.height)} px) and the selection's centre is at y ${Math.round(y)}, the middle of the uncovered map (${Math.round(mid)})`);
       shots.push(await shot(page, ctx, "card-full"));
       const heights = (st) => ({ peek: Math.round(st.stageH * 0.25), half: Math.round(st.stageH * 0.5), full: Math.max(Math.round(st.stageH * 0.5), Math.round(st.stageH - 120)) });
-      const handle = await rect(page, ".sheet-handle");
+      const handle = await rect(page, ".stage .sheet-handle");
       if (!handle || handle.h < 16) fail(ctx, `no drag handle on the phone's sheet: ${JSON.stringify(handle)}`);
       else {
         await touchDrag(page, handle.x + handle.w / 2, handle.y + handle.h / 2, grown.stageBottom - 20);
         await page.waitForTimeout(400);
         const down = await sheetState(page);
-        const h2 = await rect(page, ".sheet-handle");
+        const h2 = await rect(page, ".stage .sheet-handle");
         await touchDrag(page, h2.x + h2.w / 2, h2.y + h2.h / 2, down.stageTop + down.stageH * 0.5);
         await page.waitForTimeout(400);
         const up = await sheetState(page);
@@ -979,7 +992,7 @@ async function runOne(browser, size, theme) {
         // The button steps through the same heights: half -> full -> peek -> half.
         const steps = [];
         for (let k = 0; k < 3; k++) {
-          await page.locator(".sheet-grow").tap();
+          await page.locator(".stage .sheet-grow").tap();
           await page.waitForTimeout(250);
           steps.push((await sheetState(page)).snap);
         }
@@ -987,7 +1000,7 @@ async function runOne(browser, size, theme) {
         else ok(`the grow button steps half -> ${steps.join(" -> ")}`);
         // The content still scrolls inside the sheet.
         const scrolls = await page.evaluate(() => {
-          const b = document.querySelector(".sheet-body");
+          const b = document.querySelector(".stage .sheet-body");
           if (!b || b.scrollHeight <= b.clientHeight) return null;
           b.scrollTop = 40;
           return b.scrollTop;
@@ -1001,7 +1014,7 @@ async function runOne(browser, size, theme) {
     if (!hash.includes("unit=")) fail(ctx, `hash lacks the unit: ${hash}`);
 
     // Reload from the hash: same level, same unit.
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await closeOpenedSection(page, page.reload({ waitUntil: "domcontentloaded" }));
     await page.waitForFunction((t) => document.querySelector(".card h2")?.textContent === t, card.title, { timeout: 15000 })
       .then(() => ok(`reload from ${hash} reopened "${card.title}"`))
       .catch(() => fail(ctx, `reload from ${hash} did not reopen the card`));
@@ -1332,7 +1345,7 @@ async function runOne(browser, size, theme) {
         else ok(`after a theme switch the hexagons still answer the pointer ("${t}")`);
       }
     }
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await closeOpenedSection(page, page.reload({ waitUntil: "domcontentloaded" }));
     await page.waitForSelector(".level-btn");
     const kept = await page.evaluate(() => document.documentElement.dataset.theme);
     if (flipped.bg === before || kept !== flipped.t) fail(ctx, `theme toggle: ${before} -> ${JSON.stringify(flipped)}, after reload ${kept}`);
@@ -1371,7 +1384,7 @@ async function runOne(browser, size, theme) {
     const b = project.bounds;
     const p3 = await context.newPage();
     try {
-      await p3.goto(`${url}#level=hexagons&at=${((b[0] + b[2]) / 2).toFixed(4)},${((b[1] + b[3]) / 2).toFixed(4)}&z=8`, { waitUntil: "domcontentloaded" });
+      await closeOpenedSection(p3, p3.goto(`${url}#level=hexagons&at=${((b[0] + b[2]) / 2).toFixed(4)},${((b[1] + b[3]) / 2).toFixed(4)}&z=8`, { waitUntil: "domcontentloaded" }));
       await p3.waitForSelector(".maplibregl-canvas", { timeout: 30000 });
       await stillness(p3, ctx, "a page opened at the hexagons, zoom 8");
     } finally {
@@ -1403,7 +1416,7 @@ async function extraDesktop(context, ctx, project) {
   await context.route("**/api/checks", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(made) }));
   const page = await context.newPage();
   try {
-    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await closeOpenedSection(page, page.goto(url, { waitUntil: "domcontentloaded" }));
     await page.waitForSelector(".level-btn", { timeout: 30000 });
     await idle(page, ctx);
     const chip = (await page.locator(".chip").innerText()).replace(/\s+/g, " ");
@@ -1441,7 +1454,7 @@ async function extraDesktop(context, ctx, project) {
     await page.waitForSelector(".card .facts", { timeout: 15000 }).catch(() => {});
     await page.locator(".chip").click();
     await page.waitForSelector("#checks-panel");
-    const one = await page.evaluate(() => ({ docks: document.querySelectorAll(".dock").length, card: !!document.querySelector(".card") }));
+    const one = await page.evaluate(() => ({ docks: document.querySelectorAll(".dock:not(.section-panel)").length, card: !!document.querySelector(".card") }));
     if (one.docks !== 1 || one.card) fail(ctx, `at 760 px opening the checks left ${JSON.stringify(one)}; want the checks alone`);
     else ok("at 760 px opening the checks closed the card: one sheet");
     await shot(page, ctx, "760-one-sheet");
@@ -1485,7 +1498,7 @@ async function extraDesktop(context, ctx, project) {
   });
   const p2 = await context.newPage();
   try {
-    await p2.goto(url, { waitUntil: "domcontentloaded" });
+    await closeOpenedSection(p2, p2.goto(url, { waitUntil: "domcontentloaded" }));
     await p2.waitForSelector(".level-btn", { timeout: 30000 });
     await idle(p2, ctx);
     await p2.locator(".level-btn").nth(2).click();
@@ -1511,7 +1524,7 @@ async function extraDesktop(context, ctx, project) {
   await context.route("**/api/units/**", (route) => route.abort("connectionrefused"));
   const p3 = await context.newPage();
   try {
-    await p3.goto(url, { waitUntil: "domcontentloaded" });
+    await closeOpenedSection(p3, p3.goto(url, { waitUntil: "domcontentloaded" }));
     await p3.waitForSelector(".level-btn", { timeout: 30000 });
     const u = (await p3.evaluate(async () => (await fetch("/api/levels/1/units")).json()))[0];
     await p3.evaluate((id) => { location.hash = `level=1&unit=${encodeURIComponent(id)}`; }, u.unit_id);

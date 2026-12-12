@@ -5,7 +5,7 @@
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_plan.cjs <server url> <screenshot folder>
 //
 // Setup through the API: imports the two made-up fixtures verify_conjecture.cjs uses and runs one test (before any plan).
-// At 1400x900, light: opens Conjectures, then Plan; a draft; writes the title, authors and what is known,
+// At 1400x900, light: opens Plan from the rail; a draft; writes the title, authors and what is known,
 // turns outcome blinding on, adds the logged test's specification, saves; the blinding notice shows and the
 // server refuses a test on the planned outcome (403); seals (two clicks); the seal's hash is shown; runs the
 // planned test; the log labels it "planned p1"; the report previews with p1; the OSF text downloads; a
@@ -14,6 +14,13 @@
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+
+/** Open a section from the rail unless it is open already (an address with view= opens it on load, and a click
+ * on the open section's item would close it). */
+async function openSection(page, act, id) {
+  await page.waitForSelector(`.rail-item[data-section=${id}]`, { timeout: 60000 });
+  if (!(await page.locator(`#section-panel[data-section=${id}]:not([hidden])`).count())) await act(page.locator(`.rail-item[data-section=${id}]`));
+}
 
 const [url, outDir] = process.argv.slice(2);
 if (!url || !outDir) {
@@ -86,10 +93,8 @@ async function open(browser, size, theme) {
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   const act = (l) => (phone ? l.tap() : l.click());
   await page.goto(url, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector(".cj-open", { timeout: 60000 });
-  await act(page.locator(".cj-open"));
-  await act(page.locator("#cj-panel .cj-views .cj-view", { hasText: /^Plan$/ }));
-  await page.waitForSelector("#cj-panel .plan #plan-state", { timeout: 30000 });
+  await openSection(page, act, "plan");
+  await page.waitForSelector("[data-host=cj] .plan #plan-state", { timeout: 30000 });
   return { context, page, errors, act };
 }
 
@@ -108,11 +113,11 @@ async function flow(browser) {
   const ctx = "desktop-light";
   console.log(`\n${ctx}`);
   const { context, page, errors, act } = await open(browser, { width: 1400, height: 900 }, "light");
-  const panel = page.locator("#cj-panel .plan");
+  const panel = page.locator("[data-host=cj] .plan");
   const state = () => panel.locator("#plan-state").innerText();
   if (!/Draft, not sealed/.test(await state())) fail(ctx, `not a draft: ${await state()}`);
   else ok("a draft, not sealed");
-  if (!(await page.locator("#cj-panel .plan-seal").isDisabled())) fail(ctx, "Seal enabled with no planned test");
+  if (!(await page.locator("[data-host=cj] .plan-seal").isDisabled())) fail(ctx, "Seal enabled with no planned test");
 
   await panel.locator("#plan-title").fill("Test values and outcomes");
   await panel.locator("#plan-authors").fill("A. Tester");
@@ -141,13 +146,14 @@ async function flow(browser) {
   await act(panel.locator(".plan-run"));
   await panel.locator(".plan-run", { hasText: "Every planned test has run" }).waitFor({ timeout: 300000 });
   ok("the planned test ran");
-  await act(page.locator("#cj-panel .cj-views .cj-view", { hasText: /^Log/ }));
-  await page.locator("#cj-panel .cj-plan-status").first().waitFor({ timeout: 30000 });
-  const tags = await page.locator("#cj-panel .cj-plan-status").allInnerTexts();
+  await openSection(page, act, "test");
+  await act(page.locator("[data-host=cj] .cj-views .cj-view", { hasText: /^Log/ }));
+  await page.locator("[data-host=cj] .cj-plan-status").first().waitFor({ timeout: 30000 });
+  const tags = await page.locator("[data-host=cj] .cj-plan-status").allInnerTexts();
   if (!tags.some((t) => t.trim() === "planned p1")) fail(ctx, `log tags: ${JSON.stringify(tags)}`);
   else ok(`log labels: ${JSON.stringify(tags)}`);
 
-  await act(page.locator("#cj-panel .cj-views .cj-view", { hasText: /^Plan$/ }));
+  await openSection(page, act, "plan");
   await act(panel.locator(".plan-preview"));
   await panel.locator(".paper-out .md").waitFor({ timeout: 30000 });
   const rep = await panel.locator(".paper-out .md").innerText();
@@ -175,7 +181,7 @@ async function look(browser, size, theme) {
   const ctx = `${size.width}-${theme}`;
   console.log(`\n${ctx}`);
   const { context, page, errors } = await open(browser, size, theme);
-  if (!/Sealed/.test(await page.locator("#cj-panel #plan-state").innerText())) fail(ctx, "not shown as sealed");
+  if (!/Sealed/.test(await page.locator("[data-host=cj] #plan-state").innerText())) fail(ctx, "not shown as sealed");
   else ok("sealed plan shown");
   await sideways(page, ctx);
   await shot(page, ctx);

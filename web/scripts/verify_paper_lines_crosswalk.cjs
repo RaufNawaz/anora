@@ -11,7 +11,7 @@
 // and hides the second. Writes "old districts" derived at run time from /api/levels/2/geometry (the
 // districts of Azad Kashmir, Bagh and Haveli merged into one). Then at 1400x900 and 390x844 (a touch
 // screen), light and dark:
-//   Paper: opens Conjectures, then Paper; the tests listed with the hidden one marked; stars off and
+//   Paper: opens Paper from the rail (Paper outputs); the tests listed with the hidden one marked; stars off and
 //     said so; previews the table as LaTeX (\toprule) and Markdown (rendered, the test id in it);
 //     downloads it as LaTeX, Markdown and Word (a zip holding word/document.xml); the appendix has
 //     the disclosure sentence; the methods paragraph names the boundary source and lists where each
@@ -19,7 +19,7 @@
 //   Lines: adds fixtures/test_lines.geojson (three made-up lines across Pakistani districts) with
 //     density, distance and a 2 km buffer; every check passes (conservation, length scale, outside);
 //     its column is in the Data picker and is drawn on the map.
-//   Boundary years (from the command palette on a desktop, the data sheet on a phone): builds the
+//   Boundary years (from the command palette on a desktop, the data sheet's Boundary years tab on a phone): builds the
 //     crosswalk, sees the counts by kind as the server's, the changed units, the checks, the kinds on
 //     the map with their legend; bridges fixtures/test_old_values.csv (by name, one misspelt key
 //     confirmed one by one), imports it, sees the landed share, and draws a bridged column.
@@ -27,6 +27,13 @@
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+
+/** Open a section from the rail unless it is open already (an address with view= opens it on load, and a click
+ * on the open section's item would close it). */
+async function openSection(page, act, id) {
+  await page.waitForSelector(`.rail-item[data-section=${id}]`, { timeout: 60000 });
+  if (!(await page.locator(`#section-panel[data-section=${id}]:not([hidden])`).count())) await act(page.locator(`.rail-item[data-section=${id}]`));
+}
 
 const [url, outDir, label = "plc"] = process.argv.slice(2);
 if (!url || !outDir) {
@@ -165,7 +172,7 @@ async function download(page, click) {
 const choropleth = (page) => page.evaluate(() => window.__anoraMapDebug?.state().choropleth ?? null);
 
 async function checks(page) {
-  return page.evaluate(() => [...document.querySelectorAll("#data-panel .imported .check")].map((c) => ({
+  return page.evaluate(() => [...document.querySelectorAll("[data-host=data] .imported .check")].map((c) => ({
     name: c.querySelector("h3")?.textContent, result: c.querySelector(".status span:last-child")?.textContent ?? "",
     measured: c.querySelector(".measured")?.textContent ?? "",
   })));
@@ -196,26 +203,26 @@ async function runOne(browser, size, theme, n) {
 
   try {
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    await page.waitForSelector(".cj-open", { timeout: 60000 });
+    await page.waitForSelector(".rail-item", { timeout: 60000 });
     await idle(page, ctx);
 
     // --- paper ------------------------------------------------------------------------------------
-    await act(page.locator(".cj-open"));
-    await act(page.locator("#cj-panel .cj-views .cj-view", { hasText: /^Paper$/ }));
-    await page.waitForSelector("#cj-panel .paper");
-    const list = await page.evaluate(() => [...document.querySelectorAll("#cj-panel .paper-tests li")].map((li) => ({
+    await openSection(page, act, "paper");
+    await act(page.locator("[data-host=cj] .cj-views .cj-view", { hasText: /^Paper outputs$/ }));
+    await page.waitForSelector("[data-host=cj] .paper");
+    const list = await page.evaluate(() => [...document.querySelectorAll("[data-host=cj] .paper-tests li")].map((li) => ({
       id: li.querySelector("input")?.value, checked: li.querySelector("input")?.checked, hidden: !!li.querySelector(".tag"),
     })));
     const row = (id) => list.find((x) => x.id === id);
     if (!row(shown)?.checked || row(shown)?.hidden) fail(ctx, `test #${shown}: ${JSON.stringify(row(shown))}`);
     else if (!row(hidden)?.hidden || row(hidden)?.checked) fail(ctx, `hidden test #${hidden}: ${JSON.stringify(row(hidden))}; want marked hidden, not ticked`);
     else ok(`tests listed (${list.length}); #${hidden} marked hidden`);
-    const stars = page.locator("#cj-panel input[name=paper-stars]");
+    const stars = page.locator("[data-host=cj] input[name=paper-stars]");
     if (await stars.isChecked()) fail(ctx, "stars on by default");
-    else if (!/Stars are off by default/.test(await page.locator("#cj-panel .paper-options").innerText())) fail(ctx, "no note that stars are off");
+    else if (!/Stars are off by default/.test(await page.locator("[data-host=cj] .paper-options").innerText())) fail(ctx, "no note that stars are off");
     else ok("stars off, and said so");
 
-    const part = (what) => page.locator(`#cj-panel .paper-${what}`);
+    const part = (what) => page.locator(`[data-host=cj] .paper-${what}`);
     await act(part("table").locator(".paper-preview", { hasText: "LaTeX" }));
     await part("table").locator("pre").waitFor({ timeout: 30000 });
     const tex = await part("table").locator("pre").innerText();
@@ -255,27 +262,28 @@ async function runOne(browser, size, theme, n) {
       else ok(`${d.name} downloaded (${d.bytes.length} bytes)`);
     }
     await noSideways(page, ctx, "the paper view");
-    await page.locator("#cj-panel .sheet-body").evaluate((b) => b.scrollTo({ top: 0 }));
+    await page.locator("[data-host=cj] .sheet-body").evaluate((b) => b.scrollTo({ top: 0 }));
     await shot(page, ctx, "paper-top");
     await part("table").scrollIntoViewIfNeeded();
     await shot(page, ctx, "paper");
     await part("methods").scrollIntoViewIfNeeded();
     await shot(page, ctx, "paper-methods");
-    await act(page.locator("#cj-panel .sheet-head button[aria-label='Close the conjectures sheet']"));
+    await act(page.locator("[data-host=cj] .sheet-head button[aria-label='Close this section']"));
 
     // --- lines --------------------------------------------------------------------------------------
-    await act(page.locator(".data-open"));
-    await page.locator("#data-panel input[type=file]").first().setInputFiles(LINES);
+    await openSection(page, act, "data");
+    await act(page.locator("[data-host=data] .cj-view", { hasText: "Add data" }));
+    await page.locator("[data-host=data] input[type=file]").first().setInputFiles(LINES);
     await page.waitForSelector("#lines-key", { timeout: 30000 });
     for (const [name, want] of [["lines-density", true], ["lines-distance", true], ["lines-buffer", false]]) {
-      if ((await page.locator(`#data-panel input[name=${name}]`).isChecked()) !== want) fail(ctx, `${name} ticked: ${!want}`);
+      if ((await page.locator(`[data-host=data] input[name=${name}]`).isChecked()) !== want) fail(ctx, `${name} ticked: ${!want}`);
     }
-    await act(page.locator("#data-panel input[name=lines-buffer]"));
+    await act(page.locator("[data-host=data] input[name=lines-buffer]"));
     await page.locator("#lines-km").fill("2");
     await noSideways(page, ctx, "the lines form");
     await shot(page, ctx, "lines-form");
-    await act(page.locator("#data-panel .data-form .btn-primary", { hasText: "Import" }));
-    await page.waitForSelector("#data-panel .imported", { timeout: 120000 });
+    await act(page.locator("[data-host=data] .data-form .btn-primary", { hasText: "Import" }));
+    await page.waitForSelector("[data-host=data] .imported", { timeout: 120000 });
     const lc = await checks(page);
     const names = lc.map((c) => c.name.toLowerCase());
     const bad = lc.filter((c) => c.result !== "pass");
@@ -285,7 +293,7 @@ async function runOne(browser, size, theme, n) {
     await shot(page, ctx, "lines-checks");
     const option = await page.locator(".data-pick select option", { hasText: /test_lines_within_2km/ }).count();
     if (!option) fail(ctx, "test_lines_within_2km is not in the Data picker");
-    await act(page.locator("#data-panel .imported .btn-primary", { hasText: "test_lines_km" }).first());
+    await act(page.locator("[data-host=data] .imported .btn-primary", { hasText: "test_lines_km" }).first());
     await page.waitForFunction(() => window.__anoraMapDebug?.state().choropleth?.palette === "data", null, { timeout: 30000 }).catch(() => {});
     const lch = await choropleth(page);
     const level = await page.evaluate(() => document.querySelector(".level-btn[aria-pressed=true] .level-name")?.textContent);
@@ -294,8 +302,7 @@ async function runOne(browser, size, theme, n) {
 
     // --- boundary years -----------------------------------------------------------------------------
     if (phone) {
-      await act(page.locator("#data-panel .imported .btn", { hasText: "Back to the datasets" }));
-      await act(page.locator("#data-panel .xw-open"));
+      await act(page.locator("[data-host=data] .cj-view", { hasText: "Boundary years" }));
     } else {
       await page.keyboard.press("Control+k");
       await page.waitForSelector("dialog.palette[open]");
@@ -306,27 +313,27 @@ async function runOne(browser, size, theme, n) {
       await page.keyboard.type("Boundary years");
       await page.keyboard.press("Enter");
     }
-    await page.waitForSelector("#data-panel .xw", { timeout: 15000 });
-    await page.locator("#data-panel .xw input[type=file][accept*=geojson]").setInputFiles(OLD);
+    await page.waitForSelector("[data-host=data] .xw", { timeout: 15000 });
+    await page.locator("[data-host=data] .xw input[type=file][accept*=geojson]").setInputFiles(OLD);
     await page.waitForSelector("#xw-id", { timeout: 30000 });
     await page.locator("#xw-key").fill("old_districts");
     await page.locator("#xw-id").selectOption("old_code");
     await page.locator("#xw-name").selectOption("old_name");
     await page.locator("#xw-level").selectOption(String(LEVEL));
-    await act(page.locator("#data-panel .xw .btn-primary", { hasText: "Build the crosswalk" }));
-    await page.waitForSelector("#data-panel .kind-chips", { timeout: 120000 });
+    await act(page.locator("[data-host=data] .xw .btn-primary", { hasText: "Build the crosswalk" }));
+    await page.waitForSelector("[data-host=data] .kind-chips", { timeout: 120000 });
     const server = await api("GET", "/api/crosswalks/old_districts");
-    const chips = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#data-panel .kind-chip")].map((c) => [c.dataset.kind, Number(c.querySelector(".num").textContent.replace(/,/g, ""))])));
+    const chips = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-host=data] .kind-chip")].map((c) => [c.dataset.kind, Number(c.querySelector(".num").textContent.replace(/,/g, ""))])));
     if (JSON.stringify(chips) !== JSON.stringify(server.counts)) fail(ctx, `kinds ${JSON.stringify(chips)}; the server's ${JSON.stringify(server.counts)}`);
     else ok(`counts by kind, as the server's: ${JSON.stringify(chips)}`);
-    const changed = await page.locator("#data-panel .xw-changed tbody").count();
+    const changed = await page.locator("[data-host=data] .xw-changed tbody").count();
     const wantChanged = new Set(server.rows.filter((r) => ["split", "merged", "redrawn"].includes(r.kind)).map((r) => r.old_id)).size;
     if (changed !== wantChanged) fail(ctx, `${changed} changed old units listed; the server has ${wantChanged}`);
     else ok(`${changed} split, merged or redrawn old units listed with their shares`);
-    if (!(await page.locator("#data-panel .xw-summary .check").count())) fail(ctx, "the crosswalk's checks are not shown");
+    if (!(await page.locator("[data-host=data] .xw-summary .check").count())) fail(ctx, "the crosswalk's checks are not shown");
     await noSideways(page, ctx, "the crosswalk summary");
     await shot(page, ctx, "crosswalk");
-    await act(page.locator("#data-panel .xw-summary .btn", { hasText: "Show the kinds on the map" }));
+    await act(page.locator("[data-host=data] .xw-summary .btn", { hasText: "Show the kinds on the map" }));
     await page.waitForFunction(() => window.__anoraMapDebug?.state().choropleth?.palette === "biv", null, { timeout: 30000 }).catch(() => {});
     const kch = await choropleth(page);
     const legend = await page.locator(".legend-kinds").count();
@@ -334,15 +341,15 @@ async function runOne(browser, size, theme, n) {
     else ok(`the kinds drawn at level ${LEVEL}: ${JSON.stringify(kch.counts)}, with a legend`);
     await idle(page, ctx);
     if (phone) {
-      await act(page.locator("#data-panel .sheet-head button[aria-label='Close the data sheet']"));
-      await page.waitForSelector("#data-panel", { state: "detached" });
+      await act(page.locator("[data-host=data] .sheet-head button[aria-label='Close the data sheet']"));
+      await page.waitForSelector("#section-panel", { state: "hidden" });
     }
     await shot(page, ctx, "crosswalk-map");
     if (phone) {
-      await act(page.locator(".data-open"));
-      await act(page.locator("#data-panel .xw-open"));
-      await page.locator("#data-panel .xw-list .btn", { hasText: "old_districts" }).first().click();
-      await page.waitForSelector("#data-panel .kind-chips", { timeout: 30000 });
+      await openSection(page, act, "data");
+      await act(page.locator("[data-host=data] .cj-view", { hasText: "Boundary years" }));
+      await page.locator("[data-host=data] .xw-list .btn", { hasText: "old_districts" }).first().click();
+      await page.waitForSelector("[data-host=data] .kind-chips", { timeout: 30000 });
     }
 
     // --- bridging ---------------------------------------------------------------------------------
@@ -351,31 +358,31 @@ async function runOne(browser, size, theme, n) {
     const key = `old_values_${n}`;
     const table = path.join(outDir, `${key}.csv`);
     fs.writeFileSync(table, fs.readFileSync(OLD_VALUES, "utf8").replace("people,literacy", `people_${n},literacy_${n}`));
-    await page.locator("#data-panel .xw input[type=file][accept='.csv,.dta']").setInputFiles(table);
+    await page.locator("[data-host=data] .xw input[type=file][accept='.csv,.dta']").setInputFiles(table);
     await page.waitForSelector("#br-keycol", { timeout: 30000 });
     await page.locator("#br-key").fill(key);
     await page.locator("#br-keycol").selectOption("old_district");
     await page.locator(`#br-role-people_${n}`).selectOption("extensive");
     await page.locator(`#br-role-literacy_${n}`).selectOption("intensive");
     await shot(page, ctx, "bridge-form");
-    await act(page.locator("#data-panel .data-form .btn-primary", { hasText: "Match" }));
-    await page.waitForSelector("#data-panel .match", { timeout: 60000 });
-    if (await page.locator("#data-panel").getByText(/accept all|confirm all/i).count()) fail(ctx, "a bulk accept is offered");
-    const importBtn = page.locator("#data-panel .match .btn-primary", { hasText: "Import" });
+    await act(page.locator("[data-host=data] .data-form .btn-primary", { hasText: "Match" }));
+    await page.waitForSelector("[data-host=data] .match", { timeout: 60000 });
+    if (await page.locator("[data-host=data]").getByText(/accept all|confirm all/i).count()) fail(ctx, "a bulk accept is offered");
+    const importBtn = page.locator("[data-host=data] .match .btn-primary", { hasText: "Import" });
     if (!(await importBtn.isDisabled())) fail(ctx, "Import enabled with a key undecided");
-    const pending = page.locator("#data-panel .match-row.is-pending", { hasText: "Jhelum Valey" });
+    const pending = page.locator("[data-host=data] .match-row.is-pending", { hasText: "Jhelum Valey" });
     await act(pending.locator(".suggestion", { hasText: "Jhelum Valley" }));
-    await page.waitForFunction(() => !document.querySelector("#data-panel .match .btn-primary")?.disabled, null, { timeout: 15000 })
+    await page.waitForFunction(() => !document.querySelector("[data-host=data] .match .btn-primary")?.disabled, null, { timeout: 15000 })
       .then(() => ok("the misspelt old unit confirmed, one by one; Import enabled"), () => fail(ctx, "Import still disabled after the confirmation"));
     await shot(page, ctx, "bridge-match");
     await act(importBtn);
-    await page.waitForSelector("#data-panel .imported", { timeout: 60000 });
+    await page.waitForSelector("[data-host=data] .imported", { timeout: 60000 });
     const bc = await checks(page);
     const landed = bc.find((c) => c.name.toLowerCase() === "landed");
     if (!landed || !/people_\d: [\d.]+% of the table's total lands/.test(landed.measured) || bc.some((c) => c.result === "FAIL")) fail(ctx, `bridged checks: ${JSON.stringify(bc)}`);
     else ok(`bridged: ${bc.length} checks, none FAIL; landed: ${landed.measured} (${landed.result})`);
     await shot(page, ctx, "bridge-checks");
-    await act(page.locator("#data-panel .imported .btn-primary", { hasText: `people_${n}` }));
+    await act(page.locator("[data-host=data] .imported .btn-primary", { hasText: `people_${n}` }));
     await page.waitForFunction(() => window.__anoraMapDebug?.state().choropleth?.palette === "data", null, { timeout: 30000 }).catch(() => {});
     const bch = await choropleth(page);
     if (!bch || bch.level !== LEVEL || bch.counts.reduce((a, b) => a + b, 0) !== 5) fail(ctx, `the bridged column on the map: ${JSON.stringify(bch)}`);

@@ -12,7 +12,7 @@
 // (made-up test values for Pakistan districts; the misspelt name confirmed, the unknown one left out)
 // and fixtures/test_conjecture_values.csv (a made-up outcome for the same districts), unless the copy
 // has them already. Then at 1400x900 and 390x844 (a touch screen), light and dark: opens
-// "Conjectures" from the header, fills the form by keyboard (the statement, the outcome, the
+// Test from the rail, fills the form by keyboard (the statement, the outcome, the
 // explanatory variable and its expected sign), sees the server's refusal while the sign is missing,
 // runs the test, and reads the card: the hypothesis and the expected sign shown before the numbers,
 // the booktabs table with its nine columns, the BH-adjusted p equal to the server's, the caveats
@@ -23,6 +23,13 @@
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+
+/** Open a section from the rail unless it is open already (an address with view= opens it on load, and a click
+ * on the open section's item would close it). */
+async function openSection(page, act, id) {
+  await page.waitForSelector(`.rail-item[data-section=${id}]`, { timeout: 60000 });
+  if (!(await page.locator(`#section-panel[data-section=${id}]:not([hidden])`).count())) await act(page.locator(`.rail-item[data-section=${id}]`));
+}
 
 const [url, outDir, label = "cj"] = process.argv.slice(2);
 if (!url || !outDir) {
@@ -143,12 +150,12 @@ async function runOne(browser, size, theme, n) {
 
   try {
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    await page.waitForSelector(".cj-open", { timeout: 60000 });
+    await page.waitForSelector(".rail-item", { timeout: 60000 });
     await noSideways(page, ctx, "on load");
 
     // --- the form, by keyboard -------------------------------------------------------------------
-    await act(page.locator(".cj-open"));
-    await page.waitForSelector("#cj-panel .cj-form", { timeout: 60000 });
+    await openSection(page, act, "test");
+    await page.waitForSelector("[data-host=cj] .cj-form", { timeout: 60000 });
     const focus = await page.evaluate(() => document.activeElement?.id);
     if (focus !== "cj-title") fail(ctx, `opening Conjectures put focus on ${focus}, not the sheet's title`);
     else ok("Conjectures open; focus on its title");
@@ -156,7 +163,7 @@ async function runOne(browser, size, theme, n) {
     await page.keyboard.type(statement);
     await typeSelect(page, "#cj-unit", "District");
     await typeSelect(page, "#cj-y", Y);
-    if ((await page.locator("#cj-panel .cj-row .cj-lab", { hasText: Y }).count()) !== 1) fail(ctx, "the outcome was not chosen by keyboard");
+    if ((await page.locator("[data-host=cj] .cj-row .cj-lab", { hasText: Y }).count()) !== 1) fail(ctx, "the outcome was not chosen by keyboard");
     await typeSelect(page, "#cj-add-x", X);
     if ((await page.locator("#cj-x-sign-0").count()) !== 1) fail(ctx, "the explanatory variable was not added by keyboard");
     // Before the sign: the server refuses, in the viewer's words, and nothing can be run.
@@ -179,13 +186,13 @@ async function runOne(browser, size, theme, n) {
     // --- the run and the card ----------------------------------------------------------------------
     await submit.focus();
     await page.keyboard.press("Enter");
-    await page.waitForSelector("#cj-panel .offprint", { timeout: 180000 });
+    await page.waitForSelector("[data-host=cj] .offprint", { timeout: 180000 });
     const id = await page.evaluate(() => /Test #([a-z0-9]+-\d+|\d+)/i.exec(document.querySelector("#cj-title")?.textContent ?? "")?.[1] ?? null);
     ok(`test #${id} run and shown`);
     const server = (await api("GET", "/api/analyses")).entries.find((e) => String(e.id) === String(id));
     if (!server || server.error) return fail(ctx, `test #${id} not in the log, or not estimated: ${server?.error}`);
     const card = await page.evaluate(() => {
-      const art = document.querySelector("#cj-panel .offprint");
+      const art = document.querySelector("[data-host=cj] .offprint");
       const hyp = art.querySelector(".cj-hypothesis");
       const table = art.querySelector(".cj-table");
       const clone = art.cloneNode(true);
@@ -218,36 +225,36 @@ async function runOne(browser, size, theme, n) {
 
     // --- the code ----------------------------------------------------------------------------------
     for (const name of ["Stata", "R", "Python"]) {
-      const tab = page.locator("#cj-panel .cj-langs .cj-view", { hasText: new RegExp(`^${name}$`) });
+      const tab = page.locator("[data-host=cj] .cj-langs .cj-view", { hasText: new RegExp(`^${name}$`) });
       await tab.focus();
       await page.keyboard.press("Enter");
-      await page.waitForFunction((n) => new RegExp(`Test #${n} from Anora`).test(document.querySelector("#cj-panel .cj-code pre")?.textContent ?? ""), id, { timeout: 30000 })
+      await page.waitForFunction((n) => new RegExp(`Test #${n} from Anora`).test(document.querySelector("[data-host=cj] .cj-code pre")?.textContent ?? ""), id, { timeout: 30000 })
         .then(() => ok(`${name} code shown`), () => fail(ctx, `${name} code not shown`));
       if (name === "R") {
-        await page.locator("#cj-panel .cj-code").scrollIntoViewIfNeeded();
+        await page.locator("[data-host=cj] .cj-code").scrollIntoViewIfNeeded();
         await shot(page, ctx, "code-r");
       }
     }
-    const dl = await page.locator("#cj-panel .cj-code a[download]").getAttribute("href");
+    const dl = await page.locator("[data-host=cj] .cj-code a[download]").getAttribute("href");
     if (dl !== `/api/analyses/${id}/code/python?download=1`) fail(ctx, `download link ${dl}`);
 
     // --- run it in R -------------------------------------------------------------------------------
-    const runR = page.locator("#cj-panel .cj-run .btn", { hasText: /^Run in R$/ });
+    const runR = page.locator("[data-host=cj] .cj-run .btn", { hasText: /^Run in R$/ });
     if (await runR.isDisabled()) {
-      fail(ctx, `Run in R is disabled: ${await page.locator("#cj-panel .cj-run").nth(1).innerText()}`);
+      fail(ctx, `Run in R is disabled: ${await page.locator("[data-host=cj] .cj-run").nth(1).innerText()}`);
     } else {
       await act(runR);
-      await page.waitForFunction(() => /R agrees to 1e-6/.test(document.querySelector("#cj-panel .cj-runs")?.textContent ?? ""), null, { timeout: 200000 })
-        .then(() => ok("R agrees to 1e-6"), async () => fail(ctx, `R: ${await page.locator("#cj-panel .cj-runs").innerText()}`));
-      await page.locator("#cj-panel .cj-agrees").first().scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => /R agrees to 1e-6/.test(document.querySelector("[data-host=cj] .cj-runs")?.textContent ?? ""), null, { timeout: 200000 })
+        .then(() => ok("R agrees to 1e-6"), async () => fail(ctx, `R: ${await page.locator("[data-host=cj] .cj-runs").innerText()}`));
+      await page.locator("[data-host=cj] .cj-agrees").first().scrollIntoViewIfNeeded();
       await shot(page, ctx, "run-r");
     }
 
     // --- the log -----------------------------------------------------------------------------------
-    await act(page.locator("#cj-panel .cj-views .cj-view", { hasText: /^Log/ }));
-    await page.waitForSelector("#cj-panel .cj-log-table");
+    await act(page.locator("[data-host=cj] .cj-views .cj-view", { hasText: /^Log/ }));
+    await page.waitForSelector("[data-host=cj] .cj-log-table");
     const all = await api("GET", "/api/analyses");
-    const shown = await page.evaluate(() => [...document.querySelectorAll("#cj-panel .cj-log-table tbody")].map((b) => ({
+    const shown = await page.evaluate(() => [...document.querySelectorAll("[data-host=cj] .cj-log-table tbody")].map((b) => ({
       id: b.querySelector("th")?.textContent.match(/[a-z0-9]+-\d+|\d+/i)?.[0] ?? null,
       bh: [...b.querySelectorAll("td.cj-bh")].map((t) => t.textContent.trim()),
     })));
@@ -259,35 +266,35 @@ async function runOne(browser, size, theme, n) {
       const wantBh = xs.map(([, j]) => (e.bh[j] === null ? "—" : e.bh[j] < 0.0001 ? "< 0.0001" : e.bh[j].toFixed(4)));
       if (!row || JSON.stringify(row.bh) !== JSON.stringify(wantBh)) bad++;
     }
-    const m = await page.locator("#cj-panel .cj-m").innerText();
+    const m = await page.locator("[data-host=cj] .cj-m").innerText();
     if (bad || shown.length !== visible.length) fail(ctx, `log: ${shown.length} rows for ${visible.length} tests; ${bad} with a BH column unlike the server's`);
     else if (!m.startsWith(`${all.m} distinct`)) fail(ctx, `log says "${m}", the server ${all.m} hypotheses`);
     else ok(`log: ${shown.length} tests, BH over ${all.m} distinct hypotheses, as the server's`);
     if (size.name === "desktop" && theme === "dark") {
       // Hiding a test takes it off the list only: the family keeps it, and the list says so.
       const first = all.entries.find((e) => !e.cleared);
-      await act(page.locator("#cj-panel .cj-log-actions .link", { hasText: /^Hide/ }).first());
-      await page.waitForFunction(() => /hidden, still counted/.test(document.querySelector("#cj-panel .cj-log-sum")?.textContent ?? ""), null, { timeout: 15000 })
+      await act(page.locator("[data-host=cj] .cj-log-actions .link", { hasText: /^Hide/ }).first());
+      await page.waitForFunction(() => /hidden, still counted/.test(document.querySelector("[data-host=cj] .cj-log-sum")?.textContent ?? ""), null, { timeout: 15000 })
         .then(() => ok("a hidden test is said to be still counted"), () => fail(ctx, "no 'hidden, still counted' after Hide"));
       const after = await api("GET", "/api/analyses");
       if (after.m !== all.m || !after.entries.find((e) => String(e.id) === String(first.id))?.cleared) fail(ctx, `after hiding: m ${after.m} (was ${all.m})`);
       else ok(`test #${first.id} hidden; still ${after.m} hypotheses in the family`);
       await shot(page, ctx, "log-hidden");
-      await act(page.locator("#cj-panel .cj-show-hidden input"));
-      await act(page.locator("#cj-panel .cj-log-actions .link", { hasText: /^Show/ }).first());
-      await page.waitForFunction(() => !/hidden, still counted/.test(document.querySelector("#cj-panel .cj-log-sum")?.textContent ?? ""), null, { timeout: 15000 })
+      await act(page.locator("[data-host=cj] .cj-show-hidden input"));
+      await act(page.locator("[data-host=cj] .cj-log-actions .link", { hasText: /^Show/ }).first());
+      await page.waitForFunction(() => !/hidden, still counted/.test(document.querySelector("[data-host=cj] .cj-log-sum")?.textContent ?? ""), null, { timeout: 15000 })
         .then(() => ok("shown again"), () => fail(ctx, "Show did not bring the test back"));
     }
-    const logWord = causal(await page.locator("#cj-panel .cj-log").innerText());
+    const logWord = causal(await page.locator("[data-host=cj] .cj-log").innerText());
     if (logWord) fail(ctx, `a causal word in the log: "${logWord}"`);
     await noSideways(page, ctx, "the log");
     await shot(page, ctx, "log");
 
     // Esc closes the sheet and gives focus back to its button.
-    await page.locator("#cj-panel .cj-views .cj-view").first().focus();
+    await page.locator("[data-host=cj] .cj-views .cj-view").first().focus();
     await page.keyboard.press("Escape");
-    const after = await page.evaluate(() => ({ open: !!document.querySelector("#cj-panel"), focus: document.activeElement?.className }));
-    if (after.open || after.focus !== "cj-open") fail(ctx, `Esc in the conjectures sheet: ${JSON.stringify(after)}`);
+    const after = await page.evaluate(() => ({ open: !document.querySelector("#section-panel").hidden, focus: document.activeElement?.closest(".rail-item")?.dataset.section }));
+    if (after.open || after.focus !== "test") fail(ctx, `Esc in the conjectures sheet: ${JSON.stringify(after)}`);
     else ok("Esc closes the conjectures sheet and returns focus to its button");
   } finally {
     if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);

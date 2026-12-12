@@ -70,5 +70,9 @@ rows at 1440 px with a panel open and took the map's height.
 ## Not done here
 
 - The Settings section (another engineer, next).
-- `web/scripts/verify_*.cjs` click the old `.data-open` / `.cj-open` buttons and the eight `.cj-view`
-  tabs; they need the rail's selectors before they are run again.
+- `web/scripts/verify_*.cjs` clicked the old `.data-open` / `.cj-open` buttons and the eight `.cj-view`
+  tabs. Since 11 December they reach each view through the rail (`.rail-item[data-section=…]`, an
+  `openSection` helper that does not close a section the address already opened) and the section's own
+  tabs, and name the sheets by their host (`[data-host=cj]`, `[data-host=data]`); `verify.cjs` closes the
+  Data section a project with no dataset opens on, and leaves the hidden section panel out of its `.dock`
+  and sheet selectors. The scripts that write into a project need a throwaway copy and its own server.

@@ -9,7 +9,7 @@
 // The browser uses the real GPU (tools/perf/gpu_args.cjs), as verify.cjs does.
 //
 // At 1400x900 and 390x844 (a touch screen), light and dark, each under its own dataset name:
-// opens the data sheet from the header, uploads fixtures/pak_districts_test_values.csv (Pakistan
+// opens the data sheet from the rail (Data, then its Add data tab), uploads fixtures/pak_districts_test_values.csv (Pakistan
 // district names, made-up test values: one name misspelt, one that matches nothing), matches it by
 // name at the district level, finds the misspelling under "To confirm" and the other under
 // "Unmatched" with Import disabled, confirms the misspelling's first suggestion with Enter on its
@@ -23,6 +23,13 @@
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+
+/** Open a section from the rail unless it is open already (an address with view= opens it on load, and a click
+ * on the open section's item would close it). */
+async function openSection(page, act, id) {
+  await page.waitForSelector(`.rail-item[data-section=${id}]`, { timeout: 60000 });
+  if (!(await page.locator(`#section-panel[data-section=${id}]:not([hidden])`).count())) await act(page.locator(`.rail-item[data-section=${id}]`));
+}
 
 const [url, outDir, label = "data"] = process.argv.slice(2);
 if (!url || !outDir) {
@@ -130,56 +137,57 @@ async function runOne(browser, size, theme) {
     await idle(page, ctx);
 
     // --- the sheet, the upload, the preview ----------------------------------------------------
-    await act(page.locator(".data-open"));
-    await page.waitForSelector("#data-panel .data-sheet");
+    await openSection(page, act, "data");
+    await page.waitForSelector("[data-host=data] .data-sheet");
     const focused = await page.evaluate(() => document.activeElement?.id);
     if (focused !== "data-title") fail(ctx, `opening the data sheet left focus on #${focused}, not its title`);
-    else ok("the data sheet opens from the header with focus on its title");
-    await page.locator("#data-panel input[type=file]").setInputFiles(FIXTURE);
+    else ok("the data sheet opens from the rail with focus on its title");
+    await act(page.locator("[data-host=data] .cj-view", { hasText: "Add data" }));
+    await page.locator("[data-host=data] input[type=file]").setInputFiles(FIXTURE);
     await page.waitForSelector("#data-key", { timeout: 30000 });
-    const facts = (await page.locator("#data-panel .data-form .facts").innerText()).replace(/\s+/g, " ");
-    const head = await page.locator("#data-panel .preview thead").innerText();
+    const facts = (await page.locator("[data-host=data] .data-form .facts").innerText()).replace(/\s+/g, " ");
+    const head = await page.locator("[data-host=data] .preview thead").innerText();
     if (!/Rows 13\b/.test(facts) || !/Columns 2\b/.test(facts) || !/district/.test(head) || !/test_value/.test(head)) fail(ctx, `preview: "${facts}" / "${head}"`);
     else ok(`preview: ${facts}; columns ${head.replace(/\s+/g, ", ")}`);
-    if (!(await page.locator("#data-panel button[type=submit]").isDisabled())) fail(ctx, "Match is enabled before the level, key column and code-or-name are chosen");
+    if (!(await page.locator("[data-host=data] button[type=submit]").isDisabled())) fail(ctx, "Match is enabled before the level, key column and code-or-name are chosen");
     await page.locator("#data-key").fill(key);
     await page.locator("#data-level").selectOption(String(LEVEL));
     await page.locator("#data-keycol").selectOption("district");
-    await act(page.locator("#data-panel input[name=data-by][value=name]"));
-    await act(page.locator("#data-panel .choice", { hasText: COLUMN }).locator("input"));
-    await act(page.locator("#data-panel button[type=submit]"));
-    await page.waitForSelector("#data-panel .match", { timeout: 60000 });
+    await act(page.locator("[data-host=data] input[name=data-by][value=name]"));
+    await act(page.locator("[data-host=data] .choice", { hasText: COLUMN }).locator("input"));
+    await act(page.locator("[data-host=data] button[type=submit]"));
+    await page.waitForSelector("[data-host=data] .match", { timeout: 60000 });
 
     // --- the match screen ----------------------------------------------------------------------
-    const groups = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#data-panel .match-group")].map((g) => [
+    const groups = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-host=data] .match-group")].map((g) => [
       g.querySelector("h3")?.firstChild?.textContent?.trim(),
       [...g.querySelectorAll(".match-row .match-key bdi:first-child")].map((b) => b.textContent),
     ])));
-    const exactN = await page.locator("#data-panel details.match-group tbody tr").count();
+    const exactN = await page.locator("[data-host=data] details.match-group tbody tr").count();
     if (JSON.stringify(groups["To confirm"]) !== JSON.stringify([MISSPELT]) || JSON.stringify(groups.Unmatched) !== JSON.stringify([NOWHERE]) || exactN !== 11) {
       fail(ctx, `match groups ${JSON.stringify(groups)}, ${exactN} exact; want ${MISSPELT} to confirm, ${NOWHERE} unmatched, 11 exact`);
     } else ok(`match screen: 11 exact, "${MISSPELT}" to confirm, "${NOWHERE}" unmatched`);
-    const first = (await page.locator(`#data-panel .match-row[data-id^="${MISSPELT}"] .suggestion`).first().innerText()).replace(/\s+/g, " ");
+    const first = (await page.locator(`[data-host=data] .match-row[data-id^="${MISSPELT}"] .suggestion`).first().innerText()).replace(/\s+/g, " ");
     if (!first.includes(MEANT.name) || !first.includes("Azad Kashmir") || !/0\.96/.test(first)) fail(ctx, `first suggestion "${first}"`);
     else ok(`first suggestion "${first}" (name, parent, ratio)`);
-    const importBtn = page.locator("#data-panel .match .btn-primary", { hasText: "Import" });
+    const importBtn = page.locator("[data-host=data] .match .btn-primary", { hasText: "Import" });
     if (!(await importBtn.isDisabled())) fail(ctx, "Import is enabled with two keys undecided");
     else ok("Import disabled while keys are undecided");
-    if (await page.locator("#data-panel").getByText(/accept all|confirm all/i).count()) fail(ctx, "a bulk accept is offered");
+    if (await page.locator("[data-host=data]").getByText(/accept all|confirm all/i).count()) fail(ctx, "a bulk accept is offered");
     await shot(page, ctx, "match");
 
     // --- one row at a time, by keyboard --------------------------------------------------------
-    await page.locator(`#data-panel .match-row[data-id^="${MISSPELT}"]`).focus();
+    await page.locator(`[data-host=data] .match-row[data-id^="${MISSPELT}"]`).focus();
     await page.keyboard.press("Enter");
-    await page.waitForFunction((k) => /Confirmed/.test(document.querySelector(`#data-panel .match-row[data-id^="${k}"] .match-state`)?.textContent ?? ""), MISSPELT, { timeout: 30000 });
-    const state1 = (await page.locator(`#data-panel .match-row[data-id^="${MISSPELT}"] .match-state`).innerText()).replace(/\s+/g, " ");
+    await page.waitForFunction((k) => /Confirmed/.test(document.querySelector(`[data-host=data] .match-row[data-id^="${k}"] .match-state`)?.textContent ?? ""), MISSPELT, { timeout: 30000 });
+    const state1 = (await page.locator(`[data-host=data] .match-row[data-id^="${MISSPELT}"] .match-state`).innerText()).replace(/\s+/g, " ");
     if (!state1.includes(MEANT.name) || !state1.includes(MEANT.id)) fail(ctx, `after Enter the row reads "${state1}"`);
     else ok(`Enter on the row confirmed it: "${state1}"`);
     await page.waitForFunction((k) => document.activeElement?.dataset?.id?.startsWith(k), NOWHERE, { timeout: 5000 })
       .then(() => ok("focus moved to the next undecided row"), () => fail(ctx, "focus did not move to the next undecided row"));
     if (!(await importBtn.isDisabled())) fail(ctx, "Import enabled with one key undecided");
     await page.keyboard.press(phone ? "Delete" : "x");
-    await page.waitForFunction((k) => /Left out/.test(document.querySelector(`#data-panel .match-row[data-id^="${k}"] .match-state`)?.textContent ?? ""), NOWHERE, { timeout: 30000 })
+    await page.waitForFunction((k) => /Left out/.test(document.querySelector(`[data-host=data] .match-row[data-id^="${k}"] .match-state`)?.textContent ?? ""), NOWHERE, { timeout: 30000 })
       .then(() => ok(`${phone ? "Delete" : "x"} on the row left "${NOWHERE}" out`), () => fail(ctx, `"${NOWHERE}" not left out`));
     await page.keyboard.press("ArrowUp");
     const up = await page.evaluate(() => document.activeElement?.dataset?.id ?? "");
@@ -191,7 +199,7 @@ async function runOne(browser, size, theme) {
 
     const [download] = await Promise.all([
       page.waitForEvent("download", { timeout: 10000 }),
-      act(page.locator("#data-panel .btn", { hasText: "Download" })),
+      act(page.locator("[data-host=data] .btn", { hasText: "Download" })),
     ]);
     const csv = fs.readFileSync(await download.path(), "utf8");
     if (!csv.startsWith("source_key,") || !csv.includes(`${MISSPELT},,confirmed,${MEANT.id}`) || !csv.includes(`${NOWHERE},,rejected`)) fail(ctx, `downloaded CSV: ${JSON.stringify(csv.slice(0, 300))}`);
@@ -200,8 +208,8 @@ async function runOne(browser, size, theme) {
     // --- import and its checks -----------------------------------------------------------------
     if (await importBtn.isDisabled()) fail(ctx, "Import still disabled with every key decided");
     await act(importBtn);
-    await page.waitForSelector("#data-panel .imported", { timeout: 60000 });
-    const checks = await page.evaluate(() => [...document.querySelectorAll("#data-panel .check")].map((c) => ({
+    await page.waitForSelector("[data-host=data] .imported", { timeout: 60000 });
+    const checks = await page.evaluate(() => [...document.querySelectorAll("[data-host=data] .check")].map((c) => ({
       name: c.querySelector("h3")?.textContent, result: c.querySelector(".status span:last-child")?.textContent, measured: c.querySelector(".measured")?.textContent,
     })));
     const bad = checks.filter((c) => c.result !== "pass");
@@ -209,14 +217,14 @@ async function runOne(browser, size, theme) {
     if (checks.length < 8 || bad.length) fail(ctx, `dataset checks: ${JSON.stringify(checks)}`);
     else if (!excluded?.measured.includes(NOWHERE)) fail(ctx, `the Excluded check does not name "${NOWHERE}": ${excluded?.measured}`);
     else ok(`${checks.length} dataset checks, all pass: ${checks.map((c) => c.name).join(", ")}`);
-    if (!(await page.locator("#data-panel .check-list").count())) fail(ctx, "the checks are not set as the frame checks' table");
+    if (!(await page.locator("[data-host=data] .check-list").count())) fail(ctx, "the checks are not set as the frame checks' table");
     await shot(page, ctx, "imported");
 
     // --- the choropleth ------------------------------------------------------------------------
-    await act(page.locator("#data-panel .imported .btn-primary", { hasText: COLUMN }));
-    // The sheet covers the legend's corner: closed, focus goes back to the header's button.
-    await act(page.locator("#data-panel .sheet-head button[aria-label='Close the data sheet']"));
-    if ((await page.evaluate(() => document.activeElement?.className)) !== "data-open") fail(ctx, "closing the data sheet did not return focus to Add data");
+    await act(page.locator("[data-host=data] .imported .btn-primary", { hasText: COLUMN }));
+    // The sheet covers the legend's corner: closed, focus goes back to Data on the rail.
+    await act(page.locator("[data-host=data] .sheet-head button[aria-label='Close the data sheet']"));
+    if ((await page.evaluate(() => document.activeElement?.closest(".rail-item")?.dataset.section)) !== "data") fail(ctx, "closing the data sheet did not return focus to Data on the rail");
     await idle(page, ctx);
     const values = await page.evaluate(async ([k, c, l]) => (await fetch(`/api/layers/${k}/${c}?level=${l}`)).json(), [key, COLUMN, LEVEL]);
     const want = expectedClasses(values);
@@ -301,14 +309,14 @@ async function runOne(browser, size, theme) {
         await checkMap("after a lost and restored WebGL context");
         await shot(page, ctx, "restored");
       }
-      // Esc inside the data sheet closes it and gives focus back to Add data.
-      await page.locator(".data-open").click();
-      await page.waitForSelector("#data-panel .dataset");
-      await page.locator("#data-panel .dataset .link").first().focus();
+      // Esc inside the data sheet closes it and gives focus back to Data on the rail.
+      await openSection(page, (l) => l.click(), "data");
+      await page.waitForSelector("[data-host=data] .dataset");
+      await page.locator("[data-host=data] .dataset .link").first().focus();
       await page.keyboard.press("Escape");
-      const after = await page.evaluate(() => ({ open: !!document.querySelector("#data-panel"), focus: document.activeElement?.className }));
-      if (after.open || after.focus !== "data-open") fail(ctx, `Esc in the data sheet: ${JSON.stringify(after)}`);
-      else ok("Esc closes the data sheet and returns focus to Add data");
+      const after = await page.evaluate(() => ({ open: !document.querySelector("#section-panel").hidden, focus: document.activeElement?.closest(".rail-item")?.dataset.section }));
+      if (after.open || after.focus !== "data") fail(ctx, `Esc in the data sheet: ${JSON.stringify(after)}`);
+      else ok("Esc closes the data sheet and returns focus to Data on the rail");
     }
   } finally {
     if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);

@@ -29,6 +29,13 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
+/** Open a section from the rail unless it is open already (an address with view= opens it on load, and a click
+ * on the open section's item would close it). */
+async function openSection(page, act, id) {
+  await page.waitForSelector(`.rail-item[data-section=${id}]`, { timeout: 60000 });
+  if (!(await page.locator(`#section-panel[data-section=${id}]:not([hidden])`).count())) await act(page.locator(`.rail-item[data-section=${id}]`));
+}
+
 const [url, outDir, label = "extras"] = process.argv.slice(2);
 if (!url || !outDir) {
   console.error("usage: node verify_extras.cjs <server url> <screenshot folder> [label]");
@@ -189,7 +196,6 @@ async function runOne(browser, size, theme, n) {
 
   try {
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    await page.waitForSelector(".cj-open", { timeout: 60000 });
     await page.waitForFunction(() => document.querySelector(".stage") && window.__anoraMapIdle, null, { timeout: 60000 });
 
     // --- a dataset column on the map first: the residual map must give it back -------------------
@@ -202,8 +208,8 @@ async function runOne(browser, size, theme, n) {
     else ok(`the dataset column drawn: ${JSON.stringify(before.counts)} in the data palette`);
 
     // --- a test with few clusters, by keyboard ------------------------------------------------------
-    await act(page.locator(".cj-open"));
-    await page.waitForSelector("#cj-panel .cj-form", { timeout: 60000 });
+    await openSection(page, act, "test");
+    await page.waitForSelector("[data-host=cj] .cj-form", { timeout: 60000 });
     await page.locator("#cj-statement").focus();
     await page.keyboard.type(statement);
     await typeSelect(page, "#cj-unit", "District");
@@ -219,16 +225,16 @@ async function runOne(browser, size, theme, n) {
       .catch(() => fail(ctx, `Record and test still disabled: ${lastStep}`));
     await page.locator(".cj-form button[type=submit]").focus();
     await page.keyboard.press("Enter");
-    await page.waitForSelector("#cj-panel .offprint", { timeout: 180000 });
+    await page.waitForSelector("[data-host=cj] .offprint", { timeout: 180000 });
     const id = await page.evaluate(() => /Test #([a-z0-9]+-\d+|\d+)/i.exec(document.querySelector("#cj-title")?.textContent ?? "")?.[1] ?? null);
     const server = (await api("GET", "/api/analyses")).entries.find((e) => String(e.id) === String(id));
     if (!server || server.error) return fail(ctx, `test #${id} not in the log, or not estimated: ${server?.error}`);
     ok(`test #${id} run with ${fe} fixed effects`);
 
     // --- read with care, the correlations, the data ----------------------------------------------------
-    await page.waitForSelector("#cj-panel .cj-care", { timeout: 15000 });
+    await page.waitForSelector("[data-host=cj] .cj-care", { timeout: 15000 });
     const card = await page.evaluate(() => {
-      const art = document.querySelector("#cj-panel .offprint");
+      const art = document.querySelector("[data-host=cj] .offprint");
       const table = art.querySelector(".cj-table");
       const care = art.querySelector(".cj-care");
       const corr = art.querySelector(".cj-corr");
@@ -261,12 +267,12 @@ async function runOne(browser, size, theme, n) {
     else ok(`correlations as the server's: ${JSON.stringify(card.corrRows)}`);
     if (card.csv !== `/api/analyses/${id}/data.csv`) fail(ctx, `data link ${card.csv}`);
     else {
-      const { file } = await download(page, () => act(page.locator("#cj-panel .cj-data-csv")), "data.csv");
+      const { file } = await download(page, () => act(page.locator("[data-host=cj] .cj-data-csv")), "data.csv");
       const head = fs.readFileSync(file, "utf8").split(/\r?\n/)[0];
       if (!/^id,name,/.test(head)) fail(ctx, `the data CSV begins ${head.slice(0, 80)}`);
       else ok(`the data CSV downloaded: ${head.slice(0, 60)}…`);
     }
-    await page.locator("#cj-panel .cj-care").scrollIntoViewIfNeeded();
+    await page.locator("[data-host=cj] .cj-care").scrollIntoViewIfNeeded();
     await noSideways(page, ctx, "the card");
     await shot(page, ctx, "card-flags");
 
@@ -276,7 +282,7 @@ async function runOne(browser, size, theme, n) {
     const counts = [0, 0, 0, 0, 0];
     for (const v of units.std) counts[cls(v)]++;
     const nLevel = (await api("GET", `/api/levels/${LEVEL}/units`)).length;
-    const toggle = page.locator("#cj-panel .cj-resid-toggle");
+    const toggle = page.locator("[data-host=cj] .cj-resid-toggle");
     await toggle.scrollIntoViewIfNeeded();
     await act(toggle);
     await page.waitForFunction(() => window.__anoraMapDebug?.state().choropleth?.palette === "div", null, { timeout: 30000 })
@@ -298,7 +304,7 @@ async function runOne(browser, size, theme, n) {
     if (!(await toggle.getAttribute("aria-pressed") === "true")) fail(ctx, "the toggle is not pressed with the map on");
     await noSideways(page, ctx, "the residual map");
     await shot(page, ctx, "residual-map");
-    if (phone) await page.locator("#cj-panel .sheet-grow").tap().then(() => page.locator("#cj-panel .sheet-grow").tap()).catch(() => {});
+    if (phone) await page.locator("[data-host=cj] .sheet-grow").tap().then(() => page.locator("[data-host=cj] .sheet-grow").tap()).catch(() => {});
     await toggle.scrollIntoViewIfNeeded();
     await act(toggle);
     await page.waitForFunction(() => window.__anoraMapDebug?.state().choropleth?.palette === "data", null, { timeout: 30000 })
@@ -311,7 +317,7 @@ async function runOne(browser, size, theme, n) {
     const legendBack = await page.locator(".legend h2").innerText();
     if (legendBack === "Residual (SD)") fail(ctx, "the residual legend stayed");
     const plot = await page.evaluate(() => {
-      const svg = document.querySelector("#cj-panel .cj-plot svg");
+      const svg = document.querySelector("[data-host=cj] .cj-plot svg");
       return svg ? { title: svg.querySelector("title")?.textContent, desc: svg.querySelector("desc")?.textContent, dots: (svg.querySelector(".plot-dots")?.getAttribute("d")?.match(/M/g) ?? []).length } : null;
     });
     if (!plot || plot.title !== "Residuals against fitted values" || !plot.desc || plot.dots !== units.n) fail(ctx, `residuals-vs-fitted ${JSON.stringify(plot)}; ${units.n} units`);
@@ -319,15 +325,15 @@ async function runOne(browser, size, theme, n) {
 
     // --- the same test at every unit -------------------------------------------------------------------
     const nBefore = (await api("GET", "/api/analyses")).n;
-    const every = page.locator("#cj-panel .cj-every-run");
+    const every = page.locator("[data-host=cj] .cj-every-run");
     await every.scrollIntoViewIfNeeded();
     await act(every);
-    await page.waitForSelector("#cj-panel .cj-every-table", { timeout: 180000 });
-    const rows = await page.evaluate(() => [...document.querySelectorAll("#cj-panel .cj-every-table tbody tr")].map((tr) => ({
+    await page.waitForSelector("[data-host=cj] .cj-every-table", { timeout: 180000 });
+    const rows = await page.evaluate(() => [...document.querySelectorAll("[data-host=cj] .cj-every-table tbody tr")].map((tr) => ({
       tested: tr.classList.contains("cj-as-tested"), head: tr.querySelector("th").textContent, cells: [...tr.querySelectorAll("td")].map((t) => t.textContent),
       open: tr.querySelector("th button")?.textContent ?? null,
     })));
-    const heads = await page.evaluate(() => [...document.querySelectorAll("#cj-panel .cj-every-table thead th")].map((t) => t.textContent));
+    const heads = await page.evaluate(() => [...document.querySelectorAll("[data-host=cj] .cj-every-table thead th")].map((t) => t.textContent));
     const vars = await api("GET", "/api/variables");
     const afterEvery = await api("GET", "/api/analyses");
     const tested = rows.filter((r) => r.tested);
@@ -337,11 +343,11 @@ async function runOne(browser, size, theme, n) {
     } else if (heads[0] !== "Unit" || heads[1] !== "n" || !heads.includes("R²") || !heads.includes("Moran's I")) fail(ctx, `every unit head ${JSON.stringify(heads)}`);
     else if (afterEvery.n !== nBefore + re.length || rows.filter((r) => r.open).length !== re.length) fail(ctx, `every unit logged ${afterEvery.n - nBefore}, ${re.length} re-runs, ${rows.filter((r) => r.open).length} to open`);
     else ok(`every unit: ${rows.length} rows, the test's own marked (n ${tested[0].cells[0]}); ${re.length} re-runs logged, each to open`);
-    await page.locator("#cj-panel .cj-every-table").scrollIntoViewIfNeeded();
+    await page.locator("[data-host=cj] .cj-every-table").scrollIntoViewIfNeeded();
     await page.waitForTimeout(700);
-    const everyText = await page.locator("#cj-panel .cj-every").innerText();
+    const everyText = await page.locator("[data-host=cj] .cj-every").innerText();
     const cardText = await page.evaluate(() => {
-      const clone = document.querySelector("#cj-panel .offprint").cloneNode(true);
+      const clone = document.querySelector("[data-host=cj] .offprint").cloneNode(true);
       clone.querySelectorAll("pre").forEach((p) => p.remove());
       return clone.innerText;
     });
@@ -349,33 +355,33 @@ async function runOne(browser, size, theme, n) {
     if (rows.some((r) => r.open)) {
       // A re-run at another unit opens from its row; then the test itself again, from the log.
       const reId = rows.find((r) => r.open).open.match(/[a-z0-9]+-\d+|\d+/i)[0];
-      await act(page.locator("#cj-panel .cj-every-table th button").first());
+      await act(page.locator("[data-host=cj] .cj-every-table th button").first());
       await page.waitForFunction((n) => document.querySelector("#cj-title")?.textContent === `Test #${n}`, reId, { timeout: 15000 })
         .then(() => ok(`a row opens its re-run, test #${reId}`), () => fail(ctx, `the row did not open test #${reId}`));
-      await act(page.locator("#cj-panel .cj-views .cj-view", { hasText: /^Log/ }));
-      await act(page.locator("#cj-panel .cj-log-actions .link", { hasText: new RegExp(`^Open test #${id}$`) }));
+      await act(page.locator("[data-host=cj] .cj-views .cj-view", { hasText: /^Log/ }));
+      await act(page.locator("[data-host=cj] .cj-log-actions .link", { hasText: new RegExp(`^Open test #${id}$`) }));
       await page.waitForFunction((n) => document.querySelector("#cj-title")?.textContent === `Test #${n}`, id, { timeout: 15000 });
     }
 
     // --- the specification curve ---------------------------------------------------------------------
     const nCurve = (await api("GET", "/api/analyses")).n;
-    await act(page.locator("#cj-panel .cj-views .cj-view", { hasText: /^Curve$/ }));
-    await page.waitForSelector("#cj-panel .sc-run", { timeout: 15000 });
+    await act(page.locator("[data-host=cj] .cj-views .cj-view", { hasText: /^Curve$/ }));
+    await page.waitForSelector("[data-host=cj] .sc-run", { timeout: 15000 });
     if (!(await page.locator("#cj-title").innerText()).includes("Specification curve")) fail(ctx, "the curve view's title");
-    await act(page.locator("#cj-panel .sc-run"));
-    await page.waitForSelector("#cj-panel .sc-plot svg .sc-pt", { timeout: 180000 });
+    await act(page.locator("[data-host=cj] .sc-run"));
+    await page.waitForSelector("[data-host=cj] .sc-plot svg .sc-pt", { timeout: 180000 });
     await page.waitForTimeout(1200);
     const sc = await page.evaluate(() => ({
-      pts: document.querySelectorAll("#cj-panel .sc-pt").length,
-      tested: document.querySelectorAll("#cj-panel .sc-pt.sc-tested").length,
-      marks: document.querySelectorAll("#cj-panel .sc-mark").length,
-      rows: [...document.querySelectorAll("#cj-panel .sc-row-label")].map((t) => [...t.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join("")),
-      summary: document.querySelector("#cj-panel .sc-summary")?.textContent,
-      title: document.querySelector("#cj-panel .sc-plot svg > title")?.textContent,
-      note: document.querySelector("#cj-panel .sc-note")?.textContent ?? "",
-      kicker: document.querySelector("#cj-panel .sc .kicker")?.textContent ?? "",
+      pts: document.querySelectorAll("[data-host=cj] .sc-pt").length,
+      tested: document.querySelectorAll("[data-host=cj] .sc-pt.sc-tested").length,
+      marks: document.querySelectorAll("[data-host=cj] .sc-mark").length,
+      rows: [...document.querySelectorAll("[data-host=cj] .sc-row-label")].map((t) => [...t.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join("")),
+      summary: document.querySelector("[data-host=cj] .sc-summary")?.textContent,
+      title: document.querySelector("[data-host=cj] .sc-plot svg > title")?.textContent,
+      note: document.querySelector("[data-host=cj] .sc-note")?.textContent ?? "",
+      kicker: document.querySelector("[data-host=cj] .sc .kicker")?.textContent ?? "",
     }));
-    const { file: curveCsv } = await download(page, () => act(page.locator("#cj-panel .sc-csv")), "curve.csv");
+    const { file: curveCsv } = await download(page, () => act(page.locator("[data-host=cj] .sc-csv")), "curve.csv");
     const csvRows = fs.readFileSync(curveCsv, "utf8").replace(/^﻿/, "").split(/\r\n/).filter(Boolean);
     const csvTested = csvRows.slice(1).filter((r) => r.endsWith('"yes"')).length;
     if (sc.pts !== csvRows.length - 1 || sc.pts < 2) fail(ctx, `curve: ${sc.pts} points, the CSV ${csvRows.length - 1} rows`);
@@ -385,15 +391,15 @@ async function runOne(browser, size, theme, n) {
     else if (!/not logged/.test(sc.note) || !/Exploratory, not logged/.test(sc.kicker)) fail(ctx, `curve note "${sc.note}" / "${sc.kicker}"`);
     else ok(`curve: ${sc.pts} specifications, the one as tested marked, rows ${JSON.stringify(sc.rows)}; "${sc.summary}"`);
     if ((await api("GET", "/api/analyses")).n !== nCurve) fail(ctx, "the curve was logged");
-    await page.locator("#cj-panel .sc-plot").scrollIntoViewIfNeeded();
-    const curveText = await page.locator("#cj-panel .sc").innerText();
+    await page.locator("[data-host=cj] .sc-plot").scrollIntoViewIfNeeded();
+    const curveText = await page.locator("[data-host=cj] .sc").innerText();
     await noSideways(page, ctx, "the curve");
     await shot(page, ctx, "curve");
 
     // --- the log: export and re-run -------------------------------------------------------------------
-    await act(page.locator("#cj-panel .cj-views .cj-view", { hasText: /^Log/ }));
-    await page.waitForSelector("#cj-panel .cj-log-export");
-    const { file: logCsv, suggested } = await download(page, () => act(page.locator("#cj-panel .cj-log-export a", { hasText: "CSV" })), "log.csv");
+    await act(page.locator("[data-host=cj] .cj-views .cj-view", { hasText: /^Log/ }));
+    await page.waitForSelector("[data-host=cj] .cj-log-export");
+    const { file: logCsv, suggested } = await download(page, () => act(page.locator("[data-host=cj] .cj-log-export a", { hasText: "CSV" })), "log.csv");
     const logHead = fs.readFileSync(logCsv, "utf8").split(/\r?\n/)[0];
     if (!logHead.startsWith("id,timestamp,statement") || suggested !== "conjectures.csv") fail(ctx, `log CSV ${suggested}: ${logHead.slice(0, 60)}`);
     else ok(`log exported as ${suggested}`);
@@ -402,17 +408,17 @@ async function runOne(browser, size, theme, n) {
       const jf = path.join(downloads, "rerun.json");
       fs.writeFileSync(jf, exported);
       const n0 = (await api("GET", "/api/analyses")).n;
-      await page.locator("#cj-panel .cj-log-export input[type=file]").setInputFiles(jf);
+      await page.locator("[data-host=cj] .cj-log-export input[type=file]").setInputFiles(jf);
       await page.waitForFunction(() => [...document.querySelectorAll(".toast")].some((t) => /specs? re-run/.test(t.textContent)), null, { timeout: 180000 })
         .then(async () => ok(`re-run: "${await page.locator(".toast", { hasText: /specs? re-run/ }).first().innerText()}"`), () => fail(ctx, "no toast after re-running the JSON file"));
       const n1 = (await api("GET", "/api/analyses")).n;
       if (n1 <= n0) fail(ctx, `the re-run logged nothing (${n0} → ${n1})`);
     }
-    const logText = await page.locator("#cj-panel .cj-log").innerText();
+    const logText = await page.locator("[data-host=cj] .cj-log").innerText();
 
     // --- export ---------------------------------------------------------------------------------------
     if (phone) {
-      await act(page.locator("#cj-panel .cj-export-open"));
+      await act(page.locator("[data-host=cj] .cj-export-open"));
     } else {
       await page.keyboard.press("Control+k");
       await page.waitForSelector("dialog.palette[open]");

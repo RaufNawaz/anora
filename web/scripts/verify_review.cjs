@@ -4,12 +4,19 @@
 //
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_review.cjs <server url> <screenshot folder>
 //
-// A test is run through the API; then, at 1400x900 light and 390x844 dark: Conjectures, Log, "What co-authors added
+// A test is run through the API; then, at 1400x900 light and 390x844 dark: Test on the rail, Log, "What co-authors added
 // since a commit", HEAD, Show: the sheet lists that test. A bad ref shows the server's message. No console error, no
 // sideways scroll.
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+
+/** Open a section from the rail unless it is open already (an address with view= opens it on load, and a click
+ * on the open section's item would close it). */
+async function openSection(page, act, id) {
+  await page.waitForSelector(`.rail-item[data-section=${id}]`, { timeout: 60000 });
+  if (!(await page.locator(`#section-panel[data-section=${id}]:not([hidden])`).count())) await act(page.locator(`.rail-item[data-section=${id}]`));
+}
 
 const [url, outDir] = process.argv.slice(2);
 if (!url || !outDir) {
@@ -59,10 +66,9 @@ async function look(browser, size, theme, id) {
   });
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(url, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector(".cj-open", { timeout: 60000 });
-  await page.locator(".cj-open").click();
-  await page.locator("#cj-panel .cj-view", { hasText: /^Log/ }).click();
-  const box = page.locator("#cj-panel .cj-review");
+  await openSection(page, (l) => l.click(), "test");
+  await page.locator("[data-host=cj] .cj-view", { hasText: /^Log/ }).click();
+  const box = page.locator("[data-host=cj] .cj-review");
   await box.locator("summary").click();
   await box.locator("#cj-review-ref").fill("--output=x");
   await box.locator(".cj-review-show").click();

@@ -4,13 +4,20 @@
 //
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_rounds.cjs <server url> <screenshot folder>
 //
-// At 1400x900, light: opens Conjectures, then Rounds; opens "Referee 1"; records a request; a test is run through
+// At 1400x900, light: opens Paper from the rail, then Referee rounds; opens "Referee 1"; records a request; a test is run through
 // the API while the round is open; after a reload the request is answered with that test and a note; the log tags
 // the test "round R1"; the response table previews with the request and the note; the round is closed. Then at
 // 390x844 (touch), dark: the closed round renders. No console error, no sideways scroll.
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+
+/** Open a section from the rail unless it is open already (an address with view= opens it on load, and a click
+ * on the open section's item would close it). */
+async function openSection(page, act, id) {
+  await page.waitForSelector(`.rail-item[data-section=${id}]`, { timeout: 60000 });
+  if (!(await page.locator(`#section-panel[data-section=${id}]:not([hidden])`).count())) await act(page.locator(`.rail-item[data-section=${id}]`));
+}
 
 const [url, outDir] = process.argv.slice(2);
 if (!url || !outDir) {
@@ -50,10 +57,9 @@ async function openRounds(browser, size, theme) {
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   const act = (l) => (phone ? l.tap() : l.click());
   const go = async () => {
-    await page.waitForSelector(".cj-open", { timeout: 60000 });
-    await act(page.locator(".cj-open"));
-    await act(page.locator("#cj-panel .cj-views .cj-view", { hasText: /^Rounds$/ }));
-    await page.waitForSelector("#cj-panel .rounds", { timeout: 30000 });
+    await openSection(page, act, "paper");
+    await act(page.locator("[data-host=cj] .cj-views .cj-view", { hasText: /^Referee rounds$/ }));
+    await page.waitForSelector("[data-host=cj] .rounds", { timeout: 30000 });
   };
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await go();
@@ -93,7 +99,7 @@ async function flow(browser) {
   console.log(`\n${ctx}`);
   if ((await must("GET", "/api/rounds")).rounds.length) throw new Error("this project already has rounds: give the check a fresh copy");
   const { context, page, errors, act, go } = await openRounds(browser, { width: 1400, height: 900 }, "light");
-  const panel = page.locator("#cj-panel .rounds");
+  const panel = page.locator("[data-host=cj] .rounds");
   await panel.locator("#round-title").fill("Referee 1");
   await act(panel.locator(".round-open"));
   await panel.locator("#round-open", { hasText: "R1: Referee 1" }).waitFor({ timeout: 30000 });
@@ -120,12 +126,13 @@ async function flow(browser) {
   await act(panel.locator(".round-close"));
   await panel.locator("#round-new").waitFor({ timeout: 30000 });
   ok("round closed");
-  await act(page.locator("#cj-panel .cj-views .cj-view", { hasText: /^Log/ }));
-  await page.locator("#cj-panel .cj-round").first().waitFor({ timeout: 30000 });
-  const tags = await page.locator("#cj-panel .cj-round").allInnerTexts();
+  await openSection(page, act, "test");
+  await act(page.locator("[data-host=cj] .cj-views .cj-view", { hasText: /^Log/ }));
+  await page.locator("[data-host=cj] .cj-round").first().waitFor({ timeout: 30000 });
+  const tags = await page.locator("[data-host=cj] .cj-round").allInnerTexts();
   if (!tags.includes("round R1")) fail(ctx, `log round tags: ${JSON.stringify(tags)}`);
   else ok("the log tags the test round R1");
-  await act(page.locator("#cj-panel .cj-views .cj-view", { hasText: /^Rounds$/ }));
+  await openSection(page, act, "paper");
   await sideways(page, ctx);
   await shot(page, ctx);
   if (errors.length) fail(ctx, `console errors: ${errors.join(" | ")}`);
@@ -137,7 +144,7 @@ async function look(browser, size, theme) {
   const ctx = `${size.width}-${theme}`;
   console.log(`\n${ctx}`);
   const { context, page, errors } = await openRounds(browser, size, theme);
-  if (!(await page.locator("#cj-panel .round", { hasText: "R1: Referee 1" }).count())) fail(ctx, "the closed round is not shown");
+  if (!(await page.locator("[data-host=cj] .round", { hasText: "R1: Referee 1" }).count())) fail(ctx, "the closed round is not shown");
   else ok("closed round shown");
   await sideways(page, ctx);
   await shot(page, ctx);
