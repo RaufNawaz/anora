@@ -31,6 +31,7 @@ import os
 import re
 import shutil
 import struct
+import tempfile
 import warnings
 import zipfile
 from datetime import UTC, datetime
@@ -50,6 +51,9 @@ RASTER_FORMATS = {".tif": "geotiff", ".tiff": "geotiff"}
 POLYGON_FORMATS = {".gpkg": "gpkg", ".geojson": "geojson", ".zip": "shapefile_zip"}
 MISSING_TOKENS = ("", "NA", ".")
 KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+URL_MAX_BYTES = 2 << 30          # `anora data add URL`: 2 GiB, a large raster; the server passes its own body cap
+URL_DEADLINE_S = 30 * 60
+WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{p}{i}" for p in ("COM", "LPT") for i in range(1, 10))}
 
 
 class IngestError(proj.ProjectError):
@@ -277,11 +281,12 @@ def origin_path(project: proj.Project, sha256: str) -> Path:
 
 
 def fetch_url(project: proj.Project, url: str, *, publisher: str = "", licence: str = "",
-              licence_url: str = "") -> Path:
-    """Download `url` (anora.fetch.download: cached, SHA-256 sidecar) into
-    build/sources/uploads/web/<sha1 of the URL>/<its file name>, record where the bytes came from in
-    origin_path, and return the file. IngestError for an address that is not http(s) or names no file;
-    fetch.FetchError when it cannot be downloaded."""
+              licence_url: str = "", max_bytes: int = URL_MAX_BYTES, deadline_s: float = URL_DEADLINE_S) -> Path:
+    """Download `url` (anora.fetch.download: cached, SHA-256 sidecar, at most `max_bytes` within
+    `deadline_s`) into build/sources/uploads/web/<sha1 of the URL>/<its file name>, record where the
+    bytes came from in origin_path (a publisher or licence recorded earlier is kept unless another is
+    given), and return the file. IngestError for an address that is not http(s) or does not end in a
+    usable file name; fetch.FetchError when it cannot be downloaded."""
     if not is_url(url):
         raise IngestError(f"{url!r} is not an http or https address")
     name = unquote(urlparse(url).path.rsplit("/", 1)[-1])
@@ -289,14 +294,25 @@ def fetch_url(project: proj.Project, url: str, *, publisher: str = "", licence: 
         raise IngestError(f"{url} does not end in a file name with an extension (.csv, .xlsx, ...); "
                           f"download it and add the file")
     name = safe_filename(name)            # an encoded "%2F" or "..%5C" cannot reach outside the folder
+    # Names Windows refuses would fail only at the download, after a request and a folder were made.
+    if (len(name) > 200 or any(c in '<>:"|?*' or ord(c) < 32 for c in name) or name[-1] in ". "
+            or name.split(".")[0].upper() in WINDOWS_RESERVED):
+        raise IngestError(f"{url}: the file name {name[:60]!r} cannot be used on every system; "
+                          f"download it, rename it and add the file")
     detect_kind(name)                     # refuse an unknown extension before downloading
     # Folder by URL so two addresses ending in the same file name do not share a cache entry.
     dest = project.uploads_dir / "web" / hashlib.sha1(url.encode()).hexdigest()[:16] / name
-    dl = fetch.download(url, dest)
+    dl = fetch.download(url, dest, max_bytes=max_bytes, deadline_s=deadline_s)
     side = origin_path(project, dl.sha256)
-    side.write_text(json.dumps({"url": url, "publisher": publisher, "licence": licence,
-                                "licence_url": licence_url, "fetched": dl.fetched}, indent=1) + "\n",
-                    encoding="utf-8")
+    old = json.loads(side.read_text(encoding="utf-8")) if side.is_file() else {}
+    if not licence:
+        licence, licence_url = old.get("licence", ""), licence_url or old.get("licence_url", "")
+    text = json.dumps({"url": url, "publisher": publisher or old.get("publisher", ""), "licence": licence,
+                       "licence_url": licence_url, "fetched": dl.fetched}, indent=1) + "\n"
+    fd, tmp = tempfile.mkstemp(dir=side.parent, prefix=side.name + ".", suffix=".part")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, side)                 # register_source never reads half a file
     return dl.path
 
 

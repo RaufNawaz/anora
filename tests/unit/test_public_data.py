@@ -54,7 +54,39 @@ def test_data_add_from_a_url_records_where_it_came_from(folder, capsys, http):  
                          "--by", "code")
     assert code == 0, out + err
     assert http == [URL]
-    assert source_row(folder, "pop_district").url == URL
+    row = source_row(folder, "pop_district")
+    assert (row.url, row.publisher, row.licence) == (URL, "Example Statistics Office", "CC BY 4.0")
+    # A later add that names another licence replaces it, and keeps the publisher it does not name.
+    assert run(capsys, "data", "add", URL, "--project", str(folder), "--level", "2", "--key", "code",
+               "--by", "code", "--licence", "CC0")[0] == 0
+    row = source_row(folder, "pop_district")
+    assert (row.publisher, row.licence) == ("Example Statistics Office", "CC0")
+
+
+def test_size_cap_and_deadline(folder, http, monkeypatch):  # noqa: F811
+    p = proj.load(folder)
+    with pytest.raises(fetch.FetchError, match="more than the 10 bytes allowed"):     # Content-Length up front
+        fetch_url(p, URL, max_bytes=10)
+
+    def unstated(method, url, *, stream=False, params=None):        # no Content-Length: refused while reading
+        return FakeResponse(200, BODY * 3000, headers={})
+    monkeypatch.setattr(fetch, "_http_request", unstated)
+    with pytest.raises(fetch.FetchError, match="more than the 1,000 bytes allowed"):
+        fetch_url(p, URL, max_bytes=1000)
+    clock = iter(range(0, 10_000, 100))
+    monkeypatch.setattr(fetch.time, "monotonic", lambda: next(clock))
+    with pytest.raises(fetch.FetchError, match="took more than 50 s"):
+        fetch_url(p, URL, deadline_s=50)
+    web = p.uploads_dir / "web"
+    assert not [f for f in web.rglob("*") if f.is_file()]             # nothing half-downloaded is kept
+
+
+@pytest.mark.parametrize("name", ["a%00.csv", "a%3C%3E.csv", "a" * 300 + ".csv", "NUL.csv", "con.txt.csv"])
+def test_file_names_windows_cannot_use_are_refused_before_any_request(folder, http, tmp_path, name):  # noqa: F811
+    with TestClient(create_app(folder, web_dist=tmp_path), base_url=BASE) as c:
+        r = c.post("/api/datasets/fetch", json={"url": f"https://x.org/{name}"}, headers={"X-Anora": "1"})
+    assert r.status_code == 400 and "cannot be used" in r.json()["detail"], r.text
+    assert http == [] and not (proj.load(folder).uploads_dir / "web").exists()
 
 
 def test_url_failures_are_one_line_errors(folder, capsys, http):  # noqa: F811

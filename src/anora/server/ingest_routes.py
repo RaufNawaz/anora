@@ -71,6 +71,7 @@ from anora import catalog, fetch, graph
 from anora import project as anora_project
 
 SHA256_LEN = 64
+FETCH_DEADLINE_S = 15 * 60       # POST /api/datasets/fetch: the whole download, beside the body cap
 
 
 def project_or_404(proj):
@@ -80,7 +81,7 @@ def project_or_404(proj):
     return proj
 
 
-def add_ingest_routes(app: FastAPI, proj, index) -> None:
+def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
     """Register the endpoints above. `proj`: the project (None when serving a bare frame folder);
     `index`: app.py's FrameIndex (the units of each level)."""
     from anora.ingest import crosswalk, interpolate, lines, points, raster
@@ -203,14 +204,23 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         """Download {url} (cached, pinned by SHA-256, its source recorded) and return what an upload returns."""
         p = need_project()
         url = str(body.get("url") or "").strip()
+        # Not under the write lock: a download can take minutes, and fetch.download writes atomically.
         try:
-            path = guarded(fetch_url, p, url, **catalog.provenance(url))
+            path = fetch_url(p, url, max_bytes=max_body, deadline_s=FETCH_DEADLINE_S, **catalog.provenance(url))
         except fetch.FetchError as e:
             raise HTTPException(502, detail=str(e)) from None
+        except anora_project.ProjectError as e:          # IngestError is one
+            raise HTTPException(400, detail=str(e)) from None
         name, digest = path.name, fetch.sha256_file(path)
         dest = p.uploads_dir / f"{digest}{path.suffix.lower()}"   # where /add and /match look for an upload
         if not dest.is_file():
-            shutil.copyfile(path, dest)
+            fd, tmp = tempfile.mkstemp(dir=p.uploads_dir, suffix=".part")
+            os.close(fd)
+            try:
+                shutil.copyfile(path, tmp)
+                os.replace(tmp, dest)     # never a half-copied upload for /add to read
+            finally:
+                Path(tmp).unlink(missing_ok=True)
         try:
             described = describe_file(dest, name, body.get("sheet"))
         except FormatError as e:

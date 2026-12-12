@@ -43,4 +43,12 @@ names; an option for later, not a provider switch.
 
 **Left out.** Rasters, points and long tables in the catalog; entries for countries other than
 Pakistan's 2026-08-14 frame; matching a code against the old P-code (adm*_srcid); refreshing a
-cached URL from the page; a country picker in the web app; GADM-keyed entries.
+cached URL from the page; a country picker in the web app; GADM-keyed entries. From review: the
+source JSON is keyed by the bytes' hash, so two URLs serving the same bytes share one record (the
+last URL fetched wins); and the HeiGIT tables are CC BY-SA, whose share-alike term reaches a
+derived layer that is passed on, which the page does not yet say.
+
+**Limits.** A URL download is capped at 2 GiB and 30 minutes from the CLI, and at the server's
+request-body cap (200 MB) and 15 minutes from the page, refused up front when Content-Length says
+so; it runs outside the server's write lock. A file name Windows cannot use is refused before any
+request.
