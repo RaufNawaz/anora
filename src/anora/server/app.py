@@ -41,6 +41,8 @@ Datasets (a project only; anora.ingest):
                                          imports with exact matches and saved verdicts; the match table
     PUT  /api/datasets/{key}/verdicts    {verdicts: [{source_key, source_parent, unit_id or null}]}: one
                                          person's verdict per row, saved in matches/<key>.tsv
+    PUT  /api/datasets/{key}/names       {title, labels: {column: label}} (either left out: unchanged; "" clears):
+                                         written into the recipe; the dataset as GET /api/datasets lists it
     POST /api/datasets/{key}/import      replays the recipe with the saved verdicts; the checks
 
 Conjectures (a project only; anora.analysis, the viewer's "Test a conjecture"):
@@ -583,6 +585,18 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
             _, left = guarded(rc.set_verdict, p, key, str(v["source_key"]),
                               None if unit is None else str(unit), None if parent is None else str(parent))
         return JSONResponse(jsonable_encoder({"rows": list(rc.read_matches(p, key).values()), "unresolved": left}))
+
+    @app.put("/api/datasets/{key}/names")
+    def names(key: str, body: Annotated[dict, Body()]):
+        """Set the dataset's title and its columns' labels; the dataset as the list shows it."""
+        p = need_project()
+        need_dataset(key)
+        title, labels = body.get("title"), body.get("labels")
+        if not (title is None or isinstance(title, str)) or not (labels is None or isinstance(labels, dict) and all(
+                isinstance(v, str) for v in labels.values())):
+            raise HTTPException(400, detail="title must be text, and labels {column: text}")
+        guarded(rc.set_names, p, key, title=title, labels=labels)
+        return JSONResponse(jsonable_encoder(rc.describe(p, key)))
 
     @app.post("/api/datasets/{key}/import")
     def import_(key: str):

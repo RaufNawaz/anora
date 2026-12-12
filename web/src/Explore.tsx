@@ -9,7 +9,7 @@ import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { classify, classText } from "./Data";
 import { save as download } from "./figure";
-import { capitalise, count, csvCell } from "./format";
+import { capitalise, count, csvCell, withKey } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import { fn, termName } from "./ResultCard";
 import { useWidth } from "./ResultExtras";
@@ -117,7 +117,7 @@ export default function ExploreView(props: {
     <optgroup key={g} label={g}>
       {xs.map((z) => (
         <option key={z.key} value={z.key} disabled={blinded.includes(z.key)}>
-          {z.label}{blinded.includes(z.key) ? " (blinded until the plan is sealed)" : ""}
+          {withKey(z.label, z.key)}{blinded.includes(z.key) ? " (blinded until the plan is sealed)" : ""}
         </option>
       ))}
     </optgroup>

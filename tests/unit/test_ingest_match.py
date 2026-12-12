@@ -210,3 +210,25 @@ def test_a_dataset_title_is_kept_when_the_file_is_added_again(project, tmp_path)
     rc.add_dataset(project, path, key="pop", level=2, key_column="name", by="name")
     assert rc.read_recipe(project, "pop").title == "Population, 2023"
     assert rc.describe(project, "pop")["title"] == "Population, 2023"
+
+
+def test_set_names_writes_the_title_and_labels_and_variables_are_grouped_by_the_title(project, tmp_path):
+    import tomllib
+
+    from anora.analysis.context import _codebook_of
+    path = csv(tmp_path / "pop.csv", [("Enclave", "", 1)])
+    rc.add_dataset(project, path, key="pop", level=2, key_column="name", by="name")
+
+    def codebook():
+        return _codebook_of("pop", tomllib.loads(rc.recipe_path(project, "pop").read_text(encoding="utf-8")))["pop"]
+    rc.set_names(project, "pop", title=' Population, "2023" ', labels={"pop": "People counted"})
+    r = rc.read_recipe(project, "pop")
+    assert r.title == 'Population, "2023"' and r.columns[0]["label"] == "People counted"
+    assert codebook()["group"] == 'Population, "2023"'
+    rc.set_names(project, "pop", labels={})                      # nothing given: nothing changes
+    assert rc.read_recipe(project, "pop").title == 'Population, "2023"'
+    rc.set_names(project, "pop", title="")                       # "" clears: the key is shown again
+    assert "title" not in rc.recipe_path(project, "pop").read_text(encoding="utf-8")
+    assert rc.read_recipe(project, "pop").columns[0]["label"] == "People counted" and "group" not in codebook()
+    with pytest.raises(rc.IngestError, match="no column 'nope'; it has pop"):
+        rc.set_names(project, "pop", labels={"nope": "x"})

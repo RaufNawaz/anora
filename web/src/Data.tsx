@@ -14,7 +14,7 @@ import { codeApi, type CodeState } from "./codeApi";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
 import { LinesStep } from "./Lines";
 import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
-import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
+import { capitalise, count, folded, levelLabel, plural, sortChecks, withKey } from "./format";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import { toast } from "./Toasts";
@@ -55,9 +55,13 @@ export function columnTitle(c: Codebook | undefined, name: string): string {
   return c?.unit?.trim() ? `${label} (${c.unit.trim()})` : label;
 }
 
-/** A dataset as a menu shows it: its title, else its key and file. */
-export function datasetTitle(d: { key: string; file: string; title?: string }): string {
-  return d.title?.trim() || `${d.key} (${d.file})`;
+/** A dataset as a menu shows it: its title, else its key and file; and "by <level>" when a level is given
+ * and the title does not already name it ("Air quality, by province" is left as it is for the level
+ * "province or territory": its first word is enough). */
+export function datasetTitle(d: { key: string; file: string; title?: string }, level?: string): string {
+  const t = d.title?.trim() || `${d.key} (${d.file})`;
+  const word = level?.trim().split(/\s+/)[0]?.toLowerCase();
+  return level && word && !t.toLowerCase().includes(word) ? `${t}, by ${level.toLowerCase()}` : t;
 }
 
 // --- the column on the map ----------------------------------------------------------------------
@@ -184,6 +188,8 @@ export function DataPicker(props: {
   /** Why a mode cannot be had (null: it can). */
   modes?: { compare: string | null; composite: string | null };
   onMode?: (m: "compare" | "composite") => void;
+  /** A level's name, to say each table's level beside its title. */
+  levelName?: (level: number) => string;
 }) {
   const sets = props.datasets?.filter((d) => d.layer) ?? [];
   if (!sets.length) return null;
@@ -208,8 +214,8 @@ export function DataPicker(props: {
           </optgroup>
         )}
         {sets.map((d) => (
-          <optgroup key={d.key} label={datasetTitle(d)}>
-            {d.columns.map((c) => <option key={c.name} value={`${d.key}${SEP}${c.name}`}>{columnTitle(c, c.name)}</option>)}
+          <optgroup key={d.key} label={datasetTitle(d, atOneLevel(d) ? props.levelName?.(d.level) : undefined)}>
+            {d.columns.map((c) => <option key={c.name} value={`${d.key}${SEP}${c.name}`}>{withKey(columnTitle(c, c.name), c.name)}</option>)}
           </optgroup>
         ))}
       </select>
@@ -316,6 +322,8 @@ const stepOf = (t: DataTab | undefined): Step => (t === "boundary" ? { kind: "bo
 /** Only a table's matches can be reviewed from its pinned file (lines have none; a bridged
  * table's are matched again from Boundary years). */
 const isTable = (d: { kind?: string } | null | undefined) => !d?.kind || d.kind === "table";
+/** A table or a bridged table has one level; the other kinds are on every level (their `level` is the map's). */
+const atOneLevel = (d: { kind?: string }) => isTable(d) || d.kind === "bridged";
 
 type Group = "confirm" | "ambiguous" | "unmatched" | "decided" | "exact";
 
@@ -407,6 +415,8 @@ function DataFormula({ onInsert, onClose }: { onInsert: (line: string, unit: str
 /** The data sheet: upload (POST /api/datasets), preview, match units (/match), import (/import) or add lines (/add), then the checks. */
 export function DataSheet(props: {
   levels: LevelInfo[];
+  /** The frame's boundaries as the datasets list names them beside a level ("OCHA COD-AB 2026-08-14"). */
+  boundaries?: string;
   /** Units by level, as the app has loaded them (for choosing a unit by name). */
   names: Record<number, Map<string, UnitRow>>;
   datasets: Dataset[] | null;
@@ -597,8 +607,8 @@ export function DataSheet(props: {
             )}
             {formula && props.onFormula && <DataFormula onInsert={props.onFormula} onClose={() => setFormula(false)} />}
             <DatasetList datasets={props.datasets} error={props.datasetsError} shown={props.shown}
-              levelText={levelText} onShow={props.onShow} onReview={review} onRetry={props.onDatasets}
-              onBrowse={(d) => setStep({ kind: "browse", dataset: d?.key ?? null, level: d?.level ?? null })} />
+              levelText={levelText} boundaries={props.boundaries} onShow={props.onShow} onReview={review} onRetry={props.onDatasets}
+              announce={props.announce} onBrowse={(d) => setStep({ kind: "browse", dataset: d?.key ?? null, level: d?.level ?? null })} />
           </>
         )}
 
@@ -677,12 +687,15 @@ function DatasetList(props: {
   error: string | null;
   shown: { key: string; column: string } | null;
   levelText: (n: number, many?: boolean) => string;
+  boundaries?: string;
   onShow: (key: string, column: string) => void;
   onReview: (d: Dataset) => void;
   onRetry: () => void;
   /** Open Browse on one dataset, or (null) on every variable. */
   onBrowse: (d: Dataset | null) => void;
+  announce: (text: string) => void;
 }) {
+  const [naming, setNaming] = useState<string | null>(null);     // the dataset whose names are being edited
   if (props.error) return <Failure text={`The datasets could not be listed: ${props.error}`} onRetry={props.onRetry} />;
   if (!props.datasets) return <><p className="visually-hidden">Listing the datasets.</p><Skeleton rows={2} /></>;
   if (!props.datasets.length) return <p className="note">No dataset has been added to this project yet.</p>;
@@ -700,6 +713,8 @@ function DatasetList(props: {
         return (
           <article key={d.key} className="dataset">
             <h4>{d.title?.trim() || d.key} <span className="muted">{d.title?.trim() ? `${d.key}, ` : ""}{d.file}</span></h4>
+            <p className="dataset-level">{atOneLevel(d) ? capitalise(props.levelText(d.level)) : "Every level and hexagon"}
+              {props.boundaries ? ` · ${props.boundaries}` : ""}</p>
             {how ? <p className="note">{how}; {state}.</p> : <p className="note">{capitalise(props.levelText(d.level, true))} by {d.by} ({d.key_column}); {plural(d.rows, "row")};
               {" "}{count(exact)} exact, {count(d.matches.confirmed ?? 0)} confirmed, {count(d.matches.rejected ?? 0)} left out; {state}.</p>}
             {d.layer ? (
@@ -708,7 +723,7 @@ function DatasetList(props: {
                   const on = props.shown?.key === d.key && props.shown.column === c.name;
                   return (
                     <li key={c.name}>
-                      <button type="button" className="btn btn-small" aria-pressed={on}
+                      <button type="button" className="btn btn-small" aria-pressed={on} title={`${d.key} → ${c.name}`}
                         onClick={() => props.onShow(d.key, c.name)}>
                         {on ? "On the map: " : "Show "}{columnTitle(c, c.name)}
                       </button>
@@ -719,10 +734,72 @@ function DatasetList(props: {
             ) : null}
             {d.layer && <button type="button" className="link browse-one" onClick={() => props.onBrowse(d)}>Browse</button>}
             {isTable(d) && <button type="button" className="link" onClick={() => props.onReview(d)}>Review the matches</button>}
+            {naming !== d.key && <button type="button" id={`rename-${d.key}`} className="link" onClick={() => setNaming(d.key)}>Rename</button>}
+            {naming === d.key && (
+              <NamesForm d={d} onDone={(saved) => {
+                setNaming(null);
+                // The form goes away with the focus in it: back to its Rename, once that is drawn again.
+                window.requestAnimationFrame(() => document.getElementById(`rename-${d.key}`)?.focus());
+                if (saved) {
+                  props.onRetry();          // list the datasets again, with the new names
+                  props.announce(`The names of ${d.key} are saved.`);
+                }
+              }} />
+            )}
           </article>
         );
       })}
     </section>
+  );
+}
+
+/** The dataset's title and its columns' labels, edited in place (PUT /api/datasets/{key}/names). */
+function NamesForm(props: { d: Dataset; onDone: (saved: boolean) => void }) {
+  const { d } = props;
+  const [title, setTitle] = useState(d.title ?? "");
+  const [labels, setLabels] = useState<Record<string, string>>(() => Object.fromEntries(d.columns.map((c) => [c.name, c.label])));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const id = `names-${d.key}`;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    // Only what changed: the recipe's bytes are in a test's data id, so an unchanged save must not rewrite it.
+    const changed = Object.fromEntries(Object.entries(labels).filter(([k, v]) => v.trim() !== (d.columns.find((c) => c.name === k)?.label ?? "")));
+    const retitled = title.trim() !== (d.title ?? "");
+    if (!retitled && !Object.keys(changed).length) return props.onDone(false);
+    setBusy(true);
+    setError(null);
+    try {
+      await api.names(d.key, { ...(retitled ? { title } : {}), labels: changed });
+      props.onDone(true);
+    } catch (err) {
+      setError(capitalise(message(err)));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="data-form" aria-label={`Names of ${d.key}`} onSubmit={(e) => void submit(e)}>
+      <div className="field">
+        <label htmlFor={`${id}-title`}>Title</label>
+        <input id={`${id}-title`} value={title} placeholder={d.key} autoFocus onChange={(e) => setTitle(e.target.value)} />
+      </div>
+      {d.columns.map((c, i) => (
+        <div className="field" key={c.name}>
+          <label htmlFor={`${id}-${i}`}>Label of {c.name}</label>
+          <input id={`${id}-${i}`} value={labels[c.name] ?? ""} placeholder={c.name}
+            onChange={(e) => setLabels((l) => ({ ...l, [c.name]: e.target.value }))} />
+        </div>
+      ))}
+      <p className="note">Left empty, the key or the column's name is shown. The names are saved in the dataset's recipe,
+        so tests already run on it are then marked as run on other data, as after any change to the recipe.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="data-actions">
+        <button type="submit" className="btn btn-small btn-primary" disabled={busy}>Save</button>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={() => props.onDone(false)}>Cancel</button>
+      </div>
+    </form>
   );
 }
 

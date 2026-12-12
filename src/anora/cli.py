@@ -731,6 +731,25 @@ def cmd_data_reject(args) -> int:
     return _verdict(args, None)
 
 
+def cmd_data_title(args) -> int:
+    """`anora data title KEY TITLE`: the dataset's name as the app shows it ("" shows its key again)."""
+    from anora.ingest import recipe as rc
+    p = _project(args)
+    rc.set_names(p, args.dataset, title=args.title)
+    say(f"{args.dataset}: title {args.title.strip()!r}; saved in {p.relative(rc.recipe_path(p, args.dataset))}")
+    return EXIT_OK
+
+
+def cmd_data_label(args) -> int:
+    """`anora data label KEY COLUMN LABEL`: the column's codebook label ("" shows its name again)."""
+    from anora.ingest import recipe as rc
+    p = _project(args)
+    rc.set_names(p, args.dataset, labels={args.column: args.label})
+    say(f"{args.dataset}.{args.column}: label {args.label.strip()!r}; saved in "
+        f"{p.relative(rc.recipe_path(p, args.dataset))}")
+    return EXIT_OK
+
+
 def cmd_data_list(args) -> int:
     """`anora data list`: each dataset, its matches, checks and layer."""
     from anora.ingest import recipe as rc
@@ -746,7 +765,8 @@ def cmd_data_list(args) -> int:
         how = (f"level {d['level']} by {d['by']}; {counts}" if d["kind"] == "table" else KIND_TEXT[d["kind"]]
                + (f" ({d['options']['crosswalk']}); {counts}" if d["kind"] == "bridged" else ""))
         rows = f", {_count(d['rows'], 'row')}" if d["kind"] != "raster" else ""
-        say(f"{key}: {d['file']} ({d['format']}{rows}), {how}; {state}; "
+        title = f" ({d['title']})" if d.get("title") else ""
+        say(f"{key}{title}: {d['file']} ({d['format']}{rows}), {how}; {state}; "
             f"layer {'written' if d['layer'] else 'not written'}")
         say(f"  columns: {', '.join(c['name'] for c in d['columns'])}")
     return EXIT_OK
@@ -1459,6 +1479,15 @@ def build_parser() -> argparse.ArgumentParser:
     rj.add_argument("--parent", default=None, help="the parent column's text, when the key appears under several")
     rj.set_defaults(func=cmd_data_reject)
     with_project(dsub.add_parser("list", help="the datasets and their checks")).set_defaults(func=cmd_data_list)
+    ti = with_project(dsub.add_parser("title", help="name a dataset as the app shows it (\"\" shows its key)"))
+    ti.add_argument("dataset")
+    ti.add_argument("title")
+    ti.set_defaults(func=cmd_data_title)
+    lb = with_project(dsub.add_parser("label", help="a column's codebook label (\"\" shows its name)"))
+    lb.add_argument("dataset")
+    lb.add_argument("column")
+    lb.add_argument("label")
+    lb.set_defaults(func=cmd_data_label)
     xc = sub.add_parser("crosswalk", help="compare an older or newer boundary set with the frame")
     xsub = xc.add_subparsers(dest="crosswalk_command", required=True, metavar="action")
     xa = with_project(xsub.add_parser("add", help="build a crosswalk from old polygons"))

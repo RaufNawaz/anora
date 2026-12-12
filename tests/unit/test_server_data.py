@@ -114,6 +114,25 @@ def test_match_verdicts_import_and_layer(setup):
     assert r.status_code == 200 and r.json()["unresolved"] == 0 and r.json()["layer"]
 
 
+def test_names(setup):
+    p, c = setup
+    sha = upload(c).json()["sha256"]
+    c.post("/api/datasets/pop/match", headers=W,
+           json={"sha256": sha, "filename": "pop.csv", "level": 2, "key_column": "code", "by": "code"})
+    assert c.put("/api/datasets/pop/names", json={"title": "Population"}).status_code == 403     # the write guard
+    r = c.put("/api/datasets/pop/names", headers=W, json={"title": "Population, 2023", "labels": {"pop": "People"}})
+    assert r.status_code == 200, r.text
+    assert r.json()["title"] == "Population, 2023" and r.json()["columns"][0]["label"] == "People"
+    assert rc.read_recipe(p, "pop").title == "Population, 2023"                             # persisted
+    r = c.put("/api/datasets/pop/names", headers=W, json={"labels": {"pop": ""}})           # the title is kept
+    assert r.json()["title"] == "Population, 2023" and r.json()["columns"][0]["label"] == ""
+    for body in ({"title": 3}, {"labels": ["pop"]}, {"labels": {"pop": None}}):
+        assert c.put("/api/datasets/pop/names", headers=W, json=body).status_code == 400, body
+    bad = c.put("/api/datasets/pop/names", headers=W, json={"labels": {"nope": "x"}})
+    assert bad.status_code == 400 and "no column 'nope'" in bad.json()["detail"]
+    assert c.put("/api/datasets/nope/names", headers=W, json={"title": "x"}).status_code == 404
+
+
 def test_match_errors(setup):
     _, c = setup
     sha = upload(c).json()["sha256"]

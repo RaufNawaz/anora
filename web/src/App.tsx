@@ -1419,7 +1419,7 @@ export default function App() {
   const cjSection = lastCj.current;
   const panels: Record<string, ReactNode> = {
     data: (
-      <DataSheet levels={project.levels} names={names} datasets={data.datasets} datasetsError={data.datasetsError}
+      <DataSheet levels={project.levels} boundaries={`${provider} ${project.version}`} names={names} datasets={data.datasets} datasetsError={data.datasetsError}
         shown={data.drawn?.shown ?? null} size={sheetSize} onDatasets={data.load}
         onShow={(k, c) => showLayer(k, c)} onClose={closeSection} announce={announce}
         start={dataStart} kindsShown={kinds?.key ?? null} onKinds={showKinds} onTab={onDataTab}
@@ -1609,7 +1609,7 @@ export default function App() {
             </div>
           )}
         </form>
-        <DataPicker datasets={data.datasets} shown={data.drawn?.shown ?? null} onShow={showLayer}
+        <DataPicker datasets={data.datasets} shown={data.drawn?.shown ?? null} onShow={showLayer} levelName={levelName}
           mode={multiKey && multiKey.mode !== "one" ? multiKey.mode : null} modes={modeWhy} onMode={(m) => showMode(m)} />
         <div className="map-tools" role="group" aria-label="This map">
           <button type="button" className="btn map-tool" onClick={() => void copyLink()} aria-live="polite"

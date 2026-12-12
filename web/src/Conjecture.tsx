@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type Spec, type SpecVar, type Tools, type TestId, type Variables } from "./api";
 import { CurveView } from "./Curve";
-import { capitalise, count, plural } from "./format";
+import { capitalise, count, plural, withKey } from "./format";
 import Log from "./Log";
 import PaperView from "./Paper";
 import PlanView, { addToPlan } from "./Plan";
@@ -366,7 +366,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
       <option value="">{none}</option>
       {groupBy(here.filter((x) => !used.includes(x.key))).map(([g, xs]) => (
         <optgroup key={g} label={g}>
-          {xs.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+          {xs.map((x) => <option key={x.key} value={x.key}>{withKey(x.label, x.key)}</option>)}
         </optgroup>
       ))}
     </>

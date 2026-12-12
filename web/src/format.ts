@@ -32,6 +32,12 @@ export function capitalise(s: string | null | undefined): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** A variable's readable label with its key after it when the label hides it ("PM2.5 · pm25_dist"): the key is
+ * what code, the formula box and the recipe use, so a person can still find it after a rename. */
+export function withKey(label: string, key: string): string {
+  return !label || label === key ? key : `${label} · ${key}`;
+}
+
 /** "ids_and_geometry" -> "IDs and geometry". */
 export function checkName(s: string): string {
   return capitalise(s.replace(/_/g, " ").replace(/\bids\b/gi, "IDs").replace(/\bid\b/gi, "ID"));
