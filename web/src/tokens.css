@@ -169,6 +169,7 @@
   --rail-item-bg-hover: var(--surface-hover);
   --rail-item-bg-current: var(--accent-soft);
   --rail-label-fs: var(--fs-xs);
+  --rail-bar-label-fs: 0.6875rem;     /* the phone bar's words, whatever the text size: eight fit at 390 px */
   --rail-current-w: 3px;              /* the bar beside the open section's item */
   --rail-mark: var(--accent);         /* the count, the lock and the dot; and that bar */
   --rail-mark-text: var(--accent-text);

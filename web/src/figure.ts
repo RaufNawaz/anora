@@ -242,7 +242,8 @@ export function over(top: string, under: string, a: number): string {
   return toHex(t.map((v, i) => v * a + u[i]! * (1 - a)));
 }
 
-function luminance(hex: string): number {
+/** WCAG relative luminance of a #rrggbb colour (0 to 1). */
+export function luminance(hex: string): number {
   const [r, g, b] = rgbOf(hex).map((v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 }

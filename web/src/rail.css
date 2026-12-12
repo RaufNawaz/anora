@@ -189,7 +189,7 @@
   .rail-item[aria-current="true"]::before { left: 25%; right: 25%; top: 0; bottom: auto; width: auto; height: var(--rail-current-w); border-radius: 0 0 var(--rail-current-w) var(--rail-current-w); }
   /* Eight items share a phone's width: the word at 11 px whatever the text size, edge to edge, so
      "Explore" and "Settings" fit at 390 px. */
-  .rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 0.6875rem; }
+  .rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: var(--rail-bar-label-fs); }
   /* The bottom sheet of today (app.css's .dock), standing on the bar. */
   .dock.section-panel { z-index: 8; bottom: calc(var(--rail-h) + env(safe-area-inset-bottom)); }
   .section-whole { display: none; }

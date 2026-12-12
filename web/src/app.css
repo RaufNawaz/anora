@@ -68,7 +68,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   transition: none;
 }
 
-.visually-hidden {
+.visually-hidden, :root[data-rail="icons"] .rail-label {
   position: absolute !important;
   width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
@@ -606,7 +606,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   margin: 0 0 16px;
   padding: 0;
   display: grid;
-  grid-template-columns: max-content 1fr;
+  /* The level's name wraps before it takes the place's room. */
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
   column-gap: 14px;
 }
 .lineage li { display: contents; }

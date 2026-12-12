@@ -8,6 +8,7 @@
 // the same stored object; this module keeps it in step from then on. Opened with ?safe in the
 // address, the page applies none of it, so a CSS rule that hides the way back can be undone.
 import { useSyncExternalStore } from "react";
+import { luminance } from "./figure";
 
 export type Theme = "light" | "dark";
 
@@ -86,17 +87,22 @@ export function shown(): Settings {
   return safe ? { ...DEFAULTS, theme: themeTouched ? saved.theme : "system" } : saved;
 }
 
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+
 /** The settings as saved, for a component; it re-renders on each change. */
 export function useSettings(): Settings {
-  return useSyncExternalStore((l) => {
-    listeners.add(l);
-    return () => listeners.delete(l);
-  }, () => saved);
+  return useSyncExternalStore(subscribe, () => saved);
 }
 
 /** Change some settings: saved at once and applied to the page (not in safe mode, but for the theme). */
 export function setSettings(patch: Partial<Settings>) {
-  saved = { ...saved, ...patch };
+  // Read again first: another tab of Anora may have saved since this one read them.
+  saved = { ...read(), ...patch };
   if ("theme" in patch) themeTouched = true;
   try {
     window.localStorage.setItem(KEY, JSON.stringify({ v: VERSION, ...saved }));
@@ -161,14 +167,7 @@ export function parseImport(text: string): Settings | string {
 
 /** WCAG 2.x contrast ratio of two #rrggbb colours (1 to 21). */
 export function contrast(a: string, b: string): number {
-  const lum = (hex: string) => {
-    const [r, g, bl] = [1, 3, 5].map((i) => {
-      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    }) as [number, number, number];
-    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-  };
-  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p) as [number, number];
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p) as [number, number];
   return (x + 0.05) / (y + 0.05);
 }
 
@@ -176,6 +175,14 @@ export function contrast(a: string, b: string): number {
 export function loadsFromAnotherSite(css: string): boolean {
   return /(?:url\(\s*["']?|@import\s+["']?)\s*(?:https?:)?\/\/(?!(?:localhost|127\.0\.0\.1|\[::1\])[:/"')])/i.test(css);
 }
+
+// Another tab of Anora saved its settings: this page takes them too.
+window.addEventListener("storage", (e) => {
+  if (e.key !== KEY) return;
+  saved = read();
+  applySettings();
+  for (const l of listeners) l();
+});
 
 // At module start, in case index.html's script did not run (and to set the defaults' attributes in safe mode).
 applySettings();

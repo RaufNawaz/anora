@@ -47,13 +47,9 @@
 }
 :root[data-theme="dark"][data-accent] { --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent); }
 
-/* Icons only: the word stays in the button for screen readers (and in its tooltip), hidden from sight. */
+/* Icons only: the word stays in the button for screen readers (and in its tooltip), hidden from sight
+   (app.css's .visually-hidden rule names :root[data-rail="icons"] .rail-label too). */
 :root[data-rail="icons"] { --rail-w: 52px; --rail-item-h: 40px; }
-:root[data-rail="icons"] .rail-label {
-  position: absolute;
-  width: 1px; height: 1px; margin: -1px; padding: 0;
-  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
-}
 
 /* Floating: the open section is a card over the map, which keeps its full width. Not the Code view's whole width. */
 @media (min-width: 720px) {
@@ -68,6 +64,12 @@
     box-shadow: var(--shadow-sheet);
     overflow: hidden;
   }
+  /* Stops short of the unit card (as wide as app.css's .dock-right over the map), which it would cover. */
+  :root[data-panels="floating"] .workspace:not([data-whole]):has(.stage .dock-right) .dock.section-panel {
+    max-width: calc(100% - var(--rail-w) - 3 * var(--inset) - min(380px, calc((100% - var(--rail-w)) / 2 - 30px)));
+  }
+  /* The whole grip inside the card, which clips what lies outside it. */
+  :root[data-panels="floating"] .section-resize { right: 0; }
 }
 
 /* --- the safe-mode line ------------------------------------------------------------------------ */

@@ -6,7 +6,7 @@
 // bottom and the panel is the bottom sheet (Panels.tsx's drag, the three heights of sheet.ts).
 //
 // The list of sections is App's: adding one is one RailSection entry and its sheet.
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Lock, type LucideIcon } from "lucide-react";
 import type { Snap } from "./sheet";
 import "./rail.css";
@@ -78,15 +78,19 @@ export function Rail(props: {
   // Hosts mounted so far: a sheet is made the first time its section opens, then kept.
   const [seen, setSeen] = useState<string[]>([]);
   if (host && !seen.includes(host)) setSeen([...seen, host]);
-  const [widths, setWidths] = useState<Record<string, number>>({});
+  // Each section's remembered width, read from storage once.
+  const [widths, setWidths] = useState<Record<string, number>>(() =>
+    Object.fromEntries(props.sections.flatMap((s) => { const w = storedWidth(s.id); return w ? [[s.id, w]] : []; })));
   /** The item that takes Tab: the one last focused, else the open one, else the first. */
   const [cursor, setCursor] = useState<string | null>(null);
   const nav = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const before = useRef<string | null>(null);
 
-  const widthOf = (s: RailSection) => widths[s.id] ?? storedWidth(s.id);
-  const px = open ? widthOf(open) : null;
+  const px = open ? widths[open.id] ?? null : null;
+  // The width a section at its default takes, as measured once it is shown (for the separator's value).
+  const [measured, setMeasured] = useState<number | null>(null);
+  useLayoutEffect(() => setMeasured(panel.current?.getBoundingClientRect().width || null), [props.open]);
 
   // Focus follows the panel: to the opened section's heading, and back to its item when it closes
   // (if focus was in the panel, which hiding it has just taken away). A sheet that loads later
@@ -156,6 +160,14 @@ export function Rail(props: {
     },
   };
 
+  /** The separator's range: what the CSS clamps the panel to (rail.css), from --panel-min-w to what leaves the map --map-min-w. */
+  function bounds() {
+    const cs = getComputedStyle(document.documentElement);
+    const n = (t: string) => parseFloat(cs.getPropertyValue(t)) || 0;
+    const min = n("--panel-min-w");
+    return { "aria-valuemin": min, "aria-valuemax": Math.max(min, Math.round(window.innerWidth - n("--rail-w") - n("--map-min-w"))) };
+  }
+
   const item = (s: RailSection) => {
     const Icon = s.icon;
     const m = s.mark;
@@ -193,7 +205,7 @@ export function Rail(props: {
         {open && (
           <div className="section-resize" role="separator" aria-orientation="vertical" tabIndex={0}
             aria-label={`Width of the ${open.label} panel`} aria-valuetext={px ? `${Math.round(px)} pixels` : "the default width"}
-            aria-valuenow={px ? Math.round(px) : undefined} aria-valuemin={0} aria-valuemax={window.innerWidth}
+            aria-valuenow={Math.round(px ?? measured ?? 0)} {...bounds()}
             title="Drag to resize; the arrow keys too" {...handle} />
         )}
       </div>

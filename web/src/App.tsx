@@ -569,7 +569,8 @@ export default function App() {
     tooltip.current?.show(null);
     pendingFocus.current = false;
     // A link naming a section opens it; one without (every link made before the rail) leaves the panel as it is.
-    if (h.view) openView(h.view);
+    // Only a view other than the one shown: reopening it would start a Data tab or a test afresh.
+    if (h.view && h.view !== viewText) openView(h.view);
     if (h.center && h.zoom !== undefined) {
       pendingFit.current = false;
       view.current = { center: h.center, zoom: h.zoom };
@@ -894,7 +895,8 @@ export default function App() {
   function openTab(tab: string) {
     const sec = sectionOfTab(tab);
     if (!sec) return;
-    const t = tab === sec.id ? tabOf(sec.id) : tab;
+    // A section's own id is "where it was", unless it is also one of its tabs (Test's "test", Paper's "paper").
+    const t = tab === sec.id && !sec.tabs?.some((x) => x.id === tab) ? tabOf(sec.id) : tab;
     setTabs((ts) => ({ ...ts, [sec.id]: t }));
     if (sec.id === "data") setDataStart({ step: t as DataTab, n: Date.now() });
     if (section !== sec.id) openSection(sec.id);

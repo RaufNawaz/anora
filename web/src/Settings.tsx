@@ -6,9 +6,10 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import {
-  APPEARANCE, CHOICES, DEFAULTS, LAYOUT, contrast, exportText, loadsFromAnotherSite, parseImport, safe, setSettings, useSettings,
+  APPEARANCE, CHOICES, DEFAULTS, LAYOUT, contrast, exportText, loadsFromAnotherSite, parseImport, safe, setSettings, shown, useSettings,
   type ChoiceKey, type Settings, type Theme,
 } from "./settingsStore";
+import { plural } from "./format";
 import "./settings.css";
 
 /** The CSS box: Monaco, loaded with the Code view's module the first time this section opens. */
@@ -209,7 +210,7 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
             button: "Reset layout", run: () => replace(pick(LAYOUT), "Layout reset to the app's own."),
           })}>Reset layout</button>
           <button type="button" className="btn" disabled={!s.css} onClick={() => setAsk({
-            text: `This deletes your CSS (${lines} ${lines === 1 ? "line" : "lines"}) from this browser. Export first to keep a copy.`,
+            text: `This deletes your CSS (${plural(lines, "line")}) from this browser. Export first to keep a copy.`,
             button: "Clear your CSS", run: () => replace({ css: "" }, "Your CSS is cleared."),
           })}>Clear your CSS</button>
           <button type="button" className="btn" onClick={exportFile}>Export</button>
@@ -245,7 +246,8 @@ function Choice(props: { k: ChoiceKey; s: Settings }) {
       <div className="settings-seg" role="radiogroup" aria-labelledby={id}>
         {Object.entries(CHOICES[props.k]).map(([v, words]) => (
           <label key={v}>
-            <input type="radio" name={id} value={v} checked={props.s[props.k] === v}
+            {/* In safe mode the theme radios say the theme the page shows, so picking the saved one applies it. */}
+            <input type="radio" name={id} value={v} checked={(props.k === "theme" && safe ? shown().theme : props.s[props.k]) === v}
               onChange={() => setSettings({ [props.k]: v } as Partial<Settings>)} />
             {words}
           </label>

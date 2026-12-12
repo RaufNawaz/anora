@@ -103,6 +103,8 @@ export function CssEditor(props: { initial: string; label: string; onChange: (cs
     const ed = monaco.editor.create(host.current!, {
       value: props.initial, language: "css", automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false,
       theme: themeOf(), fontSize: 13, lineNumbers: "off", wordWrap: "on", ariaLabel: props.label,
+      // Tab moves on to the controls after the box, as in any form field (the section has more below it).
+      tabFocusMode: true,
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || undefined,
     });
     const sub = ed.onDidChangeModelContent(() => onChange.current(ed.getValue()));
@@ -120,7 +122,8 @@ export function CssEditor(props: { initial: string; label: string; onChange: (cs
       ed.dispose();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return <div ref={host} className="settings-css" />;
+  // Its keys are the editor's, as the Code view's: not App's "/" (find) or Esc (close the section).
+  return <div ref={host} className="settings-css" onKeyDown={(e) => e.stopPropagation()} />;
 }
 
 /** Where a new file goes: code/<name><ext>, or code/notes/<name>.md for a note (an extension typed is kept). */
