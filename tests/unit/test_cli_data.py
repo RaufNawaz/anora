@@ -116,6 +116,21 @@ def test_bad_verdicts_and_arguments_exit_2(folder, capsys, tmp_path):
         assert code == 2 and message in err and "Traceback" not in out + err, (argv, out, err)
 
 
+def test_title_and_label(folder, capsys, tmp_path):
+    from anora import project as proj
+    from anora.ingest import recipe as rc
+    assert add(capsys, folder, pop_csv(tmp_path / "pop.csv"))[0] == 1
+    code, out, err = run(capsys, "data", "title", "pop", "Population, 2023", "--project", str(folder))
+    assert code == 0 and "pop: title 'Population, 2023'; saved in recipes/pop.toml" in out, out + err
+    code, out, err = run(capsys, "data", "label", "pop", "pop", "People counted", "--project", str(folder))
+    assert code == 0 and "pop.pop: label 'People counted'" in out, out + err
+    r = rc.read_recipe(proj.load(folder), "pop")
+    assert r.title == "Population, 2023" and r.columns[0]["label"] == "People counted"
+    assert "pop (Population, 2023): pop.csv" in run(capsys, "data", "list", "--project", str(folder))[1]
+    code, _, err = run(capsys, "data", "label", "pop", "nope", "x", "--project", str(folder))
+    assert code == 2 and "no column 'nope'" in err
+
+
 def test_data_list_without_datasets(folder, capsys):
     code, out, _ = run(capsys, "data", "list", "--project", str(folder))
     assert code == 0 and "No datasets yet" in out

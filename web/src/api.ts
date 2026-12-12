@@ -315,6 +315,9 @@ export const api = {
   verdict: (key: string, v: { source_key: string; source_parent: string; unit_id: string | null }) =>
     send<{ unresolved: number }>("PUT", `/api/datasets/${encodeURIComponent(key)}/verdicts`, { verdicts: [v] }),
   import: (key: string) => send<MatchTable>("POST", `/api/datasets/${encodeURIComponent(key)}/import`),
+  /** The dataset's title and its columns' labels ("" clears one), written into its recipe. */
+  names: (key: string, body: { title?: string; labels?: Record<string, string> }) =>
+    send<ListedDataset>("PUT", `/api/datasets/${encodeURIComponent(key)}/names`, body),
   add: (key: string, body: Record<string, unknown>) => send<AddResult>("POST", `/api/datasets/${encodeURIComponent(key)}/add`, body),
   crosswalks: () => get<Crosswalk[]>("/api/crosswalks"),
   crosswalk: (key: string) => get<Crosswalk>(`/api/crosswalks/${encodeURIComponent(key)}`),

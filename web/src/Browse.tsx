@@ -119,7 +119,7 @@ export function BrowseTable(props: {
                       <button type="button" className="browse-sort" onClick={() => sortBy("name")}>Name</button>
                     </th>
                     {shown.columns.map((c) => (
-                      <th key={c.key} scope="col" aria-sort={c.blinded ? undefined : ariaSort(c.key)} title={c.key}>
+                      <th key={c.key} scope="col" aria-sort={c.blinded ? undefined : ariaSort(c.key)} title={c.dataset ? `${c.key}, from ${c.dataset}` : c.key}>
                         {c.blinded
                           ? <>{c.label}<span className="browse-why">blinded until the plan is sealed</span></>
                           : <button type="button" className="browse-sort" onClick={() => sortBy(c.key)}>

@@ -136,8 +136,12 @@ def _codebook_of(key: str, data: dict) -> dict[str, dict]:
     cols = data.get("columns")
     if not isinstance(cols, list):
         return {}
+    # The dataset's title names the group its variables are listed under (without one: the layer's key,
+    # project_context's default).
+    title = str((data.get("source") or {}).get("title") or "").strip()
+    group = {"group": title} if title else {}
     # A column named "value" is the layer's single variable, so it takes the layer's key.
-    return {(key if c["name"] == "value" else str(c["name"])): {k: v for k, v in c.items() if k != "name"}
+    return {(key if c["name"] == "value" else str(c["name"])): {**group, **{k: v for k, v in c.items() if k != "name"}}
             for c in cols if isinstance(c, dict) and "name" in c}
 
 

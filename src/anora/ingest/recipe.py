@@ -509,6 +509,25 @@ def set_verdict(project: proj.Project, key: str, source_key: str, unit_id: str |
     return row, sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous"))
 
 
+def set_names(project: proj.Project, key: str, *, title: str | None = None,
+              labels: dict[str, str] | None = None) -> Recipe:
+    """Write a dataset's title and its columns' codebook labels into its recipe: None leaves a field as it
+    is, "" clears it. IngestError for a column the dataset does not have."""
+    r = read_recipe(project, key)
+    labels = labels or {}
+    unknown = [c for c in labels if c not in r.column_names]
+    if unknown:
+        raise IngestError(f"dataset {key} has no column {', '.join(map(repr, unknown))}; it has "
+                          f"{', '.join(r.column_names)}")
+    if title is not None:
+        r.title = title.strip()
+    for c in r.columns:
+        if c["name"] in labels:
+            c["label"] = labels[c["name"]].strip()
+    write_recipe(project, r)
+    return r
+
+
 def describe(project: proj.Project, key: str) -> dict:
     """A recipe, its match counts, its checks (None before the first import) and whether its layer
     exists: what `anora data list` and GET /api/datasets show."""

@@ -67,6 +67,8 @@
 .dataset:last-child { border-radius: 0 0 calc(var(--radius) + 2px) calc(var(--radius) + 2px); }
 .dataset:first-of-type:last-child { border-radius: calc(var(--radius) + 2px); }
 .dataset .note { margin: 4px 0 8px; }
+.dataset-level { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+.dataset .data-form { margin-top: 4px; }
 .column-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 
 .data-form .field { margin: 14px 0 0; padding: 0; border: 0; min-width: 0; }
