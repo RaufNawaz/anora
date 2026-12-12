@@ -35,10 +35,11 @@ def build(d: dict) -> dict:
             "rows": rows, "notes": notes, "r": r}
 
 
-def render(d: dict, fmt: str, standalone: bool = False):
-    """The table of d in fmt (text, or bytes for docx); the LaTeX comment line says it is from the data."""
+def render(d: dict, fmt: str, standalone: bool = False, bare: bool = False):
+    """The table of d in fmt (text, or bytes for docx); the LaTeX comment line says it is from the data. bare: the
+    tabular alone (tables.to_tex)."""
     t = build(d)
     if fmt == "tex":
-        _, rest = tables.to_tex(t, standalone).split("\n", 1)      # its first line says "from the log"
+        _, rest = tables.to_tex(t, standalone, bare).split("\n", 1)      # its first line says "from the log"
         return f"% Anora correlations from the project's data: {t['title']}\n{rest}"
     return tables.to(t, fmt)

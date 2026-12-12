@@ -369,6 +369,8 @@ def test_correlation_table():
     assert len(same["notes"]) == 2
     tex = corrtable.render(d, "tex")
     assert tex.startswith("% Anora correlations from the project's data") and r"\toprule" in tex and "$-0.500$" in tex
+    bare = corrtable.render(d, "tex", bare=True)
+    assert bare.startswith("% Anora correlations") and r"\begin{table}" not in bare and "% Descriptive only" in bare
 
 
 def test_correlation_table_served(root, tmp_path):

@@ -10,8 +10,8 @@
                                                            Pearson's r or Spearman's rho of every pair (2 to 30 variables), each
                                                            with its count of units; no p-value. keys is required,
                                                            so blinding can check each one. With format, the
-                                                           same as a table (anora.paper.corrtable; download=1 and
-                                                           standalone=1 as the paper routes take them).
+                                                           same as a table (anora.paper.corrtable; download=1,
+                                                           standalone=1 and bare=1 as the paper table takes them).
     GET /api/explore/describe?unit=U&keys=K1,K2,...       each variable's n, missing, mean, sd, min, quartiles and
                                                            max (Stata's summarize), and how the gaps fall together
                                                            (misstable patterns); keys required, as above.
@@ -101,7 +101,7 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
 
     @app.get("/api/explore/correlations")
     def correlations(unit: str, keys: str = "", method: str = "pearson", format: str | None = None,
-                     download: bool = False, standalone: bool = False):
+                     download: bool = False, standalone: bool = False, bare: bool = False):
         """Pearson's r or Spearman's rho of every pair of the keys; with format, as a table."""
         ks = [k for k in keys.split(",") if k]
         if format is None:
@@ -110,7 +110,7 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
         from anora.server.paper_routes import MEDIA
         if format not in corrtable.FORMATS:
             raise HTTPException(422, detail=f"no correlations as {format!r}; the formats are {', '.join(corrtable.FORMATS)}")
-        body = corrtable.render(json.loads(answer(ex.correlations, unit, ks, method).body), format, standalone)
+        body = corrtable.render(json.loads(answer(ex.correlations, unit, ks, method).body), format, standalone, bare)
         head = ({"Content-Disposition": f'attachment; filename="correlations_{unit}.{format}"'}
                 if download or format == "docx" else {})
         return Response(body if isinstance(body, bytes) else body.encode("utf-8"), media_type=MEDIA[format], headers=head)

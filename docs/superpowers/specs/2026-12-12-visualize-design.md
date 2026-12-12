@@ -32,6 +32,14 @@ conjectures sheet (host "cj") like Explore, Plan, Test and Paper, so it reads th
   (from `/api/explore/rows`, sorted, so no new route). The box plot by province or district already
   exists (Explore's "Within each group") and is left as it is.
 
+**From what modelsummary, fixest and GeoDa users ask for.** A bare LaTeX `tabular` (`bare=1`) to
+`\input` inside one's own float, no preamble to clash, title and notes as comments. "Controls: Yes/No"
+(`brief=1`) in place of the controls' coefficients, named in the notes (fixed effects already have a
+row). Decimals are already fixed: 3 for estimates and R², 4 for p, exponent form only below 0.001 or
+from 1e5. Spatial lag and Durbin impacts (total, direct, indirect, delta-method SEs) are computed by
+`anora.analysis.more.lag_of` but not printed in Paper's spatial table: a follow-up, no new estimator.
+Everything shown here downloads; Explore's ranking and by-group summary get a CSV too.
+
 **Left out.** No change to how tests are run or logged. No new chart library. No p-values or stars
 on correlations. No saved figure gallery or figure captions kept between visits; no maps here (the
 map has its own figure sheet). Sumstats, quantile, spatial and checks tables stay in Paper only.

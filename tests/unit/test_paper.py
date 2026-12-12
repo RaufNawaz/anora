@@ -98,6 +98,22 @@ def every_output(pp_, ids) -> dict[str, str]:
     return out
 
 
+def test_table_brief_controls_and_bare_tabular(project, pp):
+    """brief: one Controls row of Yes/No for the controls' coefficients (named in the notes); bare: the tabular
+    alone, the title and notes as comments, to \\input inside the author's own float."""
+    _, (t1, _, t3) = project
+    full, brief = tables.build(pp, [t1, t3]), tables.build(pp, [t1, t3], brief=True)
+    lights = c.name(pp, "lights", "none")
+    rows = lambda t, name: [r for r in t["rows"] if r and r[0] == name]
+    assert len(rows(full, lights)) == 2 and len(rows(brief, lights)) == 1      # t1's control row gone, t3's x kept
+    assert rows(brief, "Controls") == [["Controls", "Yes", "No"]] and not rows(full, "Controls")
+    assert f"Controls (coefficients not shown): {lights}." in brief["notes"]
+    lines = tables.render(pp, [t1], "tex", bare=True).splitlines()
+    start = next(i for i, x in enumerate(lines) if x.startswith(r"\begin{tabular}"))
+    assert all(x.startswith("%") for x in lines[:start]) and lines[-1] == r"\end{tabular}"
+    assert not any(x.startswith(r"\begin{table}") for x in lines)
+
+
 def test_table_values_equal_the_log_entries(project, pp):
     _, (t1, t2, _) = project
     t = tables.build(pp, [t1, t2])

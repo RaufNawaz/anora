@@ -1,6 +1,7 @@
 """The paper endpoints (anora.paper), for a project only. GET only: nothing is written.
 
     GET /api/paper/table?ids=rauf-1,rauf-2&format=tex|md|docx|csv|json[&ci=1][&stars=1][&eform=1][&standalone=1]
+        [&brief=1: the controls as one Yes/No row][&bare=1: LaTeX as the tabular alone, to \\input]
     GET /api/paper/coefplot?ids=rauf-1,rauf-2&format=svg|csv               estimates with 95% intervals
     GET /api/paper/sumstats?ids=rauf-1&format=tex|md|docx|csv[&standalone=1]   one test's sample, described
     GET /api/paper/quantiles?ids=rauf-1&format=tex|md|docx|csv[&standalone=1]  one OLS test at five quantiles
@@ -59,13 +60,14 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
 
     @app.get("/api/paper/table")
     def table(ids: str | None = None, format: str = "tex", ci: bool = False, stars: bool = False,
-              standalone: bool = False, download: bool = False, eform: bool = False):
+              standalone: bool = False, download: bool = False, eform: bool = False, brief: bool = False,
+              bare: bool = False):
         """A regression table of the named tests."""
         if not ids:
             raise HTTPException(422, detail="name the tests: ?ids=rauf-1,rauf-2")
         return answer("table", format, ids, download,
                       lambda pp, k: paper.tables.render(pp, k, format, ci=ci, stars=stars, standalone=standalone,
-                                                          eform=eform))
+                                                          eform=eform, brief=brief, bare=bare))
 
     @app.get("/api/paper/coefplot")
     def coefplot(ids: str | None = None, format: str = "svg", download: bool = False):
