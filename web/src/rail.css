@@ -19,6 +19,8 @@
 .workspace > .stage { min-width: 0; }
 /* A short window, where the page scrolls: the row keeps the map's usable height (app.css). */
 @media (max-height: 560px) { .workspace { flex: 1 0 auto; min-height: 300px; } }
+/* A phone held sideways does not scroll the page (app.css): the row takes what is left, and the rail scrolls inside it. */
+@media (max-height: 500px) and (pointer: coarse) { .workspace { flex: 1 1 auto; min-height: 0; } }
 
 /* --- the rail -------------------------------------------------------------------------------- */
 

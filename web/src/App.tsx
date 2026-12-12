@@ -332,12 +332,13 @@ export default function App() {
     if (data.datasets && multiKey && !multi.valid) setMultiKey(null);
   }, [data.datasets, multiKey, multi.valid]);
   const hasLayers = !!data.datasets?.some((d) => d.layer);
-  // A project with no dataset opens on Data (unless its address names a section).
+  // A project with no dataset opens on Data, unless its address names a section or a place: a link to a unit opens
+  // as before (on a phone, opening a section would close its card).
   const openedOnData = useRef(false);
   useEffect(() => {
     if (openedOnData.current || !data.datasets) return;
     openedOnData.current = true;
-    if (!data.datasets.length && !initial.view) openView("add");
+    if (!data.datasets.length && !initial.view && !initial.unit && !initial.cell) openView("add");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.datasets]);
   /** What the map draws, for the address: undefined until the datasets are known. */
