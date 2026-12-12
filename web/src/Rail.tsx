@@ -26,7 +26,7 @@ export interface RailSection {
   id: string;
   label: string;
   icon: LucideIcon;
-  /** The item's tooltip and the palette's hint. */
+  /** The item's tooltip (after its word, which is all an icons-only rail shows) and the palette's hint. */
   hint?: string;
   /** The section's tabs, the first its default; none: the section is its own one view. */
   tabs?: RailTab[];
@@ -160,7 +160,7 @@ export function Rail(props: {
     const Icon = s.icon;
     const m = s.mark;
     return (
-      <button key={s.id} type="button" className="rail-item" data-section={s.id} title={s.hint}
+      <button key={s.id} type="button" className="rail-item" data-section={s.id} title={s.hint ? `${s.label}: ${s.hint}` : s.label}
         aria-current={s.id === props.open ? "true" : undefined} aria-controls="section-panel"
         tabIndex={s.id === (cursor ?? props.open ?? props.sections[0]?.id) ? 0 : -1}
         onFocus={() => setCursor(s.id)} onClick={() => props.onToggle(s.id)}>

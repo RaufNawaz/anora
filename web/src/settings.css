@@ -1,0 +1,134 @@
+/* A person's settings (settingsStore.ts, Settings.tsx): each choice is a data- attribute on the root
+   element, turned here into the tokens of tokens.css (a choice's default sets nothing). Then the
+   Settings section itself, and the safe-mode line.
+
+   Class names kept stable for a reader's own CSS:
+     :root[data-text]     small | medium | large;  [data-density] comfortable | compact;
+                          [data-corners] square | rounded;  [data-font] app | system | serif;
+                          [data-motion] on | reduced;  [data-panels] docked | floating;
+                          [data-rail] labels | icons;  [data-accent="custom"] while an accent is chosen
+     #anora-user-css      the <style> that holds your CSS, after the app's own
+     .settings-sheet      the Settings section's sheet; .settings-group one of its four groups
+     .safe-line           the line at the top in safe mode (?safe in the address) */
+
+/* --- the choices as tokens ------------------------------------------------------------------- */
+
+:root[data-text="small"] { --fs-xs: 0.6875rem; --fs-sm: 0.75rem; --fs-md: 0.8125rem; --fs-text: 0.8125rem; --fs-lg: 0.875rem; --fs-xl: 1.125rem; }
+:root[data-text="large"] { --fs-xs: 0.8125rem; --fs-sm: 0.9375rem; --fs-md: 1rem; --fs-text: 1.0625rem; --fs-lg: 1.0625rem; --fs-xl: 1.4375rem; }
+
+:root[data-density="compact"] {
+  --lh: 1.4;
+  --gap: 8px;
+  --control-h: 28px;
+  --header-h: 44px;
+  --inset: 10px;
+  --rail-pad: 4px;
+  --rail-item-h: 44px;
+  --rail-h: 48px;
+}
+
+:root[data-corners="square"] { --radius-sm: 0; --radius: 0; --radius-lg: 0; }
+
+:root[data-font="system"] { --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+:root[data-font="serif"] { --font: "Iowan Old Style", Charter, "Bitstream Charter", Cambria, Georgia, serif; }
+
+/* As app.css under prefers-reduced-motion; map moves read the attribute too (theme.ts). */
+:root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* A chosen accent (settingsStore.ts sets --accent itself): its soft fill mixed from it as tokens.css's, and the words on
+   it black or white, whichever is further from it (lightness above or below the middle). */
+:root[data-accent] {
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --accent-text: lch(from var(--accent) calc((49.4 - l) * infinity) 0 0);
+}
+:root[data-theme="dark"][data-accent] { --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+/* Icons only: the word stays in the button for screen readers (and in its tooltip), hidden from sight. */
+:root[data-rail="icons"] { --rail-w: 52px; --rail-item-h: 40px; }
+:root[data-rail="icons"] .rail-label {
+  position: absolute;
+  width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* Floating: the open section is a card over the map, which keeps its full width. Not the Code view's whole width. */
+@media (min-width: 720px) {
+  :root[data-panels="floating"] .workspace:not([data-whole]) .dock.section-panel {
+    position: absolute;
+    top: var(--inset);
+    bottom: 40px; /* above the map's credit line, as the other sheets */
+    left: calc(var(--rail-w) + var(--inset));
+    width: clamp(var(--panel-min-w), var(--panel-w), calc(100% - var(--rail-w) - 2 * var(--inset)));
+    border: 1px solid var(--border-raised);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sheet);
+    overflow: hidden;
+  }
+}
+
+/* --- the safe-mode line ------------------------------------------------------------------------ */
+
+.safe-line {
+  flex: none;
+  padding: 4px var(--inset);
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  text-align: center;
+}
+.safe-line .link { color: inherit; }
+
+/* --- the Settings section ------------------------------------------------------------------------ */
+
+.settings-group { margin-bottom: 20px; }
+.settings-group h3 { margin: 0 0 8px; font-size: var(--fs-md); font-weight: 650; }
+/* A row: the name, then the control beside it, or under it where the panel is narrow. */
+.settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; }
+.settings-name { flex: 0 0 7.5em; font-size: var(--fs-sm); color: var(--text-muted); }
+.settings-row > p { flex: 1 1 100%; margin: 0; }
+/* A choice: its options as one segmented row of radio buttons. */
+.settings-seg { display: inline-flex; flex-wrap: wrap; width: fit-content; border: 1px solid var(--border-control); border-radius: var(--radius); overflow: hidden; }
+.settings-seg label { position: relative; display: inline-flex; align-items: center; min-height: var(--control-h); padding: 0 10px; font-size: var(--fs-sm); cursor: pointer; }
+.settings-seg label + label { border-left: 1px solid var(--border); }
+.settings-seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.settings-seg label:has(input:checked) { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.settings-seg label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.settings-accent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.settings-accent input[type="color"] { width: 44px; height: var(--control-h); padding: 2px; border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
+.settings-warn { margin: 6px 0 0; color: var(--warn); font-size: var(--fs-sm); font-weight: 500; }
+.settings-css { height: 220px; border: 1px solid var(--border-control); border-radius: var(--radius); overflow: hidden; }
+.settings-names input {
+  width: 100%;
+  min-height: var(--control-h);
+  margin: 10px 0 6px;
+  padding: 0 8px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+.settings-names ul { list-style: none; max-height: 240px; margin: 0; padding: 0; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.settings-names button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 3px 8px;
+  border: 0;
+  background: none;
+  font-size: var(--fs-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.settings-names button:hover { background: var(--surface-hover); }
+.settings-names code { font-family: var(--font-mono); }
+.settings-names .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.settings-ask { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius); background: var(--warn-bg); font-size: var(--fs-sm); }
+.settings-ask p { margin-bottom: 8px; }
+.settings-ask code { white-space: nowrap; }
+.settings-buttons { display: flex; flex-wrap: wrap; gap: 6px; }

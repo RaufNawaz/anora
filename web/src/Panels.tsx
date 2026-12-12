@@ -7,6 +7,7 @@ import { ChevronDown, ChevronUp, CircleCheck, OctagonX, TriangleExclamationPoint
 import type { Boundaries, CheckResult, CheckRow, StudyArea, UnitCard } from "./api";
 import { altNames, area, capitalise, checkName, count, levelLabel, measureClauses, plural, sortChecks, withArticle } from "./format";
 import { nearestSnap, nextSnap, snapHeights, type Snap } from "./sheet";
+import { prefersReducedMotion } from "./theme";
 
 const LIST_OPEN_LIMIT = 12;
 /** A press on the handle that moves less than this (px) is a tap: it steps to the next height. */
@@ -100,7 +101,7 @@ function ghostOut(sheet: HTMLElement | null) {
   const dock = sheet?.closest<HTMLElement>(".dock");
   const stage = dock?.parentElement;
   if (!dock || !stage || !dock.isConnected) return;
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || getComputedStyle(dock).position === "static") return;
+  if (prefersReducedMotion() || getComputedStyle(dock).position === "static") return;
   const host = document.createElement("div");
   host.className = "ghost-host";
   host.setAttribute("aria-hidden", "true");

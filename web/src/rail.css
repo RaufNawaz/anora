@@ -6,7 +6,7 @@
      .workspace          the row under the header and the toolbar: the rail, the panel, the map
                          (.stage); [data-whole] while the Code view takes the whole width
      .rail               the rail (a nav landmark); .rail-main its stages, .rail-foot the items at its foot
-     .rail-item          a section's button: [data-section="data|explore|plan|test|code|paper|ai"],
+     .rail-item          a section's button: [data-section="data|explore|plan|test|code|paper|ai|settings"],
                          [aria-current="true"] on the open one
      .rail-icon          the item's icon; .rail-label its word
      .rail-mark          a mark on the icon: .rail-mark-count, .rail-mark-lock, .rail-mark-dot
@@ -184,10 +184,12 @@
   }
   .rail-main, .rail-foot { flex-direction: row; align-items: stretch; }
   .rail-main { flex: 6 1 0; }
-  .rail-foot { flex: 1 1 0; padding: 0 0 0 var(--rail-item-gap); border-top: 0; border-left: 1px solid var(--rail-border); }
-  .rail-item { flex: 1 1 0; min-width: 0; min-height: 0; border-radius: 0; }
+  .rail-foot { flex: 2 1 0; padding: 0 0 0 var(--rail-item-gap); border-top: 0; border-left: 1px solid var(--rail-border); }
+  .rail-item { flex: 1 1 0; min-width: 0; min-height: 0; padding-inline: 0; border-radius: 0; }
   .rail-item[aria-current="true"]::before { left: 25%; right: 25%; top: 0; bottom: auto; width: auto; height: var(--rail-current-w); border-radius: 0 0 var(--rail-current-w) var(--rail-current-w); }
-  .rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  /* Eight items share a phone's width: the word at 11 px whatever the text size, edge to edge, so
+     "Explore" and "Settings" fit at 390 px. */
+  .rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 0.6875rem; }
   /* The bottom sheet of today (app.css's .dock), standing on the bar. */
   .dock.section-panel { z-index: 8; bottom: calc(var(--rail-h) + env(safe-area-inset-bottom)); }
   .section-whole { display: none; }

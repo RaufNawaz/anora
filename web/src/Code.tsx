@@ -92,6 +92,37 @@ const base = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const num = (x: number | null) => (x === null ? "–" : String(Number(x.toPrecision(4))));
 const themeOf = () => (document.documentElement.dataset.theme === "dark" ? "vs-dark" : "vs");
 
+/** The Settings section's CSS box (Settings.tsx loads it lazily, as App loads this view, for Monaco): Monaco in CSS
+ * mode on `initial`, each edit reported; `insert` is set to a function that types text at the cursor. Its text is
+ * its own once made: the caller gives it a new key to start again from other text (a reset, an import). */
+export function CssEditor(props: { initial: string; label: string; onChange: (css: string) => void; insert: { current: ((text: string) => void) | null } }) {
+  const host = useRef<HTMLDivElement>(null);
+  const onChange = useRef(props.onChange);
+  onChange.current = props.onChange;
+  useEffect(() => {
+    const ed = monaco.editor.create(host.current!, {
+      value: props.initial, language: "css", automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false,
+      theme: themeOf(), fontSize: 13, lineNumbers: "off", wordWrap: "on", ariaLabel: props.label,
+      fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || undefined,
+    });
+    const sub = ed.onDidChangeModelContent(() => onChange.current(ed.getValue()));
+    const watch = new MutationObserver(() => monaco.editor.setTheme(themeOf()));
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    props.insert.current = (text) => {
+      ed.executeEdits("anora-settings", [{ range: ed.getSelection()!, text, forceMoveMarkers: true }]);
+      ed.focus();
+    };
+    return () => {
+      props.insert.current = null;
+      sub.dispose();
+      watch.disconnect();
+      ed.getModel()?.dispose();
+      ed.dispose();
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div ref={host} className="settings-css" />;
+}
+
 /** Where a new file goes: code/<name><ext>, or code/notes/<name>.md for a note (an extension typed is kept). */
 function newPath(kind: "file" | "note", name: string, ext: string | null): string {
   const n = name.trim().replace(/^\/+/, "");

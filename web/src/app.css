@@ -1,4 +1,14 @@
-/* Layout and components. Colours, type, shape and motion come from tokens.css only. */
+/* Layout and components. Colours, type, shape and motion come from tokens.css only.
+
+   Class names kept stable for a reader's own CSS (the rail's and the panel's are in rail.css):
+     .app                the page; .top its header, .toolbar the row of levels and map tools under it
+     .stage              the map's column; .status-line its pills
+     .dock               where a sheet sits: .dock-left, .dock-right, and on a phone .dock-peek, .dock-half, .dock-full
+     .sheet              a sheet (a section's, the checks', a unit's card); .sheet-top its head's row,
+                         .sheet-head, .sheet-title (.kicker over its h2), .sheet-buttons, .sheet-body
+     .btn                a button; .btn-primary the one to press, .btn-small; .icon-btn a button with an icon only
+     .chip               the frame checks' chip in the header
+     .link               a button that reads as a link; .note a quiet sentence; .muted quieter words */
 
 *, *::before, *::after { box-sizing: border-box; }
 

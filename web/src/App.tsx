@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Blend, Bot, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, Search, Sigma, Sun, TableProperties } from "lucide-react";
+import { Blend, Bot, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, Search, Settings, Sigma, Sun, TableProperties } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type Analyses, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { aiApi } from "./aiApi";
@@ -18,10 +18,12 @@ import MapView, { type ContextLevel, type MapHandle } from "./MapView";
 import { CellCardView, ChecksPanel, Skeleton, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
 import Palette, { MAC, type PaletteItem } from "./Palette";
 import { Rail, type RailMark, type RailSection } from "./Rail";
+import { safe } from "./settingsStore";
+import { SettingsSheet } from "./Settings";
 import { SNAPS, snapHeights, type Snap } from "./sheet";
 import Toasts from "./Toasts";
 import Tooltip, { type TooltipHandle } from "./Tooltip";
-import { useTheme } from "./theme";
+import { prefersReducedMotion, useTheme } from "./theme";
 import { cssVar } from "./basemap";
 import { toast } from "./Toasts";
 import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
@@ -79,7 +81,7 @@ function isSingle(): boolean {
 
 /** How long the phone's sheet takes to glide to a new height (app.css: --dur-3), else 0. */
 function glideMs(): number {
-  return isNarrow() && !(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false) ? 280 : 0;
+  return isNarrow() && !prefersReducedMotion() ? 280 : 0;
 }
 
 /** Run `fn` when the browser is idle (or after a short wait where it cannot say); returns a cancel. */
@@ -126,7 +128,7 @@ function sameSelection(a: Selection, b: Selection): boolean {
   return navKey(0, a) === navKey(0, b);
 }
 
-/** The rail's sections, top to bottom in the order of a study, AI apart at the foot (docs/SPEC_NAVIGATION.md).
+/** The rail's sections, top to bottom in the order of a study, AI and Settings apart at the foot (docs/SPEC_NAVIGATION.md).
  * Adding a section is one entry here and its sheet in App's `panels`. A tab's id is its address (`view=`). */
 const SECTIONS: Omit<RailSection, "panel" | "mark">[] = [
   {
@@ -157,6 +159,7 @@ const SECTIONS: Omit<RailSection, "panel" | "mark">[] = [
     ],
   },
   { id: "ai", label: "AI", icon: Bot, width: "720px", foot: true, hint: "connect an AI: optional, with your own key" },
+  { id: "settings", label: "Settings", icon: Settings, width: "560px", foot: true, hint: "theme, text size, layout, your own CSS" },
 ];
 
 /** The section a tab (or a section's own id) belongs to. */
@@ -1438,6 +1441,7 @@ export default function App() {
       </Suspense>
     ),
     ai: <AiPanel onClose={closeSection} announce={announce} onConnected={setAiOn} />,
+    settings: <SettingsSheet size={sheetSize} onClose={closeSection} announce={announce} theme={theme} />,
   };
   const marks: Record<string, RailMark | null> = {
     data: data.datasets?.some((d) => d.unresolved > 0 || d.failed) ? { kind: "dot", text: "a dataset has keys to decide or failed a check" } : null,
@@ -1494,6 +1498,10 @@ export default function App() {
 
   return (
     <div className="app">
+      {safe && (
+        <p className="safe-line">Safe mode: your settings and CSS are off.{" "}
+          <button type="button" className="link" onClick={() => openSection("settings")}>Settings</button></p>
+      )}
       <header className="top">
         <div className="ident">
           <div className="title-row">
