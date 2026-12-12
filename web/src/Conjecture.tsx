@@ -12,6 +12,7 @@ import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type
 import { CurveView } from "./Curve";
 import { capitalise, count, plural } from "./format";
 import Log from "./Log";
+import FiguresView from "./Figures";
 import PaperView from "./Paper";
 import PlanView, { addToPlan } from "./Plan";
 import RoundsView from "./Rounds";
@@ -23,7 +24,7 @@ import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";
 import "./conjecture.css";
 
-export type View = "explore" | "test" | "result" | "curve" | "log" | "paper" | "plan" | "rounds";
+export type View = "explore" | "test" | "result" | "curve" | "log" | "figures" | "paper" | "plan" | "rounds";
 
 /** What the command palette or an address asks of the sheet: a view, and an action there; `n` makes each new. */
 export interface CjStart { view: View; action?: "every" | "residual" | "rerun"; n: number }
@@ -72,7 +73,7 @@ function specOf(s: Spec): Spec {
 /** Each view's tab, where its section has more than one. */
 const TAB_TEXT: Partial<Record<View, string>> = { test: "New test", result: "Result", curve: "Curve", log: "Log", paper: "Paper outputs", rounds: "Referee rounds" };
 
-/** The conjectures sheet, shared by four of the rail's sections (Explore, Plan, Test, Paper): their views over GET
+/** The conjectures sheet, shared by five of the rail's sections (Explore, Plan, Test, Figures, Paper): their views over GET
  * /api/variables, /api/analyses and /api/tools, read once. Which section and view are shown is App's; each section's
  * pane is kept once shown, hidden while another section is open, so its state (the plan's draft, Explore's choices)
  * outlives the switch. */
@@ -152,7 +153,7 @@ export function ConjectureSheet(props: {
   const entry = log?.entries.find((e) => e.id === shown) ?? null;
   const ran = entry && !entry.error ? entry : null;
   const title = view === "explore" ? "Explore the data" : view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : view === "curve" ? "Specification curve"
-    : view === "paper" ? "Paper outputs" : view === "plan" ? "Pre-registration" : view === "rounds" ? "Referee rounds"
+    : view === "figures" ? "Figures" : view === "paper" ? "Paper outputs" : view === "plan" ? "Pre-registration" : view === "rounds" ? "Referee rounds"
     : entry ? `Test #${entry.id}` : "Result";
   const kicker = log ? `The analysis log: ${plural(log.n, "test")}` : "The analysis log";
 
@@ -203,6 +204,9 @@ export function ConjectureSheet(props: {
         : !log ? <><p className="visually-hidden">Reading the log.</p><Skeleton rows={4} /></>
           : <Log log={log} vars={vars} announce={props.announce} onOpen={(id) => { setFresh(null); open(id); }} onChanged={() => void loadLog()}
             onExport={props.onExport} rerun={start?.action === "rerun" ? start.n : undefined} />)}
+      {v === "figures" && (logError
+        ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
+        : !log ? <Skeleton rows={4} /> : <FiguresView log={log} vars={vars} />)}
       {v === "paper" && (logError
         ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
         : !log ? <Skeleton rows={4} /> : <PaperView log={log} announce={props.announce} />)}

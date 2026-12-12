@@ -66,11 +66,18 @@ workbench adds Browse, the Code view, the formula box and the AI panel, which ne
 | Explore | the Explore view | Conjectures → Explore |
 | Plan | the pre-registration plan | Conjectures → Plan |
 | Test | New test, Result, Curve, Log | Conjectures → Test, Result, Curve, Log |
+| Figures | the tests' regression table and coefficient plot, a correlation table (added 12 Dec) | new |
 | Code | the editor, the formula box, notes | the workbench's Code view |
 | Paper | Paper outputs, Referee rounds | Conjectures → Paper, Rounds |
 | AI | the AI panel (at the foot of the rail, apart) | the workbench's AI panel |
 
 - Call: the order is the order of a study: Data, Explore, Plan, Test, Code, Paper.
+- Rauf, 12 December 2026, asked for "a visualization tab to view things" (with a correlation table
+  figure and regression tables on screen). It is a section of its own, **Figures**, after Test and
+  before Code: its tables and plots are made from the tests run under Test, and a reader looks at them
+  before writing the paper. It shares the conjectures sheet like Explore, Plan, Test and Paper. Design:
+  `docs/superpowers/specs/2026-12-12-visualize-design.md`. The order is now Data, Explore, Plan, Test,
+  Figures, Code, Paper.
 - One section is open at a time. Clicking the open section's item closes it, leaving the map whole.
 - The header keeps the title, the facts, the checks chip, search and the theme. Its "Add data" and
   "Conjectures" buttons go.
@@ -124,7 +131,8 @@ returns it to the rail item, as the sheets do today.
 
 ## 7. Calls for Rauf to check
 
-1. The order: Data, Explore, Plan, Test, Code, Paper, with AI apart at the foot.
+1. The order: Data, Explore, Plan, Test, Code, Paper, with AI apart at the foot (Figures added after
+   Test on Rauf's request of 12 December).
 2. Referee rounds live under Paper; the log lives under Test.
 3. The header's "Add data" and "Conjectures" buttons go; the checks chip stays in the header.
 4. One section open at a time; Code can take the whole width.

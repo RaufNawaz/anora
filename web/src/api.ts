@@ -188,6 +188,15 @@ export function paperUrl(what: PaperPart, params: Record<string, string | boolea
   return `/api/paper/${what}?${q}`;
 }
 
+/** A paper table as built (anora.paper.tables.build, corrtable.build), format=json: a null row is a rule; a
+ * correlation table carries its matrix r for shading. */
+export interface BuiltTable { title: string; head: string[]; rows: (string[] | null)[]; notes: string[]; r?: (number | null)[][] }
+
+/** The correlation table's address (GET /api/explore/correlations with format). */
+export function corrTableUrl(unit: string, keys: string[], method: string, format: string, download = false): string {
+  return `/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method, format, ...(download ? { download: "1" } : {}) })}`;
+}
+
 export interface MatchRequest {
   sha256?: string;
   filename?: string;
@@ -389,6 +398,7 @@ export const api = {
   clusters: (unit: string, keys: string[], k?: number, method: ClusterMethod = "ward", minSize = 1) =>
     get<WardClusters>(`/api/explore/clusters?${new URLSearchParams({ unit, keys: keys.join(","), method, min_size: String(minSize), ...(k ? { k: String(k) } : {}) })}`),
   scale: (unit: string, keys: string[]) => get<Scale>(`/api/explore/scale?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
+  corrTable: (unit: string, keys: string[], method: string) => get<BuiltTable>(corrTableUrl(unit, keys, method, "json")),
   correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`),
   byGroup: (q: { unit: string; x: string; tf: string; group: string }) => get<ByGroup>(`/api/explore/bygroup?${new URLSearchParams(q)}`),
   inequality: (q: { unit: string; x: string; tf: string; w?: string; group?: string }) => get<Inequality>(`/api/explore/inequality?${new URLSearchParams(q)}`),
