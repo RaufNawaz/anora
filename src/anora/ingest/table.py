@@ -23,7 +23,9 @@ in sources.tsv under the key "dataset:<key>" with its SHA-256.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import json
 import math
 import os
 import re
@@ -33,6 +35,7 @@ import warnings
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote, urlparse
 
 import numpy as np
 import pandas as pd
@@ -263,6 +266,40 @@ def preview(df: pd.DataFrame, n: int = 20) -> list[list]:
 
 # --------------------------------------------------------------------------- pinning the file
 
+def is_url(text: str) -> bool:
+    """True for an http(s) address (`anora data add URL`)."""
+    return str(text).lower().startswith(("http://", "https://"))
+
+
+def origin_path(project: proj.Project, sha256: str) -> Path:
+    """build/sources/uploads/<sha256>.source.json: where the bytes with this hash were downloaded from."""
+    return project.uploads_dir / f"{sha256}.source.json"
+
+
+def fetch_url(project: proj.Project, url: str, *, publisher: str = "", licence: str = "",
+              licence_url: str = "") -> Path:
+    """Download `url` (anora.fetch.download: cached, SHA-256 sidecar) into
+    build/sources/uploads/web/<sha1 of the URL>/<its file name>, record where the bytes came from in
+    origin_path, and return the file. IngestError for an address that is not http(s) or names no file;
+    fetch.FetchError when it cannot be downloaded."""
+    if not is_url(url):
+        raise IngestError(f"{url!r} is not an http or https address")
+    name = unquote(urlparse(url).path.rsplit("/", 1)[-1])
+    if not Path(name).suffix:
+        raise IngestError(f"{url} does not end in a file name with an extension (.csv, .xlsx, ...); "
+                          f"download it and add the file")
+    name = safe_filename(name)            # an encoded "%2F" or "..%5C" cannot reach outside the folder
+    detect_kind(name)                     # refuse an unknown extension before downloading
+    # Folder by URL so two addresses ending in the same file name do not share a cache entry.
+    dest = project.uploads_dir / "web" / hashlib.sha1(url.encode()).hexdigest()[:16] / name
+    dl = fetch.download(url, dest)
+    side = origin_path(project, dl.sha256)
+    side.write_text(json.dumps({"url": url, "publisher": publisher, "licence": licence,
+                                "licence_url": licence_url, "fetched": dl.fetched}, indent=1) + "\n",
+                    encoding="utf-8")
+    return dl.path
+
+
 def source_key(key: str, role: str = "") -> str:
     """The dataset file's key in sources.tsv: "dataset:<key>", or "dataset:<key>:<role>"."""
     return proj.DATASET_SOURCE_PREFIX + key + (f":{role}" if role else "")
@@ -293,11 +330,15 @@ def register_source(project: proj.Project, key: str, path, filename: str | None 
     rows = proj.read_sources(project) if project.sources_path.is_file() else []
     # The same bytes added again keep their first `fetched` date, so sources.tsv only changes when the file does.
     prev = next((s for s in rows if s.key == source_key(key, role)), None)
-    row = SourceFile(key=source_key(key, role), url="", path=dest, sha256=digest,
+    side = origin_path(project, digest)
+    web = json.loads(side.read_text(encoding="utf-8")) if side.is_file() else {}
+    row = SourceFile(key=source_key(key, role), url=web.get("url", ""), path=dest, sha256=digest,
                      fetched=prev.fetched if prev is not None and prev.sha256 == digest
-                     else datetime.now(UTC).replace(microsecond=0).isoformat(),
-                     publisher="", licence="", note=f"dataset {key}{f' ({role})' if role else ''}: {filename}, "
-                                                    f"supplied by the user")
+                     else web.get("fetched") or datetime.now(UTC).replace(microsecond=0).isoformat(),
+                     publisher=web.get("publisher", ""), licence=web.get("licence", ""),
+                     licence_url=web.get("licence_url", ""),
+                     note=f"dataset {key}{f' ({role})' if role else ''}: {filename}, "
+                          + ("downloaded" if web else "supplied by the user"))
     rows = [s for s in rows if s.key != row.key] + [row]
     proj.write_sources(project, rows)
     return row
