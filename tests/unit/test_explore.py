@@ -352,6 +352,23 @@ def test_correlation_matrix(built):
         ex.correlations(ctx, sp.FINE_KEY, ["welfare", "lights"], method="kendall")
 
 
+def test_constant_variable_has_no_correlation(built, monkeypatch):
+    """A variable at one value everywhere (100% above the WHO guideline, asinh'd) has a float std of ~1e-15, not 0:
+    it has no r or rho, rather than a garbage r and a 500 from rho's division by zero."""
+    ctx = project_context_for(built)
+    real = ex.column
+    def column(ctx, unit, key, tf):
+        vals = real(ctx, unit, key, tf)
+        return [math.asinh(100) if v is not None else None for v in vals] if key == "welfare" else vals
+    monkeypatch.setattr(ex, "column", column)
+    assert np.array([v for v in column(ctx, sp.FINE_KEY, "welfare", "none") if v is not None]).std() > 0
+    r = ex.explore(ctx, sp.FINE_KEY, "welfare", "none", "lights")
+    assert r["r"] is None and r["rho"] is None and r["lee"] is None
+    for method in ("pearson", "spearman"):
+        m = ex.correlations(ctx, sp.FINE_KEY, ["welfare", "lights"], method=method)
+        assert m["r"][0][1] is None and m["r"][0][0] is None
+
+
 def test_minimum_detectable_effect(built, root, tmp_path):
     from scipy.stats import t
 
