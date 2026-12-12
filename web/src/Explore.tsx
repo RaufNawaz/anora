@@ -10,6 +10,7 @@ import { groupBy, TF_TEXT } from "./Conjecture";
 import { classify, classText } from "./Data";
 import { save as download } from "./figure";
 import { capitalise, count, csvCell } from "./format";
+import { rows } from "./browseApi";
 import { Failure, Skeleton } from "./Panels";
 import { fn, termName } from "./ResultCard";
 import { useWidth } from "./ResultExtras";
@@ -181,6 +182,9 @@ export default function ExploreView(props: {
             {!data.y && u && <CorrelogramPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }} />}
             {!data.y && u && <ByGroupPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }}
               groups={groupsAt(u.key)} />}
+            {/* raw values only: RankPart ranks the column as imported, and n counts the transformed one */}
+            {!data.y && u && data.x.tf === "none" && <RankPart unit={u.key} units={data.units} x={data.x.key} label={data.x.label} n={data.x.n}
+              layer={v.variables.find((z) => z.key === data.x.key)?.layer ?? null} />}
             {!data.y && u && (data.x.min ?? -1) >= 0 && <InequalityPart unit={u.key} x={{ key: data.x.key, tf: data.x.tf }}
               weights={here.filter((z) => v.expo.includes(z.key) && z.key !== data.x.key && !blinded.includes(z.key)).map((z) => ({ key: z.key, label: z.label }))}
               groups={groupsAt(u.key)} />}
@@ -504,8 +508,102 @@ function ByGroupPart(props: { unit: string; x: Pick; groups: { key: string; plur
             ))}</tbody>
           </table>
         </div>
+        <button type="button" className="btn btn-small" onClick={() => csvFile(`bygroup-${d.key}-${d.group}-${d.unit}.csv`,
+          [[d.name, "n", "mean", "sd", "min", "q25", "median", "q75", "max"].map(csvCell).join(","),
+            ...d.rows.map((r) => [r.name, r.n, r.mean, r.sd ?? "", r.min, r.q25, r.median, r.q75, r.max].map((c) => csvCell(String(c))).join(","))])}>
+          <Download size={14} aria-hidden="true" /> The table (CSV)</button>
       </>}
     </section>
+  );
+}
+
+interface Ranked { name: string; value: number }
+
+/** The highest and lowest units on one variable as imported (GET /api/explore/rows, sorted each way): bars from 0. */
+function RankPart(props: { unit: string; units: string; x: string; label: string; layer: string | null; n: number }) {
+  const [top, setTop] = useState(10);
+  const [d, setD] = useState<{ hi: Ranked[]; lo: Ranked[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const want = `${props.unit}|${props.x}|${top}`;
+  const shown = useRef(want);
+  shown.current = want;
+  useEffect(() => { setD(null); setError(null); }, [want]);
+  // Every unit in one list when the two ends would meet.
+  const all = props.n <= 2 * top;
+  const run = () => {
+    const at = want;
+    setError(null);
+    const page = (desc: boolean) => rows({ unit: props.unit, dataset: props.layer, sort: props.x, desc, limit: all ? props.n : top })
+      .then((p) => {
+        const j = p.columns.findIndex((c) => c.key === props.x);
+        return p.rows.flatMap((r) => (r.values[j] == null ? [] : [{ name: r.name, value: r.values[j]! }]));
+      });
+    Promise.all([page(true), all ? Promise.resolve([]) : page(false).then((r) => r.reverse())])
+      .then(([hi, lo]) => { if (at === shown.current) setD({ hi, lo }); })
+      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); });
+  };
+  if (props.n < 2) return null;
+  return (
+    <section className="ex-corr" aria-labelledby="ex-rank-title">
+      <h4 id="ex-rank-title">Highest and lowest</h4>
+      <div className="ex-actions">
+        <label className="visually-hidden" htmlFor="ex-rank-n">How many at each end</label>
+        <select id="ex-rank-n" value={top} onChange={(e) => setTop(Number(e.target.value))}>
+          {[5, 10, 15, 20].map((k) => <option key={k} value={k}>{k} at each end</option>)}
+        </select>
+        <button type="button" className="btn btn-small" onClick={run}>Rank the {props.units}</button>
+      </div>
+      {error && <Failure text={error} onRetry={run} />}
+      {d && <>
+        <RankBars hi={d.hi} lo={d.lo} label={props.label} units={props.units} n={props.n} />
+        <button type="button" className="btn btn-small" onClick={() => csvFile(`rank-${props.x}-${props.unit}.csv`,
+          [["end", "name", props.label].map(csvCell).join(","),
+            ...[...d.hi.map((b) => ["highest", b] as const), ...d.lo.map((b) => ["lowest", b] as const)]
+              .map(([end, b]) => [end, b.name, String(b.value)].map(csvCell).join(","))])}>
+          <Download size={14} aria-hidden="true" /> The ranking (CSV)</button>
+      </>}
+    </section>
+  );
+}
+
+/** Horizontal bars, the highest first, then (after a gap) the lowest; 0 is the baseline, a value labels each bar's end. */
+function RankBars(props: { hi: Ranked[]; lo: Ranked[]; label: string; units: string; n: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  const W = useWidth(box);
+  const row = 20, left = 150, gap = props.lo.length ? 26 : 0, right = 64;
+  const bars = [...props.hi, ...props.lo];
+  const H = T + 16 + bars.length * row + gap + B;
+  const lo = Math.min(0, ...bars.map((b) => b.value)), hi = Math.max(0, ...bars.map((b) => b.value));
+  const sx = (v: number) => left + ((v - lo) / (hi - lo || 1)) * (W - left - right);
+  const yOf = (i: number) => T + 16 + i * row + (i >= props.hi.length ? gap : 0);
+  const head = (y: number, t: string) => <text className="plot-tick ex-rank-head" x={0} y={y}>{t}</text>;
+  return (
+    <div className="ex-plot" ref={box}>
+      {W > 0 && (
+        <svg width={W} height={H} role="img" aria-labelledby="ex-rk-title ex-rk-desc">
+          <title id="ex-rk-title">{`${props.label}: the highest and lowest ${props.units}`}</title>
+          <desc id="ex-rk-desc">{bars.map((b) => `${b.name} ${fn(b.value, 3)}`).join("; ")}</desc>
+          {head(T + 8, props.lo.length ? `Highest ${props.hi.length}` : `All ${props.hi.length}, highest first`)}
+          {props.lo.length > 0 && head(yOf(props.hi.length) - 8, `Lowest ${props.lo.length}`)}
+          <g className="ex-axis">
+            {ticks(lo, hi, 4).map((t) => <text key={t} x={sx(t)} y={H - B + 14} textAnchor="middle">{tick(t, Math.max(Math.abs(lo), Math.abs(hi)))}</text>)}
+            <text className="ex-axis-name" x={left + (W - left - right) / 2} y={H - 4} textAnchor="middle">{props.label}</text>
+          </g>
+          {bars.map((b, i) => {
+            const y = yOf(i), x0 = sx(Math.min(0, b.value)), w = Math.max(1, Math.abs(sx(b.value) - sx(0)));
+            return (
+              <g key={i}>
+                <text className="plot-tick" x={left - 8} y={y + row / 2 + 4} textAnchor="end">{b.name.length > 22 ? `${b.name.slice(0, 21)}…` : b.name}</text>
+                <rect className="ex-bar" x={x0} y={y + 3} width={w} height={row - 6} rx={2} />
+                <text className="plot-tick" x={sx(Math.max(0, b.value)) + 4} y={y + row / 2 + 4}>{minus(fn(b.value, 3))}</text>
+              </g>
+            );
+          })}
+          <line className="ex-base" x1={sx(0)} x2={sx(0)} y1={T + 16} y2={H - B} />
+        </svg>
+      )}
+      <p className="note">The variable as imported (no transform), of the {count(props.n)} {props.units} with a value; ties keep the table’s order.</p>
+    </div>
   );
 }
 
@@ -740,7 +838,7 @@ function BoxPlots({ d }: { d: ByGroup }) {
 }
 
 /** r on the diverging palette: teal negative, brown positive, the middle step neutral. */
-const rStep = (r: number) => (r <= -0.6 ? 1 : r <= -0.2 ? 2 : r < 0.2 ? 3 : r < 0.6 ? 4 : 5);
+export const rStep = (r: number) => (r <= -0.6 ? 1 : r <= -0.2 ? 2 : r < 0.2 ? 3 : r < 0.6 ? 4 : 5);
 
 /** A correlation matrix of chosen variables (GET /api/explore/correlations), on request. */
 function Correlations(props: { unit: string; vars: { key: string; label: string }[]; u?: CjUnit;

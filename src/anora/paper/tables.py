@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import math
 
 from anora.paper import common as c
@@ -30,8 +31,10 @@ def _find(e: dict, role: str, key, tf: str) -> dict | None:
     return next((t for t in e["terms"] if t["role"] == role and t["key"] == key and t["tf"] == tf), None)
 
 
-def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False, eform: bool = False) -> dict:
-    """{title, head, rows (None: a rule), notes} for the tests ids (PaperError for a bad one)."""
+def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False, eform: bool = False,
+          brief: bool = False) -> dict:
+    """{title, head, rows (None: a rule), notes} for the tests ids (PaperError for a bad one). brief: the controls'
+    coefficients left out for one "Controls" row of Yes or No, the controls named in the notes."""
     E = c.chosen(pp, ids)
     if not E:
         raise c.PaperError("no test to tabulate: name the tests, or show one that ran")
@@ -41,6 +44,9 @@ def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False, eform: bool =
     # Every term of any test, once: explanatory variables first, then controls, then the constant.
     terms = list(dict.fromkeys((t["role"], t["key"], t["tf"]) for role in ("x", "c", "const") for e in E
                                for t in e["terms"] if t["role"] == role))
+    controls = [c.name(pp, key, tf) for role, key, tf in terms if role == "c"]
+    if brief:
+        terms = [x for x in terms if x[0] != "c"]
     for role, key, tf in terms:
         top, under = [c.name(pp, key, tf)], [""]
         for e in E:
@@ -72,6 +78,8 @@ def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False, eform: bool =
         rows.append(["R²", *["" if p else c.num(e.get("r2")) for e, p in zip(E, pois)]])
     if any(pois):
         rows.append(["Pseudo-R²", *[c.num(e.get("pseudo")) if p else "" for e, p in zip(E, pois)]])
+    if brief:
+        rows.append(["Controls", *["Yes" if any(t["role"] == "c" for t in e["terms"]) else "No" for e in E]])
     rows += [["Model", *[c.model_text(e) for e in E]],
              ["Unit", *[c.unit_name(pp, e["unit"]) for e in E]],
              ["Fixed effects", *[c.fe_text(pp, e) for e in E]],
@@ -99,6 +107,8 @@ def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False, eform: bool =
     ]
     if stars:
         notes.append(c.STARS_NOTE)
+    if brief and controls:
+        notes.append("Controls (coefficients not shown): " + "; ".join(controls) + ".")
     if eform and any(pois):
         notes.append("Poisson columns show rate ratios, exp(b): their standard errors are exp(b) times the "
                      "coefficient's (the delta method) and their intervals the coefficient's exponentiated; the "
@@ -147,14 +157,24 @@ PREAMBLE = [r"\documentclass[11pt]{article}", r"\usepackage[T1]{fontenc}", r"\us
             r"\begin{document}"]
 
 
-def to_tex(t: dict, standalone: bool = False) -> str:
+def comment(s) -> str:
+    """Text for one LaTeX % line: a line break in a label would end the comment and the rest would compile."""
+    return " ".join(str(s).splitlines())
+
+
+def to_tex(t: dict, standalone: bool = False, bare: bool = False) -> str:
     """A built table as a LaTeX table float with its notes. Its first line is a comment naming the source,
-    which the recomputed tables (sumstats, quantiles, spatial, checks) replace with their own."""
+    which the recomputed tables (sumstats, quantiles, spatial, checks) replace with their own. bare: the tabular
+    alone, to \\input inside the author's own float (no preamble to clash with), the title and notes as comments."""
+    if bare:
+        return "\n".join(["% Anora regression table from analyses/log.jsonl: " + comment(t["title"]),
+                          r"% Needs \usepackage{booktabs}. Notes:", *[f"% {comment(n)}" for n in t["notes"]],
+                          *tabular(t)]) + "\n"
     body = [r"\begin{table}[htbp]", r"\centering", rf"\caption{{{c.tex(t['title'])}}}", *tabular(t),
             r"\par\medskip", r"\begin{minipage}{\linewidth}\footnotesize",
             *[("Notes: " if i == 0 else "") + c.tex(n) + r"\par" for i, n in enumerate(t["notes"])],
             r"\end{minipage}", r"\end{table}"]
-    head = ["% Anora regression table from analyses/log.jsonl: " + t["title"]]
+    head = ["% Anora regression table from analyses/log.jsonl: " + comment(t["title"])]
     if standalone:
         return "\n".join([*head, *PREAMBLE, *body, r"\end{document}"]) + "\n"
     return "\n".join([*head, r"% Needs \usepackage{booktabs} in the preamble.", *body]) + "\n"
@@ -178,12 +198,14 @@ def to_csv(t: dict) -> str:
     return buf.getvalue()
 
 
-def to(t: dict, fmt: str, standalone: bool = False):
-    """t rendered as fmt: text (md, tex, csv) or bytes (docx)."""
-    return {"md": to_md, "csv": to_csv, "docx": to_docx}[fmt](t) if fmt != "tex" else to_tex(t, standalone)
+def to(t: dict, fmt: str, standalone: bool = False, bare: bool = False):
+    """t rendered as fmt: text (md, tex, csv, json: the built table itself, for drawing on screen) or bytes (docx)."""
+    if fmt == "json":
+        return json.dumps(t, ensure_ascii=False)
+    return {"md": to_md, "csv": to_csv, "docx": to_docx}[fmt](t) if fmt != "tex" else to_tex(t, standalone, bare)
 
 
 def render(pp: c.Paper, ids, fmt: str, ci: bool = False, stars: bool = False, standalone: bool = False,
-           eform: bool = False):
-    """The table as text (md, tex, csv) or bytes (docx)."""
-    return to(build(pp, ids, ci, stars, eform), fmt, standalone)
+           eform: bool = False, brief: bool = False, bare: bool = False):
+    """The table as text (md, tex, csv, json) or bytes (docx)."""
+    return to(build(pp, ids, ci, stars, eform, brief), fmt, standalone, bare)

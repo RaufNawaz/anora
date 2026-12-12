@@ -369,6 +369,46 @@ def test_constant_variable_has_no_correlation(built, monkeypatch):
         assert m["r"][0][1] is None and m["r"][0][0] is None
 
 
+def test_correlation_table():
+    """The correlations as a paper table: r below the diagonal, the pair counts above it only when they differ."""
+    from anora.paper import corrtable
+    d = {"unit": "u", "units": "districts", "method": "pearson", "keys": ["a", "b", "c"], "labels": ["A", "B", "C"],
+         "r": [[1.0, -0.5, None], [-0.5, 1.0, 0.25], [None, 0.25, None]], "n": [[9, 9, 4], [9, 9, 8], [4, 8, 8]],
+         "note": ex.NOTE}
+    t = corrtable.build(d)
+    assert t["head"] == ["", "(1)", "(2)", "(3)"]
+    assert t["rows"] == [["(1) A", "1", "9", "4"], ["(2) B", "-0.500", "1", "8"], ["(3) C", "—", "0.250", "—"]]
+    assert "above the diagonal" in t["notes"][0] and t["notes"][1] == ex.NOTE and t["notes"][2].startswith("—")
+    same = corrtable.build({**d, "r": [[1.0, 0.5], [0.5, 1.0]], "n": [[7, 7], [7, 7]], "keys": ["a", "b"],
+                            "labels": ["A", "B"], "method": "spearman"})
+    assert same["rows"] == [["(1) A", "1", ""], ["(2) B", "0.500", "1"]]
+    assert same["notes"][0].startswith("Spearman's rho") and "7 districts for every pair" in same["notes"][0]
+    assert len(same["notes"]) == 2
+    tex = corrtable.render(d, "tex")
+    assert tex.startswith("% Anora correlations from the project's data") and r"\toprule" in tex and "$-0.500$" in tex
+    bare = corrtable.render(d, "tex", bare=True)
+    assert bare.startswith("% Anora correlations") and r"\begin{table}" not in bare and "% Descriptive only" in bare
+
+
+def test_correlation_table_served(root, tmp_path):
+    from anora.paper import corrtable
+    ctx = project_context_for(root)
+    q = f"/api/explore/correlations?unit={sp.FINE_KEY}&keys=lights,n_shrines,welfare"
+    with TestClient(create_app(root, web_dist=tmp_path), base_url=BASE) as c:
+        d = c.get(q).json()
+        assert c.get(q + "&format=md").text == corrtable.render(d, "md")
+        j = c.get(q + "&format=json&method=spearman").json()
+        assert j["r"] == ex.correlations(ctx, sp.FINE_KEY, ["lights", "n_shrines", "welfare"], "spearman")["r"]
+        r = c.get(q + "&format=csv&download=1")
+        assert r.headers["content-type"].startswith("text/csv") and "attachment" in r.headers["content-disposition"]
+        assert c.get(q + "&format=docx").content[:2] == b"PK"
+        assert c.get(q + "&format=pdf").status_code == 422
+        assert c.get(f"/api/explore/correlations?unit={sp.FINE_KEY}&keys=lights&format=md").status_code == 422
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        assert c.put("/api/plan", headers=W, json=body).status_code == 200
+        assert c.get(q + "&format=csv").status_code == 403
+
+
 def test_minimum_detectable_effect(built, root, tmp_path):
     from scipy.stats import t
 

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Blend, Bot, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, Search, Settings, Sigma, Sun, TableProperties } from "lucide-react";
+import { Blend, Bot, ChartColumn, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, Search, Settings, Sigma, Sun, TableProperties } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type Analyses, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { aiApi } from "./aiApi";
@@ -150,6 +150,7 @@ const SECTIONS: Omit<RailSection, "panel" | "mark">[] = [
       { id: "log", label: "Analysis log", hint: "every test run, in order" },
     ],
   },
+  { id: "figures", label: "Figures", icon: ChartColumn, width: "720px", host: "cj", hint: "visualize: the tests' regression table and coefficient plot, a correlation table" },
   { id: "code", label: "Code", icon: CodeXml, width: "60vw", hint: "the project's files: edit, run, keep the variables a script makes" },
   {
     id: "paper", label: "Paper", icon: FileText, width: "720px", host: "cj", hint: "paper outputs and referee rounds",
@@ -1413,7 +1414,7 @@ export default function App() {
       ];
     },
   };
-  // The rail's sections: each one's sheet and mark. Explore, Plan, Test and Paper share the
+  // The rail's sections: each one's sheet and mark. Explore, Plan, Test, Figures and Paper share the
   // conjectures sheet (host "cj"), which shows the one open, or the last one open while hidden.
   if (section && sectionOfTab(section)?.host === "cj") lastCj.current = section;
   const cjSection = lastCj.current;

@@ -4,7 +4,7 @@
 // writes every word and figure; this view chooses the tests and the options, previews and downloads.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Check, Copy, Download, Eye } from "lucide-react";
-import { api, paperUrl, type Analyses, type PaperPart, type TestId } from "./api";
+import { api, paperUrl, type Analyses, type Entry, type PaperPart, type TestId } from "./api";
 import { capitalise, count, plural } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import "./outputs.css";
@@ -31,19 +31,7 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
       <section className="paper-part" aria-labelledby="paper-tests">
         <h3 id="paper-tests">Tests <span className="count num">{count(picked.length)} of {count(ran.length)}</span></h3>
         {!ran.length ? <p className="note">No test has run yet: run one under “Test”, and its table can be written here.</p> : (
-          <ul className="paper-tests" aria-label="Tests in the table">
-            {ran.map((e) => (
-              <li key={e.id}>
-                <label className="choice">
-                  <input type="checkbox" checked={picked.includes(e.id)} value={String(e.id)}
-                    onChange={(ev) => setPicked((p) => (ev.target.checked ? [...p, e.id] : p.filter((x) => x !== e.id)))} />
-                  <span className="paper-test-id num">#{e.id}</span>
-                  <span className="paper-test-text">{e.statement || "(no statement)"}</span>
-                  {e.cleared && <span className="tag">hidden</span>}
-                </label>
-              </li>
-            ))}
-          </ul>
+          <TestPicks ran={ran} picked={picked} onPicked={setPicked} />
         )}
         {props.log.entries.length > ran.length && (
           <p className="note">{plural(props.log.entries.length - ran.length, "test")} that could not be estimated {props.log.entries.length - ran.length === 1 ? "is" : "are"} not
@@ -94,6 +82,25 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
       <Part what="numbers" title="Numbers" formats={["tex", "csv"]} shows={[]} params={{ ids: ids || undefined }} announce={props.announce}
         about="Every figure of the chosen tests as a LaTeX macro (numbers.tex) or a CSV row, each with the log's hash." />
     </div>
+  );
+}
+
+/** The tests that ran, each a checkbox (Paper's and Figures' choice of tests). */
+export function TestPicks(props: { ran: Entry[]; picked: TestId[]; onPicked: (f: (p: TestId[]) => TestId[]) => void }) {
+  return (
+    <ul className="paper-tests" aria-label="Tests in the table">
+      {props.ran.map((e) => (
+        <li key={e.id}>
+          <label className="choice">
+            <input type="checkbox" checked={props.picked.includes(e.id)} value={String(e.id)}
+              onChange={(ev) => props.onPicked((p) => (ev.target.checked ? [...p, e.id] : p.filter((x) => x !== e.id)))} />
+            <span className="paper-test-id num">#{e.id}</span>
+            <span className="paper-test-text">{e.statement || "(no statement)"}</span>
+            {e.cleared && <span className="tag">hidden</span>}
+          </label>
+        </li>
+      ))}
+    </ul>
   );
 }
 

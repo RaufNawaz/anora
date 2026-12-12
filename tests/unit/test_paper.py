@@ -98,6 +98,22 @@ def every_output(pp_, ids) -> dict[str, str]:
     return out
 
 
+def test_table_brief_controls_and_bare_tabular(project, pp):
+    """brief: one Controls row of Yes/No for the controls' coefficients (named in the notes); bare: the tabular
+    alone, the title and notes as comments, to \\input inside the author's own float."""
+    _, (t1, _, t3) = project
+    full, brief = tables.build(pp, [t1, t3]), tables.build(pp, [t1, t3], brief=True)
+    lights = c.name(pp, "lights", "none")
+    rows = lambda t, name: [r for r in t["rows"] if r and r[0] == name]
+    assert len(rows(full, lights)) == 2 and len(rows(brief, lights)) == 1      # t1's control row gone, t3's x kept
+    assert rows(brief, "Controls") == [["Controls", "Yes", "No"]] and not rows(full, "Controls")
+    assert f"Controls (coefficients not shown): {lights}." in brief["notes"]
+    lines = tables.render(pp, [t1], "tex", bare=True).splitlines()
+    start = next(i for i, x in enumerate(lines) if x.startswith(r"\begin{tabular}"))
+    assert all(x.startswith("%") for x in lines[:start]) and lines[-1] == r"\end{tabular}"
+    assert not any(x.startswith(r"\begin{table}") for x in lines)
+
+
 def test_table_values_equal_the_log_entries(project, pp):
     _, (t1, t2, _) = project
     t = tables.build(pp, [t1, t2])
@@ -289,6 +305,8 @@ def test_server_paper(project, pp, tmp_path):
         assert 'filename="paper_table.tex"' in r.headers["content-disposition"]
         r = cl.get(f"/api/paper/table?ids={t1}&format=csv")
         assert r.headers["content-type"].startswith("text/csv") and r.text == tables.render(pp, [t1], "csv")
+        r = cl.get(f"/api/paper/table?ids={t1},{t2}&format=json&stars=1")   # what Figures draws on screen
+        assert r.headers["content-type"].startswith("application/json") and r.json() == tables.build(pp, [t1, t2], stars=True)
         r = cl.get(f"/api/paper/table?ids={t1}&format=docx")
         assert r.status_code == 200 and zipfile.ZipFile(io.BytesIO(r.content)).testzip() is None
         assert r.text and "attachment" in r.headers["content-disposition"]
@@ -473,3 +491,8 @@ def test_eform_shows_poisson_columns_as_rate_ratios(project, pp, tmp_path):
     assert ci["rows"][j + 1][1] == f"[{c.num(math.exp(t['loR']))}, {c.num(math.exp(t['hiR']))}]"
     with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
         assert cl.get(f"/api/paper/table?ids={t1},{t2}&format=md&eform=1").text == tables.render(pp, [t1, t2], "md", eform=True)
+
+
+def test_a_line_break_in_a_title_cannot_end_a_latex_comment():
+    from anora.paper import tables
+    assert tables.comment("A\n\\input{x}") == "A \\input{x}" and tables.comment("n1\r\nmore") == "n1 more"

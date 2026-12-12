@@ -131,6 +131,7 @@
 .ex-axis .ex-axis-name { fill: var(--text); font-size: 12px; font-weight: 500; }
 .ex-base { stroke: var(--text-muted); stroke-width: 1; }
 .ex-bar { fill: var(--ex-mark); }
+.ex-rank-head { fill: var(--text); font-weight: 550; }
 .ex-lorenz { margin: 12px 0; }
 .ex-sub { font-weight: 400; padding-left: 1.5em; color: var(--text-muted); }
 .ex-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: baseline; }
@@ -161,3 +162,24 @@
 .ex-lisa-counts .swatch { width: 12px; height: 12px; border-radius: 2px; flex: none; }
 .ex-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .ex-actions .btn { display: inline-flex; gap: 6px; align-items: center; }
+
+/* --- Figures (Figures.tsx): a table as a journal prints it, booktabs' three rules ---------------------- */
+.fig-sub { margin-top: 18px; }
+.journal { margin: 10px 0 6px; }
+.journal-title { font-weight: 600; margin-bottom: 6px; }
+.journal-wrap { overflow-x: auto; }
+.journal-table { border-collapse: collapse; min-width: 60%; font-size: var(--fs-sm); font-variant-numeric: tabular-nums;
+  border-top: 2px solid var(--rule-heavy); border-bottom: 2px solid var(--rule-heavy); }
+.journal-table thead th { font-weight: 500; border-bottom: 1px solid var(--rule-heavy); white-space: nowrap; }
+.journal-table th, .journal-table td { padding: 3px 10px; text-align: center; vertical-align: top; }
+.journal-table th[scope="row"] { text-align: left; font-weight: 400; padding-left: 0; overflow-wrap: anywhere; min-width: 10em; }
+.journal-table td { white-space: nowrap; }
+.journal-table tr.journal-rule > * { border-top: 1px solid var(--rule-heavy); }
+.journal-notes { font-size: var(--fs-xs); color: var(--text-muted); margin-top: 6px; max-width: 72ch; }
+.journal-notes p { margin: 0 0 4px; }
+/* The coefficient plot is drawn for paper: on a white page whatever the theme, scaled to the panel (widen it to read). */
+.fig-svg { display: block; max-width: 100%; height: auto; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); margin: 6px 0; }
+.fig-corr-pick { border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; margin: 8px 0 4px;
+  max-height: 260px; overflow-y: auto; }
+.fig-corr-group-name { font-size: var(--fs-xs); color: var(--text-muted); font-weight: 550; margin: 6px 0 2px; }
+.fig-corr-group .choice { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; }
