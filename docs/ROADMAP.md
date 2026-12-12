@@ -61,6 +61,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `src/anora/ai/` the optional AI (settings and key outside the project, providers, tools as Project methods, grants,
   the record in analyses/ai.jsonl, the loop), `server/ai_routes.py`, `web/src/Ai.tsx`. The appendix's disclosure
   sentence counts code runs and the tests an AI ran (`paper/appendix.py`).
+- The navigation (docs/SPEC_NAVIGATION.md, docs/PLAN_NAVIGATION.md): `web/src/Rail.tsx` and `rail.css` are the left
+  rail (Data, Explore, Plan, Test, Code, Paper; AI at its foot; a bar along the bottom on a phone) and the section
+  panel docked between it and the map; the list of sections is `SECTIONS` in `App.tsx` (a new section is one entry
+  there and its sheet in `panels`); its sizes and colours are the `--rail-*` and `--panel-*` tokens, and its class
+  names, kept stable for a user's CSS, are listed at the top of `rail.css`. The address's `view=` is the open tab.
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
