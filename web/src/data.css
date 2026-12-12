@@ -62,6 +62,12 @@
 
 .datasets { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 .datasets > h3 { display: block; margin-bottom: 8px; }
+.public-data { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.public-data > h3 { display: block; margin-bottom: 8px; }
+.public-list { margin: 0; padding: 0; list-style: none; }
+.public-list > li { padding: 8px 0; border-top: 1px solid var(--border); }
+.public-list > li:first-child { border-top: 0; }
+.public-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .dataset { padding: 11px 12px 12px; border: 1px solid var(--border); border-top: 0; background: var(--surface); }
 .dataset:first-of-type { border-top: 1px solid var(--border); border-radius: calc(var(--radius) + 2px) calc(var(--radius) + 2px) 0 0; }
 .dataset:last-child { border-radius: 0 0 calc(var(--radius) + 2px) calc(var(--radius) + 2px); }

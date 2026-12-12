@@ -961,7 +961,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
 
     # Serving a frame folder, the project-only modules get None (export and paper get the folder) and 404.
     add_dataset_routes(app, proj, index, json_tagged)
-    add_ingest_routes(app, proj, index)
+    add_ingest_routes(app, proj, index, max_body)
     stops.extend(add_analysis_routes(app, proj, index, json_tagged))
     stops.extend(add_more_analysis_routes(app, proj.folder if proj is not None else None))
     add_export_routes(app, path)

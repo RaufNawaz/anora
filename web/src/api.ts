@@ -199,6 +199,23 @@ export function corrTableUrl(unit: string, keys: string[], method: string, forma
   return `/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method, format, ...(download ? { download: "1" } : {}) })}`;
 }
 
+/** A public table known to link to this project's units (GET /api/catalog; src/anora/catalog/datasets.toml). */
+export interface CatalogEntry {
+  id: string;
+  title: string;
+  publisher: string;
+  licence: string;
+  licence_url: string;
+  redistributable: boolean;
+  url: string;
+  page: string;
+  level: number;
+  key: string;
+  by: "code" | "name";
+  description: string;
+  verified: { date: string; frame: string; matched: string };
+}
+
 export interface MatchRequest {
   sha256?: string;
   filename?: string;
@@ -311,6 +328,9 @@ export const api = {
   layer: (key: string, column: string, level: number) =>
     get<Record<string, number | null>>(`/api/datasets/${encodeURIComponent(key)}/layer/${encodeURIComponent(column)}?level=${level}`),
   upload: (file: File) => send<Preview>("POST", `/api/datasets?filename=${encodeURIComponent(file.name)}`, undefined, file),
+  /** Download a file from an http(s) address into the project; the same preview as an upload. */
+  fetchUrl: (url: string) => send<Preview>("POST", "/api/datasets/fetch", { url }),
+  catalog: () => get<CatalogEntry[]>("/api/catalog"),
   match: (key: string, body: MatchRequest) => send<MatchTable>("POST", `/api/datasets/${encodeURIComponent(key)}/match`, body),
   verdict: (key: string, v: { source_key: string; source_parent: string; unit_id: string | null }) =>
     send<{ unresolved: number }>("PUT", `/api/datasets/${encodeURIComponent(key)}/verdicts`, { verdicts: [v] }),

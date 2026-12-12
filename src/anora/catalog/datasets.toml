@@ -1,0 +1,130 @@
+# Public sub-national tables that link to a project's units (anora.catalog; schema in its docstring).
+# An entry goes in only after its URL was fetched on verified.date and the table imported into the frame
+# named in verified.frame, with every row on one unit and the codes checked against names or totals:
+# a code can match and still name another place (see docs/superpowers/specs/2026-12-12-public-data-design.md).
+
+[[dataset]]
+id = "heigit_demographics"
+title = "Pakistan district demographics (HeiGIT risk assessment indicators)"
+publisher = "HeiGIT (Heidelberg Institute for Geoinformation Technology), on HDX"
+licence = "Creative Commons Attribution Share-Alike (CC BY-SA)"
+licence_url = "http://www.opendefinition.org/licenses/cc-by-sa"
+redistributable = true
+url = "https://hot.storage.heigit.org/heigit-hdx-public/risk_assessment_inputs/pak/PAK_ADM2_demographics.csv"
+page = "https://data.humdata.org/dataset/pakistan---risk-assessment-indicators"
+countries = ["PAK"]
+provider = "ocha"
+level = 2
+key = "ADM2_PCODE"
+by = "code"
+example = "PK101"
+description = "Population by district: total, female, under 5, under 15, elderly, women of reproductive age, dependency ratio. Modelled from WorldPop rasters summed over COD-AB districts, not a census count."
+verified = { date = "2026-12-12", frame = "pak-ocha, OCHA COD-AB 2026-08-14", matched = "160 of 160 districts" }
+
+[[dataset]]
+id = "heigit_rural_population"
+title = "Pakistan district rural population (HeiGIT risk assessment indicators)"
+publisher = "HeiGIT (Heidelberg Institute for Geoinformation Technology), on HDX"
+licence = "Creative Commons Attribution Share-Alike (CC BY-SA)"
+licence_url = "http://www.opendefinition.org/licenses/cc-by-sa"
+redistributable = true
+url = "https://hot.storage.heigit.org/heigit-hdx-public/risk_assessment_inputs/pak/PAK_ADM2_rural_population.csv"
+page = "https://data.humdata.org/dataset/pakistan---risk-assessment-indicators"
+countries = ["PAK"]
+provider = "ocha"
+level = 2
+key = "ADM2_PCODE"
+by = "code"
+example = "PK101"
+description = "Rural population by district and its share of the total, by sex and age group. Modelled (WorldPop with a rural/urban surface), not a census count."
+verified = { date = "2026-12-12", frame = "pak-ocha, OCHA COD-AB 2026-08-14", matched = "160 of 160 districts" }
+
+[[dataset]]
+id = "heigit_access"
+title = "Pakistan district access to schools and health care (HeiGIT risk assessment indicators)"
+publisher = "HeiGIT (Heidelberg Institute for Geoinformation Technology), on HDX"
+licence = "Creative Commons Attribution Share-Alike (CC BY-SA)"
+licence_url = "http://www.opendefinition.org/licenses/cc-by-sa"
+redistributable = true
+url = "https://hot.storage.heigit.org/heigit-hdx-public/risk_assessment_inputs/pak/PAK_ADM2_access.csv"
+page = "https://data.humdata.org/dataset/pakistan---risk-assessment-indicators"
+countries = ["PAK"]
+provider = "ocha"
+level = 2
+key = "ADM2_PCODE"
+by = "code"
+example = "PK101"
+description = "People within 5, 10 and 20 km of a school and within 30 minutes, 1 and 2 hours of a hospital or primary health care, by district. Travel-time model on OpenStreetMap roads and facilities."
+verified = { date = "2026-12-12", frame = "pak-ocha, OCHA COD-AB 2026-08-14", matched = "160 of 160 districts" }
+
+[[dataset]]
+id = "heigit_facilities"
+title = "Pakistan district counts of schools, hospitals and clinics (HeiGIT risk assessment indicators)"
+publisher = "HeiGIT (Heidelberg Institute for Geoinformation Technology), on HDX"
+licence = "Creative Commons Attribution Share-Alike (CC BY-SA)"
+licence_url = "http://www.opendefinition.org/licenses/cc-by-sa"
+redistributable = true
+url = "https://hot.storage.heigit.org/heigit-hdx-public/risk_assessment_inputs/pak/PAK_ADM2_facilities.csv"
+page = "https://data.humdata.org/dataset/pakistan---risk-assessment-indicators"
+countries = ["PAK"]
+provider = "ocha"
+level = 2
+key = "ADM2_PCODE"
+by = "code"
+example = "PK101"
+description = "Education facilities, hospitals and primary health care facilities mapped in OpenStreetMap, counted by district. OSM coverage varies by place, so low counts can mean unmapped."
+verified = { date = "2026-12-12", frame = "pak-ocha, OCHA COD-AB 2026-08-14", matched = "160 of 160 districts" }
+
+[[dataset]]
+id = "heigit_rai"
+title = "Pakistan district Rural Access Index (HeiGIT risk assessment indicators)"
+publisher = "HeiGIT (Heidelberg Institute for Geoinformation Technology), on HDX"
+licence = "Creative Commons Attribution Share-Alike (CC BY-SA)"
+licence_url = "http://www.opendefinition.org/licenses/cc-by-sa"
+redistributable = true
+url = "https://hot.storage.heigit.org/heigit-hdx-public/risk_assessment_inputs/pak/PAK_ADM2_rai.csv"
+page = "https://data.humdata.org/dataset/pakistan---risk-assessment-indicators"
+countries = ["PAK"]
+provider = "ocha"
+level = 2
+key = "ADM2_PCODE"
+by = "code"
+example = "PK101"
+description = "Rural Access Index by district: the share of rural people within 2 km of an all-season road (OpenStreetMap), overall and by sex and age group."
+verified = { date = "2026-12-12", frame = "pak-ocha, OCHA COD-AB 2026-08-14", matched = "160 of 160 districts" }
+
+[[dataset]]
+id = "heigit_flood_exposure"
+title = "Pakistan district flood exposure (HeiGIT risk assessment indicators)"
+publisher = "HeiGIT (Heidelberg Institute for Geoinformation Technology), on HDX"
+licence = "Creative Commons Attribution Share-Alike (CC BY-SA)"
+licence_url = "http://www.opendefinition.org/licenses/cc-by-sa"
+redistributable = true
+url = "https://hot.storage.heigit.org/heigit-hdx-public/risk_assessment_inputs/pak/PAK_ADM2_flood_exposure.csv"
+page = "https://data.humdata.org/dataset/pakistan---risk-assessment-indicators"
+countries = ["PAK"]
+provider = "ocha"
+level = 2
+key = "ADM2_PCODE"
+by = "code"
+example = "PK101"
+description = "Cropland, people and facilities under 30 cm or more of water in 10-, 20-, 50- and 100-year return-period floods, by district. Modelled flood hazard maps, not observed floods."
+verified = { date = "2026-12-12", frame = "pak-ocha, OCHA COD-AB 2026-08-14", matched = "160 of 160 districts" }
+
+[[dataset]]
+id = "heigit_evacuability"
+title = "Pakistan district evacuability (HeiGIT risk assessment indicators)"
+publisher = "HeiGIT (Heidelberg Institute for Geoinformation Technology), on HDX"
+licence = "Creative Commons Attribution Share-Alike (CC BY-SA)"
+licence_url = "http://www.opendefinition.org/licenses/cc-by-sa"
+redistributable = true
+url = "https://hot.storage.heigit.org/heigit-hdx-public/risk_assessment_inputs/pak/PAK_ADM2_evacuability.csv"
+page = "https://data.humdata.org/dataset/pakistan---risk-assessment-indicators"
+countries = ["PAK"]
+provider = "ocha"
+level = 2
+key = "ADM2_PCODE"
+by = "code"
+example = "PK101"
+description = "How quickly people can reach safer ground or services by road, by district. Travel-time model on OpenStreetMap roads."
+verified = { date = "2026-12-12", frame = "pak-ocha, OCHA COD-AB 2026-08-14", matched = "160 of 160 districts" }

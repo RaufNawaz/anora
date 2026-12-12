@@ -406,6 +406,10 @@ def route_ocha(http, iso3, record, zip_bytes=b""):
 def test_levels_from_notes():
     assert levels_from_notes(OCHA_NOTES) == {1: ("Province or Territory", 2), 2: ("District", 3)}
     assert levels_from_notes("") == {}
+    # Nepal's record, December 2026: counts with no names, and a "Dates" paragraph after them.
+    npl = ("This dataset is structured into 3 levels:  \n- Admin 1: 7   \n- Admin 2: 77   \n- Admin 3: 775   \n"
+           "  \n  \nDates associated with this dataset:  \n- 30 September 2026: dataset reviewed  \n")
+    assert levels_from_notes(npl) == {1: ("", 7), 2: ("", 77), 3: ("", 775)}
 
 
 def test_ocha_fetch_from_an_ocha_shaped_geodatabase(tmp_path, http):

@@ -45,7 +45,9 @@ DATASET_PAGE = "https://data.humdata.org/dataset/{id}"
 # Licences whose terms allow redistribution with attribution (CKAN licence ids). Any other
 # licence is treated as not redistributable, and the notes say so.
 OPEN_LICENCES = {"cc-by", "cc-by-igo", "cc-by-sa", "cc-zero", "cc0", "odc-by", "odc-odbl", "odc-pddl"}
-NOTES_LEVEL_RE = re.compile(r"^\s*-\s*Admin\s+(\d+)\s*:\s*(\d+)\s+(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+# [ \t], not \s: a line with no level name ("- Admin 2: 77", NPL in December 2026) must not take the next line's text.
+NOTES_LEVEL_RE = re.compile(r"^[ \t]*-[ \t]*Admin[ \t]+(\d+)[ \t]*:[ \t]*(\d+)[ \t]*(.*?)[ \t]*$",
+                            re.MULTILINE | re.IGNORECASE)
 FORMAT_PREFERENCE = (("geodatabase", "gdb", "file geodatabase"), ("shp", "shapefile", "zipped shapefile"))
 
 
@@ -55,7 +57,8 @@ def dataset_id(country: str) -> str:
 
 
 def levels_from_notes(notes: str) -> dict[int, tuple[str, int]]:
-    """{level: (name, stated count)} from lines such as "- Admin 2: 160 District"."""
+    """{level: (name, stated count)} from lines such as "- Admin 2: 160 District"; the name is "" when the
+    line gives only the count."""
     out = {}
     for m in NOTES_LEVEL_RE.finditer(notes or ""):
         out[int(m.group(1))] = (m.group(3).strip(), int(m.group(2)))
@@ -147,7 +150,8 @@ class OchaProvider:
             return {"available": False, "version": None, "licence": None, "levels": [], "url": "", "note": why}
         stated = levels_from_notes(rec.get("notes", ""))
         levels = [{"level": 0, "name": "country", "n_units": None}]
-        levels += [{"level": n, "name": nm.lower(), "n_units": c} for n, (nm, c) in sorted(stated.items())]
+        levels += [{"level": n, "name": nm.lower() or f"admin {n}", "n_units": c}
+                   for n, (nm, c) in sorted(stated.items())]
         return {
             "available": True,
             "version": (rec.get("last_modified") or "")[:10],
@@ -216,14 +220,13 @@ class OchaProvider:
             if n == 0:
                 country_name = str(df[nm].iloc[0])
                 name = "country"
-            elif n in stated:
-                name = stated[n][0].lower()
-                if stated[n][1] != len(df):
+            else:
+                name = stated.get(n, ("",))[0].lower() or f"admin {n}"
+                if name == f"admin {n}":
+                    notes.append(f"level {n}: the HDX record does not name this level, so it is called \"{name}\"")
+                if n in stated and stated[n][1] != len(df):
                     notes.append(f"level {n} ({name}): the HDX record states {stated[n][1]} units; the file "
                                  f"has {len(df)}")
-            else:
-                name = f"admin {n}"
-                notes.append(f"level {n}: the HDX record does not name this level, so it is called \"{name}\"")
             plural = "countries" if n == 0 else (f"admin {n} units" if name == f"admin {n}" else pluralise(name))
             levels.append(BoundaryLevel(level=n, name=name, name_plural=plural, units=units))
         if levels and "version" in df.columns:

@@ -14,6 +14,15 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
             be used (a CSV that is not UTF-8, duplicate column names).
             This route is registered ahead of app.py's own POST /api/datasets (which reads CSV and
             .dta only), so it serves that URL; the response is a superset of the old one.
+    POST /api/datasets/fetch
+            {url, sheet}: the file at an http(s) address downloaded once (anora.ingest.table.fetch_url:
+            cached under uploads/web, its URL, publisher and licence recorded for sources.tsv) and
+            stored as an upload; returns what POST /api/datasets returns, with the url. 502 when it
+            cannot be downloaded.
+    GET  /api/catalog
+            the public tables (anora.catalog) whose keys hold this project's units: [{id, title,
+            publisher, licence, licence_url, redistributable, url, page, countries, provider, level,
+            key, by, example, description, verified}]
     POST /api/datasets/{key}/add
             {kind, sha256 + filename of an upload (omitted: the dataset's own file), sheet, and the
              kind's options}; points, rasters and polygons have no matching step, so this returns the
@@ -44,6 +53,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import tempfile
 import threading
 from functools import partial
@@ -57,10 +67,11 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
-from anora import graph
+from anora import catalog, fetch, graph
 from anora import project as anora_project
 
 SHA256_LEN = 64
+FETCH_DEADLINE_S = 15 * 60       # POST /api/datasets/fetch: the whole download, beside the body cap
 
 
 def project_or_404(proj):
@@ -70,7 +81,7 @@ def project_or_404(proj):
     return proj
 
 
-def add_ingest_routes(app: FastAPI, proj, index) -> None:
+def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
     """Register the endpoints above. `proj`: the project (None when serving a bare frame folder);
     `index`: app.py's FrameIndex (the units of each level)."""
     from anora.ingest import crosswalk, interpolate, lines, points, raster
@@ -81,6 +92,7 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         IngestError,
         dataset_key,
         detect_kind,
+        fetch_url,
         preview,
         read_table,
         safe_filename,
@@ -181,6 +193,42 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
 
     # A plain Starlette route: the handler reads the body as a stream, which FastAPI would not parse.
     app.router.routes.append(Route("/api/datasets", upload, methods=["POST"]))
+
+    @app.get("/api/catalog")
+    def catalog_entries():
+        """The public tables known to link to this project's units (anora.catalog)."""
+        return JSONResponse(catalog.for_project(need_project()))
+
+    @app.post("/api/datasets/fetch")
+    def fetch_upload(body: Annotated[dict, Body()]):
+        """Download {url} (cached, pinned by SHA-256, its source recorded) and return what an upload returns."""
+        p = need_project()
+        url = str(body.get("url") or "").strip()
+        # Not under the write lock: a download can take minutes, and fetch.download writes atomically.
+        try:
+            path = fetch_url(p, url, max_bytes=max_body, deadline_s=FETCH_DEADLINE_S, **catalog.provenance(url))
+        except fetch.FetchError as e:
+            raise HTTPException(502, detail=str(e)) from None
+        except anora_project.ProjectError as e:          # IngestError is one
+            raise HTTPException(400, detail=str(e)) from None
+        name, digest = path.name, fetch.sha256_file(path)
+        dest = p.uploads_dir / f"{digest}{path.suffix.lower()}"   # where /add and /match look for an upload
+        if not dest.is_file():
+            fd, tmp = tempfile.mkstemp(dir=p.uploads_dir, suffix=".part")
+            os.close(fd)
+            try:
+                shutil.copyfile(path, tmp)
+                os.replace(tmp, dest)     # never a half-copied upload for /add to read
+            finally:
+                Path(tmp).unlink(missing_ok=True)
+        try:
+            described = describe_file(dest, name, body.get("sheet"))
+        except FormatError as e:
+            raise HTTPException(400, detail=str(e)) from None
+        except IngestError as e:
+            raise HTTPException(422, detail=str(e)) from None
+        return JSONResponse(jsonable_encoder({"filename": name, "sha256": digest, "size": path.stat().st_size,
+                                              "key": dataset_key(name), "url": url, **described}))
 
     def result(res) -> dict:
         """An import's result as the page shows it, with the codebook rows."""

@@ -21,6 +21,7 @@ import hashlib
 import logging
 import os
 import tempfile
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -200,8 +201,11 @@ def _check_expected(digest: str, expected: str | None, what: str, dest: Path) ->
                          f"It was not used.", dest=dest)
 
 
-def download(url: str, dest: Path, *, expected_sha256: str | None = None) -> Download:
-    """Fetch `url` to `dest` unless a verified copy is already there. See the module docstring."""
+def download(url: str, dest: Path, *, expected_sha256: str | None = None, max_bytes: int | None = None,
+             deadline_s: float | None = None) -> Download:
+    """Fetch `url` to `dest` unless a verified copy is already there. See the module docstring.
+    `max_bytes`: FetchError, nothing kept, for a larger file; `deadline_s`: the same when the whole
+    download takes longer (None: no limit, as for boundary files)."""
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
 
@@ -224,33 +228,48 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None) -> Dow
         return Download(url, dest, digest, _now(), dest.stat().st_size, reused=True)
 
     host = _host(url)
+    started = time.monotonic()
     resp = _request_with_retries("GET", url, dest, stream=True)
     if resp.status_code != 200:
         resp.close()
         raise FetchError(f"{host} answered HTTP {resp.status_code} for {url}. {_by_hand(url, dest)}",
                          host=host, dest=dest, status=resp.status_code)
+    stated = resp.headers.get("Content-Length", "")
+    if max_bytes is not None and stated.isdigit() and int(stated) > max_bytes:
+        resp.close()
+        raise FetchError(f"{url} is {int(stated):,} bytes, more than the {max_bytes:,} bytes allowed. "
+                         f"{_by_hand(url, dest)}", host=host, dest=dest)
 
     h = hashlib.sha256()
     size = 0
-    fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=dest.name + ".", suffix=".part")
+    tmp = None
     try:
+        fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=dest.name + ".", suffix=".part")
         with os.fdopen(fd, "wb") as f:
             try:
                 for block in resp.iter_content(chunk_size=CHUNK):
                     f.write(block)
                     h.update(block)
                     size += len(block)
+                    # Content-Length may be absent or wrong; READ_TIMEOUT_S bounds one read, not the whole.
+                    if max_bytes is not None and size > max_bytes:
+                        raise FetchError(f"{url} is more than the {max_bytes:,} bytes allowed. "
+                                         f"{_by_hand(url, dest)}", host=host, dest=dest)
+                    if deadline_s is not None and time.monotonic() - started > deadline_s:
+                        raise FetchError(f"The download from {host} took more than {deadline_s:g} s "
+                                         f"({size:,} bytes so far). {_by_hand(url, dest)}", host=host, dest=dest)
             except requests.exceptions.RequestException as e:
                 raise FetchError(f"The download from {host} broke off after {size:,} bytes ({e}). "
                                  f"{_by_hand(url, dest)}", host=host, dest=dest) from e
-            finally:
-                resp.close()
         digest = h.hexdigest()
         _check_expected(digest, expected_sha256, "The file downloaded to", dest)
         os.chmod(tmp, FILE_MODE)
         os.replace(tmp, dest)
     except BaseException:
-        Path(tmp).unlink(missing_ok=True)
+        if tmp is not None:
+            Path(tmp).unlink(missing_ok=True)
         raise
+    finally:
+        resp.close()
     write_sidecar(dest, digest)
     return Download(url, dest, digest, _now(), size, reused=False)

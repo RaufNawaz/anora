@@ -17,6 +17,12 @@
                                           import a CSV, .xlsx or .dta table: exact matches only; every
                                           other key is listed with its suggestions and the layer is not
                                           written
+    anora data add URL ... [--publisher TEXT] [--licence TEXT]
+                                          any import below from an http(s) address: downloaded once into
+                                          build/sources/uploads/web, its URL, publisher and licence
+                                          recorded in sources.tsv
+    anora data catalog                    the public tables (anora/catalog/datasets.toml) that link to
+                                          this project's units, each with the command that adds it
     anora data add FILE --lat COL --lon COL [--urban-col COL --displacement dhs] [--max-outside N]
                    [--value COL --stat sum|mean]
                                           points (a CSV, .xlsx or .dta table) counted into every unit and
@@ -652,12 +658,33 @@ def _data_kind(args) -> str:
     return kind
 
 
+def cmd_data_catalog(args) -> int:
+    """`anora data catalog`: the public tables known to link to this project's units, and how to add each."""
+    from anora import catalog
+    p = _project(args)
+    found = catalog.for_project(p)
+    if not found:
+        say(f"No public dataset in the catalog links to {p.country} units from the {p.provider} boundaries yet.")
+        return EXIT_OK
+    for e in found:
+        v = e["verified"]
+        say(f"{e['id']}: {e['title']} ({e['publisher']}; {e['licence']})\n  {e['description']}\n"
+            f"  verified {v['date']} on {v['frame']}: {v['matched']}\n"
+            f"  anora data add {e['url']} --level {e['level']} --key {e['key']} --by {e['by']} --name {e['id']}")
+    return EXIT_OK
+
+
 def cmd_data_add(args) -> int:
     """`anora data add FILE ...`: one import of whichever kind _data_kind finds."""
+    from anora.catalog import provenance
     from anora.ingest import crosswalk, interpolate, lines, points, raster
     from anora.ingest import recipe as rc
-    from anora.ingest.table import dataset_key
+    from anora.ingest.table import dataset_key, fetch_url, is_url
     p = _project(args)
+    if is_url(args.file):
+        args.file = str(fetch_url(p, args.file, **provenance(args.file, args.publisher, args.licence)))
+    elif args.publisher or args.licence:
+        raise UsageError("--publisher and --licence describe a file added from a URL")
     path = Path(args.file)
     if not path.is_file():
         raise UsageError(f"{path} does not exist")
@@ -1425,7 +1452,10 @@ def build_parser() -> argparse.ArgumentParser:
                     ".geojson or .zip (shapefile), or --polygons, is areal interpolation (with --lines: lines "
                     "measured); a table (.csv, .xlsx, .dta) with --lat and --lon is points; any other table is "
                     "matched to units at --level by --key."))
-    a.add_argument("file", help="the file: .csv (UTF-8), .xlsx, .dta, .tif, .gpkg, .geojson or .zip (a shapefile)")
+    a.add_argument("file", help="the file: .csv (UTF-8), .xlsx, .dta, .tif, .gpkg, .geojson or .zip (a shapefile), "
+                                "or an http(s) address of one (downloaded once, pinned by SHA-256)")
+    a.add_argument("--publisher", default=None, help="a file from a URL: who publishes it (default: the catalog's)")
+    a.add_argument("--licence", default=None, help="a file from a URL: its licence (default: the catalog's)")
     a.add_argument("--level", type=int, default=None, help="table: the level the rows are units of")
     a.add_argument("--key", default=None, help="table: the column holding each row's unit code or name")
     a.add_argument("--by", choices=["code", "name"], default="name", help="the key column holds codes or names")
@@ -1488,6 +1518,8 @@ def build_parser() -> argparse.ArgumentParser:
     lb.add_argument("column")
     lb.add_argument("label")
     lb.set_defaults(func=cmd_data_label)
+    with_project(dsub.add_parser("catalog", help="public tables that link to this project's units")).set_defaults(
+        func=cmd_data_catalog)
     xc = sub.add_parser("crosswalk", help="compare an older or newer boundary set with the frame")
     xsub = xc.add_subparsers(dest="crosswalk_command", required=True, metavar="action")
     xa = with_project(xsub.add_parser("add", help="build a crosswalk from old polygons"))
