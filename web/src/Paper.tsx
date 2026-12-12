@@ -309,7 +309,7 @@ function Part(props: {
   const id = `paper-${props.name ?? props.what}`;
   return (
     <section className={`paper-part ${id}`} aria-labelledby={`${id}-title`}>
-      <h3 id={`${id}-title`}>{props.title}</h3>
+      <h4 id={`${id}-title`}>{props.title}</h4>
       {props.about && <p className="note">{props.about}</p>}
       <div className="cj-actions" role="group" aria-label={`${props.title}: preview and download`}>
         {props.shows.length > 0 && <span className="paper-group-label" aria-hidden="true">Show</span>}
