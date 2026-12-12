@@ -12,13 +12,17 @@ Anora's generated names (table.tex, numbers.tex, ...) win over a file of the sam
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from anora import paper
-from anora.external import find_tex, tex_places
-from anora.workbench import Conflict, files
+from anora.analysis import prereg
+from anora.external import _kill_tree, find_tex, tex_places
+from anora.paper.common import chosen
+from anora.workbench import Blinded, Conflict, files
 
 FOLDER = "code/paper"
 MAIN = f"{FOLDER}/main.tex"
@@ -85,8 +89,17 @@ def start(root) -> dict:
 
 
 def sources(root) -> list[str]:
-    """The files under code/paper/ the Code view lists (main.tex, a .bib, ...), as relative paths."""
-    return [e["path"] for e in files.tree(root) if e["kind"] == "file" and e["path"].startswith(FOLDER + "/")]
+    """Every file under code/paper/ (main.tex, a .bib, figures, a .cls or .sty), as relative paths: dot-files and
+    dot-folders left out, and anything that resolves outside code/paper/ (a link leading out)."""
+    base = (Path(root) / FOLDER).resolve()
+    if not base.is_dir():
+        return []
+    out = []
+    for f in sorted(base.rglob("*")):
+        rel = f.relative_to(base)
+        if f.is_file() and not any(p.startswith(".") for p in rel.parts) and f.resolve().is_relative_to(base):
+            out.append(f"{FOLDER}/{rel.as_posix()}")
+    return out
 
 
 def write(pp: paper.Paper, folder, ids=None) -> list[str]:
@@ -101,44 +114,68 @@ def write(pp: paper.Paper, folder, ids=None) -> list[str]:
 
 
 def command(tex: Path) -> list[list[str]]:
-    """The runs that turn main.tex into main.pdf with this engine: pdflatex twice, for references."""
+    """The runs that turn main.tex into main.pdf with this engine: pdflatex twice, for references. No shell escape."""
     name = tex.stem.lower()
     if name == "latexmk":
-        return [[str(tex), "-pdf", "-interaction=nonstopmode", "-halt-on-error", "main.tex"]]
+        return [[str(tex), "-pdf", "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "main.tex"]]
     if name == "tectonic":
-        return [[str(tex), "main.tex"]]
-    return [[str(tex), "-interaction=nonstopmode", "-halt-on-error", "main.tex"]] * 2
+        return [[str(tex), "main.tex"]]          # tectonic runs no shell unless asked to (-Z shell-escape)
+    return [[str(tex), "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "main.tex"]] * 2
+
+
+def _run(args: list[str], cwd: Path) -> tuple[int | None, str]:
+    """Run one TeX command in cwd: (its exit code, None when it was stopped after TIMEOUT; its output)."""
+    # TeX Live and MiKTeX read these: no file above the build folder (../exports/...) is read or written.
+    env = {**os.environ, "openin_any": "p", "openout_any": "p"}
+    kw: dict = {"cwd": cwd, "stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT,
+                "env": env}
+    if sys.platform == "win32":
+        kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kw["start_new_session"] = True
+    proc = subprocess.Popen(args, **kw)
+    try:
+        out, _ = proc.communicate(timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)                    # latexmk's own pdflatex too
+        return None, ""
+    return proc.returncode, (out or b"").decode("utf-8", "replace")
 
 
 def build_pdf(root, ids=None) -> dict:
     """Write main.tex and its inputs into build/paper/ (afresh) and compile them when TeX is on the PATH:
     {ok, tex (the engine's name, None when absent), places (where it was looked for), log (the engine's output's
-    tail, or why nothing ran), pdf (build/paper/main.pdf when made)}. PaperError for a bad id."""
+    tail, or why nothing ran), pdf (build/paper/main.pdf when made)}. Blinded while the plan blinds an outcome (TeX
+    can read any file of the project into the PDF); PaperError for a bad id, before anything is deleted."""
     root = Path(root)
+    hit = prereg.state(root)["blinded"]
+    if hit:
+        raise Blinded(f"outcome blinding is on until the plan is sealed, and main.tex could read {', '.join(hit)} into "
+                      f"the PDF; `anora plan seal` lifts it")
     tex = find_tex()
     res = {"ok": False, "tex": tex.stem if tex else None, "places": tex_places(), "log": "", "pdf": None}
     if not (root / MAIN).is_file():
         res["log"] = f"there is no {MAIN} yet: start it from the template first"
         return res
+    pp = paper.load(root)
+    ids = list(dict.fromkeys(ids)) if ids else None
+    chosen(pp, ids)                         # a bad id raises here, so the last build is kept
     out = root / BUILD
     shutil.rmtree(out, ignore_errors=True)
-    write(paper.load(root), out, ids)
+    write(pp, out, ids)
     if tex is None:
         res["log"] = "no TeX was found (looked for " + ", ".join(tex_places()) + "); the .tex files are in " + BUILD
         return res
-    text = ""
+    code, text = 0, ""
     for args in command(tex):
-        try:
-            run = subprocess.run(args, cwd=out, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT,
-                                 check=False)
-        except subprocess.TimeoutExpired:
+        code, text = _run(args, out)
+        if code is None:
             res["log"] = f"{tex.stem} did not finish within {TIMEOUT} s; stopped it"
             return res
-        text = (run.stdout + run.stderr).decode("utf-8", "replace")
-        if run.returncode != 0:
+        if code != 0:
             break
     pdf = out / "main.pdf"
-    res["ok"] = run.returncode == 0 and pdf.is_file()
+    res["ok"] = code == 0 and pdf.is_file()
     res["pdf"] = f"{BUILD}/main.pdf" if res["ok"] else None
     res["log"] = text[-4000:]
     return res

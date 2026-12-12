@@ -592,3 +592,73 @@ def test_a_blinded_plan_refuses_the_package_from_the_page_python_and_the_cli(pro
     assert not (tmp_path / "pkg").exists()
     assert cli.main(["export", str(tmp_path / "pkg3"), "--project", str(copy)]) != 0
     assert not (tmp_path / "pkg3").exists()
+
+
+def test_blinding_refuses_the_pdf_and_a_zip_made_before_it(project, tmp_path, monkeypatch):
+    # main.tex can \input any file of the project (../exports/<ts>/data/layers/<outcome>.csv), and a zip made before
+    # the plan blinded an outcome holds its values.
+    from anora.analysis import prereg as pr
+    from anora.paper import manuscript
+    from anora.workbench import Blinded
+    monkeypatch.setattr(manuscript, "find_tex", lambda: None)
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    manuscript.start(copy)
+    (copy / manuscript.BUILD).mkdir(parents=True)
+    (copy / manuscript.BUILD / "main.pdf").write_bytes(b"%PDF-1.4 made before the plan\n")
+    w = {"X-Anora": "1"}
+    with TestClient(create_app(copy, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        name = cl.post("/api/export", headers=w).json()["name"]
+        assert cl.get(f"/api/export/{name}.zip").status_code == 200
+        assert cl.get("/api/paper/main.pdf").status_code == 200
+        pr.draft(copy, title="T", blind=True)
+        pr.add_test(copy, project_context_for(copy), sp.spec())          # welfare, a planned outcome
+        for r in (cl.get(f"/api/export/{name}.zip"), cl.get("/api/paper/main.pdf"),
+                  cl.post("/api/paper/pdf", json={"ids": [project[1][0]]}, headers=w)):
+            assert r.status_code == 403 and "welfare" in r.json()["detail"], r.text
+    with pytest.raises(Blinded, match="welfare"):
+        manuscript.build_pdf(copy)
+
+
+def test_every_file_of_code_paper_reaches_the_build_and_the_package(project, tmp_path, monkeypatch):
+    from anora.export.verify import check_files
+    from anora.paper import manuscript
+    monkeypatch.setattr(manuscript, "find_tex", lambda: None)
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    manuscript.start(copy)
+    figs = copy / "code" / "paper" / "figures"
+    figs.mkdir()
+    (figs / "map.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (copy / "code" / "paper" / "journal.sty").write_text("% a style\n", encoding="utf-8")
+    (copy / "code" / "paper" / ".secret").write_text("not sent\n", encoding="utf-8")
+    want = {"code/paper/main.tex", "code/paper/journal.sty", "code/paper/figures/map.png"}
+    assert set(manuscript.sources(copy)) == want
+    manuscript.build_pdf(copy)
+    assert (copy / "build" / "paper" / "figures" / "map.png").read_bytes() == (figs / "map.png").read_bytes()
+    assert (copy / "build" / "paper" / "journal.sty").is_file() and not (copy / "build" / "paper" / ".secret").exists()
+    out = build_package(copy, tmp_path / "pkg")
+    assert {"paper/figures/map.png", "paper/journal.sty"} <= {f.relative_to(out).as_posix() for f in out.rglob("*")}
+    assert check_files(out)["result"] == "PASS"         # the manifest lists what was written
+
+
+def test_a_bad_id_keeps_the_last_build_and_tex_runs_without_a_shell_or_files_above(project, tmp_path, monkeypatch):
+    import sys
+
+    from anora.paper import manuscript
+    monkeypatch.setattr(manuscript, "find_tex", lambda: None)
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    manuscript.start(copy)
+    t1 = project[1][0]
+    manuscript.build_pdf(copy, [t1, t1])
+    with pytest.raises(c.PaperError):
+        manuscript.build_pdf(copy, ["nobody-9"])
+    assert (copy / "build" / "paper" / "table.tex").is_file()
+    for name in ("pdflatex", "latexmk"):
+        assert all("-no-shell-escape" in a for a in manuscript.command(manuscript.Path(f"/tex/{name}")))
+    show = "import os; print(os.environ['openin_any'], os.environ['openout_any'])"
+    code, out = manuscript._run([sys.executable, "-c", show], tmp_path)
+    assert code == 0 and out.split() == ["p", "p"]
+    monkeypatch.setattr(manuscript, "TIMEOUT", 1)
+    assert manuscript._run([sys.executable, "-c", "import time; time.sleep(30)"], tmp_path) == (None, "")

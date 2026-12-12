@@ -1,4 +1,4 @@
-"""The paper endpoints (anora.paper), for a project only. The GETs write nothing; the main file's two POSTs write
+r"""The paper endpoints (anora.paper), for a project only. The GETs write nothing; the main file's two POSTs write
 code/paper/main.tex (once) and build/paper/ (anora.paper.manuscript).
 
     GET /api/paper/table?ids=rauf-1,rauf-2&format=tex|md|docx|csv[&ci=1][&stars=1][&eform=1][&standalone=1]
@@ -14,6 +14,7 @@ code/paper/main.tex (once) and build/paper/ (anora.paper.manuscript).
     POST /api/paper/manuscript       201 {path}: code/paper/main.tex from the template; 409 when it exists
     POST /api/paper/pdf  {ids}       {ok, tex, places, log, pdf}: main.tex and its inputs compiled in build/paper/
     GET  /api/paper/main.pdf         the PDF the last build made (404 when none)
+Both PDF routes are 403 while the plan blinds an outcome: main.tex can \input any file of the project.
 
 ids: comma-separated test ids (methods and numbers default to every test shown that ran). The text is
 the body (UTF-8); with download=1 it is an attachment named paper_<what>.<ext>. A .docx is always an
@@ -31,10 +32,11 @@ from fastapi.responses import FileResponse, Response
 
 from anora import paper
 from anora import project as anora_project
+from anora.analysis import prereg
 from anora.analysis.log import parse_id
 from anora.external import find_tex, tex_places
 from anora.paper import manuscript
-from anora.workbench import Conflict
+from anora.workbench import Blinded, Conflict
 
 MEDIA = {"svg": "image/svg+xml; charset=utf-8", "md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "csv": "text/csv; charset=utf-8",
          "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
@@ -169,13 +171,19 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
         with building:
             try:
                 return manuscript.build_pdf(root, keys)
+            except Blinded as e:
+                raise HTTPException(403, detail=str(e)) from None
             except anora_project.ProjectError as e:
                 raise HTTPException(400, detail=str(e)) from None
 
     @app.get("/api/paper/main.pdf")
     def main_pdf():
-        """The PDF of the last build."""
+        """The PDF of the last build; 403 while the plan blinds an outcome (a build before it may hold one)."""
         need_project()
+        hit = prereg.state(root)["blinded"]
+        if hit:
+            raise HTTPException(403, detail=f"outcome blinding is on until the plan is sealed: a PDF may hold "
+                                            f"{', '.join(hit)} (`anora plan seal` lifts it)")
         pdf = root / manuscript.BUILD / "main.pdf"
         if not pdf.is_file():
             raise HTTPException(404, detail="no PDF has been built")

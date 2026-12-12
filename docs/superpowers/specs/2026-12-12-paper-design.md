@@ -29,7 +29,9 @@ The section answers "what do I hand a journal?" top to bottom, and every output 
 
 ## Blinding
 
-Paper outputs are read from the log, and a test of a blinded outcome is refused before it is logged, so tables, methods, numbers and the PDF cannot carry one. The package, though, writes data/layers/*.csv with every column, each generated script's data inline and the workbench tables, so `anora.export.plan` now refuses any package while the plan blinds an outcome: the page (400 with the reason), the CLI and `p.export` alike, as data.csv is refused already.
+Paper outputs are read from the log, and a test of a blinded outcome is refused once blinding is on. A test logged before `blind = true` was set still reaches table.tex, methods and numbers.tex, which are its logged numbers. So everything that can carry more than the log is refused while the plan blinds anything (`prereg.state(root)["blinded"]`):
+- The package: data/layers/*.csv holds every column, each generated script carries its data inline, and the workbench tables hold everything at the unit. `anora.export.plan` refuses it for the page (400 with the reason), the CLI and `p.export` alike, as data.csv is refused already. GET /api/export/<name>.zip refuses (403) a zip made before blinding was switched on.
+- The PDF: main.tex can `\input` any file of the project (../exports/<ts>/data/layers/<outcome>.csv). `manuscript.build_pdf` raises Blinded and both PDF routes answer 403. TeX also runs without shell escape and with openin_any/openout_any = p.
 
 ## Against the submission guidance (AEA Data Editor, DIME, Gentzkow-Shapiro, Banerjee et al. 2020)
 
