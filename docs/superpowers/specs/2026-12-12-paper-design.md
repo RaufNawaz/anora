@@ -29,7 +29,7 @@ The section answers "what do I hand a journal?" top to bottom, and every output 
 
 ## Blinding
 
-Paper outputs are read from the log, and a test of a blinded outcome is refused before it is logged, so tables, methods, numbers and the PDF cannot carry one. The package, though, writes data/layers/*.csv with every column, so POST /api/export is now refused (403) while the plan blinds an outcome, as data.csv already is.
+Paper outputs are read from the log, and a test of a blinded outcome is refused before it is logged, so tables, methods, numbers and the PDF cannot carry one. The package, though, writes data/layers/*.csv with every column, each generated script's data inline and the workbench tables, so `anora.export.plan` now refuses any package while the plan blinds an outcome: the page (400 with the reason), the CLI and `p.export` alike, as data.csv is refused already.
 
 ## Against the submission guidance (AEA Data Editor, DIME, Gentzkow-Shapiro, Banerjee et al. 2020)
 

@@ -4,7 +4,7 @@
     POST /api/export              writes the package and its zip under build/exports/<timestamp>/; returns
                                   {name, path, zip, download: /api/export/<name>.zip, included, excluded}.
                                   Body optional: {paper_ids: [test ids]}, the tests paper/table.tex reports
-                                  (the Paper section's "Export for submission"); 403 while the plan blinds an outcome
+                                  (the Paper section's "Export for submission"). Both are 400 while the plan blinds an outcome
     GET  /api/export/{name}.zip   the zip of an export made earlier
 
 The POST passes the app's WriteGuard like every other write. Exports are written one at a time.

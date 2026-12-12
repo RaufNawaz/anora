@@ -572,3 +572,23 @@ def test_the_server_starts_the_main_file_builds_and_exports_for_submission(proje
         assert r.status_code == 200, r.text
         assert {"paper/main.tex", "paper/table.tex"} <= {x["path"] for x in r.json()["included"]}
         assert cl.post("/api/export", json={"paper_ids": "x"}, headers=w).status_code == 422
+
+
+def test_a_blinded_plan_refuses_the_package_from_the_page_python_and_the_cli(project, tmp_path):
+    # Its data/layers/*.csv, the scripts' inline data and the workbench tables would hold the planned outcome.
+    from anora.analysis import prereg as pr
+    from anora.export import ExportError
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    pr.draft(copy, title="T", blind=True)
+    pr.add_test(copy, project_context_for(copy), sp.spec())          # welfare, a planned outcome
+    with TestClient(create_app(copy, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        r = cl.post("/api/export", json={"paper_ids": [project[1][0]]}, headers={"X-Anora": "1"})
+        assert r.status_code == 400 and "blinding" in r.json()["detail"] and "welfare" in r.json()["detail"]
+        assert cl.get("/api/export/manifest").status_code == 400
+    assert not (copy / "build" / "exports").exists()                                # nothing written
+    with pytest.raises(ExportError, match="blinding"):
+        build_package(copy, tmp_path / "pkg")
+    assert not (tmp_path / "pkg").exists()
+    assert cli.main(["export", str(tmp_path / "pkg3"), "--project", str(copy)]) != 0
+    assert not (tmp_path / "pkg3").exists()

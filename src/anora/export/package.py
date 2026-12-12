@@ -130,6 +130,11 @@ def plan(project_dir, include=PARTS, paper_ids=None) -> Plan:
         raise ExportError(f"unknown part(s) {', '.join(unknown)}; the parts are {', '.join(PARTS)}")
     if not (p.frame_dir / "frame.json").is_file():
         raise ExportError(f"no frame has been built in {p.frame_dir}; run `anora frame build` first")
+    # The layers, the generated scripts' inline data and the workbench tables all carry every variable at the unit.
+    blinded = prereg.state(p.folder)["blinded"]
+    if blinded:
+        raise ExportError(f"outcome blinding is on until the plan is sealed, and a package holds every variable at the "
+                          f"unit, {', '.join(blinded)} among them; `anora plan seal` lifts it")
     sources = proj.read_sources(p) if p.sources_path.is_file() else None
     recipes = {}
     for r in sorted(p.recipes_dir.glob("*.toml")) if p.recipes_dir.is_dir() else []:
