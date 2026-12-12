@@ -348,7 +348,8 @@ async function runOne(browser, size, theme, n) {
     if (phone) {
       await openSection(page, act, "data");
       await act(page.locator("[data-host=data] .cj-view", { hasText: "Boundary years" }));
-      await page.locator("[data-host=data] .xw-list .btn", { hasText: "old_districts" }).first().click();
+      // A closed section keeps its place: the crosswalk is still open unless the section was started afresh.
+      if (!(await page.locator("[data-host=data] .kind-chips").count())) await page.locator("[data-host=data] .xw-list .btn", { hasText: "old_districts" }).first().click();
       await page.waitForSelector("[data-host=data] .kind-chips", { timeout: 30000 });
     }
 
