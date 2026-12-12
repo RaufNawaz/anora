@@ -323,7 +323,7 @@ def test_server_paper(project, pp, tmp_path):
 def test_the_export_package_writes_paper(project, tmp_path):
     root, _ = project
     out = build_package(root, tmp_path / "pkg", include=("results",))
-    assert sorted(f.name for f in (out / "paper").iterdir()) == sorted(paper.FILES)
+    assert sorted(f.name for f in (out / "paper").iterdir()) == sorted([*paper.FILES, *paper.TABLE_FILES])
     assert (out / "paper" / "appendix.md").read_text(encoding="utf-8") == appendix.render(paper.load(root), "md")
     assert "We ran " in (out / "paper" / "appendix.md").read_text(encoding="utf-8")
 
@@ -496,3 +496,192 @@ def test_eform_shows_poisson_columns_as_rate_ratios(project, pp, tmp_path):
 def test_a_line_break_in_a_title_cannot_end_a_latex_comment():
     from anora.paper import tables
     assert tables.comment("A\n\\input{x}") == "A \\input{x}" and tables.comment("n1\r\nmore") == "n1 more"
+
+
+# ---- the paper's own text (anora.paper.manuscript) and the export for submission ---------------------------------
+
+def test_the_template_inputs_what_anora_writes_and_starts_once(project, tmp_path):
+    from anora.paper import manuscript
+    from anora.workbench import Conflict
+    from anora.workbench import files as wf
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    f = manuscript.start(copy)
+    assert f["path"] == "code/paper/main.tex" and f["writable"] and f["text"] == manuscript.TEMPLATE
+    for inp in ("numbers", "methods", "table", "appendix"):
+        assert f"\\input{{{inp}}}" in manuscript.TEMPLATE
+    assert all(x in manuscript.TEMPLATE for x in (r"\begin{abstract}", r"\section{Introduction}", r"\bibliography"))
+    with pytest.raises(Conflict):
+        manuscript.start(copy)
+    wf.write(copy, "code/paper/references.bib", "@misc{x, title={X}}\n")
+    assert manuscript.sources(copy) == ["code/paper/main.tex", "code/paper/references.bib"]
+
+
+def test_tex_is_found_on_the_path_in_order(monkeypatch):
+    from anora import external
+    on = {"pdflatex": "/tex/pdflatex", "tectonic": "/tex/tectonic"}
+    monkeypatch.setattr(external.shutil, "which", lambda n: on.get(n))
+    assert external.find_tex().stem == "pdflatex"                # latexmk comes first, but is absent
+    on["latexmk"] = "/tex/latexmk"
+    assert external.find_tex().stem == "latexmk"
+    on.clear()
+    assert external.find_tex() is None and external.tex_places()[0] == "latexmk on PATH"
+
+
+def test_without_tex_the_build_writes_the_tex_and_says_so(project, tmp_path, monkeypatch):
+    from anora.paper import manuscript
+    monkeypatch.setattr(manuscript, "find_tex", lambda: None)
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    t1 = project[1][0]
+    assert "start it from the template" in manuscript.build_pdf(copy)["log"]
+    manuscript.start(copy)
+    r = manuscript.build_pdf(copy, [t1])
+    assert not r["ok"] and r["tex"] is None and r["pdf"] is None and "no TeX was found" in r["log"]
+    built = copy / "build" / "paper"
+    assert (built / "main.tex").read_text(encoding="utf-8") == manuscript.TEMPLATE
+    assert (built / "table.tex").read_text(encoding="utf-8") == tables.render(paper.load(copy), [t1], "tex")
+    assert {"numbers.tex", "methods.tex", "appendix.tex", "coefplot.svg"} <= {f.name for f in built.iterdir()}
+
+
+@pytest.mark.skipif(not any(shutil.which(n) for n in ("latexmk", "pdflatex", "tectonic")),
+                    reason="no TeX on PATH, so the template is not compiled")
+def test_the_template_compiles(project, tmp_path):
+    from anora.paper import manuscript
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    manuscript.start(copy)
+    r = manuscript.build_pdf(copy, project[1][:2])
+    assert r["ok"] and (copy / r["pdf"]).is_file(), r["log"]
+
+
+def test_the_package_carries_the_paper_and_how_to_rebuild_it(project, tmp_path):
+    from anora.export import ExportError
+    from anora.export.verify import check_files
+    from anora.paper import manuscript
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    manuscript.start(copy)
+    t2 = project[1][1]
+    out = build_package(copy, tmp_path / "pkg", paper_ids=[t2])
+    assert {f.name for f in (out / "paper").iterdir()} == {"main.tex", *paper.FILES, *paper.TABLE_FILES}
+    assert (out / "paper" / "main.tex").read_bytes() == (copy / manuscript.MAIN).read_bytes()
+    assert (out / "paper" / "table.tex").read_text(encoding="utf-8") == tables.render(paper.load(copy), [t2], "tex")
+    assert any((out / "code" / lang).is_dir() for lang in ("stata", "r", "python"))
+    assert "### Rebuilding the paper" in (out / "README.md").read_text(encoding="utf-8")
+    assert "paper/main.tex" in (out / "MANIFEST.sha256").read_text(encoding="utf-8")
+    assert check_files(out)["result"] == "PASS"
+    with pytest.raises(ExportError, match="no test that ran"):
+        build_package(copy, tmp_path / "pkg2", paper_ids=["made-1"])
+
+
+def test_the_server_starts_the_main_file_builds_and_exports_for_submission(project, tmp_path, monkeypatch):
+    from anora.paper import manuscript
+    monkeypatch.setattr(manuscript, "find_tex", lambda: None)
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    t1 = project[1][0]
+    w = {"X-Anora": "1"}
+    with TestClient(create_app(copy, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        assert cl.get("/api/paper/manuscript").json()["exists"] is False
+        assert cl.post("/api/paper/manuscript", headers=w).status_code == 201
+        assert cl.post("/api/paper/manuscript", headers=w).status_code == 409
+        assert cl.get("/api/paper/manuscript").json()["exists"] is True
+        r = cl.post("/api/paper/pdf", json={"ids": [t1]}, headers=w).json()
+        assert r["ok"] is False and "no TeX" in r["log"]
+        assert cl.get("/api/paper/main.pdf").status_code == 404
+        assert cl.post("/api/paper/pdf", json={"ids": ["../x"]}, headers=w).status_code == 422
+        r = cl.post("/api/export", json={"paper_ids": [t1]}, headers=w)
+        assert r.status_code == 200, r.text
+        assert {"paper/main.tex", "paper/table.tex"} <= {x["path"] for x in r.json()["included"]}
+        assert cl.post("/api/export", json={"paper_ids": "x"}, headers=w).status_code == 422
+
+
+def test_a_blinded_plan_refuses_the_package_from_the_page_python_and_the_cli(project, tmp_path):
+    # Its data/layers/*.csv, the scripts' inline data and the workbench tables would hold the planned outcome.
+    from anora.analysis import prereg as pr
+    from anora.export import ExportError
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    pr.draft(copy, title="T", blind=True)
+    pr.add_test(copy, project_context_for(copy), sp.spec())          # welfare, a planned outcome
+    with TestClient(create_app(copy, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        r = cl.post("/api/export", json={"paper_ids": [project[1][0]]}, headers={"X-Anora": "1"})
+        assert r.status_code == 400 and "blinding" in r.json()["detail"] and "welfare" in r.json()["detail"]
+        assert cl.get("/api/export/manifest").status_code == 400
+    assert not (copy / "build" / "exports").exists()                                # nothing written
+    with pytest.raises(ExportError, match="blinding"):
+        build_package(copy, tmp_path / "pkg")
+    assert not (tmp_path / "pkg").exists()
+    assert cli.main(["export", str(tmp_path / "pkg3"), "--project", str(copy)]) != 0
+    assert not (tmp_path / "pkg3").exists()
+
+
+def test_blinding_refuses_the_pdf_and_a_zip_made_before_it(project, tmp_path, monkeypatch):
+    # main.tex can \input any file of the project (../exports/<ts>/data/layers/<outcome>.csv), and a zip made before
+    # the plan blinded an outcome holds its values.
+    from anora.analysis import prereg as pr
+    from anora.paper import manuscript
+    from anora.workbench import Blinded
+    monkeypatch.setattr(manuscript, "find_tex", lambda: None)
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    manuscript.start(copy)
+    (copy / manuscript.BUILD).mkdir(parents=True)
+    (copy / manuscript.BUILD / "main.pdf").write_bytes(b"%PDF-1.4 made before the plan\n")
+    w = {"X-Anora": "1"}
+    with TestClient(create_app(copy, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        name = cl.post("/api/export", headers=w).json()["name"]
+        assert cl.get(f"/api/export/{name}.zip").status_code == 200
+        assert cl.get("/api/paper/main.pdf").status_code == 200
+        pr.draft(copy, title="T", blind=True)
+        pr.add_test(copy, project_context_for(copy), sp.spec())          # welfare, a planned outcome
+        for r in (cl.get(f"/api/export/{name}.zip"), cl.get("/api/paper/main.pdf"),
+                  cl.post("/api/paper/pdf", json={"ids": [project[1][0]]}, headers=w)):
+            assert r.status_code == 403 and "welfare" in r.json()["detail"], r.text
+    with pytest.raises(Blinded, match="welfare"):
+        manuscript.build_pdf(copy)
+
+
+def test_every_file_of_code_paper_reaches_the_build_and_the_package(project, tmp_path, monkeypatch):
+    from anora.export.verify import check_files
+    from anora.paper import manuscript
+    monkeypatch.setattr(manuscript, "find_tex", lambda: None)
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    manuscript.start(copy)
+    figs = copy / "code" / "paper" / "figures"
+    figs.mkdir()
+    (figs / "map.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (copy / "code" / "paper" / "journal.sty").write_text("% a style\n", encoding="utf-8")
+    (copy / "code" / "paper" / ".secret").write_text("not sent\n", encoding="utf-8")
+    want = {"code/paper/main.tex", "code/paper/journal.sty", "code/paper/figures/map.png"}
+    assert set(manuscript.sources(copy)) == want
+    manuscript.build_pdf(copy)
+    assert (copy / "build" / "paper" / "figures" / "map.png").read_bytes() == (figs / "map.png").read_bytes()
+    assert (copy / "build" / "paper" / "journal.sty").is_file() and not (copy / "build" / "paper" / ".secret").exists()
+    out = build_package(copy, tmp_path / "pkg")
+    assert {"paper/figures/map.png", "paper/journal.sty"} <= {f.relative_to(out).as_posix() for f in out.rglob("*")}
+    assert check_files(out)["result"] == "PASS"         # the manifest lists what was written
+
+
+def test_a_bad_id_keeps_the_last_build_and_tex_runs_without_a_shell_or_files_above(project, tmp_path, monkeypatch):
+    import sys
+
+    from anora.paper import manuscript
+    monkeypatch.setattr(manuscript, "find_tex", lambda: None)
+    copy = tmp_path / "p"
+    shutil.copytree(project[0], copy)
+    manuscript.start(copy)
+    t1 = project[1][0]
+    manuscript.build_pdf(copy, [t1, t1])
+    with pytest.raises(c.PaperError):
+        manuscript.build_pdf(copy, ["nobody-9"])
+    assert (copy / "build" / "paper" / "table.tex").is_file()
+    for name in ("pdflatex", "latexmk"):
+        assert all("-no-shell-escape" in a for a in manuscript.command(manuscript.Path(f"/tex/{name}")))
+    show = "import os; print(os.environ['openin_any'], os.environ['openout_any'])"
+    code, out = manuscript._run([sys.executable, "-c", show], tmp_path)
+    assert code == 0 and out.split() == ["p", "p"]
+    monkeypatch.setattr(manuscript, "TIMEOUT", 1)
+    assert manuscript._run([sys.executable, "-c", "import time; time.sleep(30)"], tmp_path) == (None, "")

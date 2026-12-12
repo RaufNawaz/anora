@@ -62,7 +62,7 @@ from anora.codegen.r import r_code
 from anora.codegen.stata import stata_code
 from anora.export import verify
 from anora.external import find_rscript, find_stata, run_stata
-from anora.paper import rounds_report
+from anora.paper import manuscript, rounds_report
 from anora.stats.run import bh
 from anora.workbench.table import csv_rel
 
@@ -107,6 +107,7 @@ class Plan:
     entries: list[tuple[dict, str | None]]    # each log entry and why its code is left out (None: in)
     ctx: object = None
     codebook: dict = field(default_factory=dict)
+    paper_ids: list | None = None             # the tests paper/table.tex reports (None: every test shown that ran)
 
     @property
     def datasets(self) -> list[str]:
@@ -118,9 +119,10 @@ class Plan:
         return next((s for s in self.sources or [] if s.key == proj.DATASET_SOURCE_PREFIX + key), None)
 
 
-def plan(project_dir, include=PARTS) -> Plan:
+def plan(project_dir, include=PARTS, paper_ids=None) -> Plan:
     """Read what the package of `include` would hold, and decide for each logged test whether its code
-    goes in (and if not, why). ExportError for an unknown part, no frame or unreadable data."""
+    goes in (and if not, why). paper_ids: the tests paper/table.tex reports. ExportError for an unknown part, no
+    frame or unreadable data."""
     p = proj.load(project_dir)
     include = tuple(include)
     unknown = [x for x in include if x not in PARTS]
@@ -128,6 +130,11 @@ def plan(project_dir, include=PARTS) -> Plan:
         raise ExportError(f"unknown part(s) {', '.join(unknown)}; the parts are {', '.join(PARTS)}")
     if not (p.frame_dir / "frame.json").is_file():
         raise ExportError(f"no frame has been built in {p.frame_dir}; run `anora frame build` first")
+    # The layers, the generated scripts' inline data and the workbench tables all carry every variable at the unit.
+    blinded = prereg.state(p.folder)["blinded"]
+    if blinded:
+        raise ExportError(f"outcome blinding is on until the plan is sealed, and a package holds every variable at the "
+                          f"unit, {', '.join(blinded)} among them; `anora plan seal` lifts it")
     sources = proj.read_sources(p) if p.sources_path.is_file() else None
     recipes = {}
     for r in sorted(p.recipes_dir.glob("*.toml")) if p.recipes_dir.is_dir() else []:
@@ -137,7 +144,11 @@ def plan(project_dir, include=PARTS) -> Plan:
             raise ExportError(f"{r} is not valid TOML: {e}") from e
     layers = {x.stem: x for x in sorted(p.layers_dir.glob("*.parquet"))} if p.layers_dir.is_dir() else {}
     log = read_log(p.folder)
-    out = Plan(p, include, sources, recipes, layers, log, [])
+    ran = {e["id"] for e in log if not e.get("error")}
+    bad = [i for i in paper_ids or [] if i not in ran]
+    if bad:
+        raise ExportError(f"no test that ran is #{', #'.join(map(str, bad))}; choose the paper's tests from the log")
+    out = Plan(p, include, sources, recipes, layers, log, [], paper_ids=list(paper_ids) if paper_ids else None)
     if log:
         try:
             out.ctx, out.codebook = jb.ContextCache(p.folder).get()
@@ -227,8 +238,14 @@ def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
         add("results/verify_log.py", "checks results/log.jsonl's hash chain (Python standard library only)")
         for f in _runs(p):
             add(f"results/runs/{f.name}", "a run of the generated code on the exporting machine")
+        for rel in manuscript.sources(p.folder):
+            add("paper/" + rel[len(manuscript.FOLDER) + 1:], f"the paper's own file {rel}" + (
+                ": the main file; see \"Rebuilding the paper\" in this README" if rel == manuscript.MAIN else ""))
         for name, what in paper.FILES.items():
             add(f"paper/{name}", what)
+        if pl.paper_ids or any(not e.get("error") and not e.get("cleared") for e in pl.log):
+            for name, what in paper.TABLE_FILES.items():
+                add(f"paper/{name}", what)
         if (p.folder / prereg.PLAN).is_file():
             for name, what in paper.PLAN_FILES.items():
                 add(f"paper/{name}", what)
@@ -709,6 +726,14 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
              "MANIFEST.sha256`) checks that no file changed since the export. `anora verify <this folder or its .zip>` "
              "does that, the chain, the plan and every script in every language installed, and writes a report.")
     L.append("")
+    if "results" in pl.include and pl.log and (p.folder / manuscript.MAIN).is_file():
+        L += ["### Rebuilding the paper", "",
+              ("paper/main.tex is the paper as written in the project (code/paper/main.tex). It \\inputs files Anora "
+               "wrote from results/log.jsonl: numbers.tex (one macro per reported number, each listed with its log "
+               "line's hash in numbers.csv), table.tex, methods.tex and appendix.tex, so every number in the text is "
+               "a logged one. To rebuild it: `cd paper`, then `latexmk -pdf main.tex` (or `pdflatex main.tex` twice, "
+               "with `bibtex main` between them when it cites a .bib; or `tectonic main.tex`). coefplot.svg is the "
+               "coefficient plot; convert it to PDF (Inkscape, rsvg-convert) to include it with pdflatex."), ""]
     L += ["## List of tables and results", ""]
     if views:
         L += [(f"The analysis log: {len(views)} test(s), {b['m']} hypotheses in the Benjamini-Hochberg family "
@@ -745,13 +770,15 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
 
 # ---- the package ------------------------------------------------------------------------------------
 
-def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False, _plan: Plan | None = None) -> Path:
+def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False, paper_ids=None,
+                  _plan: Plan | None = None) -> Path:
     """Write the replication package of the project in project_dir into out_dir (new or empty) and,
     with make_zip, out_dir + ".zip" beside it holding the folder. Returns out_dir.
 
-    include: which of "data", "code", "results" to write (the README always). Raises ExportError
-    when there is no built frame, the project's data cannot be read, or out_dir is not empty."""
-    pl = _plan or plan(project_dir, include)
+    include: which of "data", "code", "results" to write (the README always); paper_ids: the tests
+    paper/table.tex reports (None: every test shown that ran). Raises ExportError when there is no
+    built frame, the project's data cannot be read, or out_dir is not empty."""
+    pl = _plan or plan(project_dir, include, paper_ids)
     out = Path(out_dir)
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ExportError(f"{out} exists and is not an empty folder; nothing was written")
@@ -765,7 +792,7 @@ def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False
     b, views = _views(pl) if pl.log else (None, [])
     if "results" in pl.include and pl.log:
         _write_results(pl, out, b, views)
-        paper.write_all(paper.load(pl.p.folder, pl.ctx, pl.codebook), out / "paper")
+        manuscript.write(paper.load(pl.p.folder, pl.ctx, pl.codebook), out / "paper", pl.paper_ids)
     if "results" in pl.include and (pl.p.folder / prereg.PLAN).is_file():
         (out / "results").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(pl.p.folder / prereg.PLAN, out / "results" / "plan.toml")

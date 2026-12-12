@@ -1,4 +1,5 @@
-"""Finding and running the external programs Anora compares itself with: Stata and Rscript.
+"""Finding and running the external programs Anora compares itself with, Stata and Rscript, and the
+TeX that compiles a paper (find_tex: the PATH only).
 
 External programs are found, not assumed (docs/BUILD_GUIDE.md, "Two machines"):
 
@@ -104,6 +105,23 @@ def find_rscript() -> Path | None:
         p = Path("/Library/Frameworks/R.framework/Resources/bin/Rscript")
         if p.is_file():
             return p
+    return None
+
+
+TEX_ON_PATH = ("latexmk", "pdflatex", "tectonic")      # latexmk first: it reruns for references and the bibliography
+
+
+def tex_places() -> list[str]:
+    """Where find_tex looks, in order, as text (for the page's "no TeX" message)."""
+    return [f"{n} on PATH" for n in TEX_ON_PATH]
+
+
+def find_tex() -> Path | None:
+    """A LaTeX engine on the PATH (latexmk, else pdflatex, else tectonic), or None."""
+    for name in TEX_ON_PATH:
+        w = shutil.which(name)
+        if w:
+            return Path(w)
     return None
 
 

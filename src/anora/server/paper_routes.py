@@ -1,4 +1,5 @@
-"""The paper endpoints (anora.paper), for a project only. GET only: nothing is written.
+r"""The paper endpoints (anora.paper), for a project only. The GETs write nothing; the main file's two POSTs write
+code/paper/main.tex (once) and build/paper/ (anora.paper.manuscript).
 
     GET /api/paper/table?ids=rauf-1,rauf-2&format=tex|md|docx|csv|json[&ci=1][&stars=1][&eform=1][&standalone=1]
         [&brief=1: the controls as one Yes/No row][&bare=1: LaTeX as the tabular alone, to \\input]
@@ -10,6 +11,11 @@
     GET /api/paper/appendix?format=tex|md|docx[&standalone=1]
     GET /api/paper/methods?format=md|tex[&ids=...][&standalone=1]
     GET /api/paper/numbers?format=tex|csv[&ids=...]
+    GET  /api/paper/manuscript       {path, exists, tex (the engine found, or null), places (where it was looked for)}
+    POST /api/paper/manuscript       201 {path}: code/paper/main.tex from the template; 409 when it exists
+    POST /api/paper/pdf  {ids}       {ok, tex, places, log, pdf}: main.tex and its inputs compiled in build/paper/
+    GET  /api/paper/main.pdf         the PDF the last build made (404 when none)
+Both PDF routes are 403 while the plan blinds an outcome: main.tex can \input any file of the project.
 
 ids: comma-separated test ids (methods and numbers default to every test shown that ran). The text is
 the body (UTF-8); with download=1 it is an attachment named paper_<what>.<ext>. A .docx is always an
@@ -18,14 +24,20 @@ attachment. 404 when the server is serving a frame folder, 422 for an unknown fo
 """
 from __future__ import annotations
 
+import threading
 from pathlib import Path
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import Response
+from fastapi import Body, FastAPI, HTTPException
+from fastapi.responses import FileResponse, Response
 
 from anora import paper
 from anora import project as anora_project
+from anora.analysis import prereg
 from anora.analysis.log import parse_id
+from anora.external import find_tex, tex_places
+from anora.paper import manuscript
+from anora.workbench import Blinded, Conflict
 
 MEDIA = {"json": "application/json", "svg": "image/svg+xml; charset=utf-8", "md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "csv": "text/csv; charset=utf-8",
          "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
@@ -125,3 +137,56 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
     def numbers(format: str = "tex", ids: str | None = None, download: bool = False):
         """One TeX macro (or CSV row) per reported number, so each traces to a log id."""
         return answer("numbers", format, ids, download, lambda pp, k: paper.numbers.render(pp, format, k))
+
+    building = threading.Lock()         # one TeX run at a time: they share build/paper/
+
+    def need_project():
+        """404 when a bare frame folder is served."""
+        if not is_project:
+            raise HTTPException(404, detail="paper outputs belong to a project; this server is serving a frame folder")
+
+    @app.get("/api/paper/manuscript")
+    def get_manuscript():
+        """Whether the main file exists, and the TeX that would compile it."""
+        need_project()
+        tex = find_tex()
+        return {"path": manuscript.MAIN, "exists": (root / manuscript.MAIN).is_file(),
+                "tex": tex.stem if tex else None, "places": tex_places()}
+
+    @app.post("/api/paper/manuscript", status_code=201)
+    def start_manuscript():
+        """code/paper/main.tex from the template."""
+        need_project()
+        try:
+            return {"path": manuscript.start(root)["path"]}
+        except Conflict as e:
+            raise HTTPException(409, detail=str(e)) from None
+
+    @app.post("/api/paper/pdf")
+    def build_pdf(body: Annotated[Any, Body()] = None):
+        """Compile main.tex with the tests named (every test shown that ran when none)."""
+        need_project()
+        raw = body.get("ids") if isinstance(body, dict) else None
+        keys = [parse_id(str(x)) for x in raw] if isinstance(raw, list) else None
+        if raw is not None and (keys is None or None in keys):
+            raise HTTPException(422, detail="ids must be a list of test ids (rauf-3)")
+        with building:
+            try:
+                return manuscript.build_pdf(root, keys)
+            except Blinded as e:
+                raise HTTPException(403, detail=str(e)) from None
+            except anora_project.ProjectError as e:
+                raise HTTPException(400, detail=str(e)) from None
+
+    @app.get("/api/paper/main.pdf")
+    def main_pdf():
+        """The PDF of the last build; 403 while the plan blinds an outcome (a build before it may hold one)."""
+        need_project()
+        hit = prereg.state(root)["blinded"]
+        if hit:
+            raise HTTPException(403, detail=f"outcome blinding is on until the plan is sealed: a PDF may hold "
+                                            f"{', '.join(hit)} (`anora plan seal` lifts it)")
+        pdf = root / manuscript.BUILD / "main.pdf"
+        if not pdf.is_file():
+            raise HTTPException(404, detail="no PDF has been built")
+        return FileResponse(pdf, media_type="application/pdf")

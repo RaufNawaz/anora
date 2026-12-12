@@ -247,6 +247,8 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** A line from the Data sheet's formula box, waiting in the Code view to be inserted. */
   const [codeLine, setCodeLine] = useState<{ line: string; unit: string } | null>(null);
+  /** A file the Code view opens when it shows next (the Paper section's main.tex). */
+  const [codeFile, setCodeFile] = useState<string | null>(null);
   /** A render with nothing else changed, so the effect that fits to the selection runs. */
   const [, nudge] = useState(0);
 
@@ -1431,12 +1433,13 @@ export default function App() {
       <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce}
         section={cjSection} views={(SECTIONS.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
         viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")}
-        mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds} />
+        mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds}
+        onCodeFile={(path) => { setCodeFile(path); openSection("code"); }} />
     ),
     code: (
       <Suspense fallback={<div className="sheet" aria-busy="true"><p className="visually-hidden">Loading the code view.</p><Skeleton rows={6} /></div>}>
         <CodeSheet size={sheetSize} onClose={closeSection} announce={announce} onKept={data.load}
-          line={codeLine} onLineDone={() => setCodeLine(null)}
+          line={codeLine} onLineDone={() => setCodeLine(null)} file={codeFile} onFileDone={() => setCodeFile(null)}
           headExtra={
             <button type="button" className="btn btn-small section-whole" onClick={() => setCodeWhole((w) => !w)}>
               {codeWhole ? <><MapIcon size={15} aria-hidden="true" /> Show the map</> : <><Maximize2 size={15} aria-hidden="true" /> Whole width</>}

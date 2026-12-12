@@ -90,6 +90,8 @@ export function ConjectureSheet(props: {
   mapped: TestId | null;
   onMap: (r: ResidualMap | null) => void;
   onExport: () => void;
+  /** Open a project file in the Code view (App): the paper's main file. */
+  onCodeFile?: (path: string) => void;
   start?: CjStart | null;
   /** Draw the Explore view's variables on the map (App). */
   onExplored?: (cols: Col[], level: LevelKey) => void;
@@ -209,7 +211,7 @@ export function ConjectureSheet(props: {
         : !log ? <Skeleton rows={4} /> : <FiguresView log={log} vars={vars} />)}
       {v === "paper" && (logError
         ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
-        : !log ? <Skeleton rows={4} /> : <PaperView log={log} announce={props.announce} />)}
+        : !log ? <Skeleton rows={4} /> : <PaperView log={log} announce={props.announce} onCodeFile={props.onCodeFile} />)}
       {v === "plan" && (logError
         ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
         : !log ? <Skeleton rows={4} /> : <PlanView log={log} vars={vars} announce={props.announce} onChanged={() => void loadLog()} />)}

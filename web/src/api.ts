@@ -443,8 +443,17 @@ export const api = {
   roundsReport: (format: "md" | "tex") => request<string>("GET", `/api/rounds/report?format=${format}`, {}, REQUEST_LIMIT_MS, true),
   // The replication package (src/anora/server/export_routes.py; Export.tsx).
   manifest: () => get<Manifest>("/api/export/manifest"),
-  exportPackage: () => send<Exported>("POST", "/api/export"),
+  /** `paperIds`: the tests paper/table.tex reports (the Paper section's export for submission). */
+  exportPackage: (paperIds?: TestId[]) => send<Exported>("POST", "/api/export", paperIds ? { paper_ids: paperIds } : undefined),
+  // The paper's main file and its PDF (src/anora/paper/manuscript.py; Paper.tsx).
+  manuscript: () => get<Manuscript>("/api/paper/manuscript"),
+  startManuscript: () => send<{ path: string }>("POST", "/api/paper/manuscript"),
+  /** Compiling can take a while: no time limit. */
+  buildPdf: (ids: TestId[]) => send<PdfBuild>("POST", "/api/paper/pdf", { ids }),
 };
+
+export interface Manuscript { path: string; exists: boolean; tex: string | null; places: string[] }
+export interface PdfBuild { ok: boolean; tex: string | null; places: string[]; log: string; pdf: string | null }
 
 export type LogFormat = "csv" | "md" | "json";
 export type AdjustMethod = "holm" | "bonferroni" | "by";
