@@ -1,0 +1,106 @@
+# Anora — settings: appearance and your own CSS (design, 11 December 2026)
+
+*From Rauf's request of 11 December 2026: "right now everything is coming as a pop up; there should
+be a settings panel you can open to change all the UI styles so people can adjust it accordingly,
+and add CSS capability or something in order for people to customize as they want." "Rauf:" marks
+what he said; "Call:" marks a choice made for him that he has not yet confirmed. Built after the
+left rail (`docs/SPEC_NAVIGATION.md`), which it extends.*
+
+## 1. Intent
+
+Anora is for many researchers, and they will not agree on how it should look. Two layers:
+
+1. **Settings** a person changes with controls, for the common wishes (dark or light, bigger text,
+   tighter spacing, panels docked or floating, their own accent colour).
+2. **Their own CSS**, for everything else, with the names to write it against documented.
+
+Rauf's "everything is a pop up" is answered by the rail's docked panels as the default; settings
+keep the floating cards as a choice for those who want the map behind.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+
+1. A Settings section at the foot of the rail, under AI.
+2. Every control changes the page at once, with no reload, and is remembered.
+3. A CSS box whose rules apply as typed.
+4. A way back from any mistake: reset, and a safe address that ignores the person's CSS.
+
+**Non-goals**
+
+- Themes shared through a server or a gallery; per-project themes; rearranging the rail; changing
+  the map's data palettes (they are checked for colour-blind safety and stay fixed, though a
+  person's own CSS can still override a token).
+
+**Anti-goals**
+
+- A person's CSS that hides the Settings section and leaves no way back.
+- A setting that makes text fail contrast silently: the accent colour control says when the chosen
+  colour is too faint against the surface for text and controls.
+- Settings written into the project folder (they are the person's, not the study's; a co-author
+  must not inherit them).
+
+## 3. Approaches
+
+| Way | Trade-off |
+|---|---|
+| **Controls that set the existing design tokens, plus a CSS box (picked)** | The app is already styled through CSS variables in `web/src/tokens.css` (`--accent`, `--fs-*`, `--radius`, `--gap`, `--font`, ...). A setting is a few variables set on the root element, so it costs almost no code and restyles every screen. The CSS box covers the rest. |
+| Controls only | Safe, but "customize as they want" is not met: every wish needs a new control. |
+| CSS box only | Meets everything for people who write CSS, and nothing for those who do not. |
+| Named theme files loaded from a folder | Shareable, but needs file routes and a format; a person can already paste a theme into the box. Later, if asked. |
+
+## 4. The design
+
+**Settings section** (rail foot, a gear, the word "Settings"). Four groups:
+
+| Group | Controls |
+|---|---|
+| Appearance | Theme: light, dark, match the system. Accent colour: a colour picker with a reset. Text size: small, medium, large. Density: comfortable, compact. Corners: square, rounded. Font: the app's (Geist), the system's, a serif. Motion: on, reduced. |
+| Layout | Panels: docked beside the rail (the default) or floating over the map. Rail: labels under icons (the default) or icons only with the word on hover and to screen readers. |
+| Your CSS | A code box (the Monaco editor the Code view already loads, in CSS mode); rules apply as typed, after a short pause. Beside it, a list that can be searched of what to write against: every token with its present value, and the documented class names of the rail, the panels and the sheets. Clicking a name inserts it. |
+| Reset and files | Reset appearance; reset layout; clear your CSS; export everything as one file; import such a file. |
+
+- Call: settings are kept in the browser's storage, as the theme and the last layer already are
+  (`web/src/theme.ts`, `Data.tsx`); export and import carry them to another computer. The header's
+  theme button stays and changes the same setting.
+- Call: a setting is applied by writing variables on the root element and one `data-` attribute per
+  choice (`data-density="compact"`, `data-panels="floating"`), so a person's CSS can key on them.
+- Call: the person's CSS is one `<style>` element placed after the app's own styles, so it wins
+  without `!important` for rules of equal weight.
+
+**The way back.**
+
+- Opening the app with `?safe` in the address applies neither the person's CSS nor their settings,
+  and shows a line at the top saying so with a link to Settings. The Settings section's own controls
+  are styled to stay usable in safe mode.
+- The Settings section names that address in words, above the CSS box.
+- Each reset asks once, saying what will be lost.
+
+**What is sent nowhere.** CSS can load a picture or a font from another site, which tells that site
+the app was opened. Call: the box warns, in one line, when the CSS contains `url(` or `@import`
+pointing off the machine; it does not block it (it is the person's own choice on their own machine).
+
+## 5. Constraints
+
+- No change under `src/anora`; no new dependency (Monaco is already there; the browser's own colour
+  input is the picker).
+- The data palettes' tokens (`--data-*`, `--div-*`, `--biv-*`, `--cat-*`) get no control.
+- Light and dark each keep their own accent override, or the accent chosen in one fails in the other.
+- Keyboard and screen readers as the other sections: labelled controls, changes announced.
+
+## 6. Left to the builder
+
+- The exact sizes behind small / medium / large and compact; the serif stack; the storage key and
+  the file's format (versioned, unknown keys ignored).
+- Whether the accent's soft and text variants are derived by `color-mix` or computed.
+- Checking in a real browser, both themes, at 1440 and 390 px wide: every control changes the page
+  and survives a reload; a CSS rule applies; `?safe` ignores both; a CSS rule that hides the rail is
+  recoverable through `?safe`; export then import restores the same look.
+
+## 7. Calls for Rauf to check
+
+1. Settings live in the browser, per person, never in the project.
+2. Docked panels are the default; floating is a setting.
+3. The map's data colours get no control (a person's CSS can still change them).
+4. Off-machine `url(` and `@import` in a person's CSS are warned about, not blocked.
+5. Themes as shareable files in a folder wait.
