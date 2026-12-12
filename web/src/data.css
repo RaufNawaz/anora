@@ -34,6 +34,8 @@
   background-repeat: no-repeat;
 }
 .data-pick select:disabled, .data-form select:disabled, .cj-form select:disabled { opacity: 0.55; }
+/* The open list takes its colours from the options, not a transparent select: else light text on a white list in dark mode. */
+.data-pick :is(option, optgroup), .data-form :is(option, optgroup), .cj-form :is(option, optgroup) { background-color: var(--surface); color: var(--text); }
 .data-pick select:hover, .data-form select:hover, .unit-pick input:hover { border-color: var(--text-muted); }
 
 /* --- the sheet ------------------------------------------------------------------------------- */

@@ -55,6 +55,11 @@ export function columnTitle(c: Codebook | undefined, name: string): string {
   return c?.unit?.trim() ? `${label} (${c.unit.trim()})` : label;
 }
 
+/** A dataset as a menu shows it: its title, else its key and file. */
+export function datasetTitle(d: { key: string; file: string; title?: string }): string {
+  return d.title?.trim() || `${d.key} (${d.file})`;
+}
+
 // --- the column on the map ----------------------------------------------------------------------
 
 /** The dataset column on the map, remembered across reloads (guarded: storage can throw). */
@@ -203,7 +208,7 @@ export function DataPicker(props: {
           </optgroup>
         )}
         {sets.map((d) => (
-          <optgroup key={d.key} label={`${d.key} (${d.file})`}>
+          <optgroup key={d.key} label={datasetTitle(d)}>
             {d.columns.map((c) => <option key={c.name} value={`${d.key}${SEP}${c.name}`}>{columnTitle(c, c.name)}</option>)}
           </optgroup>
         ))}
@@ -694,7 +699,7 @@ function DatasetList(props: {
             : `${capitalise(d.kind ?? "")}, on every level and hexagon; ${plural(d.rows, "row")}`;
         return (
           <article key={d.key} className="dataset">
-            <h4>{d.key} <span className="muted">{d.file}</span></h4>
+            <h4>{d.title?.trim() || d.key} <span className="muted">{d.title?.trim() ? `${d.key}, ` : ""}{d.file}</span></h4>
             {how ? <p className="note">{how}; {state}.</p> : <p className="note">{capitalise(props.levelText(d.level, true))} by {d.by} ({d.key_column}); {plural(d.rows, "row")};
               {" "}{count(exact)} exact, {count(d.matches.confirmed ?? 0)} confirmed, {count(d.matches.rejected ?? 0)} left out; {state}.</p>}
             {d.layer ? (

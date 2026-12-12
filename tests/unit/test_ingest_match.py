@@ -10,6 +10,7 @@ under two parents:
 from __future__ import annotations
 
 import shutil
+from dataclasses import replace
 
 import pandas as pd
 import pytest
@@ -199,3 +200,13 @@ def test_recipe_round_trip_keeps_the_codebook_and_invents_nothing(project, tmp_p
     for rel in ("recipes/pop.toml", "matches/pop.tsv", "checks/pop.csv", "sources.tsv"):
         data = (project.folder / rel).read_bytes()
         assert b"\r" not in data and data.endswith(b"\n"), rel
+
+
+def test_a_dataset_title_is_kept_when_the_file_is_added_again(project, tmp_path):
+    path = csv(tmp_path / "pop.csv", [("Enclave", "", 1)])
+    rc.add_dataset(project, path, key="pop", level=2, key_column="name", by="name")
+    assert "title" not in rc.recipe_path(project, "pop").read_text(encoding="utf-8")
+    rc.write_recipe(project, replace(rc.read_recipe(project, "pop"), title="Population, 2023"))
+    rc.add_dataset(project, path, key="pop", level=2, key_column="name", by="name")
+    assert rc.read_recipe(project, "pop").title == "Population, 2023"
+    assert rc.describe(project, "pop")["title"] == "Population, 2023"

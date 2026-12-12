@@ -4,7 +4,7 @@
 // checks (conservation, length scale, what lies outside), and the data sheet shows its checks.
 import { useState, type FormEvent } from "react";
 import type { Dataset, Preview } from "./api";
-import { columnTitle } from "./Data";
+import { columnTitle, datasetTitle } from "./Data";
 import { count, plural } from "./format";
 import "./outputs.css";
 
@@ -126,7 +126,7 @@ export function LinesStep(props: {
           <select id="lines-pop" value={population} onChange={(e) => setPopulation(e.target.value)}>
             <option value="">No: the share of the unit's area</option>
             {pops.map((d) => (
-              <optgroup key={d.key} label={`${d.key} (${d.file})`}>
+              <optgroup key={d.key} label={datasetTitle(d)}>
                 {d.columns.map((c) => <option key={c.name} value={`${d.key}.${c.name}`}>{columnTitle(c, c.name)}</option>)}
               </optgroup>
             ))}

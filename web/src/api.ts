@@ -131,6 +131,8 @@ export interface Dataset {
   checks: CheckRow[] | null;
   failed: boolean | null;
   layer: boolean;
+  /** A person's name for the dataset (recipe [source] title); absent or "": none given. */
+  title?: string;
   /** "table" (absent from older servers), "lines", "bridged", "points", "raster" or "polygons". */
   kind?: string;
   /** The recipe's options, for every kind but a table (a bridged one's level is options.level). */

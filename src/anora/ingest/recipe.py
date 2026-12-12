@@ -99,6 +99,7 @@ class Recipe:
     kind: str = "table"
     sheet: str = ""                     # an Excel sheet's name ("" for other formats)
     options: dict = field(default_factory=dict)     # the kind's own table ([points], [raster], [polygons])
+    title: str = ""                     # a person's name for the dataset ("": the key is shown)
 
     @property
     def column_names(self) -> list[str]:
@@ -108,7 +109,8 @@ class Recipe:
     def to_toml(self) -> dict:
         """The recipe as the dict proj.toml_dumps writes; None values are left out of the file."""
         source = {"file": self.file, "sha256": self.sha256, "format": self.format, "rows": self.rows,
-                  "sheet": self.sheet or None, "kind": None if self.kind == "table" else self.kind}
+                  "sheet": self.sheet or None, "kind": None if self.kind == "table" else self.kind,
+                  "title": self.title or None}
         how = ({"match": {"level": self.level, "key_column": self.key_column, "by": self.by,
                           "parent_column": self.parent_column}} if self.kind == "table" else {self.kind: self.options})
         return {"source": source, **how,
@@ -204,7 +206,7 @@ def read_recipe(project: proj.Project, key: str) -> Recipe:
             raise ValueError(f"kind {kind!r} is not one of {', '.join(KINDS)}")
         common = {"key": key, "file": safe_filename(s["file"]), "sha256": str(s["sha256"]),
                   "format": str(s["format"]), "rows": int(s.get("rows", 0)), "sheet": str(s.get("sheet", "")),
-                  "kind": kind, "columns": [codebook_entry(str(c["name"]), c) for c in d.get("columns", [])]}
+                  "kind": kind, "title": str(s.get("title", "")), "columns": [codebook_entry(str(c["name"]), c) for c in d.get("columns", [])]}
         if kind != "table":
             o = dict(d[kind])
             return Recipe(level=None, key_column=str(o.get("key_column", "")), by=str(o.get("by", "")),
@@ -426,14 +428,15 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
         raise IngestError(f"{name}: no column other than the key holds a number; name the value columns with --columns")
     if any(c["name"] in (key_column, parent_column) for c in given):
         raise IngestError("a value column cannot also be the key or parent column")
-    old = {c["name"]: c for c in read_recipe(project, key).columns} if recipe_path(project, key).is_file() else {}
+    prev = read_recipe(project, key) if recipe_path(project, key).is_file() else None
+    old = {c["name"]: c for c in prev.columns} if prev else {}
     cols = [codebook_entry(c["name"], {**old.get(c["name"], {}), **{k: v for k, v in c.items() if v is not None}})
             for c in given]
     m.read_level_units(project, int(level))          # the level exists, before anything is written
     src = register_source(project, key, path, name)
     r = Recipe(key=key, file=name, sha256=src.sha256, format=fmt, rows=len(df), level=int(level),
                key_column=key_column, by=by, parent_column=parent_column or "", columns=cols,
-               sheet=(sheet or sheet_names(path, name)[0]) if fmt == "xlsx" else "")
+               sheet=(sheet or sheet_names(path, name)[0]) if fmt == "xlsx" else "", title=prev.title if prev else "")
     write_recipe(project, r)
     saved = read_matches(project, key)
     res = _import(project, r, df, saved, strict=False, left_out=left_out)
