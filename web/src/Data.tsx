@@ -13,7 +13,7 @@ import { BrowseTable } from "./Browse";
 import { codeApi, type CodeState } from "./codeApi";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
 import { LinesStep } from "./Lines";
-import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
+import { api, type AddResult, type CatalogEntry, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
@@ -463,7 +463,21 @@ export function DataSheet(props: {
       setError(`${file.name} is not a CSV, a Stata (.dta) file or a line file (GeoJSON, GeoPackage, zipped shapefile); those are the formats this sheet reads for now.`);
       return;
     }
-    const preview = await run("Reading the file", () => api.upload(file));
+    opened(await run("Reading the file", () => api.upload(file)));
+  }
+
+  /** A file from a web address: downloaded by the server, then read like an upload. */
+  async function fromUrl(url: string) {
+    opened(await run("Downloading the file", () => api.fetchUrl(url)));
+  }
+
+  /** A catalog entry: downloaded and matched with the entry's level, key column and match, in one step. */
+  async function addPublic(e: CatalogEntry) {
+    const p = await run(`Downloading ${e.title}`, () => api.fetchUrl(e.url));
+    if (p) await match(e.id, { sha256: p.sha256, filename: p.filename, level: e.level, key_column: e.key, by: e.by });
+  }
+
+  function opened(preview: Preview | null) {
     if (preview?.kind === "lines" || preview?.kind === "polygons") {
       // Polygons here are old boundaries: values on other polygons are added with `anora data add`.
       setStep(preview.kind === "lines" ? { kind: "lines", preview } : { kind: "boundary", preview });
@@ -581,6 +595,7 @@ export function DataSheet(props: {
             <p className="note">The file is copied into this project (build/sources/, which is not tracked) and
               pinned by its SHA-256; it is never changed. Its keys are matched to one level's units: exact
               matches are taken, every other key is shown for you to confirm or leave out, one by one.</p>
+            <FromWeb busy={!!busy} levelText={levelText} onFetch={(u) => void fromUrl(u)} onAdd={(e) => void addPublic(e)} />
           </>
         )}
 
@@ -664,6 +679,65 @@ export function DataSheet(props: {
         )}
       </div>
     </Sheet>
+  );
+}
+
+/** A file from a web address, and the public tables known to link to this project's units (GET /api/catalog). */
+function FromWeb(props: {
+  busy: boolean;
+  levelText: (n: number, many?: boolean) => string;
+  onFetch: (url: string) => void;
+  onAdd: (e: CatalogEntry) => void;
+}) {
+  const [url, setUrl] = useState("");
+  const [entries, setEntries] = useState<CatalogEntry[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    api.catalog().then(setEntries, (e: unknown) => setFailed(message(e)));
+  }, []);
+  const ok = /^https?:\/\/\S+$/i.test(url.trim());
+
+  return (
+    <>
+      <form className="data-form" onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        if (ok) props.onFetch(url.trim());
+      }}>
+        <div className="field">
+          <label htmlFor="data-url">Or a file's web address</label>
+          <input id="data-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} spellCheck={false}
+            autoComplete="off" placeholder="https://…/table.csv" />
+        </div>
+        <button type="submit" className="btn" disabled={props.busy || !ok}>Download and read</button>
+        <p className="note">Downloaded once and pinned like a file; its address is recorded in sources.tsv.</p>
+      </form>
+
+      <section className="public-data" aria-labelledby="public-data-title">
+        <h3 id="public-data-title">Public datasets</h3>
+        {failed && <Failure text={capitalise(failed)} />}
+        {!entries && !failed && <Skeleton rows={2} />}
+        {entries && entries.length === 0 && (
+          <p className="note">None known yet for this project's boundaries: an entry is listed only after it was
+            downloaded and matched to these units.</p>
+        )}
+        {entries && entries.length > 0 && (
+          <ul className="public-list">
+            {entries.map((e) => (
+              <li key={e.id}>
+                <div className="public-head">
+                  <a href={e.page} target="_blank" rel="noreferrer">{e.title}</a>
+                  <button type="button" className="btn" disabled={props.busy} onClick={() => props.onAdd(e)}
+                    aria-label={`Add ${e.title}`}>Add</button>
+                </div>
+                <p className="note">{e.description}</p>
+                <p className="note">{e.publisher}; {e.licence}. Its {e.key} column matched by {e.by} to {props.levelText(e.level, true)};
+                  checked {e.verified.date}: {e.verified.matched}.</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
   );
 }
 
