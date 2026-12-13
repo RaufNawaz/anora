@@ -291,8 +291,9 @@ def log_adjust(project_dir, method: str) -> dict:
     variable hypothesis once, at its first run's headline p; anora.stats.multiplicity): {method, name, m, adjusted:
     {test id: [adjusted p per term, None for a term that is not explanatory]}}. Computed on demand, not logged.
     ValueError for an unknown method."""
+    from anora.stats.jsmath import truthy as _truthy
     from anora.stats.multiplicity import METHODS, adjust
-    from anora.stats.run import _truthy, head_p, hyp_key
+    from anora.stats.run import head_p, hyp_key
     if method not in METHODS:
         raise ValueError(f"method: one of {', '.join(METHODS)}")
     log = read_log(project_dir)

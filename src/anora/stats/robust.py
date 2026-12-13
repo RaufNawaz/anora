@@ -19,6 +19,7 @@ import numpy as np
 
 from anora.stats.context import Context
 from anora.stats.dist import pval
+from anora.stats.jsmath import div, sqrt, view
 from anora.stats.linalg import EXACT_K, _seqsum
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.rng import mulberry32
@@ -30,28 +31,9 @@ BWS = [25, 50, 100, 150, 250, 400, 600]  # Gaussian-kernel bandwidths in km, the
 KERNEL_MAX = 3000
 
 
-def _f64(c) -> np.ndarray:
-    """A float64 view of a column (no copy when it already is one)."""
-    return np.asarray(c, dtype=np.float64)
-
-
-def _div(a: float, b: float) -> float:
-    """a / b as JavaScript divides: by zero gives an infinity or NaN instead of raising."""
-    if b == 0:
-        if a == 0 or math.isnan(a):
-            return math.nan
-        return math.copysign(math.inf, a) * math.copysign(1.0, b)
-    return a / b
-
-
-def _sqrt(x: float) -> float:
-    """Math.sqrt: NaN for a negative number instead of raising."""
-    return math.sqrt(x) if x >= 0 else math.nan
-
-
 def _abs_t(b: float, v: float) -> float:
     """|b / sqrt(v)| as the JavaScript computes it."""
-    return abs(_div(b, _sqrt(v)))
+    return abs(div(b, sqrt(v)))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -71,7 +53,7 @@ def refit(ctx: Context, d: dict, keep, pois: bool, cls: bool):
     n_named = len(d["X"]) - d["nFe"]  # X columns: [const, x, c] then nFe fixed-effect dummies
     X = []
     for j, c in enumerate(d["X"]):
-        col = _f64(c)[ixa]
+        col = view(c)[ixa]
         # A fixed-effect dummy whose group was dropped entirely is all zero: leave it out.
         if j < n_named or bool(np.any(col != 0)):
             X.append(col)
@@ -79,8 +61,8 @@ def refit(ctx: Context, d: dict, keep, pois: bool, cls: bool):
     # (anora.analysis.more._live_fe's rule).
     if len(X) > n_named and np.isclose(np.sum(X[n_named:], axis=0), 1).all():
         del X[n_named]
-    y = _f64(d["y"])[ixa]
-    off = _f64(d["off"])[ixa] if d.get("off") is not None else None
+    y = view(d["y"])[ixa]
+    off = view(d["off"])[ixa] if d.get("off") is not None else None
     cl = np.asarray(d["cl"])[ixa].astype(np.int32) if d.get("cl") is not None else None
     if pois and not bool(np.any(y > 0)):
         return None
@@ -93,7 +75,7 @@ def refit(ctx: Context, d: dict, keep, pois: bool, cls: bool):
     return {
         "n": n,
         "b": list(G["beta"]),
-        "p": [None if few else pval(_div(b, _sqrt(V[j][j])), df) for j, b in enumerate(G["beta"])],
+        "p": [None if few else pval(div(b, sqrt(V[j][j])), df) for j, b in enumerate(G["beta"])],
     }
 
 
@@ -190,14 +172,14 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
         i = p_at.get(id_)
         return (id_ or "outside any province") if i is None else ptab.names[i]
 
-    resid = _f64(F["resid"])[:n]
+    resid = view(F["resid"])[:n]
     s2 = 0.0
     if not pois:
         s2 = _seqsum(resid * resid)
         s2 /= n - k
 
     # Leverage h_i = x_i' G x_i, each unit's sums in the JavaScript's order (b inner, a outer).
-    X = [_f64(c)[:n] for c in d["X"]]
+    X = [view(c)[:n] for c in d["X"]]
     h = np.zeros(n)
     if k > EXACT_K:                                             # numpy's order above the viewer's sizes
         Xa = np.array(X)
@@ -208,7 +190,7 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
             r = r + G[a][b] * X[b]
         h = h + X[a] * r
     if pois:
-        h = h * _f64(F["fitted"])[:n]  # weighted hat diagonal: W = mu, so h_i = mu_i x_i'(X'WX)^-1 x_i
+        h = h * view(F["fitted"])[:n]  # weighted hat diagonal: W = mu, so h_i = mu_i x_i'(X'WX)^-1 x_i
     hl = h.tolist()
     e2l = (resid**2).tolist()
     sc = 1.0 if pois else s2  # Poisson resid are Pearson residuals, already scaled (dispersion 1)
@@ -216,7 +198,7 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
     for i in range(n):
         hi = hl[i]
         # Cook's D = e_i^2 h_i / (k s^2 (1 - h_i)^2); a unit with h_i = 1 is fitted exactly, D infinite.
-        D = _div(e2l[i] * hi, k * sc * (1 - hi) ** 2) if hi < 1 else math.inf
+        D = div(e2l[i] * hi, k * sc * (1 - hi) ** 2) if hi < 1 else math.inf
         if hi > hmax:
             hmax, ih = hi, i
         if D > dmax:
@@ -306,7 +288,7 @@ def _ols_t(X0: list, j: int, y, n: int, cl, cls: bool):
     The small-sample factors are fit_ols's, with its k. None for a column the others (nearly) determine."""
     W = np.column_stack([c[:n] for i, c in enumerate(X0) if i != j])
     Q, _ = np.linalg.qr(W)
-    yv = _f64(y)[:n]
+    yv = view(y)[:n]
     yt = yv - Q @ (Q.T @ yv)
     k = len(X0)
     codes = None
@@ -316,7 +298,7 @@ def _ols_t(X0: list, j: int, y, n: int, cl, cls: bool):
 
     def t_of(x):
         """|t| of x's coefficient beside the other columns, or None when x is collinear with them."""
-        x = _f64(x)[:n]
+        x = view(x)[:n]
         xt = x - Q @ (Q.T @ x)
         xx = float(xt @ xt)
         if not xx > 1e-20 * float(x @ x):                     # collinear: fit_ols refuses it
@@ -365,7 +347,7 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
 
     def moran_i(v):
         """Moran's I with row-standardised contiguity weights among the sample units."""
-        v = _f64(v)
+        v = view(v)
         n_ = len(v)
         m = _seqsum(v)
         m /= n_
@@ -428,7 +410,7 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
             kcurve.append(Ik)
 
     y, off, cl = d["y"], d.get("off"), d.get("cl")
-    X0 = [_f64(c) for c in d["X"]]
+    X0 = [view(c) for c in d["X"]]
 
     def run(j, gen):
         """Replace column j by gen() placebo_r times; R fits that succeeded and the placebo p."""

@@ -23,18 +23,14 @@ import math
 
 from anora.codegen.jsnum import to_exponential, to_fixed
 from anora.stats.design import cluster_of
+from anora.stats.jsmath import finite, sign
 
 WARN, NOTE = "warning", "note"
 
 
-def _ok(v) -> bool:
-    """A finite real number (a bool is not one)."""
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
 def fn(v, d: int = 3) -> str:
     """The viewer's fn(v, d)."""
-    if not _ok(v):
+    if not finite(v):
         return "—"
     return to_exponential(v, 2) if abs(v) >= 1e5 or (abs(v) < 1e-3 and v != 0) else to_fixed(v, d)
 
@@ -47,11 +43,6 @@ def fp(p) -> str:
 def peq(p) -> str:
     """"p = ..." or "p < 0.0001", for running text."""
     return "p < 0.0001" if p is not None and p < 0.0001 else "p = " + fp(p)
-
-
-def _sign(x) -> float:
-    """Math.sign: NaN stays NaN (and differs from every sign)."""
-    return math.nan if x is None or math.isnan(x) else (x > 0) - (x < 0)
 
 
 def _round(x: float) -> int:
@@ -172,7 +163,7 @@ def flags(entry: dict, ctx=None, codebook: dict | None = None) -> list[dict]:
         if F:
             def flip(f, j=j, t=t):
                 """The refit f gives this term the other sign."""
-                return bool(f) and _sign(f["b"][j]) != _sign(t["b"])
+                return bool(f) and sign(f["b"][j]) != sign(t["b"])
 
             def lost(f, j=j, pS=pS):
                 """The term was below 0.05 and the refit f takes it to 0.05 or above."""

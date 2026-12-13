@@ -22,6 +22,7 @@ import math
 import numpy as np
 from scipy.stats import norm
 
+from anora.stats.jsmath import js_max
 from anora.stats.linalg import _seqsum, mm
 from anora.stats.rng import mulberry32, shuffle
 
@@ -29,13 +30,6 @@ from anora.stats.rng import mulberry32, shuffle
 def _f(x) -> float:
     """A NumPy scalar as a Python float."""
     return float(x)
-
-
-def _js_max(a: float, b: float) -> float:
-    """Math.max(a, b): NaN if either is NaN."""
-    if math.isnan(a) or math.isnan(b):
-        return math.nan
-    return max(a, b)
 
 
 def neighbours(ctx, spec, u, idx) -> dict:
@@ -302,7 +296,7 @@ def moran_of(ctx, spec, u, idx, e, X):
             VI = (c * c * (trMAMAt + trMAMA + trMA * trMA)) / np.float64((n - k) * (n - k + 2)) - EI * EI
         EI, VI = _f(EI), _f(VI)
         # A variance at rounding level (every unit neighbours every other) is no variance.
-        if not (VI > 1e-12 * _js_max(1.0, EI * EI)):
+        if not (VI > 1e-12 * js_max(1.0, EI * EI)):
             return {"I": I0, "EI": EI, "VI": None, "z": None, "p": None, "iso": iso, "w": w, "n": n,
                     "method": "analytic"}
         zI = (I0 - EI) / math.sqrt(VI)
