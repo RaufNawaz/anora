@@ -259,7 +259,7 @@ export function useRequest<T>(key: string | number) {
       .catch((e) => { if (current()) setError(message(e)); })
       .finally(() => { if (current()) setBusy(false); });
   }, []);
-  return { d, busy, error, run, reset };
+  return { d, busy, error, setError, run, reset };
 }
 
 export interface LineageItem {

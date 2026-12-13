@@ -5,8 +5,8 @@
 // Every figure is the server's (src/anora/analysis/more.py); results are worded as associations.
 //
 // Wiring a check: api.ts gets a method (its route) and the answer's interface; an XPart here asks on
-// a button press, drops late answers (`shown` or `asked`) and clears itself when props.e.id changes,
-// since ResultCard is not keyed by test and so keeps each Part mounted across tests; ResultCard.tsx
+// a button press through useRequest(props.e.id) (Panels.tsx), which drops late answers and clears itself
+// when the test changes, since ResultCard is not keyed by test and so keeps each Part mounted across tests; ResultCard.tsx
 // places the Part in one of its sections, gated by the model (OLS or Poisson) and the SE choice.
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
@@ -16,7 +16,7 @@ import { save as saveFile } from "./figure";
 import type { ResidualMap } from "./Maps";
 import type { KindsMap } from "./Crosswalk";
 import { LISA_ROWS, MoranPlot, lisaKinds } from "./Explore";
-import { Failure } from "./Panels";
+import { Failure, useRequest } from "./Panels";
 import { toast } from "./Toasts";
 
 /** A request from elsewhere (the command palette) to act on the card shown; `n` makes each new. */
@@ -174,19 +174,8 @@ const WX_ROWS = [["lm_wx", "LM WX (neighbours’ averages)"], ["rlm_wx", "Robust
 
 /** The Lagrange multiplier tests for a spatial lag or error process (GET /api/analyses/{id}/lm), on request. */
 export function LmTestsPart(props: { e: Entry }) {
-  const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
-  shown.current = props.e.id;
-  const [d, setD] = useState<LmTests | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Another test opened in the same card: clear this one's answer (the pattern every Part repeats).
-  useEffect(() => { setD(null); setError(null); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.lmTests(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<LmTests>(props.e.id);
+  const load = () => run(() => api.lmTests(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Computing…" : "LM tests for a spatial lag or error"}</button></div>;
@@ -240,18 +229,8 @@ export function LmTestsPart(props: { e: Entry }) {
 /** VIF, Breusch-Pagan, Jarque-Bera and RESET of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
 /** Each variable's Shapley share of an OLS test's R² (GET /api/analyses/{id}/dominance), on request. */
 export function DominancePart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<Dominance | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.dominance(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<Dominance>(props.e.id);
+  const load = () => run(() => api.dominance(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Computing…" : "Each variable’s share of R²"}</button></div>;
@@ -279,40 +258,31 @@ export function DominancePart(props: { e: Entry; label: (key: string) => string 
 /** The OLS test with a random intercept by province or district (GET /api/analyses/{id}/mixed; Stata's mixed), on
  * request: how much of what the variables leave unexplained lies between the groups. */
 export function MixedPart(props: { e: Entry; label: (key: string) => string; groups: { key: string; plural: string }[] }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
   const [group, setGroup] = useState(props.groups[0]?.key ?? "");
   const pois = props.e.spec.model === "poisson";
   const [method, setMethod] = useState<MixedMethod>(pois ? "aghq" : "reml");
   const [vc, setVc] = useState<"model" | "robust">("model");
   const [x, setX] = useState<number | null>(null);
-  const [d, setD] = useState<Mixed | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); setMethod(pois ? "aghq" : "reml"); setVc("model"); setX(null); }, [props.e.id, pois]);
+  const { d, busy, error, run, reset } = useRequest<Mixed>(props.e.id);
+  useEffect(() => { setMethod(pois ? "aghq" : "reml"); setVc("model"); setX(null); }, [props.e.id, pois]);
   const glm = pois || method === "logit";             // model-based errors, no random slope, no Hausman
   const g = props.groups.some((z) => z.key === group) ? group : props.groups[0]?.key ?? "";
   if (!props.groups.length) return null;
   const within = d?.terms.some((t) => t.b_fe !== null) ?? false;   // no column of dashes when the tests could not run
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.mixed(id, g, method, vc, x).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const load = () => run(() => api.mixed(props.e.id, g, method, vc, x));
   return (
     <>
       <div className="cj-actions">
-        {props.groups.length > 1 && <label>Within <select value={g} onChange={(ev) => { setGroup(ev.target.value); setD(null); }}>
+        {props.groups.length > 1 && <label>Within <select value={g} onChange={(ev) => { setGroup(ev.target.value); reset(); }}>
           {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
-        <label>Fitted by <select value={method} onChange={(ev) => { const m = ev.target.value as MixedMethod; setMethod(m); if (m === "reml" || m === "logit") setVc("model"); if (m === "logit") setX(null); setD(null); }}>
+        <label>Fitted by <select value={method} onChange={(ev) => { const m = ev.target.value as MixedMethod; setMethod(m); if (m === "reml" || m === "logit") setVc("model"); if (m === "logit") setX(null); reset(); }}>
           {pois ? <><option value="aghq">maximum likelihood, 30 quadrature points</option><option value="laplace">Laplace approximation (glmer’s default)</option>
             <option value="nb">negative binomial counts, 30 quadrature points</option></>
             : <><option value="reml">REML</option><option value="ml">maximum likelihood</option>
               <option value="logit">logit of a 0/1 outcome, 30 quadrature points</option></>}</select></label>
-        {!glm && <><label>Errors <select value={vc} onChange={(ev) => { const v = ev.target.value as "model" | "robust"; setVc(v); if (v === "robust") { setMethod("ml"); setX(null); } setD(null); }}>
+        {!glm && <><label>Errors <select value={vc} onChange={(ev) => { const v = ev.target.value as "model" | "robust"; setVc(v); if (v === "robust") { setMethod("ml"); setX(null); } reset(); }}>
           <option value="model">model-based</option><option value="robust">robust, clustered by group (ML)</option></select></label>
-        <label>Slope free too <select value={x ?? ""} onChange={(ev) => { const v = ev.target.value === "" ? null : Number(ev.target.value); setX(v); if (v !== null) setVc("model"); setD(null); }}>
+        <label>Slope free too <select value={x ?? ""} onChange={(ev) => { const v = ev.target.value === "" ? null : Number(ev.target.value); setX(v); if (v !== null) setVc("model"); reset(); }}>
           <option value="">none</option>
           {props.e.spec.x.map((v, i) => <option key={`${v.key}-${v.tf}`} value={i}>{termName(props.label(v.key), v.tf)}</option>)}</select></label></>}
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
@@ -392,29 +362,19 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
 /** The OLS test with every coefficient free across provinces or districts, and Chow's tests that they do not
  * differ (GET /api/analyses/{id}/regimes; spreg's OLS_Regimes), on request. */
 export function RegimesPart(props: { e: Entry; label: (key: string) => string; groups: { key: string; plural: string }[] }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
   const [group, setGroup] = useState(props.groups[0]?.key ?? "");
   const [vc, setVc] = useState<"classical" | "white">("classical");
-  const [d, setD] = useState<Regimes | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const { d, busy, error, run, reset } = useRequest<Regimes>(props.e.id);
   const g = props.groups.some((z) => z.key === group) ? group : props.groups[0]?.key ?? "";
   if (!props.groups.length) return null;
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.regimes(id, g, vc).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const load = () => run(() => api.regimes(props.e.id, g, vc));
   const name = (t: Regimes["terms"][number]) => t.role === "const" ? "Intercept" : termName(props.label(t.key), t.tf);
   return (
     <>
       <div className="cj-actions">
-        {props.groups.length > 1 && <label>Across <select value={g} onChange={(ev) => { setGroup(ev.target.value); setD(null); }}>
+        {props.groups.length > 1 && <label>Across <select value={g} onChange={(ev) => { setGroup(ev.target.value); reset(); }}>
           {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
-        <label>Errors <select value={vc} onChange={(ev) => { setVc(ev.target.value as "classical" | "white"); setD(null); }}>
+        <label>Errors <select value={vc} onChange={(ev) => { setVc(ev.target.value as "classical" | "white"); reset(); }}>
           <option value="classical">classical</option><option value="white">robust (White)</option></select></label>
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
           {busy ? "Computing…" : `Does the fit differ across ${props.groups.find((z) => z.key === g)?.plural ?? g}?`}</button>
@@ -474,18 +434,8 @@ export function RegimesPart(props: { e: Entry; label: (key: string) => string; g
 /** An OLS test as a geographically weighted regression (GET /api/analyses/{id}/gwr; PySAL's mgwr), on request. */
 export function GwrPart(props: { e: Entry; label: (key: string) => string; unitPlural: string; unit?: CjUnit;
   onKinds?: (k: KindsMap) => void; announce: (t: string) => void }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<Gwr | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.gwr(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<Gwr>(props.e.id);
+  const load = () => run(() => api.gwr(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Fitting… (up to 10 seconds)" : "Geographically weighted regression"}</button></div>;
@@ -568,18 +518,8 @@ function gwrKinds(d: Gwr, j: number, label: string, u: CjUnit): KindsMap {
 /** Local Moran's I of the test's residuals under its own neighbours (GET /api/analyses/{id}/residual-lisa), on request. */
 export function ResidualLisaPart(props: { e: Entry; unitPlural: string; unit?: CjUnit; onKinds?: (k: KindsMap) => void;
   announce: (t: string) => void }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<(Lisa & { id: TestId; model: string }) | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.residualLisa(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<Lisa & { id: TestId; model: string }>(props.e.id);
+  const load = () => run(() => api.residualLisa(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Computing…" : "Where the residuals cluster (local Moran’s I)"}</button></div>;
@@ -608,18 +548,8 @@ export function ResidualLisaPart(props: { e: Entry; unitPlural: string; unit?: C
 
 /** Moran's I of the test's residuals by distance band up to its Conley cutoffs (GET /api/analyses/{id}/correlogram). */
 export function ResidualCorrelogramPart(props: { e: Entry }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<ResidualCorrelogram | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.residualCorrelogram(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<ResidualCorrelogram>(props.e.id);
+  const load = () => run(() => api.residualCorrelogram(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Computing…" : "Residuals’ Moran’s I up to each Conley cutoff"}</button></div>;
@@ -644,18 +574,8 @@ export function ResidualCorrelogramPart(props: { e: Entry }) {
 
 /** Overdispersion checks of a Poisson test (GET /api/analyses/{id}/dispersion), on request. */
 export function DispersionPart(props: { e: Entry }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<Dispersion | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.dispersion(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<Dispersion>(props.e.id);
+  const load = () => run(() => api.dispersion(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Computing…" : "Overdispersion: is the variance the mean?"}</button></div>;
@@ -689,19 +609,9 @@ export function DispersionPart(props: { e: Entry }) {
 
 /** A Poisson test refitted as a hurdle model (GET /api/analyses/{id}/hurdle; pscl's hurdle). */
 export function HurdlePart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<Hurdle | null>(null);
+  const { d, busy, error, run } = useRequest<Hurdle>(props.e.id);
   const [dist, setDist] = useState<"poisson" | "negbin">("poisson");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.hurdle(id, dist).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const load = () => run(() => api.hurdle(props.e.id, dist));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions">
     <select className="cj-tf" value={dist} aria-label="How many" disabled={busy} onChange={(ev) => setDist(ev.target.value as "poisson" | "negbin")}>
@@ -734,29 +644,19 @@ export function HurdlePart(props: { e: Entry; label: (key: string) => string }) 
 
 /** A Poisson test refitted as zero-inflated Poisson (GET /api/analyses/{id}/zip; Stata's zip). */
 export function ZeroInflatedPart(props: { e: Entry; label: (key: string) => string }) {
-  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const [inflate, setInflate] = useState<"cons" | "vars">("cons");
   const [dist, setDist] = useState<"poisson" | "negbin">("poisson");
-  const [d, setD] = useState<ZeroInflated | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const ask = ++asked.current;
-    api.zip(props.e.id, inflate, dist).then((r) => { if (ask === asked.current) setD(r); })
-      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
-  };
+  const { d, busy, error, run, reset } = useRequest<ZeroInflated>(props.e.id);
+  const load = () => run(() => api.zip(props.e.id, inflate, dist));
   const pick = (
     <div className="cj-actions">
       <select className="cj-tf" value={inflate} aria-label="Excess zeros" disabled={busy}
-        onChange={(ev) => { asked.current++; setInflate(ev.target.value as "cons" | "vars"); setD(null); setError(null); setBusy(false); }}>
+        onChange={(ev) => { setInflate(ev.target.value as "cons" | "vars"); reset(); }}>
         <option value="cons">Excess zeros a constant share (inflate(_cons))</option>
         <option value="vars">Excess zeros on the test’s variables (inflate(varlist))</option>
       </select>
       <select className="cj-tf" value={dist} aria-label="Counts" disabled={busy}
-        onChange={(ev) => { asked.current++; setDist(ev.target.value as "poisson" | "negbin"); setD(null); setError(null); setBusy(false); }}>
+        onChange={(ev) => { setDist(ev.target.value as "poisson" | "negbin"); reset(); }}>
         <option value="poisson">Poisson counts (zip)</option>
         <option value="negbin">Negative binomial counts (zinb)</option>
       </select>
@@ -797,18 +697,8 @@ export function ZeroInflatedPart(props: { e: Entry; label: (key: string) => stri
 
 /** A Poisson test refitted as negative binomial (GET /api/analyses/{id}/negbin; Stata's nbreg). */
 export function NegBinPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<NegBin | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.negbin(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<NegBin>(props.e.id);
+  const load = () => run(() => api.negbin(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Fitting…" : "Refit as negative binomial"}</button></div>;
@@ -840,23 +730,13 @@ const withSe = (v: number | null, se: number | null) => v === null ? "—" : `${
 /** An OLS test refitted as a spatial lag model (GET /api/analyses/{id}/lag; spreg's GM_Lag). */
 
 export function SpatialLagPart(props: { e: Entry; label: (key: string) => string }) {
-  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const [method, setMethod] = useState<"gm" | "ml">("gm");
-  const [d, setD] = useState<SpatialLag | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const ask = ++asked.current;
-    api.lag(props.e.id, method).then((r) => { if (ask === asked.current) setD(r); })
-      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
-  };
+  const { d, busy, error, run, reset } = useRequest<SpatialLag>(props.e.id);
+  const load = () => run(() => api.lag(props.e.id, method));
   const pick = (
     <div className="cj-actions">
       <select className="cj-tf" value={method} aria-label="Estimated by" disabled={busy}
-        onChange={(ev) => { asked.current++; setMethod(ev.target.value as "gm" | "ml"); setD(null); setError(null); setBusy(false); }}>
+        onChange={(ev) => { setMethod(ev.target.value as "gm" | "ml"); reset(); }}>
         <option value="gm">By GMM (spreg’s GM_Lag and GM_Error)</option>
         <option value="ml">By maximum likelihood (GeoDa’s, spreg’s ML_Lag and ML_Error)</option>
       </select>
@@ -1037,18 +917,8 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
 
 /** An OLS test's jackknife standard errors (GET /api/analyses/{id}/jackknife; summclust's CV3, or HC3). */
 export function JackknifePart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<Jackknife | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.jackknife(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<Jackknife>(props.e.id);
+  const load = () => run(() => api.jackknife(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Refitting…" : "Jackknife standard errors (leave one out)"}</button></div>;
@@ -1080,23 +950,13 @@ export function JackknifePart(props: { e: Entry; label: (key: string) => string 
 
 /** An OLS test refitted as Tobit (GET /api/analyses/{id}/tobit; Stata's tobit, R's survreg). */
 export function TobitPart(props: { e: Entry; label: (key: string) => string }) {
-  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const [limits, setLimits] = useState<"lower" | "upper" | "both">("lower");
-  const [d, setD] = useState<Tobit | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const ask = ++asked.current;
-    api.tobit(props.e.id, limits).then((r) => { if (ask === asked.current) setD(r); })
-      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
-  };
+  const { d, busy, error, run, reset } = useRequest<Tobit>(props.e.id);
+  const load = () => run(() => api.tobit(props.e.id, limits));
   const pick = (
     <div className="cj-actions">
       <select className="cj-tf" value={limits} aria-label="Censored at" disabled={busy}
-        onChange={(ev) => { asked.current++; setLimits(ev.target.value as "lower" | "upper" | "both"); setD(null); setError(null); setBusy(false); }}>
+        onChange={(ev) => { setLimits(ev.target.value as "lower" | "upper" | "both"); reset(); }}>
         <option value="lower">Censored at the lowest value</option>
         <option value="upper">Censored at the highest value</option>
         <option value="both">Censored at both</option>
@@ -1134,18 +994,8 @@ export function TobitPart(props: { e: Entry; label: (key: string) => string }) {
 
 /** An OLS test refitted by Huber's M-estimator (GET /api/analyses/{id}/huber; statsmodels' RLM, MASS::rlm). */
 export function HuberPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<Huber | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.huber(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<Huber>(props.e.id);
+  const load = () => run(() => api.huber(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Fitting…" : "Robust (Huber) regression, less moved by unusual units"}</button></div>;
@@ -1173,18 +1023,8 @@ export function HuberPart(props: { e: Entry; label: (key: string) => string }) {
 
 /** An OLS test of an outcome above 0 refitted as a gamma GLM with a log link (GET /api/analyses/{id}/gamma; Stata's glm, family(gamma) link(log)). */
 export function GammaPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<Gamma | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.gamma(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<Gamma>(props.e.id);
+  const load = () => run(() => api.gamma(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Fitting…" : "Gamma model (a positive outcome whose spread grows with its mean)"}</button></div>;
@@ -1213,18 +1053,8 @@ export function GammaPart(props: { e: Entry; label: (key: string) => string }) {
 
 /** An OLS test refitted by Poisson pseudo-maximum likelihood on its outcome untransformed (GET /api/analyses/{id}/ppml). */
 export function PpmlPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<Ppml | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.ppml(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<Ppml>(props.e.id);
+  const load = () => run(() => api.ppml(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Fitting…" : "Poisson pseudo-likelihood (the outcome untransformed, its 0s kept)"}</button></div>;
@@ -1258,29 +1088,20 @@ export function PpmlPart(props: { e: Entry; label: (key: string) => string }) {
 
 /** An OLS test by weighted least squares, each unit weighted by a variable (GET /api/analyses/{id}/weighted). */
 export function WeightedPart(props: { e: Entry; vars: Variables; label: (key: string) => string }) {
-  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const s = props.e.spec;
   const used = new Set([s.y?.key, ...s.x.map((v) => v.key), ...s.c.map((v) => v.key)]);
   const pool = props.vars.variables.filter((v) => v.units.includes(s.unit) && !used.has(v.key) && v.key !== "composite");
   const [by, setBy] = useState("");
-  const [d, setD] = useState<Weighted | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setBy(""); }, [props.e.id]);
+  const { d, busy, error, run, reset } = useRequest<Weighted>(props.e.id);
+  useEffect(() => { setBy(""); }, [props.e.id]);
   if (s.model !== "ols" || pool.length === 0) return null;
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const ask = ++asked.current;
-    api.weighted(props.e.id, by).then((r) => { if (ask === asked.current) setD(r); })
-      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
-  };
+  const load = () => run(() => api.weighted(props.e.id, by));
   return (
     <>
       <div className="cj-actions">
         <span>Weight each unit by</span>
         <select className="cj-tf" value={by} aria-label="Weight each unit by" disabled={busy}
-          onChange={(ev) => { asked.current++; setBy(ev.target.value); setD(null); setError(null); setBusy(false); }}>
+          onChange={(ev) => { setBy(ev.target.value); reset(); }}>
           <option value="">choose a variable</option>
           {pool.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
         </select>
@@ -1314,19 +1135,10 @@ export function WeightedPart(props: { e: Entry; vars: Variables; label: (key: st
 
 /** An OLS test of a 0/1 outcome refitted as a logit (GET /api/analyses/{id}/logit; Stata's logit and margins). */
 export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<Logit | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { d, busy, error, run } = useRequest<Logit>(props.e.id);
   const [link, setLink] = useState<Logit["link"]>("logit");
-  useEffect(() => { setD(null); setError(null); setBusy(false); setLink("logit"); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.logit(id, link).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  useEffect(() => { setLink("logit"); }, [props.e.id]);
+  const load = () => run(() => api.logit(props.e.id, link));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions">
     <select className="cj-tf" value={link} aria-label="Refit as" disabled={busy} onChange={(ev) => setLink(ev.target.value as Logit["link"])}>
@@ -1447,18 +1259,8 @@ const LINK_NAME: Record<Logit["link"], string> = { logit: "logit", probit: "prob
 
 /** VIFs, Breusch-Pagan, White, Jarque-Bera, RESET and a Q-Q plot of an OLS test (GET /api/analyses/{id}/diagnostics), on request. */
 export function DiagnosticsPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
-  shown.current = props.e.id;
-  const [d, setD] = useState<Diagnostics | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.diagnostics(id).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<Diagnostics>(props.e.id);
+  const load = () => run(() => api.diagnostics(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Computing…" : "VIF, heteroskedasticity, normality and RESET"}</button></div>;
@@ -1511,20 +1313,10 @@ function IcNote(props: { ic: InfoCriteria }) {
  * every other regressor partialled out; its slope is the coefficient. */
 /** An OLS test's fit out of sample (GET /api/analyses/{id}/predictive): leave one out, leave each group out. */
 export function PredictivePart(props: { e: Entry; groups: { key: string; plural: string }[] }) {
-  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const [group, setGroup] = useState(props.groups[0]?.key ?? "");
-  const [d, setD] = useState<Predictive | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); }, [props.e.id]);
+  const { d, busy, error, run, reset } = useRequest<Predictive>(props.e.id);
   const g = props.groups.some((z) => z.key === group) ? group : props.groups[0]?.key ?? "";
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const ask = ++asked.current;
-    api.predictive(props.e.id, g).then((r) => { if (ask === asked.current) setD(r); })
-      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
-  };
+  const load = () => run(() => api.predictive(props.e.id, g));
   const r2 = (v: number | null | undefined) => (v == null ? "—" : fn(v, 3));
   const xs = props.e.spec.x.length > 1 ? "the explanatory variables" : "the explanatory variable";
   return (
@@ -1532,7 +1324,7 @@ export function PredictivePart(props: { e: Entry; groups: { key: string; plural:
       <div className="cj-actions">
         {props.groups.length > 0 && (
           <select className="cj-tf" value={g} aria-label="Hold out each" disabled={busy}
-            onChange={(ev) => { setGroup(ev.target.value); asked.current++; setD(null); setError(null); setBusy(false); }}>
+            onChange={(ev) => { setGroup(ev.target.value); reset(); }}>
             {props.groups.map((z) => <option key={z.key} value={z.key}>leaving each of the {z.plural} out</option>)}
           </select>
         )}
@@ -1569,27 +1361,18 @@ export function PredictivePart(props: { e: Entry; groups: { key: string; plural:
 /** DFBETAS of an OLS test's explanatory variable (GET /api/analyses/{id}/dfbeta; Stata's dfbeta). */
 export function DfbetaPart(props: { e: Entry; label: (key: string) => string; unit?: CjUnit; onKinds?: (k: KindsMap) => void;
   announce?: (t: string) => void }) {
-  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const s = props.e.spec;
   const [x, setX] = useState(0);
-  const [d, setD] = useState<Dfbeta | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setX(0); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const ask = ++asked.current;
-    api.dfbeta(props.e.id, x).then((r) => { if (ask === asked.current) setD(r); })
-      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
-  };
+  const { d, busy, error, run, reset } = useRequest<Dfbeta>(props.e.id);
+  useEffect(() => { setX(0); }, [props.e.id]);
+  const load = () => run(() => api.dfbeta(props.e.id, x));
   const name = d ? termName(props.label(d.key), d.tf) : "";
   return (
     <>
       <div className="cj-actions">
         {s.x.length > 1 && (
           <select className="cj-tf" value={x} aria-label="Coefficient" disabled={busy}
-            onChange={(ev) => { setX(Number(ev.target.value)); asked.current++; setD(null); setError(null); setBusy(false); }}>
+            onChange={(ev) => { setX(Number(ev.target.value)); reset(); }}>
             {s.x.map((t, i) => <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
           </select>
         )}
@@ -1624,21 +1407,13 @@ export function DfbetaPart(props: { e: Entry; label: (key: string) => string; un
 
 /** The added-variable plot of one regressor (GET /api/analyses/{id}/avplot?x=), on request. */
 export function AvPlotPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
-  shown.current = props.e.id;
   const xs = props.e.spec.x;
   const [x, setX] = useState(0);
-  const [d, setD] = useState<AvPlot | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setX(0); setBusy(false); }, [props.e.id]);
+  const { d, busy, error, run } = useRequest<AvPlot>(props.e.id);
+  useEffect(() => { setX(0); }, [props.e.id]);
   const load = (i: number) => {
     setX(i);
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.avplot(id, i).then((r) => { if (r.id === shown.current) setD(r); })
-      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+    run(() => api.avplot(props.e.id, i));
   };
   if (error) return <Failure text={capitalise(error)} onRetry={() => load(x)} />;
   const pick = xs.length > 1 && (
@@ -1699,20 +1474,8 @@ function AvScatter(props: { d: AvPlot; xName: string; yName: string }) {
 
 /** The wild cluster bootstrap p of each explanatory variable of a clustered OLS test (GET /api/analyses/{id}/wildboot). */
 export function WildBootPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<WildBoot[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    Promise.all(props.e.spec.x.map((_, i) => api.wildboot(id, i)))
-      .then((r) => { if (id === shown.current) setD(r); })
-      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<WildBoot[]>(props.e.id);
+  const load = () => run(() => Promise.all(props.e.spec.x.map((_, i) => api.wildboot(props.e.id, i))));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Bootstrapping…" : "Wild cluster bootstrap p (for few clusters)"}</button></div>;
@@ -1740,26 +1503,16 @@ export function WildBootPart(props: { e: Entry; label: (key: string) => string }
 
 /** Freedman-Lane permutation p of each explanatory variable (GET /api/analyses/{id}/permutation). */
 export function PermutationPart(props: { e: Entry; label: (key: string) => string; groups: { key: string; name: string }[] }) {
-  const asked = useRef(0);                          // the latest request: one sent before a change of test is dropped
   const [within, setWithin] = useState<string>("");
-  const [d, setD] = useState<Permutation[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setWithin(""); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const ask = ++asked.current;
-    Promise.all(props.e.spec.x.map((_, i) => api.permutation(props.e.id, i, within || null)))
-      .then((r) => { if (ask === asked.current) setD(r); })
-      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
-  };
+  const { d, busy, error, run, reset } = useRequest<Permutation[]>(props.e.id);
+  useEffect(() => { setWithin(""); }, [props.e.id]);
+  const load = () => run(() => Promise.all(props.e.spec.x.map((_, i) => api.permutation(props.e.id, i, within || null))));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   const pick = (
     <div className="cj-actions">
       {props.groups.length > 0 && (
         <select className="cj-tf" value={within} aria-label="Shuffle the residuals" disabled={busy}
-          onChange={(ev) => { setWithin(ev.target.value); setD(null); }}>
+          onChange={(ev) => { setWithin(ev.target.value); reset(); }}>
           <option value="">Shuffled across all units</option>
           {props.groups.map((g) => <option key={g.key} value={g.key}>Shuffled within each {g.name}</option>)}
         </select>)}
@@ -1793,19 +1546,8 @@ const pct = (v: number | null) => (v === null ? "—" : `${(100 * v).toFixed(1)}
 
 /** Which power of the outcome fits best (GET /api/analyses/{id}/boxcox; Stata's boxcox, model(lhsonly)), on request. */
 export function BoxCoxPart(props: { e: Entry }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<BoxCox | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.boxcox(id).then((r) => { if (r.id === shown.current) setD(r); })
-      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<BoxCox>(props.e.id);
+  const load = () => run(() => api.boxcox(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Computing…" : "Which power of the outcome fits best (Box-Cox)?"}</button></div>;
@@ -1828,19 +1570,8 @@ export function BoxCoxPart(props: { e: Entry }) {
 
 /** How strong an omitted variable would have to be (GET /api/analyses/{id}/sensitivity; Cinelli and Hazlett 2020). */
 export function SensitivityPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
-  const [d, setD] = useState<Sensitivity | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.e.id]);
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.sensitivity(id).then((r) => { if (r.id === shown.current) setD(r); })
-      .catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<Sensitivity>(props.e.id);
+  const load = () => run(() => api.sensitivity(props.e.id));
   if (error) return <Failure text={capitalise(error)} onRetry={load} />;
   if (!d) return <div className="cj-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
     {busy ? "Computing…" : "How strong would an omitted variable have to be?"}</button></div>;
@@ -2021,15 +1752,12 @@ export function QuantilePart(props: { e: Entry; label: (key: string) => string }
  * covariance (GET /api/analyses/{id}/lincom; Stata's lincom), on request. */
 /** One coefficient in this test and another (a robustness specification), compared formally (GET /api/analyses/{id}/compare). */
 export function ComparePart(props: { e: Entry; others: Entry[]; label: (key: string) => string }) {
-  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const s = props.e.spec;
   const [x, setX] = useState(0);
   const [other, setOther] = useState<TestId | "">("");
   const [std, setStd] = useState(0.1);
-  const [d, setD] = useState<Compare | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setX(0); setOther(""); }, [props.e.id]);
+  const { d, busy, error, run, reset } = useRequest<Compare>(props.e.id);
+  useEffect(() => { setX(0); setOther(""); }, [props.e.id]);
   const sameComposite = (o: Entry) => JSON.stringify(o.spec.composite ?? null) === JSON.stringify(s.composite ?? null);
   const fitsFor = (w: (typeof s.x)[number] | undefined) => props.others.filter((o) => o.id !== props.e.id && !o.error && o.unit === props.e.unit
     && o.spec.model === s.model && o.spec.y?.key === s.y?.key && o.spec.y?.tf === s.y?.tf && w != null
@@ -2038,14 +1766,9 @@ export function ComparePart(props: { e: Entry; others: Entry[]; label: (key: str
   const fits = fitsFor(s.x[x]);
   const pick = fits.some((o) => o.id === other) ? other : fits[0]?.id ?? "";
   if (!s.x.some((w) => fitsFor(w).length)) return null;      // no coefficient of this test is in another test
-  const reset = () => { asked.current++; setD(null); setError(null); setBusy(false); };
   const load = () => {
     if (pick === "") return;
-    setBusy(true);
-    setError(null);
-    const ask = ++asked.current;
-    api.compare(props.e.id, pick, x, std).then((r) => { if (ask === asked.current) setD(r); })
-      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
+    run(() => api.compare(props.e.id, pick, x, std));
   };
   const pois = s.model === "poisson";
   const name = d ? termName(props.label(d.key), d.tf) : "";
@@ -2089,22 +1812,12 @@ export function ComparePart(props: { e: Entry; others: Entry[]; label: (key: str
 
 /** A test's variable as a restricted cubic spline: is the relation linear? (GET /api/analyses/{id}/spline; rms's rcs). */
 export function SplinePart(props: { e: Entry; label: (key: string) => string }) {
-  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const s = props.e.spec;
   const [x, setX] = useState(0);
   const [knots, setKnots] = useState(4);
-  const [d, setD] = useState<Spline | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setX(0); setKnots(4); }, [props.e.id]);
-  const reset = () => { asked.current++; setD(null); setError(null); setBusy(false); };
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const ask = ++asked.current;
-    api.spline(props.e.id, x, knots).then((r) => { if (ask === asked.current) setD(r); })
-      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
-  };
+  const { d, busy, error, run, reset } = useRequest<Spline>(props.e.id);
+  useEffect(() => { setX(0); setKnots(4); }, [props.e.id]);
+  const load = () => run(() => api.spline(props.e.id, x, knots));
   const pois = s.model === "poisson";
   const name = d ? termName(props.label(d.key), d.tf) : "";
   const stat = (w: Spline["nonlinear"]) => w.p == null ? "no p (too few degrees of freedom, or too few clusters for this many restrictions)"
@@ -2140,22 +1853,12 @@ export function SplinePart(props: { e: Entry; label: (key: string) => string }) 
 
 /** Two one-sided tests that a coefficient is too small to matter (GET /api/analyses/{id}/equivalence; TOST). */
 export function EquivalencePart(props: { e: Entry; label: (key: string) => string }) {
-  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const s = props.e.spec;
   const [x, setX] = useState(0);
   const [std, setStd] = useState(0.1);
-  const [d, setD] = useState<Equivalence | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setX(0); setStd(0.1); }, [props.e.id]);
-  const reset = () => { asked.current++; setD(null); setError(null); setBusy(false); };
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const ask = ++asked.current;
-    api.equivalence(props.e.id, x, std).then((r) => { if (ask === asked.current) setD(r); })
-      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
-  };
+  const { d, busy, error, run, reset } = useRequest<Equivalence>(props.e.id);
+  useEffect(() => { setX(0); setStd(0.1); }, [props.e.id]);
+  const load = () => run(() => api.equivalence(props.e.id, x, std));
   const pois = s.model === "poisson";
   const name = d ? termName(props.label(d.key), d.tf) : "";
   const inside = d?.p != null && d.p < 0.05;
@@ -2188,28 +1891,21 @@ export function EquivalencePart(props: { e: Entry; label: (key: string) => strin
 
 /** A sum or difference of two coefficients with its test (GET /api/analyses/{id}/lincom?w=), on request. */
 export function LincomPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
-  shown.current = props.e.id;
   const terms = [...props.e.spec.x, ...props.e.spec.c];
   const [a, setA] = useState(0);
   const [b, setB] = useState(1);
   const [sign, setSign] = useState<1 | -1>(-1);
-  const [d, setD] = useState<Lincom | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); setA(0); setB(1); setSign(-1); }, [props.e.id]);
+  const { d, busy, error, setError, run, reset } = useRequest<Lincom>(props.e.id);
+  useEffect(() => { setA(0); setB(1); setSign(-1); }, [props.e.id]);
   if (terms.length < 2) return null;
   const nameOf = (i: number) => termName(props.label(terms[i]?.key ?? ""), terms[i]?.tf ?? "none");
   const load = () => {
     if (a === b) { setError("choose two different variables"); return; }
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
     const w = terms.map((_, i) => (i === a ? 1 : i === b ? sign : 0));
-    api.lincom(id, w).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+    run(() => api.lincom(props.e.id, w));
   };
   const pick = (v: number, set: (i: number) => void, label: string) => (
-    <select className="cj-tf" value={v} aria-label={label} onChange={(ev) => { set(Number(ev.target.value)); setD(null); setError(null); }}>
+    <select className="cj-tf" value={v} aria-label={label} onChange={(ev) => { set(Number(ev.target.value)); reset(); }}>
       {terms.map((t, i) => <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
     </select>);
   // the label from the answer's own weights, so a late answer never shows under newer choices
@@ -2221,7 +1917,7 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
     <>
       <div className="cj-actions">
         {pick(a, setA, "First coefficient")}
-        <select className="cj-tf" value={sign} aria-label="Difference or sum" onChange={(ev) => { setSign(Number(ev.target.value) as 1 | -1); setD(null); }}>
+        <select className="cj-tf" value={sign} aria-label="Difference or sum" onChange={(ev) => { setSign(Number(ev.target.value) as 1 | -1); reset(); }}>
           <option value={-1}>minus</option><option value={1}>plus</option></select>
         {pick(b, setB, "Second coefficient")}
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Computing…" : "Compare the coefficients"}</button>
@@ -2239,27 +1935,19 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
 
 /** An OLS test by two-stage least squares, x instrumented by one or two variables (GET /api/analyses/{id}/iv). */
 export function IvPart(props: { e: Entry; vars: Variables; label: (key: string) => string }) {
-  const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const s = props.e.spec;
   const used = new Set([s.y?.key, ...s.x.map((v) => v.key), ...s.c.map((v) => v.key)]);
   const pool = props.vars.variables.filter((v) => v.units.includes(s.unit) && !used.has(v.key) && v.key !== "composite");
   const [x, setX] = useState(0);
   const [z1, setZ1] = useState("");
   const [z2, setZ2] = useState("");
-  const [d, setD] = useState<Iv | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { asked.current++; setD(null); setError(null); setBusy(false); setX(0); setZ1(""); setZ2(""); }, [props.e.id]);
+  const { d, busy, error, setError, run, reset } = useRequest<Iv>(props.e.id);
+  useEffect(() => { setX(0); setZ1(""); setZ2(""); }, [props.e.id]);
   if (s.model !== "ols" || pool.length === 0) return null;
-  const reset = () => { asked.current++; setD(null); setError(null); setBusy(false); };
   const load = () => {
     const z = [z1, z2].filter((k, i, a) => k && a.indexOf(k) === i);
     if (!z.length) { setError("choose an instrument"); return; }
-    setBusy(true);
-    setError(null);
-    const ask = ++asked.current;
-    api.iv(props.e.id, x, z).then((r) => { if (ask === asked.current) setD(r); })
-      .catch((err) => { if (ask === asked.current) setError((err as Error).message); }).finally(() => { if (ask === asked.current) setBusy(false); });
+    run(() => api.iv(props.e.id, x, z));
   };
   const zPick = (v: string, set: (k: string) => void, label: string, none: string) => (
     <select className="cj-tf" value={v} aria-label={label} disabled={busy} onChange={(ev) => { set(ev.target.value); reset(); }}>
@@ -2310,26 +1998,19 @@ export function IvPart(props: { e: Entry; vars: Variables; label: (key: string) 
 
 /** The test refitted with x times m: x's slope across m's range (GET /api/analyses/{id}/interaction). */
 export function InteractionPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
   const terms = [...props.e.spec.x, ...props.e.spec.c];
   const [x, setX] = useState(0);
   const [m, setM] = useState(1);
-  const [d, setD] = useState<Interaction | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setBusy(false); setX(0); setM(1); }, [props.e.id]);
+  const { d, busy, error, setError, run, reset } = useRequest<Interaction>(props.e.id);
+  useEffect(() => { setX(0); setM(1); }, [props.e.id]);
   if (terms.length < 2) return null;
   const nameOf = (i: number) => termName(props.label(terms[i]?.key ?? ""), terms[i]?.tf ?? "none");
   const load = () => {
     if (x === m) { setError("choose two different variables"); return; }
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.interaction(id, x, m).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+    run(() => api.interaction(props.e.id, x, m));
   };
   const pick = (v: number, set: (i: number) => void, label: string, only?: number) => (
-    <select className="cj-tf" value={v} aria-label={label} onChange={(ev) => { set(Number(ev.target.value)); setD(null); setError(null); }}>
+    <select className="cj-tf" value={v} aria-label={label} onChange={(ev) => { set(Number(ev.target.value)); reset(); }}>
       {terms.map((t, i) => (only === undefined || i < only) && <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
     </select>);
   const stat = (t: Interaction["product"]) => (d?.model === "poisson" ? "z" : `t(${d?.df})`) + ` = ${fn(t.stat, 2)}`;
@@ -2364,32 +2045,23 @@ export function InteractionPart(props: { e: Entry; label: (key: string) => strin
 
 /** A joint Wald test that the chosen coefficients are all 0 (GET /api/analyses/{id}/joint; Stata's test). */
 export function JointPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);
-  shown.current = props.e.id;
   const terms = [...props.e.spec.x, ...props.e.spec.c];
   const nx = props.e.spec.x.length;
   const [on, setOn] = useState<boolean[]>(() => terms.map((_, i) => i < nx || nx < 2));
-  const [d, setD] = useState<Joint | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { d, busy, error, run, reset } = useRequest<Joint>(props.e.id);
   useEffect(() => {
-    setD(null); setError(null); setBusy(false); setOn(terms.map((_, i) => i < nx || nx < 2));
+    setOn(terms.map((_, i) => i < nx || nx < 2));
   }, [props.e.id]);
   if (terms.length < 2) return null;
   const nameOf = (i: number) => termName(props.label(terms[i]?.key ?? ""), terms[i]?.tf ?? "none");
   const pick = on.flatMap((v, i) => (v ? [i] : []));
-  const load = () => {
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.joint(id, pick).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
-  };
+  const load = () => run(() => api.joint(props.e.id, pick));
   return (
     <>
       <div className="cj-actions" role="group" aria-label="Coefficients to test jointly">
         {terms.map((t, i) => (
           <label className="choice" key={`${t.key}-${t.tf}-${i}`}><input type="checkbox" checked={on[i] ?? false}
-            onChange={(ev) => { const v = ev.target.checked; setOn((o) => o.map((x, j) => (j === i ? v : x))); setD(null); setError(null); }} /> {nameOf(i)}</label>
+            onChange={(ev) => { const v = ev.target.checked; setOn((o) => o.map((x, j) => (j === i ? v : x))); reset(); }} /> {nameOf(i)}</label>
         ))}
         <button type="button" className="btn btn-small" disabled={busy || pick.length < 2} onClick={load}>{busy ? "Computing…" : "Test them jointly"}</button>
       </div>
@@ -2407,20 +2079,13 @@ export function JointPart(props: { e: Entry; label: (key: string) => string }) {
 
 /** The average prediction across one regressor's range with a 95% band (GET /api/analyses/{id}/predictions?x=), on request. */
 export function PredictionsPart(props: { e: Entry; label: (key: string) => string }) {
-  const shown = useRef(props.e.id);                 // the test on screen: a late answer for another is dropped
-  shown.current = props.e.id;
   const xs = props.e.spec.x;
   const [x, setX] = useState(0);
-  const [d, setD] = useState<Predictions | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setD(null); setError(null); setX(0); setBusy(false); }, [props.e.id]);
+  const { d, busy, error, run } = useRequest<Predictions>(props.e.id);
+  useEffect(() => { setX(0); }, [props.e.id]);
   const load = (i: number) => {
     setX(i);
-    setBusy(true);
-    setError(null);
-    const id = props.e.id;
-    api.predictions(id, i).then((r) => { if (r.id === shown.current) setD(r); }).catch((err) => { if (id === shown.current) setError((err as Error).message); }).finally(() => { if (id === shown.current) setBusy(false); });
+    run(() => api.predictions(props.e.id, i));
   };
   if (error) return <Failure text={capitalise(error)} onRetry={() => load(x)} />;
   const pick = xs.length > 1 && (
