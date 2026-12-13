@@ -47,7 +47,6 @@ import time
 import tomllib
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
 import geopandas as gpd
@@ -212,11 +211,6 @@ def write_text(path: Path, text: str) -> Path:
     return path
 
 
-def _now() -> str:
-    """The current UTC time to the second, in ISO 8601."""
-    return datetime.now(UTC).replace(microsecond=0).isoformat()
-
-
 # --------------------------------------------------------------------------- the project
 
 @dataclass
@@ -308,6 +302,10 @@ class Project:
     def uploads_dir(self) -> Path:
         """build/sources/uploads, files uploaded through the server."""
         return self.sources_dir / "uploads"
+
+    def level_label(self, level) -> str:
+        """The level's name ("district"), or "level N" for a level the project does not name."""
+        return self.level_names.get(level, f"level {level}")
 
     # ---- anora.toml
     def to_toml(self) -> dict:
@@ -786,7 +784,7 @@ def create(folder, boundaries: BoundarySet, *, h3_res: int | None = None, cap: i
         redistributable=boundaries.redistributable, crs=crs, h3_res=res, h3_parent_res=res - 1,
         cell_cap=int(cap), level_names={lv.level: lv.name for lv in boundaries.levels},
         level_names_plural={lv.level: lv.name_plural for lv in boundaries.levels},
-        notes=list(boundaries.notes), created=_now(), local=local,
+        notes=list(boundaries.notes), created=fetch.now(), local=local,
         level0_included=included, level0_excluded=[x for x in all0 if x not in set(included)],
         level0_names=names0, study_area_note=str(study_area_note or ""),
         study_area_label=str(study_area_label or "").strip(),

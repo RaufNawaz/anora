@@ -67,14 +67,13 @@ def levels_from_notes(notes: str) -> dict[int, tuple[str, int]]:
 
 def _safe_extract(zip_path: Path, dest: Path) -> None:
     """Extract a zip into `dest` (created via a temporary folder beside it, then renamed), refusing
-    members with absolute paths or '..'."""
+    members with absolute paths, '..' or links (fetch.unsafe_member)."""
     tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=dest.name + ".", suffix=".part"))
     try:
         with zipfile.ZipFile(zip_path) as z:
-            for info in z.infolist():
-                p = PurePosixPath(info.filename.replace("\\", "/"))
-                if p.is_absolute() or ".." in p.parts:
-                    raise fetch.FetchError(f"{zip_path} holds an unsafe path {info.filename!r}; not extracted")
+            bad = fetch.unsafe_member(z)
+            if bad is not None:
+                raise fetch.FetchError(f"{zip_path} holds an unsafe path {bad!r}; not extracted")
             z.extractall(tmp)
         tmp.chmod(0o755)          # mkdtemp creates 0700
         tmp.replace(dest)

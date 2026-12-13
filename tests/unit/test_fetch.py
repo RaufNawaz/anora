@@ -221,3 +221,20 @@ def test_head(calls):
     calls.respond = (lambda method, url: FakeResponse(200, headers={"Content-Length": "123"}))
     assert fetch.head(URL) == (200, 123)
     assert calls.log[0][0] == "HEAD"
+
+
+def test_unsafe_member_names_a_path_out_of_the_folder_or_a_link(tmp_path):
+    import zipfile
+    for name, bad in (("a/b.csv", False), ("../x", True), ("/etc/x", True), ("a\\..\\..\\x", True), ("C:/x", True)):
+        zp = tmp_path / "z.zip"
+        with zipfile.ZipFile(zp, "w") as z:
+            z.writestr("ok.txt", "1")
+            z.writestr(name, "2")
+        with zipfile.ZipFile(zp) as z:
+            assert (fetch.unsafe_member(z) is not None) == bad, name
+    with zipfile.ZipFile(zp, "w") as z:
+        link = zipfile.ZipInfo("link")
+        link.external_attr = 0xA1FF << 16          # a symbolic link's Unix mode
+        z.writestr(link, "target")
+    with zipfile.ZipFile(zp) as z:
+        assert fetch.unsafe_member(z) == "link"

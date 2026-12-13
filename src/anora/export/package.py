@@ -45,13 +45,12 @@ import tempfile
 import tomllib
 import zipfile
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 
 import pandas as pd
 
-from anora import __version__, paper
+from anora import __version__, fetch, paper
 from anora import project as proj
 from anora.analysis import jobs as jb
 from anora.analysis import prereg, rounds, verify_log
@@ -64,11 +63,12 @@ from anora.export import verify
 from anora.external import find_rscript, find_stata, run_stata
 from anora.paper import manuscript, rounds_report
 from anora.stats.run import bh
+from anora.workbench import EXT
 from anora.workbench.table import csv_rel
 
 PARTS = ("data", "code", "results")
-CODE = {"stata": ("do", stata_code), "r": ("R", r_code), "python": ("py", python_code)}
-LANG_NAME = {"stata": "Stata", "r": "R", "python": "Python"}
+CODE = {lang: (EXT[lang][1:], gen) for lang, gen in (("stata", stata_code), ("r", r_code), ("python", python_code))}
+LANG_NAME = jb.LANG_NAME
 UNIT_COLUMNS = ["unit_id", "name", "parent_id", "area_km2"]
 # A licence that forbids redistribution covers the source's data, not only its geometry: only the
 # ids needed to join the layers and to cluster by a parent go out (Rauf, 2 December 2026).
@@ -547,7 +547,7 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
 
     n_files = sum(1 for f in out.rglob("*") if f.is_file())
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
-    now = datetime.now(UTC).replace(microsecond=0).isoformat()
+    now = fetch.now()
     name = p.country_name or p.country
     has_data = "data" in pl.include
     L = [f"# Replication package: {name} ({p.country})", "",

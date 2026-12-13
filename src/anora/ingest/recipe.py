@@ -31,7 +31,6 @@ import csv
 import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -72,11 +71,6 @@ RECIPE_HEADER = (
     "# native_level (the level the value was really measured at) are left out until stated.\n"
     "# Nothing here is filled in by Anora.\n"
 )
-
-
-def _now() -> str:
-    """The current UTC time, to the second, ISO 8601 (the `decided` stamp of a verdict)."""
-    return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
 # --------------------------------------------------------------------------- the recipe
@@ -325,7 +319,7 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
     """Match and write the layer. `lu`, `where` (what the keys are matched to, for the checks) and
     `place` (old-unit values -> the layer, adding its checks; None when it cannot) are a bridged
     import's: the keys are matched to a crosswalk's old units, then moved onto the frame's."""
-    level_name = project.level_names.get(r.level, f"level {r.level}")
+    level_name = project.level_label(r.level)
     where = where or f"{level_name} (level {r.level})"
     lu = lu or m.read_level_units(project, r.level)
     if place is not None:
@@ -470,7 +464,7 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
 def save_matches(project: proj.Project, res: ImportResult, saved: dict) -> ImportResult:
     """Write an add's match rows to matches/<key>.tsv, keeping a verdict's date and author while it
     stands, and list the saved verdicts whose key left the file in res.dropped."""
-    now, who = _now(), author(project.folder)
+    now, who = fetch.now(), author(project.folder)
     for x in res.rows:
         prev = saved.get((x["source_key"], x["source_parent"]))
         same = prev is not None and prev["how"] == x["how"] and prev["unit_id"] == x["unit_id"]
@@ -536,7 +530,7 @@ def set_verdicts(project: proj.Project, key: str, verdicts) -> tuple[list[dict],
             if unit_id not in lu.names:
                 raise IngestError(f"no unit {unit_id!r} at level {r.level} ({project.level_names.get(r.level, '')})")
             row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
-        row["decided"], row["by"] = _now(), author(project.folder)
+        row["decided"], row["by"] = fetch.now(), author(project.folder)
         saved[hits[0]] = row
         out.append(row)
     write_matches(project, key, list(saved.values()))

@@ -19,7 +19,6 @@ Nothing is fetched and nothing is uploaded. Exit 0 when nothing FAILs.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import shutil
@@ -38,12 +37,13 @@ from anora.analysis.verify_log import verify as verify_chain
 from anora.codegen import runlocal as rl
 from anora.external import find_rscript, find_stata, rscript_places, stata_places
 from anora.external import run_stata as stata_batch
+from anora.fetch import sha256_file as sha256
+from anora.fetch import unsafe_member
+from anora.workbench import EXT
 
 MANIFEST = "MANIFEST.sha256"
 MAX_UNZIPPED = 4 * 2**30          # bytes a package .zip may unpack to
 LANGS = ("stata", "r", "python")
-EXT = {"stata": "do", "r": "R", "python": "py"}
-NAME = {"stata": "Stata", "r": "R", "python": "Python"}
 SECTIONS = ("Data availability and provenance statements", "Computational requirements", "Description of programs",
             "Instructions to replicators", "List of tables and results")
 # A sha256sum line: digest, a space, then " " (text mode) or "*" (binary mode), then the path.
@@ -60,15 +60,6 @@ def _row(check: str, result: str, detail: str) -> dict:
 
 
 # ---- the manifest (written by build_package) -------------------------------------------------------
-
-def sha256(path: Path) -> str:
-    """The file's SHA-256 in hex, read 1 MiB at a time."""
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for b in iter(lambda: f.read(1 << 20), b""):
-            h.update(b)
-    return h.hexdigest()
-
 
 def write_manifest(folder) -> Path:
     """MANIFEST.sha256: every other file's SHA-256 and path, sorted, in sha256sum's format."""
@@ -229,7 +220,7 @@ def check_runs(root: Path, langs, timeout: float) -> list[dict]:
             rows.append(_row(f"run {lang}", "SKIP", why))
             continue
         for e in entries:
-            script = root / "code" / lang / f"test_{e['id']}.{EXT[lang]}"
+            script = root / "code" / lang / f"test_{e['id']}{EXT[lang]}"
             what = f"run {lang} #{e['id']}"
             if not script.is_file():
                 rows.append(_row(what, "SKIP", f"{script.relative_to(root).as_posix()} is not in the package"))
@@ -265,11 +256,9 @@ def _extract(zp: Path, into: Path) -> None:
         if total > MAX_UNZIPPED:
             raise VerifyError(f"{zp.name} would unpack to {total / 2**30:.1f} GiB, more than {MAX_UNZIPPED / 2**30:g} "
                               "GiB; not opened")
-        for m in z.infolist():
-            p = Path(m.filename)
-            # external_attr's top 4 bits are the Unix file type; 0xA is a symbolic link.
-            if p.is_absolute() or ".." in p.parts or m.filename.startswith(("/", "\\")) or (m.external_attr >> 28) == 0xA:
-                raise VerifyError(f"{zp.name} holds {m.filename!r}: a path outside the package or a link; not opened")
+        bad = unsafe_member(z)
+        if bad is not None:
+            raise VerifyError(f"{zp.name} holds {bad!r}: a path outside the package or a link; not opened")
         z.extractall(into)
 
 

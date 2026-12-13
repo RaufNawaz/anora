@@ -471,9 +471,6 @@ def checks_from_file(checks_path: Path | None, frame_dir: Path) -> tuple[list[di
         return None, f"{checks_path.name} could not be read ({e})"
 
 
-CODE_SUFFIX = {"stata": "do", "r": "R", "python": "py"}
-
-
 def chain_state(path: Path) -> dict | None:
     """The analysis log's hash chain for the Log view: {ok, report, last}; ok is None for a v1 log (no chain);
     None when there is no log yet or it is empty."""
@@ -506,6 +503,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
     from anora.external import rscript_places, stata_places
     from anora.stats.design import ensure_composite
     from anora.stats.run import TF, bh, valid_spec
+    from anora.workbench import EXT
 
     # Tests one at a time, and runs in Stata, R or Python one at a time, apart: a five-minute Stata
     # run does not hold up the next test.
@@ -633,7 +631,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         if gen is None:
             raise HTTPException(404, detail=f"no code in {lang!r}; the languages are stata, r and python")
         e, ctx = runnable(id_)
-        headers = {"Content-Disposition": f'attachment; filename="anora_test_{e["id"]}.{CODE_SUFFIX[lang]}"'}             if download else {}
+        headers = {"Content-Disposition": f'attachment; filename="anora_test_{e["id"]}{EXT[lang]}"'} if download else {}
         return Response(gen(ctx, e), media_type="text/plain; charset=utf-8", headers=headers)
 
     @app.get("/api/tools")
