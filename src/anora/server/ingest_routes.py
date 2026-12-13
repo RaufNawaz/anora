@@ -168,11 +168,16 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         # Streamed to a part file beside its destination: os.replace is atomic, the body never in memory.
         fd, tmp = tempfile.mkstemp(dir=p.uploads_dir, suffix=".part")
         h, size = hashlib.sha256(), 0
+
+        def take(f, chunk: bytes) -> None:
+            """Hash and write one chunk (blocking work, so run off the event loop)."""
+            h.update(chunk)
+            f.write(chunk)
+
         try:
             with os.fdopen(fd, "wb") as f:
                 async for chunk in request.stream():
-                    h.update(chunk)
-                    f.write(chunk)
+                    await run_in_threadpool(take, f, chunk)
                     size += len(chunk)
             if size == 0:
                 raise HTTPException(400, detail="the upload is empty")

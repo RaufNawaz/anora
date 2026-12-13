@@ -488,34 +488,44 @@ def set_verdict(project: proj.Project, key: str, source_key: str, unit_id: str |
                 parent: str | None = None) -> tuple[dict, int]:
     """Record a person's verdict on one source row in matches/<key>.tsv: confirmed as `unit_id`, or
     rejected when `unit_id` is None. Returns (the row, how many rows are still unresolved)."""
+    rows, left = set_verdicts(project, key, [(source_key, unit_id, parent)])
+    return rows[0], left
+
+
+def set_verdicts(project: proj.Project, key: str, verdicts) -> tuple[list[dict], int]:
+    """set_verdict for each (source_key, unit_id, parent) in turn, matches/<key>.tsv read and written once; nothing
+    is written when one is refused. Returns (the rows, how many rows are still unresolved)."""
     r = read_recipe(project, key)
     saved = read_matches(project, key)
-    hits = [k for k in saved if k[0] == source_key and (parent is None or k[1] == parent)]
-    if not hits:
-        raise IngestError(f"dataset {key}: no source key {source_key!r}"
-                          + (f" with parent {parent!r}" if parent is not None else "")
-                          + f" in {project.relative(matches_path(project, key))}; `anora data add` lists the keys")
-    if len(hits) > 1:
-        raise IngestError(f"dataset {key}: {source_key!r} appears under {len(hits)} parents "
-                          f"({', '.join(repr(p) for _, p in hits)}); name one with --parent")
-    row = dict(saved[hits[0]])
-    if unit_id is None:
-        row.update(how="rejected", unit_id="", unit_name="")
-    elif r.kind == "bridged":
-        from anora.ingest.crosswalk import old_units
-        lu = old_units(project, r.options["crosswalk"])
-        if unit_id not in lu.names:
-            raise IngestError(f"no old unit {unit_id!r} in crosswalk {r.options['crosswalk']}")
-        row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
-    else:
-        lu = m.read_level_units(project, r.level)
-        if unit_id not in lu.names:
-            raise IngestError(f"no unit {unit_id!r} at level {r.level} ({project.level_names.get(r.level, '')})")
-        row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
-    row["decided"], row["by"] = _now(), author(project.folder)
-    saved[hits[0]] = row
+    lu, out = None, []
+    for source_key, unit_id, parent in verdicts:
+        hits = [k for k in saved if k[0] == source_key and (parent is None or k[1] == parent)]
+        if not hits:
+            raise IngestError(f"dataset {key}: no source key {source_key!r}"
+                              + (f" with parent {parent!r}" if parent is not None else "")
+                              + f" in {project.relative(matches_path(project, key))}; `anora data add` lists the keys")
+        if len(hits) > 1:
+            raise IngestError(f"dataset {key}: {source_key!r} appears under {len(hits)} parents "
+                              f"({', '.join(repr(p) for _, p in hits)}); name one with --parent")
+        row = dict(saved[hits[0]])
+        if unit_id is None:
+            row.update(how="rejected", unit_id="", unit_name="")
+        elif r.kind == "bridged":
+            from anora.ingest.crosswalk import old_units
+            lu = lu or old_units(project, r.options["crosswalk"])
+            if unit_id not in lu.names:
+                raise IngestError(f"no old unit {unit_id!r} in crosswalk {r.options['crosswalk']}")
+            row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
+        else:
+            lu = lu or m.read_level_units(project, r.level)
+            if unit_id not in lu.names:
+                raise IngestError(f"no unit {unit_id!r} at level {r.level} ({project.level_names.get(r.level, '')})")
+            row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
+        row["decided"], row["by"] = _now(), author(project.folder)
+        saved[hits[0]] = row
+        out.append(row)
     write_matches(project, key, list(saved.values()))
-    return row, sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous"))
+    return out, sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous"))
 
 
 def set_names(project: proj.Project, key: str, *, title: str | None = None,

@@ -93,6 +93,9 @@ def test_match_verdicts_import_and_layer(setup):
     bad = c.put("/api/datasets/pop/verdicts", headers=W,
                 json={"verdicts": [{"source_key": "xx2f", "unit_id": "XX9z"}]})
     assert bad.status_code == 400 and "no unit 'XX9z'" in bad.json()["detail"]
+    bad = c.put("/api/datasets/pop/verdicts", headers=W, json={"verdicts": [
+        {"source_key": "xx2f", "unit_id": None}, {"source_key": "xx2f", "unit_id": "XX9z"}]})
+    assert bad.status_code == 400 and rc.read_matches(p, "pop")[("xx2f", "")]["how"] == "confirmed"   # all or none
 
     r = c.post("/api/datasets/pop/import", headers=W)
     assert r.status_code == 200 and not r.json()["failed"] and r.json()["layer"]

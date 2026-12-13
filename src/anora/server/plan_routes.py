@@ -34,12 +34,15 @@ from starlette.middleware import Middleware
 from anora import project as anora_project
 from anora.analysis import jobs as jb
 from anora.analysis import prereg as pr
-from anora.analysis.log import parse_id, read_log
+from anora.analysis.log import LOG, parse_id, read_log
 from anora.paper import prereg_report
+from anora.workbench.variables import blinded_with_code
 
 MEDIA = {"md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "osf": "text/markdown; charset=utf-8",
          "json": "application/json"}
 BLIND_LIMIT = 1_000_000          # a test's body is a few kB; while blinding is on, a larger one is refused
+# The second part of every path why() can refuse: any other request passes without reading plan.toml or the log.
+GUARDED = {"layers", "datasets", "explore", "lisa", "power", "paper", "analyses"}
 
 
 class Blind:
@@ -48,10 +51,30 @@ class Blind:
     def __init__(self, app, root: Path):
         """Wrap the ASGI app for the project at root."""
         self.app, self.root = app, root
+        self._seen = None        # (plan.toml's and the log's mtime and size, the outcomes the plan blinds then)
+
+    def blinded(self) -> set:
+        """pr.state(root)["blinded"], reading plan.toml and the log again only when one of them changed."""
+        try:
+            ps = (self.root / pr.PLAN).stat()
+        except FileNotFoundError:
+            return set()                                   # no plan, nothing blinded
+        log = self.root / LOG
+        ls = log.stat() if log.is_file() else None
+        key = (ps.st_mtime_ns, ps.st_size, ls and (ls.st_mtime_ns, ls.st_size))
+        if self._seen is None or self._seen[0] != key:
+            plan = pr.read_plan(self.root)
+            # As pr.state: the planned outcomes while blind = true, until the seal (the log's seal line).
+            self._seen = (key, set(pr.outcomes(plan)) if plan and plan["blind"] and not pr._events(self.root) else set())
+        out = self._seen[1]
+        # Not cached: a code file's text, which blinds the variables it makes, changes neither file.
+        return blinded_with_code(self.root, out) if out else set()
 
     def why(self, method: str, parts: list[str], body, query: dict | None = None) -> str | None:
         """The 403 message when the request would show a planned outcome while blinding is on, else None."""
-        blinded = set(pr.state(self.root)["blinded"])  # empty once sealed or when blind = false
+        if body is None and (len(parts) < 2 or parts[1] not in GUARDED):
+            return None
+        blinded = self.blinded()  # empty once sealed or when blind = false
         if not blinded:
             return None
         msg = ("outcome blinding is on until the plan is sealed: {} is a planned outcome (the plan's blind = true; "
@@ -139,7 +162,7 @@ class Blind:
         unread = posted and not chunks           # too large (or no length) to read: cannot be checked
         try:
             query = dict(parse_qsl(scope.get("query_string", b"").decode("latin-1")))
-            if unread and await run_in_threadpool(lambda: bool(pr.state(self.root)["blinded"])):
+            if unread and await run_in_threadpool(lambda: bool(self.blinded())):
                 why = (f"outcome blinding is on until the plan is sealed, and a body over {BLIND_LIMIT:,} bytes "
                        "cannot be checked for a planned outcome; send fewer specifications at a time")
             else:

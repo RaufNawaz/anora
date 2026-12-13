@@ -579,12 +579,9 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
                                                   for v in items):
             raise HTTPException(400, detail="verdicts must be a list of {source_key, source_parent, unit_id} "
                                             "(unit_id null rejects the key)")
-        left = None      # the unresolved count after the last verdict is the one reported
-        for v in items:
-            unit = v["unit_id"]
-            parent = v.get("source_parent")
-            _, left = guarded(rc.set_verdict, p, key, str(v["source_key"]),
-                              None if unit is None else str(unit), None if parent is None else str(parent))
+        _, left = guarded(rc.set_verdicts, p, key, [
+            (str(v["source_key"]), None if v["unit_id"] is None else str(v["unit_id"]),
+             None if v.get("source_parent") is None else str(v["source_parent"])) for v in items])
         return JSONResponse(jsonable_encoder({"rows": list(rc.read_matches(p, key).values()), "unresolved": left}))
 
     @app.put("/api/datasets/{key}/names")
@@ -739,10 +736,22 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
             raise HTTPException(404, detail=f"no job {job_id!r} (jobs are kept until the server stops)")
         return JSONResponse(jsonable_encoder(jb._plain(j)))
 
+    def stats_of(*paths) -> tuple:
+        """(name, size, mtime) of each file that exists: what a cached answer was made from."""
+        return tuple((p.name, s.st_size, s.st_mtime_ns) for p in paths if p.is_file() and (s := p.stat()))
+
+    listed: list = [None]        # GET /api/analyses: (what it was made from, its tagged body)
+
     @app.get("/api/analyses")
     def analyses(request: Request):
         """The log for the Log view, each entry annotated, with the chain's state."""
         ctx, codebook = context()
+        # The log (tests, events, rounds), the plan, the data and the saved runs: unchanged, the same answer, without
+        # verifying the chain and annotating every test again.
+        made_from = (stats_of(proj.folder / LOG, proj.folder / prereg.PLAN), jb._signature(proj.folder),
+                     stats_of(*sorted((proj.folder / jb.RUNS).glob("*.json"))))
+        if listed[0] is not None and listed[0][0] == made_from:
+            return tagged_response(request, listed[0][1], "application/json")
         log = read_log(proj.folder)
         b = bh(log)      # over the whole log, hidden tests included, so hiding cannot lower a p
         views = [jb.entry_view(proj.folder, ctx, codebook, e, b["adjusted"]) for e in log]
@@ -750,7 +759,8 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         rounds.annotate(proj.folder, views)          # round: the referee round a test was run in, or None
         body = {"entries": views, "m": b["m"], "runs": b["runs"], "hidden": b["hidden"], "n": len(log),
                 "chain": chain_state(proj.folder / LOG)}
-        return tagged_response(request, _tagged(_json_bytes(jb._plain(body))), "application/json")
+        listed[0] = made_from, _tagged(_json_bytes(jb._plain(body)))
+        return tagged_response(request, listed[0][1], "application/json")
 
     @app.post("/api/analyses/{id_}/hide")
     def hide(id_: str, body: Annotated[dict | None, Body()] = None):
