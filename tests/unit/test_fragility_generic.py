@@ -77,3 +77,38 @@ def test_viewer_rule_without_lahore_drops_nothing(project):
     ctx.tables["province"] = ctx.tables[sp.TOP_KEY]
     ctx.tables["district"] = ctx.tables[sp.FINE_KEY]
     assert _frag(ctx)["lahore"] is None
+
+
+def test_placebo_kernel_family_capped(project, monkeypatch):
+    """Over KERNEL_MAX sample units the placebo leaves out the Gaussian-kernel family (its n x n matrices), as for
+    hexagons: bw and pK None, p the neighbour family's, and kernel says why (flags turns it into a note)."""
+    from anora.stats import robust
+    ctx = project_context_for(project[0])
+    got = run_spec(ctx, sp.spec(), sp.FINE_KEY, True)["terms"][1]["placebo"]
+    assert got["pK"] is not None and got["bw"] is not None and "kernel" not in got
+    monkeypatch.setattr(robust, "KERNEL_MAX", 10)
+    got = run_spec(ctx, sp.spec(), sp.FINE_KEY, True)["terms"][1]["placebo"]
+    assert got["pK"] is None and got["bw"] is None and got["p"] == got["pN"]
+    assert got["kernel"] == "skipped: over 10 units"
+
+
+def test_refit_without_the_province_of_the_base_group():
+    """District fixed effects, and the province dropped holds the base district: the dummies left sum to 1, as the
+    constant does. The refit made another district the base; it returned None (cannot be fitted)."""
+    import types
+
+    from anora.stats.models import fit_ols
+    from anora.stats.robust import refit
+    rng = np.random.default_rng(0)
+    n, G = 300, 10
+    g = rng.integers(0, G, n)
+    x = rng.normal(size=n)
+    y = x + rng.normal(size=n) + 0.1 * g
+    X = [np.ones(n), x] + [(g == j).astype(float) for j in range(1, G)]
+    d = {"n": n, "k": len(X), "X": X, "y": y, "nFe": G - 1, "off": None, "cl": None}
+    ctx = types.SimpleNamespace(min_df=2)
+    for prov in (0, 1):                                # districts 0-4 in province 0 (district 0 the base), 5-9 in 1
+        keep = g // 5 != prov
+        r = refit(ctx, d, keep, False, False)
+        live = [c[keep] for c in X[:2]] + [c[keep] for c in X[2:] if c[keep].any()][prov == 0:]
+        assert r["b"][:2] == pytest.approx(fit_ols(live, y[keep], int(keep.sum()))["beta"][:2], rel=1e-10)

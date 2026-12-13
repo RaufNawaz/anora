@@ -131,10 +131,18 @@ def flags(entry: dict, ctx=None, codebook: dict | None = None) -> list[dict]:
                     f"The residuals are spatially clustered (Moran's I {fn(M['I'], 2)}, {peq(M['p'])}): the {lab} p "
                     "understates the uncertainty; read the Conley ones.")
             pl = t.get("placebo")
+            if pl and pl.get("kernel"):
+                add("placebo_no_kernel", NOTE,
+                    f"The placebo's kernel family was left out ({pl['kernel']}), so the placebo p is the neighbour "
+                    "family's alone, the less conservative of the two.")
             if pl and pl.get("capped"):
+                # No kernel family (hexagons, or over the kernel's cap): nothing covers wider correlation.
                 add("placebo_capped", NOTE,
-                    "This variable is smoother than the smoothest placebo noise the page draws for hexagons, so the "
-                    "placebo p may be too small; test it at a polygon level as well." if u == "hex" else
+                    ("This variable is smoother than the smoothest placebo noise the page draws for hexagons, so the "
+                     "placebo p may be too small; test it at a polygon level as well." if u == "hex" else
+                     "This variable is smoother than the smoothest neighbour-smoothed noise, and there is no kernel "
+                     "placebo here, so the placebo p may be too small; test it at a coarser level as well.")
+                    if pl.get("bw") is None else
                     "This variable is smoother than the smoothest neighbour-smoothed noise; the kernel placebo covers "
                     "wider correlation.")
             if any(p is None for p in pK):

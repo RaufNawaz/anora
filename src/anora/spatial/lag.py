@@ -22,13 +22,14 @@ from scipy.optimize import minimize_scalar
 from scipy.stats import chi2, norm
 
 from anora.spatial.lmtests import _check_fit, _lag, _row_std
+from anora.stats.mle import lstsq, rank
 
 
 def _full_rank(A, m: int) -> bool:
     """Whether the cross-product A (Zh'Zh) has rank m once scaled to a unit diagonal: blind to the variables' units
     (a population in the 1e7s fits) while still refusing a nearly collinear design, whose inverse would be noise."""
     dz = np.sqrt(np.diag(A))
-    return bool((dz > 0).all()) and np.linalg.matrix_rank(A / np.outer(dz, dz)) >= m
+    return bool((dz > 0).all()) and rank(A / np.outer(dz, dz)) >= m
 
 
 def gm_lag(y, X, nb: list[list[int]], robust: bool = False, coords=None, cuts=()) -> dict:
@@ -47,9 +48,9 @@ def gm_lag(y, X, nb: list[list[int]], robust: bool = False, coords=None, cuts=()
     WX = np.column_stack([_lag(W, X[:, j]) for j in range(1, k)]) if k > 1 else np.empty((n, 0))
     H = np.column_stack([X, WX])
     Z = np.column_stack([X, Wy])
-    if np.linalg.matrix_rank(H) <= np.linalg.matrix_rank(X):
+    if rank(H) <= rank(X):
         raise ValueError("the neighbours' averages of the regressors add nothing to them, so W y is not identified")
-    Zh = H @ np.linalg.lstsq(H, Z, rcond=None)[0]           # Z projected on the instruments
+    Zh = H @ lstsq(H, Z)                    # Z projected on the instruments
     A = Zh.T @ Zh
     if not _full_rank(A, k + 1):
         raise ValueError("the instrumented regressors are collinear")
@@ -130,12 +131,12 @@ def gm_sac(y, X, nb: list[list[int]], robust: bool = False) -> dict:
     W = _row_std(nb, n)
     Wy = _lag(W, y)
     H = np.column_stack([X, *(_lag(W, X[:, j]) for j in range(1, k))])
-    if np.linalg.matrix_rank(H) <= np.linalg.matrix_rank(X):
+    if rank(H) <= rank(X):
         raise ValueError("the neighbours' averages of the regressors add nothing to them, so W y is not identified")
 
     def tsls(yv, Z):
         """2SLS of yv on Z with instruments H: (coefficients, (Z'P Z)^-1), P the projection on H."""
-        Zh = H @ np.linalg.lstsq(H, Z, rcond=None)[0]
+        Zh = H @ lstsq(H, Z)
         A = Zh.T @ Zh
         if not _full_rank(A, k + 1):
             raise ValueError("the instrumented regressors are collinear")
@@ -175,10 +176,10 @@ def gm_error(y, X, nb: list[list[int]], D=None) -> dict:
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial error process")
     _check_fit(y, XR)
     W = _row_std(nb, n)
-    lam = _gm_lambda(W, y - XR @ np.linalg.lstsq(XR, y, rcond=None)[0])
+    lam = _gm_lambda(W, y - XR @ lstsq(XR, y))
     xs = _by(X - lam * np.column_stack([_lag(W, X[:, j]) for j in range(X.shape[1])]), D)
     ys = y - lam * _lag(W, y)
-    if np.linalg.matrix_rank(xs) < k:
+    if rank(xs) < k:
         raise ValueError("the filtered regressors are collinear")
     xtxi = np.linalg.inv(xs.T @ xs)
     b = xtxi @ xs.T @ ys
@@ -330,13 +331,13 @@ def gm_error_het(y, X, nb: list[list[int]], D=None) -> dict:
     _check_fit(y, X)
     r, c, w = _row_std(nb, n)
     W = _sp.csr_matrix((w, (r, c)), shape=(n, n))
-    u = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+    u = y - X @ lstsq(X, y)
     A1, G, g = _het_parts(W, u)
     lam1 = _het_lambda(G, g)
     Xs, ys = _by(X0 - lam1 * (W @ X0), D), y - lam1 * (W @ y)
-    if np.linalg.matrix_rank(Xs) < k:
+    if rank(Xs) < k:
         raise ValueError("the filtered regressors are collinear")
-    b = np.linalg.lstsq(Xs, ys, rcond=None)[0]
+    b = lstsq(Xs, ys)
     u = y - X @ b
     _, G, g = _het_parts(W, u)
     psi = _het_psi(W, A1, (u - lam1 * (W @ u)) ** 2)
@@ -379,7 +380,7 @@ def gm_lag_regimes(y, X, nb: list[list[int]], regimes, robust: bool = False) -> 
     WX = np.column_stack([_lag(W, X[:, j]) for j in range(1, k)]) if k > 1 else np.empty((n, 0))
     H = np.column_stack([XR, _by(WX, D)])
     Z = np.column_stack([XR, _lag(W, y)])
-    Zh = H @ np.linalg.lstsq(H, Z, rcond=None)[0]
+    Zh = H @ lstsq(H, Z)
     A = Zh.T @ Zh
     if not _full_rank(A, R * k + 1):
         raise ValueError("the neighbours' averages of the regressors add nothing to them, so W y is not identified")
@@ -412,7 +413,7 @@ def _regime_frame(X, regimes):
         raise ValueError(f"regime {labels[r]} has {n_by[r]} units: too few to fit its own {k} coefficients")
     D = np.eye(R)[g]                                   # n x R regime indicators
     XR = _by(X, D)
-    if np.linalg.matrix_rank(XR) < R * k:
+    if rank(XR) < R * k:
         raise ValueError("in a regime a variable does not vary, or is a combination of the others")
     return labels, n_by, D, XR
 

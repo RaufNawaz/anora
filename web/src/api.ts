@@ -506,7 +506,7 @@ export interface Spec {
   se: string; fe: string | null; exposure: string | null; weights: "contig" | "knn" | "h3"; k: number;
   perms: number; mperms: number; seed: number; places: null; composite: null;
 }
-export interface Placebo { p: Num; pN: Num; pK: Num; R: number; Ix: Num; bw: Num; capped?: boolean }
+export interface Placebo { p: Num; pN: Num; pK: Num; R: number; Ix: Num; bw: Num; capped?: boolean; kernel?: string }
 export interface Term {
   key: string | null; tf: string; role: "const" | "x" | "c"; sign?: string; b: Num; seR: Num; seC: Num; pR: Num; pC: Num;
   seK: Num[]; pK: Num[]; placebo: Placebo | null; pH: Num; loR: Num; hiR: Num; loC: Num; hiC: Num;

@@ -17,8 +17,9 @@ from anora.stats.corr import pct_ranks
 
 
 def _ok(v) -> bool:
-    """The viewer's ok(v): not null and not NaN (0 is a value)."""
-    return v is not None and not (isinstance(v, float) and math.isnan(v))
+    """The viewer's ok(v): not null and not NaN (0 is a value), nor infinite: the viewer lets ±Infinity through,
+    and a design with one reads as nearly collinear."""
+    return v is not None and not (isinstance(v, float) and not math.isfinite(v))
 
 
 def _truthy(v) -> bool:

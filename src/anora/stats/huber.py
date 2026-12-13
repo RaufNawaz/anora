@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.stats import norm
 
-from anora.stats.mle import full_rank
+from anora.stats.mle import full_rank, lstsq
 
 TUNE = 1.345
 MAX_ITER = 1000
@@ -52,11 +52,11 @@ def fit_huber(X, y, t: float = TUNE, groups=None) -> dict:
         given."""
         if groups is None:
             sw = np.sqrt(w)
-            b = np.linalg.lstsq(X * sw[:, None], y * sw, rcond=None)[0]
+            b = lstsq(X * sw[:, None], y * sw)
             return b, y - X @ b
         Xd, yd = _demean(X, g, G, w), _demean(y[:, None], g, G, w)[:, 0]
         sw = np.sqrt(w)
-        b = np.linalg.lstsq(Xd * sw[:, None], yd * sw, rcond=None)[0]
+        b = lstsq(Xd * sw[:, None], yd * sw)
         return b, yd - Xd @ b                          # the full fit's residuals: the group means fit exactly
 
     Xc = X if groups is None else _demean(X, g, G, np.ones(n))

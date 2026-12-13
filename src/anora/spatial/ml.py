@@ -16,6 +16,7 @@ from scipy.optimize import minimize_scalar
 from scipy.stats import norm
 
 from anora.spatial.lmtests import _check_fit, _lag, _row_std
+from anora.stats.mle import full_rank, lstsq
 
 ML_MAX = 3000
 
@@ -44,7 +45,7 @@ def _setup(y, X, nb):
         raise ValueError(f"{n:,} units: maximum likelihood here is for at most {ML_MAX:,} (it inverts an n x n matrix)")
     if not any(nb):
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial process")
-    if np.linalg.matrix_rank(X) < X.shape[1]:
+    if not full_rank(X):
         raise ValueError("the columns are collinear")
     _check_fit(y, X)
     W = _dense(nb, n)
@@ -93,8 +94,8 @@ def ml_lag(y, X, nb) -> dict:
     y, X, n, W, ev = _setup(y, X, nb)
     k = X.shape[1]
     Wy = _lag(_row_std(nb, n), y)
-    b0 = np.linalg.lstsq(X, y, rcond=None)[0]
-    b1 = np.linalg.lstsq(X, Wy, rcond=None)[0]
+    b0 = lstsq(X, y)
+    b1 = lstsq(X, Wy)
     e0, e1 = y - X @ b0, Wy - X @ b1
 
     def nll(rho):
@@ -134,7 +135,7 @@ def ml_error(y, X, nb) -> dict:
     def filtered(lam):
         """The coefficients, residuals and filtered X of the regression filtered by (I - lam W)."""
         ys, xs = y - lam * Wy, X - lam * WX
-        b = np.linalg.lstsq(xs, ys, rcond=None)[0]
+        b = lstsq(xs, ys)
         e = ys - xs @ b
         return b, e, xs
 
@@ -175,7 +176,7 @@ def ml_sac(y, X, nb) -> dict:
         """The coefficients, residuals and filtered X at (rho, lam)."""
         ys = y - (rho + lam) * Wy + rho * lam * WWy
         xs = X - lam * WX
-        b = np.linalg.lstsq(xs, ys, rcond=None)[0]
+        b = lstsq(xs, ys)
         return b, ys - xs @ b, xs
 
     def nll(pr):

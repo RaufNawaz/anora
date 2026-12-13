@@ -11,12 +11,14 @@ import math
 
 import numpy as np
 
+from anora.stats.mle import lstsq
+
 MAX_NAMED = 12                   # 2^12 = 4,096 least-squares fits
 
 
 def _r2(y, M) -> float:
     """The R² of y regressed on M."""
-    e = y - M @ np.linalg.lstsq(M, y, rcond=None)[0]
+    e = y - M @ lstsq(M, y)
     yc = y - y.mean()
     return 1.0 - float(e @ e) / float(yc @ yc)
 

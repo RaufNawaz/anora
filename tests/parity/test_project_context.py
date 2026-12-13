@@ -22,6 +22,7 @@ import pandas as pd
 import pytest
 import shapely
 from shapely.geometry import shape
+from test_robust import check_rebased
 from test_run import _judge
 
 from anora.analysis.context import project_context
@@ -236,7 +237,9 @@ def test_run_spec(ctx, name):
     # The one exclusion: the generic "drop" row replaces the viewer's Lahore row.
     drop = got["frag"].pop("drop")
     want["frag"] = {k: v for k, v in want["frag"].items() if k != "lahore"}
-    _judge(got, want, [name])
+    rebased = []
+    _judge(got, want, [name], rebased=rebased)
+    check_rebased(name, got["frag"]["lopo"], rebased)   # the fits where the viewer recorded None
     h = g["hidden"]
     assert [int(i) for i in hidden["idx"]] == h["idx"]
     assert "skipped" in drop or (drop["nDrop"] > 0 and drop["level"] in ("province", "district")), drop

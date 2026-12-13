@@ -977,6 +977,14 @@ def test_flags_on_crafted_entries(base):
     t["moran"] = {"I": 0.4, "EI": -0.03, "p": 0.001, "w": "contiguity"}
     got = {f["key"]: f["text"] for f in fl.flags(t, ctx)}
     assert list(got) == ["independent_only", "moran", "placebo_capped", "conley_not_pd"]
+    # The kernel family ran (bw set): it covers wider correlation. Left out over the cap: a note, and no such claim.
+    t["terms"][1]["placebo"].update(bw=100)
+    assert fl.flags(t, ctx)[2]["text"].endswith("the kernel placebo covers wider correlation.")
+    t["terms"][1]["placebo"].update(bw=None, kernel="skipped: over 3,000 units")
+    got = {f["key"]: f["text"] for f in fl.flags(t, ctx)}
+    assert got["placebo_no_kernel"] == ("The placebo's kernel family was left out (skipped: over 3,000 units), so the "
+                                        "placebo p is the neighbour family's alone, the less conservative of the two.")
+    assert "there is no kernel placebo here" in got["placebo_capped"]
     assert got["moran"] == ("The residuals are spatially clustered (Moran's I 0.40, p = 0.0010): the robust (HC1) p "
                             "understates the uncertainty; read the Conley ones.")
     # Native support coarser than the unit, a modelled estimate, few distinct values.

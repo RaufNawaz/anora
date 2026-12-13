@@ -87,6 +87,20 @@ def test_cluster_and_fixed_effects_by_long_level_names(root):
         f"Not available at {sp.FINE} level: standard errors clustered by {sp.FINE}.")
 
 
+def test_an_infinite_value_is_missing(root):
+    """A control of inf (a ratio over 0) leaves the unit out, as NaN does; it entered the design, which then read as
+    nearly collinear. Ranks skip it too."""
+    from anora.stats.corr import rank_of
+    from anora.stats.design import cj_data
+    ctx = project_context_for(root)
+    n = cj_data(ctx, sp.spec(), sp.FINE_KEY)["n"]
+    lights = ctx.tables[sp.FINE_KEY].columns["lights"]
+    lights[0] = math.inf
+    d = cj_data(ctx, sp.spec(), sp.FINE_KEY)
+    assert "error" not in d and d["n"] == n - 1
+    assert rank_of(lights, 0) is None and rank_of([1.0, -math.inf, 2.0], 2)["n"] == 2
+
+
 def test_knn_uses_the_mean_latitude(root):
     ctx = project_context_for(root)
     # Three points near 60 degrees north: B is 1.6 degrees east of A, C 1 degree north.

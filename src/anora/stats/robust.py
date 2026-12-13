@@ -25,6 +25,9 @@ from anora.stats.rng import mulberry32
 
 MAX_PASSES = 16  # the most neighbour-smoothing passes the placebo tries (the viewer's cap)
 BWS = [25, 50, 100, 150, 250, 400, 600]  # Gaussian-kernel bandwidths in km, the viewer's grid
+# The most sample units for the kernel family: its dense n x n matrices (several at once, each draw O(n²)) would
+# take gigabytes and minutes beyond it (the viewer has no cap; its levels below the hexagons are smaller).
+KERNEL_MAX = 3000
 
 
 def _f64(c) -> np.ndarray:
@@ -72,6 +75,10 @@ def refit(ctx: Context, d: dict, keep, pois: bool, cls: bool):
         # A fixed-effect dummy whose group was dropped entirely is all zero: leave it out.
         if j < n_named or bool(np.any(col != 0)):
             X.append(col)
+    # The base group dropped entirely: the dummies left sum to 1, as the constant does, so one becomes the base
+    # (anora.analysis.more._live_fe's rule).
+    if len(X) > n_named and np.isclose(np.sum(X[n_named:], axis=0), 1).all():
+        del X[n_named]
     y = _f64(d["y"])[ixa]
     off = _f64(d["off"])[ixa] if d.get("off") is not None else None
     cl = np.asarray(d["cl"])[ixa].astype(np.int32) if d.get("cl") is not None else None
@@ -329,11 +336,13 @@ def _ols_t(X0: list, j: int, y, n: int, cl, cls: bool):
 
 
 def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls: bool) -> list[dict]:
-    """One entry per explanatory variable: {passes, bw, Ix, Inoise, R, pN, pK, p, capped}.
+    """One entry per explanatory variable: {passes, bw, Ix, Inoise, R, pN, pK, p, capped}, and kernel (why the
+    kernel family was left out) over KERNEL_MAX units.
 
     After Kelly (2019): each explanatory variable in turn is replaced by spatially smooth noise
-    matched to its Moran's I (neighbour passes; and, except for hexagons, a Gaussian kernel), the
-    regression refitted, and p = (1 + #{|t*| >= |t|}) / (1 + R), the larger of the two families.
+    matched to its Moran's I (neighbour passes; and, except for hexagons or over KERNEL_MAX units, a
+    Gaussian kernel), the regression refitted, and p = (1 + #{|t*| >= |t|}) / (1 + R), the larger of
+    the two families.
     """
     # Noise is drawn and smoothed over every unit at level u (allnb), then read off at the sample (nb).
     allnb = ctx.geometry[u].contiguity
@@ -383,9 +392,10 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
                 z = smooth(z)
             curve[s] += moran_i(z[idx]) / 12
 
-    # Kernel family (not for hexagons): the kernel matrix for one bandwidth, row-normalised.
-    kernel_ok = u != "hex"
+    # Kernel family (not for hexagons, nor over KERNEL_MAX units): the kernel matrix for one bandwidth,
+    # row-normalised.
     n = d["n"]
+    kernel_ok = u != "hex" and n <= KERNEL_MAX
     km = ctx.km
     if kernel_ok:
         cen = ctx.geometry[u].centroids
@@ -483,4 +493,6 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
                 "capped": passes == MAX_PASSES and Ix > curve[MAX_PASSES],
             }
         )
+        if u != "hex" and not kernel_ok:              # only then: the viewer's entries keep their keys
+            out[-1]["kernel"] = f"skipped: over {KERNEL_MAX:,} units"
     return out

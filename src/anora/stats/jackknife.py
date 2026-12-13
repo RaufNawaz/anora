@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from anora.stats.mle import lstsq
+
 MAX_WORK = 4e10                                        # G n k^2 flops of refits at most
 
 
@@ -93,6 +95,6 @@ def jackknife(X, y, cl=None) -> dict:
     bm = np.empty((G, k))
     for g in range(G):
         keep = gi != g
-        bm[g] = np.linalg.lstsq(X[keep], y[keep], rcond=None)[0]
+        bm[g] = lstsq(X[keep], y[keep])
     D = bm - b
     return {"V": D.T @ D * (G - 1) / G, "df": G - 1, "G": G, "b": b, "b_minus": bm, "labels": labels}

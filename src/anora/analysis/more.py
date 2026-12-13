@@ -65,6 +65,7 @@ from anora.stats.hurdle import fit_truncated_poisson
 from anora.stats.iv import fit_2sls
 from anora.stats.jackknife import jackknife, jackknife_poisson
 from anora.stats.logit import fit_cloglog, fit_logit, fit_probit
+from anora.stats.mle import full_rank, lstsq, xtx_pinv
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
 from anora.stats.ordered import brant, fit_ordered
@@ -76,7 +77,7 @@ from anora.stats.run import bh, head_p, hyp_key, valid_spec
 from anora.stats.sensitivity import bound, robustness
 from anora.stats.spline import knots_for, rcs_terms
 from anora.stats.tobit import fit_tobit
-from anora.stats.wildboot import wild_cluster_ci, wild_cluster_p
+from anora.stats.wildboot import wild_cluster_ci
 from anora.stats.zeroinfl import fit_zip
 
 CURVES = Path("analyses") / "curves"     # <id>.json: the last curve drawn for a test
@@ -643,9 +644,9 @@ def _block(X, y, gi, G) -> tuple[float | None, float, list[float]]:
     for g in range(G):
         test = gi == g
         tr = ~test
-        if np.linalg.matrix_rank(X[tr]) < X.shape[1]:
+        if not full_rank(X[tr]):
             raise ValueError("without one of the groups the test's columns are collinear")
-        pred[test] = X[test] @ np.linalg.lstsq(X[tr], y[tr], rcond=None)[0]
+        pred[test] = X[test] @ lstsq(X[tr], y[tr])
     m = gi >= 0
     r = y[m] - pred[m]
     sst = float(np.sum((y[m] - y[m].mean()) ** 2))
@@ -730,9 +731,9 @@ def dispersion_of(ctx: Context, e: dict) -> dict:
 def _classical(X, y):
     """OLS coefficients, classical standard errors and residual df."""
     n, k = X.shape
-    b, *_ = np.linalg.lstsq(X, y, rcond=None)
+    b = lstsq(X, y)
     e = y - X @ b
-    XtXi = np.linalg.pinv(X.T @ X)
+    XtXi = xtx_pinv(X)
     return b, np.sqrt(np.diag(XtXi) * float(e @ e) / (n - k)), n - k
 
 
@@ -888,11 +889,10 @@ def wildboot_of(ctx: Context, e: dict, x: int = 0, B: int = WILD_B, seed: int = 
         raise ValueError(f"the test has {len(s['x'])} explanatory variable(s); there is no number {x + 1}")
     d = _data(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
-    r = wild_cluster_p(X, d["y"], d["cl"], 1 + x, B, seed)
-    ci = wild_cluster_ci(X, d["y"], d["cl"], 1 + x, B, seed)
+    ci = wild_cluster_ci(X, d["y"], d["cl"], 1 + x, B, seed)   # its t and p are wild_cluster_p's, from one pass
     v = s["x"][x]
-    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "seed": seed, **r,
-            "lo": ci["lo"], "hi": ci["hi"]}
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "seed": seed,
+            **{k: ci[k] for k in ("t", "p", "B", "G", "enumerated", "lo", "hi")}}
 
 
 def permutation_of(ctx: Context, e: dict, x: int = 0, B: int = PERM_B, seed: int = 1, within: str | None = None) -> dict:
@@ -1420,8 +1420,8 @@ def jackknife_of(ctx: Context, e: dict) -> dict:
     else:
         r = jackknife(X, yv, cl)
     Vj, df = r["V"], r["df"]
-    c2 = cr2(X, yv, cl) if cl is not None and not pois else None
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    c2 = cr2(X, yv, cl, cols=range(1, len(terms) + 1)) if cl is not None and not pois else None
     rows = []
     for j, t in enumerate(terms, start=1):
         se = float(np.sqrt(max(Vj[j, j], 0.0)))
