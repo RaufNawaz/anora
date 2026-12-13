@@ -271,8 +271,7 @@ def _compute(project: proj.Project, key: str, meta: dict, gdf, targets) -> Cross
 
 def _write_rows(path: Path, rows: list[dict]) -> None:
     """Write rows as the tracked TSV: LF endings, floats to 12 significant digits so diffs stay stable."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
+    with proj.atomic_write(path) as tmp, tmp.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
         w.writerow(COLUMNS)
         for r in rows:
@@ -371,9 +370,7 @@ def add_bridged(project: proj.Project, path, *, key: str, crosswalk: str, key_co
     """Pin the table as dataset `key`, match its `key_column` to the old units of `crosswalk`
     (replaying saved verdicts), and bridge its `extensive` and `intensive` columns onto the
     frame's units. Raises IngestError for a bad argument or an unreadable file."""
-    check_key(key)
-    if key in rc.RESERVED_KEYS:
-        raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
+    rc.new_key(key)
     if by not in ("code", "name"):
         raise IngestError(f"by must be 'code' or 'name', not {by!r}")
     extensive, intensive = [str(c) for c in extensive], [str(c) for c in intensive]

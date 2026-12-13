@@ -20,6 +20,7 @@ import os
 import re
 from pathlib import Path, PurePosixPath
 
+from anora import project as proj
 from anora.workbench import EXT, Blinded, Conflict, NotFound, WorkbenchError, need_language
 
 TEXT = {".do", ".ado", ".r", ".py", ".md", ".tex", ".bib", ".txt", ".toml", ".tsv", ".csv", ".json", ".jsonl", ".yml",
@@ -155,8 +156,8 @@ def write(project_dir, rel: str, text: str, base_sha256: str | None = None) -> d
     if base_sha256 is not None and path.is_file() and sha256(path.read_bytes()) != base_sha256:
         raise Conflict(f"{rel} changed on disk since it was opened; open it again to see the change")
     data = text.encode("utf-8")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    with proj.atomic_write(path) as tmp:
+        tmp.write_bytes(data)
     return {"path": rel, "sha256": sha256(data)}
 
 

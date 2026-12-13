@@ -549,9 +549,9 @@ def any_failed(rows: list[dict]) -> bool:
 def write_checks(rows: list[dict], path) -> Path:
     """Write the rows as CSV (UTF-8, LF line endings) with columns check, measured, reference,
     result, detail ("" for a row without one)."""
+    from anora.project import atomic_write
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
+    with atomic_write(path) as tmp, tmp.open("w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=CSV_COLUMNS, lineterminator="\n")
         w.writeheader()
         for r in rows:

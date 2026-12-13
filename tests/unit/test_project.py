@@ -349,3 +349,33 @@ def test_study_area_label_is_read_as_written_and_never_invented():
           "level0_names": {"AAA": "Åland", "Z01": "Åland"}}
     assert proj._study_area_fields(sa, "test")["study_area_label"] == label
     assert proj._study_area_fields({"level0_included": ["AAA"]}, "test")["study_area_label"] == ""
+
+
+def test_atomic_write_keeps_the_old_file_when_the_write_fails(tmp_path):
+    target = tmp_path / "sub" / "a.txt"
+    proj.write_text(target, "old\n")
+    with pytest.raises(RuntimeError), proj.atomic_write(target) as tmp:
+        tmp.write_text("half", encoding="utf-8")
+        raise RuntimeError("crash mid-write")
+    assert target.read_text(encoding="utf-8") == "old\n"
+    proj.write_text(target, "new\n")
+    assert target.read_bytes() == b"new\n"
+    assert [p.name for p in target.parent.iterdir()] == ["a.txt"]    # no part file left behind
+
+
+def test_atomic_write_keeps_the_mode_and_writes_through_a_link(tmp_path):
+    import os
+    import stat
+    script = tmp_path / "run.sh"
+    proj.write_text(script, "echo 1\n")
+    script.chmod(0o755)
+    before = stat.S_IMODE(script.stat().st_mode)
+    proj.write_text(script, "echo 2\n")
+    assert stat.S_IMODE(script.stat().st_mode) == before                # an executable stays executable
+    link = tmp_path / "link.sh"
+    try:
+        os.symlink(script, link)
+    except OSError:
+        pytest.skip("this system does not let a test make a symbolic link")
+    proj.write_text(link, "echo 3\n")
+    assert link.is_symlink() and script.read_text(encoding="utf-8") == "echo 3\n"

@@ -70,23 +70,25 @@ def made(project_dir) -> dict[str, list[str]]:
 
 def set_made(project_dir, rel: str, names) -> None:
     """Record the names the file rel made (or will make: add-to-main) on top of none or what it made before."""
-    m = made(project_dir)
-    m[rel] = sorted(set(names))
-    proj.write_text(Path(project_dir) / MADE, json.dumps(m, indent=1, sort_keys=True) + "\n")
+    with proj.WRITE:
+        m = made(project_dir)
+        m[rel] = sorted(set(names))
+        proj.write_text(Path(project_dir) / MADE, json.dumps(m, indent=1, sort_keys=True) + "\n")
 
 
 def moved(project_dir, src: str, dst: str) -> None:
     """A file renamed: its kept variables and its made names follow it."""
     from anora.ingest import recipe as rc
-    p = proj.load(project_dir)
-    for r in code_variables(project_dir).values():
-        if r.options.get("path") == src:
-            r.options["path"], r.file = dst, PurePosixPath(dst).name
-            rc.write_recipe(p, r)
-    m = made(project_dir)
-    if src in m:                        # src's made names are dst's now: a new file at src may make them again
-        m[dst] = m.pop(src)
-        proj.write_text(Path(project_dir) / MADE, json.dumps(m, indent=1, sort_keys=True) + "\n")
+    with proj.WRITE:
+        p = proj.load(project_dir)
+        for r in code_variables(project_dir).values():
+            if r.options.get("path") == src:
+                r.options["path"], r.file = dst, PurePosixPath(dst).name
+                rc.write_recipe(p, r)
+        m = made(project_dir)
+        if src in m:                        # src's made names are dst's now: a new file at src may make them again
+            m[dst] = m.pop(src)
+            proj.write_text(Path(project_dir) / MADE, json.dumps(m, indent=1, sort_keys=True) + "\n")
 
 
 def blinded_with_code(project_dir, blinded) -> set:
@@ -153,24 +155,25 @@ def _store(project_dir, run: dict, name: str, label: str | None, owner: str, lev
 
     from anora import graph
     from anora.ingest import recipe as rc
-    p = proj.load(project_dir)
-    key = dataset_key(name)
-    code = code_variables(project_dir)
-    old = code.get(name)
-    s = _values(project_dir, run, name).dropna()
-    number = old.options["number"] if old else 1 + max((r.options["number"] for r in code.values()), default=0)
-    cb = {**(old.columns[0] if old else {}), "label": label or (old.columns[0]["label"] if old else name),
-          "method": f"made by {owner}"}
-    # The level puts the layer on its level's table only (anora.analysis.context.load_layers).
-    opts = {"path": owner, "unit": run["unit"], "level": level, "number": number, "language": run["language"]}
-    lp = rc.layer_path(p, key)
-    lp.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame({"unit_id": pd.Series(list(s.index), dtype=object), name: s.to_numpy()}).to_parquet(lp, index=False)
-    rc.write_recipe(p, rc.Recipe(key=key, file=PurePosixPath(owner).name, sha256=run["sha256"], format=run["language"],
-                                 rows=len(s), level=None, key_column="", by="", kind="code",
-                                 options={k: v for k, v in opts.items() if v is not None},
-                                 columns=[rc.codebook_entry(name, cb)]))
-    graph.note_built(p, f"dataset:{key}")
+    with proj.WRITE:
+        p = proj.load(project_dir)
+        key = dataset_key(name)
+        code = code_variables(project_dir)
+        old = code.get(name)
+        s = _values(project_dir, run, name).dropna()
+        number = old.options["number"] if old else 1 + max((r.options["number"] for r in code.values()), default=0)
+        cb = {**(old.columns[0] if old else {}), "label": label or (old.columns[0]["label"] if old else name),
+              "method": f"made by {owner}"}
+        # The level puts the layer on its level's table only (anora.analysis.context.load_layers).
+        opts = {"path": owner, "unit": run["unit"], "level": level, "number": number, "language": run["language"]}
+        lp = rc.layer_path(p, key)
+        with proj.atomic_write(lp) as tmp:
+            pd.DataFrame({"unit_id": pd.Series(list(s.index), dtype=object), name: s.to_numpy()}).to_parquet(tmp, index=False)
+        rc.write_recipe(p, rc.Recipe(key=key, file=PurePosixPath(owner).name, sha256=run["sha256"], format=run["language"],
+                                     rows=len(s), level=None, key_column="", by="", kind="code",
+                                     options={k: v for k, v in opts.items() if v is not None},
+                                     columns=[rc.codebook_entry(name, cb)]))
+        graph.note_built(p, f"dataset:{key}")
 
 
 def is_main(rel: str) -> bool:
@@ -186,6 +189,7 @@ def keep(project_dir, run: dict, picks: list[dict]) -> list[str]:
     new = {x["name"]: x for x in run.get("new") or []}
     refused = {x["name"]: x["why"] for x in run.get("refused") or []}
     todo = []
+    cased = {dataset_key(n): n for n in code_variables(project_dir)}
     for pk in picks:
         name, label = pk.get("name"), str(pk.get("label") or "").strip()
         if name in refused:
@@ -194,6 +198,9 @@ def keep(project_dir, run: dict, picks: list[dict]) -> list[str]:
             raise WorkbenchError(f"{name!r} is not a new variable of this run")
         if not label:
             raise WorkbenchError(f"{name}: give it a label to keep it")
+        if cased.get(dataset_key(name), name) != name:     # one recipe per lower-cased name: it would be overwritten
+            raise Conflict(f"{name}: the variable {cased[dataset_key(name)]} differs from it only in case")
+        cased[dataset_key(name)] = name                    # a second pick differing only in case is refused too
         x = new[name]
         if x["exists"] and not x["same"] and not pk.get("replace"):
             raise Conflict(f"{name} exists with other values (made by {x['owner']}); keep it with replace to replace them")

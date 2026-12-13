@@ -169,6 +169,7 @@ def write_display(frame: Frame, frame_dir) -> list[tuple[Path, dict]]:
     Each file holds exactly the bytes `level_geojson` returns (compact UTF-8 JSON, no newline
     translation). Returns (path, the file's "anora" member) per level, coarsest first."""
     out_dir = Path(frame_dir) / DISPLAY_DIR
+    from anora.project import atomic_write
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob("level_*.geojson"):
         old.unlink()
@@ -176,10 +177,9 @@ def write_display(frame: Frame, frame_dir) -> list[tuple[Path, dict]]:
     for level in sorted(int(v) for v in frame.units["level"].unique()):
         path = display_path(frame_dir, level)
         body, info = level_display(frame, level)
-        # Write then rename, so the server never serves a half-written file.
-        tmp = path.with_name(path.name + ".part")
-        tmp.write_bytes(body)
-        tmp.replace(path)
+        # Atomic, so the server never serves a half-written file.
+        with atomic_write(path) as tmp:
+            tmp.write_bytes(body)
         written.append((path, info))
     return written
 

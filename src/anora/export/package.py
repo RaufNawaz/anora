@@ -804,10 +804,8 @@ def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False
     verify.write_manifest(out)                 # last: every other file's SHA-256
     if make_zip:
         zp = out.with_name(out.name + ".zip")
-        tmp = zp.with_name(zp.name + ".part")   # written then renamed: no half-written .zip is left behind
-        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-            for f in sorted(out.rglob("*")):
+        with proj.atomic_write(zp) as tmp, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(out.rglob("*")):       # no half-written .zip is left behind
                 if f.is_file():
                     z.write(f, (Path(out.name) / f.relative_to(out)).as_posix())
-        tmp.replace(zp)
     return out

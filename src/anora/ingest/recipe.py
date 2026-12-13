@@ -28,7 +28,6 @@ ever summed or averaged.
 from __future__ import annotations
 
 import csv
-import os
 import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
@@ -63,6 +62,7 @@ OPTIONAL_FIELDS = ("rate", "modelled", "method")
 KINDS = ("table", "points", "raster", "polygons", "bridged", "lines", "code")
 CODEBOOK_FIELDS = ("label", "unit", "direction", "count", "population", "year", "native_level", "caveat")
 RESERVED_KEYS = ("frame",)          # checks/frame.csv belongs to the frame
+CODE_PREFIX = "code-"               # the recipes of variables made by code (anora.workbench.variables)
 
 RECIPE_HEADER = (
     "# Anora dataset recipe: how this dataset is read and matched to the frame. Tracked in git;\n"
@@ -141,6 +141,18 @@ def codebook_entry(name: str, given: dict | None = None) -> dict:
                                             or not isinstance(out["native_level"], int)):
         raise IngestError(f"column {name!r}: native_level must be a level number, not {out['native_level']!r}")
     return out
+
+
+def new_key(key: str) -> str:
+    """The key of a dataset to import, unchanged; IngestError when it is malformed (check_key), reserved, or a
+    code-made variable's (an import would overwrite that recipe)."""
+    check_key(key)
+    if key in RESERVED_KEYS:
+        raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
+    if key.startswith(CODE_PREFIX):
+        raise IngestError(f"dataset key {key!r}: keys starting with {CODE_PREFIX!r} are kept for variables made by "
+                          f"code; choose another with --name")
+    return key
 
 
 def recipe_path(project: proj.Project, key: str) -> Path:
@@ -249,8 +261,7 @@ def read_matches(project: proj.Project, key: str) -> dict[tuple[str, str], dict]
 def write_matches(project: proj.Project, key: str, rows: list[dict]) -> Path:
     """Write matches/<key>.tsv sorted by key and parent, so a re-run gives the same bytes (clean diffs)."""
     path = matches_path(project, key)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
+    with proj.atomic_write(path) as tmp, tmp.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
         w.writerow(MATCH_COLUMNS)
         for r in sorted(rows, key=lambda r: (r["source_key"], r["source_parent"])):
@@ -377,10 +388,8 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
         lp.unlink(missing_ok=True)
         layer = None
     else:
-        lp.parent.mkdir(parents=True, exist_ok=True)
-        tmp = lp.with_name(lp.name + ".part")
-        out.to_parquet(tmp, index=False)
-        os.replace(tmp, lp)
+        with proj.atomic_write(lp) as tmp:
+            out.to_parquet(tmp, index=False)
         layer = lp
     write_checks(checks, checks_path(project, r.key))
     return ImportResult(recipe=r, rows=rows, checks=checks, layer=layer, left_out=left_out)
@@ -397,19 +406,20 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
                 sheet: str | None = None) -> ImportResult:
     """Read `path`, pin it as dataset `key`, match it at `level` (replaying the saved verdicts) and
     write the recipe, matches, checks and, when nothing FAILs, the layer. `sheet`: an Excel sheet
-    (None: the first).
+    (None: the recipe's sheet when the workbook is the one it was added from, else the first).
 
     `columns`: names, or dicts {"name": ..., codebook fields}; None takes every column other than the
     key and parent columns that holds at least one number (the others are reported as left out).
     Raises IngestError for a bad argument or an unreadable file; nothing is written then.
     """
-    check_key(key)
-    if key in RESERVED_KEYS:
-        raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
+    new_key(key)
     if by not in ("code", "name"):
         raise IngestError(f"by must be 'code' or 'name', not {by!r}")
     name = safe_filename(filename or Path(path).name)
     fmt = detect_format(name)
+    prev = read_recipe(project, key) if recipe_path(project, key).is_file() else None
+    if sheet is None and prev is not None and prev.sheet and fmt == "xlsx" and fetch.sha256_file(path) == prev.sha256:
+        sheet = prev.sheet          # the same workbook again: its sheet, not the first one, so its verdicts stand
     df = read_table(path, fmt, name, sheet)
     have = [str(c) for c in df.columns]
     for what, col in (("key", key_column), ("parent", parent_column)):
@@ -428,7 +438,6 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
         raise IngestError(f"{name}: no column other than the key holds a number; name the value columns with --columns")
     if any(c["name"] in (key_column, parent_column) for c in given):
         raise IngestError("a value column cannot also be the key or parent column")
-    prev = read_recipe(project, key) if recipe_path(project, key).is_file() else None
     old = {c["name"]: c for c in prev.columns} if prev else {}
     cols = [codebook_entry(c["name"], {**old.get(c["name"], {}), **{k: v for k, v in c.items() if v is not None}})
             for c in given]
@@ -479,34 +488,44 @@ def set_verdict(project: proj.Project, key: str, source_key: str, unit_id: str |
                 parent: str | None = None) -> tuple[dict, int]:
     """Record a person's verdict on one source row in matches/<key>.tsv: confirmed as `unit_id`, or
     rejected when `unit_id` is None. Returns (the row, how many rows are still unresolved)."""
+    rows, left = set_verdicts(project, key, [(source_key, unit_id, parent)])
+    return rows[0], left
+
+
+def set_verdicts(project: proj.Project, key: str, verdicts) -> tuple[list[dict], int]:
+    """set_verdict for each (source_key, unit_id, parent) in turn, matches/<key>.tsv read and written once; nothing
+    is written when one is refused. Returns (the rows, how many rows are still unresolved)."""
     r = read_recipe(project, key)
     saved = read_matches(project, key)
-    hits = [k for k in saved if k[0] == source_key and (parent is None or k[1] == parent)]
-    if not hits:
-        raise IngestError(f"dataset {key}: no source key {source_key!r}"
-                          + (f" with parent {parent!r}" if parent is not None else "")
-                          + f" in {project.relative(matches_path(project, key))}; `anora data add` lists the keys")
-    if len(hits) > 1:
-        raise IngestError(f"dataset {key}: {source_key!r} appears under {len(hits)} parents "
-                          f"({', '.join(repr(p) for _, p in hits)}); name one with --parent")
-    row = dict(saved[hits[0]])
-    if unit_id is None:
-        row.update(how="rejected", unit_id="", unit_name="")
-    elif r.kind == "bridged":
-        from anora.ingest.crosswalk import old_units
-        lu = old_units(project, r.options["crosswalk"])
-        if unit_id not in lu.names:
-            raise IngestError(f"no old unit {unit_id!r} in crosswalk {r.options['crosswalk']}")
-        row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
-    else:
-        lu = m.read_level_units(project, r.level)
-        if unit_id not in lu.names:
-            raise IngestError(f"no unit {unit_id!r} at level {r.level} ({project.level_names.get(r.level, '')})")
-        row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
-    row["decided"], row["by"] = _now(), author(project.folder)
-    saved[hits[0]] = row
+    lu, out = None, []
+    for source_key, unit_id, parent in verdicts:
+        hits = [k for k in saved if k[0] == source_key and (parent is None or k[1] == parent)]
+        if not hits:
+            raise IngestError(f"dataset {key}: no source key {source_key!r}"
+                              + (f" with parent {parent!r}" if parent is not None else "")
+                              + f" in {project.relative(matches_path(project, key))}; `anora data add` lists the keys")
+        if len(hits) > 1:
+            raise IngestError(f"dataset {key}: {source_key!r} appears under {len(hits)} parents "
+                              f"({', '.join(repr(p) for _, p in hits)}); name one with --parent")
+        row = dict(saved[hits[0]])
+        if unit_id is None:
+            row.update(how="rejected", unit_id="", unit_name="")
+        elif r.kind == "bridged":
+            from anora.ingest.crosswalk import old_units
+            lu = lu or old_units(project, r.options["crosswalk"])
+            if unit_id not in lu.names:
+                raise IngestError(f"no old unit {unit_id!r} in crosswalk {r.options['crosswalk']}")
+            row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
+        else:
+            lu = lu or m.read_level_units(project, r.level)
+            if unit_id not in lu.names:
+                raise IngestError(f"no unit {unit_id!r} at level {r.level} ({project.level_names.get(r.level, '')})")
+            row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
+        row["decided"], row["by"] = _now(), author(project.folder)
+        saved[hits[0]] = row
+        out.append(row)
     write_matches(project, key, list(saved.values()))
-    return row, sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous"))
+    return out, sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous"))
 
 
 def set_names(project: proj.Project, key: str, *, title: str | None = None,

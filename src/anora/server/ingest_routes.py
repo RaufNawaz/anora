@@ -28,7 +28,7 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
              kind's options}; points, rasters and polygons have no matching step, so this returns the
              import's checks directly:
                table     level, key_column, by ("code" | "name"), parent_column, columns
-                         (returns what /match returns: rows, unresolved, ...)
+                         (returns the match table: rows, unresolved, ...)
                points    lat, lon, urban_column, displacement ("none" | "dhs"), max_outside,
                          value_column, value_stat ("sum" | "mean")
                raster    stat ("mean" | "sum"), band, negatives_valid, weights_sha256 + weights_filename
@@ -42,6 +42,8 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
                          weighting the buffer share), layer
             -> {key, kind, rows ([] but for tables), unresolved, checks, failed, layer, left_out,
                 dropped, columns (the codebook rows: name, modelled, method, ...)}
+    POST /api/datasets/{key}/match
+            the page's match step: /add with kind "table" (the body's kind is ignored)
     GET  /api/datasets/{key}/layer/{column}?level=N | ?level=hex
             {id: value or null} for every unit at level N, or every hexagon; any kind of dataset
             (a table only at its own level).
@@ -55,7 +57,6 @@ import hashlib
 import os
 import shutil
 import tempfile
-import threading
 from functools import partial
 from pathlib import Path
 from typing import Annotated
@@ -102,8 +103,8 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
     # Imported here, not at the top: app.py imports this module, so a top-level import would be circular.
     from anora.server.app import _f, _json_bytes, etag_of, tagged_response
 
-    # One writer at a time among these routes (app.py's dataset routes hold a lock of their own).
-    write_lock = threading.Lock()
+    # One writer at a time: the lock app.py's dataset routes and the library's own writers hold too.
+    write_lock = anora_project.WRITE
 
     need_project = partial(project_or_404, proj)
 
@@ -169,11 +170,16 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         # Streamed to a part file beside its destination: os.replace is atomic, the body never in memory.
         fd, tmp = tempfile.mkstemp(dir=p.uploads_dir, suffix=".part")
         h, size = hashlib.sha256(), 0
+
+        def take(f, chunk: bytes) -> None:
+            """Hash and write one chunk (blocking work, so run off the event loop)."""
+            h.update(chunk)
+            f.write(chunk)
+
         try:
             with os.fdopen(fd, "wb") as f:
                 async for chunk in request.stream():
-                    h.update(chunk)
-                    f.write(chunk)
+                    await run_in_threadpool(take, f, chunk)
                     size += len(chunk)
             if size == 0:
                 raise HTTPException(400, detail="the upload is empty")
@@ -214,13 +220,8 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         name, digest = path.name, fetch.sha256_file(path)
         dest = p.uploads_dir / f"{digest}{path.suffix.lower()}"   # where /add and /match look for an upload
         if not dest.is_file():
-            fd, tmp = tempfile.mkstemp(dir=p.uploads_dir, suffix=".part")
-            os.close(fd)
-            try:
+            with anora_project.atomic_write(dest) as tmp:   # never a half-copied upload for /add to read
                 shutil.copyfile(path, tmp)
-                os.replace(tmp, dest)     # never a half-copied upload for /add to read
-            finally:
-                Path(tmp).unlink(missing_ok=True)
         try:
             described = describe_file(dest, name, body.get("sheet"))
         except FormatError as e:
@@ -270,12 +271,14 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         sheet = body.get("sheet")
         try:
             if kind == "table":
-                res = guarded(rc.add_dataset, p, path, key=key, level=int(body["level"]),
+                if not isinstance(body.get("columns"), list | None):
+                    raise TypeError("columns as a list")
+                job = partial(rc.add_dataset, p, path, key=key, level=int(body["level"]),
                               key_column=str(body["key_column"]), by=str(body.get("by", "name")),
                               parent_column=str(body.get("parent_column") or ""), columns=body.get("columns"),
                               filename=name, sheet=sheet)
             elif kind == "points":
-                res = guarded(points.add_points, p, path, key=key, lat=str(body["lat"]), lon=str(body["lon"]),
+                job = partial(points.add_points, p, path, key=key, lat=str(body["lat"]), lon=str(body["lon"]),
                               filename=name, sheet=sheet, urban_column=str(body.get("urban_column") or ""),
                               displacement=str(body.get("displacement") or "none"),
                               max_outside=int(body.get("max_outside") or 0),
@@ -283,31 +286,37 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
                               value_stat=str(body.get("value_stat") or "sum"))
             elif kind == "raster":
                 wname, wpath = second_file(body, "weights", old)
-                res = guarded(raster.add_raster, p, path, key=key, stat=str(body.get("stat") or "mean"),
+                job = partial(raster.add_raster, p, path, key=key, stat=str(body.get("stat") or "mean"),
                               band=int(body.get("band") or 1), weights=wpath, weights_filename=wname,
                               negatives_valid=bool(body.get("negatives_valid", False)), filename=name)
             elif kind == "bridged":
-                res = guarded(crosswalk.add_bridged, p, path, key=key, crosswalk=str(body["crosswalk"]),
+                job = partial(crosswalk.add_bridged, p, path, key=key, crosswalk=str(body["crosswalk"]),
                               key_column=str(body["key_column"]), by=str(body.get("by", "name")),
                               extensive=as_list(body.get("extensive"), "extensive"),
                               intensive=as_list(body.get("intensive"), "intensive"),
                               weights=str(body.get("weights") or "area"), filename=name, sheet=sheet)
             elif kind == "lines":
-                res = guarded(lines.add_lines, p, path, key=key,
+                job = partial(lines.add_lines, p, path, key=key,
                               measures=as_list(body.get("measures"), "measures") or None,
                               filter=str(body.get("filter") or ""), population=str(body.get("population") or ""),
                               layer=body.get("layer") or None, filename=name)
             else:
                 pname, ppath = second_file(body, "polygons", old)
-                res = guarded(interpolate.add_polygons, p, path, key=key, id_column=str(body["id_column"]),
+                job = partial(interpolate.add_polygons, p, path, key=key, id_column=str(body["id_column"]),
                               extensive=as_list(body.get("extensive"), "extensive"),
                               intensive=as_list(body.get("intensive"), "intensive"), polygons=ppath,
                               polygons_filename=pname, layer=body.get("layer") or None, filename=name, sheet=sheet)
         except (KeyError, TypeError, ValueError) as e:  # a missing or malformed field: 400 naming it
             raise HTTPException(400, detail=f"a {kind} import needs {e}: see the request's fields") from None
+        res = guarded(job)     # outside the try: an error inside the import is not the request's
         if res.layer is not None:
             graph.note_built(p, f"dataset:{key}")
         return JSONResponse(jsonable_encoder(result(res)))
+
+    @app.post("/api/datasets/{key}/match")
+    def match(key: str, body: Annotated[dict, Body()]):
+        """The page's match step (web/src/Data.tsx): a table import, the same code path as /add."""
+        return add(key, {**body, "kind": "table"})
 
     @app.get("/api/datasets/{key}/layer/{column}")
     def layer(key: str, column: str, level: str, request: Request):

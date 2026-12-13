@@ -75,7 +75,6 @@ from anora.ingest.layers import (
 from anora.ingest.table import (
     FormatError,
     IngestError,
-    check_key,
     detect_kind,
     key_strings,
     register_source,
@@ -198,9 +197,7 @@ def add_lines(project: proj.Project, path, *, key: str, measures=None, filter: s
     """Pin the line file as dataset `key`, measure it on every unit and hexagon and write the
     recipe, the checks and, when nothing FAILs, the layer. Raises IngestError for a bad argument or
     an unreadable file; nothing is written then."""
-    check_key(key)
-    if key in rc.RESERVED_KEYS:
-        raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
+    rc.new_key(key)
     measures = parse_measures(measures)
     fcol, fvals = parse_filter(filter)
     if population and not _buffers(measures):

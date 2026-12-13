@@ -21,6 +21,7 @@ import csv
 import math
 from pathlib import Path, PurePosixPath
 
+from anora.project import atomic_write
 from anora.workbench import COMMENT, WorkbenchError
 
 CODE_BUILD = PurePosixPath("build") / "code"
@@ -107,8 +108,7 @@ def write(project_dir, ctx, rel: str, unit: str, dest: Path | None = None, names
     cols = columns(project_dir, ctx, rel, unit)
     gid = [ctx.group_of(x, unit) for x in g]
     out = Path(dest) if dest is not None else Path(project_dir) / csv_rel(rel)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("w", encoding="utf-8", newline="") as f:
+    with atomic_write(out) as tmp, tmp.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["id", "name", *g, *cols])
         for i, uid in enumerate(t.ids):

@@ -36,9 +36,7 @@ Datasets (a project only; anora.ingest):
     POST /api/datasets?filename=NAME     the raw file as the body: stored as
                                          build/sources/uploads/<sha256>.<ext>; returns a preview
                                          (columns, first 20 rows, row count, format, a proposed key)
-    POST /api/datasets/{key}/match       {level, key_column, by, parent_column, columns, and sha256 +
-                                         filename of an upload (omitted: the dataset's own file)}:
-                                         imports with exact matches and saved verdicts; the match table
+    POST /api/datasets/{key}/match       (ingest_routes) a table import: /add with kind "table"
     PUT  /api/datasets/{key}/verdicts    {verdicts: [{source_key, source_parent, unit_id or null}]}: one
                                          person's verdict per row, saved in matches/<key>.tsv
     PUT  /api/datasets/{key}/names       {title, labels: {column: label}} (either left out: unchanged; "" clears):
@@ -138,7 +136,7 @@ from anora.server.export_routes import add_export_routes
 from anora.server.formula_routes import add_formula_routes
 from anora.server.ingest_routes import add_ingest_routes, project_or_404
 from anora.server.paper_routes import add_paper_routes
-from anora.server.plan_routes import add_plan_routes, spec_keys
+from anora.server.plan_routes import add_plan_routes
 from anora.server.review_routes import add_review_routes
 from anora.server.rounds_routes import add_rounds_routes
 
@@ -482,17 +480,15 @@ def checks_from_file(checks_path: Path | None, frame_dir: Path) -> tuple[list[di
         return None, f"{checks_path.name} could not be read ({e})"
 
 
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-
-
 def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> None:
     """The /api/datasets and /api/layers endpoints (see the module's docstring). Writes are made one
     at a time; errors in what was asked are 400 or 404 with the reason, never a traceback."""
     from anora.ingest import recipe as rc
-    from anora.ingest.table import IngestError, safe_filename
+    from anora.ingest.table import IngestError
 
-    # Recipes, matches/<key>.tsv and layers are read, changed and rewritten: one writer at a time.
-    write_lock = threading.Lock()
+    # Recipes, matches/<key>.tsv and layers are read, changed and rewritten: one writer at a time, the same lock
+    # as ingest_routes' and the library's own (project.WRITE).
+    write_lock = anora_project.WRITE
 
     need_project = partial(project_or_404, proj)
 
@@ -503,13 +499,17 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
         except IngestError as e:
             raise HTTPException(404, detail=str(e)) from None
 
+    def answered(fn, *args, **kwargs):
+        """fn(...), a project error turned into 400 with its message."""
+        try:
+            return fn(*args, **kwargs)
+        except anora_project.ProjectError as e:          # IngestError is one
+            raise HTTPException(400, detail=str(e)) from None
+
     def guarded(fn, *args, **kwargs):
-        """fn(...) under the write lock, a project error turned into 400 with its message."""
+        """answered(fn, ...) under the write lock."""
         with write_lock:
-            try:
-                return fn(*args, **kwargs)
-            except anora_project.ProjectError as e:          # IngestError is one
-                raise HTTPException(400, detail=str(e)) from None
+            return answered(fn, *args, **kwargs)
 
     def table(res) -> dict:
         """An import's result as the page's match table shows it."""
@@ -521,7 +521,8 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
     def datasets(request: Request):
         """Every recipe with its match counts and checks."""
         p = need_project()
-        listed = guarded(lambda: [rc.describe(p, k) for k in rc.list_keys(p)])      # a broken recipe: 400 naming it
+        # Not under the write lock, which an import holds for minutes: recipes and matches are written atomically.
+        listed = answered(lambda: [rc.describe(p, k) for k in rc.list_keys(p)])      # a broken recipe: 400 naming it
         return tagged_response(request, json_tagged(listed),
                                "application/json")
 
@@ -542,32 +543,6 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
         return tagged_response(request, json_tagged({u["unit_id"]: have.get(u["unit_id"])
                                                      for u in index.by_level.get(level, [])}), "application/json")
 
-    @app.post("/api/datasets/{key}/match")
-    def match(key: str, body: Annotated[dict, Body()]):
-        """Import a dataset (a new upload, or its own file again) and return the match table."""
-        p = need_project()
-        sha, filename = body.get("sha256"), body.get("filename")
-        if sha is not None:
-            # An upload is stored as <sha256><ext>; the strict hash keeps the path inside uploads_dir.
-            if not isinstance(sha, str) or not SHA256_RE.match(sha) or not filename:
-                raise HTTPException(400, detail="sha256 must be an upload's 64-character hash, with its filename")
-            name = guarded(safe_filename, str(filename))
-            path = p.uploads_dir / f"{sha}{Path(name).suffix.lower()}"
-            if not path.is_file():
-                raise HTTPException(404, detail=f"no upload {sha} with the extension of {name!r}")
-        else:        # the dataset's own file, refused unless it still has the recorded SHA-256
-            r = need_dataset(key)
-            name, path = r.file, guarded(rc.pinned, p, rc.source_path(p, r), r.sha256, f"dataset {key}")
-        try:
-            level = int(body["level"])
-            key_column = str(body["key_column"])
-        except (KeyError, TypeError, ValueError):
-            raise HTTPException(400, detail="level (a number) and key_column are required") from None
-        res = guarded(rc.add_dataset, p, path, key=key, level=level, key_column=key_column,
-                      by=str(body.get("by", "name")), parent_column=str(body.get("parent_column") or ""),
-                      columns=body.get("columns"), filename=name)
-        return JSONResponse(jsonable_encoder(table(res)))
-
     @app.put("/api/datasets/{key}/verdicts")
     def verdicts(key: str, body: Annotated[dict, Body()]):
         """Save a person's verdicts (confirm a unit, or null to reject); the rows and how many are left."""
@@ -578,12 +553,9 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
                                                   for v in items):
             raise HTTPException(400, detail="verdicts must be a list of {source_key, source_parent, unit_id} "
                                             "(unit_id null rejects the key)")
-        left = None      # the unresolved count after the last verdict is the one reported
-        for v in items:
-            unit = v["unit_id"]
-            parent = v.get("source_parent")
-            _, left = guarded(rc.set_verdict, p, key, str(v["source_key"]),
-                              None if unit is None else str(unit), None if parent is None else str(parent))
+        _, left = guarded(rc.set_verdicts, p, key, [
+            (str(v["source_key"]), None if v["unit_id"] is None else str(v["unit_id"]),
+             None if v.get("source_parent") is None else str(v["source_parent"])) for v in items])
         return JSONResponse(jsonable_encoder({"rows": list(rc.read_matches(p, key).values()), "unresolved": left}))
 
     @app.put("/api/datasets/{key}/names")
@@ -676,7 +648,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
             raise HTTPException(409, detail=f"the data changed since test #{id_} was run; run it again for code "
                                             "that matches its estimates")
         # The code carries the test's data inline and its run prints the estimates: as Project.code refuses.
-        hit = sorted(spec_keys(e["spec"]) & set(prereg.state(proj.folder)["blinded"]))
+        hit = sorted(prereg.spec_keys(e["spec"]) & set(prereg.state(proj.folder)["blinded"]))
         if hit:
             raise HTTPException(403, detail=f"outcome blinding is on until the plan is sealed: {', '.join(hit)} "
                                             f"{'is' if len(hit) == 1 else 'are'} blinded (`anora plan seal` lifts it)")
@@ -738,10 +710,22 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
             raise HTTPException(404, detail=f"no job {job_id!r} (jobs are kept until the server stops)")
         return JSONResponse(jsonable_encoder(jb._plain(j)))
 
+    def stats_of(*paths) -> tuple:
+        """(name, size, mtime, inode) of each file that exists: what a cached answer was made from."""
+        return tuple((p.name, s.st_size, s.st_mtime_ns, s.st_ino) for p in paths if p.is_file() and (s := p.stat()))
+
+    listed: list = [None]        # GET /api/analyses: (what it was made from, its tagged body)
+
     @app.get("/api/analyses")
     def analyses(request: Request):
         """The log for the Log view, each entry annotated, with the chain's state."""
         ctx, codebook = context()
+        # The log (tests, events, rounds), the plan, the data and the saved runs: unchanged, the same answer, without
+        # verifying the chain and annotating every test again.
+        made_from = (stats_of(proj.folder / LOG, proj.folder / prereg.PLAN), jb._signature(proj.folder),
+                     stats_of(*sorted((proj.folder / jb.RUNS).glob("*.json"))))
+        if listed[0] is not None and listed[0][0] == made_from:
+            return tagged_response(request, listed[0][1], "application/json")
         log = read_log(proj.folder)
         b = bh(log)      # over the whole log, hidden tests included, so hiding cannot lower a p
         views = [jb.entry_view(proj.folder, ctx, codebook, e, b["adjusted"]) for e in log]
@@ -749,7 +733,8 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         rounds.annotate(proj.folder, views)          # round: the referee round a test was run in, or None
         body = {"entries": views, "m": b["m"], "runs": b["runs"], "hidden": b["hidden"], "n": len(log),
                 "chain": chain_state(proj.folder / LOG)}
-        return tagged_response(request, _tagged(_json_bytes(jb._plain(body))), "application/json")
+        listed[0] = made_from, _tagged(_json_bytes(jb._plain(body)))
+        return tagged_response(request, listed[0][1], "application/json")
 
     @app.post("/api/analyses/{id_}/hide")
     def hide(id_: str, body: Annotated[dict | None, Body()] = None):
