@@ -3,6 +3,13 @@
 
 export type Snap = "peek" | "half" | "full";
 
+/** Below this width the sheets dock to the bottom as this sheet (app.css and the other stylesheets use the same 719px). */
+export const NARROW = "(max-width: 719px)";
+
+export function isNarrow(): boolean {
+  return window.matchMedia?.(NARROW).matches ?? false;
+}
+
 /** The heights in the order the button cycles through them. */
 export const SNAPS: Snap[] = ["peek", "half", "full"];
 

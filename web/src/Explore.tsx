@@ -4,22 +4,20 @@
 // the lists say so before it is picked).
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
-import { api, type CjUnit, type ByGroup, type Inequality, type Rates, type Neighbours, type Oaxaca, type Scale, type WardClusters, type ClusterMethod, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
+import { api, type CjUnit, type ByGroup, type Inequality, type Rates, type Neighbours, type Oaxaca, type Scale, type WardClusters, type ClusterMethod, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
-import { classify, classText } from "./Data";
-import { save as download } from "./figure";
-import { capitalise, count, csvCell, withKey } from "./format";
+import { classify } from "./classes";
+import { saveCsv } from "./figure";
+import { capitalise, classText, count, csvCell, fn, formatValue, minus, termName, withKey } from "./format";
 import { rows } from "./browseApi";
-import { Failure, Skeleton } from "./Panels";
-import { fn, termName } from "./ResultCard";
-import { useWidth } from "./ResultExtras";
+import { Failure, Skeleton, useRequest, useWidth } from "./Panels";
 import type { Col, LevelKey } from "./hash";
+import { B, CorrelogramTable, hot, L, lisaKinds, method, MoranPlot, R, rowsOf, T } from "./results/lisa";
 import "./outputs.css";
 
 interface Pick { key: string; tf: string }
 
-const minus = (s: string) => s.replace(/^-/, "−");
 
 /** Round axis ticks: about n of them, steps of 1, 2 or 5 times a power of ten. */
 function ticks(lo: number, hi: number, n = 5): number[] {
@@ -31,10 +29,9 @@ function ticks(lo: number, hi: number, n = 5): number[] {
   return out;
 }
 
-const tickFmt = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
 const tickFmtBig = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 function tick(t: number, top: number): string {
-  return minus((Math.abs(top) >= 1e4 ? tickFmtBig : tickFmt).format(t));
+  return minus(Math.abs(top) >= 1e4 ? tickFmtBig.format(t) : formatValue(t));
 }
 
 /** The explore view: one variable, or two, at a unit (GET /api/explore), and the describe, correlation, correlogram, by-group and cluster panes. */
@@ -208,26 +205,13 @@ function OaxacaPart(props: { unit: string; vars: { key: string; label: string }[
   const [y, setY] = useState("");
   const [by, setBy] = useState("");
   const [xs, setXs] = useState<string[]>([]);
-  const [d, setD] = useState<Oaxaca | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const has = (k: string) => props.vars.some((z) => z.key === k);
   const ky = has(y) ? y : "", kb = has(by) && by !== ky ? by : "";
   const kx = xs.filter((k) => has(k) && k !== ky && k !== kb);
   const want = `${props.unit}|${ky}|${kb}|${kx.join(",")}`;
-  const shown = useRef(want);
-  shown.current = want;
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [want]);
+  const { d, busy, error, run } = useRequest<Oaxaca>(want);
   if (props.vars.length < 3) return null;
-  const run = () => {
-    const at = want;
-    setBusy(true);
-    setError(null);
-    api.oaxaca({ unit: props.unit, y: ky, by: kb, x: kx })
-      .then((r) => { if (at === shown.current) setD(r); })
-      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
-      .finally(() => { if (at === shown.current) setBusy(false); });
-  };
+  const load = () => run(() => api.oaxaca({ unit: props.unit, y: ky, by: kb, x: kx }));
   const f = (v: number) => fn(v, 3);
   // No share of a gap that is rounding noise (it would print as -1e18 %)
   const share = (v: number) => (d && Math.abs(d.gap) > 1e-9 * (Math.abs(d.mean_a) + Math.abs(d.mean_b)) ? ` (${fn(100 * v / d.gap, 0)}%)` : "");
@@ -253,10 +237,10 @@ function OaxacaPart(props: { unit: string; vars: { key: string; label: string }[
         ))}
       </fieldset>
       <div className="ex-actions">
-        <button type="button" className="btn btn-small" disabled={busy || !ky || !kb || kx.length < 1 || kx.length > 10} onClick={run}>
+        <button type="button" className="btn btn-small" disabled={busy || !ky || !kb || kx.length < 1 || kx.length > 10} onClick={load}>
           {busy ? "Splitting…" : "Split the gap"}</button>
       </div>
-      {error && <Failure text={error} onRetry={run} />}
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && <div className="cj-table-wrap">
         <table className="cj-table">
           <caption className="note">{d.y.label}: {f(d.mean_a)} over the {count(d.n_a)} {d.units} where {d.by.label} is 1 and {f(d.mean_b)} over
@@ -291,28 +275,15 @@ function SegregationPart(props: { unit: string; counts: { key: string; label: st
   const [a, setA] = useState("");
   const [b, setB] = useState("");
   const [group, setGroup] = useState("");
-  const [d, setD] = useState<Segregation | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const ka = props.counts.some((z) => z.key === a) ? a : props.counts[0]?.key ?? "";
   // b defaults to a count that is not a population (a population holds the group, the trap the note names)
   const others = props.counts.filter((z) => z.key !== ka);
   const kb = others.some((z) => z.key === b) ? b : (others.find((z) => !props.expo.includes(z.key)) ?? others[0])?.key ?? "";
   const g = props.groups.some((z) => z.key === group) ? group : "";
   const want = `${props.unit}|${ka}|${kb}|${g}`;
-  const shown = useRef(want);
-  shown.current = want;
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [want]);
+  const { d, busy, error, run } = useRequest<Segregation>(want);
   if (props.counts.length < 2) return null;
-  const run = () => {
-    const at = want;
-    setBusy(true);
-    setError(null);
-    api.segregation({ unit: props.unit, a: ka, b: kb, ...(g ? { group: g } : {}) })
-      .then((r) => { if (at === shown.current) setD(r); })
-      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
-      .finally(() => { if (at === shown.current) setBusy(false); });
-  };
+  const load = () => run(() => api.segregation({ unit: props.unit, a: ka, b: kb, ...(g ? { group: g } : {}) }));
   const f = (v: number) => fn(v, 3);
   const pct = (v: number) => `${fn(100 * v, 1)}%`;
   const mixed = props.expo.includes(ka) !== props.expo.includes(kb);   // one a population, the other not
@@ -333,10 +304,10 @@ function SegregationPart(props: { unit: string; counts: { key: string; label: st
           <select id="ex-seg-g" value={g} onChange={(e) => setGroup(e.target.value)}>
             <option value="">Over all the units</option>
             {props.groups.map((z) => <option key={z.key} value={z.key}>And within each of the {z.plural}</option>)}</select></>}
-        <button type="button" className="btn btn-small" disabled={busy} onClick={run}>{busy ? "Measuring…" : "Measure"}</button>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Measuring…" : "Measure"}</button>
       </div>
       {mixed && <p className="note" role="status">One of these is a population: if it holds the other group, pair that group with the rest of the population instead.</p>}
-      {error && <Failure text={error} onRetry={run} />}
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && <>
         <p className="note">Over {count(d.n)} {d.units}{d.missing ? ` (${count(d.missing)} lacking a count left out` : ""}{d.missing && d.empty ? "; " : d.empty ? " (" : ""}{d.empty ? `${count(d.empty)} where both are 0 left out` : ""}{d.missing || d.empty ? ")" : ""}:
           the dissimilarity index D is {f(d.d)}, the share of either {d.a_label.toLowerCase()} or {d.b_label.toLowerCase()} that would have to sit in other units
@@ -361,22 +332,10 @@ function SegregationPart(props: { unit: string; counts: { key: string; label: st
 
 /** Every variable at the unit summarised in one table (Stata's summarize), on request, with a CSV. */
 function Describe(props: { unit: string; vars: { key: string; label: string }[]; blinded: number }) {
-  const [d, setD] = useState<Described | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const at = useRef(props.unit);                    // the unit on screen: a late answer for another is dropped
-  at.current = props.unit;
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [props.unit]);
-  const run = () => {
-    const unit = props.unit;
-    setBusy(true);
-    setError(null);
-    api.describe(unit, props.vars.slice(0, 500).map((v) => v.key))          // the server's limit
-      .then((r) => { if (unit === at.current) setD(r); })
-      .catch((e) => { if (unit === at.current) setError(capitalise((e as Error).message)); })
-      .finally(() => { if (unit === at.current) setBusy(false); });
-  };
-  const save = (r: Described) => csvFile(`summary-${r.unit}.csv`, [["key", "label", ...DESC_COLS.map(([k]) => k)].join(","),
+  const { d, busy, error, run } = useRequest<Described>(props.unit);
+  // 500: the server's limit
+  const load = () => run(() => api.describe(props.unit, props.vars.slice(0, 500).map((v) => v.key)));
+  const save = (r: Described) => saveCsv(`summary-${r.unit}.csv`, [["key", "label", ...DESC_COLS.map(([k]) => k)].join(","),
     ...r.rows.map((x) => [csvCell(x.key), csvCell(x.label), ...DESC_COLS.map(([k]) => (x[k] ?? "") + "")].join(","))]);
   if (!props.vars.length) return null;
   const shown = d && d.unit === props.unit ? d : null;
@@ -384,10 +343,10 @@ function Describe(props: { unit: string; vars: { key: string; label: string }[];
     <section className="ex-corr" aria-labelledby="ex-desc-title">
       <h4 id="ex-desc-title">Every variable</h4>
       <div className="ex-actions">
-        <button type="button" className="btn btn-small" disabled={busy} onClick={run}>{busy ? "Summarising…" : `Summarise ${count(props.vars.length)} variables`}</button>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Summarising…" : `Summarise ${count(props.vars.length)} variables`}</button>
         {shown && <button type="button" className="btn btn-small" onClick={() => save(shown)}><Download size={14} aria-hidden="true" /> CSV</button>}
       </div>
-      {error && <Failure text={error} onRetry={run} />}
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
       {shown && (
         <div className="cj-table-wrap">
           <table className="cj-table">
@@ -421,41 +380,18 @@ function Describe(props: { unit: string; vars: { key: string; label: string }[];
 /** Moran's I by distance band (GET /api/explore/correlogram), on request: how far the spatial dependence reaches,
  * for choosing the Conley cutoffs. */
 function CorrelogramPart(props: { unit: string; x: Pick }) {
-  const [d, setD] = useState<Correlogram | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const want = `${props.unit}|${props.x.key}|${props.x.tf}`;
-  const shown = useRef(want);
-  shown.current = want;
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [want]);
-  const run = () => {
-    const at = want;
-    setBusy(true);
-    setError(null);
-    api.correlogram({ unit: props.unit, x: props.x.key, tf: props.x.tf })
-      .then((r) => { if (at === shown.current) setD(r); })
-      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
-      .finally(() => { if (at === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<Correlogram>(want);
+  const load = () => run(() => api.correlogram({ unit: props.unit, x: props.x.key, tf: props.x.tf }));
   return (
     <section className="ex-corr" aria-labelledby="ex-cg-title">
       <h4 id="ex-cg-title">Moran’s I by distance</h4>
-      <div className="ex-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={run}>
+      <div className="ex-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={load}>
         {busy ? "Computing…" : "Compute up to each Conley cutoff"}</button></div>
-      {error && <Failure text={error} onRetry={run} />}
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && (
-        <div className="cj-table-wrap">
-          <table className="cj-table">
-            <caption className="note">{count(d.n)} {d.units}, {count(d.perms)} permutations. {d.note}{d.variance != null
-              ? ` The semivariance, half the mean squared difference between the pairs (as gstat’s variogram), rises towards the variance, ${fn(d.variance, 3)}, where the dependence runs out.` : ""}</caption>
-            <thead><tr><th scope="col">Distance (km)</th><th scope="col">Pairs</th><th scope="col">Moran’s I</th><th scope="col">Pseudo p</th><th scope="col">Semivariance</th></tr></thead>
-            <tbody>{d.rows.map((b) => (
-              <tr key={b.hi}><th scope="row">{b.lo.toLocaleString()}–{b.hi.toLocaleString()}</th><td className="num">{count(b.pairs)}</td>
-                <td className="num">{b.I == null ? "—" : minus(fn(b.I, 3))}</td><td className="num">{b.p == null ? "—" : fn(b.p, 3)}</td>
-                <td className="num">{b.gamma == null ? "—" : fn(b.gamma, 3)}</td></tr>
-            ))}</tbody>
-          </table>
-        </div>
+        <CorrelogramTable rows={d.rows} head="Moran’s I" semivariance caption={<>{count(d.n)} {d.units}, {count(d.perms)} permutations. {d.note}{d.variance != null
+          ? ` The semivariance, half the mean squared difference between the pairs (as gstat’s variogram), rises towards the variance, ${fn(d.variance, 3)}, where the dependence runs out.` : ""}</>} />
       )}
     </section>
   );
@@ -464,24 +400,11 @@ function CorrelogramPart(props: { unit: string; x: Pick }) {
 /** One variable within each province or district (GET /api/explore/bygroup): box plots with the mean, and a table. */
 function ByGroupPart(props: { unit: string; x: Pick; groups: { key: string; plural: string }[] }) {
   const [group, setGroup] = useState(props.groups[0]?.key ?? "");
-  const [d, setD] = useState<ByGroup | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const g = props.groups.some((z) => z.key === group) ? group : props.groups[0]?.key ?? "";
   const want = `${props.unit}|${props.x.key}|${props.x.tf}|${g}`;
-  const shown = useRef(want);
-  shown.current = want;
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [want]);
+  const { d, busy, error, run } = useRequest<ByGroup>(want);
   if (!props.groups.length) return null;
-  const run = () => {
-    const at = want;
-    setBusy(true);
-    setError(null);
-    api.byGroup({ unit: props.unit, x: props.x.key, tf: props.x.tf, group: g })
-      .then((r) => { if (at === shown.current) setD(r); })
-      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
-      .finally(() => { if (at === shown.current) setBusy(false); });
-  };
+  const load = () => run(() => api.byGroup({ unit: props.unit, x: props.x.key, tf: props.x.tf, group: g }));
   return (
     <section className="ex-corr" aria-labelledby="ex-bg-title">
       <h4 id="ex-bg-title">Within each group</h4>
@@ -491,10 +414,10 @@ function ByGroupPart(props: { unit: string; x: Pick; groups: { key: string; plur
           <select id="ex-bg-g" value={g} onChange={(e) => setGroup(e.target.value)}>
             {props.groups.map((z) => <option key={z.key} value={z.key}>{capitalise(z.plural)}</option>)}
           </select></>}
-        <button type="button" className="btn btn-small" disabled={busy} onClick={run}>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
           {busy ? "Summarising…" : `Summarise by ${props.groups.find((z) => z.key === g)?.plural ?? g}`}</button>
       </div>
-      {error && <Failure text={error} onRetry={run} />}
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && <>
         <BoxPlots d={d} />
         <div className="cj-table-wrap">
@@ -508,7 +431,7 @@ function ByGroupPart(props: { unit: string; x: Pick; groups: { key: string; plur
             ))}</tbody>
           </table>
         </div>
-        <button type="button" className="btn btn-small" onClick={() => csvFile(`bygroup-${d.key}-${d.group}-${d.unit}.csv`,
+        <button type="button" className="btn btn-small" onClick={() => saveCsv(`bygroup-${d.key}-${d.group}-${d.unit}.csv`,
           [[d.name, "n", "mean", "sd", "min", "q25", "median", "q75", "max"].map(csvCell).join(","),
             ...d.rows.map((r) => [r.name, r.n, r.mean, r.sd ?? "", r.min, r.q25, r.median, r.q75, r.max].map((c) => csvCell(String(c))).join(","))])}>
           <Download size={14} aria-hidden="true" /> The table (CSV)</button>
@@ -522,25 +445,17 @@ interface Ranked { name: string; value: number }
 /** The highest and lowest units on one variable as imported (GET /api/explore/rows, sorted each way): bars from 0. */
 function RankPart(props: { unit: string; units: string; x: string; label: string; layer: string | null; n: number }) {
   const [top, setTop] = useState(10);
-  const [d, setD] = useState<{ hi: Ranked[]; lo: Ranked[] } | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const want = `${props.unit}|${props.x}|${top}`;
-  const shown = useRef(want);
-  shown.current = want;
-  useEffect(() => { setD(null); setError(null); }, [want]);
+  const { d, error, run } = useRequest<{ hi: Ranked[]; lo: Ranked[] }>(want);
   // Every unit in one list when the two ends would meet.
   const all = props.n <= 2 * top;
-  const run = () => {
-    const at = want;
-    setError(null);
+  const load = () => {
     const page = (desc: boolean) => rows({ unit: props.unit, dataset: props.layer, sort: props.x, desc, limit: all ? props.n : top })
       .then((p) => {
         const j = p.columns.findIndex((c) => c.key === props.x);
         return p.rows.flatMap((r) => (r.values[j] == null ? [] : [{ name: r.name, value: r.values[j]! }]));
       });
-    Promise.all([page(true), all ? Promise.resolve([]) : page(false).then((r) => r.reverse())])
-      .then(([hi, lo]) => { if (at === shown.current) setD({ hi, lo }); })
-      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); });
+    run(() => Promise.all([page(true), all ? Promise.resolve([]) : page(false).then((r) => r.reverse())]).then(([hi, lo]) => ({ hi, lo })));
   };
   if (props.n < 2) return null;
   return (
@@ -551,12 +466,12 @@ function RankPart(props: { unit: string; units: string; x: string; label: string
         <select id="ex-rank-n" value={top} onChange={(e) => setTop(Number(e.target.value))}>
           {[5, 10, 15, 20].map((k) => <option key={k} value={k}>{k} at each end</option>)}
         </select>
-        <button type="button" className="btn btn-small" onClick={run}>Rank the {props.units}</button>
+        <button type="button" className="btn btn-small" onClick={load}>Rank the {props.units}</button>
       </div>
-      {error && <Failure text={error} onRetry={run} />}
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && <>
         <RankBars hi={d.hi} lo={d.lo} label={props.label} units={props.units} n={props.n} />
-        <button type="button" className="btn btn-small" onClick={() => csvFile(`rank-${props.x}-${props.unit}.csv`,
+        <button type="button" className="btn btn-small" onClick={() => saveCsv(`rank-${props.x}-${props.unit}.csv`,
           [["end", "name", props.label].map(csvCell).join(","),
             ...[...d.hi.map((b) => ["highest", b] as const), ...d.lo.map((b) => ["lowest", b] as const)]
               .map(([end, b]) => [end, b.name, String(b.value)].map(csvCell).join(","))])}>
@@ -619,24 +534,11 @@ const RATE_COLS = [["raw", "Raw rate", "events over population", "raw rate"],
 function RatesPart(props: { unit: CjUnit; x: string; pers: { key: string; label: string }[]; onKinds?: (k: KindsMap) => void;
   announce: (t: string) => void }) {
   const [per, setPer] = useState("");
-  const [d, setD] = useState<Rates | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const pp = props.pers.some((z) => z.key === per) ? per : props.pers[0]?.key ?? "";
   const want = `${props.unit.key}|${props.x}|${pp}`;
-  const shown = useRef(want);
-  shown.current = want;
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [want]);
+  const { d, busy, error, run } = useRequest<Rates>(want);
   if (!pp) return null;
-  const run = () => {
-    const at = want;
-    setBusy(true);
-    setError(null);
-    api.rates({ unit: props.unit.key, x: props.x, per: pp })
-      .then((r) => { if (at === shown.current) setD(r); })
-      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
-      .finally(() => { if (at === shown.current) setBusy(false); });
-  };
+  const load = () => run(() => api.rates({ unit: props.unit.key, x: props.x, per: pp }));
   // shown per a power of 10, so the median positive rate reads as 1 or more (0.0004 is 4 per 10,000)
   const pos = d ? d.rows.map((r) => r.raw).filter((v) => v > 0).sort((a, b) => a - b) : [];
   const scale = pos.length ? 10 ** Math.max(0, Math.ceil(-Math.log10(pos[Math.floor(pos.length / 2)]!))) : 1;
@@ -655,7 +557,7 @@ function RatesPart(props: { unit: CjUnit; x: string; pers: { key: string; label:
     props.announce(`The ${c[3]} is drawn on the map.`);
   };
   const head = ["id", "name", "events", "population", "raw", "expected", "excess", "eb", "local", "spatial"] as const;   // rates per 1
-  const save = () => d && csvFile(`rates-${d.key}-${d.per.key}-${d.unit}.csv`,
+  const save = () => d && saveCsv(`rates-${d.key}-${d.per.key}-${d.unit}.csv`,
     [head.join(","), ...d.rows.map((r) => head.map((h) => csvCell(String(r[h]))).join(","))]);
   return (
     <section className="ex-corr" aria-labelledby="ex-rt-title">
@@ -665,9 +567,9 @@ function RatesPart(props: { unit: CjUnit; x: string; pers: { key: string; label:
         <select id="ex-rt-per" value={pp} onChange={(e) => setPer(e.target.value)}>
           {props.pers.map((z) => <option key={z.key} value={z.key}>Per {z.label.toLowerCase()}</option>)}
         </select>
-        <button type="button" className="btn btn-small" disabled={busy} onClick={run}>{busy ? "Smoothing…" : "Smooth the rate"}</button>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Smoothing…" : "Smooth the rate"}</button>
       </div>
-      {error && <Failure text={error} onRetry={run} />}
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && <div className="cj-table-wrap">
         <table className="cj-table">
           <caption className="note">{d.label} {per1} over {count(d.n)} {d.units}{d.missing ? ` (${count(d.missing)} without both, or without a population, left out)` : ""}:
@@ -699,24 +601,11 @@ function RatesPart(props: { unit: CjUnit; x: string; pers: { key: string; label:
 function InequalityPart(props: { unit: string; x: Pick; weights: { key: string; label: string }[]; groups: { key: string; plural: string }[] }) {
   const [w, setW] = useState("");
   const [group, setGroup] = useState("");
-  const [d, setD] = useState<Inequality | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const ww = props.weights.some((z) => z.key === w) ? w : "";
   const g = props.groups.some((z) => z.key === group) ? group : "";
   const want = `${props.unit}|${props.x.key}|${props.x.tf}|${ww}|${g}`;
-  const shown = useRef(want);
-  shown.current = want;
-  useEffect(() => { setD(null); setError(null); setBusy(false); }, [want]);
-  const run = () => {
-    const at = want;
-    setBusy(true);
-    setError(null);
-    api.inequality({ unit: props.unit, x: props.x.key, tf: props.x.tf, ...(ww ? { w: ww } : {}), ...(g ? { group: g } : {}) })
-      .then((r) => { if (at === shown.current) setD(r); })
-      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); })
-      .finally(() => { if (at === shown.current) setBusy(false); });
-  };
+  const { d, busy, error, run } = useRequest<Inequality>(want);
+  const load = () => run(() => api.inequality({ unit: props.unit, x: props.x.key, tf: props.x.tf, ...(ww ? { w: ww } : {}), ...(g ? { group: g } : {}) }));
   const f = (v: number | null) => v == null ? "—" : fn(v, 3);
   const pct = (v: number | null) => v == null ? "—" : `${fn(100 * v, 1)}%`;
   return (
@@ -735,9 +624,9 @@ function InequalityPart(props: { unit: string; x: Pick; weights: { key: string; 
             <option value="">No split</option>
             {props.groups.map((z) => <option key={z.key} value={z.key}>Within and between {z.plural}</option>)}
           </select></>}
-        <button type="button" className="btn btn-small" disabled={busy} onClick={run}>{busy ? "Measuring…" : "Measure inequality"}</button>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Measuring…" : "Measure inequality"}</button>
       </div>
-      {error && <Failure text={error} onRetry={run} />}
+      {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && <div className="cj-table-wrap">
         <table className="cj-table">
           <caption className="note">{termName(d.label, d.tf)} over {count(d.n)} {d.units}{d.weight_label ? `, each weighted by its ${d.weight_label.toLowerCase()}` : ""}
@@ -960,7 +849,7 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undef
     props.onKinds!(wardKinds(d, u));
     props.announce(`The ${d.k} ${one}s are drawn on the map.`);
   } : undefined;
-  const save = () => csvFile(`${one}s-${d.k}-${d.unit}.csv`,
+  const save = () => saveCsv(`${one}s-${d.k}-${d.unit}.csv`,
     [`id,name,${one}`, ...d.members.map((m) => [m.id, m.name, m.cluster].map((x) => csvCell(String(x))).join(","))]);
   return (
     <div className="cj-table-wrap">
@@ -1091,61 +980,6 @@ function ScaleTable({ d }: { d: Scale }) {
   );
 }
 
-// The clusters' rows on the map's diverging palette: brown for high, teal for low, the middle step neutral.
-export const LISA_ROWS: { c: LisaCluster; step: number; text: string }[] = [
-  { c: "HH", step: 5, text: "High among high (HH)" }, { c: "HL", step: 4, text: "High among low (HL)" },
-  { c: "ns", step: 3, text: "Not significant" }, { c: "LH", step: 2, text: "Low among high (LH)" },
-  { c: "LL", step: 1, text: "Low among low (LL)" },
-];
-const GI_ROWS: { c: LisaCluster; step: number; text: string }[] = [
-  { c: "hot", step: 5, text: "Hot spot" }, { c: "ns", step: 3, text: "Not significant" }, { c: "cold", step: 1, text: "Cold spot" },
-];
-const GEARY_ROWS: { c: LisaCluster; step: number; text: string }[] = [
-  { c: "HH", step: 5, text: "High among high (HH)" }, { c: "OP", step: 4, text: "Other like neighbours" },
-  { c: "ns", step: 3, text: "Not significant" }, { c: "NEG", step: 2, text: "Unlike its neighbours" },
-  { c: "LL", step: 1, text: "Low among low (LL)" },
-];
-const JOIN_ROWS: { c: LisaCluster; step: number; text: string }[] = [
-  { c: "join", step: 5, text: "1s together (join cluster)" }, { c: "ns", step: 4, text: "A 1 beside 1s, not significant" },
-  { c: "zero", step: 3, text: "A 0, or a 1 with no 1 beside it" },
-];
-const GEARY_MV_ROWS: { c: LisaCluster; step: number; text: string }[] = [
-  { c: "POS", step: 5, text: "Like its neighbours on both" }, { c: "ns", step: 3, text: "Not significant" },
-  { c: "NEG", step: 1, text: "Unlike its neighbours" },
-];
-const MATCH_ROWS: { c: LisaCluster; step: number; text: string }[] = [
-  { c: "match", step: 5, text: "Neighbours alike (match)" }, { c: "ns", step: 4, text: "Some alike, not significant" },
-  { c: "none", step: 3, text: "No nearest neighbour alike" },
-];
-const LOSH_ROWS: { c: LisaCluster; step: number; text: string }[] = [
-  { c: "volatile", step: 5, text: "More uneven than the map (volatile)" }, { c: "ns", step: 3, text: "Not significant" },
-];
-const rowsOf = (d: Lisa) => (d.stat === "losh" ? LOSH_ROWS : d.stat === "match" ? MATCH_ROWS : d.y && d.stat === "geary" ? GEARY_MV_ROWS : hot(d.stat) ? GI_ROWS : d.stat === "geary" ? GEARY_ROWS : d.stat === "join" ? JOIN_ROWS : LISA_ROWS);
-/** Gi* or Gi: hot and cold spots, one view (Gi leaves the unit itself out of its neighbourhood's sum). */
-const hot = (s: LisaStat) => s === "gi" || s === "g";
-const STAT_TEXT = { moran: "Local Moran's I", gi: "Getis-Ord Gi*", g: "Getis-Ord Gi", geary: "Local Geary c", join: "Local join counts", match: "Local neighbour match", losh: "Local spatial heteroskedasticity" };
-const method = (d: Lisa) => hot(d.stat)
-  ? `${STAT_TEXT[d.stat]} z-scores, ${ADJUST_TEXT[d.adjust]} normal p ≤ ${d.alpha}`
-  : d.stat === "join" ? `${STAT_TEXT.join} (binary weights), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
-  : d.stat === "match" ? `${STAT_TEXT.match} (${d.w}), ${ADJUST_TEXT[d.adjust]} exact p ≤ ${d.alpha}`
-  : d.stat === "losh" ? `${STAT_TEXT.losh} (each unit with its neighbours), ${ADJUST_TEXT[d.adjust]} chi-square p ≤ ${d.alpha}`
-  : `${d.y ? (d.stat === "geary" ? "Multivariate local Geary c" : "Bivariate local Moran’s I") : STAT_TEXT[d.stat]}, ${count(d.perms ?? 0)} permutations (seed ${d.seed}), ${ADJUST_TEXT[d.adjust]} pseudo p ≤ ${d.alpha}`;
-const ADJUST_TEXT = { fdr: "Benjamini–Hochberg adjusted", bonferroni: "Bonferroni adjusted", none: "unadjusted" };
-
-/** Local clusters as a map layer of kinds, in the diverging palette of the rows above. */
-export function lisaKinds(d: Lisa, u: CjUnit): KindsMap {
-  const level = u.level!;
-  return {
-    key: `${d.stat}:${d.key}:${d.tf}`, level, levelName: u.name,
-    choropleth: { level, steps: rowsOf(d).map((r) => r.step), palette: "div",
-      units: rowsOf(d).map((r) => d.rows.filter((x) => x.cluster === r.c).map((x) => x.id)),
-      noData: d.rows.filter((x) => x.cluster === "isolate").map((x) => x.id) },
-    legend: { title: `${hot(d.stat) ? "Hot spots" : "Clusters"}: ${termName(d.label, d.tf)}`, rows: rowsOf(d),
-      noData: "No neighbour with a value", kind: method(d),
-      source: `${capitalise(d.w)}. Where like values sit together, not why.` },
-  };
-}
-
 /** The local statistics' neighbours: a shared boundary, the k nearest centroids, or a distance band (the least that
  * leaves no unit without a neighbour, as GeoDa's default). */
 type LisaWeights = "contig" | "knn4" | "knn6" | "knn8" | "dist";
@@ -1153,22 +987,14 @@ type LisaWeights = "contig" | "knn4" | "knn6" | "knn8" | "dist";
 /** How the chosen neighbours look (GET /api/explore/weights), on request: islands and separate pieces change what a
  * local statistic or a spatial model can say about a unit. */
 function NeighboursCheck(props: { unit: string; weights: LisaWeights }) {
-  const [d, setD] = useState<Neighbours | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const want = `${props.unit}|${props.weights}`;
-  const shown = useRef(want);
-  shown.current = want;
-  useEffect(() => { setD(null); setError(null); }, [want]);
-  const run = () => {
-    const at = want;
-    setError(null);
+  const { d, error, run } = useRequest<Neighbours>(want);
+  const load = () => {
     const knn = props.weights.startsWith("knn");
-    api.neighbours(props.unit, knn ? "knn" : props.weights as "contig" | "dist", knn ? Number(props.weights.slice(3)) : 6)
-      .then((r) => { if (at === shown.current) setD(r); })
-      .catch((e) => { if (at === shown.current) setError(capitalise((e as Error).message)); });
+    run(() => api.neighbours(props.unit, knn ? "knn" : props.weights as "contig" | "dist", knn ? Number(props.weights.slice(3)) : 6));
   };
-  if (error) return <Failure text={error} onRetry={run} />;
-  if (!d) return <button type="button" className="btn btn-small" onClick={run}>Check these neighbours</button>;
+  if (error) return <Failure text={capitalise(error)} onRetry={load} />;
+  if (!d) return <button type="button" className="btn btn-small" onClick={load}>Check these neighbours</button>;
   const few = d.islands.slice(0, 5).map((i) => i.name).join(", ");
   return (
     <p className="note">Over all {count(d.n)} {d.units}, before any without a value drop out. {capitalise(d.w)}: {fn(d.mean, 1)} neighbours each on average (median {fn(d.median, 1)},
@@ -1310,46 +1136,6 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
   );
 }
 
-/** The Moran scatterplot: each unit's centred value against its neighbours' mean, coloured by its cluster; the
- * line through the origin has the slope of the least-squares fit, which is the global Moran's I without isolates. */
-export function MoranPlot({ d }: { d: Lisa }) {
-  const sid = useId();
-  const box = useRef<HTMLDivElement>(null);
-  const W = useWidth(box);
-  const H = Math.min(320, Math.max(200, W * 0.55));
-  const mean = d.rows.reduce((s, r) => s + r.value, 0) / (d.rows.length || 1);
-  const pts = d.rows.filter((r) => r.lag != null).map((r) => ({ id: r.id, x: r.value - mean, y: r.lag!, c: r.cluster }));
-  if (!pts.length) return null;
-  const m = pts.reduce((a, p) => Math.max(a, Math.abs(p.x), Math.abs(p.y)), 0) * 1.05 || 1;
-  const slope = pts.reduce((s, p) => s + p.x * p.y, 0) / (pts.reduce((s, p) => s + p.x * p.x, 0) || 1);
-  const sx = (v: number) => L + ((v + m) / (2 * m)) * (W - L - R);
-  const sy = (v: number) => T + (1 - (v + m) / (2 * m)) * (H - T - B);
-  const e = m / Math.max(1, Math.abs(slope));          // the line stays inside the square
-  const step = (c: LisaCluster) => LISA_ROWS.find((r) => r.c === c)?.step ?? 3;
-  const name = d.per ? `${d.label} per ${d.per.label} (EB standardised rate)` : termName(d.label, d.tf);
-  return (
-    <div className="ex-plot" ref={box}>
-      {W > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
-          <title id={`${sid}t`}>{`Moran scatterplot of ${name}`}</title>
-          <desc id={`${sid}d`}>{`${count(pts.length)} ${d.units}: each one's value minus the mean across, its neighbours' mean of that up. Global Moran's I is ${fn(d.global_I ?? null, 3)}.`}</desc>
-          <g className="ex-axis">
-            <line x1={sx(0)} x2={sx(0)} y1={T} y2={H - B} /><line x1={L} x2={W - R} y1={sy(0)} y2={sy(0)} />
-            <text className="ex-axis-name" x={L + (W - L - R) / 2} y={H - 4} textAnchor="middle">{name}, minus its mean</text>
-            <text className="ex-axis-name" x={12} y={T + 2} transform={`rotate(-90 12 ${T + 2})`} textAnchor="end">Neighbours’ mean</text>
-          </g>
-          <g className="ex-lisa-dots">{pts.map((p) => <circle key={p.id} cx={sx(p.x)} cy={sy(p.y)} r={pts.length > 2000 ? 2.5 : 4}
-            style={{ fill: `var(--div-${step(p.c)})` }} />)}</g>
-          <line className="ex-fit" x1={sx(-e)} x2={sx(e)} y1={sy(-e * slope)} y2={sy(e * slope)} />
-        </svg>
-      )}
-      <p className="note">Global Moran’s I = {fn(d.global_I ?? null, 3)}{(d.counts.isolate ?? 0) > 0
-        ? "; the line is the least-squares slope over the units with a neighbour, which differs from it when some have none"
-        : ": the slope of the line"}. Upper right and lower left: like values together.</p>
-    </div>
-  );
-}
-
 function Result({ d, onMap }: { d: Exploration; onMap?: () => void }) {
   const name = (s: ExploreVar) => termName(s.label, s.tf);
   return (
@@ -1392,7 +1178,7 @@ function Result({ d, onMap }: { d: Exploration; onMap?: () => void }) {
       <div className="ex-actions">
       {onMap && <button type="button" className="btn btn-small ex-map" onClick={onMap}>
         <MapIcon size={14} aria-hidden="true" /> {d.y ? "Compare the two on the map" : "Show on the map"}</button>}
-      {d.pairs && <button type="button" className="btn btn-small ex-csv" onClick={() => saveCsv(d)}>
+      {d.pairs && <button type="button" className="btn btn-small ex-csv" onClick={() => savePairs(d)}>
         <Download size={14} aria-hidden="true" /> Every {d.units.replace(/s$/, "")}’s pair (CSV)</button>}
       </div>
     </div>
@@ -1413,19 +1199,15 @@ function saveLisa(d: Lisa) {
     : d.stat === "geary" ? ["lag", "c", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
   const head = ["id", "name", d.per ? `${d.label} per ${d.per.label} (EB standardised)` : termName(d.label, d.tf), ...(d.y ? [termName(d.y.label, d.y.tf)] : []), ...cols].map(csvCell).join(",");
   const rows = d.rows.map((r) => [r.id, r.name, r.value, ...(d.y ? [r.y ?? ""] : []), ...cols.map((c) => r[c] ?? "")].map((v) => csvCell(String(v))).join(","));
-  csvFile(`${hot(d.stat) ? "hotspots" : d.stat === "geary" ? "geary" : d.stat === "join" ? "joins" : "lisa"}-${d.key}${d.y ? `-${d.y.key}` : ""}-${d.unit}.csv`, [head, ...rows]);
+  saveCsv(`${hot(d.stat) ? "hotspots" : d.stat === "geary" ? "geary" : d.stat === "join" ? "joins" : "lisa"}-${d.key}${d.y ? `-${d.y.key}` : ""}-${d.unit}.csv`, [head, ...rows]);
 }
 
 /** Every pair of a scatter (x against y) as CSV. */
-function saveCsv(d: Exploration) {
-  csvFile(`${d.x.key}-${d.y?.key}-${d.unit}.csv`, [["id", "name", termName(d.x.label, d.x.tf), termName(d.y!.label, d.y!.tf)].map(csvCell).join(","),
+function savePairs(d: Exploration) {
+  saveCsv(`${d.x.key}-${d.y?.key}-${d.unit}.csv`, [["id", "name", termName(d.x.label, d.x.tf), termName(d.y!.label, d.y!.tf)].map(csvCell).join(","),
     ...(d.pairs ?? []).map((p) => [p.id, p.name, p.x, p.y].map((c) => csvCell(String(c))).join(","))]);
 }
 
-/** Download CSV lines (the header first, cells already escaped) as name. */
-function csvFile(name: string, lines: string[]) {
-  download(name, new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
-}
 
 // --- the charts ---------------------------------------------------------------------------------
 
@@ -1439,7 +1221,6 @@ function TipBox({ tip, W }: { tip: Tip | null; W: number }) {
   );
 }
 
-const L = 48, R = 12, T = 10, B = 34;
 
 function Histogram({ s, units }: { s: ExploreVar; units: string }) {
   const sid = useId();
@@ -1497,7 +1278,7 @@ function Histogram({ s, units }: { s: ExploreVar; units: string }) {
         </svg>
       )}
       <TipBox tip={tip} W={W} />
-      {kd && <p className="note">The line: a kernel density, as Stata’s kdensity draws it (Epanechnikov, its default bandwidth {Number(kd.h.toPrecision(3)).toLocaleString()}), scaled to the bars.</p>}
+      {kd && <p className="note">The line: a kernel density, as Stata’s kdensity draws it (Epanechnikov, its default bandwidth {formatValue(Number(kd.h.toPrecision(3)))}), scaled to the bars.</p>}
     </div>
   );
 }

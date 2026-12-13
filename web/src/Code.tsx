@@ -84,7 +84,7 @@ import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import CssWorker from "monaco-editor/language/css/css.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
 import { codeApi, pollRun, type CodeEntry, type CodeFile, type CodeLanguage, type CodeRun, type CodeState, type MainDiff, type NewVariable } from "./codeApi";
-import { capitalise, count, plural } from "./format";
+import { capitalise, count, message, plural } from "./format";
 import { FormulaBox } from "./Formula";
 import { NotesPreview } from "./Notes";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
@@ -121,10 +121,10 @@ window.addEventListener("beforeunload", (e) => {
 /** The editor on screen, for insertAtCursor. */
 let live: monaco.editor.IStandaloneCodeEditor | null = null;
 
-/** SLOT for the merge (project C's formula box): write `line` into the open file at the cursor, on a line
+/** Write `line` into the open file at the cursor, on a line
  * of its own (the cursor's line if it is blank, else a new line after it), as one edit the researcher can
  * undo. False when no file that can be changed is open. */
-export function insertAtCursor(line: string): boolean {
+function insertAtCursor(line: string): boolean {
   const ed = live;
   const model = ed?.getModel();
   const at = ed?.getPosition();
@@ -137,22 +137,10 @@ export function insertAtCursor(line: string): boolean {
   return true;
 }
 
-/** SLOTS, each project C's by default (both come with this lazily loaded module, so KaTeX and markdown-it
- * stay out of the map's first paint):
- *  - renderFormula: the formula box (<FormulaBox unit language onInsert onClose />), opened by a "Formula"
- *    button over a code file; `onInsert` is insertAtCursor;
- *  - renderPreview: the notes preview (<NotesPreview text />), beside the editor while a .md tab is shown;
- *    `text` is the tab's text as typed, unsaved changes included. */
-export interface CodeSlots {
-  renderFormula?: (p: { unit: string; language: CodeLanguage; onInsert: (line: string) => void; onClose: () => void }) => ReactNode;
-  renderPreview?: (text: string) => ReactNode;
-}
-
 type Form = { kind: "file" | "note"; name: string; unit: string } | { kind: "rename"; path: string; name: string } | { kind: "delete"; path: string };
 /** A new variable's choices: its label, whether to replace one that exists, and what was done. */
 interface PickState { label: string; replace: boolean; done?: "kept" | "dropped" }
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const base = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const num = (x: number | null) => (x === null ? "–" : String(Number(x.toPrecision(4))));
 const themeOf = () => (document.documentElement.dataset.theme === "dark" ? "vs-dark" : "vs");
@@ -205,7 +193,7 @@ function said(r: CodeRun): string {
 }
 
 /** The Code view: GET /api/code/state and /tree, files opened, edited, saved and run, variables kept. */
-export default function CodeSheet(props: CodeSlots & {
+export default function CodeSheet(props: {
   size?: SheetSize;
   onClose: () => void;
   announce: (t: string) => void;
@@ -220,8 +208,6 @@ export default function CodeSheet(props: CodeSlots & {
   file?: string | null;
   onFileDone?: () => void;
 }) {
-  const renderFormula = props.renderFormula ?? ((p) => <FormulaBox {...p} />);
-  const renderPreview = props.renderPreview ?? ((text: string) => <NotesPreview text={text} />);
   const [st, setSt] = useState<CodeState | null>(null);
   const [entries, setEntries] = useState<CodeEntry[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -546,7 +532,7 @@ export default function CodeSheet(props: CodeSlots & {
   const dirty = tab ? isDirty(tab) : false;
   const isMain = !!tab && !!st?.units.some((u) => u.main === tab.path);
   const shown = (entries ?? []).filter((e) => ![...collapsed].some((d) => e.path.startsWith(`${d}/`)));
-  const preview = tab && tab.path.toLowerCase().endsWith(".md") ? renderPreview(modelOf(tab.path)?.getValue() ?? "") : null;
+  const preview = tab && tab.path.toLowerCase().endsWith(".md") ? <NotesPreview text={modelOf(tab.path)?.getValue() ?? ""} /> : null;
 
   // Keys typed in an editor are the editor's: "/" is not the map's find, Esc does not close the sheet.
   const ownKeys = { onKeyDown: (e: { stopPropagation: () => void }) => e.stopPropagation() };
@@ -696,9 +682,9 @@ export default function CodeSheet(props: CodeSlots & {
               <button type="button" className="btn btn-small" onClick={() => props.onLineDone?.()}>Dismiss</button>
             </div>
           )}
-          {formula && tab?.unit && st?.language && renderFormula({
-            unit: tab.unit, language: st.language, onInsert: (line) => void insertAtCursor(line), onClose: () => setFormula(false),
-          })}
+          {formula && tab?.unit && st?.language && (
+            <FormulaBox unit={tab.unit} language={st.language} onInsert={(line) => void insertAtCursor(line)} onClose={() => setFormula(false)} />
+          )}
 
           <div className="code-edit" data-preview={preview ? "true" : undefined} hidden={!!diff}>
             <div ref={host} id="code-editor" className="code-editor" {...ownKeys} />

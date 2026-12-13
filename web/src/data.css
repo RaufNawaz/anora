@@ -195,7 +195,7 @@
 /* Set in the serif, like a figure's key; its figures in the sans, tabular. */
 .legend {
   position: absolute;
-  z-index: 4;
+  z-index: var(--z-legend);
   left: var(--inset);
   bottom: 72px;
   width: min(280px, calc(100% - 24px));

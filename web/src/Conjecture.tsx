@@ -1,7 +1,7 @@
-// "Test a conjecture" (the Shrines viewer's panel, viewer_index.html 1034-1092 and 4595-4932): the
-// sheet with three views (the form, the latest result, the analysis log) and the form itself. The
-// server validates and runs every specification (src/anora/analysis); this file only builds the
-// specification, shows the server's refusal as it is written, and asks after the background job.
+// "Test a conjecture": the sheet with three views (the form, the latest result, the analysis log) and
+// the form itself. The server validates and runs every specification (src/anora/analysis); this file
+// only builds the specification, shows the server's refusal as it is written, and asks after the
+// background job.
 //
 // The owner's rules: the expected sign of every explanatory variable is chosen before the run and
 // restated above the result; every run is logged and counted in Benjamini-Hochberg; results are
@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type Spec, type SpecVar, type Tools, type TestId, type Variables } from "./api";
 import { CurveView } from "./Curve";
-import { capitalise, count, plural, withKey } from "./format";
+import { capitalise, count, message, plural, termName, withKey } from "./format";
 import Log from "./Log";
 import FiguresView from "./Figures";
 import PaperView from "./Paper";
@@ -21,7 +21,7 @@ import type { Col, LevelKey } from "./hash";
 import type { ResidualMap } from "./Maps";
 import type { KindsMap } from "./Crosswalk";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
-import ResultCard, { termName } from "./ResultCard";
+import ResultCard from "./ResultCard";
 import "./conjecture.css";
 
 export type View = "explore" | "test" | "result" | "curve" | "log" | "figures" | "paper" | "plan" | "rounds";
@@ -40,10 +40,6 @@ export const TF_TEXT: Record<string, string> = {
   none: "as it is", log1p: "log(1 + x)", z: "z-score", log1p_z: "z-score of log(1 + x)", asinh: "asinh", asinh_z: "z-score of asinh",
 };
 
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 function blankSpec(v: Variables): Spec {
   const unit = v.units.find((u) => u.key !== "hex") ?? v.units[0];
   return {
@@ -58,7 +54,7 @@ let draft: Spec | null = null;
 /** The cluster variable of a clustered SE choice ("cl_<key>"), else null. */
 export const clusterOf = (se: string) => (se.startsWith("cl_") ? se.slice(3) : null);
 
-/** The specification as sent: the viewer's specOf (Poisson's SEs are "robust" unless clustered). */
+/** The specification as sent (Poisson's SEs are "robust" unless clustered). */
 function specOf(s: Spec): Spec {
   const cl = clusterOf(s.se);
   return {
@@ -294,7 +290,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
   const expoHere = v.expo.filter((k) => byKey.get(k)?.units.includes(spec.unit));
   const sent = specOf(spec);
 
-  /** Keep the choices consistent with each other, as the viewer's cjForm does. */
+  /** Keep the choices consistent with each other. */
   function tidy(s: Spec): Spec {
     const y = s.y && s.model === "poisson" ? { ...s.y, tf: "none" } : s.y;
     let model = s.model;

@@ -89,7 +89,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
    pointer, edge to edge. */
 .top {
   position: relative;
-  z-index: 7;
+  z-index: var(--z-bar);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -147,7 +147,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .toolbar {
   position: relative;
-  z-index: 7;
+  z-index: var(--z-bar);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -331,7 +331,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  z-index: 8;
+  z-index: var(--z-popover);
   max-width: min(360px, calc(100vw - 24px));
   padding: 8px 12px;
   border: 1px solid var(--border-raised);
@@ -435,12 +435,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* --- on the map ------------------------------------------------------------------------------ */
 
 /* Placed by Tooltip.tsx (a transform from the stage's corner, after measuring); under the
-   sheets, which are z-index 6. */
+   sheets (--z-sheet). */
 .tooltip {
   position: absolute;
   left: 0;
   top: 0;
-  z-index: 5;
+  z-index: var(--z-tooltip);
   visibility: hidden;
   pointer-events: none;
   max-width: min(260px, calc(100% - 16px));
@@ -459,7 +459,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .status-line {
   position: absolute;
-  z-index: 3;
+  z-index: var(--z-status);
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
@@ -489,7 +489,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .dock {
   position: absolute;
-  z-index: 6;
+  z-index: var(--z-sheet);
   top: var(--inset);
   bottom: 40px; /* above the map's credit line */
   display: flex;
@@ -523,7 +523,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @keyframes sheet-in { from { opacity: 0; transform: translate(var(--from-x, 0), var(--from-y, 0)); } }
 @keyframes sheet-out { to { opacity: 0; transform: translate(var(--from-x, 0), var(--from-y, 0)); } }
 .dock-leaving .sheet { animation: sheet-out var(--dur-2) var(--ease-in) forwards; }
-.ghost-host { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
+.ghost-host { position: absolute; inset: 0; z-index: var(--z-sheet); pointer-events: none; }
 
 .sheet-top { flex: none; padding: 16px 16px 0 18px; }
 .sheet-top:last-child { padding-bottom: 8px; }
@@ -785,7 +785,7 @@ ul.measured li + li { margin-top: 2px; }
 /* Finished work, said in a corner for a moment (the live region says it to assistive technology). */
 .toasts {
   position: fixed;
-  z-index: 20;
+  z-index: var(--z-toast);
   left: 50%;
   bottom: 44px;
   transform: translateX(-50%);

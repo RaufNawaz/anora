@@ -13,57 +13,19 @@ import { BrowseTable } from "./Browse";
 import { codeApi, type CodeState } from "./codeApi";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
 import { LinesStep } from "./Lines";
-import { api, type AddResult, type CatalogEntry, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
-import { capitalise, count, csvCell, folded, levelLabel, plural, sortChecks, withKey } from "./format";
+import { api, type AddResult, type CatalogEntry, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
+import { capitalise, columnTitle, count, csvCell, datasetTitle, folded, formatValue, levelLabel, message, plural, sortChecks, withKey } from "./format";
 import { save } from "./figure";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import { toast } from "./Toasts";
-import { classify, classNote, CLASS_METHODS, placeName, type ClassMethod, type Classes } from "./classes";
+import { classify, CLASS_METHODS, type ClassMethod } from "./classes";
 import "./data.css";
 
 /** How many units the "another unit" search lists when the text fits several. */
 const PICK_LIST_LIMIT = 8;
 /** Preview rows shown (the server sends up to 20). */
 const PREVIEW_ROWS = 6;
-
-const nf = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
-
-/** A value as the legend and the card show it. */
-export function figure(v: number): string {
-  return nf.format(v);
-}
-
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
-// --- the classes (classes.ts) --------------------------------------------------------------------
-
-export { classify, CLASSES, type Classes } from "./classes";
-
-/** The bounds of class k as words: "10 to under 20", the last "40 to 52" (after its place, for sd, box and
- * percentile classes). */
-export function classText(c: Classes, k: number): string {
-  const lo = c.breaks[k]!, place = placeName(c, k), at = place && `${place}: `;
-  if (k < c.breaks.length - 1) return `${at}${figure(lo)} to under ${figure(c.breaks[k + 1]!)}`;
-  return at + (lo === c.max ? figure(lo) : `${figure(lo)} to ${figure(c.max)}`);
-}
-
-/** A column's name as the codebook labels it, with its unit when one is recorded. */
-export function columnTitle(c: Codebook | undefined, name: string): string {
-  const label = c?.label?.trim() || name;
-  return c?.unit?.trim() ? `${label} (${c.unit.trim()})` : label;
-}
-
-/** A dataset as a menu shows it: its title, else its key and file; and "by <level>" when a level is given
- * and the title does not already name it ("Air quality, by province" is left as it is for the level
- * "province or territory": its first word is enough). */
-export function datasetTitle(d: { key: string; file: string; title?: string }, level?: string): string {
-  const t = d.title?.trim() || `${d.key} (${d.file})`;
-  const word = level?.trim().split(/\s+/)[0]?.toLowerCase();
-  return level && word && !t.toLowerCase().includes(word) ? `${t}, by ${level.toLowerCase()}` : t;
-}
 
 // --- the column on the map ----------------------------------------------------------------------
 
@@ -229,53 +191,7 @@ export function DataPicker(props: {
   );
 }
 
-// --- the legend and the card ---------------------------------------------------------------------
-
-/** The map's key: the classes with their bounds and counts, the hatch for no data, and where the
- * values come from. Set in the text face, like a figure's key. */
-export function Legend(props: {
-  dataset: Dataset;
-  column: string;
-  classes: Classes;
-  /** The legend's level is not the one on the map: a way to show it. */
-  elsewhere: { levelName: string; onShow: () => void } | null;
-  onClear: () => void;
-  onMethod: (m: ClassMethod) => void;
-}) {
-  const { classes: c, dataset: d } = props;
-  const col = d.columns.find((x) => x.name === props.column);
-  return (
-    <section className="legend" aria-labelledby="legend-title">
-      <div className="legend-head">
-        <h2 id="legend-title">{columnTitle(col, props.column)}</h2>
-        <button type="button" className="link legend-clear" onClick={props.onClear}>Remove from the map</button>
-      </div>
-      {props.elsewhere ? (
-        <p className="legend-note">Drawn at the {props.elsewhere.levelName} level.{" "}
-          <button type="button" className="link" onClick={props.elsewhere.onShow}>Show it</button></p>
-      ) : null}
-      <p className="legend-kind">
-        <select className="cj-tf" value={c.method} aria-label="How the classes are cut" onChange={(ev) => props.onMethod(ev.target.value as ClassMethod)}>
-          {CLASS_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-        </select>{classNote(c) ? ` (${classNote(c)})` : ""}</p>
-      <ul className="legend-rows">
-        {c.breaks.map((_, k) => (
-          <li key={k}>
-            <span className="swatch" style={{ background: `var(--${c.palette}-${c.steps[k]})` }} aria-hidden="true" />
-            <span className="legend-bounds">{classText(c, k)}</span>
-            <span className="legend-n num">{count(c.units[k]!.length)}</span>
-          </li>
-        ))}
-        <li>
-          <span className="swatch swatch-none" aria-hidden="true" />
-          <span className="legend-bounds">No data</span>
-          <span className="legend-n num">{count(c.noData.length)}</span>
-        </li>
-      </ul>
-      <p className="legend-source">Source: {d.file}</p>
-    </section>
-  );
-}
+// --- the value on a unit's card (the map's legends are in Maps.tsx) ----------------------------------
 
 /** The dataset's value for the unit on its card, where it comes from, and the codebook's caveat. */
 export function DataValue(props: { dataset: Dataset; column: string; value: number | null | undefined }) {
@@ -286,7 +202,7 @@ export function DataValue(props: { dataset: Dataset; column: string; value: numb
     <section className="card-section data-value" aria-labelledby="card-data">
       <h3 id="card-data">{columnTitle(col, props.column)}</h3>
       <dl className="facts">
-        <div><dt>Value</dt><dd className={has ? "num" : undefined}>{has ? figure(props.value as number) : "no data"}</dd></div>
+        <div><dt>Value</dt><dd className={has ? "num" : undefined}>{has ? formatValue(props.value as number) : "no data"}</dd></div>
         {col?.year?.trim() ? <div><dt>Year</dt><dd>{col.year.trim()}</dd></div> : null}
         <div><dt>Source</dt><dd>{d.file}, column {props.column}</dd></div>
       </dl>

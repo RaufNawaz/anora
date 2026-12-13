@@ -4,18 +4,13 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type CjUnit } from "./api";
 import { rows, type BrowsePage } from "./browseApi";
-import { figure } from "./Data";
-import { capitalise, count } from "./format";
+import { capitalise, count, formatValue, message } from "./format";
 import { Failure, Skeleton } from "./Panels";
 
 /** Rows per page (the server sends at most 500). */
 const PAGE = 100;
 /** The filter is sent this long after typing stops. */
 const FILTER_WAIT_MS = 250;
-
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 /** The table: a level picker, a filter, sortable headers, a page of rows and Previous / Next. dataset null: every
  * variable at the level; level: the level to start at (the dataset's), else the finest that is not hexagons. */
@@ -136,7 +131,7 @@ export function BrowseTable(props: {
                         <button type="button" className="link" title={`Show ${r.name} on the map`}>{r.name}</button>
                         <span className="muted"> {r.id}</span>
                       </th>
-                      {r.values.map((v, j) => <td key={shown.columns[j]!.key} className="num">{v === null ? "" : figure(v)}</td>)}
+                      {r.values.map((v, j) => <td key={shown.columns[j]!.key} className="num">{v === null ? "" : formatValue(v)}</td>)}
                     </tr>
                   ))}
                 </tbody>

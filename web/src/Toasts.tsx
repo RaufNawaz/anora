@@ -9,8 +9,10 @@ const SHOWN_MS = 4000;
 let next = 1;
 const listeners = new Set<(t: Toast) => void>();
 
-/** Show `text` for a few seconds; `ok` false marks it as needing a look. */
-export function toast(text: string, ok = true) {
+/** Show `text` for a few seconds; `ok` false marks it as needing a look. The toast is hidden from screen readers:
+ * `said`, when given, is announced (announce(), below) for them. */
+export function toast(text: string, ok = true, said?: string) {
+  if (said !== undefined) announce(said);
   const t = { id: next++, text, ok };
   for (const l of listeners) l(t);
 }

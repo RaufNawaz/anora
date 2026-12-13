@@ -13,6 +13,8 @@
 // replaceState. Neither fires hashchange or popstate. The app listens to both, so Back, Forward
 // and a link pasted into an open tab are read back in (see App).
 
+import type { Selection } from "./types";
+
 export type LevelKey = number | "hexagons";
 
 export interface HashState {
@@ -60,7 +62,8 @@ export function sameMap(a: MapKey | null | undefined, b: MapKey | null | undefin
   return formatMap(a) === formatMap(b);
 }
 
-function formatMap(m: MapKey | null | undefined): string {
+/** The map's part of an address ("" while it is not known); also a key for comparing two map choices. */
+export function formatMap(m: MapKey | null | undefined): string {
   if (m === undefined) return "";
   if (m === null) return "layer=none";
   if (m.mode === "one") return `layer=${colText(m.cols[0])}`;
@@ -127,4 +130,14 @@ export function writeHash(s: HashState, mode: "push" | "replace"): string {
     else history.replaceState(null, "", href);
   }
   return window.location.hash;
+}
+
+/** Level and selection, as one comparable key: a change of it is a step in the history. */
+export function navKey(level: LevelKey | null, s: Selection): string {
+  const sel = s === null ? "" : s.kind === "unit" ? `u:${s.level}:${s.id}` : `c:${s.id}`;
+  return `${level}|${sel}`;
+}
+
+export function sameSelection(a: Selection, b: Selection): boolean {
+  return navKey(0, a) === navKey(0, b);
 }

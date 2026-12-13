@@ -1,16 +1,14 @@
-// Compare two and composite: the map modes that draw more than one dataset column (the old
-// viewer's `tertiles`, `computeView` and `compositeOf`, moved here). Compare two cuts each column
-// into tertiles and draws the 3 x 3 classes in the bivariate palette (--biv-1..9, tokens.css);
-// composite ranks each column, turns it by its codebook direction, and draws the mean percentile
-// rank in quantile classes. A column whose codebook states no direction never joins a composite:
-// Anora does not guess which way is better.
-import { useEffect, useMemo, useState } from "react";
+// Compare two and composite: the map modes that draw more than one dataset column. Compare two cuts
+// each column into tertiles and draws the 3 x 3 classes in the bivariate palette (--biv-1..9,
+// tokens.css); composite ranks each column, turns it by its codebook direction, and draws the mean
+// percentile rank in quantile classes. A column whose codebook states no direction never joins a
+// composite: Anora does not guess which way is better.
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type Codebook, type Dataset, type Num, type TestId } from "./api";
-import { classify, classText, columnTitle, CLASSES, figure, type Classes } from "./Data";
-import { classKind } from "./classes";
+import { classify, classKind, classNote, CLASS_METHODS, CLASSES, type ClassMethod, type Classes } from "./classes";
 import type { Col, MapKey } from "./hash";
 import type { Choropleth } from "./MapView";
-import { count, plural } from "./format";
+import { classText, columnTitle, count, formatValue, plural } from "./format";
 
 export type Values = Record<string, number | null>;
 const ok = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
@@ -28,7 +26,7 @@ export function goodOf(c: Codebook | undefined): boolean | null {
   return GOOD[(c?.direction ?? "").trim().toLowerCase()] ?? null;
 }
 
-// --- the statistics (as the viewer computed them) ------------------------------------------------
+// --- the statistics: tertiles and percentile ranks ------------------------------------------------
 
 /** Tertile cuts. When a third or more of the values are exactly zero, zero is the low class and the
  * rest are split at their median: otherwise both cuts are 0 and every unit lands in the top class. */
@@ -206,9 +204,9 @@ export const THIRDS = ["low", "middle", "high"] as const;
 
 /** A tertile's bounds in words. */
 function thirdText(cuts: number[], k: number): string {
-  if (k === 0) return `under ${figure(cuts[0]!)}`;
-  if (k === 1) return `${figure(cuts[0]!)} to under ${figure(cuts[1]!)}`;
-  return `${figure(cuts[1]!)} and over`;
+  if (k === 0) return `under ${formatValue(cuts[0]!)}`;
+  if (k === 1) return `${formatValue(cuts[0]!)} to under ${formatValue(cuts[1]!)}`;
+  return `${formatValue(cuts[1]!)} and over`;
 }
 
 /** "the direction", in the words a reader sees. */
@@ -239,8 +237,8 @@ export function multiFigureKey(m: Multi, colour: (v: string) => string): FigureK
       grid: {
         colors: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => colour(`--biv-${i}`)),
         counts: m.choropleth.units.map((u) => u.length),
-        across: `Across: ${a.title}, cut at ${figure(m.cuts[0][0]!)} and ${figure(m.cuts[0][1]!)}`,
-        up: `Up: ${b.title}, cut at ${figure(m.cuts[1][0]!)} and ${figure(m.cuts[1][1]!)}`,
+        across: `Across: ${a.title}, cut at ${formatValue(m.cuts[0][0]!)} and ${formatValue(m.cuts[0][1]!)}`,
+        up: `Up: ${b.title}, cut at ${formatValue(m.cuts[1][0]!)} and ${formatValue(m.cuts[1][1]!)}`,
       },
       noData: { text: "No data (either column)", n: m.choropleth.noData.length },
       notes: [],
@@ -251,19 +249,19 @@ export function multiFigureKey(m: Multi, colour: (v: string) => string): FigureK
   return {
     title: `Composite of ${m.parts.length} columns`,
     kind: "Mean percentile rank (0 to 100, higher is better off), quantile classes",
-    rows: c.breaks.map((_, k) => ({ color: colour(`--data-${c.steps[k]}`), text: classText(c, k), n: c.units[k]!.length })),
+    rows: figureRows(classRows(c, "data"), colour),
     noData: { text: "No data (any part)", n: c.noData.length },
     notes: m.parts.map((p) => `${p.title}: ${directionText(p.codebook)}`),
     source: `Source: ${files}`,
   };
 }
 
-/** The figure's key for one column (the legend on screen, Data.tsx). */
+/** The figure's key for one column (the legend on screen, Legend below). */
 export function singleFigureKey(d: Dataset, column: string, c: Classes, colour: (v: string) => string): FigureKey {
   return {
     title: columnTitle(d.columns.find((x) => x.name === column), column),
     kind: classKind(c),
-    rows: c.breaks.map((_, k) => ({ color: colour(`--${c.palette}-${c.steps[k]}`), text: classText(c, k), n: c.units[k]!.length })),
+    rows: figureRows(classRows(c), colour),
     noData: { text: "No data", n: c.noData.length },
     notes: [],
     source: `Source: ${d.file}`,
@@ -271,6 +269,84 @@ export function singleFigureKey(d: Dataset, column: string, c: Classes, colour: 
 }
 
 // --- the legends ---------------------------------------------------------------------------------
+
+/** One row of a key: its colour as a CSS token ("--data-3"), its words and how many units it holds. The legend on
+ * screen and the figure's key (figure.ts) draw the same rows. */
+export interface KeyRow { token: string; text: string; n: number }
+
+/** The rows of a figure's key, each token resolved to a colour by `colour`. */
+export const figureRows = (rows: KeyRow[], colour: (v: string) => string) =>
+  rows.map((r) => ({ color: colour(r.token), text: r.text, n: r.n }));
+
+/** A classification's rows: each class's bounds in words, in its palette (or `palette`). */
+export const classRows = (c: Classes, palette: string = c.palette): KeyRow[] =>
+  c.breaks.map((_, k) => ({ token: `--${palette}-${c.steps[k]}`, text: classText(c, k), n: c.units[k]!.length }));
+
+/** The legend's level is not the one on the map: its name and a way to show it. */
+export type Elsewhere = { levelName: string; onShow: () => void } | null;
+
+/** What every key on the map shares: its title, Remove, a note when it is drawn at another level, then the key. */
+export function LegendFrame(props: { className?: string; title: ReactNode; elsewhere: Elsewhere; onClear: () => void; children: ReactNode }) {
+  return (
+    <section className={props.className ? `legend ${props.className}` : "legend"} aria-labelledby="legend-title">
+      <div className="legend-head">
+        <h2 id="legend-title">{props.title}</h2>
+        <button type="button" className="link legend-clear" onClick={props.onClear}>Remove from the map</button>
+      </div>
+      {props.elsewhere && (
+        <p className="legend-note">Drawn at the {props.elsewhere.levelName} level.{" "}
+          <button type="button" className="link" onClick={props.elsewhere.onShow}>Show it</button></p>
+      )}
+      {props.children}
+    </section>
+  );
+}
+
+/** A key's rows: swatch, words, count; any `children` rows first, the hatched row for units without a value last. */
+export function LegendRows(props: { rows: KeyRow[]; noData?: { text: string; n: number }; children?: ReactNode }) {
+  return (
+    <ul className="legend-rows">
+      {props.children}
+      {props.rows.map((r, k) => (
+        <li key={k}>
+          <span className="swatch" style={{ background: `var(${r.token})` }} aria-hidden="true" />
+          <span className="legend-bounds">{r.text}</span>
+          <span className="legend-n num">{count(r.n)}</span>
+        </li>
+      ))}
+      {props.noData && (
+        <li>
+          <span className="swatch swatch-none" aria-hidden="true" />
+          <span className="legend-bounds">{props.noData.text}</span>
+          <span className="legend-n num">{count(props.noData.n)}</span>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+/** The map's key for one dataset column: the classes with their bounds and counts, the hatch for no data, and where
+ * the values come from; how the classes are cut is chosen in it. Set in the text face, like a figure's key. */
+export function Legend(props: {
+  dataset: Dataset;
+  column: string;
+  classes: Classes;
+  elsewhere: Elsewhere;
+  onClear: () => void;
+  onMethod: (m: ClassMethod) => void;
+}) {
+  const { classes: c, dataset: d } = props;
+  return (
+    <LegendFrame title={columnTitle(d.columns.find((x) => x.name === props.column), props.column)} elsewhere={props.elsewhere} onClear={props.onClear}>
+      <p className="legend-kind">
+        <select className="cj-tf" value={c.method} aria-label="How the classes are cut" onChange={(ev) => props.onMethod(ev.target.value as ClassMethod)}>
+          {CLASS_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+        </select>{classNote(c) ? ` (${classNote(c)})` : ""}</p>
+      <LegendRows rows={classRows(c)} noData={{ text: "No data", n: c.noData.length }} />
+      <p className="legend-source">Source: {d.file}</p>
+    </LegendFrame>
+  );
+}
 
 /** The key of compare two or a composite, with the columns it draws chosen in it. */
 export function MultiLegend(props: {
@@ -281,23 +357,14 @@ export function MultiLegend(props: {
   onRetry: () => void;
   onKey: (k: MapKey) => void;
   onClear: () => void;
-  elsewhere: { levelName: string; onShow: () => void } | null;
+  elsewhere: Elsewhere;
 }) {
   const { mapKey: k, drawn: m } = props;
   const level = resolveCols(props.datasets, k.cols)?.[0]?.dataset.level ?? m?.level ?? 0;
   const all = columnsAt(props.datasets, level);
   const compareMode = k.mode === "compare";
-  const head = compareMode ? "Compare two" : "Composite";
   return (
-    <section className="legend legend-multi" aria-labelledby="legend-title">
-      <div className="legend-head">
-        <h2 id="legend-title">{head}</h2>
-        <button type="button" className="link legend-clear" onClick={props.onClear}>Remove from the map</button>
-      </div>
-      {props.elsewhere && (
-        <p className="legend-note">Drawn at the {props.elsewhere.levelName} level.{" "}
-          <button type="button" className="link" onClick={props.elsewhere.onShow}>Show it</button></p>
-      )}
+    <LegendFrame className="legend-multi" title={compareMode ? "Compare two" : "Composite"} elsewhere={props.elsewhere} onClear={props.onClear}>
       {compareMode ? (
         <div className="multi-pick">
           {(["Across", "Up"] as const).map((axis, i) => (
@@ -341,7 +408,7 @@ export function MultiLegend(props: {
         : !m ? <p className="legend-note">Reading the values…</p>
           : m.mode === "compare" ? <BivKey m={m} /> : <CompositeKey m={m} />}
       {m && <p className="legend-source">Source: {[...new Set(m.parts.map((p) => p.dataset.file))].join(", ")}</p>}
-    </section>
+    </LegendFrame>
   );
 }
 
@@ -375,16 +442,11 @@ function BivKey(props: { m: Extract<Multi, { mode: "compare" }> }) {
         </table>
         <span className="biv-across" aria-hidden="true">{a.title} →</span>
       </div>
-      <ul className="legend-rows">
+      <LegendRows rows={[]} noData={{ text: "No data (either column)", n: m.choropleth.noData.length }}>
         {[a, b].map((p, i) => (
-          <li key={i} className="biv-cuts"><span className="legend-bounds">{i ? "Up" : "Across"}: {p.title}: low {thirdText(m.cuts[i]!, 0)}, middle {thirdText(m.cuts[i]!, 1)}, high {thirdText(m.cuts[i]!, 2)}</span></li>
+          <li key={`cut-${i}`} className="biv-cuts"><span className="legend-bounds">{i ? "Up" : "Across"}: {p.title}: low {thirdText(m.cuts[i]!, 0)}, middle {thirdText(m.cuts[i]!, 1)}, high {thirdText(m.cuts[i]!, 2)}</span></li>
         ))}
-        <li>
-          <span className="swatch swatch-none" aria-hidden="true" />
-          <span className="legend-bounds">No data (either column)</span>
-          <span className="legend-n num">{count(m.choropleth.noData.length)}</span>
-        </li>
-      </ul>
+      </LegendRows>
     </>
   );
 }
@@ -394,20 +456,7 @@ function CompositeKey(props: { m: Extract<Multi, { mode: "composite" }> }) {
   return (
     <>
       <p className="legend-kind">Mean percentile rank (0 to 100, higher is better off); quantile classes{c.breaks.length < CLASSES && c.breaks.length > 0 ? ` (${c.breaks.length}: equal values share a class)` : ""}</p>
-      <ul className="legend-rows">
-        {c.breaks.map((_, k) => (
-          <li key={k}>
-            <span className="swatch" style={{ background: `var(--data-${c.steps[k]})` }} aria-hidden="true" />
-            <span className="legend-bounds">{classText(c, k)}</span>
-            <span className="legend-n num">{count(c.units[k]!.length)}</span>
-          </li>
-        ))}
-        <li>
-          <span className="swatch swatch-none" aria-hidden="true" />
-          <span className="legend-bounds">No data (any part)</span>
-          <span className="legend-n num">{count(c.noData.length)}</span>
-        </li>
-      </ul>
+      <LegendRows rows={classRows(c, "data")} noData={{ text: "No data (any part)", n: c.noData.length }} />
     </>
   );
 }
@@ -415,13 +464,13 @@ function CompositeKey(props: { m: Extract<Multi, { mode: "composite" }> }) {
 /** Both values and their tertiles, or the composite and its parts, on a unit's card. */
 export function MultiValue(props: { m: Multi; id: string }) {
   const { m, id } = props;
-  const val = (p: Part) => (ok(p.values[id]) ? figure(p.values[id] as number) : "no data");
+  const val = (p: Part) => (ok(p.values[id]) ? formatValue(p.values[id] as number) : "no data");
   return (
     <section className="card-section data-value" aria-labelledby="card-data">
       <h3 id="card-data">{m.mode === "compare" ? "Compare two" : `Composite of ${plural(m.parts.length, "column")}`}</h3>
       <dl className="facts">
         {m.mode === "composite" && (
-          <div><dt>Composite</dt><dd className={ok(m.scores[id]) ? "num" : undefined}>{ok(m.scores[id]) ? figure(m.scores[id] as number) : "no data"}</dd></div>
+          <div><dt>Composite</dt><dd className={ok(m.scores[id]) ? "num" : undefined}>{ok(m.scores[id]) ? formatValue(m.scores[id] as number) : "no data"}</dd></div>
         )}
         {m.parts.map((p, i) => {
           const c = m.mode === "compare" ? m.cls[id] : undefined;
@@ -437,12 +486,12 @@ export function MultiValue(props: { m: Multi; id: string }) {
 
 /** The tooltip's line for a unit in compare two or a composite. */
 export function multiHover(m: Multi, id: string): string | null {
-  const short = (p: Part) => `${p.title} ${ok(p.values[id]) ? figure(p.values[id] as number) : "no data"}`;
+  const short = (p: Part) => `${p.title} ${ok(p.values[id]) ? formatValue(p.values[id] as number) : "no data"}`;
   if (m.mode === "compare") {
     const c = m.cls[id];
     return m.parts.map((p, i) => `${short(p)}${c ? ` (${THIRDS[c[i]!]})` : ""}`).join("; ");
   }
-  return ok(m.scores[id]) ? `Composite ${figure(m.scores[id] as number)}` : "Composite: no data";
+  return ok(m.scores[id]) ? `Composite ${formatValue(m.scores[id] as number)}` : "Composite: no data";
 }
 
 // --- the residual map ------------------------------------------------------------------------------
@@ -453,7 +502,7 @@ export interface ResidualMap { id: TestId; level: number; ids: string[]; std: Nu
 
 /** The class bounds in residual SDs, symmetric around 0: five classes, the middle one neutral. */
 const BOUNDS = [-1.5, -0.5, 0.5, 1.5];
-export const CLASS_TEXT = ["below −1.5", "−1.5 to −0.5", "−0.5 to 0.5", "0.5 to 1.5", "above 1.5"];
+const CLASS_TEXT = ["below −1.5", "−1.5 to −0.5", "−0.5 to 0.5", "0.5 to 1.5", "above 1.5"];
 
 /** The class (0-4) of a standardised residual: symmetric, so -v falls in 4 - class(v). */
 export function residualClass(v: number): number {
@@ -476,35 +525,27 @@ export function residualChoropleth(r: ResidualMap, allIds: Iterable<string>): Ch
   return { level: r.level, steps: [1, 2, 3, 4, 5], units, noData: [...allIds].filter((id) => !fitted.has(id)), palette: "div" };
 }
 
+const residualRows = (ch: Choropleth): KeyRow[] => CLASS_TEXT.map((text, k) => ({ token: `--div-${k + 1}`, text, n: ch.units[k]!.length }));
+const RESIDUAL_KIND = "observed minus fitted, over the residuals' standard deviation";
+const RESIDUAL_NO_DATA = "Not in the test";
+const RESIDUAL_SOURCE = "Teal: below the fit; brown: above it.";
+
+/** The figure's key for a residual map (the legend on screen, ResidualLegend). */
+export function residualFigureKey(id: TestId, ch: Choropleth, colour: (v: string) => string): FigureKey {
+  return {
+    title: "Residual (SD)", kind: `Test #${id}: ${RESIDUAL_KIND}`, rows: figureRows(residualRows(ch), colour),
+    noData: { text: RESIDUAL_NO_DATA, n: ch.noData.length }, notes: [], source: RESIDUAL_SOURCE,
+  };
+}
+
 /** The map's key for the residual map, in the data legend's place and look. */
-export function ResidualLegend(props: { id: TestId; choropleth: Choropleth; elsewhere: { levelName: string; onShow: () => void } | null; onClear: () => void }) {
+export function ResidualLegend(props: { id: TestId; choropleth: Choropleth; elsewhere: Elsewhere; onClear: () => void }) {
   const ch = props.choropleth;
   return (
-    <section className="legend legend-resid" aria-labelledby="legend-title">
-      <div className="legend-head">
-        <h2 id="legend-title">Residual (SD)</h2>
-        <button type="button" className="link legend-clear" onClick={props.onClear}>Remove from the map</button>
-      </div>
-      {props.elsewhere && (
-        <p className="legend-note">Drawn at the {props.elsewhere.levelName} level.{" "}
-          <button type="button" className="link" onClick={props.elsewhere.onShow}>Show it</button></p>
-      )}
-      <p className="legend-kind">Test #{props.id}: observed minus fitted, over the residuals' standard deviation</p>
-      <ul className="legend-rows">
-        {CLASS_TEXT.map((t, k) => (
-          <li key={k}>
-            <span className="swatch" style={{ background: `var(--div-${k + 1})` }} aria-hidden="true" />
-            <span className="legend-bounds">{t}</span>
-            <span className="legend-n num">{count(ch.units[k]!.length)}</span>
-          </li>
-        ))}
-        <li>
-          <span className="swatch swatch-none" aria-hidden="true" />
-          <span className="legend-bounds">Not in the test</span>
-          <span className="legend-n num">{count(ch.noData.length)}</span>
-        </li>
-      </ul>
-      <p className="legend-source">Teal: below the fit; brown: above it.</p>
-    </section>
+    <LegendFrame className="legend-resid" title="Residual (SD)" elsewhere={props.elsewhere} onClear={props.onClear}>
+      <p className="legend-kind">Test #{props.id}: {RESIDUAL_KIND}</p>
+      <LegendRows rows={residualRows(ch)} noData={{ text: RESIDUAL_NO_DATA, n: ch.noData.length }} />
+      <p className="legend-source">{RESIDUAL_SOURCE}</p>
+    </LegendFrame>
   );
 }

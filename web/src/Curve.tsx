@@ -1,19 +1,16 @@
-// The specification curve (the Shrines viewer's curveUI and curveShow, viewer_index.html 6109-6300):
-// a logged test re-estimated under every combination of the choices ticked, the standardised
-// coefficients sorted with their intervals above, and beneath them which choice each specification
-// makes. Exploratory: the server fits it (src/anora/analysis/more.py) and logs nothing.
+// The specification curve: a logged test re-estimated under every combination of the choices ticked,
+// the standardised coefficients sorted with their intervals above, and beneath them which choice each
+// specification makes. Exploratory: the server fits it (src/anora/analysis/more.py) and logs nothing.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Download } from "lucide-react";
 import { api, pollJob, type Curve, type CurveChoices, type CurveItem, type Entry, type Job, type TestId, type Variables } from "./api";
-import { capitalise, count } from "./format";
-import { Failure } from "./Panels";
-import { fn, fp, num, termName } from "./ResultCard";
-import { useWidth } from "./ResultExtras";
+import { capitalise, count, fn, fp, num, termName } from "./format";
+import { Failure, useWidth } from "./Panels";
 import { toast } from "./Toasts";
 
 const TF_SHORT: Record<string, string> = { none: "as it is", log1p: "log(1 + y)", z: "z-score", log1p_z: "z of log(1 + y)", asinh: "asinh", asinh_z: "z of asinh" };
 
-/** The viewer's first ticks: controls (when there are any), the unit, the outcome's transform (OLS). */
+/** The first ticks: controls (when there are any), the unit, the outcome's transform (OLS). */
 function defaults(e: Entry): Required<CurveChoices> {
   return { c: e.spec.c.length > 0, u: true, tf: e.spec.model === "ols", fe: false, x: 0 };
 }

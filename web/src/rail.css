@@ -26,7 +26,7 @@
 
 .rail {
   position: relative;
-  z-index: 9;
+  z-index: var(--z-rail);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -116,7 +116,7 @@
   .dock.section-panel {
     position: relative;
     inset: auto;
-    z-index: 8;
+    z-index: var(--z-popover);
     flex: none;
     width: clamp(var(--panel-min-w), var(--panel-w), calc(100% - var(--rail-w) - var(--map-min-w)));
     max-height: none;
@@ -193,7 +193,7 @@
      "Explore" and "Settings" fit at 390 px. */
   .rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: var(--rail-bar-label-fs); }
   /* The bottom sheet of today (app.css's .dock), standing on the bar. */
-  .dock.section-panel { z-index: 8; bottom: calc(var(--rail-h) + env(safe-area-inset-bottom)); }
+  .dock.section-panel { z-index: var(--z-popover); bottom: calc(var(--rail-h) + env(safe-area-inset-bottom)); }
   .section-whole { display: none; }
 }
 
