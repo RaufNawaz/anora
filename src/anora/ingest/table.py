@@ -32,7 +32,6 @@ import shutil
 import struct
 import warnings
 import zipfile
-from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlparse
 
@@ -345,7 +344,7 @@ def register_source(project: proj.Project, key: str, path, filename: str | None 
         web = json.loads(side.read_text(encoding="utf-8")) if side.is_file() else {}
         row = SourceFile(key=source_key(key, role), url=web.get("url", ""), path=dest, sha256=digest,
                          fetched=prev.fetched if prev is not None and prev.sha256 == digest
-                         else web.get("fetched") or datetime.now(UTC).replace(microsecond=0).isoformat(),
+                         else web.get("fetched") or fetch.now(),
                          publisher=web.get("publisher", ""), licence=web.get("licence", ""),
                          licence_url=web.get("licence_url", ""),
                          note=f"dataset {key}{f' ({role})' if role else ''}: {filename}, "

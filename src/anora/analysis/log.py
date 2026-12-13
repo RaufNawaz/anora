@@ -69,12 +69,12 @@ def entry_of(spec: dict, res: dict, id_, ts: str, data_id: str | None, maup_of=N
     return {**e, **{k: v for k, v in res.items() if k != "_"}}
 
 
-def _plain(v):
+def plain(v):
     """JSON-ready: NumPy values as Python ones, non-finite numbers as their names."""
     if isinstance(v, dict):
-        return {str(k): _plain(x) for k, x in v.items()}
+        return {str(k): plain(x) for k, x in v.items()}
     if isinstance(v, (list, tuple, np.ndarray)):
-        return [_plain(x) for x in v]
+        return [plain(x) for x in v]
     if isinstance(v, (bool, np.bool_)):
         return bool(v)
     if isinstance(v, (int, np.integer)):
@@ -85,8 +85,11 @@ def _plain(v):
     return v
 
 
+_plain = plain          # the name anora.analysis.more imports it by
+
+
 def _decode(v):
-    """_plain undone: "NaN", "Infinity" and "-Infinity" back to floats, at any depth."""
+    """plain undone: "NaN", "Infinity" and "-Infinity" back to floats, at any depth."""
     if isinstance(v, str):
         return _NONFINITE.get(v, v)
     if isinstance(v, list):
@@ -133,7 +136,7 @@ def _sealed(objs: list[dict], prev: str) -> str:
     """The lines for objs, chained from prev."""
     out = []
     for o in objs:
-        line = seal({**_plain(o), "prev": prev})
+        line = seal({**plain(o), "prev": prev})
         prev = line[-66:-2]  # the line ends with <64 hex>"}
         out.append(line + "\n")
     return "".join(out)
@@ -324,6 +327,23 @@ def data_id(project_dir, keys) -> str:
     return data_id_full(project_dir, keys)[:14]
 
 
+def used_keys(spec: dict) -> list[str]:
+    """The keys of the outcome, explanatory variables, controls and exposure of a specification."""
+    keys = [v["key"] for v in [spec["y"], *spec["x"], *spec["c"]]]
+    return keys + ([spec["exposure"]] if spec.get("exposure") else [])
+
+
+def data_layers(ctx: Context, spec: dict) -> list[str] | None:
+    """The layers a specification reads, whose recipes its data id hashes (run_and_log when it runs, and
+    anora.analysis.jobs.current_data_id after): each used variable's, a composite's parts included; None when one
+    of them is no longer in ctx."""
+    keys = used_keys(spec) + list(spec.get("composite") or [])
+    # "composite" names the index built from spec["composite"], whose parts are in keys themselves.
+    if any(k != "composite" and k not in ctx.variables for k in keys):
+        return None
+    return [ctx.variables[k].layer or k for k in keys if k != "composite"]
+
+
 def _next_id(log: list[dict], who: str) -> str:
     """"<who>-<n>", n one more than who's highest so far (another author's ids never count)."""
     pre = who + "-"
@@ -346,7 +366,7 @@ def write_units(project_dir, id_, ctx: Context, unit: str, hidden: dict) -> dict
            "y": hidden["y"], "fitted": hidden["fitted"], "resid": hidden["resid"]}
     p = units_path(project_dir, id_)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(_plain(out), separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8",
+    p.write_text(json.dumps(plain(out), separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8",
                  newline="\n")
     return out
 
@@ -365,10 +385,7 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, m
         return {"refused": msg}
     # A re-run at another unit skips the correlations and the fragility refits, as the viewer's record.
     res = run_spec(ctx, spec, spec["unit"], maup_of is None)
-    used = [v["key"] for v in [spec["y"], *spec["x"], *spec["c"]]] + list(spec.get("composite") or [])
-    if spec.get("exposure"):
-        used.append(spec["exposure"])
-    full = data_id_full(project_dir, [ctx.variables[k].layer or k for k in used if k != "composite"])
+    full = data_id_full(project_dir, data_layers(ctx, spec))      # valid_spec passed: every variable is in ctx
     ts = now or _now()
     who = author(project_dir)
     with _WRITE:  # the next id and its append in one step, so no other writer takes the same id

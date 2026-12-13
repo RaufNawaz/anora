@@ -37,7 +37,9 @@ from anora.analysis import prereg
 from anora.analysis.log import parse_id
 from anora.external import find_tex, tex_places
 from anora.paper import manuscript
-from anora.workbench import Blinded, Conflict
+from anora.server import common
+from anora.server.common import answering
+from anora.workbench import Conflict
 
 MEDIA = {"json": "application/json", "svg": "image/svg+xml; charset=utf-8", "md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "csv": "text/csv; charset=utf-8",
          "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
@@ -50,10 +52,13 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
     root = Path(project_dir)
     is_project = (root / anora_project.TOML_NAME).is_file()  # anora.toml: a project, not a frame
 
+    def need_project():
+        """404 when a bare frame folder is served."""
+        common.need_project(root if is_project else None, "paper outputs belong to a project")
+
     def answer(what: str, fmt: str, ids: str | None, download: bool, make) -> Response:
         """make(paper, ids) as the response, after the checks every paper route shares."""
-        if not is_project:
-            raise HTTPException(404, detail="paper outputs belong to a project; this server is serving a frame folder")
+        need_project()
         if fmt not in FORMATS[what]:
             raise HTTPException(422, detail=f"no {what} as {fmt!r}; the formats are {', '.join(FORMATS[what])}")
         keys = None
@@ -61,10 +66,8 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
             keys = [parse_id(x.strip()) for x in ids.split(",") if x.strip()]
             if any(k is None for k in keys):
                 raise HTTPException(422, detail=f"{ids!r} is not a list of test ids (rauf-3,rauf-4)")
-        try:
+        with answering():          # a PaperError is a ProjectError
             body = make(paper.load(root), keys)  # loaded per request, so a new test shows at once
-        except anora_project.ProjectError as e:          # PaperError is one
-            raise HTTPException(400, detail=str(e)) from None
         data = body if isinstance(body, bytes) else body.encode("utf-8")
         head = ({"Content-Disposition": f'attachment; filename="paper_{what}.{fmt}"'}
                 if download or fmt == "docx" else {})  # a browser cannot show a .docx inline
@@ -140,11 +143,6 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
 
     building = threading.Lock()         # one TeX run at a time: they share build/paper/
 
-    def need_project():
-        """404 when a bare frame folder is served."""
-        if not is_project:
-            raise HTTPException(404, detail="paper outputs belong to a project; this server is serving a frame folder")
-
     @app.get("/api/paper/manuscript")
     def get_manuscript():
         """Whether the main file exists, and the TeX that would compile it."""
@@ -157,10 +155,8 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
     def start_manuscript():
         """code/paper/main.tex from the template."""
         need_project()
-        try:
+        with answering(Conflict):
             return {"path": manuscript.start(root)["path"]}
-        except Conflict as e:
-            raise HTTPException(409, detail=str(e)) from None
 
     @app.post("/api/paper/pdf")
     def build_pdf(body: Annotated[Any, Body()] = None):
@@ -170,13 +166,8 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
         keys = [parse_id(str(x)) for x in raw] if isinstance(raw, list) else None
         if raw is not None and (keys is None or None in keys):
             raise HTTPException(422, detail="ids must be a list of test ids (rauf-3)")
-        with building:
-            try:
-                return manuscript.build_pdf(root, keys)
-            except Blinded as e:
-                raise HTTPException(403, detail=str(e)) from None
-            except anora_project.ProjectError as e:
-                raise HTTPException(400, detail=str(e)) from None
+        with building, answering():          # Blinded 403, any other refusal 400
+            return manuscript.build_pdf(root, keys)
 
     @app.get("/api/paper/main.pdf")
     def main_pdf():

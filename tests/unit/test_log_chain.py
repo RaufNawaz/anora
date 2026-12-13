@@ -112,7 +112,7 @@ def v1_log(root) -> list[dict]:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8", newline="\n") as f:
         for e in entries:
-            f.write(json.dumps(lg._plain(e), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n")
+            f.write(json.dumps(lg.plain(e), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n")
     return entries
 
 

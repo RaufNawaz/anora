@@ -110,7 +110,7 @@ def blinded_with_code(project_dir, blinded) -> set:
     return out
 
 
-def _values(project_dir, run: dict, name: str):
+def run_values(project_dir, run: dict, name: str):
     """The column name as the run saved it, by unit id (build/code/runs/<id>.csv), non-finite values missing."""
     import numpy as np
     import pandas as pd
@@ -160,7 +160,7 @@ def _store(project_dir, run: dict, name: str, label: str | None, owner: str, lev
         key = dataset_key(name)
         code = code_variables(project_dir)
         old = code.get(name)
-        s = _values(project_dir, run, name).dropna()
+        s = run_values(project_dir, run, name).dropna()
         number = old.options["number"] if old else 1 + max((r.options["number"] for r in code.values()), default=0)
         cb = {**(old.columns[0] if old else {}), "label": label or (old.columns[0]["label"] if old else name),
               "method": f"made by {owner}"}

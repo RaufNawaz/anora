@@ -979,7 +979,7 @@ def _check_value(text: str):
 
 def cmd_check(args) -> int:
     """`anora check ID NAME k=v ...`: the anora.api.Project method of that name, its result as JSON."""
-    from anora.analysis.log import _plain
+    from anora.analysis.log import plain
     from anora.api import Refused, open_project
     opts = {}
     for kv in args.options:
@@ -1000,23 +1000,21 @@ def cmd_check(args) -> int:
         raise UsageError(f"{args.name}: {e}") from None
     except Refused as e:
         raise UsageError(f"test {args.analysis_id}: {e}") from None
-    print(json.dumps(_plain(out), indent=None if args.compact else 2, ensure_ascii=False))
+    print(json.dumps(plain(out), indent=None if args.compact else 2, ensure_ascii=False))
     return 0
 
 
 def cmd_run(args) -> int:
     """`anora run ID --lang`: the test's code run here and compared to 1e-6; EXIT_FAIL when it differs."""
     from anora.analysis import jobs as jb
-    from anora.analysis.log import read_log
     p = _project(args)
-    e = next((x for x in read_log(p.folder) if x.get("id") == args.analysis_id), None)
-    if e is None:
-        raise UsageError(f"no test #{args.analysis_id} in {p.relative(p.folder / 'analyses' / 'log.jsonl')}")
-    if e.get("error"):
-        raise UsageError(f"test #{args.analysis_id} did not run ({e['error']}), so it has no code")
     ctx, _ = jb.ContextCache(p.folder).get()
-    if jb.current_data_id(p.folder, ctx, e["spec"]) != e.get("dataId"):
-        raise UsageError(f"the data changed since test #{args.analysis_id} was run; run it again first")
+    try:
+        e = jb.logged_test(p.folder, ctx, args.analysis_id)
+    except KeyError:
+        raise UsageError(f"no test #{args.analysis_id} in {p.relative(p.folder / 'analyses' / 'log.jsonl')}") from None
+    except jb.Stale as err:
+        raise UsageError(str(err)) from None
     from anora.api import Refused, open_project
     name = jb.LANG_NAME[args.lang]
     api = open_project(p.folder)

@@ -98,7 +98,7 @@ def read_targets(project: proj.Project) -> Targets:
     sets = []
     for level in sorted(int(v) for v in units["level"].unique()):
         u = units[units["level"] == level]
-        name = project.level_names.get(level, f"level {level}")
+        name = project.level_label(level)
         sets.append(TargetSet(level, f"{name} (level {level})", u["unit_id"].astype(str).to_numpy(),
                               repaired(np.asarray(u.geometry.values, dtype=object))))
     sets.append(TargetSet(HEX, f"hexagons (H3 resolution {int(meta['h3_res'])})", grid["h3_id"].astype(str).to_numpy(),

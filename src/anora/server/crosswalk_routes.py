@@ -13,13 +13,12 @@
             GET /api/crosswalks/{key} returns
 
 Bridging a table through a crosswalk is POST /api/datasets/{key}/add with kind "bridged"
-(ingest_routes). Writes pass app.py's WriteGuard; errors in what was asked are 400 or 404.
+(ingest_routes). Writes pass app.py's WriteGuard; errors are as docs/API.md's "Errors" gives them (422 a body
+without its fields, 404 no such crosswalk or upload, 400 a crosswalk that cannot be built).
 """
 from __future__ import annotations
 
-import re
 import threading
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import Body, FastAPI, HTTPException
@@ -28,22 +27,18 @@ from fastapi.responses import JSONResponse
 
 from anora import graph
 from anora import project as anora_project
-
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+from anora.server import common
 
 
 def add_crosswalk_routes(app: FastAPI, proj) -> None:
     """Register the endpoints above. proj: the project, or None when serving a bare frame folder."""
     from anora.ingest import crosswalk as cw
-    from anora.ingest.table import safe_filename
 
     lock = threading.Lock()  # one crosswalk build at a time: each writes the project's files
 
     def need_project():
         """The project, or 404 when a bare frame folder is served."""
-        if proj is None:
-            raise HTTPException(404, detail="crosswalks belong to a project; this server is serving a frame folder")
-        return proj
+        return common.need_project(proj, "crosswalks belong to a project")
 
     @app.get("/api/crosswalks")
     def crosswalks():
@@ -64,23 +59,18 @@ def add_crosswalk_routes(app: FastAPI, proj) -> None:
     def build(body: Annotated[dict, Body()]):
         """Build a crosswalk from an earlier upload of the old units' boundaries."""
         p = need_project()
-        sha, filename = body.get("sha256"), body.get("filename")
-        # The strict hash keeps the upload path inside uploads_dir.
-        if not isinstance(sha, str) or not SHA256_RE.match(sha) or not filename or not body.get("id_column"):
-            raise HTTPException(400, detail="sha256 (an upload's 64-character hash), filename and id_column are required")
+        if not body.get("id_column"):
+            raise HTTPException(422, detail="sha256 (an upload's 64-character hash), filename and id_column are required")
+        name, path = common.upload_path(p, body.get("sha256"), body.get("filename"))
         with lock:
             try:
-                name = safe_filename(str(filename))
-                path = p.uploads_dir / f"{sha}{Path(name).suffix.lower()}"
-                if not path.is_file():
-                    raise HTTPException(404, detail=f"no upload {sha} with the extension of {name!r}")
                 level = body.get("level")
                 xw = cw.build_crosswalk(p, path, str(body["id_column"]), body.get("name_column") or None,
                                         None if level is None else int(level), key=body.get("key") or None,
                                         tolerance=float(body.get("tolerance", cw.SLIVER_TOLERANCE)), filename=name)
             except (TypeError, ValueError) as e:
-                raise HTTPException(400, detail=f"level must be a number and tolerance a share: {e}") from None
+                raise HTTPException(422, detail=f"level must be a number and tolerance a share: {e}") from None
             except anora_project.ProjectError as e:          # IngestError is one
-                raise HTTPException(400, detail=str(e)) from None
+                raise HTTPException(common.status_of(e), detail=str(e)) from None
             graph.note_built(p, f"crosswalk:{xw.key}")  # tell `anora rebuild` this step is up to date
         return JSONResponse(jsonable_encoder(cw.describe(p, xw.key, rows=True)))

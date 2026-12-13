@@ -21,9 +21,12 @@ To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teachi
 
 | Command | What it does |
 |---|---|
-| `anora new FOLDER --country ISO3` | a project: fetch the boundaries, build the frame and hexagons, run the checks |
+| `anora new FOLDER --country ISO3` | a project: fetch the boundaries and write anora.toml and sources.tsv (no frame yet) |
+| `anora frame build` / `anora frame check` | build the frame (units, hexagons, crosswalk, neighbours, the map's geometry) and run its checks; or run the checks again on the frame built |
+| `anora status` | what the project holds: anora.toml, each source's state, the frame and its checks |
 | `anora open` | the app in the browser, on this machine only |
 | `anora data add FILE ...` | load a dataset onto the frame; every key matched or listed, never guessed |
+| `anora data confirm / reject / list / title / label / catalog` | a person's match for a key, or a key left out explicitly; the datasets and their checks; a dataset's title or a column's label as the app shows them; the public tables that link to this project's units |
 | `anora crosswalk add FILE ...` | old boundaries against the frame, to bridge tables keyed to them |
 | `anora plan new / add / seal / run / report` | pre-registration, sealed into the log's hash chain |
 | `anora run ID --lang stata\|r\|python` | run a test's generated code here and compare it with the log |
@@ -32,6 +35,7 @@ To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teachi
 | `anora round open / request / answer / close / report` | referee rounds and the response table |
 | `anora review --git REF` | what co-authors added since a commit, and whether the log was rewritten |
 | `anora log verify [--anchor HASH]` | the analysis log's hash chain |
+| `anora log upgrade` / `anora log adjust` | convert a v1 log to v2 in place (keeping analyses/log.v1.jsonl); Holm, Bonferroni or Benjamini-Yekutieli beside Benjamini-Hochberg, per test |
 | `anora export FOLDER [--zip]` | the replication package (AEA/REStud README, data, code, results) |
 | `anora verify PACKAGE` | referee mode: check a package without its project, re-running every script |
 | `anora course new / task / grade` | teaching packs: tasks made from logged tests; students' packages checked (manifest, hash chain) and each answering test fitted again on the course data, no submitted code run |

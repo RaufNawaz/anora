@@ -49,7 +49,7 @@ def test_upload_and_preview(setup):
     assert upload(c, name="pop.xlsx").status_code == 400
     assert upload(c, name="latin.csv", body="code\nSão\n".encode("cp1252")).json()["detail"].startswith(
         "latin.csv is not UTF-8")
-    assert upload(c, body=b"").status_code == 400
+    assert upload(c, body=b"").status_code == 422
 
 
 def test_write_guard(setup):
@@ -89,7 +89,7 @@ def test_match_verdicts_import_and_layer(setup):
     assert r.status_code == 200 and r.json()["unresolved"] == 0
     assert rc.read_matches(p, "pop")[("xx2f", "")]["how"] == "confirmed"              # persisted
     bad = c.put("/api/datasets/pop/verdicts", headers=W, json={"verdicts": [{"source_key": "xx2f"}]})
-    assert bad.status_code == 400                                         # unit_id must be stated, even null
+    assert bad.status_code == 422                                         # unit_id must be stated, even null
     bad = c.put("/api/datasets/pop/verdicts", headers=W,
                 json={"verdicts": [{"source_key": "xx2f", "unit_id": "XX9z"}]})
     assert bad.status_code == 400 and "no unit 'XX9z'" in bad.json()["detail"]
@@ -103,14 +103,14 @@ def test_match_verdicts_import_and_layer(setup):
     assert d["key"] == "pop" and d["level"] == 2 and d["matches"] == {"confirmed": 1, "exact_code": 2}
     assert d["layer"] and not d["failed"] and [x["check"] for x in d["checks"]][:2] == ["rows_read", "keys"]
 
-    r = c.get("/api/layers/pop/pop?level=2")
+    r = c.get("/api/datasets/pop/layer/pop?level=2")
     assert r.status_code == 200
     assert r.json() == {u: {"XX1a": 10.0, "XX2b": 20.0, "XX2f": 30.0}.get(u) for u in L2}
     tag = r.headers["etag"]
-    assert c.get("/api/layers/pop/pop?level=2", headers={"If-None-Match": tag}).status_code == 304
-    assert c.get("/api/layers/pop/pop?level=1").status_code == 404
-    assert c.get("/api/layers/pop/label?level=2").status_code == 404
-    assert c.get("/api/layers/nope/pop?level=2").status_code == 404
+    assert c.get("/api/datasets/pop/layer/pop?level=2", headers={"If-None-Match": tag}).status_code == 304
+    assert c.get("/api/datasets/pop/layer/pop?level=1").status_code == 404
+    assert c.get("/api/datasets/pop/layer/label?level=2").status_code == 404
+    assert c.get("/api/datasets/nope/layer/pop?level=2").status_code == 404
 
     # Re-matching the dataset's own file (no upload) replays the saved verdict.
     (p.folder / "build" / "graph.json").unlink(missing_ok=True)
@@ -133,7 +133,7 @@ def test_names(setup):
     r = c.put("/api/datasets/pop/names", headers=W, json={"labels": {"pop": ""}})           # the title is kept
     assert r.json()["title"] == "Population, 2023" and r.json()["columns"][0]["label"] == ""
     for body in ({"title": 3}, {"labels": ["pop"]}, {"labels": {"pop": None}}):
-        assert c.put("/api/datasets/pop/names", headers=W, json=body).status_code == 400, body
+        assert c.put("/api/datasets/pop/names", headers=W, json=body).status_code == 422, body
     bad = c.put("/api/datasets/pop/names", headers=W, json={"labels": {"nope": "x"}})
     assert bad.status_code == 400 and "no column 'nope'" in bad.json()["detail"]
     assert c.put("/api/datasets/nope/names", headers=W, json={"title": "x"}).status_code == 404
@@ -142,9 +142,9 @@ def test_names(setup):
 def test_match_errors(setup):
     _, c = setup
     sha = upload(c).json()["sha256"]
-    for body, status in (({"sha256": "../x", "filename": "pop.csv", "level": 2, "key_column": "code"}, 400),
+    for body, status in (({"sha256": "../x", "filename": "pop.csv", "level": 2, "key_column": "code"}, 422),
                          ({"sha256": "0" * 64, "filename": "pop.csv", "level": 2, "key_column": "code"}, 404),
-                         ({"sha256": sha, "filename": "pop.csv", "key_column": "code"}, 400),
+                         ({"sha256": sha, "filename": "pop.csv", "key_column": "code"}, 422),
                          ({"sha256": sha, "filename": "pop.csv", "level": 2, "key_column": "nope"}, 400),
                          ({"level": 2, "key_column": "code"}, 404)):
         r = c.post("/api/datasets/pop/match", headers=W, json=body)

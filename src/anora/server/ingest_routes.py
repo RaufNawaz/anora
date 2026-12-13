@@ -1,6 +1,8 @@
-"""The dataset endpoints for every kind of file (anora.ingest): Excel sheets, points, rasters and
-values on other polygons, beside the table matching of app.py's add_dataset_routes.
+"""The dataset endpoints for every kind of file (anora.ingest): tables (CSV, Excel, Stata), points, rasters,
+values on other polygons and lines.
 
+    GET  /api/datasets
+            every recipe with its match counts and its checks
     POST /api/datasets?filename=NAME[&sheet=S]
             the raw file as the body (a shapefile as one .zip holding its .shp, .shx, .dbf, .prj):
             stored as build/sources/uploads/<sha256>.<ext>, and a preview:
@@ -12,8 +14,6 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
             A table with latitude and longitude columns is imported as points: the preview cannot know.
             400 when the file is not what its name says (a CSV named .xlsx), 422 when it is but cannot
             be used (a CSV that is not UTF-8, duplicate column names).
-            This route is registered ahead of app.py's own POST /api/datasets (which reads CSV and
-            .dta only), so it serves that URL; the response is a superset of the old one.
     POST /api/datasets/fetch
             {url, sheet}: the file at an http(s) address downloaded once (anora.ingest.table.fetch_url:
             cached under uploads/web, its URL, publisher and licence recorded for sources.tsv) and
@@ -44,12 +44,20 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
                 dropped, columns (the codebook rows: name, modelled, method, ...)}
     POST /api/datasets/{key}/match
             the page's match step: /add with kind "table" (the body's kind is ignored)
+    PUT  /api/datasets/{key}/verdicts
+            {verdicts: [{source_key, source_parent, unit_id or null}]}: one person's verdict per row,
+            saved in matches/<key>.tsv, all or none; {rows, unresolved}
+    PUT  /api/datasets/{key}/names
+            {title, labels: {column: label}} (either left out: unchanged; "" clears): written into the
+            recipe; the dataset as GET /api/datasets lists it
+    POST /api/datasets/{key}/import
+            replays any kind's recipe with the saved verdicts; what /add returns
     GET  /api/datasets/{key}/layer/{column}?level=N | ?level=hex
             {id: value or null} for every unit at level N, or every hexagon; any kind of dataset
-            (a table only at its own level).
+            (a table only at its own level: 404 at another, hexagons included).
 
-POST /api/datasets/{key}/import (app.py) replays any kind's recipe. Every write passes app.py's
-WriteGuard; errors in what was asked are 400 or 404 with the reason, never a traceback.
+Writes are made one at a time (project.WRITE, the library's own lock) and pass app.py's WriteGuard. Errors are
+as docs/API.md's "Errors" gives them: 422 a body without its fields, 400 a refused import, 404 nothing there.
 """
 from __future__ import annotations
 
@@ -57,6 +65,7 @@ import hashlib
 import os
 import shutil
 import tempfile
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from typing import Annotated
@@ -64,22 +73,17 @@ from typing import Annotated
 import pandas as pd
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
 from anora import catalog, fetch, graph
 from anora import project as anora_project
+from anora.frame.display import json_bytes
+from anora.server import common
+from anora.server.common import answering, finite, tagged_response, with_etag
 
-SHA256_LEN = 64
 FETCH_DEADLINE_S = 15 * 60       # POST /api/datasets/fetch: the whole download, beside the body cap
-
-
-def project_or_404(proj):
-    """The project, or 404 when a bare frame folder is served (proj None)."""
-    if proj is None:
-        raise HTTPException(404, detail="datasets belong to a project; this server is serving a frame folder")
-    return proj
 
 
 def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
@@ -100,37 +104,46 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         sheet_names,
     )
 
-    # Imported here, not at the top: app.py imports this module, so a top-level import would be circular.
-    from anora.server.app import _f, _json_bytes, etag_of, tagged_response
-
-    # One writer at a time: the lock app.py's dataset routes and the library's own writers hold too.
+    # Recipes, matches/<key>.tsv and layers are read, changed and rewritten: one writer at a time, the lock the
+    # library's own writers hold too.
     write_lock = anora_project.WRITE
 
-    need_project = partial(project_or_404, proj)
+    need_project = partial(common.need_project, proj, "datasets belong to a project")
 
     def guarded(fn, *args, **kwargs):
-        """fn(...) under the write lock, a format or project error turned into 400 with its message."""
-        with write_lock:
-            try:
-                return fn(*args, **kwargs)
-            except FormatError as e:
-                raise HTTPException(400, detail=str(e)) from None
-            except anora_project.ProjectError as e:          # IngestError is one
-                raise HTTPException(400, detail=str(e)) from None
+        """fn(...) under the write lock, a project error (IngestError and FormatError are ones) a 400."""
+        with write_lock, answering():
+            return fn(*args, **kwargs)
+
+    def need_dataset(key: str):
+        """The dataset's recipe, or 404 naming why it cannot be read."""
+        try:
+            return rc.read_recipe(need_project(), key)
+        except IngestError as e:
+            raise HTTPException(404, detail=str(e)) from None
+
+    def tagged_json(request: Request, obj) -> Response:
+        """obj as JSON with its ETag (304 when the client has it)."""
+        return tagged_response(request, with_etag(json_bytes(jsonable_encoder(obj))), "application/json")
+
+    @app.get("/api/datasets")
+    def datasets(request: Request):
+        """Every recipe with its match counts and checks."""
+        p = need_project()
+        # Not under the write lock, which an import holds for minutes: recipes and matches are written atomically.
+        with answering():          # a broken recipe: 400 naming it
+            return tagged_json(request, [rc.describe(p, k) for k in rc.list_keys(p)])
 
     def upload_path(sha, filename, what="") -> tuple[str, Path]:
-        """(safe name, path) of an earlier upload; the strict hex check keeps the path inside uploads_dir."""
-        if not isinstance(sha, str) or len(sha) != SHA256_LEN or any(c not in "0123456789abcdef" for c in sha) \
-                or not filename:
-            raise HTTPException(400, detail=f"{what}sha256 must be an upload's 64-character hash, with its filename")
-        try:
-            name = safe_filename(str(filename))
-        except IngestError as e:
-            raise HTTPException(400, detail=str(e)) from None
-        path = need_project().uploads_dir / f"{sha}{Path(name).suffix.lower()}"
-        if not path.is_file():
-            raise HTTPException(404, detail=f"no upload {sha} with the extension of {name!r}")
-        return name, path
+        """(safe name, path) of an earlier upload (common.upload_path)."""
+        return common.upload_path(need_project(), sha, filename, what)
+
+    @contextmanager
+    def previewing():
+        """describe_file's errors: 400 for a file that is not what its name says, 422 for one that is but cannot be
+        used."""
+        with answering(IngestError, malformed=True), answering(FormatError):    # the inner one first
+            yield
 
     def describe_file(path: Path, name: str, sheet: str | None) -> dict:
         """The upload's preview: kind, format, and columns and first rows, sheets, layers or raster facts."""
@@ -160,12 +173,10 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         p = need_project()
         filename = request.query_params.get("filename")
         if not filename:
-            raise HTTPException(400, detail="give the file's name: ?filename=NAME")
-        try:
+            raise HTTPException(422, detail="give the file's name: ?filename=NAME")
+        with answering():
             name = safe_filename(filename)
             detect_kind(name)  # refuse an unknown extension before reading the body
-        except IngestError as e:
-            raise HTTPException(400, detail=str(e)) from None
         p.uploads_dir.mkdir(parents=True, exist_ok=True)
         # Streamed to a part file beside its destination: os.replace is atomic, the body never in memory.
         fd, tmp = tempfile.mkstemp(dir=p.uploads_dir, suffix=".part")
@@ -182,18 +193,13 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
                     await run_in_threadpool(take, f, chunk)
                     size += len(chunk)
             if size == 0:
-                raise HTTPException(400, detail="the upload is empty")
+                raise HTTPException(422, detail="the upload is empty")
             dest = p.uploads_dir / f"{h.hexdigest()}{Path(name).suffix.lower()}"  # named by content
             os.replace(tmp, dest)
         finally:
             Path(tmp).unlink(missing_ok=True)  # removes the part file after a failure
-        try:
-            # Reading a large table or raster blocks: off the event loop.
+        with previewing():          # reading a large table or raster blocks: off the event loop
             body = await run_in_threadpool(describe_file, dest, name, request.query_params.get("sheet"))
-        except FormatError as e:
-            raise HTTPException(400, detail=str(e)) from None
-        except IngestError as e:
-            raise HTTPException(422, detail=str(e)) from None
         return JSONResponse(jsonable_encoder({"filename": name, "sha256": h.hexdigest(), "size": size,
                                               "key": dataset_key(name), **body}))
 
@@ -216,18 +222,14 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         except fetch.FetchError as e:
             raise HTTPException(502, detail=str(e)) from None
         except anora_project.ProjectError as e:          # IngestError is one
-            raise HTTPException(400, detail=str(e)) from None
+            raise HTTPException(common.status_of(e), detail=str(e)) from None
         name, digest = path.name, fetch.sha256_file(path)
         dest = p.uploads_dir / f"{digest}{path.suffix.lower()}"   # where /add and /match look for an upload
         if not dest.is_file():
             with anora_project.atomic_write(dest) as tmp:   # never a half-copied upload for /add to read
                 shutil.copyfile(path, tmp)
-        try:
+        with previewing():
             described = describe_file(dest, name, body.get("sheet"))
-        except FormatError as e:
-            raise HTTPException(400, detail=str(e)) from None
-        except IngestError as e:
-            raise HTTPException(422, detail=str(e)) from None
         return JSONResponse(jsonable_encoder({"filename": name, "sha256": digest, "size": path.stat().st_size,
                                               "key": dataset_key(name), "url": url, **described}))
 
@@ -251,7 +253,7 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         if v is None:
             return []
         if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
-            raise HTTPException(400, detail=f"{what} must be a list of column names")
+            raise HTTPException(422, detail=f"{what} must be a list of column names")
         return v
 
     @app.post("/api/datasets/{key}/add")
@@ -260,7 +262,7 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         p = need_project()
         kind = body.get("kind")
         if kind not in rc.KINDS:
-            raise HTTPException(400, detail=f"kind must be one of {', '.join(rc.KINDS)}")
+            raise HTTPException(422, detail=f"kind must be one of {', '.join(rc.KINDS)}")
         old = rc.read_recipe(p, key) if rc.recipe_path(p, key).is_file() else None  # re-adding
         if body.get("sha256") is not None:
             name, path = upload_path(body["sha256"], body.get("filename"))
@@ -307,7 +309,7 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
                               intensive=as_list(body.get("intensive"), "intensive"), polygons=ppath,
                               polygons_filename=pname, layer=body.get("layer") or None, filename=name, sheet=sheet)
         except (KeyError, TypeError, ValueError) as e:  # a missing or malformed field: 400 naming it
-            raise HTTPException(400, detail=f"a {kind} import needs {e}: see the request's fields") from None
+            raise HTTPException(422, detail=f"a {kind} import needs {e}: see the request's fields") from None
         res = guarded(job)     # outside the try: an error inside the import is not the request's
         if res.layer is not None:
             graph.note_built(p, f"dataset:{key}")
@@ -318,33 +320,64 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         """The page's match step (web/src/Data.tsx): a table import, the same code path as /add."""
         return add(key, {**body, "kind": "table"})
 
+    @app.put("/api/datasets/{key}/verdicts")
+    def verdicts(key: str, body: Annotated[dict, Body()]):
+        """Save a person's verdicts (confirm a unit, or null to reject); the rows and how many are left."""
+        p = need_project()
+        need_dataset(key)
+        items = body.get("verdicts")
+        if not isinstance(items, list) or not all(isinstance(v, dict) and "source_key" in v and "unit_id" in v
+                                                  for v in items):
+            raise HTTPException(422, detail="verdicts must be a list of {source_key, source_parent, unit_id} "
+                                            "(unit_id null rejects the key)")
+        _, left = guarded(rc.set_verdicts, p, key, [
+            (str(v["source_key"]), None if v["unit_id"] is None else str(v["unit_id"]),
+             None if v.get("source_parent") is None else str(v["source_parent"])) for v in items])
+        return JSONResponse(jsonable_encoder({"rows": list(rc.read_matches(p, key).values()), "unresolved": left}))
+
+    @app.put("/api/datasets/{key}/names")
+    def names(key: str, body: Annotated[dict, Body()]):
+        """Set the dataset's title and its columns' labels; the dataset as the list shows it."""
+        p = need_project()
+        need_dataset(key)
+        title, labels = body.get("title"), body.get("labels")
+        if not (title is None or isinstance(title, str)) or not (labels is None or isinstance(labels, dict) and all(
+                isinstance(v, str) for v in labels.values())):
+            raise HTTPException(422, detail="title must be text, and labels {column: text}")
+        guarded(rc.set_names, p, key, title=title, labels=labels)
+        return JSONResponse(jsonable_encoder(rc.describe(p, key)))
+
+    @app.post("/api/datasets/{key}/import")
+    def import_(key: str):
+        """Replay the recipe with the saved verdicts; what /add returns."""
+        p = need_project()
+        need_dataset(key)
+        res = guarded(rc.replay, p, key)
+        if res.layer is not None:        # tell `anora rebuild` this step is up to date
+            graph.note_built(p, f"dataset:{key}")
+        return JSONResponse(jsonable_encoder(result(res)))
+
     @app.get("/api/datasets/{key}/layer/{column}")
     def layer(key: str, column: str, level: str, request: Request):
         """{id: value or null} for one column over every unit at a level, or every hexagon (level=hex)."""
         p = need_project()
-        try:
-            r = rc.read_recipe(p, key)
-        except IngestError as e:
-            raise HTTPException(404, detail=str(e)) from None
+        r = need_dataset(key)
         if column not in r.column_names:
             raise HTTPException(404, detail=f"dataset {key} has no column {column!r}; it has {', '.join(r.column_names)}")
         # level is a str in the signature so that "hex" can be asked for.
         if level == HEX:
-            ids = [str(c) for c in index.frame.crosswalk["h3_id"]]
+            lv, ids = HEX, index.hex_ids
         else:
             try:
                 lv = int(level)
             except ValueError:
-                raise HTTPException(400, detail=f"level must be a level number or {HEX!r}, not {level!r}") from None
+                raise HTTPException(422, detail=f"level must be a level number or {HEX!r}, not {level!r}") from None
             if lv not in index.levels:
                 raise HTTPException(404, detail=f"no level {lv}; the levels are {', '.join(map(str, index.levels))}")
-            if r.kind == "table" and lv != r.level:
-                raise HTTPException(404, detail=f"dataset {key} is at level {r.level}, not {lv}")
             ids = [u["unit_id"] for u in index.by_level.get(lv, [])]
-        path = rc.layer_path(p, key)
-        if not path.is_file():
-            raise HTTPException(404, detail=f"dataset {key} has no layer: it is not imported or a check FAILed")
-        df = pd.read_parquet(path, columns=["unit_id", column])
-        have = {str(u): _f(v) for u, v in zip(df["unit_id"], df[column], strict=True)}
-        body = _json_bytes({u: have.get(u) for u in ids})   # str keys, float or None values: already JSON
-        return tagged_response(request, (body, etag_of(body)), "application/json")
+        try:
+            values = rc.layer_values(p, r, column, lv, ids)
+        except (ValueError, FileNotFoundError) as e:      # a table at another level, or no layer
+            raise HTTPException(404, detail=str(e)) from None
+        body = json_bytes({u: finite(v) for u, v in values.items()})   # str keys, float or None values: already JSON
+        return tagged_response(request, with_etag(body), "application/json")

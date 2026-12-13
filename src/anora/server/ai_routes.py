@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse
 
 from anora.ai import grants as gr
 from anora.ai import loop, providers, settings
+from anora.server.common import answering, need_project
 
 
 def add_ai_routes(app: FastAPI, project_dir) -> None:
@@ -33,9 +34,7 @@ def add_ai_routes(app: FastAPI, project_dir) -> None:
 
     def need() -> loop.Session:
         """The project's conversation, or 404 when a bare frame folder is served."""
-        if app.state.ai is None:
-            raise HTTPException(404, detail="the AI works on a project; this server is serving a frame folder")
-        return app.state.ai
+        return need_project(app.state.ai, "the AI works on a project")
 
     def obj(body) -> dict:
         """The body as a dict, or 422."""
@@ -55,12 +54,8 @@ def add_ai_routes(app: FastAPI, project_dir) -> None:
 
     def guarded(fn, *args):
         """fn(*args): an AiError as 409, a ValueError as 422."""
-        try:
+        with answering(ValueError, malformed=True):      # an AiError is a ValueError: status_of makes it 409
             return fn(*args)
-        except loop.AiError as e:
-            raise HTTPException(409, detail=str(e)) from None
-        except ValueError as e:
-            raise HTTPException(422, detail=str(e)) from None
 
     @app.get("/api/ai")
     def get_ai():

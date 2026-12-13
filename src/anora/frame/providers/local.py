@@ -24,7 +24,6 @@ as sources; nothing is downloaded and `cache_dir` is not used.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
 import geopandas as gpd
@@ -137,7 +136,7 @@ class LocalProvider:
         out: list[BoundaryLevel] = []
         notes: list[str] = []
         sources: list[SourceFile] = []
-        now = datetime.now(UTC).replace(microsecond=0).isoformat()
+        now = fetch.now()
         for i, m in enumerate(self.levels):
             n = self._number(i)
             where = f"level {n} ({Path(m.path).name}{', layer ' + m.layer if m.layer else ''})"

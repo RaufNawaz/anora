@@ -179,7 +179,7 @@ def _read_back(root: Path, run: dict, handed: dict) -> None:
         run["new"].append({"name": c, "n": len(v), "missing": run["units"] - len(v),
                            "min": float(v.min()), "mean": float(v.mean()), "max": float(v.max()),
                            "exists": r is not None, "owner": r.options.get("path") if r else None,
-                           "same": r is not None and wv.same_values(wv._values(root, run, c), wv.layer_values(root, c))})
+                           "same": r is not None and wv.same_values(wv.run_values(root, run, c), wv.layer_values(root, c))})
 
 
 def _later_note(root: Path, text: str, unit: str, handed: dict, ctx) -> str:
@@ -267,8 +267,8 @@ def _run_file(project_dir, rel: str, by: str | None, run_id: str | None) -> dict
 
 def save(project_dir, run: dict) -> None:
     """build/code/runs/<id>.json."""
-    from anora.analysis.log import _plain
-    proj.write_text(Path(project_dir) / RUNS / f"{run['id']}.json", json.dumps(_plain(run), ensure_ascii=False, indent=1) + "\n")
+    from anora.analysis.log import plain
+    proj.write_text(Path(project_dir) / RUNS / f"{run['id']}.json", json.dumps(plain(run), ensure_ascii=False, indent=1) + "\n")
 
 
 def load(project_dir, run_id: str) -> dict:

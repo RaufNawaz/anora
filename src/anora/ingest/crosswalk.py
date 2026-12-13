@@ -250,7 +250,7 @@ def _compute(project: proj.Project, key: str, meta: dict, gdf, targets) -> Cross
     xw.rows = sorted(rows, key=lambda r: (r["old_id"] == "", r["old_id"], r["kind"] == "sliver", r["unit_id"]))
 
     inside = float(a.sum())
-    level_name = project.level_names.get(level, f"level {level}")
+    level_name = project.level_label(level)
     ok = inside >= (1 - 1e-9) * old_area.sum() and inside >= (1 - 1e-9) * new_area.sum()
     xw.checks.append(_row("coverage", f"{inside / old_area.sum():.4%} of the old polygons' area lies in a {level_name}; "
                           f"they cover {inside / new_area.sum():.4%} of the {level_name} units' area",
@@ -304,7 +304,7 @@ def describe(project: proj.Project, key: str, rows: bool = False) -> dict:
     """What `anora crosswalk show` and GET /api/crosswalks show."""
     xw = read_crosswalk(project, key)
     lv = xw.meta["level"]
-    return {"key": key, **xw.meta, "level_name": project.level_names.get(lv, f"level {lv}"), "counts": xw.counts,
+    return {"key": key, **xw.meta, "level_name": project.level_label(lv), "counts": xw.counts,
             "checks": xw.checks, "failed": xw.failed if xw.checks else None, "built": bool(xw.rows),
             **({"rows": xw.rows} if rows else {})}
 
@@ -404,7 +404,7 @@ def add_bridged(project: proj.Project, path, *, key: str, crosswalk: str, key_co
                            "key_column": key_column, "by": by, "extensive": extensive, "intensive": intensive,
                            "weights": weights})
     old = {c["name"]: c for c in rc.read_recipe(project, key).columns} if rc.recipe_path(project, key).is_file() else {}
-    lname = project.level_names.get(level, f"level {level}")
+    lname = project.level_label(level)
     r.columns = [rc.codebook_entry(c, {**old.get(c, {}), "modelled": True,
                                                  "method": _method(r.options, xw.meta, lname, c in extensive, population)})
                  for c in extensive + intensive]
@@ -436,7 +436,7 @@ def _import(project: proj.Project, r: rc.Recipe, df: pd.DataFrame, saved: dict, 
 def _bridge(project: proj.Project, r: rc.Recipe, xw: Crosswalk, old: pd.DataFrame, checks: list[dict]) -> pd.DataFrame | None:
     """The old units' values (old: unit_id = old id, one column per value) on the frame's units."""
     o, level = r.options, xw.meta["level"]
-    level_name = project.level_names.get(level, f"level {level}")
+    level_name = project.level_label(level)
     unit_ids = list(m.read_level_units(project, level).names)
     pos = {u: n for n, u in enumerate(unit_ids)}
     unknown = sorted({x["unit_id"] for x in xw.rows if x["unit_id"] and x["unit_id"] not in pos})

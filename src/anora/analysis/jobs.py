@@ -27,7 +27,7 @@ from pathlib import Path
 
 from anora.analysis.context import load_layers, project_context
 from anora.analysis.flags import flags
-from anora.analysis.log import _plain, data_id
+from anora.analysis.log import data_id, data_layers, parse_id, plain, read_log, used_keys
 from anora.codegen import runlocal
 from anora.codegen.runlocal import RunError
 from anora.external import find_rscript, find_stata
@@ -50,6 +50,7 @@ _QUEUES: weakref.WeakSet = weakref.WeakSet()
 class Jobs:
     """One worker: jobs run in the order submitted, one at a time. A job's status is kept in memory
     for as long as the server runs, and any queue's status() finds it, so the page polls one URL."""
+    # shortcut: a finished job's record (and its result) is never freed; drop old ones if a server ever runs for weeks.
 
     def __init__(self, name: str):
         """One worker thread, so the queue's jobs run one at a time; the queue is registered for status()."""
@@ -121,7 +122,7 @@ def settings(project_dir) -> dict:
     return {"level_keys": (data.get("levels") or {}).get("keys"), "fragility_unit": None if fu is None else str(fu)}
 
 
-def _signature(root: Path) -> tuple:
+def signature(root: Path) -> tuple:
     """What the Context is built from, by name, size and time: anora.toml, the frame, the layers and
     the recipes."""
     paths = [root / "anora.toml", root / "build" / "frame" / "frame.json", root / "build" / "frame" / "units.parquet",
@@ -177,7 +178,7 @@ class ContextCache:
         """(a copy of the Context, the codebook), rebuilt first when the project's files changed."""
         b = self._b
         with b.lock:
-            sig = _signature(self.root)
+            sig = signature(self.root)
             if b.ctx is None or sig != b.sig:
                 s = settings(self.root)
                 layers, codebook = load_layers(self.root)
@@ -189,20 +190,37 @@ class ContextCache:
 
 # ---- a log entry as the page shows it ------------------------------------------------------------
 
-def used_keys(spec: dict) -> list[str]:
-    """The keys of the outcome, explanatory variables, controls and exposure of a specification."""
-    keys = [v["key"] for v in [spec["y"], *spec["x"], *spec["c"]]]
-    return keys + ([spec["exposure"]] if spec.get("exposure") else [])
-
-
 def current_data_id(project_dir, ctx: Context, spec: dict) -> str | None:
     """The data id the specification would run on now (as run_and_log computes it), or None when one
     of its variables is no longer in the project."""
-    keys = used_keys(spec) + list(spec.get("composite") or [])
-    # "composite" names the index built from spec["composite"], whose components are in keys themselves.
-    if any(k != "composite" and k not in ctx.variables for k in keys):
-        return None
-    return data_id(project_dir, [ctx.variables[k].layer or k for k in keys if k != "composite"])
+    layers = data_layers(ctx, spec)
+    return None if layers is None else data_id(project_dir, layers)
+
+
+class Stale(ValueError):
+    """A logged test that did not run, or whose data changed since it ran: a refit of it, its code or a run of that
+    code would not be the logged test."""
+
+
+def find_test(project_dir, id_) -> dict:
+    """The logged entry with test id id_ ("rauf-3", or a v1 log's 12), its events folded in; KeyError when the log
+    has none."""
+    key = parse_id(id_)
+    e = None if key is None else next((x for x in read_log(project_dir) if x.get("id") == key), None)
+    if e is None:
+        raise KeyError(f"no test #{id_} in the log")
+    return e
+
+
+def logged_test(project_dir, ctx: Context, id_) -> dict:
+    """find_test's entry, Stale when the test did not run or its data changed since (dataId hashes the recipes of the
+    layers it read)."""
+    e = find_test(project_dir, id_)
+    if e.get("error"):
+        raise Stale(f"test #{id_} did not run ({e['error']}), so it has no code or refit")
+    if current_data_id(project_dir, ctx, e["spec"]) != e.get("dataId"):
+        raise Stale(f"the data changed since test #{id_} was run; run it again first")
+    return e
 
 
 def read_runs(project_dir, id_) -> dict[str, dict]:
@@ -296,5 +314,5 @@ def run_local(project_dir, ctx: Context, entry: dict, lang: str, timeout: float 
                        terms=rows, log_tail=got["log_tail"], seconds=round(got["seconds"], 1))
     path = Path(project_dir) / RUNS / f"{entry['id']}_{lang}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(_plain(out), ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    path.write_text(json.dumps(plain(out), ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
     return out

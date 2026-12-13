@@ -83,8 +83,7 @@ def _write(p, a, via):
 def _run_file(p, a, via):
     """A code file run (logged), its result withheld as GET /api/code/runs/{id} withholds it while it shows a
     blinded variable."""
-    from anora.workbench import Blinded
-    from anora.workbench import run
+    from anora.workbench import Blinded, run
     res = run.run_file(p.folder, a["path"], by=via)
     hit = run.blinded_in(p.folder, res)
     if hit:

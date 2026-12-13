@@ -81,6 +81,23 @@ def test_project_save_load_round_trip(tmp_path):
     assert q == p
 
 
+def test_save_keeps_what_the_project_does_not_model(tmp_path):
+    p = proj.Project(folder=tmp_path, country="PAK", country_name="Pakistan", provider="ocha", provider_version="1",
+                     licence="CC BY", redistributable=True, crs="EPSG:4326", h3_res=6, h3_parent_res=5,
+                     cell_cap=60000, level_names={0: "country", 1: "province"},
+                     level_names_plural={0: "countries", 1: "provinces"})
+    path = p.save()
+    path.write_text(path.read_text(encoding="utf-8").replace("[levels]", '[levels]\nkeys = {"1" = "prov"}')
+                    + '\n[analysis]\nfragility_unit = "prov"\n', encoding="utf-8")
+    q = proj.load(tmp_path)
+    q.country_name = "Pakistan, renamed"
+    q.save()
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert data["project"]["country_name"] == "Pakistan, renamed"                 # the change is written
+    assert data["analysis"] == {"fragility_unit": "prov"} and data["levels"]["keys"] == {"1": "prov"}   # and kept
+    assert data["levels"]["names"] == ["country", "province"]
+
+
 def test_load_errors(tmp_path):
     with pytest.raises(proj.ProjectError, match="not an Anora project"):
         proj.load(tmp_path)

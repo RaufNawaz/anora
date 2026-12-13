@@ -22,9 +22,10 @@ import logging
 import os
 import tempfile
 import time
+import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import urlparse
 
 import requests
@@ -71,9 +72,22 @@ class Download:
                           licence_url=licence_url, note=note)
 
 
-def _now() -> str:
-    """The current UTC time to the second, in ISO 8601."""
+def now() -> str:
+    """The current UTC time to the second, in ISO 8601 ("2026-12-12T09:30:00+00:00"): the stamp of a download, a
+    project's creation, a verdict and a package (the analysis log's has milliseconds: anora.analysis.log)."""
     return datetime.now(UTC).replace(microsecond=0).isoformat()
+
+
+def unsafe_member(z: zipfile.ZipFile) -> str | None:
+    """The first member of z that would land outside the folder it is extracted into, or is a link: an absolute
+    path, a drive, a "..", or a symbolic link (the top 4 bits of external_attr are the Unix file type; 0xA is a
+    link). None when every member is safe. What a zip from elsewhere is checked with before extractall."""
+    for m in z.infolist():
+        name = m.filename.replace("\\", "/")
+        p = PurePosixPath(name)
+        if p.is_absolute() or ".." in p.parts or PureWindowsPath(name).drive or (m.external_attr >> 28) == 0xA:
+            return m.filename
+    return None
 
 
 def sha256_file(path: Path) -> str:
@@ -225,7 +239,7 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None, max_by
         _check_expected(digest, expected_sha256, "The file placed by hand at", dest)
         write_sidecar(dest, digest)
         log.info("accepted %s, placed by hand (sha256 %s)", dest, digest)
-        return Download(url, dest, digest, _now(), dest.stat().st_size, reused=True)
+        return Download(url, dest, digest, now(), dest.stat().st_size, reused=True)
 
     host = _host(url)
     started = time.monotonic()
@@ -272,4 +286,4 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None, max_by
     finally:
         resp.close()
     write_sidecar(dest, digest)
-    return Download(url, dest, digest, _now(), size, reused=False)
+    return Download(url, dest, digest, now(), size, reused=False)

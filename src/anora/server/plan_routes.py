@@ -36,13 +36,14 @@ from anora.analysis import jobs as jb
 from anora.analysis import prereg as pr
 from anora.analysis.log import LOG, parse_id, read_log
 from anora.paper import prereg_report
+from anora.server.common import answering, cached_context, need_project
 from anora.workbench.variables import blinded_with_code
 
 MEDIA = {"md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "osf": "text/markdown; charset=utf-8",
          "json": "application/json"}
 BLIND_LIMIT = 1_000_000          # a test's body is a few kB; while blinding is on, a larger one is refused
 # The second part of every path why() can refuse: any other request passes without reading plan.toml or the log.
-GUARDED = {"layers", "datasets", "explore", "lisa", "power", "paper", "analyses"}
+GUARDED = {"datasets", "explore", "lisa", "power", "paper", "analyses"}
 
 
 class Blind:
@@ -65,7 +66,7 @@ class Blind:
         if self._seen is None or self._seen[0] != key:
             plan = pr.read_plan(self.root)
             # As pr.state: the planned outcomes while blind = true, until the seal (the log's seal line).
-            self._seen = (key, set(pr.outcomes(plan)) if plan and plan["blind"] and not pr._events(self.root) else set())
+            self._seen = (key, set(pr.outcomes(plan)) if plan and plan["blind"] and not pr.seal_events(self.root) else set())
         out = self._seen[1]
         # Not cached: a code file's text, which blinds the variables it makes, changes neither file.
         return blinded_with_code(self.root, out) if out else set()
@@ -79,11 +80,8 @@ class Blind:
             return None
         msg = ("outcome blinding is on until the plan is sealed: {} is a planned outcome (the plan's blind = true; "
                "`anora plan seal` lifts it)")
-        if method == "GET" and len(parts) == 4 and parts[1] == "layers":                     # /api/layers/k/c
-            # A column named "value" is the dataset's one variable and goes by the dataset's key.
-            hit = parts[3] if parts[3] in blinded else parts[2] if parts[3] == "value" and parts[2] in blinded else None
-            return None if hit is None else msg.format(hit)
         if method == "GET" and len(parts) == 5 and parts[1] == "datasets" and parts[3] == "layer":
+            # A column named "value" is the dataset's one variable and goes by the dataset's key.
             hit = parts[4] if parts[4] in blinded else parts[2] if parts[4] == "value" and parts[2] in blinded else None
             return None if hit is None else msg.format(hit)
         # Variables named in the query: x (a list for power and oaxaca), y, per, the weight w, the counts a and b
@@ -197,28 +195,20 @@ def add_plan_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
 
     def need():
         """The project folder, or 404 when a bare frame folder is served."""
-        if root is None:
-            raise HTTPException(404, detail="a plan belongs to a project; this server is serving a frame folder")
-        return root
+        return need_project(root, "a plan belongs to a project")
 
     def context():
-        """A copy of the project's Context (call need() first: cache is None without a project)."""
-        try:
-            return cache.get()[0]
-        except (ValueError, OSError) as e:
-            raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
+        """A copy of the project's Context."""
+        return cached_context(cache, "a plan belongs to a project")[0]
 
     def guarded(fn, *args):
         """fn(*args), a PlanError as 404 (no plan), 409 (wrong state) or 422 (a bad plan)."""
-        try:
+        with answering(pr.PlanError, malformed=True):
             return fn(*args)
-        except pr.PlanError as e:
-            code = 404 if isinstance(e, pr.NoPlan) else 409 if isinstance(e, pr.PlanState) else 422
-            raise HTTPException(code, detail=str(e)) from None
 
     def body_of(st) -> JSONResponse:
         """st as JSON, numpy values made plain."""
-        return JSONResponse(jsonable_encoder(jb._plain(st)))
+        return JSONResponse(jsonable_encoder(jb.plain(st)))
 
     def event(ev: dict) -> dict:
         """The log event without the plan copied into it, and the plan's state after it."""

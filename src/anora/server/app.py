@@ -28,20 +28,12 @@ geometry response and saved nothing worth having):
                                      is at least as new as frame.json, otherwise run once and cached
     GET /                            web/dist when it has been built; otherwise a page saying how
 
-Datasets (a project only; anora.ingest):
-
-    GET  /api/datasets                   every recipe with its match counts and its checks
-    GET  /api/layers/{key}/{column}?level=N
-                                         {unit_id: value or null} for every unit at the level
-    POST /api/datasets?filename=NAME     the raw file as the body: stored as
-                                         build/sources/uploads/<sha256>.<ext>; returns a preview
-                                         (columns, first 20 rows, row count, format, a proposed key)
-    POST /api/datasets/{key}/match       (ingest_routes) a table import: /add with kind "table"
-    PUT  /api/datasets/{key}/verdicts    {verdicts: [{source_key, source_parent, unit_id or null}]}: one
-                                         person's verdict per row, saved in matches/<key>.tsv
-    PUT  /api/datasets/{key}/names       {title, labels: {column: label}} (either left out: unchanged; "" clears):
-                                         written into the recipe; the dataset as GET /api/datasets lists it
-    POST /api/datasets/{key}/import      replays the recipe with the saved verdicts; the checks
+Every other endpoint is in a module of its own that lists its routes in its docstring: datasets
+(ingest_routes), crosswalks, the analyses' further checks (analysis_more), explore, the plan and outcome
+blinding (plan_routes), referee rounds, the review sheet, the code workbench (code_routes), formulas,
+paper outputs, the replication package (export_routes) and the AI. What they share (the project-or-404
+check, ETags, how a domain error becomes a status) is anora.server.common; every error is
+{"detail": why}, its status as docs/API.md's "Errors" table gives it.
 
 Conjectures (a project only; anora.analysis, the viewer's "Test a conjecture"):
 
@@ -51,7 +43,8 @@ Conjectures (a project only; anora.analysis, the viewer's "Test a conjecture"):
     POST /api/conjectures/check          {refused: the viewer's message, or null}: valid_spec, nothing run
     POST /api/conjectures                a specification: 422 with valid_spec's message when it is refused,
                                          else {job}: run in the background, one at a time, and logged
-    GET  /api/jobs/{id}                  {state: queued | running | done | failed, result, error, seconds}
+    GET  /api/jobs/{id}                  {state: queued | running | done | failed, result, error, seconds}: a
+                                         job of any queue (the tests, the runs, the plan, the code runs)
     GET  /api/analyses                   the log in order, each entry with its terms' names, its
                                          Benjamini-Hochberg-adjusted p per hypothesis (hidden entries
                                          counted), the codebook's caveats, its saved local runs and its
@@ -90,7 +83,6 @@ everything else (index.html) is `no-cache`, so a rebuilt front end is picked up.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import re
@@ -98,43 +90,30 @@ import threading
 import webbrowser
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from functools import partial
+from functools import cached_property, partial
 from pathlib import Path
 from typing import Annotated, Any
 
 import numpy as np
-import pandas as pd
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from anora import graph
 from anora import project as anora_project
 from anora.frame.checks import read_checks, run_checks
-from anora.frame.display import (  # noqa: F401 - re-exported for callers and tests
-    COORD_DECIMALS,
-    GEOMETRY_BUDGET_BYTES,
-    SIMPLIFY_FRACTION,
-    SIMPLIFY_MAX_DOUBLINGS,
-    SIMPLIFY_MAX_M,
-    SIMPLIFY_MIN_M,
-    _s,
-    fresh_display,
-    json_bytes,
-    level_geojson,
-    simplify_tolerance,
-)
+from anora.frame.display import COORD_DECIMALS, _s, fresh_display, json_bytes, level_geojson
 from anora.frame.io import FILES, META_FILE, frame_meta, read_frame
 from anora.frame.model import Frame
 from anora.server.ai_routes import add_ai_routes
-from anora.server.analysis_more import add_more_analysis_routes, cached_context
+from anora.server.analysis_more import add_more_analysis_routes
 from anora.server.code_routes import add_code_routes
+from anora.server.common import cached_context, finite, logged_test, tagged_response, with_etag
 from anora.server.crosswalk_routes import add_crosswalk_routes
 from anora.server.explore_routes import add_explore_routes
 from anora.server.export_routes import add_export_routes
 from anora.server.formula_routes import add_formula_routes
-from anora.server.ingest_routes import add_ingest_routes, project_or_404
+from anora.server.ingest_routes import add_ingest_routes
 from anora.server.paper_routes import add_paper_routes
 from anora.server.plan_routes import add_plan_routes
 from anora.server.review_routes import add_review_routes
@@ -161,50 +140,13 @@ NOT_BUILT_PAGE = """<!doctype html>
 
 # --- helpers -------------------------------------------------------------------------------------
 
-def _f(v) -> float | None:
-    """A float for JSON, or None for a missing, NaN or infinite value (JSON has no NaN)."""
-    if v is None:
-        return None
-    x = float(v)
-    return x if math.isfinite(x) else None
-
-
-_json_bytes = json_bytes
-
-
 def _levels_text(levels) -> str:
     """"level 1", "levels 1, 2": for a person, never a Python list."""
     levels = list(levels)
     return f"level{'s' if len(levels) != 1 else ''} {', '.join(str(lv) for lv in levels)}"
 
 
-# --- HTTP caching ---------------------------------------------------------------------------------
-
-def etag_of(body: bytes) -> str:
-    """A strong ETag for a response body: a hash of its bytes."""
-    return '"' + hashlib.blake2b(body, digest_size=16).hexdigest() + '"'
-
-
-def _tagged(body: bytes) -> tuple[bytes, str]:
-    """(body, its ETag): the form every cached response is kept in, hashed once."""
-    return body, etag_of(body)
-
-
-def if_none_match(header: str | None, etag: str) -> bool:
-    """Whether an If-None-Match header names `etag` (or is "*"); weak tags compare by their value."""
-    if not header:
-        return False
-    tags = [t.strip() for t in header.split(",")]
-    return any(t == "*" or t.removeprefix("W/") == etag for t in tags)
-
-
-def tagged_response(request: Request, tagged: tuple[bytes, str], media_type: str) -> Response:
-    """The body with its ETag, or 304 with the tag and no body when the client already has it."""
-    body, tag = tagged
-    if if_none_match(request.headers.get("if-none-match"), tag):
-        return Response(status_code=304, headers={"ETag": tag})
-    return Response(body, media_type=media_type, headers={"ETag": tag})
-
+# --- HTTP caching (the ETags: anora.server.common.with_etag and tagged_response) ---------------------
 
 class CacheControl:
     """Sets Cache-Control on every response that has none: immutable for a successful /assets/*
@@ -282,7 +224,7 @@ class FrameIndex:
                 "name": _s(u["name"].iat[i]),
                 "name_alt": _s(u["name_alt"].iat[i]),
                 "parent_id": _s(u["parent_id"].iat[i]),
-                "area_km2": _f(u["area_km2"].iat[i]),
+                "area_km2": finite(u["area_km2"].iat[i]),
                 "bbox": [round(float(b[k]), COORD_DECIMALS) for k in ("minx", "miny", "maxx", "maxy")]
                 if all(math.isfinite(float(b[k])) for k in ("minx", "miny", "maxx", "maxy")) else None,
             }
@@ -313,6 +255,11 @@ class FrameIndex:
                 pid = self.rows[(lev, uid)]["parent_id"] if lev == 1 and (lev, uid) in self.rows else None
                 if pid is not None:
                     self.cell_counts[(0, pid)] = self.cell_counts.get((0, pid), 0) + n
+
+    @cached_property
+    def hex_ids(self) -> list[str]:
+        """Every hexagon's H3 id, in the grid's order (a dataset's layer at level "hex")."""
+        return [str(c) for c in self.frame.crosswalk["h3_id"]]
 
     def level_name(self, level: int) -> str | None:
         """The level's name from the frame ("district"), or None."""
@@ -480,109 +427,6 @@ def checks_from_file(checks_path: Path | None, frame_dir: Path) -> tuple[list[di
         return None, f"{checks_path.name} could not be read ({e})"
 
 
-def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> None:
-    """The /api/datasets and /api/layers endpoints (see the module's docstring). Writes are made one
-    at a time; errors in what was asked are 400 or 404 with the reason, never a traceback."""
-    from anora.ingest import recipe as rc
-    from anora.ingest.table import IngestError
-
-    # Recipes, matches/<key>.tsv and layers are read, changed and rewritten: one writer at a time, the same lock
-    # as ingest_routes' and the library's own (project.WRITE).
-    write_lock = anora_project.WRITE
-
-    need_project = partial(project_or_404, proj)
-
-    def need_dataset(key: str):
-        """The dataset's recipe, or 404 naming why it cannot be read."""
-        try:
-            return rc.read_recipe(need_project(), key)
-        except IngestError as e:
-            raise HTTPException(404, detail=str(e)) from None
-
-    def answered(fn, *args, **kwargs):
-        """fn(...), a project error turned into 400 with its message."""
-        try:
-            return fn(*args, **kwargs)
-        except anora_project.ProjectError as e:          # IngestError is one
-            raise HTTPException(400, detail=str(e)) from None
-
-    def guarded(fn, *args, **kwargs):
-        """answered(fn, ...) under the write lock."""
-        with write_lock:
-            return answered(fn, *args, **kwargs)
-
-    def table(res) -> dict:
-        """An import's result as the page's match table shows it."""
-        return {"key": res.recipe.key, "rows": res.rows, "unresolved": len(res.unresolved), "checks": res.checks,
-                "failed": res.failed, "layer": res.layer is not None, "left_out": res.left_out,
-                "dropped": res.dropped}
-
-    @app.get("/api/datasets")
-    def datasets(request: Request):
-        """Every recipe with its match counts and checks."""
-        p = need_project()
-        # Not under the write lock, which an import holds for minutes: recipes and matches are written atomically.
-        listed = answered(lambda: [rc.describe(p, k) for k in rc.list_keys(p)])      # a broken recipe: 400 naming it
-        return tagged_response(request, json_tagged(listed),
-                               "application/json")
-
-    @app.get("/api/layers/{key}/{column}")
-    def layer(key: str, column: str, level: int, request: Request):
-        """{unit_id: value or null} for one imported column, over every unit at its level."""
-        r = need_dataset(key)
-        if level != r.level:
-            raise HTTPException(404, detail=f"dataset {key} is at level {r.level}, not {level}")
-        if column not in r.column_names:
-            raise HTTPException(404, detail=f"dataset {key} has no column {column!r}; it has "
-                                            f"{', '.join(r.column_names)}")
-        path = rc.layer_path(proj, key)
-        if not path.is_file():
-            raise HTTPException(404, detail=f"dataset {key} has no layer: it is not imported or a check FAILed")
-        df = pd.read_parquet(path, columns=["unit_id", column])
-        have = {str(u): _f(v) for u, v in zip(df["unit_id"], df[column], strict=True)}
-        return tagged_response(request, json_tagged({u["unit_id"]: have.get(u["unit_id"])
-                                                     for u in index.by_level.get(level, [])}), "application/json")
-
-    @app.put("/api/datasets/{key}/verdicts")
-    def verdicts(key: str, body: Annotated[dict, Body()]):
-        """Save a person's verdicts (confirm a unit, or null to reject); the rows and how many are left."""
-        p = need_project()
-        need_dataset(key)
-        items = body.get("verdicts")
-        if not isinstance(items, list) or not all(isinstance(v, dict) and "source_key" in v and "unit_id" in v
-                                                  for v in items):
-            raise HTTPException(400, detail="verdicts must be a list of {source_key, source_parent, unit_id} "
-                                            "(unit_id null rejects the key)")
-        _, left = guarded(rc.set_verdicts, p, key, [
-            (str(v["source_key"]), None if v["unit_id"] is None else str(v["unit_id"]),
-             None if v.get("source_parent") is None else str(v["source_parent"])) for v in items])
-        return JSONResponse(jsonable_encoder({"rows": list(rc.read_matches(p, key).values()), "unresolved": left}))
-
-    @app.put("/api/datasets/{key}/names")
-    def names(key: str, body: Annotated[dict, Body()]):
-        """Set the dataset's title and its columns' labels; the dataset as the list shows it."""
-        p = need_project()
-        need_dataset(key)
-        title, labels = body.get("title"), body.get("labels")
-        if not (title is None or isinstance(title, str)) or not (labels is None or isinstance(labels, dict) and all(
-                isinstance(v, str) for v in labels.values())):
-            raise HTTPException(400, detail="title must be text, and labels {column: text}")
-        guarded(rc.set_names, p, key, title=title, labels=labels)
-        return JSONResponse(jsonable_encoder(rc.describe(p, key)))
-
-    @app.post("/api/datasets/{key}/import")
-    def import_(key: str):
-        """Replay the recipe with the saved verdicts; the match table and checks."""
-        need_dataset(key)
-        res = guarded(rc.replay, proj, key)
-        if res.layer is not None:        # tell `anora rebuild` this step is up to date
-            graph.note_built(proj, f"dataset:{key}")
-        return JSONResponse(jsonable_encoder(table(res)))
-
-
-CODE_SUFFIX = {"stata": "do", "r": "R", "python": "py"}
-
-
 def chain_state(path: Path) -> dict | None:
     """The analysis log's hash chain for the Log view: {ok, report, last}; ok is None for a v1 log (no chain);
     None when there is no log yet or it is empty."""
@@ -615,6 +459,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
     from anora.external import rscript_places, stata_places
     from anora.stats.design import ensure_composite
     from anora.stats.run import TF, bh, valid_spec
+    from anora.workbench import EXT
 
     # Tests one at a time, and runs in Stata, R or Python one at a time, apart: a five-minute Stata
     # run does not hold up the next test.
@@ -628,25 +473,11 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
             raise HTTPException(422, detail="not a conjecture spec")
         return body
 
-    def entry(id_: str) -> dict:
-        """The log entry for a test id from the URL, or 404."""
-        context()        # 404 first when there is no project (proj is None below)
-        key = parse_id(id_)      # "rauf-3" stays a string, "12" (a v1 id) becomes an int; junk is None
-        hit = None if key is None else next((e for e in read_log(proj.folder) if e.get("id") == key), None)
-        if hit is None:
-            raise HTTPException(404, detail=f"no test #{id_} in the log")
-        return hit
-
     def runnable(id_: str):
         """The entry and a Context it can be regenerated from: refused when it did not run, or when
         the data changed since (the code would carry other data than the estimates it ends with)."""
-        e = entry(id_)
-        ctx, _ = context()
-        if e.get("error"):
-            raise HTTPException(409, detail=f"test #{id_} did not run ({e['error']}), so it has no code")
-        if jb.current_data_id(proj.folder, ctx, e["spec"]) != e.get("dataId"):
-            raise HTTPException(409, detail=f"the data changed since test #{id_} was run; run it again for code "
-                                            "that matches its estimates")
+        ctx, _ = context()       # 404 first when there is no project (proj is None below)
+        e = logged_test(proj.folder, ctx, id_)
         # The code carries the test's data inline and its run prints the estimates: as Project.code refuses.
         hit = sorted(prereg.spec_keys(e["spec"]) & set(prereg.state(proj.folder)["blinded"]))
         if hit:
@@ -704,11 +535,12 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
 
     @app.get("/api/jobs/{job_id}")
     def job(job_id: str):
-        """A job's state, from either queue, so the page polls one URL."""
-        j = tests.status(job_id) or runs.status(job_id)
+        """A job's state, from any queue (Jobs.status looks in every one: the plan's, the code runs' too), so the page
+        polls one URL."""
+        j = tests.status(job_id)
         if j is None:
             raise HTTPException(404, detail=f"no job {job_id!r} (jobs are kept until the server stops)")
-        return JSONResponse(jsonable_encoder(jb._plain(j)))
+        return JSONResponse(jsonable_encoder(jb.plain(j)))
 
     def stats_of(*paths) -> tuple:
         """(name, size, mtime, inode) of each file that exists: what a cached answer was made from."""
@@ -722,7 +554,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         ctx, codebook = context()
         # The log (tests, events, rounds), the plan, the data and the saved runs: unchanged, the same answer, without
         # verifying the chain and annotating every test again.
-        made_from = (stats_of(proj.folder / LOG, proj.folder / prereg.PLAN), jb._signature(proj.folder),
+        made_from = (stats_of(proj.folder / LOG, proj.folder / prereg.PLAN), jb.signature(proj.folder),
                      stats_of(*sorted((proj.folder / jb.RUNS).glob("*.json"))))
         if listed[0] is not None and listed[0][0] == made_from:
             return tagged_response(request, listed[0][1], "application/json")
@@ -733,7 +565,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         rounds.annotate(proj.folder, views)          # round: the referee round a test was run in, or None
         body = {"entries": views, "m": b["m"], "runs": b["runs"], "hidden": b["hidden"], "n": len(log),
                 "chain": chain_state(proj.folder / LOG)}
-        listed[0] = made_from, _tagged(_json_bytes(jb._plain(body)))
+        listed[0] = made_from, with_etag(json_bytes(jb.plain(body)))
         return tagged_response(request, listed[0][1], "application/json")
 
     @app.post("/api/analyses/{id_}/hide")
@@ -742,7 +574,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         context()
         hidden = (body or {}).get("hidden", True)
         if not isinstance(hidden, bool):
-            raise HTTPException(400, detail="hidden must be true or false")
+            raise HTTPException(422, detail="hidden must be true or false")
         try:
             e = set_hidden(proj.folder, parse_id(id_), hidden)
         except KeyError:
@@ -756,7 +588,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         if gen is None:
             raise HTTPException(404, detail=f"no code in {lang!r}; the languages are stata, r and python")
         e, ctx = runnable(id_)
-        headers = {"Content-Disposition": f'attachment; filename="anora_test_{e["id"]}.{CODE_SUFFIX[lang]}"'}             if download else {}
+        headers = {"Content-Disposition": f'attachment; filename="anora_test_{e["id"]}{EXT[lang]}"'} if download else {}
         return Response(gen(ctx, e), media_type="text/plain; charset=utf-8", headers=headers)
 
     @app.get("/api/tools")
@@ -845,7 +677,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
 
     def json_tagged(obj) -> tuple[bytes, str]:
         """obj as JSON bytes with their ETag; passed to the route modules that cache responses."""
-        return _tagged(_json_bytes(jsonable_encoder(obj)))
+        return with_etag(json_bytes(jsonable_encoder(obj)))
 
     level0 = index.by_level.get(0, [])
     if proj is not None and proj.country_name:
@@ -901,7 +733,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     def level_geometry(level: int, request: Request):
         """The level's GeoJSON for the map, cached in memory after the first request."""
         need_level(level)
-        tagged = cache.get(f"geometry:{level}", lambda: _tagged(geometry_bytes(level)))
+        tagged = cache.get(f"geometry:{level}", lambda: with_etag(geometry_bytes(level)))
         return tagged_response(request, tagged, "application/geo+json")
 
     def grid_bytes() -> bytes:
@@ -909,7 +741,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
         cw = frame.crosswalk
         units = {f"l{lv}": [_s(v) for v in cw[f"unit_id_l{lv}"]]
                  for lv in index.levels if f"unit_id_l{lv}" in cw.columns}
-        return _json_bytes({
+        return json_bytes({
             "h3_res": int(frame.h3_res),
             "cells": [str(c) for c in cw["h3_id"]],
             "units": units,
@@ -919,7 +751,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     @app.get("/api/grid")
     def grid(request: Request):
         """Cell ids and the unit holding each one, as parallel arrays."""
-        return tagged_response(request, cache.get("grid", lambda: _tagged(grid_bytes())), "application/json")
+        return tagged_response(request, cache.get("grid", lambda: with_etag(grid_bytes())), "application/json")
 
     @app.get("/api/units/{unit_id}")
     def unit(unit_id: str, request: Request, level: int | None = None):
@@ -945,7 +777,6 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
                                "application/json")
 
     # Serving a frame folder, the project-only modules get None (export and paper get the folder) and 404.
-    add_dataset_routes(app, proj, index, json_tagged)
     add_ingest_routes(app, proj, index, max_body)
     stops.extend(add_analysis_routes(app, proj, index, json_tagged))
     stops.extend(add_more_analysis_routes(app, proj.folder if proj is not None else None))

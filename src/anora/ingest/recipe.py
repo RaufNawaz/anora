@@ -31,7 +31,6 @@ import csv
 import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -72,11 +71,6 @@ RECIPE_HEADER = (
     "# native_level (the level the value was really measured at) are left out until stated.\n"
     "# Nothing here is filled in by Anora.\n"
 )
-
-
-def _now() -> str:
-    """The current UTC time, to the second, ISO 8601 (the `decided` stamp of a verdict)."""
-    return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
 # --------------------------------------------------------------------------- the recipe
@@ -173,6 +167,21 @@ def checks_path(project: proj.Project, key: str) -> Path:
 def layer_path(project: proj.Project, key: str) -> Path:
     """build/layers/<key>.parquet (rebuilt, never tracked)."""
     return project.layers_dir / f"{key}.parquet"
+
+
+def layer_values(project: proj.Project, r: Recipe, column: str, level, ids) -> pd.Series:
+    """One column of a dataset's layer over ids, the unit ids of `level` (a level number, or "hex" for every
+    hexagon), NaN where the layer has no row: what the map reads (GET /api/datasets/{key}/layer/{column},
+    anora.api's Project.layer). ValueError when a table is asked for at a level other than its own (hexagons
+    included); FileNotFoundError when the dataset has no layer."""
+    if r.kind == "table" and level != r.level:
+        raise ValueError(f"dataset {r.key} is at level {r.level}, not {level}")
+    path = layer_path(project, r.key)
+    if not path.is_file():
+        raise FileNotFoundError(f"dataset {r.key} has no layer: it is not imported or a check FAILed")
+    df = pd.read_parquet(path, columns=["unit_id", column])
+    s = pd.Series(df[column].to_numpy(), index=df["unit_id"].astype(str), name=column)
+    return s.reindex(pd.Index(list(ids), name="unit_id"))
 
 
 def source_path(project: proj.Project, recipe: Recipe) -> Path:
@@ -310,7 +319,7 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
     """Match and write the layer. `lu`, `where` (what the keys are matched to, for the checks) and
     `place` (old-unit values -> the layer, adding its checks; None when it cannot) are a bridged
     import's: the keys are matched to a crosswalk's old units, then moved onto the frame's."""
-    level_name = project.level_names.get(r.level, f"level {r.level}")
+    level_name = project.level_label(r.level)
     where = where or f"{level_name} (level {r.level})"
     lu = lu or m.read_level_units(project, r.level)
     if place is not None:
@@ -455,7 +464,7 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
 def save_matches(project: proj.Project, res: ImportResult, saved: dict) -> ImportResult:
     """Write an add's match rows to matches/<key>.tsv, keeping a verdict's date and author while it
     stands, and list the saved verdicts whose key left the file in res.dropped."""
-    now, who = _now(), author(project.folder)
+    now, who = fetch.now(), author(project.folder)
     for x in res.rows:
         prev = saved.get((x["source_key"], x["source_parent"]))
         same = prev is not None and prev["how"] == x["how"] and prev["unit_id"] == x["unit_id"]
@@ -521,7 +530,7 @@ def set_verdicts(project: proj.Project, key: str, verdicts) -> tuple[list[dict],
             if unit_id not in lu.names:
                 raise IngestError(f"no unit {unit_id!r} at level {r.level} ({project.level_names.get(r.level, '')})")
             row.update(how="confirmed", unit_id=unit_id, unit_name=lu.names[unit_id])
-        row["decided"], row["by"] = _now(), author(project.folder)
+        row["decided"], row["by"] = fetch.now(), author(project.folder)
         saved[hits[0]] = row
         out.append(row)
     write_matches(project, key, list(saved.values()))

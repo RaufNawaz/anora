@@ -102,7 +102,7 @@ def test_points_add_import_and_layers(setup):
     hexes = c.get("/api/datasets/pts/layer/n_pts?level=hex").json()
     assert list(hexes) == c.get("/api/grid").json()["cells"] and sum(hexes.values()) == 3
     assert c.get("/api/datasets/pts/layer/n_pts?level=9").status_code == 404
-    assert c.get("/api/datasets/pts/layer/n_pts?level=x").status_code == 400
+    assert c.get("/api/datasets/pts/layer/n_pts?level=x").status_code == 422
     assert c.get("/api/datasets/pts/layer/nope?level=2").status_code == 404
     r = c.post("/api/datasets/pts/import", headers=W)                           # replays: no matching step
     assert r.status_code == 200 and not r.json()["failed"] and r.json()["layer"]
@@ -112,7 +112,7 @@ def test_points_add_import_and_layers(setup):
     r = c.post("/api/datasets/pts/add", headers=W, json={"kind": "points", "lat": "lat", "lon": "lon",
                                                          "urban_column": "kind", "displacement": "dhs"})
     assert r.status_code == 200 and r.json()["columns"][0]["modelled"] is True
-    for body, status in (({"kind": "points", "lat": "lat"}, 400), ({"kind": "nope"}, 400),
+    for body, status in (({"kind": "points", "lat": "lat"}, 422), ({"kind": "nope"}, 422),
                          ({"kind": "points", "lat": "lat", "lon": "lon", "displacement": "dhs"}, 400),
                          ({"kind": "points", "sha256": "0" * 64, "filename": "x.csv", "lat": "a", "lon": "b"}, 404)):
         r = c.post("/api/datasets/pts/add", headers=W, json=body)
@@ -143,7 +143,7 @@ def test_raster_with_weights_polygons_and_an_excel_table(setup, tmp_path):
     assert c.get("/api/datasets/zones/layer/people?level=0").json()["XX"] == pytest.approx(30.0, rel=1e-9)
     r = c.post("/api/datasets/zones/add", headers=W, json={"kind": "polygons", "sha256": zsha, "filename": "zones.zip",
                                                            "id_column": "zid", "extensive": "people"})
-    assert r.status_code == 400 and "list of column names" in r.text
+    assert r.status_code == 422 and "list of column names" in r.text
 
     xsha = upload(c, "pop.xlsx", xlsx_bytes()).json()["sha256"]
     r = c.post("/api/datasets/xl/add", headers=W, json={"kind": "table", "sha256": xsha, "filename": "pop.xlsx",
@@ -151,7 +151,7 @@ def test_raster_with_weights_polygons_and_an_excel_table(setup, tmp_path):
     assert r.status_code == 200 and r.json()["layer"] and r.json()["rows"][0]["how"] == "exact_code", r.text
     assert c.get("/api/datasets/xl/layer/pop?level=2").json()["D55"] == 2.0
     assert c.get("/api/datasets/xl/layer/pop?level=1").status_code == 404        # a table has one level
-    assert c.get("/api/layers/xl/pop?level=2").json()["D00"] == 1.0              # app.py's own endpoint still works
+    assert c.get("/api/datasets/xl/layer/pop?level=hex").status_code == 404      # nor at the hexagons
 
 
 def test_a_broken_recipe_is_named_not_a_500(setup):
@@ -168,10 +168,10 @@ def test_an_error_inside_an_import_is_not_reported_as_the_requests(setup, monkey
     _, c = setup
     sha = upload(c, "pts.csv", POINTS).json()["sha256"]
     body = {"kind": "points", "sha256": sha, "filename": "pts.csv", "lat": "lat", "lon": "lon"}
-    r = c.post("/api/datasets/pts/add", headers=W, json={**body, "max_outside": "many"})       # the request's: 400
-    assert r.status_code == 400 and "a points import needs" in r.json()["detail"]
+    r = c.post("/api/datasets/pts/add", headers=W, json={**body, "max_outside": "many"})       # the request's: 422
+    assert r.status_code == 422 and "a points import needs" in r.json()["detail"]
     assert c.post("/api/datasets/pts/match", headers=W, json={"sha256": sha, "filename": "pts.csv", "level": 2,
-                                                              "key_column": "id", "columns": 5}).status_code == 400
+                                                              "key_column": "id", "columns": 5}).status_code == 422
 
     def broken(*a, **k):
         raise KeyError("an internal bug")

@@ -47,7 +47,6 @@ import time
 import tomllib
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
 import geopandas as gpd
@@ -60,6 +59,7 @@ from anora.frame.projection import laea_for, repaired
 
 FORMAT_VERSION = 1
 TOML_NAME = "anora.toml"
+MODELLED = ("project", "boundaries", "frame", "levels", "study_area", "local", "code")   # anora.toml's tables Project models
 SOURCES_NAME = "sources.tsv"
 # One writer at a time, in this process, for the files that are read, changed and written back (sources.tsv,
 # recipes, matches, made.json, build/graph.json): every server route that writes them holds it, and so do the
@@ -212,11 +212,6 @@ def write_text(path: Path, text: str) -> Path:
     return path
 
 
-def _now() -> str:
-    """The current UTC time to the second, in ISO 8601."""
-    return datetime.now(UTC).replace(microsecond=0).isoformat()
-
-
 # --------------------------------------------------------------------------- the project
 
 @dataclass
@@ -252,6 +247,9 @@ class Project:
     # [code] language: the one language of the project's code files ("stata", "r" or "python"; anora.workbench),
     # "" until chosen, the first time the Code view opens.
     code_language: str = ""
+    # anora.toml as read: the tables and keys this class does not model ([analysis] fragility_unit, [levels] keys)
+    # are written back from it by save(), so saving a loaded project keeps them.
+    read_toml: dict = field(default_factory=dict, repr=False, compare=False)
 
     # ---- paths
     @property
@@ -309,6 +307,10 @@ class Project:
         """build/sources/uploads, files uploaded through the server."""
         return self.sources_dir / "uploads"
 
+    def level_label(self, level) -> str:
+        """The level's name ("district"), or "level N" for a level the project does not name."""
+        return self.level_names.get(level, f"level {level}")
+
     # ---- anora.toml
     def to_toml(self) -> dict:
         """The project as the dict anora.toml is written from; [study_area] and [local] only when set."""
@@ -336,6 +338,11 @@ class Project:
             data["local"] = self.local
         if self.code_language:
             data["code"] = {"language": self.code_language}
+        for name, table in self.read_toml.items():
+            if name not in MODELLED:
+                data[name] = table
+            elif name in data and isinstance(table, dict) and name != "local":     # [local] is written whole
+                data[name] = {**data[name], **{k: v for k, v in table.items() if k not in data[name]}}
         return data
 
     def study_area(self) -> dict:
@@ -419,6 +426,7 @@ def load(folder) -> Project:
         local=data.get("local"),
         code_language=str((data.get("code") or {}).get("language", "")),
         **_study_area_fields(data.get("study_area"), w),
+        read_toml=data,
     )
 
 
@@ -607,9 +615,7 @@ def _offline_ocha(project: Project):
     rec_path = project.sources_dir / "ocha" / _ocha_record_name(project.country)
     if rec_path.is_file():
         rec = json.loads(rec_path.read_text(encoding="utf-8"))
-        # OchaProvider caches records per country in _records; seeding it is how the saved record
-        # is used in place of a new API call.
-        p._records[project.country.upper()] = (rec, "")
+        p.use_record(project.country, rec)      # the saved record in place of a new API call
     return p
 
 
@@ -786,7 +792,7 @@ def create(folder, boundaries: BoundarySet, *, h3_res: int | None = None, cap: i
         redistributable=boundaries.redistributable, crs=crs, h3_res=res, h3_parent_res=res - 1,
         cell_cap=int(cap), level_names={lv.level: lv.name for lv in boundaries.levels},
         level_names_plural={lv.level: lv.name_plural for lv in boundaries.levels},
-        notes=list(boundaries.notes), created=_now(), local=local,
+        notes=list(boundaries.notes), created=fetch.now(), local=local,
         level0_included=included, level0_excluded=[x for x in all0 if x not in set(included)],
         level0_names=names0, study_area_note=str(study_area_note or ""),
         study_area_label=str(study_area_label or "").strip(),
