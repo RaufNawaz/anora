@@ -480,15 +480,17 @@ export default function MapView(p: Props) {
       const box = document.createElement("div");
       box.setAttribute("aria-hidden", "true");
       Object.assign(box.style, { position: "fixed", left: "-100000px", top: "0", width: `${w}px`, height: `${h}px`, pointerEvents: "none" });
-      document.body.append(box);
-      // A second map on a copy of the style, so the one on screen never moves or blinks; only
-      // this copy keeps its drawing buffer, so its frame can be read once it is drawn.
-      const m = new MlMap({
-        container: box, style: map.getStyle(), interactive: false, attributionControl: false, fadeDuration: 0,
-        pixelRatio: ratio, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
-        bounds: [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]], fitBoundsOptions: { padding: 0 },
-      });
+      let made: MlMap | null = null;
       try {
+        document.body.append(box);
+        // A second map on a copy of the style, so the one on screen never moves or blinks; only
+        // this copy keeps its drawing buffer, so its frame can be read once it is drawn.
+        const m = new MlMap({
+          container: box, style: map.getStyle(), interactive: false, attributionControl: false, fadeDuration: 0,
+          pixelRatio: ratio, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
+          bounds: [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]], fitBoundsOptions: { padding: 0 },
+        });
+        made = m;
         m.on("styleimagemissing", (e) => {
           if (e.id === HATCH && !m.hasImage(HATCH)) m.addImage(HATCH, hatchImage(), { pixelRatio: 2 });
         });
@@ -499,7 +501,11 @@ export default function MapView(p: Props) {
           const t = window.setTimeout(resolve, 30000);
           m.once("idle", () => { window.clearTimeout(t); resolve(); });
         });
-        await new Promise<void>((resolve) => { m.once("render", () => resolve()); m.triggerRepaint(); });
+        await new Promise<void>((resolve, reject) => {
+          const t = window.setTimeout(() => reject(new Error("the map copy was not drawn in 30 s")), 30000);
+          m.once("render", () => { window.clearTimeout(t); resolve(); });
+          m.triggerRepaint();
+        });
         const out = document.createElement("canvas");
         const src = m.getCanvas();
         out.width = src.width;
@@ -508,7 +514,7 @@ export default function MapView(p: Props) {
         const lat = m.getCenter().lat;
         return { canvas: out, metresPerPx: (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** m.getZoom()) };
       } finally {
-        m.remove();
+        made?.remove();
         box.remove();
       }
     },

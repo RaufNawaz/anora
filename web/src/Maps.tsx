@@ -137,31 +137,34 @@ export function columnsAt(datasets: Dataset[] | null, level: number): Omit<Part,
 
 /** The values of a compare or composite key's columns, fetched once each, and what they draw. */
 export function useMulti(datasets: Dataset[] | null, key: MapKey | null) {
-  const [cache, setCache] = useState<Record<string, Values>>({});
+  // Each column's values with the dataset they were read for: a list read again (a re-import) or an
+  // every-level layer at another level is a new dataset object, so its values are read again.
+  const [cache, setCache] = useState<Record<string, { of: Dataset; values: Values }>>({});
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const multi = key && key.mode !== "one" ? key : null;
   const parts = useMemo(() => (multi ? resolveCols(datasets, multi.cols) : null), [datasets, multi]);
-  const missing = parts?.filter((p) => !cache[colId(p.col)]) ?? [];
+  const got = (p: Omit<Part, "values">) => (cache[colId(p.col)]?.of === p.dataset ? cache[colId(p.col)]!.values : undefined);
+  const missing = parts?.filter((p) => !got(p)) ?? [];
   const want = missing.map((p) => colId(p.col)).join("\u0001");
 
   useEffect(() => {
     if (!parts || !want) return;
     let cancelled = false;
     setError(null);
-    Promise.all(missing.map((p) => api.layer(p.col.key, p.col.column, p.dataset.level).then((v) => [colId(p.col), v] as const)))
+    Promise.all(missing.map((p) => api.layer(p.col.key, p.col.column, p.dataset.level).then((v) => [colId(p.col), { of: p.dataset, values: v }] as const)))
       .then((got) => { if (!cancelled) setCache((c) => ({ ...c, ...Object.fromEntries(got) })); })
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); });
     return () => {
       cancelled = true;
     };
-    // `want` names the columns still to fetch.
+    // `want` names the columns still to fetch; `parts` changes with the list (an answer for an older one is dropped).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [want, attempt]);
+  }, [parts, want, attempt]);
 
   const drawn = useMemo((): Multi | null => {
-    if (!multi || !parts || parts.some((p) => !cache[colId(p.col)])) return null;
-    const full: Part[] = parts.map((p) => ({ ...p, values: cache[colId(p.col)]! }));
+    if (!multi || !parts || parts.some((p) => !got(p))) return null;
+    const full: Part[] = parts.map((p) => ({ ...p, values: got(p)! }));
     const level = full[0]!.dataset.level;
     if (multi.mode === "compare") return compare(level, full[0]!, full[1]!);
     if (full.some((p) => goodOf(p.codebook) === null)) return null;

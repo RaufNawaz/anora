@@ -74,7 +74,7 @@ function specOf(s: Spec): Spec {
 const TAB_TEXT: Partial<Record<View, string>> = { test: "New test", result: "Result", curve: "Curve", log: "Log", paper: "Paper outputs", rounds: "Referee rounds" };
 
 /** The conjectures sheet, shared by five of the rail's sections (Explore, Plan, Test, Figures, Paper): their views over GET
- * /api/variables, /api/analyses and /api/tools, read once. Which section and view are shown is App's; each section's
+ * /api/variables (read again with each new list of datasets), /api/analyses and /api/tools. Which section and view are shown is App's; each section's
  * pane is kept once shown, hidden while another section is open, so its state (the plan's draft, Explore's choices)
  * outlives the switch. */
 export function ConjectureSheet(props: {
@@ -100,6 +100,8 @@ export function ConjectureSheet(props: {
   onLog?: (log: Analyses) => void;
   /** Open the Data section (where a section with no data sends the reader). */
   onData?: () => void;
+  /** The datasets as last listed (App's): a new list reads the variables again. */
+  listed?: unknown;
 }) {
   const view = props.viewOf(props.section);
   // Sections shown so far: each keeps its pane.
@@ -115,22 +117,30 @@ export function ConjectureSheet(props: {
   const [fresh, setFresh] = useState<TestId | null>(null);
   const body = useRef<HTMLDivElement>(null);
 
+  // The latest request of each: an answer to an earlier one is dropped.
+  const varsAsked = useRef(0);
+  const logAsked = useRef(0);
   const loadVars = () => {
+    const n = ++varsAsked.current;
     setVarsError(null);
-    api.variables().then(setVars).catch((e) => setVarsError(message(e)));
+    api.variables().then((v) => { if (n === varsAsked.current) setVars(v); })
+      .catch((e) => { if (n === varsAsked.current) setVarsError(message(e)); });
   };
   const loadLog = () => {
+    const n = ++logAsked.current;
     setLogError(null);
     return api.analyses().then((l) => {
+      if (n !== logAsked.current) return;
       setLog(l);
       props.onLog?.(l);
-    }).catch((e) => setLogError(message(e)));
+    }).catch((e) => { if (n === logAsked.current) setLogError(message(e)); });
   };
   useEffect(() => {
-    loadVars();
     void loadLog();
     api.tools().then(setTools).catch(() => setTools(null));
   }, []);
+  // Read again whenever the datasets are (an import, a re-import, a variable kept in Code).
+  useEffect(() => loadVars(), [props.listed]);
   useEffect(() => {
     body.current?.closest(".sheet-body")?.scrollTo?.({ top: 0 });
     // On a phone the views scroll sideways: keep the one shown in sight (a palette command can pick any).

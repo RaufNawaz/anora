@@ -514,6 +514,8 @@ export default function App() {
       cancelled = true;
     };
   }, [selUnitId, selUnitLevel, cardAttempt]);
+  // The card only while it is the selected unit's: an earlier unit's stays in state until the next lands.
+  const selCard = card && selection?.kind === "unit" && card.unit.unit_id === selection.id && card.unit.level === selection.level ? card : null;
 
   // --- the address --------------------------------------------------------------------------
   /** The tab a section is at: its own id where it has no tabs. */
@@ -638,8 +640,8 @@ export default function App() {
     let box: BBox | null = null;
     let settled = false;
     if (selection?.kind === "unit") {
-      if (card && card.unit.unit_id === selection.id && card.unit.level === selection.level) {
-        box = card.unit.bbox;
+      if (selCard) {
+        box = selCard.unit.bbox;
         settled = true;
       } else if (cardError) {
         settled = true;
@@ -692,7 +694,7 @@ export default function App() {
   function selectionCentre(): [number, number] | null {
     let b: BBox | null = null;
     if (selection?.kind === "unit") {
-      if (card && card.unit.unit_id === selection.id && card.unit.level === selection.level) b = card.unit.bbox;
+      if (selCard) b = selCard.unit.bbox;
     } else if (selection?.kind === "cell") {
       b = cellBBox(selection.id);
     }
@@ -750,8 +752,8 @@ export default function App() {
     pendingFocus.current = true;
     if (already && level === lv) {
       // Nothing changes, so nothing re-renders: fit and focus now if the card is here.
-      if (card && card.unit.unit_id === id && card.unit.level === lv) {
-        if (card.unit.bbox) fit(card.unit.bbox);
+      if (selCard) {
+        if (selCard.unit.bbox) fit(selCard.unit.bbox);
         cardTitle.current?.focus();
         pendingFit.current = false;
         pendingFocus.current = false;
@@ -807,8 +809,8 @@ export default function App() {
     let keep: Selection = null;
     if (selection?.kind === "unit" && typeof next === "number") {
       if (next === selection.level) keep = selection;
-      else if (next < selection.level && card) {
-        const a = card.ancestors.find((x) => x.level === next);
+      else if (next < selection.level && selCard) {
+        const a = selCard.ancestors.find((x) => x.level === next);
         if (a) keep = { kind: "unit", id: a.unit_id, level: next };
       }
     } else if (selection?.kind === "cell" && typeof next === "number" && grid) {
@@ -1430,7 +1432,7 @@ export default function App() {
         onFormula={(line, unit) => { setCodeLine({ line, unit }); openSection("code"); }} />
     ),
     cj: (
-      <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce}
+      <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce} listed={data.listed}
         section={cjSection} views={(SECTIONS.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
         viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")}
         mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds}
@@ -1736,7 +1738,7 @@ export default function App() {
 
           {selection?.kind === "unit" && (
             <div className={`dock dock-right${snapClass}`}>
-              <UnitCardView card={card && card.unit.unit_id === selection.id && card.unit.level === selection.level ? card : null}
+              <UnitCardView card={selCard}
                 loading={cardLoading} error={cardError} titleRef={cardTitle} size={sheetSize} levelName={recordedLevelName}
                 onRetry={() => setCardAttempt((n) => n + 1)} onPick={goToUnit} onClose={closeCard}
                 extra={multiKey

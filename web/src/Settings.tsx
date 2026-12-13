@@ -10,6 +10,7 @@ import {
   type ChoiceKey, type Settings, type Theme,
 } from "./settingsStore";
 import { plural } from "./format";
+import { save } from "./figure";
 import "./settings.css";
 
 /** The CSS box: Monaco, loaded with the Code view's module the first time this section opens. */
@@ -113,12 +114,7 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
   const lines = s.css.split("\n").filter((l) => l.trim()).length;
 
   function exportFile() {
-    const url = URL.createObjectURL(new Blob([exportText()], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "anora-settings.json";
-    a.click();
-    URL.revokeObjectURL(url);
+    save("anora-settings.json", new Blob([exportText()], { type: "application/json" }));
     props.announce("Settings exported as anora-settings.json.");
   }
 

@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject 
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
 import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Gamma, type Ppml, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type BoxCox, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count, csvCell } from "./format";
+import { save as saveFile } from "./figure";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
 import { LISA_ROWS, MoranPlot, lisaKinds } from "./Explore";
@@ -554,11 +555,7 @@ export function GwrPart(props: { e: Entry; label: (key: string) => string; unitP
   const save = () => {
     const head = ["id", "name", ...d.terms.flatMap((t) => [`b ${name(t)}`, `se ${name(t)}`])].map(csvCell).join(",");
     const lines = d.rows.map((r) => [r.id, r.name, ...r.b.flatMap((b, j) => [b, r.se[j]])].map((v) => csvCell(String(v))).join(","));
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([[head, ...lines].join("\n") + "\n"], { type: "text/csv" }));
-    a.download = `gwr-${d.id}-${d.unit}.csv`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
+    saveFile(`gwr-${d.id}-${d.unit}.csv`, new Blob([[head, ...lines].join("\n") + "\n"], { type: "text/csv" }));
   };
   return (
     <>
