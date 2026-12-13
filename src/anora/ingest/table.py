@@ -337,18 +337,19 @@ def register_source(project: proj.Project, key: str, path, filename: str | None 
     for other in folder.iterdir():       # an earlier version of this dataset under another name
         if other.is_file() and other.name != dest.name:
             other.unlink()
-    rows = proj.read_sources(project) if project.sources_path.is_file() else []
-    # The same bytes added again keep their first `fetched` date, so sources.tsv only changes when the file does.
-    prev = next((s for s in rows if s.key == source_key(key, role)), None)
-    side = origin_path(project, digest)
-    web = json.loads(side.read_text(encoding="utf-8")) if side.is_file() else {}
-    row = SourceFile(key=source_key(key, role), url=web.get("url", ""), path=dest, sha256=digest,
-                     fetched=prev.fetched if prev is not None and prev.sha256 == digest
-                     else web.get("fetched") or datetime.now(UTC).replace(microsecond=0).isoformat(),
-                     publisher=web.get("publisher", ""), licence=web.get("licence", ""),
-                     licence_url=web.get("licence_url", ""),
-                     note=f"dataset {key}{f' ({role})' if role else ''}: {filename}, "
-                          + ("downloaded" if web else "supplied by the user"))
-    rows = [s for s in rows if s.key != row.key] + [row]
-    proj.write_sources(project, rows)
+    with proj.WRITE:
+        rows = proj.read_sources(project) if project.sources_path.is_file() else []
+        # The same bytes added again keep their first `fetched` date, so sources.tsv only changes when the file does.
+        prev = next((s for s in rows if s.key == source_key(key, role)), None)
+        side = origin_path(project, digest)
+        web = json.loads(side.read_text(encoding="utf-8")) if side.is_file() else {}
+        row = SourceFile(key=source_key(key, role), url=web.get("url", ""), path=dest, sha256=digest,
+                         fetched=prev.fetched if prev is not None and prev.sha256 == digest
+                         else web.get("fetched") or datetime.now(UTC).replace(microsecond=0).isoformat(),
+                         publisher=web.get("publisher", ""), licence=web.get("licence", ""),
+                         licence_url=web.get("licence_url", ""),
+                         note=f"dataset {key}{f' ({role})' if role else ''}: {filename}, "
+                              + ("downloaded" if web else "supplied by the user"))
+        rows = [s for s in rows if s.key != row.key] + [row]
+        proj.write_sources(project, rows)
     return row

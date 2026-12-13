@@ -42,6 +42,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 import tomllib
 from contextlib import contextmanager
@@ -60,6 +61,10 @@ from anora.frame.projection import laea_for, repaired
 FORMAT_VERSION = 1
 TOML_NAME = "anora.toml"
 SOURCES_NAME = "sources.tsv"
+# One writer at a time, in this process, for the files that are read, changed and written back (sources.tsv,
+# recipes, matches, made.json, build/graph.json): every server route that writes them holds it, and so do the
+# library functions that rewrite them. Reentrant, so a route holding it can call them.
+WRITE = threading.RLock()
 CHECKS_REL = Path("checks") / "frame.csv"
 GITIGNORE_TEXT = "build/\n"
 # The project's text files keep LF in every checkout, so co-authors on Windows and macOS hold the same bytes (the

@@ -491,8 +491,9 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
     from anora.ingest import recipe as rc
     from anora.ingest.table import IngestError, safe_filename
 
-    # Recipes, matches/<key>.tsv and layers are read, changed and rewritten: one writer at a time.
-    write_lock = threading.Lock()
+    # Recipes, matches/<key>.tsv and layers are read, changed and rewritten: one writer at a time, the same lock
+    # as ingest_routes' and the library's own (project.WRITE).
+    write_lock = anora_project.WRITE
 
     need_project = partial(project_or_404, proj)
 

@@ -97,6 +97,31 @@ def test_register_source_copies_and_pins(tmp_path):
     assert [s.sha256 for s in proj.read_sources(p)] == [again.sha256] != [row.sha256]
 
 
+def test_register_source_from_many_threads_loses_no_row(tmp_path):
+    """sources.tsv is read, changed and rewritten: eight threads at once each keep their row."""
+    import threading
+    p = proj.Project(folder=tmp_path / "p", country="XXX", country_name="Testland", provider="local",
+                     provider_version="test", licence="none", redistributable=True, crs="EPSG:4326", h3_res=5,
+                     h3_parent_res=4, cell_cap=1000, level_names={0: "country"}, level_names_plural={0: "countries"})
+    p.save()
+    src = write(tmp_path / "x.csv", b"a,b\n1,2\n")
+    errors = []
+
+    def go(k):
+        try:
+            register_source(p, k, src, "x.csv")
+        except Exception as e:      # noqa: BLE001 - a torn read is a failure too
+            errors.append(repr(e))
+
+    keys = [f"k{t}_{i}" for t in range(5) for i in range(8)]
+    for t in range(5):
+        threads = [threading.Thread(target=go, args=(k,)) for k in keys[t * 8:(t + 1) * 8]]
+        [th.start() for th in threads]
+        [th.join() for th in threads]
+    assert errors == []
+    assert {s.key for s in proj.read_sources(p)} == {f"dataset:{k}" for k in keys}
+
+
 def test_a_trailing_comma_on_the_rows_shifts_nothing(tmp_path):
     df = read_table(write(tmp_path / "t.csv", b"id,val\n007,5,\n008,6,\n"))
     assert list(df["id"]) == ["007", "008"] and list(df["val"]) == ["5", "6"]

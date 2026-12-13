@@ -158,12 +158,13 @@ def read_record(p: proj.Project) -> dict:
 
 def record(p: proj.Project, name: str, node: Node, outs: dict[str, str | None]) -> dict:
     """Write a built step's key and output hash into build/graph.json; returns the entry."""
-    rec = read_record(p)
-    oh = output_hash(p.folder, node)
-    outs[name] = oh
-    rec[name] = {"key": input_key(p.folder, node, outs), "inputs": inputs(p.folder, node, outs), "out": oh,
-                 "built": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")}
-    proj.write_text(p.folder / GRAPH, json.dumps(rec, indent=1, sort_keys=True) + "\n")
+    with proj.WRITE:
+        rec = read_record(p)
+        oh = output_hash(p.folder, node)
+        outs[name] = oh
+        rec[name] = {"key": input_key(p.folder, node, outs), "inputs": inputs(p.folder, node, outs), "out": oh,
+                     "built": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")}
+        proj.write_text(p.folder / GRAPH, json.dumps(rec, indent=1, sort_keys=True) + "\n")
     return rec[name]
 
 

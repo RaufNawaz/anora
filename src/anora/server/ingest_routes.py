@@ -55,7 +55,6 @@ import hashlib
 import os
 import shutil
 import tempfile
-import threading
 from functools import partial
 from pathlib import Path
 from typing import Annotated
@@ -102,8 +101,8 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
     # Imported here, not at the top: app.py imports this module, so a top-level import would be circular.
     from anora.server.app import _f, _json_bytes, etag_of, tagged_response
 
-    # One writer at a time among these routes (app.py's dataset routes hold a lock of their own).
-    write_lock = threading.Lock()
+    # One writer at a time: the lock app.py's dataset routes and the library's own writers hold too.
+    write_lock = anora_project.WRITE
 
     need_project = partial(project_or_404, proj)
 
