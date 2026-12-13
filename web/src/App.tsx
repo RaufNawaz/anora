@@ -1126,13 +1126,13 @@ export default function App() {
     if (figureOpen) figureTitle.current?.focus();
   }, [figureOpen]);
 
-  /** The address, which reopens this map, on the clipboard. */
+  /** The address on the clipboard: the level, view, selection and data (not the class method, kept in localStorage). */
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(window.location.href);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
-      announce("Link copied. It reopens this map: the level, the view, the selection and the data drawn.");
+      announce("Link copied. It reopens the level, the view, the selection and the data drawn; how the classes are cut stays with this browser.");
       toast("Link copied");
     } catch {
       announce(`The link could not be copied; it is the page's address: ${window.location.href}`);
@@ -1637,7 +1637,7 @@ export default function App() {
           mode={multiKey && multiKey.mode !== "one" ? multiKey.mode : null} modes={modeWhy} onMode={(m) => showMode(m)} />
         <div className="map-tools" role="group" aria-label="This map">
           <button type="button" className="btn map-tool" onClick={() => void copyLink()}
-            title="Copy a link that reopens this map">
+            title="Copy a link to this level, view, selection and data (the class method stays with this browser)">
             {copied ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />}
             <span className="map-tool-text">{copied ? "Copied" : "Copy link"}</span>
           </button>

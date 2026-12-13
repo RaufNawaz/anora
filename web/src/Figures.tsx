@@ -10,7 +10,6 @@ import { rStep } from "./Explore";
 import { capitalise, count } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import { TestPicks } from "./Paper";
-import "./conjecture.css";   // .cj-actions, .cj-table-wrap: shared rules kept in Conjecture's sheet
 import "./outputs.css";
 
 // "tabular": LaTeX's bare tabular (bare=1), to \input inside one's own table float without a preamble clash.

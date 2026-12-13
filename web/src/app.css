@@ -1105,3 +1105,117 @@ ul.measured li + li { margin-top: 2px; }
 /* Light on dark reads heavier: a touch less weight at night. */
 :root[data-theme="dark"] body { font-weight: 380; }
 :root[data-theme="dark"] :is(.btn, .chip, .icon-btn, .palette-open, .level-btn, .cj-view) { font-weight: 460; }
+
+/* --- shared by the sections ------------------------------------------------------------------------
+   The cj- names began in the conjectures sheet; Data, Code, AI, Export and Crosswalk use them too, so
+   they live here, and conjecture.css loads with the sheet itself. */
+
+/* The views and the languages: segmented, like the level switcher, the pressed one raised. */
+.cj-views, .cj-langs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 12px;
+  padding: 3px;
+  border: 1px solid var(--border-control);
+  border-radius: calc(var(--radius) + 3px);
+  background: var(--surface-sunk);
+}
+.cj-view {
+  min-height: 28px;
+  padding: 2px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
+}
+.cj-view:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
+.cj-view:active:not(:disabled) { transform: translateY(1px); }
+.cj-view[aria-pressed="true"], .cj-view[aria-pressed="true"]:hover { color: var(--text); background: var(--surface); box-shadow: 0 0 0 1px var(--border-control), var(--shadow-1); }
+.cj-view:disabled { opacity: 0.5; cursor: not-allowed; }
+.cj-view:focus-visible { position: relative; z-index: 2; }
+.cj-view .num { margin-left: 2px; color: var(--text-muted); }
+.cj-form .field { margin: 16px 0 0; padding: 0; border: 0; min-width: 0; }
+.cj-form label, .cj-form legend { display: block; margin-bottom: 4px; padding: 0; font-size: var(--fs-sm); font-weight: 550; }
+.cj-form .choice { display: flex; align-items: center; gap: 8px; font-weight: 400; min-height: 28px; margin: 0; }
+.cj-form .choice input { margin: 0; accent-color: var(--accent); width: 16px; height: 16px; }
+.cj-form .field .note { margin: 4px 0 0; }
+.cj-form select, .cj-form textarea, .cj-form input[type="number"], .cj-form input[type="text"] {
+  min-height: var(--control-h);
+  max-width: 100%;
+  padding: 0.25em 8px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font);
+  font-size: var(--fs-sm);
+  transition: border-color var(--dur-1) var(--ease-out);
+}
+/* The conjecture is the researcher's own words: set as a quotation is. */
+.cj-form textarea { width: 100%; padding: 8px 10px; resize: vertical; font-size: 0.9375rem; line-height: var(--lh); }
+.cj-form .field > select { width: 100%; }
+.cj-form select:hover, .cj-form textarea:hover { border-color: var(--text-muted); }
+.cj-form select[aria-invalid="true"] { border-color: var(--warn); border-style: dashed; }
+.cj-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.cj-actions .btn:not(.btn-primary) { text-decoration: none; color: var(--text); }
+.tag {
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunk);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.tag-accent { background: var(--accent-soft); color: var(--accent); }
+/* A clean table: a quiet header, hairlines between rows, figures tabular and set right. */
+.cj-table-wrap { overflow-x: auto; margin: 6px 0 2px; border: 1px solid var(--border); border-radius: calc(var(--radius) + 2px); background: var(--surface); }
+.cj-table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.cj-table thead th { font-size: var(--fs-xs); font-weight: 550; color: var(--text-muted); background: var(--surface-sunk); border-bottom: 1px solid var(--border); vertical-align: bottom; white-space: nowrap; }
+.cj-table th, .cj-table td { padding: 6px 12px 6px 0; text-align: left; vertical-align: top; }
+.cj-table th:first-child, .cj-table td:first-child { padding-left: 12px; }
+.cj-table tbody tr + tr > * { border-top: 1px solid var(--border); }
+.cj-table tbody th { font-weight: 400; min-width: 9em; overflow-wrap: anywhere; }
+.cj-table .num { text-align: right; white-space: nowrap; }
+.cj-table tr.cj-x th, .cj-table tr.cj-x td { font-weight: 600; }
+.cj-table th:last-child, .cj-table td:last-child { padding-right: 12px; }
+/* The replication package (Export.tsx). */
+.export-done { font-weight: 600; color: var(--pass); margin: 8px 0 0; animation: pop-in var(--dur-2) var(--ease-out); }
+.export-sheet .cj-actions { margin: 0 0 8px; }
+.export-download { animation: pop-in var(--dur-2) var(--ease-out); }
+.export-part { margin-top: 18px; }
+.export-part h3 { display: flex; gap: 6px; align-items: baseline; margin-bottom: 6px; }
+.export-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+.export-list li { display: grid; gap: 2px; padding: 7px 12px; animation: row-in var(--dur-3) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 25ms); }
+.export-list li + li { border-top: 1px solid var(--border); }
+.export-list code { color: var(--text); overflow-wrap: anywhere; word-break: normal; }
+.export-list span { color: var(--text-muted); overflow-wrap: anywhere; }
+.export-out .export-what { color: var(--text); font-weight: 550; }
+@media (max-width: 719px) {
+  .cj-view { min-height: 44px; flex: 0 0 auto; padding: 2px 10px; }
+  /* A section's views: one row that scrolls sideways, not rows of buttons. */
+  .cj-views { display: flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+}
+@media (pointer: coarse) {
+  .cj-form select, .cj-form textarea, .cj-form input[type="number"], .cj-form input[type="text"] { font-size: 16px; }
+}
