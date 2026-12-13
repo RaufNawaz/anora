@@ -80,4 +80,7 @@ def test_cli_adds_a_sheet_and_rebuild_replays_it(folder, capsys, tmp_path):  # n
     layer = pd.read_parquet(folder / "build" / "layers" / "pop.parquet")
     assert dict(zip(layer["unit_id"], layer["pop"], strict=True)) == expected
     code, out, err = run(capsys, "data", "add", str(path), "--project", str(folder), "--level", "2", "--key", "district")
-    assert code == 2 and "has no key column 'district'" in err          # the first sheet is the default
+    assert code == 0 and "sheet 'data'" in out, out + err              # the same workbook again keeps its sheet
+    workbook(path, {"readme": [["notes, changed"]], "data": [["district", "pop"], ["West Lower", 11]]})
+    code, out, err = run(capsys, "data", "add", str(path), "--project", str(folder), "--level", "2", "--key", "district")
+    assert code == 2 and "has no key column 'district'" in err          # a new workbook: the first sheet

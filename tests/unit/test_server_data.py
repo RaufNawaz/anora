@@ -148,6 +148,24 @@ def test_match_errors(setup):
     assert r.status_code == 400 and "reserved" in r.json()["detail"]
 
 
+def test_matching_a_workbook_again_keeps_its_sheet_and_verdicts(setup, tmp_path):
+    """The page's Review button posts /match with no sheet: the same workbook keeps the sheet it was added from."""
+    import pandas as pd
+    p, c = setup
+    x = tmp_path / "two.xlsx"
+    with pd.ExcelWriter(x) as w:
+        pd.DataFrame({"name": ["zzz", "yyy"], "v": [1, 2]}).to_excel(w, sheet_name="A", index=False)
+        pd.DataFrame({"name": ["Unit XX1a", "Typo Name"], "v": [5, 6]}).to_excel(w, sheet_name="B", index=False)
+    rc.add_dataset(p, x, key="two", level=2, key_column="name", by="name", sheet="B")
+    rc.set_verdict(p, "two", "Typo Name", "XX2b")
+    r = c.post("/api/datasets/two/match", headers=W, json={"level": 2, "key_column": "name", "by": "name",
+                                                            "columns": ["v"]})
+    assert r.status_code == 200, r.text
+    assert rc.read_recipe(p, "two").sheet == "B"
+    assert {k[0]: v["how"] for k, v in rc.read_matches(p, "two").items()} == {"Unit XX1a": "exact_name",
+                                                                               "Typo Name": "confirmed"}
+
+
 def test_a_frame_folder_has_no_datasets(frame_dir, tmp_path):
     with TestClient(create_app(frame_dir, web_dist=tmp_path), base_url=BASE) as c:
         assert c.get("/api/datasets").status_code == 404

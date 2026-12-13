@@ -393,7 +393,7 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
                 sheet: str | None = None) -> ImportResult:
     """Read `path`, pin it as dataset `key`, match it at `level` (replaying the saved verdicts) and
     write the recipe, matches, checks and, when nothing FAILs, the layer. `sheet`: an Excel sheet
-    (None: the first).
+    (None: the recipe's sheet when the workbook is the one it was added from, else the first).
 
     `columns`: names, or dicts {"name": ..., codebook fields}; None takes every column other than the
     key and parent columns that holds at least one number (the others are reported as left out).
@@ -406,6 +406,9 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
         raise IngestError(f"by must be 'code' or 'name', not {by!r}")
     name = safe_filename(filename or Path(path).name)
     fmt = detect_format(name)
+    prev = read_recipe(project, key) if recipe_path(project, key).is_file() else None
+    if sheet is None and prev is not None and prev.sheet and fmt == "xlsx" and fetch.sha256_file(path) == prev.sha256:
+        sheet = prev.sheet          # the same workbook again: its sheet, not the first one, so its verdicts stand
     df = read_table(path, fmt, name, sheet)
     have = [str(c) for c in df.columns]
     for what, col in (("key", key_column), ("parent", parent_column)):
@@ -424,8 +427,7 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
         raise IngestError(f"{name}: no column other than the key holds a number; name the value columns with --columns")
     if any(c["name"] in (key_column, parent_column) for c in given):
         raise IngestError("a value column cannot also be the key or parent column")
-    prev = read_recipe(project, key) if recipe_path(project, key).is_file() else None
-    old = {c["name"]: c for c in prev.columns} if prev else {}
+    old ={c["name"]: c for c in prev.columns} if prev else {}
     cols = [codebook_entry(c["name"], {**old.get(c["name"], {}), **{k: v for k, v in c.items() if v is not None}})
             for c in given]
     m.read_level_units(project, int(level))          # the level exists, before anything is written
