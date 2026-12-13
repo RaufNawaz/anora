@@ -111,7 +111,7 @@ def check_rebased(name, lopo, rebased):
         cl = None if d["cl"] is None else d["cl"][keep]
         n = int(keep.sum())
         ref = fit_poisson(list(Xk.T), d["y"][keep], off, n, cl) if pois else fit_ols(list(Xk.T), d["y"][keep], n, cl)
-        assert lopo[i]["fit"]["b"] == pytest.approx(ref["beta"], rel=1e-9), f"lopo[{i}]"
+        _same(list(lopo[i]["fit"]["b"]), [float(v) for v in ref["beta"]], f"lopo[{i}].refit")   # estimates: relative 1e-9
 
 
 @pytest.mark.parametrize("name", SPECS)
