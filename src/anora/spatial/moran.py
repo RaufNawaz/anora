@@ -22,6 +22,7 @@ import math
 import numpy as np
 from scipy.stats import norm
 
+from anora.stats.jsmath import js_max
 from anora.stats.linalg import _seqsum, mm
 from anora.stats.rng import mulberry32, shuffle
 
@@ -29,13 +30,6 @@ from anora.stats.rng import mulberry32, shuffle
 def _f(x) -> float:
     """A NumPy scalar as a Python float."""
     return float(x)
-
-
-def _js_max(a: float, b: float) -> float:
-    """Math.max(a, b): NaN if either is NaN."""
-    if math.isnan(a) or math.isnan(b):
-        return math.nan
-    return max(a, b)
 
 
 def neighbours(ctx, spec, u, idx) -> dict:
@@ -82,7 +76,10 @@ def neighbours(ctx, spec, u, idx) -> dict:
     return {"nb": nb, "w": f"{k} nearest centroids"}
 
 
-EARTH_KM = 6371.0   # haversine's radius, as GWR's distances (anora.stats.gwr)
+EARTH_KM = 6371.0   # haversine's radius, as GWR's distances (anora.stats.gwr) and spdep/mgwr, whose goldens these
+# match; the viewer ports (conley.KM, Context.km) use the IUGG mean 6371.0088 with an equirectangular
+# distance, as the viewer did. The two differ by about 1.4e-6 relatively, so a cutoff near a pair's distance can
+# fall on different sides of it in the two.
 MAX_BAND = 100   # the most neighbours a distance band may give a unit on average: past it, a few remote units set
                  # a band that links everything to hundreds of others (and permutations crawl)
 
@@ -154,9 +151,9 @@ class _Padded:
         self.slots = [np.nonzero(self.deg > t)[0] for t in range(width)]  # units with a t-th neighbour
         self.has = np.nonzero(self.deg > 0)[0]  # units with any neighbour (non-isolates)
 
-    def sums(self, v) -> np.ndarray:
-        """For each unit, 0 + v[a[0]] + v[a[1]] + ... in list order."""
-        out = np.zeros(len(self.deg), dtype=np.float64)
+    def sums(self, v, start=None) -> np.ndarray:
+        """For each unit, start[i] (0 when None) + v[a[0]] + v[a[1]] + ... in list order."""
+        out = np.zeros(len(self.deg), dtype=np.float64) if start is None else np.array(start, dtype=np.float64)
         for t, rows in enumerate(self.slots):
             out[rows] += v[self.rows[rows, t]]
         return out
@@ -302,7 +299,7 @@ def moran_of(ctx, spec, u, idx, e, X):
             VI = (c * c * (trMAMAt + trMAMA + trMA * trMA)) / np.float64((n - k) * (n - k + 2)) - EI * EI
         EI, VI = _f(EI), _f(VI)
         # A variance at rounding level (every unit neighbours every other) is no variance.
-        if not (VI > 1e-12 * _js_max(1.0, EI * EI)):
+        if not (VI > 1e-12 * js_max(1.0, EI * EI)):
             return {"I": I0, "EI": EI, "VI": None, "z": None, "p": None, "iso": iso, "w": w, "n": n,
                     "method": "analytic"}
         zI = (I0 - EI) / math.sqrt(VI)

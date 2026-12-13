@@ -18,13 +18,8 @@ import math
 import numpy as np
 from scipy.stats import chi2, f, norm
 
-from anora.stats.mle import lstsq, norms
+from anora.stats.mle import norms, resid
 from anora.stats.mle import rank as rank_of  # on unit-length columns (raw ones undercount GDP in dollars)
-
-
-def _resid(X, v):
-    """The residuals of v regressed on X."""
-    return v - X @ lstsq(X, v)
 
 
 def _r2(X, v) -> float:
@@ -33,7 +28,7 @@ def _r2(X, v) -> float:
     tss = float(vc @ vc)
     if tss == 0.0:
         return 0.0
-    r = _resid(X, v)
+    r = resid(X, v)
     return 1.0 - float(r @ r) / tss
 
 
@@ -93,7 +88,7 @@ def diagnostics(y, X, named: int) -> dict:
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     n = len(y)
-    e = _resid(X, y)
+    e = resid(X, y)
     rss = float(e @ e)
     yc = y - y.mean()
     if rss <= 1e-20 * float(yc @ yc):
@@ -121,7 +116,7 @@ def diagnostics(y, X, named: int) -> dict:
         Xu = np.column_stack([X, z**2, z**3, z**4])
         rank = rank_of(Xu)
         q = rank - rank_of(X)
-        eu = _resid(Xu, y)
+        eu = resid(Xu, y)
         rss_u = float(eu @ eu)
         if q > 0 and n > rank and rss_u > 0:
             F = (rss - rss_u) / q / (rss_u / (n - rank))

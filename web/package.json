@@ -9,6 +9,7 @@
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "check:classes": "node scripts/classes.check.ts",
+    "check:notes": "node scripts/notes.check.ts",
     "preview": "vite preview"
   },
   "dependencies": {

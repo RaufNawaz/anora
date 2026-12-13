@@ -1,4 +1,4 @@
-"""JavaScript number formatting (anora.codegen.jsnum) against Node's own output.
+"""JavaScript number formatting (anora.stats.jsnum) against Node's own output.
 
 The expected strings were produced by Node v26.4.0 (`/opt/homebrew/bin/node`) from the inputs below:
 for each input string s, x = Number(s), and the row holds
@@ -8,7 +8,7 @@ Python parses s with float(s); both parsers round correctly, so x is the same do
 """
 import pytest
 
-from anora.codegen.jsnum import js_str, to_exponential, to_fixed, to_precision
+from anora.stats.jsnum import js_str, to_exponential, to_fixed, to_precision
 
 P = [1, 2, 3, 5, 10, 15, 17, 21]
 F = [0, 1, 2, 5, 10, 20]

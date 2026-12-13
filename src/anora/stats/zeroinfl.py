@@ -8,10 +8,9 @@ the same with negative binomial (NB2) counts, as Stata's zinb.
 from __future__ import annotations
 
 import numpy as np
-from scipy.optimize import minimize
 from scipy.special import digamma, expit, gammaln, logit
 
-from anora.stats.mle import fit_ml, score_sandwich, unit_scale
+from anora.stats.mle import fit_ml, newton, score_sandwich, scores_ok, unit_scale
 
 MAX_ITER = 200
 SEPARATES = ("a variable separates the excess zeros from the positive counts (every unit with some of its values has "
@@ -95,45 +94,16 @@ def fit_zip(X, y, b_poisson, off=None, cl=None, Z=None) -> dict:
     _separates_up_front(Z, y, cons)
     excess = (obs0 - float(np.exp(-mu0).sum())) / n
     t = np.r_[b0, logit(min(max(excess, 0.02), 0.9)), np.zeros(m - 1)]
-    converged = False
-    for _ in range(MAX_ITER):
-        ll, S, H = _parts(t, X, y, off, hessian=True, Z=Z)
-        grad = S.sum(axis=0)
-        try:
-            step = np.linalg.solve(-H, grad)
-        except np.linalg.LinAlgError:
-            break
-        if not np.all(np.isfinite(step)) or grad @ step <= 0:
-            break
-        lam = 1.0
-        while lam > 1e-8:
-            tn = t + lam * step
-            if (not cons or tn[-1] > -30) and _parts(tn, X, y, off, Z=Z)[0] >= ll - 1e-12 * abs(ll):
-                break
-            lam /= 2
-        else:
-            break
-        t = tn
-        if lam == 1.0 and np.abs(step).max() < 1e-10 * (1 + np.abs(t).max()):
-            converged = True
-            break
+    def f(u, hessian=False):
+        """log L, each unit's scores and, if asked, the Hessian at u."""
+        return _parts(u, X, y, off, hessian=hessian, Z=Z)
 
-    def scores_ok(u):
-        """True when the log-likelihood at u is finite and the scores sum to about 0."""
-        v, s = _parts(u, X, y, off, Z=Z)
-        return np.isfinite(v) and np.abs(s.sum(axis=0)).max() <= 1e-4 * max(1.0, np.abs(s).sum() / n)
-
-    if not converged or not scores_ok(t):
-        def f(u):
-            """The negative log-likelihood and its gradient at u, for the BFGS fallback."""
-            v, s = _parts(u, X, y, off, Z=Z)
-            return -v, -s.sum(axis=0)
-        t = minimize(f, t, jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": 5000}).x
+    t = newton(f, t, lambda u: not cons or u[-1] > -30, MAX_ITER, 5000)
     if (cons and t[-1] < -15) or (not cons and float(expit(Z @ t[k:]).max()) < 1e-6):
         raise ValueError("the share of excess zeros runs to 0: the Poisson zeros are not too many, and Poisson is the fit")
     _separates(Z, t[k:], cons)                         # before the scores: log(1 - pi) is -inf there
     ll, S, H = _parts(t, X, y, off, hessian=True, Z=Z)
-    if not scores_ok(t):
+    if not scores_ok(f, t):
         raise ValueError("the zero-inflated fit did not converge")
     V = score_sandwich(H, S, cl)
     pis = expit(Z @ t[k:])

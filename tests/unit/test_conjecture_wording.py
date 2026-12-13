@@ -24,7 +24,8 @@ def _hits(text: str) -> list[str]:
 def test_no_causal_words_in_the_conjecture_files():
     texts = {p.name: p.read_text(encoding="utf-8") for p in WEB}
     texts["jobs.py"] = Path(jobs.__file__).read_text(encoding="utf-8")
-    for mod in ("analysis/power.py", "stats/sensitivity.py", "stats/diagnostics.py", "stats/wildboot.py", "analysis/more.py"):
+    for mod in ("analysis/power.py", "stats/sensitivity.py", "stats/diagnostics.py", "stats/wildboot.py",
+                *(f"analysis/more/{p.name}" for p in (ROOT / "src" / "anora" / "analysis" / "more").glob("*.py"))):
         texts[mod] = (ROOT / "src" / "anora" / mod).read_text(encoding="utf-8")
     texts["app.py add_analysis_routes"] = inspect.getsource(add_analysis_routes)
     texts["cli.py cmd_run"] = inspect.getsource(cli.cmd_run)

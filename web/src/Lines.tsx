@@ -4,8 +4,7 @@
 // checks (conservation, length scale, what lies outside), and the data sheet shows its checks.
 import { useState, type FormEvent } from "react";
 import type { Dataset, Preview } from "./api";
-import { columnTitle, datasetTitle } from "./Data";
-import { count, plural } from "./format";
+import { columnTitle, count, datasetTitle, plural } from "./format";
 import "./outputs.css";
 
 /** What POST /api/datasets/{key}/add takes for lines. */

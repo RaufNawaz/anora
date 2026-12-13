@@ -18,6 +18,8 @@ import math
 
 import numpy as np
 
+from anora.stats.jsmath import f64, js_max, js_min, view
+
 EXACT_K = 200
 
 
@@ -26,36 +28,6 @@ def _seqsum(v) -> float:
     if len(v) == 0:
         return 0.0
     return float(np.add.accumulate(v)[-1])
-
-
-def _view(c) -> np.ndarray:
-    """c as float64 without a copy when it already is (for reading only; _f64 copies, for writing)."""
-    return np.asarray(c, dtype=np.float64)
-
-
-def _f64(c) -> np.ndarray:
-    """A float64 copy, so the caller's column is never modified in place."""
-    return np.array(c, dtype=np.float64)
-
-
-def _max(vals):
-    """Math.max(...vals): NaN if any is NaN, -Infinity when empty."""
-    out = -math.inf
-    for x in vals:
-        if math.isnan(x):
-            return math.nan
-        out = max(out, x)
-    return out
-
-
-def _min(vals):
-    """Math.min(...vals): NaN if any is NaN, Infinity when empty."""
-    out = math.inf
-    for x in vals:
-        if math.isnan(x):
-            return math.nan
-        out = min(out, x)
-    return out
 
 
 def _reflect(h, j, x):
@@ -74,7 +46,7 @@ def qr_factor(cols, n):
     k = len(cols)
     if k > EXACT_K:
         return _qr_lapack(cols, n)
-    A = [_f64(c) for c in cols]
+    A = [f64(c) for c in cols]
     sc = [0.0] * k
     H = []
     for j in range(k):
@@ -104,7 +76,7 @@ def qr_factor(cols, n):
 
     def qty(y):
         """Q'y, by replaying the stored reflections on a copy of y."""
-        x = _f64(y)
+        x = f64(y)
         for j, h in enumerate(H):
             _reflect(h, j, x)
         return x
@@ -117,7 +89,7 @@ def _qr_lapack(cols, n, y=None):
     beta, (X'X)^-1, kappa nor |R_jj|). qty(y) is Q'y: the k entries lsq reads. Given y, the QR is of [X y]
     without forming Q (half the work): the top of y's column of R is Q'y, "qy"."""
     k = len(cols)
-    A = np.array([_view(c)[:n] for c in cols], dtype=np.float64).reshape(k, n)
+    A = np.array([view(c)[:n] for c in cols], dtype=np.float64).reshape(k, n)
     sc = [0.0] * k
     for j in range(k):
         s = _seqsum(A[j] * A[j])
@@ -126,11 +98,11 @@ def _qr_lapack(cols, n, y=None):
         A[j] /= sc[j]
     if y is not None:
         B = np.empty((n, k + 1))
-        B[:, :k], B[:, k] = A.T, _f64(y)[:n]
+        B[:, :k], B[:, k] = A.T, f64(y)[:n]
         R1 = np.linalg.qr(B, mode="r")
         return {"R": R1[:k, :k].tolist(), "sc": sc, "k": k, "qy": R1[:k, k]}
     Q, R = np.linalg.qr(A.T)
-    return {"R": R.tolist(), "sc": sc, "k": k, "qty": lambda y: Q.T @ _f64(y)[:n]}
+    return {"R": R.tolist(), "sc": sc, "k": k, "qty": lambda y: Q.T @ f64(y)[:n]}
 
 
 def upper_inv(R):
@@ -156,14 +128,14 @@ def upper_inv(R):
 def norm1(M):
     """The largest column sum of absolute values."""
     if len(M) > EXACT_K:
-        return _max(np.abs(np.array(M, dtype=np.float64)).sum(axis=0).tolist())
+        return js_max(*np.abs(np.array(M, dtype=np.float64)).sum(axis=0).tolist())
     out = []
     for j in range(len(M[0])):
         s = 0.0
         for r in M:
             s += abs(r[j])
         out.append(s)
-    return _max(out)
+    return js_max(*out)
 
 
 def mm(A, B):
@@ -202,7 +174,7 @@ def lsq(cols, y, n):
     # 1e12 leaves about 4 significant digits of float64 in the coefficients; past it they are noise.
     if not (kappa < 1e12):
         # The smallest pivot is the column most nearly a combination of the others.
-        dm = _min(d)
+        dm = js_min(*d)
         col = d.index(dm) if dm in d else -1
         return {"error": "collinear", "col": col, "kappa": kappa}
     if k > EXACT_K:
@@ -233,16 +205,16 @@ def lsq(cols, y, n):
 def sandwich(B, X, u2, n):
     """B (sum_i u2_i x_i x_i') B: the sandwich, with B the bread."""
     k = len(X)
-    u2 = _f64(u2)[:n]
+    u2 = f64(u2)[:n]
     if k > EXACT_K:
-        Xa = np.array([_view(c)[:n] for c in X])
+        Xa = np.array([view(c)[:n] for c in X])
         if bool((u2 >= 0).all()):
             Y = Xa * np.sqrt(u2)
             M = Y @ Y.T                                         # a @ a.T: numpy's symmetric product (syrk)
         else:
             M = (Xa * u2) @ Xa.T
         return mm(mm(B, np.triu(M) + np.triu(M, 1).T), B)
-    cols = [_view(c)[:n] for c in X]
+    cols = [view(c)[:n] for c in X]
     M = [[0.0] * k for _ in range(k)]
     for a in range(k):
         ua = u2 * cols[a]
@@ -259,15 +231,15 @@ def cluster_sandwich(B, X, score, cl, n):
     JavaScript Map iterates; G counts the clusters present.
     """
     k = len(X)
-    score = _f64(score)[:n]
+    score = f64(score)[:n]
     if k > EXACT_K:
-        Xa = np.array([_view(c)[:n] for c in X])
+        Xa = np.array([view(c)[:n] for c in X])
         _, g = np.unique(np.asarray(cl[:n]), return_inverse=True)
         S = np.zeros((int(g.max()) + 1 if n else 0, k))
         np.add.at(S, g, (Xa * score).T)                         # s_g = sum of score_i x_i over the cluster
         M = S.T @ S
         return {"V": mm(mm(B, np.triu(M) + np.triu(M, 1).T), B), "G": len(S)}
-    cols = [_view(c)[:n] for c in X]
+    cols = [view(c)[:n] for c in X]
     codes = list(cl[:n]) if not isinstance(cl, np.ndarray) else cl[:n].tolist()
     # A dict keeps insertion order, as the JavaScript Map does: clusters in order of first appearance.
     members: dict = {}

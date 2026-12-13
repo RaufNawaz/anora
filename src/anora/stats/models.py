@@ -8,19 +8,8 @@ import math
 
 import numpy as np
 
+from anora.stats.jsmath import div, f64
 from anora.stats.linalg import _seqsum, cluster_sandwich, lsq, sandwich
-
-
-def _div(a, b) -> float:
-    """a / b as JavaScript divides: a zero denominator gives +-Infinity or NaN, never an error (a
-    refit can leave one cluster or no residual degrees of freedom; the viewer reads that as no p)."""
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return float(np.float64(a) / np.float64(b))
-
-
-def _f64(c) -> np.ndarray:
-    """A float64 copy of a column."""
-    return np.array(c, dtype=np.float64)
 
 
 def _lin(X, beta, start, n):
@@ -39,7 +28,7 @@ def fit_ols(X, y, n, cl=None):
     if "error" in L:
         return L
     Xc = [np.asarray(c, dtype=np.float64) for c in X]     # read only: no copy
-    yv = _f64(y)[:n]
+    yv = f64(y)[:n]
     fit = _lin(Xc, L["beta"], np.zeros(n), n)
     e = yv - fit
     sse = _seqsum(e * e)
@@ -47,12 +36,12 @@ def fit_ols(X, y, n, cl=None):
     my /= n
     dev = yv - my
     tss = _seqsum(dev * dev)
-    s2 = _div(sse, n - k)
+    s2 = div(sse, n - k)
     C = cluster_sandwich(L["XtXi"], Xc, e, cl, n) if cl is not None else None
     with np.errstate(divide="ignore", invalid="ignore"):     # JavaScript's division: 1 cluster gives Infinity
         if C is not None:
             G = C["G"]
-            Vr = (np.array(C["V"]) * G / np.float64(G - 1) * _div(n - 1, n - k)).tolist()
+            Vr = (np.array(C["V"]) * G / np.float64(G - 1) * div(n - 1, n - k)).tolist()
         else:
             Vr = (np.array(sandwich(L["XtXi"], Xc, e * e, n)) * n / np.float64(n - k)).tolist()   # HC1: HC0 times n/(n-k), Stata's regress, robust
     return {
@@ -63,8 +52,8 @@ def fit_ols(X, y, n, cl=None):
         "dfP": C["G"] - 1 if C is not None else n - k,
         "fitted": fit,
         "resid": e,
-        "r2": 1 - _div(sse, tss),
-        "adj": 1 - _div(_div(sse, n - k), _div(tss, n - 1)),
+        "r2": 1 - div(sse, tss),
+        "adj": 1 - div(div(sse, n - k), div(tss, n - 1)),
         "df": n - k,
         "kappa": L["kappa"],
         "XtXi": L["XtXi"],
@@ -88,9 +77,9 @@ def fit_poisson(X, y, off, n, cl=None):
     the factor G/(G-1), Stata's poisson vce(cluster); otherwise robust, HC0 times n/(n-1).
     """
     k = len(X)
-    Xc = [_f64(c)[:n] for c in X]
-    yv = _f64(y)[:n]
-    o = _f64(off)[:n] if off is not None else np.zeros(n)
+    Xc = [f64(c)[:n] for c in X]
+    yv = f64(y)[:n]
+    o = f64(off)[:n] if off is not None else np.zeros(n)
     mu = yv + 0.5  # the usual GLM start: y + 0.5 keeps log(mu) finite where y = 0
     eta = np.log(mu)
     L = None
@@ -137,9 +126,9 @@ def fit_poisson(X, y, off, n, cl=None):
     C = cluster_sandwich(B["XtXi"], Xc, r, cl, n) if cl is not None else None
     if C is not None:
         G = C["G"]
-        Vr = [[_div(x * G, G - 1) for x in row] for row in C["V"]]
+        Vr = [[div(x * G, G - 1) for x in row] for row in C["V"]]
     else:
-        Vr = [[_div(x * n, n - 1) for x in row] for row in sandwich(B["XtXi"], Xc, u2, n)]
+        Vr = [[div(x * n, n - 1) for x in row] for row in sandwich(B["XtXi"], Xc, u2, n)]
     # The null model's means: the intercept-only fit with the offset, mu0_i = exp(o_i) sum(y) / sum(exp(o)).
     sy = _seqsum(yv)
     eo = np.exp(o)
@@ -167,7 +156,7 @@ def fit_poisson(X, y, off, n, cl=None):
         "ll": ll,
         "ll0": ll0,
         "pseudo": 1 - ll / ll0,
-        "disp": _div(chi, n - k),
+        "disp": div(chi, n - k),
         "dev": dev,
         "iter": it,
         "kappa": B["kappa"],

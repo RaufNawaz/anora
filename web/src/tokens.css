@@ -191,6 +191,16 @@
   --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
 
   color-scheme: light;
+
+  /* The page's layers, bottom to top; the 1s and 2s inside one component stay numbers. */
+  --z-status: 3;
+  --z-legend: 4;
+  --z-tooltip: 5;
+  --z-sheet: 6;
+  --z-bar: 7;
+  --z-popover: 8;
+  --z-rail: 9;
+  --z-toast: 20;
 }
 
 :root[data-theme="dark"] {

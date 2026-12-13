@@ -20,6 +20,7 @@ from scipy.stats import t as t_dist
 from anora.analysis.explore import ExploreError, column
 from anora.stats.context import Context
 from anora.stats.design import group_ok
+from anora.stats.mle import resid
 
 NOTE = ("The smallest association the test could detect, in standard deviations of the outcome per standard deviation "
         "of the variable, assuming independent units and that the controls explain none of the outcome. Spatial "
@@ -49,8 +50,9 @@ def mde(ctx: Context, unit: str, x: list[dict], c: list[dict], fe: str | None = 
     parts = [np.ones((n, 1)), R]
     if groups is not None:
         # One dummy per group but the first, which the constant stands for.
-        lv = sorted({groups[i] for i in keep})
-        parts.append(np.array([[groups[i] == g for g in lv[1:]] for i in keep], dtype=np.float64).reshape(n, len(lv) - 1))
+        gk = [groups[i] for i in keep]
+        _, codes = np.unique(gk, return_inverse=True)
+        parts.append((codes[:, None] == np.arange(1, codes.max() + 1)).astype(np.float64))
     X = np.hstack(parts)  # columns: constant, x..., c..., group dummies
     k = X.shape[1]
     df = n - k
@@ -61,7 +63,7 @@ def mde(ctx: Context, unit: str, x: list[dict], c: list[dict], fe: str | None = 
     for j, v in enumerate(x):
         xj = X[:, 1 + j]  # 1 + j: column 0 is the constant
         others = np.delete(X, 1 + j, axis=1)
-        r = xj - others @ np.linalg.lstsq(others, xj, rcond=None)[0]
+        r = resid(others, xj)
         xc = xj - xj.mean()
         sst = float(xc @ xc)
         r2 = 1.0 - float(r @ r) / sst if sst > 0 else 1.0

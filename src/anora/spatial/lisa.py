@@ -41,15 +41,20 @@ ADJUST = ("fdr", "bonferroni", "none")
 QUADRANTS = ("HH", "LL", "HL", "LH")
 
 
+def _check(adjust: str, *perms) -> None:
+    """ValueError for an adjustment not in ADJUST or, when given, a number of permutations outside 99 to 99999."""
+    if adjust not in ADJUST:
+        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    if perms and (not isinstance(perms[0], int) or not 99 <= perms[0] <= 99999):
+        raise ValueError("perms: a whole number from 99 to 99999")
+
+
 def local_moran(x, nb: list[list[int]], perms: int = 999, seed: int = 1, alpha: float = 0.05,
                 adjust: str = "fdr") -> dict:
     """x: n values (no missing); nb[i]: positions of unit i's neighbours. Returns arrays of length n:
     I, lag (the mean of the neighbours' centred values), p, p_adj (NaN for isolates), quadrant and
     cluster (the quadrant where p_adj <= alpha, "ns" where not, "isolate" without neighbours)."""
-    if adjust not in ADJUST:
-        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
-    if not isinstance(perms, int) or not 99 <= perms <= 99999:
-        raise ValueError("perms: a whole number from 99 to 99999")
+    _check(adjust, perms)
     x = np.asarray(x, dtype=np.float64)
     n = len(x)
     z = x - x.mean()
@@ -72,10 +77,7 @@ def local_moran_bv(x, y, nb: list[list[int]], perms: int = 999, seed: int = 1, a
     x_i held). esda scales I by (n - 1) / n; the clusters and p are the same. Returns the arrays of local_moran, with
     lag the neighbours' mean standardised y, and the global I (sum x_i lag_i over the units with neighbours, divided
     by their number: esda's Moran_BV with row-standardised weights)."""
-    if adjust not in ADJUST:
-        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
-    if not isinstance(perms, int) or not 99 <= perms <= 99999:
-        raise ValueError("perms: a whole number from 99 to 99999")
+    _check(adjust, perms)
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     n = len(x)
@@ -120,10 +122,7 @@ def local_geary(x, nb: list[list[int]], perms: int = 999, seed: int = 1, alpha: 
                 adjust: str = "fdr") -> dict:
     """Local Geary c of each unit (NaN for isolates), its lag (the neighbours' mean standardised value), pseudo p,
     p_adj and cluster: HH, LL, OP (other positive), NEG, ns or isolate."""
-    if adjust not in ADJUST:
-        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
-    if not isinstance(perms, int) or not 99 <= perms <= 99999:
-        raise ValueError("perms: a whole number from 99 to 99999")
+    _check(adjust, perms)
     x = np.asarray(x, dtype=np.float64)
     n = len(x)
     sd = x.std()
@@ -152,10 +151,7 @@ def local_geary_mv(X, nb: list[list[int]], perms: int = 999, seed: int = 1, alph
     standardised): per unit the mean over the variables of its mean squared difference from its neighbours, with a
     folded conditional-permutation pseudo p (whole rows of X drawn together). cluster: "POS" (significant and below
     the mean c: like its neighbours on the variables together), "NEG" (significant and above), "ns" or "isolate"."""
-    if adjust not in ADJUST:
-        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
-    if not isinstance(perms, int) or not 99 <= perms <= 99999:
-        raise ValueError("perms: a whole number from 99 to 99999")
+    _check(adjust, perms)
     X = np.asarray(X, dtype=np.float64)
     sd = X.std(axis=0)
     if (sd == 0).any():
@@ -180,8 +176,7 @@ def neighbor_match(X, nb: list[list[int]], alpha: float = 0.05, adjust: str = "f
     C(n - 1 - k, k - v) / C(n - 1, k); p is the tail, that many or more, adjusted. Units with no match get none.
     cluster: "match" (p_adj <= alpha), "ns", "none" (no match) or "isolate"."""
     from scipy.stats import hypergeom
-    if adjust not in ADJUST:
-        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    _check(adjust)
     X = np.asarray(X, dtype=np.float64).reshape(len(nb), -1)
     n = len(X)
     sd = X.std(axis=0, ddof=1)
@@ -214,8 +209,7 @@ def losh(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr") -> di
     local mean, over the map's average squared deviation (1 on average). p from the chi-square approximation (upper
     tail: more variable than the map), adjusted. cluster: "volatile" (p_adj <= alpha), "ns" or "isolate"."""
     from scipy.stats import chi2 as chi2_
-    if adjust not in ADJUST:
-        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    _check(adjust)
     x = np.asarray(x, dtype=np.float64)
     n = len(x)
     if n < 3 or x.std() == 0:
@@ -329,8 +323,7 @@ def local_join_count(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = 
     cluster: "join" (p_adj <= alpha), "ns", "zero" (a 0 or no joins) or "isolate". ValueError for values other than 0
     and 1, or fewer than 2 ones."""
     from scipy.stats import hypergeom
-    if adjust not in ADJUST:
-        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    _check(adjust)
     x = np.asarray(x, dtype=np.float64)
     if not np.isin(x, (0.0, 1.0)).all():
         raise ValueError("a join count is of a variable that is 0 or 1 in every unit")
@@ -352,8 +345,7 @@ def getis_ord(x, nb: list[list[int]], alpha: float = 0.05, adjust: str = "fdr", 
     itself, against the mean and sd of the other n - 1 units (Getis and Ord 1992; GeoDa's Local G). Binary weights;
     both as R spdep's localG (Gi* with include.self) to 1e-14 (tests/unit/spdep_local_g.json), but for isolates,
     where spdep gives Gi* of the unit alone."""
-    if adjust not in ADJUST:
-        raise ValueError(f"no adjustment {adjust!r}; the adjustments are {', '.join(ADJUST)}")
+    _check(adjust)
     x = np.asarray(x, dtype=np.float64)
     x = x - x.mean()             # z is the same for any shift; centred, 1e8 + small values keep their sd (no cancellation)
     n = len(x)

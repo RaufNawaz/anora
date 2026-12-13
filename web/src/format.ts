@@ -1,10 +1,71 @@
 // Number and label formatting. Numbers the app counts use thousands separators and tabular
 // figures (in CSS); text the server writes is shown as given.
-import type { CheckRow, Project } from "./api";
+import type { CheckRow, Codebook, Num, Project } from "./api";
+import { placeName, type Classes } from "./classes";
 
 const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 const nf2 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+const nf3 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
+
+/** An error's message, for a sentence (a thrown non-Error as text). */
+export function message(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** A data value as the legend, the card, the table browser and an axis show it: up to 3 decimals, with thousands separators. */
+export function formatValue(v: number): string {
+  return nf3.format(v);
+}
+
+/** A finite number from the log, else null (the log writes NaN and the infinities as text). */
+export function num(v: Num | undefined): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+/** The typographic minus for a leading "-" and an exponent's ("e-5"). */
+export const minus = (s: string) => s.replace(/^-/, "−").replace(/e-/, "e−");
+
+/** An estimate: d decimals, or 2 in exponent form for very large or small values; "—" when missing. */
+export function fn(v: Num | undefined, d = 3): string {
+  const x = num(v);
+  if (x === null) return "—";
+  return minus(Math.abs(x) >= 1e5 || (Math.abs(x) < 1e-3 && x !== 0) ? x.toExponential(2) : x.toFixed(d));
+}
+
+/** A p-value to 4 decimals, "< 0.0001" below that; "—" when missing. */
+export function fp(p: Num | undefined): string {
+  const x = num(p);
+  return x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4);
+}
+
+/** A variable's name with its transform: "log(1 + x)", "z(x)", "z(log(1 + x))". */
+export function termName(label: string, tf: string): string {
+  return tf === "log1p" ? `log(1 + ${label})` : tf === "z" ? `z(${label})` : tf === "log1p_z" ? `z(log(1 + ${label}))` : label;
+}
+
+/** The bounds of class k as words: "10 to under 20", the last "40 to 52" (after its place, for sd, box and
+ * percentile classes). */
+export function classText(c: Classes, k: number): string {
+  const lo = c.breaks[k]!, place = placeName(c, k), at = place && `${place}: `;
+  if (k < c.breaks.length - 1) return `${at}${formatValue(lo)} to under ${formatValue(c.breaks[k + 1]!)}`;
+  return at + (lo === c.max ? formatValue(lo) : `${formatValue(lo)} to ${formatValue(c.max)}`);
+}
+
+/** A column's name as the codebook labels it, with its unit when one is recorded. */
+export function columnTitle(c: Codebook | undefined, name: string): string {
+  const label = c?.label?.trim() || name;
+  return c?.unit?.trim() ? `${label} (${c.unit.trim()})` : label;
+}
+
+/** A dataset as a menu shows it: its title, else its key and file; and "by <level>" when a level is given
+ * and the title does not already name it ("Air quality, by province" is left as it is for the level
+ * "province or territory": its first word is enough). */
+export function datasetTitle(d: { key: string; file: string; title?: string }, level?: string): string {
+  const t = d.title?.trim() || `${d.key} (${d.file})`;
+  const word = level?.trim().split(/\s+/)[0]?.toLowerCase();
+  return level && word && !t.toLowerCase().includes(word) ? `${t}, by ${level.toLowerCase()}` : t;
+}
 
 /** A whole number with thousands separators (1,234). */
 export function count(n: number): string {

@@ -31,6 +31,11 @@ def lstsq(X, y):
     return (np.linalg.lstsq(X / m, y, rcond=None)[0].T / m).T
 
 
+def resid(X, v):
+    """The residuals of v (a vector or n x p) regressed on X, by lstsq."""
+    return v - X @ lstsq(X, v)
+
+
 def xtx_pinv(X):
     """The pseudo-inverse of X'X, taken on X's columns scaled to unit length (as lstsq) and mapped back."""
     X = np.asarray(X, dtype=np.float64)
@@ -92,6 +97,60 @@ def fit_ml(f, t):
     return t, -v, -gr, H
 
 
+def scores_ok(f, t) -> bool:
+    """Whether log L is finite at t and the scores sum to about 0 there; f(t) -> (log L, each unit's scores)."""
+    v, s = f(t)
+    return bool(np.isfinite(v)) and np.abs(s.sum(axis=0)).max() <= 1e-4 * max(1.0, np.abs(s).sum() / len(s))
+
+
+def newton(f, t, feasible, iters: int, bfgs_iter: int):
+    """Maximise log L from t by Newton steps on the analytic Hessian, halved until log L does not fall (by more
+    than rounding) and feasible(t) holds; BFGS from where they stopped when they do not converge with a full step
+    or the scores are not about 0 there. f(t, hessian=False) -> (log L, each unit's scores[, Hessian]). Returns t;
+    the callers judge the fit (negbin.fit_nb2, zeroinfl.fit_zip)."""
+    converged = False
+    for _ in range(iters):
+        ll, S, H = f(t, hessian=True)
+        g = S.sum(axis=0)
+        try:
+            step = np.linalg.solve(-H, g)
+        except np.linalg.LinAlgError:
+            break
+        if not np.all(np.isfinite(step)) or g @ step <= 0:
+            break                                     # not an ascent direction: hand over to BFGS
+        lam = 1.0
+        while lam > 1e-8:
+            tn = t + lam * step
+            if feasible(tn) and f(tn)[0] >= ll - 1e-12 * abs(ll):
+                break
+            lam /= 2
+        else:
+            break
+        t = tn
+        if lam == 1.0 and np.abs(step).max() < 1e-10 * (1 + np.abs(t).max()):   # a full step, not a halved one
+            converged = True
+            break
+    if not converged or not scores_ok(f, t):
+        def neg(u):
+            """The negative log-likelihood and its gradient at u."""
+            v, s = f(u)
+            return -v, -s.sum(axis=0)
+        t = minimize(neg, t, jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": bfgs_iter}).x
+    return t
+
+
+def cluster_meat(S, cl):
+    """sum over clusters g of s_g s_g', s_g the sum of S's rows (each unit's scores, n x k) in cluster g, and G.
+    ValueError for one cluster, where the G / (G - 1) every clustered covariance takes is undefined."""
+    _, gi = np.unique(np.asarray(cl), return_inverse=True)
+    G = int(gi.max()) + 1
+    if G < 2:
+        raise ValueError("one cluster: a clustered covariance needs at least two")
+    Sg = np.zeros((G, S.shape[1]))
+    np.add.at(Sg, gi, S)
+    return Sg.T @ Sg, G
+
+
 def score_sandwich(H, S, cl=None, robust: bool = True):
     """The covariance from log L's Hessian H (or minus the information) and each unit's scores S (n x k): the sandwich
     robust, times n / (n - 1), or clustered by cl, times G / (G - 1), as Stata's vce(robust) and vce(cluster); with
@@ -108,10 +167,5 @@ def score_sandwich(H, S, cl=None, robust: bool = True):
     n = len(S)
     if cl is None:
         return Hi @ (S.T @ S) @ Hi * n / (n - 1) if robust else Hi
-    _, gi = np.unique(np.asarray(cl), return_inverse=True)
-    G = int(gi.max()) + 1
-    if G < 2:
-        raise ValueError("one cluster: a clustered covariance needs at least two")
-    Sg = np.zeros((G, S.shape[1]))
-    np.add.at(Sg, gi, S)
-    return Hi @ (Sg.T @ Sg) @ Hi * G / (G - 1)
+    M, G = cluster_meat(S, cl)
+    return Hi @ M @ Hi * G / (G - 1)

@@ -18,6 +18,8 @@ import math
 import h3
 import numpy as np
 
+from anora.stats.jsmath import div, sign
+
 
 def _polys(g: dict) -> list:
     """The polygons of a geometry as a list (a Polygon is a list of one); each polygon a list of rings."""
@@ -84,15 +86,6 @@ def feat_at(geoms: list[dict], lat: float, lng: float, bboxes: list | None = Non
         if in_geom(lng, lat, g):
             return i
     return -1
-
-
-def feat_at_hex(ids: list[str], lat: float, lng: float) -> int:
-    """The hexagon branch of featAt: the index of the H3 cell holding the point, or -1."""
-    if not ids:
-        return -1
-    by_id = {c: i for i, c in enumerate(ids)}
-    i = by_id.get(h3.latlng_to_cell(lat, lng, h3.get_resolution(ids[0])))
-    return -1 if i is None else i
 
 
 def _in_ring_many(x: np.ndarray, y: np.ndarray, ring: np.ndarray) -> np.ndarray:
@@ -182,13 +175,6 @@ def contiguity_hex(ids: list[str]) -> list[list[int]]:
 
 
 # ---- lines 3629-3658 ---------------------------------------------------------------------------
-def _sign(a: float) -> float:
-    """Math.sign: -1, 0 or 1, and NaN for NaN."""
-    if math.isnan(a):
-        return math.nan
-    return 1.0 if a > 0 else (-1.0 if a < 0 else 0.0)
-
-
 def centroid_polygon(geom: dict) -> list[float]:
     """Area-weighted centroid in degrees, holes subtracted: [lon, lat]."""
     A = 0.0
@@ -206,21 +192,11 @@ def centroid_polygon(geom: dict) -> list[float]:
                 x += (r[m][0] + r[m + 1][0]) * c
                 y += (r[m][1] + r[m + 1][1]) * c
             # Whatever the ring's winding, the outer ring adds and a hole (k > 0) subtracts.
-            s = (1 if k == 0 else -1) * _sign(a)
+            s = (1 if k == 0 else -1) * sign(a)
             A += (s * a) / 2
             cx += s * x
             cy += s * y
-    return [_div(cx, 6 * A), _div(cy, 6 * A)]
-
-
-def _div(a: float, b: float) -> float:
-    """JavaScript division: never raises."""
-    try:
-        return a / b
-    except ZeroDivisionError:
-        if math.isnan(a) or a == 0:
-            return math.nan
-        return math.copysign(math.inf, a) * math.copysign(1.0, b)
+    return [div(cx, 6 * A), div(cy, 6 * A)]
 
 
 def centroid_hex(cell: str) -> list[float]:

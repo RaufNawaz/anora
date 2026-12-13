@@ -9,13 +9,8 @@ import math
 
 import numpy as np
 
+from anora.stats.jsmath import js_round, ok
 from anora.stats.rng import mulberry32, shuffle
-
-
-def _ok(v) -> bool:
-    """The viewer's ok(v): not null and not NaN (0 is a value), nor infinite (the viewer lets ±Infinity through,
-    as anora.stats.design._ok no longer does)."""
-    return v is not None and not (isinstance(v, float) and not math.isfinite(v))
 
 
 def ranks(a) -> list[float]:
@@ -37,7 +32,7 @@ def ranks(a) -> list[float]:
 def pct_ranks(vals) -> list[float | None]:
     """Percentile rank in [0, 1] (mid-rank for ties) among the units with a value; None elsewhere."""
     vals = list(vals)
-    idx = [i for i, v in enumerate(vals) if _ok(v)]
+    idx = [i for i, v in enumerate(vals) if ok(v)]
     r = ranks([vals[i] for i in idx])
     n = len(idx)
     out: list[float | None] = [None] * len(vals)
@@ -59,27 +54,21 @@ def spearman(x, y) -> float:
     return s / math.sqrt(a * c)
 
 
-def _js_round(x: float) -> int:
-    """Math.round: the nearest integer, halves towards +infinity."""
-    r = math.floor(x)
-    return r + 1 if x - r >= 0.5 else r
-
-
 def rank_of(vals, i: int) -> dict | None:
     """Rank among the units with a value (1 = highest) and the mid-rank percentile."""
     v = vals[i]
-    if not _ok(v):
+    if not ok(v):
         return None
     n = above = below = 0
     for x in vals:
-        if _ok(x):
+        if ok(x):
             n += 1
             if x > v:
                 above += 1
             elif x < v:
                 below += 1
     # pct: the share strictly below plus half the ties (v itself included), in percent.
-    return {"rank": above + 1, "n": n, "pct": _js_round((100 * (below + (n - above - below) / 2)) / n)}
+    return {"rank": above + 1, "n": n, "pct": js_round((100 * (below + (n - above - below) / 2)) / n)}
 
 
 def _prep(a: list[float]) -> tuple[list[float], float]:

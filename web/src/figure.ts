@@ -429,6 +429,19 @@ export function withDpi(png: Uint8Array, dpi: number): Uint8Array {
   return out;
 }
 
+/** Download what the server serves at `href` (a log export), under the name the server gives it. */
+export function downloadUrl(href: string) {
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = "";
+  a.click();
+}
+
+/** Download CSV lines (the header first, cells already escaped with csvCell) under `name`. */
+export function saveCsv(name: string, lines: string[]) {
+  save(name, new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
+}
+
 /** Download a blob under `name`; the object URL is freed a second later, once the click has used it. */
 export function save(name: string, data: Blob) {
   const url = URL.createObjectURL(data);

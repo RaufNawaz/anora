@@ -1,15 +1,20 @@
-// One logged test as an offprint: the hypothesis as it was stated before the run, then the result
-// (the Shrines viewer's cjResult, viewer_index.html 4935-5170), the codebook's caveats under it, the
-// generated Stata, R and Python, and running that code on this machine (src/anora/analysis/jobs.py)
-// with its agreement with the result to 1e-6. Every figure is the server's; nothing is computed here
-// but the largest of numbers already shown. Results are worded as associations.
+// One logged test as an offprint: the hypothesis as it was stated before the run, then the result, the
+// codebook's caveats under it, the generated Stata, R and Python, and running that code on this machine
+// (src/anora/analysis/jobs.py) with its agreement with the result to 1e-6. Every figure is the
+// server's; nothing is computed here but the largest of numbers already shown. Results are worded as
+// associations.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, Copy, Download } from "lucide-react";
 import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type TestId, type Variables } from "./api";
-import { capitalise, count, plural } from "./format";
+import { capitalise, count, fn, fp, num, plural, termName } from "./format";
 import type { KindsMap } from "./Crosswalk";
-import { Failure } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, GammaPart, PpmlPart, WeightedPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, MixedPart, BoxCoxPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, DfbetaPart, SplinePart, PredictivePart, ComparePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction } from "./ResultExtras";
+import { Failure, useCopied } from "./Panels";
+import { type CardAction, Correlations, DataDownload, EveryUnitSection, ReadWithCare } from "./results/extras";
+import { GwrPart, LmTestsPart, ResidualCorrelogramPart, ResidualLisaPart, ResidualsSection, SpatialLagPart } from "./results/spatial";
+import { ComparePart, DfbetaPart, EquivalencePart, InteractionPart, IvPart, JointPart, LincomPart, PredictivePart, SensitivityPart } from "./results/regression";
+import { BoxCoxPart, DiagnosticsPart, DispersionPart, DominancePart, JackknifePart, PermutationPart, WildBootPart } from "./results/diagnostics";
+import { GammaPart, HuberPart, HurdlePart, LogitPart, MixedPart, NegBinPart, PpmlPart, QuantilePart, RegimesPart, TobitPart, WeightedPart, ZeroInflatedPart } from "./results/refits";
+import { AvPlotPart, PredictionsPart, SplinePart } from "./results/plots";
 import type { ResidualMap } from "./Maps";
 import { toast } from "./Toasts";
 
@@ -18,31 +23,6 @@ const LANGS: { lang: Lang; name: string }[] = [
   { lang: "r", name: "R" },
   { lang: "python", name: "Python" },
 ];
-
-/** A finite number from the log, else null (the log writes NaN and the infinities as text). */
-export function num(v: Num | undefined): number | null {
-  return typeof v === "number" && Number.isFinite(v) ? v : null;
-}
-
-const minus = (s: string) => s.replace(/^-/, "−").replace(/e-/, "e−");
-
-/** The viewer's fn: d decimals, or 2 in exponent form for very large or small values. */
-export function fn(v: Num | undefined, d = 3): string {
-  const x = num(v);
-  if (x === null) return "—";
-  return minus(Math.abs(x) >= 1e5 || (Math.abs(x) < 1e-3 && x !== 0) ? x.toExponential(2) : x.toFixed(d));
-}
-
-/** The viewer's fp: a p-value to 4 decimals, "< 0.0001" below that. */
-export function fp(p: Num | undefined): string {
-  const x = num(p);
-  return x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4);
-}
-
-/** A variable's name with its transform (the viewer's termName). */
-export function termName(label: string, tf: string): string {
-  return tf === "log1p" ? `log(1 + ${label})` : tf === "z" ? `z(${label})` : tf === "log1p_z" ? `z(log(1 + ${label}))` : label;
-}
 
 /** The expected sign in words, as the card states it. */
 export function signText(sign: string | undefined): string {
@@ -58,7 +38,7 @@ export function signVerdict(t: Term): { text: string; match: boolean | null } {
   return { text: `expected ${t.sign === "+" ? "+" : "−"}; the estimate is ${obs}${match ? ", as expected" : ", the opposite"}`, match };
 }
 
-/** The viewer's moranText, in its words. */
+/** Moran's I of the residuals, and its test, in words. */
 function moranText(M: Moran | null): string {
   if (!M) return "Moran's I: no unit in the fit has a neighbour in the fit.";
   const p = num(M.p);
@@ -432,7 +412,7 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
   const [lang, setLang] = useState<Lang>("stata");
   const [code, setCode] = useState<Partial<Record<Lang, string>>>({});
   const [codeError, setCodeError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, showCopied, hideCopied] = useCopied(1800);
 
   useEffect(() => {
     setCode({});
@@ -463,7 +443,7 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
                 <button key={l.lang} type="button" className="cj-view" aria-pressed={lang === l.lang}
                   onClick={() => {
                     setLang(l.lang);
-                    setCopied(false);
+                    hideCopied();
                   }}>{l.name}</button>
               ))}
             </div>
@@ -474,8 +454,7 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
               <button type="button" className="btn btn-small" disabled={code[lang] === undefined}
                 onClick={() => {
                   navigator.clipboard?.writeText(code[lang] ?? "").then(() => {
-                    setCopied(true);
-                    window.setTimeout(() => setCopied(false), 1800);
+                    showCopied();
                     props.announce(`The ${name} code is copied.`);
                   }, () => props.announce("The browser did not allow copying; select the code instead."));
                 }}>{copied
