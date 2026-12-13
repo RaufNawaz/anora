@@ -17,6 +17,7 @@ import goldens
 import numpy as np
 import pytest
 from pk import pk_context
+from test_robust import check_rebased
 
 from anora.stats.run import bh, head_p, hyp_key, run_spec, valid_spec
 
@@ -61,7 +62,7 @@ def _fmt(path):
     return "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in path)
 
 
-def _judge(got, want, path=None, parents=None):
+def _judge(got, want, path=None, parents=None, rebased=None):
     path = path or []
     parents = parents or []
     where = _fmt(path)
@@ -69,16 +70,18 @@ def _judge(got, want, path=None, parents=None):
         assert isinstance(got, dict), f"{where}: expected a dict, got {type(got).__name__}"
         assert set(got) == set(want), f"{where}: keys {sorted(got)} != {sorted(want)}"
         for k, w in want.items():
-            _judge(got[k], w, path + [k], parents + [want])
+            _judge(got[k], w, path + [k], parents + [want], rebased)
         return
     if isinstance(want, list):
         got = list(got)
         assert len(got) == len(want), f"{where}: length {len(got)} != {len(want)}"
         for i, (g, w) in enumerate(zip(got, want)):
-            _judge(g, w, path + [i], parents + [want])
+            _judge(g, w, path + [i], parents + [want], rebased)
         return
-    if want is None and path[-1:] == ["fit"] and "frag" in path and isinstance(got, dict):
-        return  # deliberate: the viewer cannot refit without the base fixed-effect group; refit makes another the base
+    if want is None and rebased is not None and path[1:3] == ["frag", "lopo"] and path[4:] == ["fit"] \
+            and isinstance(got, dict):
+        rebased.append(path[3])  # the viewer cannot refit without the base group; checked by test_robust.check_rebased
+        return
     if want is None or isinstance(want, (bool, str)):
         assert got == want and type(got) is type(want), f"{where}: {got!r} != {want!r}"
         return
@@ -122,7 +125,10 @@ def test_run_spec(name):
     got = run_spec(pk_context(), spec, spec["unit"], True)
     want = g["runSpec"]
     hidden = got.pop("_", None)
-    _judge(got, want, [name])
+    rebased = []
+    _judge(got, want, [name], rebased=rebased)
+    if rebased:
+        check_rebased(name, got["frag"]["lopo"], rebased)
     if "error" in want:
         assert hidden is None
         return
