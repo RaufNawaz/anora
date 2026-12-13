@@ -9,8 +9,8 @@ from anora.analysis import jobs
 from anora.server.app import add_analysis_routes
 
 ROOT = Path(__file__).resolve().parents[2]
-WEB = [ROOT / "web" / "src" / f for f in ("Conjecture.tsx", "ResultCard.tsx", "ResultExtras.tsx", "Explore.tsx", "Plan.tsx",
-                                         "Log.tsx", "conjecture.css")]
+WEB = [ROOT / "web" / "src" / f for f in ("Conjecture.tsx", "ResultCard.tsx", "Explore.tsx", "Plan.tsx",
+                                         "Log.tsx", "conjecture.css")] + sorted((ROOT / "web" / "src" / "results").glob("*.tsx"))
 CAUSAL = re.compile(r"\b(effects?|impacts?|leads? to|led to|drives?|driven|driving|causes?|caused|causal|affects?|affected)\b",
                     re.IGNORECASE)
 NAME = re.compile(r"fixed[ -]effects?", re.IGNORECASE)
