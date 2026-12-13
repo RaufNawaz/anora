@@ -35,6 +35,7 @@ import numpy as np
 from anora import __version__
 from anora.analysis.flags import fn
 from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_units
+from anora.codegen.data import SIGNL
 from anora.codegen.jsnum import js_str, to_fixed
 from anora.spatial.lag import (
     common_factor,
@@ -81,7 +82,6 @@ from anora.stats.wildboot import wild_cluster_ci
 from anora.stats.zeroinfl import fit_zip
 
 CURVES = Path("analyses") / "curves"     # <id>.json: the last curve drawn for a test
-SIGNL = {"+": "positive", "-": "negative", "0": "no prediction"}
 RERUN_MAX = 200
 
 EVERY_UNIT_NOTE = (

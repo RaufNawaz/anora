@@ -293,17 +293,11 @@ def log_adjust(project_dir, method: str) -> dict:
     ValueError for an unknown method."""
     from anora.stats.jsmath import truthy as _truthy
     from anora.stats.multiplicity import METHODS, adjust
-    from anora.stats.run import head_p, hyp_key
+    from anora.stats.run import bh_family, hyp_key
     if method not in METHODS:
         raise ValueError(f"method: one of {', '.join(METHODS)}")
     log = read_log(project_dir)
-    first: dict[str, float] = {}
-    for e in log:
-        if not _truthy(e.get("error")):
-            for t in e["terms"]:
-                if t["role"] == "x" and head_p(t) is not None:
-                    # A hypothesis run again counts once, at its first p, as in Benjamini-Hochberg.
-                    first.setdefault(hyp_key(e, t), head_p(t))
+    first = bh_family(log)
     a = dict(zip(first, adjust(list(first.values()), method), strict=True))
     return {"method": method, "name": METHODS[method], "m": len(first),
             "adjusted": {str(e["id"]): [a.get(hyp_key(e, t)) if t["role"] == "x" else None for t in e["terms"]]

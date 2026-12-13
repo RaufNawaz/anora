@@ -295,21 +295,24 @@ def head_p(t: dict):
     return t["pH"] if "pH" in t else t.get("pR")
 
 
-def bh(log: list[dict]) -> dict:
-    """Benjamini-Hochberg across every distinct explanatory-variable hypothesis in the log, hidden
-    ones included, each counted once at its first run's headline p (lines 4470-4496).
-
-    Returns {"m", "runs", "hidden", "adjusted": {hyp_key: adjusted p}}.
-    """
+def bh_family(log: list[dict]) -> dict[str, float]:
+    """The multiple-testing family: every distinct explanatory-variable hypothesis in the log, hidden ones
+    included, once, at its first run's headline p ({hyp_key: p}, in log order)."""
     first: dict[str, float] = {}
     for e in log:
         if not truthy(e.get("error")):
             for t in e["terms"]:
                 if t["role"] == "x" and head_p(t) is not None:
-                    k = hyp_key(e, t)
-                    if k not in first:
-                        first[k] = head_p(t)
-    H = list(first.items())
+                    first.setdefault(hyp_key(e, t), head_p(t))
+    return first
+
+
+def bh(log: list[dict]) -> dict:
+    """Benjamini-Hochberg across bh_family(log) (lines 4470-4496).
+
+    Returns {"m", "runs", "hidden", "adjusted": {hyp_key: adjusted p}}.
+    """
+    H = list(bh_family(log).items())
     m = len(H)
     o = sorted(range(m), key=lambda i: H[i][1])  # ranks by p, ascending; ties keep log order
     adj: dict[str, float] = {}

@@ -14,11 +14,12 @@ from anora import project as proj
 from anora.analysis import jobs as jb
 from anora.analysis.flags import fn, fp, se_label
 from anora.analysis.log import LOG, _raw, read_log
+from anora.codegen.data import SIGNL
 from anora.stats.design import term_name
 from anora.stats.run import bh, hyp_key
 
 NR = "not recorded"
-SIGN = {"+": "positive", "-": "negative", "0": "none predicted"}
+SIGN = SIGNL
 STARS = ((0.01, "***"), (0.05, "**"), (0.10, "*"))
 STARS_NOTE = "Stars mark the headline p: * p < 0.10, ** p < 0.05, *** p < 0.01."
 READ_WITH = ("Coefficients describe associations among areal units, not among people, and none of them says why "
