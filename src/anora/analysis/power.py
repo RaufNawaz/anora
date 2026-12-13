@@ -50,8 +50,9 @@ def mde(ctx: Context, unit: str, x: list[dict], c: list[dict], fe: str | None = 
     parts = [np.ones((n, 1)), R]
     if groups is not None:
         # One dummy per group but the first, which the constant stands for.
-        lv = sorted({groups[i] for i in keep})
-        parts.append(np.array([[groups[i] == g for g in lv[1:]] for i in keep], dtype=np.float64).reshape(n, len(lv) - 1))
+        gk = [groups[i] for i in keep]
+        _, codes = np.unique(gk, return_inverse=True)
+        parts.append((codes[:, None] == np.arange(1, codes.max() + 1)).astype(np.float64))
     X = np.hstack(parts)  # columns: constant, x..., c..., group dummies
     k = X.shape[1]
     df = n - k
