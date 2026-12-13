@@ -54,7 +54,7 @@ let draft: Spec | null = null;
 /** The cluster variable of a clustered SE choice ("cl_<key>"), else null. */
 export const clusterOf = (se: string) => (se.startsWith("cl_") ? se.slice(3) : null);
 
-/** The specification as sent: the viewer's specOf (Poisson's SEs are "robust" unless clustered). */
+/** The specification as sent (Poisson's SEs are "robust" unless clustered). */
 function specOf(s: Spec): Spec {
   const cl = clusterOf(s.se);
   return {
@@ -290,7 +290,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
   const expoHere = v.expo.filter((k) => byKey.get(k)?.units.includes(spec.unit));
   const sent = specOf(spec);
 
-  /** Keep the choices consistent with each other, as the viewer's cjForm does. */
+  /** Keep the choices consistent with each other. */
   function tidy(s: Spec): Spec {
     const y = s.y && s.model === "poisson" ? { ...s.y, tf: "none" } : s.y;
     let model = s.model;

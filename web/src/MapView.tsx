@@ -85,7 +85,7 @@ const CELL_LINE_FADE_TO = 14;
 // so the outline is 1 px at alpha 70, about the same weight, drawn solid.
 const CELL_LINE_ALPHA = 70;
 /** A level's outlines fade out as its median unit shrinks on screen: none at UNIT_FADE_FROM px
- * across, the token's peak from UNIT_FADE_TO px (council 2, item 12). */
+ * across, the token's peak from UNIT_FADE_TO px. */
 const UNIT_FADE_FROM = 8;
 const UNIT_FADE_TO = 20;
 /** A touch tap looks this far (px) around the finger, and selects only one unit at least
@@ -276,8 +276,7 @@ function zoomForPx(span: number, px: number): number {
   return Math.log2((px * 360) / (512 * span));
 }
 
-/** Outline opacity, before hover: half the token's peak at zoom 4, the peak from zoom 8 (council
- * 1), and no more than the density fade allows: 0 while the level's median unit is under
+/** Outline opacity, before hover: half the token's peak at zoom 4, the peak from zoom 8, and no more than the density fade allows: 0 while the level's median unit is under
  * UNIT_FADE_FROM px, the peak from UNIT_FADE_TO px. */
 function opacityStops(span: number): [number, number][] {
   const peak = cssNum("--map-line-opacity", 0.7);

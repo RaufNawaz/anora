@@ -1,4 +1,4 @@
-// The formula box (docs/SPEC_WORKBENCH.md, project C): type `name = expression`, see it typeset (KaTeX, from the
+// The formula box (docs/SPEC_WORKBENCH.md): type `name = expression`, see it typeset (KaTeX, from the
 // server's LaTeX), where it goes wrong, its values on the data, and insert the line of code that makes it. The box
 // makes no variable itself: the inserted line does, when the file runs and the variable is kept.
 import { useEffect, useId, useMemo, useState } from "react";

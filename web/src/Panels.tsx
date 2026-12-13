@@ -75,13 +75,25 @@ function useSheetDrag(size: SheetSize | undefined) {
   });
 }
 
-/** Every rule of the page's own stylesheets, as one sheet a shadow root can adopt (made once). */
+/** Every rule of the page's own stylesheets, as one sheet a shadow root can adopt. */
 let ghostSheet: CSSStyleSheet | null = null;
+let ghostKey = "";
 function pageRules(): CSSStyleSheet {
-  if (ghostSheet) return ghostSheet;
+  const sheets = [...document.styleSheets];
+  // Made again when a sheet arrives (a lazy section's CSS) or changes (the reader's own CSS in
+  // Settings): a copy made before either slid out unstyled.
+  const key = sheets.map((s) => {
+    try {
+      return `${s.cssRules.length}:${s.ownerNode?.textContent?.length ?? 0}`;
+    } catch {
+      return "-";
+    }
+  }).join(",");
+  if (ghostSheet && key === ghostKey) return ghostSheet;
+  ghostKey = key;
   ghostSheet = new CSSStyleSheet();
   const text: string[] = [];
-  for (const s of document.styleSheets) {
+  for (const s of sheets) {
     try {
       for (const r of s.cssRules) text.push(r.cssText);
     } catch {

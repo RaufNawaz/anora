@@ -11,7 +11,7 @@ import { toast } from "./Toasts";
 
 const TF_SHORT: Record<string, string> = { none: "as it is", log1p: "log(1 + y)", z: "z-score", log1p_z: "z of log(1 + y)", asinh: "asinh", asinh_z: "z of asinh" };
 
-/** The viewer's first ticks: controls (when there are any), the unit, the outcome's transform (OLS). */
+/** The first ticks: controls (when there are any), the unit, the outcome's transform (OLS). */
 function defaults(e: Entry): Required<CurveChoices> {
   return { c: e.spec.c.length > 0, u: true, tf: e.spec.model === "ols", fe: false, x: 0 };
 }

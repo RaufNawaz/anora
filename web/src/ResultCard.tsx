@@ -38,7 +38,7 @@ export function signVerdict(t: Term): { text: string; match: boolean | null } {
   return { text: `expected ${t.sign === "+" ? "+" : "−"}; the estimate is ${obs}${match ? ", as expected" : ", the opposite"}`, match };
 }
 
-/** The viewer's moranText, in its words. */
+/** Moran's I of the residuals, and its test, in words. */
 function moranText(M: Moran | null): string {
   if (!M) return "Moran's I: no unit in the fit has a neighbour in the fit.";
   const p = num(M.p);

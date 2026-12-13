@@ -1,3 +1,6 @@
+// The app shell: the project, the level and selection, which sheets are open and the address. Its
+// parts: useFrameData, useUnitCard and useMapPlacement (state), Header, FindBox and StatusLine (the
+// page around the map), sections.ts (the rail), paletteItems and figureSource.
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, ImageDown, Link2, Map as MapIcon, MapPin, Maximize2 } from "lucide-react";
 import { api, SERVER_DID_NOT_ANSWER, type Analyses, type CheckRow, type Project } from "./api";
@@ -71,7 +74,7 @@ export default function App() {
   const [basemap, setBasemap] = useState<BasemapStatus>("loading");
   /** The map could not be made (no WebGL): its sentence replaces the Loading pill. */
   const [mapFatal, setMapFatal] = useState<string | null>(null);
-  /** Build the hexagon layer once the reader reaches for its tab (council 3, item 8). */
+  /** Build the hexagon layer once the reader reaches for its tab (pointer over it, or focus), before the click. */
   const [wantHexagons, setWantHexagons] = useState(false);
   /** The rail's open section (null: none, the map whole), and the tab each section is at (absent: its first). */
   const [section, setSection] = useState<string | null>(null);
