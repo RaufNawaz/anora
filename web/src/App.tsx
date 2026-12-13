@@ -1,17 +1,16 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { Blend, Bot, ChartColumn, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, Search, Settings, Sigma, Sun, TableProperties } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type Analyses, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { aiApi } from "./aiApi";
-import { ConjectureSheet, type CjStart, type View } from "./Conjecture";
+import type { CjStart, View } from "./Conjecture";
 import { kindsFigureKey, KindsLegend, type KindsMap } from "./Crosswalk";
 import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer, type DataStart, type DataTab } from "./Data";
 import { ExportSheet } from "./Export";
 import { AiPanel } from "./Ai";
 import { over, type VectorLevel } from "./figure";
 import { FigureSheet, type FigureSource } from "./FigureSheet";
-import { defaultKey, multiFigureKey, multiHover, MultiLegend, MultiValue, singleFigureKey, useMulti, type FigureKey } from "./Maps";
-import { CLASS_TEXT, ResidualLegend, residualChoropleth, type ResidualMap } from "./ResultExtras";
+import { CLASS_TEXT, defaultKey, multiFigureKey, multiHover, MultiLegend, MultiValue, ResidualLegend, residualChoropleth, singleFigureKey, useMulti, type FigureKey, type ResidualMap } from "./Maps";
 import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, plural, withArticle } from "./format";
 import { readHash, sameMap, writeHash, type Col, type LevelKey, type MapKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
@@ -21,15 +20,16 @@ import { Rail, type RailMark, type RailSection } from "./Rail";
 import { safe } from "./settingsStore";
 import { SettingsSheet } from "./Settings";
 import { SNAPS, snapHeights, type Snap } from "./sheet";
-import Toasts from "./Toasts";
+import Toasts, { announce, LiveRegion, toast } from "./Toasts";
 import Tooltip, { type TooltipHandle } from "./Tooltip";
 import { prefersReducedMotion, useTheme } from "./theme";
 import { cssVar } from "./basemap";
-import { toast } from "./Toasts";
 import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
 
 /** The Code view, with Monaco: loaded the first time it opens, so the map's first paint does not pay for it. */
 const CodeSheet = lazy(() => import("./Code"));
+/** The conjectures sheet (Explore, Plan, Test, Figures, Paper) and its results' views: loaded the first time one opens. */
+const ConjectureSheet = lazy(() => import("./Conjecture").then((m) => ({ default: m.ConjectureSheet })));
 
 /** The browser's WebGL renderer, from a throwaway context. */
 function webglRenderer(): string {
@@ -174,6 +174,181 @@ interface FindOption {
   alts: string[];
 }
 
+/** The find box: a unit by name at a numbered level, or a hexagon by its H3 id. What is typed, its note and its
+ * matches are the box's own state, so a keystroke re-renders the box and not the app; App remounts it for each
+ * level, which clears it. */
+function FindBox(props: {
+  level: LevelKey;
+  /** The level's names (a numbered level). */
+  units?: Map<string, UnitRow>;
+  inputRef: RefObject<HTMLInputElement | null>;
+  what: string;
+  placeholder: string;
+  /** The level's name and its plural, in lower case. */
+  lname: string;
+  many: string;
+  h3Res: number;
+  /** The grid's cells, once it has loaded. */
+  grid: Map<string, number> | null;
+  onUnit: (id: string, level: number) => void;
+  onCell: (id: string) => void;
+  /** Bumped each time a unit is picked anywhere (a card, the palette): closes the list of matches. */
+  picks: number;
+}) {
+  const { level } = props;
+  const [find, setFind] = useState("");
+  const [findNote, setFindNote] = useState<string | null>(null);
+  const [findMatches, setFindMatches] = useState<{ options: FindOption[]; more: number } | null>(null);
+  useEffect(() => setFindMatches(null), [props.picks]);
+
+  const findOptions: FindOption[] = useMemo(() => [...(props.units?.values() ?? [])]
+    .map((r) => ({
+      id: r.unit_id,
+      label: `${r.name ?? r.unit_id} (${r.unit_id})`,
+      display: r.name ?? r.unit_id,
+      name: folded(r.name ?? ""),
+      alts: altNames(r.name_alt).map(folded),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label)), [props.units]);
+
+  // The option list is the same element between renders unless the options change, so React
+  // does not walk 2,347 options on every keystroke.
+  const datalist = useMemo(() => (
+    <datalist id="find-options">
+      {findOptions.map((o) => <option key={o.id} value={o.label} />)}
+    </datalist>
+  ), [findOptions]);
+
+  /** Units whose name (or recorded other name, or id) matches: exactly, else by its start, else
+   * anywhere in it. Accents and case are ignored. */
+  function matchUnits(value: string): FindOption[] {
+    const v = value.trim();
+    const f = folded(v);
+    if (!f) return [];
+    const exact = findOptions.filter((o) => o.label === v || o.name === f || o.id.toLowerCase() === f || o.alts.includes(f));
+    if (exact.length) return exact;
+    const start = findOptions.filter((o) => o.name.startsWith(f) || o.alts.some((a) => a.startsWith(f)));
+    if (start.length) return start;
+    return findOptions.filter((o) => o.name.includes(f) || o.alts.some((a) => a.includes(f)));
+  }
+
+  function noteFind(text: string) {
+    setFindNote(text);
+    announce(text);
+  }
+
+  function goToUnit(id: string, lv: number) {
+    setFind("");
+    setFindNote(null);
+    setFindMatches(null);
+    props.onUnit(id, lv);
+  }
+
+  function findUnit(value: string) {
+    if (typeof level !== "number") return;
+    const v = value.trim();
+    if (!v) return;
+    const hits = matchUnits(v);
+    if (hits.length === 1) {
+      goToUnit(hits[0]!.id, level);
+      return;
+    }
+    if (!hits.length) {
+      setFindMatches(null);
+      noteFind(`No ${props.lname} named “${v}”.`);
+      return;
+    }
+    setFindNote(null);
+    setFindMatches({ options: hits.slice(0, FIND_LIST_LIMIT), more: Math.max(0, hits.length - FIND_LIST_LIMIT) });
+    announce(`${count(hits.length)} ${props.many} match “${v}”. Choose one from the list below the find box.`);
+  }
+
+  function findCell(value: string) {
+    const raw = value.trim().toLowerCase();
+    if (!raw) return;
+    let valid = false;
+    try {
+      valid = isValidCell(raw);
+    } catch {
+      valid = false;
+    }
+    if (!valid) {
+      noteFind(`“${value.trim()}” is not an H3 hexagon id.`);
+      return;
+    }
+    const res = props.h3Res;
+    const r = getResolution(raw);
+    if (r < res) {
+      noteFind(`That is a resolution ${r} hexagon; this grid's hexagons are resolution ${res}.`);
+      return;
+    }
+    const id = r > res ? cellToParent(raw, res) : raw;
+    if (!props.grid) {
+      noteFind("The hexagon grid is still loading. Try again in a moment.");
+      return;
+    }
+    if (!props.grid.has(id)) {
+      noteFind(`Hexagon ${id} is not in this frame's grid.`);
+      return;
+    }
+    setFindNote(null);
+    setFind("");
+    props.onCell(id);
+  }
+
+  function onFindSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (level === "hexagons") findCell(find);
+    else findUnit(find);
+  }
+
+  return (
+    <form className="find" role="search" onSubmit={onFindSubmit}>
+      <label htmlFor="find-input" className="visually-hidden">Find {props.what}</label>
+      <input id="find-input" ref={props.inputRef} type="search" value={find} autoComplete="off" spellCheck={false}
+        list={typeof level === "number" ? "find-options" : undefined}
+        placeholder={props.placeholder} aria-keyshortcuts="/"
+        aria-describedby={findNote ? "find-note" : undefined}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          // Esc belongs to the box: it clears it and never closes a sheet.
+          e.preventDefault();
+          setFind("");
+          setFindNote(null);
+          setFindMatches(null);
+        }}
+        onChange={(e) => {
+          const v = e.target.value;
+          setFind(v);
+          setFindNote(null);
+          setFindMatches(null);
+          // A pick from the option list goes straight to the unit.
+          if (typeof level === "number") {
+            const hit = findOptions.find((o) => o.label === v);
+            if (hit) goToUnit(hit.id, level);
+          }
+        }} />
+      <kbd className="find-key" aria-hidden="true">/</kbd>
+      {typeof level === "number" && datalist}
+      {findNote && <p id="find-note" className="find-note">{findNote}</p>}
+      {findMatches && typeof level === "number" && (
+        <div className="find-matches">
+          <ul aria-label="Matches">
+            {findMatches.options.map((o) => (
+              <li key={o.id}>
+                <button type="button" className="find-match" onClick={() => goToUnit(o.id, level)}>
+                  {o.display} <span className="muted">({o.id})</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {findMatches.more > 0 && <p className="note">and {count(findMatches.more)} more: type more of the name.</p>}
+        </div>
+      )}
+    </form>
+  );
+}
+
 /** The app shell: project (GET /api/project), map, level switcher, find box, sheets, palette and the address hash. */
 export default function App() {
   const [initial] = useState(readHash);
@@ -208,11 +383,6 @@ export default function App() {
   const [mapFatal, setMapFatal] = useState<string | null>(null);
   /** Build the hexagon layer once the reader reaches for its tab (council 3, item 8). */
   const [wantHexagons, setWantHexagons] = useState(false);
-  const [find, setFind] = useState("");
-  const [findNote, setFindNote] = useState<string | null>(null);
-  const [findMatches, setFindMatches] = useState<{ options: FindOption[]; more: number } | null>(null);
-  /** The text of the polite live region. */
-  const [said, setSaid] = useState("");
   /** The rail's open section (null: none, the map whole), and the tab each section is at (absent: its first). */
   const [section, setSection] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Record<string, string>>({});
@@ -245,6 +415,8 @@ export default function App() {
   /** A test's residuals on the map, drawn in place of the dataset column until removed. */
   const [residual, setResidual] = useState<ResidualMap | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /** Units picked so far (goToUnit): the find box closes its list of matches on each. */
+  const [picks, setPicks] = useState(0);
   /** A line from the Data sheet's formula box, waiting in the Code view to be inserted. */
   const [codeLine, setCodeLine] = useState<{ line: string; unit: string } | null>(null);
   /** A file the Code view opens when it shows next (the Paper section's main.tex). */
@@ -279,16 +451,8 @@ export default function App() {
   const fromHistory = useRef(false);
   /** While an address is being applied to the camera, the camera does not write the address. */
   const applyingAddress = useRef(false);
-  const announceTimer = useRef<number | undefined>(undefined);
   /** The conjectures section last open: the shared sheet keeps showing it while hidden. */
   const lastCj = useRef("test");
-
-  /** Say something through the live region (cleared first, so a repeated message is said again). */
-  const announce = useCallback((text: string) => {
-    window.clearTimeout(announceTimer.current);
-    setSaid("");
-    announceTimer.current = window.setTimeout(() => setSaid(text), 60);
-  }, []);
 
   // --- loading --------------------------------------------------------------------------------
   const startLevel = useCallback((p: Project, asked: LevelKey | undefined): LevelKey => {
@@ -514,6 +678,8 @@ export default function App() {
       cancelled = true;
     };
   }, [selUnitId, selUnitLevel, cardAttempt]);
+  // The card only while it is the selected unit's: an earlier unit's stays in state until the next lands.
+  const selCard = card && selection?.kind === "unit" && card.unit.unit_id === selection.id && card.unit.level === selection.level ? card : null;
 
   // --- the address --------------------------------------------------------------------------
   /** The tab a section is at: its own id where it has no tabs. */
@@ -638,8 +804,8 @@ export default function App() {
     let box: BBox | null = null;
     let settled = false;
     if (selection?.kind === "unit") {
-      if (card && card.unit.unit_id === selection.id && card.unit.level === selection.level) {
-        box = card.unit.bbox;
+      if (selCard) {
+        box = selCard.unit.bbox;
         settled = true;
       } else if (cardError) {
         settled = true;
@@ -692,7 +858,7 @@ export default function App() {
   function selectionCentre(): [number, number] | null {
     let b: BBox | null = null;
     if (selection?.kind === "unit") {
-      if (card && card.unit.unit_id === selection.id && card.unit.level === selection.level) b = card.unit.bbox;
+      if (selCard) b = selCard.unit.bbox;
     } else if (selection?.kind === "cell") {
       b = cellBBox(selection.id);
     }
@@ -744,14 +910,14 @@ export default function App() {
   /** Select a unit from a card, the find box or the hexagon card: show its level, fit, focus. */
   function goToUnit(id: string, lv: number) {
     if (isSingle()) setChecksOpen(false);
-    setFindMatches(null);
+    setPicks((n) => n + 1);
     const already = selection?.kind === "unit" && selection.id === id && selection.level === lv;
     pendingFit.current = true;
     pendingFocus.current = true;
     if (already && level === lv) {
       // Nothing changes, so nothing re-renders: fit and focus now if the card is here.
-      if (card && card.unit.unit_id === id && card.unit.level === lv) {
-        if (card.unit.bbox) fit(card.unit.bbox);
+      if (selCard) {
+        if (selCard.unit.bbox) fit(selCard.unit.bbox);
         cardTitle.current?.focus();
         pendingFit.current = false;
         pendingFocus.current = false;
@@ -807,8 +973,8 @@ export default function App() {
     let keep: Selection = null;
     if (selection?.kind === "unit" && typeof next === "number") {
       if (next === selection.level) keep = selection;
-      else if (next < selection.level && card) {
-        const a = card.ancestors.find((x) => x.level === next);
+      else if (next < selection.level && selCard) {
+        const a = selCard.ancestors.find((x) => x.level === next);
         if (a) keep = { kind: "unit", id: a.unit_id, level: next };
       }
     } else if (selection?.kind === "cell" && typeof next === "number" && grid) {
@@ -819,9 +985,6 @@ export default function App() {
     tooltip.current?.show(null);
     pendingFit.current = false;
     pendingFocus.current = false;
-    setFind("");
-    setFindNote(null);
-    setFindMatches(null);
     setLevel(next);
     setSelection(keep);
   }
@@ -967,13 +1130,13 @@ export default function App() {
     if (figureOpen) figureTitle.current?.focus();
   }, [figureOpen]);
 
-  /** The address, which reopens this map, on the clipboard. */
+  /** The address on the clipboard: the level, view, selection and data (not the class method, kept in localStorage). */
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(window.location.href);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
-      announce("Link copied. It reopens this map: the level, the view, the selection and the data drawn.");
+      announce("Link copied. It reopens the level, the view, the selection and the data drawn; how the classes are cut stays with this browser.");
       toast("Link copied");
     } catch {
       announce(`The link could not be copied; it is the page's address: ${window.location.href}`);
@@ -1141,6 +1304,16 @@ export default function App() {
     return () => ro.disconnect();
   }, [shell, level, project]);
 
+  // The palette's places, a unit at every level (thousands): built when it opens or the names change, not per render,
+  // so the palette folds each label once (Palette's cache is per item).
+  const goToUnitNow = useRef(goToUnit);
+  goToUnitNow.current = goToUnit;
+  const placeItems: PaletteItem[] = useMemo(() => (!paletteOpen || !project ? [] : project.levels.flatMap((l) =>
+    [...(names[l.level]?.values() ?? [])].map((r) => ({
+      id: `unit:${l.level}:${r.unit_id}`, group: "Places", label: r.name ?? r.unit_id, hint: levelName(l.level), searchOnly: true,
+      icon: <MapPin size={15} />, run: () => goToUnitNow.current(r.unit_id, l.level),
+    })))), [paletteOpen, project, names, levelName]);
+
   // --- hexagon helpers ------------------------------------------------------------------------
   const cellIndex = useMemo(() => {
     const m = new Map<string, number>();
@@ -1211,109 +1384,6 @@ export default function App() {
   useEffect(() => {
     if (levelError) announce(`The map could not load this level: ${levelError}`);
   }, [levelError, announce]);
-
-  // --- find ---------------------------------------------------------------------------------
-  const findOptions: FindOption[] = useMemo(() => {
-    if (typeof level !== "number") return [];
-    return [...(names[level]?.values() ?? [])]
-      .map((r) => ({
-        id: r.unit_id,
-        label: `${r.name ?? r.unit_id} (${r.unit_id})`,
-        display: r.name ?? r.unit_id,
-        name: folded(r.name ?? ""),
-        alts: altNames(r.name_alt).map(folded),
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [names, level]);
-
-  // The option list is the same element between renders unless the options change, so React
-  // does not walk 2,347 options on every render of the app.
-  const datalist = useMemo(() => (
-    <datalist id="find-options">
-      {findOptions.map((o) => <option key={o.id} value={o.label} />)}
-    </datalist>
-  ), [findOptions]);
-
-  /** Units whose name (or recorded other name, or id) matches: exactly, else by its start, else
-   * anywhere in it. Accents and case are ignored. */
-  function matchUnits(value: string): FindOption[] {
-    const v = value.trim();
-    const f = folded(v);
-    if (!f) return [];
-    const exact = findOptions.filter((o) => o.label === v || o.name === f || o.id.toLowerCase() === f || o.alts.includes(f));
-    if (exact.length) return exact;
-    const start = findOptions.filter((o) => o.name.startsWith(f) || o.alts.some((a) => a.startsWith(f)));
-    if (start.length) return start;
-    return findOptions.filter((o) => o.name.includes(f) || o.alts.some((a) => a.includes(f)));
-  }
-
-  function noteFind(text: string) {
-    setFindNote(text);
-    announce(text);
-  }
-
-  function findUnit(value: string) {
-    if (typeof level !== "number") return;
-    const v = value.trim();
-    if (!v) return;
-    const lname = levelName(level).toLowerCase();
-    const info = project?.levels.find((l) => l.level === level);
-    const many = levelLabel(info?.name ?? null, info?.name_plural ?? null, 2).toLowerCase();
-    const hits = matchUnits(v);
-    if (hits.length === 1) {
-      setFindNote(null);
-      setFind("");
-      goToUnit(hits[0]!.id, level);
-      return;
-    }
-    if (!hits.length) {
-      setFindMatches(null);
-      noteFind(`No ${lname} named “${v}”.`);
-      return;
-    }
-    setFindNote(null);
-    setFindMatches({ options: hits.slice(0, FIND_LIST_LIMIT), more: Math.max(0, hits.length - FIND_LIST_LIMIT) });
-    announce(`${count(hits.length)} ${many} match “${v}”. Choose one from the list below the find box.`);
-  }
-
-  function findCell(value: string) {
-    const raw = value.trim().toLowerCase();
-    if (!raw || !project) return;
-    let valid = false;
-    try {
-      valid = isValidCell(raw);
-    } catch {
-      valid = false;
-    }
-    if (!valid) {
-      noteFind(`“${value.trim()}” is not an H3 hexagon id.`);
-      return;
-    }
-    const res = project.grid.h3_res;
-    const r = getResolution(raw);
-    if (r < res) {
-      noteFind(`That is a resolution ${r} hexagon; this grid's hexagons are resolution ${res}.`);
-      return;
-    }
-    const id = r > res ? cellToParent(raw, res) : raw;
-    if (!grid) {
-      noteFind("The hexagon grid is still loading. Try again in a moment.");
-      return;
-    }
-    if (!cellIndex.has(id)) {
-      noteFind(`Hexagon ${id} is not in this frame's grid.`);
-      return;
-    }
-    setFindNote(null);
-    setFind("");
-    goToCell(id);
-  }
-
-  function onFindSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (level === "hexagons") findCell(find);
-    else findUnit(find);
-  }
 
   // --- render -------------------------------------------------------------------------------
   if (projectError) {
@@ -1430,11 +1500,13 @@ export default function App() {
         onFormula={(line, unit) => { setCodeLine({ line, unit }); openSection("code"); }} />
     ),
     cj: (
-      <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce}
-        section={cjSection} views={(SECTIONS.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
-        viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")}
-        mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds}
-        onCodeFile={(path) => { setCodeFile(path); openSection("code"); }} />
+      <Suspense fallback={<div className="sheet" aria-busy="true"><p className="visually-hidden">Loading the section.</p><Skeleton rows={6} /></div>}>
+        <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce} listed={data.listed}
+          section={cjSection} views={(SECTIONS.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
+          viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")}
+          mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds}
+          onCodeFile={(path) => { setCodeFile(path); openSection("code"); }} />
+      </Suspense>
     ),
     code: (
       <Suspense fallback={<div className="sheet" aria-busy="true"><p className="visually-hidden">Loading the code view.</p><Skeleton rows={6} /></div>}>
@@ -1447,7 +1519,7 @@ export default function App() {
           } />
       </Suspense>
     ),
-    ai: <AiPanel onClose={closeSection} announce={announce} onConnected={setAiOn} />,
+    ai: <AiPanel size={sheetSize} onClose={closeSection} announce={announce} onConnected={setAiOn} />,
     settings: <SettingsSheet size={sheetSize} onClose={closeSection} announce={announce} theme={theme} />,
   };
   const marks: Record<string, RailMark | null> = {
@@ -1497,10 +1569,7 @@ export default function App() {
       id: `col:${d.key}:${c.name}`, group: "Data on the map", label: columnTitle(c, c.name), hint: d.title?.trim() || d.file,
       icon: <TableProperties size={15} />, run: () => showLayer(d.key, c.name),
     }))),
-    ...project.levels.flatMap((l) => [...(names[l.level]?.values() ?? [])].map((r) => ({
-      id: `unit:${l.level}:${r.unit_id}`, group: "Places", label: r.name ?? r.unit_id, hint: levelName(l.level), searchOnly: true,
-      icon: <MapPin size={15} />, run: () => goToUnit(r.unit_id, l.level),
-    }))),
+    ...placeItems,
   ];
 
   return (
@@ -1564,60 +1633,17 @@ export default function App() {
             <span className="n num">{count(project.grid.n_cells)}</span>
           </button>
         </div>
-        <form className="find" role="search" onSubmit={onFindSubmit}>
-          <label htmlFor="find-input" className="visually-hidden">Find {findWhat}</label>
-          <input id="find-input" ref={findInput} type="search" value={find} autoComplete="off" spellCheck={false}
-            list={typeof level === "number" ? "find-options" : undefined}
-            placeholder={findPlaceholder} aria-keyshortcuts="/"
-            aria-describedby={findNote ? "find-note" : undefined}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
-              // Esc belongs to the box: it clears it and never closes a sheet.
-              e.preventDefault();
-              setFind("");
-              setFindNote(null);
-              setFindMatches(null);
-            }}
-            onChange={(e) => {
-              const v = e.target.value;
-              setFind(v);
-              setFindNote(null);
-              setFindMatches(null);
-              // A pick from the option list goes straight to the unit.
-              if (typeof level === "number") {
-                const hit = findOptions.find((o) => o.label === v);
-                if (hit) {
-                  setFind("");
-                  goToUnit(hit.id, level);
-                }
-              }
-            }} />
-          <kbd className="find-key" aria-hidden="true">/</kbd>
-          {typeof level === "number" && datalist}
-          {findNote && <p id="find-note" className="find-note">{findNote}</p>}
-          {findMatches && typeof level === "number" && (
-            <div className="find-matches">
-              <ul aria-label="Matches">
-                {findMatches.options.map((o) => (
-                  <li key={o.id}>
-                    <button type="button" className="find-match" onClick={() => {
-                      setFind("");
-                      goToUnit(o.id, level);
-                    }}>
-                      {o.display} <span className="muted">({o.id})</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {findMatches.more > 0 && <p className="note">and {count(findMatches.more)} more: type more of the name.</p>}
-            </div>
-          )}
-        </form>
+        <FindBox key={String(level)} level={level} units={typeof level === "number" ? names[level] : undefined}
+          inputRef={findInput} what={findWhat} placeholder={findPlaceholder}
+          lname={typeof level === "number" ? levelName(level).toLowerCase() : ""}
+          many={levelLabel(levelUnits?.name ?? null, levelUnits?.name_plural ?? null, 2).toLowerCase()}
+          h3Res={project.grid.h3_res} grid={grid ? cellIndex : null} onUnit={goToUnit} onCell={goToCell}
+          picks={picks} />
         <DataPicker datasets={data.datasets} shown={data.drawn?.shown ?? null} onShow={showLayer} levelName={levelName}
           mode={multiKey && multiKey.mode !== "one" ? multiKey.mode : null} modes={modeWhy} onMode={(m) => showMode(m)} />
         <div className="map-tools" role="group" aria-label="This map">
-          <button type="button" className="btn map-tool" onClick={() => void copyLink()} aria-live="polite"
-            title="Copy a link that reopens this map">
+          <button type="button" className="btn map-tool" onClick={() => void copyLink()}
+            title="Copy a link to this level, view, selection and data (the class method stays with this browser)">
             {copied ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />}
             <span className="map-tool-text">{copied ? "Copied" : "Copy link"}</span>
           </button>
@@ -1736,7 +1762,7 @@ export default function App() {
 
           {selection?.kind === "unit" && (
             <div className={`dock dock-right${snapClass}`}>
-              <UnitCardView card={card && card.unit.unit_id === selection.id && card.unit.level === selection.level ? card : null}
+              <UnitCardView card={selCard}
                 loading={cardLoading} error={cardError} titleRef={cardTitle} size={sheetSize} levelName={recordedLevelName}
                 onRetry={() => setCardAttempt((n) => n + 1)} onPick={goToUnit} onClose={closeCard}
                 extra={multiKey
@@ -1755,7 +1781,7 @@ export default function App() {
         </main>
       </div>
 
-      <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{said}</p>
+      <LiveRegion />
       <Toasts />
       <Palette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={paletteItems} />
     </div>

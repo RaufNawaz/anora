@@ -2,7 +2,7 @@
 // enough to read a do-file at a glance: the three kinds of comment, strings (compound `"..."' too),
 // local `name' and global $name macros, numbers and missing values, and the commands a study uses.
 // It colours; it does not check. Registered once, when Monaco first loads.
-import type * as Monaco from "monaco-editor";
+import type * as Monaco from "monaco-editor/editor/editor.api";
 
 /** The commands and prefixes coloured as keywords (Stata accepts their abbreviations; the common ones are listed). */
 const COMMANDS = [

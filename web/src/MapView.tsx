@@ -36,8 +36,8 @@ import {
 // file as an asset and say where it is. (MapLibre's stylesheet is imported in main.tsx, before
 // the app's own, so the app's rules win.)
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { MapboxOverlay } from "@deck.gl/mapbox";
-import { H3HexagonLayer } from "@deck.gl/geo-layers";
+import type { MapboxOverlay } from "@deck.gl/mapbox";
+import type { H3HexagonLayer } from "@deck.gl/geo-layers";
 import type { PickingInfo } from "@deck.gl/core";
 import { cellToBoundary, getHexagonEdgeLengthAvg, UNITS } from "h3-js";
 import type { Grid, Project, UnitFeatureCollection } from "./api";
@@ -170,6 +170,13 @@ interface Props {
 }
 
 setWorkerUrl(maplibreWorkerUrl);
+
+/** deck.gl and luma.gl (half a megabyte), their own chunk: asked for as this module loads, so they arrive while the
+ * basemap's style does; the map is made once they are here. Null if the chunk failed: the map without hexagons. */
+let deck: { MapboxOverlay: typeof MapboxOverlay; H3HexagonLayer: typeof H3HexagonLayer } | null = null;
+const deckReady = Promise.all([import("@deck.gl/mapbox"), import("@deck.gl/geo-layers")])
+  .then(([a, b]) => { deck = { MapboxOverlay: a.MapboxOverlay, H3HexagonLayer: b.H3HexagonLayer }; })
+  .catch((e) => console.error("deck.gl:", e));
 
 /** deck.gl 9.4's interleaved mode reads `map.transform.height` (MapLibre 4-5 internals) to scale
  * the near and far planes MapLibre passes to custom layers; MapLibre 6 no longer has a `transform`
@@ -480,26 +487,32 @@ export default function MapView(p: Props) {
       const box = document.createElement("div");
       box.setAttribute("aria-hidden", "true");
       Object.assign(box.style, { position: "fixed", left: "-100000px", top: "0", width: `${w}px`, height: `${h}px`, pointerEvents: "none" });
-      document.body.append(box);
-      // A second map on a copy of the style, so the one on screen never moves or blinks; only
-      // this copy keeps its drawing buffer, so its frame can be read once it is drawn.
-      const m = new MlMap({
-        container: box, style: map.getStyle(), interactive: false, attributionControl: false, fadeDuration: 0,
-        pixelRatio: ratio, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
-        bounds: [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]], fitBoundsOptions: { padding: 0 },
-      });
+      let made: MlMap | null = null;
       try {
+        document.body.append(box);
+        // A second map on a copy of the style, so the one on screen never moves or blinks; only
+        // this copy keeps its drawing buffer, so its frame can be read once it is drawn.
+        const m = new MlMap({
+          container: box, style: map.getStyle(), interactive: false, attributionControl: false, fadeDuration: 0,
+          pixelRatio: ratio, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
+          bounds: [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]], fitBoundsOptions: { padding: 0 },
+        });
+        made = m;
         m.on("styleimagemissing", (e) => {
           if (e.id === HATCH && !m.hasImage(HATCH)) m.addImage(HATCH, hatchImage(), { pixelRatio: 2 });
         });
         patchTransform(m);
         // The hexagons: deck.gl's layers cloned onto the copy (custom layers are not in a style).
-        if (deckLayers.current.length) m.addControl(new MapboxOverlay({ interleaved: true, layers: deckLayers.current.map((l) => l.clone({})) }));
+        if (deck && deckLayers.current.length) m.addControl(new deck.MapboxOverlay({ interleaved: true, layers: deckLayers.current.map((l) => l.clone({})) }));
         await new Promise<void>((resolve) => {
           const t = window.setTimeout(resolve, 30000);
           m.once("idle", () => { window.clearTimeout(t); resolve(); });
         });
-        await new Promise<void>((resolve) => { m.once("render", () => resolve()); m.triggerRepaint(); });
+        await new Promise<void>((resolve, reject) => {
+          const t = window.setTimeout(() => reject(new Error("the map copy was not drawn in 30 s")), 30000);
+          m.once("render", () => { window.clearTimeout(t); resolve(); });
+          m.triggerRepaint();
+        });
         const out = document.createElement("canvas");
         const src = m.getCanvas();
         out.width = src.width;
@@ -508,7 +521,7 @@ export default function MapView(p: Props) {
         const lat = m.getCenter().lat;
         return { canvas: out, metresPerPx: (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** m.getZoom()) };
       } finally {
-        m.remove();
+        made?.remove();
         box.remove();
       }
     },
@@ -880,7 +893,8 @@ export default function MapView(p: Props) {
       syncAttribution(m);
       patchTransform(m);
       const addOverlay = () => {
-        overlayRef.current = new MapboxOverlay({ interleaved: true, layers: [] });
+        if (!deck) return;
+        overlayRef.current = new deck.MapboxOverlay({ interleaved: true, layers: [] });
         m.addControl(overlayRef.current);
       };
       addOverlay();
@@ -1172,14 +1186,15 @@ export default function MapView(p: Props) {
 
     const theme = latest.current.theme;
     const cached = styleCache[theme];
+    const made = (raw: StyleSpecification | null) => (deck ? create(raw) : void deckReady.then(() => create(raw)));
     if (cached !== undefined) {
-      create(cached === "failed" ? null : cached);
+      made(cached === "failed" ? null : cached);
     } else {
       const wait = Math.max(0, STYLE_WAIT_MS - (performance.now() - MODULE_T0));
       Promise.race([
         loadBasemap(theme),
         new Promise<null>((r) => window.setTimeout(() => r(null), wait)),
-      ]).then((raw) => create(raw));
+      ]).then((raw) => made(raw));
     }
 
     return () => {
@@ -1289,7 +1304,8 @@ export default function MapView(p: Props) {
   useEffect(() => {
     const overlay = overlayRef.current;
     const map = mapRef.current;
-    if (!overlay || !map) return;
+    if (!overlay || !map || !deck) return;
+    const { H3HexagonLayer } = deck;
     const grid = p.grid;
     // Without the anchor (before the first style has loaded) deck.gl could not place the cells.
     if (!mountCells || !grid || !styleReady.current || !map.getLayer(ANCHOR)) {

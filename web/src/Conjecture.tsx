@@ -18,7 +18,7 @@ import PlanView, { addToPlan } from "./Plan";
 import RoundsView from "./Rounds";
 import ExploreView from "./Explore";
 import type { Col, LevelKey } from "./hash";
-import type { ResidualMap } from "./ResultExtras";
+import type { ResidualMap } from "./Maps";
 import type { KindsMap } from "./Crosswalk";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";
@@ -74,7 +74,7 @@ function specOf(s: Spec): Spec {
 const TAB_TEXT: Partial<Record<View, string>> = { test: "New test", result: "Result", curve: "Curve", log: "Log", paper: "Paper outputs", rounds: "Referee rounds" };
 
 /** The conjectures sheet, shared by five of the rail's sections (Explore, Plan, Test, Figures, Paper): their views over GET
- * /api/variables, /api/analyses and /api/tools, read once. Which section and view are shown is App's; each section's
+ * /api/variables (read again with each new list of datasets), /api/analyses and /api/tools. Which section and view are shown is App's; each section's
  * pane is kept once shown, hidden while another section is open, so its state (the plan's draft, Explore's choices)
  * outlives the switch. */
 export function ConjectureSheet(props: {
@@ -100,6 +100,8 @@ export function ConjectureSheet(props: {
   onLog?: (log: Analyses) => void;
   /** Open the Data section (where a section with no data sends the reader). */
   onData?: () => void;
+  /** The datasets as last listed (App's): a new list reads the variables again. */
+  listed?: unknown;
 }) {
   const view = props.viewOf(props.section);
   // Sections shown so far: each keeps its pane.
@@ -114,23 +116,38 @@ export function ConjectureSheet(props: {
   /** The test just run: its result's rows arrive in order, once. */
   const [fresh, setFresh] = useState<TestId | null>(null);
   const body = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  // This module loads lazily: when it first arrives, Rail's focus on the opened section's heading has found only the
+  // loading placeholder, so the heading takes focus here, if focus is still where Rail left it (the page or the rail).
+  useEffect(() => {
+    const a = document.activeElement;
+    if (!a || a === document.body || a.closest(".rail")) titleRef.current?.focus();
+  }, []);
 
+  // The latest request of each: an answer to an earlier one is dropped.
+  const varsAsked = useRef(0);
+  const logAsked = useRef(0);
   const loadVars = () => {
+    const n = ++varsAsked.current;
     setVarsError(null);
-    api.variables().then(setVars).catch((e) => setVarsError(message(e)));
+    api.variables().then((v) => { if (n === varsAsked.current) setVars(v); })
+      .catch((e) => { if (n === varsAsked.current) setVarsError(message(e)); });
   };
   const loadLog = () => {
+    const n = ++logAsked.current;
     setLogError(null);
     return api.analyses().then((l) => {
+      if (n !== logAsked.current) return;
       setLog(l);
       props.onLog?.(l);
-    }).catch((e) => setLogError(message(e)));
+    }).catch((e) => { if (n === logAsked.current) setLogError(message(e)); });
   };
   useEffect(() => {
-    loadVars();
     void loadLog();
     api.tools().then(setTools).catch(() => setTools(null));
   }, []);
+  // Read again whenever the datasets are (an import, a re-import, a variable kept in Code).
+  useEffect(() => loadVars(), [props.listed]);
   useEffect(() => {
     body.current?.closest(".sheet-body")?.scrollTo?.({ top: 0 });
     // On a phone the views scroll sideways: keep the one shown in sight (a palette command can pick any).
@@ -223,7 +240,7 @@ export function ConjectureSheet(props: {
 
   return (
     <Sheet className="cj-sheet" labelledBy="cj-title" busy={!vars && !varsError} size={props.size}
-      head={<SheetHead kicker={kicker} title={title} titleId="cj-title"
+      head={<SheetHead kicker={kicker} title={title} titleId="cj-title" titleRef={titleRef}
         closeLabel="Close this section" onClose={props.onClose} size={props.size} what="panel"
         extra={props.views.length > 1 && (
           <>

@@ -21,6 +21,14 @@ const LIMIT = 40;
 /** Whether the shortcut is shown as Cmd+K rather than Ctrl+K. */
 export const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
+/** Each item's label and hint, folded once per item (App keeps the thousands of places' items between renders). */
+const foldedText = new WeakMap<PaletteItem, string>();
+function foldOf(i: PaletteItem): string {
+  let f = foldedText.get(i);
+  if (f === undefined) foldedText.set(i, (f = folded(`${i.label} ${i.hint ?? ""}`)));
+  return f;
+}
+
 /** Matches by the start of the label (or of a word in it) first, then anywhere; accents and case ignored. */
 function search(items: PaletteItem[], q: string): PaletteItem[] {
   const f = folded(q.trim());
@@ -29,7 +37,7 @@ function search(items: PaletteItem[], q: string): PaletteItem[] {
   const words: PaletteItem[] = [];
   const inside: PaletteItem[] = [];
   for (const i of items) {
-    const l = folded(`${i.label} ${i.hint ?? ""}`);
+    const l = foldOf(i);
     if (l.startsWith(f)) starts.push(i);
     else if (l.includes(` ${f}`)) words.push(i);
     else if (l.includes(f)) inside.push(i);

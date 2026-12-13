@@ -12,7 +12,8 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject 
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
 import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Gamma, type Ppml, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type BoxCox, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count, csvCell } from "./format";
-import type { Choropleth } from "./MapView";
+import { save as saveFile } from "./figure";
+import type { ResidualMap } from "./Maps";
 import type { KindsMap } from "./Crosswalk";
 import { LISA_ROWS, MoranPlot, lisaKinds } from "./Explore";
 import { Failure } from "./Panels";
@@ -28,67 +29,6 @@ function fresh(a: CardAction | undefined, kind: CardAction["kind"]): boolean {
   if (!a || a.kind !== kind || a.n <= acted[kind]) return false;
   acted[kind] = a.n;
   return true;
-}
-
-/** The residual map the app draws: a test's standardised residuals at its level. */
-export interface ResidualMap { id: TestId; level: number; ids: string[]; std: Num[] }
-
-/** The class bounds in residual SDs, symmetric around 0: five classes, the middle one neutral. */
-const BOUNDS = [-1.5, -0.5, 0.5, 1.5];
-export const CLASS_TEXT = ["below −1.5", "−1.5 to −0.5", "−0.5 to 0.5", "0.5 to 1.5", "above 1.5"];
-
-/** The class (0-4) of a standardised residual: symmetric, so -v falls in 4 - class(v). */
-export function residualClass(v: number): number {
-  if (v < BOUNDS[0]!) return 0;
-  if (v < BOUNDS[1]!) return 1;
-  if (v <= BOUNDS[2]!) return 2;
-  return v <= BOUNDS[3]! ? 3 : 4;
-}
-
-/** The choropleth of a residual map; units of the level outside the fit are hatched. */
-export function residualChoropleth(r: ResidualMap, allIds: Iterable<string>): Choropleth {
-  const units: string[][] = [[], [], [], [], []];
-  const fitted = new Set<string>();
-  r.ids.forEach((id, i) => {
-    const v = num(r.std[i]);
-    if (v === null) return;
-    units[residualClass(v)]!.push(id);
-    fitted.add(id);
-  });
-  return { level: r.level, steps: [1, 2, 3, 4, 5], units, noData: [...allIds].filter((id) => !fitted.has(id)), palette: "div" };
-}
-
-/** The map's key for the residual map, in the data legend's place and look. */
-export function ResidualLegend(props: { id: TestId; choropleth: Choropleth; elsewhere: { levelName: string; onShow: () => void } | null; onClear: () => void }) {
-  const ch = props.choropleth;
-  return (
-    <section className="legend legend-resid" aria-labelledby="legend-title">
-      <div className="legend-head">
-        <h2 id="legend-title">Residual (SD)</h2>
-        <button type="button" className="link legend-clear" onClick={props.onClear}>Remove from the map</button>
-      </div>
-      {props.elsewhere && (
-        <p className="legend-note">Drawn at the {props.elsewhere.levelName} level.{" "}
-          <button type="button" className="link" onClick={props.elsewhere.onShow}>Show it</button></p>
-      )}
-      <p className="legend-kind">Test #{props.id}: observed minus fitted, over the residuals' standard deviation</p>
-      <ul className="legend-rows">
-        {CLASS_TEXT.map((t, k) => (
-          <li key={k}>
-            <span className="swatch" style={{ background: `var(--div-${k + 1})` }} aria-hidden="true" />
-            <span className="legend-bounds">{t}</span>
-            <span className="legend-n num">{count(ch.units[k]!.length)}</span>
-          </li>
-        ))}
-        <li>
-          <span className="swatch swatch-none" aria-hidden="true" />
-          <span className="legend-bounds">Not in the test</span>
-          <span className="legend-n num">{count(ch.noData.length)}</span>
-        </li>
-      </ul>
-      <p className="legend-source">Teal: below the fit; brown: above it.</p>
-    </section>
-  );
 }
 
 /** The element's width in CSS pixels, kept current. */
@@ -554,11 +494,7 @@ export function GwrPart(props: { e: Entry; label: (key: string) => string; unitP
   const save = () => {
     const head = ["id", "name", ...d.terms.flatMap((t) => [`b ${name(t)}`, `se ${name(t)}`])].map(csvCell).join(",");
     const lines = d.rows.map((r) => [r.id, r.name, ...r.b.flatMap((b, j) => [b, r.se[j]])].map((v) => csvCell(String(v))).join(","));
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([[head, ...lines].join("\n") + "\n"], { type: "text/csv" }));
-    a.download = `gwr-${d.id}-${d.unit}.csv`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(a.href), 0);
+    saveFile(`gwr-${d.id}-${d.unit}.csv`, new Blob([[head, ...lines].join("\n") + "\n"], { type: "text/csv" }));
   };
   return (
     <>
@@ -1727,6 +1663,7 @@ export function AvPlotPart(props: { e: Entry; label: (key: string) => string }) 
 
 /** The partialled-out scatter with the slope through the origin, drawn at the box's width. */
 function AvScatter(props: { d: AvPlot; xName: string; yName: string }) {
+  const sid = useId();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const H = 220;
@@ -1742,10 +1679,10 @@ function AvScatter(props: { d: AvPlot; xName: string; yName: string }) {
   return (
     <div className="cj-plot" ref={box}>
       {W > 0 && P.length > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="cj-av-title cj-av-desc">
+        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
           {/* role="img" with a title and desc: a screen reader hears one summary, not every dot. */}
-          <title id="cj-av-title">{`${props.yName} against ${props.xName}, the other regressors partialled out`}</title>
-          <desc id="cj-av-desc">{`${P.length} points; the fitted line has slope ${fn(props.d.b, 3)}.`}</desc>
+          <title id={`${sid}t`}>{`${props.yName} against ${props.xName}, the other regressors partialled out`}</title>
+          <desc id={`${sid}d`}>{`${P.length} points; the fitted line has slope ${fn(props.d.b, 3)}.`}</desc>
           <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
           <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />
           {[y1, y0].map((v, i) => <text key={i} className="plot-tick" x={pad.l - 6} y={sy(v) + 4} textAnchor="end">{fn(v, 2)}</text>)}
@@ -2554,6 +2491,7 @@ function PredictionPlot(props: { d: Pick<Predictions, "rows">; xName: string; yN
 
 /** Residuals against fitted values: one path of round dots (thousands of hexagons stay one element). */
 function ResidualPlot(props: { r: Residuals }) {
+  const sid = useId();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const H = 180;
@@ -2569,9 +2507,9 @@ function ResidualPlot(props: { r: Residuals }) {
   return (
     <div className="cj-plot" ref={box}>
       {W > 0 && pts.length > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="cj-rvf-title cj-rvf-desc">
-          <title id="cj-rvf-title">Residuals against fitted values</title>
-          <desc id="cj-rvf-desc">{`${pts.length} points; fitted values from ${fn(x0)} to ${fn(x1)}, residuals between ${fn(Math.min(...ys))} and ${fn(Math.max(...ys))}. A residual is the observed outcome minus the fitted one.`}</desc>
+        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
+          <title id={`${sid}t`}>Residuals against fitted values</title>
+          <desc id={`${sid}d`}>{`${pts.length} points; fitted values from ${fn(x0)} to ${fn(x1)}, residuals between ${fn(Math.min(...ys))} and ${fn(Math.max(...ys))}. A residual is the observed outcome minus the fitted one.`}</desc>
           <line className="plot-zero" x1={pad.l} x2={W - pad.r} y1={sy(0)} y2={sy(0)} />
           <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
           <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />
@@ -2589,6 +2527,7 @@ function ResidualPlot(props: { r: Residuals }) {
 
 /** Normal Q-Q plot of the standardised residuals (R's plot.lm, second panel): on the line when they are normal. */
 function QQPlot(props: { qq: { theory: number[]; resid: number[]; n: number } }) {
+  const sid = useId();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const H = 200;
@@ -2602,9 +2541,9 @@ function QQPlot(props: { qq: { theory: number[]; resid: number[]; n: number } })
   return (
     <div className="cj-plot" ref={box}>
       {W > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="cj-qq-title cj-qq-desc">
-          <title id="cj-qq-title">Normal Q-Q plot of the standardised residuals</title>
-          <desc id="cj-qq-desc">{`${count(q.length)} of ${count(props.qq.n)} residuals, sorted, against the quantiles of a normal distribution; ${count(out)} lie more than 1 from the line, where normal residuals would sit.`}</desc>
+        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
+          <title id={`${sid}t`}>Normal Q-Q plot of the standardised residuals</title>
+          <desc id={`${sid}d`}>{`${count(q.length)} of ${count(props.qq.n)} residuals, sorted, against the quantiles of a normal distribution; ${count(out)} lie more than 1 from the line, where normal residuals would sit.`}</desc>
           <line className="plot-zero" x1={sx(-m)} x2={sx(m)} y1={sy(-m)} y2={sy(m)} />
           <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
           <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />

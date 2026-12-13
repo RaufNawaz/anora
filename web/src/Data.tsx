@@ -14,7 +14,8 @@ import { codeApi, type CodeState } from "./codeApi";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
 import { LinesStep } from "./Lines";
 import { api, type AddResult, type CatalogEntry, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
-import { capitalise, count, folded, levelLabel, plural, sortChecks, withKey } from "./format";
+import { capitalise, count, csvCell, folded, levelLabel, plural, sortChecks, withKey } from "./format";
+import { save } from "./figure";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import { toast } from "./Toasts";
@@ -113,7 +114,7 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   const [datasetsError, setDatasetsError] = useState<string | null>(null);
   // A link that names the column (or none) wins over the one remembered.
   const [shown, setShown] = useState<Shown | null>(() => (fromAddress !== undefined ? fromAddress : storedLayer()));
-  const [layer, setLayer] = useState<(Shown & { values: Record<string, number | null> }) | null>(null);
+  const [layer, setLayer] = useState<(Shown & { level: number; values: Record<string, number | null> }) | null>(null);
   const [layerError, setLayerError] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -134,17 +135,21 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
     }
     let cancelled = false;
     setLayerError(null);
-    api.layer(shown.key, shown.column, dataset.level).then((values) => {
-      if (!cancelled) setLayer({ ...shown, values });
+    const level = dataset.level;
+    api.layer(shown.key, shown.column, level).then((values) => {
+      if (!cancelled) setLayer({ ...shown, level, values });
     }).catch((e) => {
       if (!cancelled) setLayerError(message(e));
     });
     return () => {
       cancelled = true;
     };
-  }, [shown, datasets, dataset]);
+    // Fetched again for a new list (a re-import) or another level, not for each level switch's new `datasets`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, listed, !!dataset, dataset?.level]);
 
-  const values = shown && layer && layer.key === shown.key && layer.column === shown.column ? layer.values : null;
+  const values = shown && layer && dataset && layer.key === shown.key && layer.column === shown.column && layer.level === dataset.level
+    ? layer.values : null;
   const [method, setMethodState] = useState<ClassMethod>(storedMethod);
   const setMethod = useCallback((m: ClassMethod) => {
     setMethodState(m);
@@ -153,7 +158,7 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   const classes = useMemo(() => (values ? classify(values, method) : null), [values, method]);
   const choropleth: Choropleth | null = useMemo(() => (classes && dataset
     ? { level: dataset.level, steps: classes.steps, units: classes.units, noData: classes.noData, palette: classes.palette }
-    : null), [classes, dataset]);
+    : null), [classes, dataset?.level]);
 
   /** Choose a column to draw (key null: none); returns its dataset. */
   function choose(key: string | null, column = ""): Dataset | null {
@@ -165,7 +170,8 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   }
 
   return {
-    datasets, datasetsError, load, choose, choropleth, method, setMethod,
+    /** `listed` changes only when the list is read again (`datasets` also with the map's level). */
+    datasets, listed, datasetsError, load, choose, choropleth, method, setMethod,
     layerError: shown ? layerError : null,
     /** What is drawn: the choice, its dataset, and (once they arrive) its values and classes. */
     drawn: shown && dataset ? { shown, dataset, values, classes } : null,
@@ -345,30 +351,14 @@ function groupOf(r: MatchRow): Group {
 
 const unresolved = (rows: MatchRow[]) => rows.filter((r) => r.how === "unmatched" || r.how === "ambiguous").length;
 
-/** A CSV field, quoted when it must be. */
-function csvField(v: string): string {
-  return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-}
-
 /** Every key that had no exact match, with its verdict so far and its suggestions. */
 function unmatchedCsv(rows: MatchRow[]): string {
   const head = ["source_key", "source_parent", "how", "unit_id", "unit_name", "note", "suggestions"];
   const lines = rows.filter((r) => groupOf(r) !== "exact").map((r) => [
     r.source_key, r.source_parent, r.how, r.unit_id, r.unit_name, r.note,
     r.suggestions.map((s) => `${s.name} (${s.unit_id}, ${s.parent_name}, ${s.ratio})`).join("; "),
-  ].map(csvField).join(","));
+  ].map(csvCell).join(","));
   return [head.join(","), ...lines].join("\r\n") + "\r\n";
-}
-
-function save(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 interface UnitOption {
@@ -1159,7 +1149,7 @@ function MatchStep(props: {
         <button type="button" className="btn btn-primary" disabled={left > 0 || props.busy || saving !== null}
           aria-describedby="import-state" onClick={props.onImport}>Import</button>
         {exact.length < table.rows.length && (
-          <button type="button" className="btn" onClick={() => save(`${props.dataKey}-unmatched.csv`, unmatchedCsv(table.rows))}>
+          <button type="button" className="btn" onClick={() => save(`${props.dataKey}-unmatched.csv`, new Blob([unmatchedCsv(table.rows)], { type: "text/csv;charset=utf-8" }))}>
             <Download size={16} aria-hidden="true" /> Download the keys without an exact match (CSV)
           </button>
         )}

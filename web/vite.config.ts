@@ -13,8 +13,12 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
-    // MapLibre and deck.gl are each close to a megabyte minified; the app is served from
-    // 127.0.0.1, so one large file is acceptable. The real size is reported by the build.
+    // MapLibre is close to a megabyte minified: its own chunk, cached apart from the app's code.
+    // deck.gl (MapView), the conjectures sheet (App) and Monaco (Code) are imported lazily, each
+    // its own chunk; Monaco is still the largest. The real sizes are reported by the build.
     chunkSizeWarningLimit: 2500,
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: "maplibre", test: /node_modules[\\/]maplibre-gl[\\/]/ }] } },
+    },
   },
 });

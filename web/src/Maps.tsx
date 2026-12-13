@@ -5,7 +5,7 @@
 // rank in quantile classes. A column whose codebook states no direction never joins a composite:
 // Anora does not guess which way is better.
 import { useEffect, useMemo, useState } from "react";
-import { api, type Codebook, type Dataset } from "./api";
+import { api, type Codebook, type Dataset, type Num, type TestId } from "./api";
 import { classify, classText, columnTitle, CLASSES, figure, type Classes } from "./Data";
 import { classKind } from "./classes";
 import type { Col, MapKey } from "./hash";
@@ -137,31 +137,39 @@ export function columnsAt(datasets: Dataset[] | null, level: number): Omit<Part,
 
 /** The values of a compare or composite key's columns, fetched once each, and what they draw. */
 export function useMulti(datasets: Dataset[] | null, key: MapKey | null) {
-  const [cache, setCache] = useState<Record<string, Values>>({});
+  // Each column's values with the dataset they were read for: a list read again (a re-import) or an
+  // every-level layer at another level is a new dataset object, so its values are read again.
+  const [cache, setCache] = useState<Record<string, { of: Dataset; values: Values }>>({});
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const multi = key && key.mode !== "one" ? key : null;
   const parts = useMemo(() => (multi ? resolveCols(datasets, multi.cols) : null), [datasets, multi]);
-  const missing = parts?.filter((p) => !cache[colId(p.col)]) ?? [];
+  const got = (p: Omit<Part, "values">) => (cache[colId(p.col)]?.of === p.dataset ? cache[colId(p.col)]!.values : undefined);
+  const missing = parts?.filter((p) => !got(p)) ?? [];
+  // Drawn meanwhile: values read for an earlier list at the same level stay on the map until the new ones arrive.
+  const shown = (p: Omit<Part, "values">) => {
+    const c = cache[colId(p.col)];
+    return c && c.of.level === p.dataset.level ? c.values : undefined;
+  };
   const want = missing.map((p) => colId(p.col)).join("\u0001");
 
   useEffect(() => {
     if (!parts || !want) return;
     let cancelled = false;
     setError(null);
-    Promise.all(missing.map((p) => api.layer(p.col.key, p.col.column, p.dataset.level).then((v) => [colId(p.col), v] as const)))
+    Promise.all(missing.map((p) => api.layer(p.col.key, p.col.column, p.dataset.level).then((v) => [colId(p.col), { of: p.dataset, values: v }] as const)))
       .then((got) => { if (!cancelled) setCache((c) => ({ ...c, ...Object.fromEntries(got) })); })
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); });
     return () => {
       cancelled = true;
     };
-    // `want` names the columns still to fetch.
+    // `want` names the columns still to fetch; `parts` changes with the list (an answer for an older one is dropped).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [want, attempt]);
+  }, [parts, want, attempt]);
 
   const drawn = useMemo((): Multi | null => {
-    if (!multi || !parts || parts.some((p) => !cache[colId(p.col)])) return null;
-    const full: Part[] = parts.map((p) => ({ ...p, values: cache[colId(p.col)]! }));
+    if (!multi || !parts || parts.some((p) => !shown(p))) return null;
+    const full: Part[] = parts.map((p) => ({ ...p, values: shown(p)! }));
     const level = full[0]!.dataset.level;
     if (multi.mode === "compare") return compare(level, full[0]!, full[1]!);
     if (full.some((p) => goodOf(p.codebook) === null)) return null;
@@ -435,4 +443,68 @@ export function multiHover(m: Multi, id: string): string | null {
     return m.parts.map((p, i) => `${short(p)}${c ? ` (${THIRDS[c[i]!]})` : ""}`).join("; ");
   }
   return ok(m.scores[id]) ? `Composite ${figure(m.scores[id] as number)}` : "Composite: no data";
+}
+
+// --- the residual map ------------------------------------------------------------------------------
+
+/** The residual map the app draws (a test's, from the conjectures sheet; kept here, with the map's other
+ * modes, so the app does not load that sheet to draw it): a test's standardised residuals at its level. */
+export interface ResidualMap { id: TestId; level: number; ids: string[]; std: Num[] }
+
+/** The class bounds in residual SDs, symmetric around 0: five classes, the middle one neutral. */
+const BOUNDS = [-1.5, -0.5, 0.5, 1.5];
+export const CLASS_TEXT = ["below −1.5", "−1.5 to −0.5", "−0.5 to 0.5", "0.5 to 1.5", "above 1.5"];
+
+/** The class (0-4) of a standardised residual: symmetric, so -v falls in 4 - class(v). */
+export function residualClass(v: number): number {
+  if (v < BOUNDS[0]!) return 0;
+  if (v < BOUNDS[1]!) return 1;
+  if (v <= BOUNDS[2]!) return 2;
+  return v <= BOUNDS[3]! ? 3 : 4;
+}
+
+/** The choropleth of a residual map; units of the level outside the fit are hatched. */
+export function residualChoropleth(r: ResidualMap, allIds: Iterable<string>): Choropleth {
+  const units: string[][] = [[], [], [], [], []];
+  const fitted = new Set<string>();
+  r.ids.forEach((id, i) => {
+    const v = r.std[i];
+    if (typeof v !== "number" || !Number.isFinite(v)) return;
+    units[residualClass(v)]!.push(id);
+    fitted.add(id);
+  });
+  return { level: r.level, steps: [1, 2, 3, 4, 5], units, noData: [...allIds].filter((id) => !fitted.has(id)), palette: "div" };
+}
+
+/** The map's key for the residual map, in the data legend's place and look. */
+export function ResidualLegend(props: { id: TestId; choropleth: Choropleth; elsewhere: { levelName: string; onShow: () => void } | null; onClear: () => void }) {
+  const ch = props.choropleth;
+  return (
+    <section className="legend legend-resid" aria-labelledby="legend-title">
+      <div className="legend-head">
+        <h2 id="legend-title">Residual (SD)</h2>
+        <button type="button" className="link legend-clear" onClick={props.onClear}>Remove from the map</button>
+      </div>
+      {props.elsewhere && (
+        <p className="legend-note">Drawn at the {props.elsewhere.levelName} level.{" "}
+          <button type="button" className="link" onClick={props.elsewhere.onShow}>Show it</button></p>
+      )}
+      <p className="legend-kind">Test #{props.id}: observed minus fitted, over the residuals' standard deviation</p>
+      <ul className="legend-rows">
+        {CLASS_TEXT.map((t, k) => (
+          <li key={k}>
+            <span className="swatch" style={{ background: `var(--div-${k + 1})` }} aria-hidden="true" />
+            <span className="legend-bounds">{t}</span>
+            <span className="legend-n num">{count(ch.units[k]!.length)}</span>
+          </li>
+        ))}
+        <li>
+          <span className="swatch swatch-none" aria-hidden="true" />
+          <span className="legend-bounds">Not in the test</span>
+          <span className="legend-n num">{count(ch.noData.length)}</span>
+        </li>
+      </ul>
+      <p className="legend-source">Teal: below the fit; brown: above it.</p>
+    </section>
+  );
 }

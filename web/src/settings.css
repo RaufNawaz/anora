@@ -26,6 +26,9 @@
   --rail-item-h: 44px;
   --rail-h: 48px;
 }
+/* Compact keeps the touch targets of app.css's coarse-pointer rules (its selector would win over theirs). */
+@media (any-pointer: coarse) { :root[data-density="compact"] { --control-h: 40px; } }
+@media (pointer: coarse), (max-width: 719px) and (any-pointer: coarse) { :root[data-density="compact"] { --control-h: 44px; } }
 
 :root[data-corners="square"] { --radius-sm: 0; --radius: 0; --radius-lg: 0; }
 
