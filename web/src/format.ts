@@ -1,6 +1,7 @@
 // Number and label formatting. Numbers the app counts use thousands separators and tabular
 // figures (in CSS); text the server writes is shown as given.
-import type { CheckRow, Num, Project } from "./api";
+import type { CheckRow, Codebook, Num, Project } from "./api";
+import { placeName, type Classes } from "./classes";
 
 const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
@@ -41,6 +42,29 @@ export function fp(p: Num | undefined): string {
 /** A variable's name with its transform: "log(1 + x)", "z(x)", "z(log(1 + x))". */
 export function termName(label: string, tf: string): string {
   return tf === "log1p" ? `log(1 + ${label})` : tf === "z" ? `z(${label})` : tf === "log1p_z" ? `z(log(1 + ${label}))` : label;
+}
+
+/** The bounds of class k as words: "10 to under 20", the last "40 to 52" (after its place, for sd, box and
+ * percentile classes). */
+export function classText(c: Classes, k: number): string {
+  const lo = c.breaks[k]!, place = placeName(c, k), at = place && `${place}: `;
+  if (k < c.breaks.length - 1) return `${at}${formatValue(lo)} to under ${formatValue(c.breaks[k + 1]!)}`;
+  return at + (lo === c.max ? formatValue(lo) : `${formatValue(lo)} to ${formatValue(c.max)}`);
+}
+
+/** A column's name as the codebook labels it, with its unit when one is recorded. */
+export function columnTitle(c: Codebook | undefined, name: string): string {
+  const label = c?.label?.trim() || name;
+  return c?.unit?.trim() ? `${label} (${c.unit.trim()})` : label;
+}
+
+/** A dataset as a menu shows it: its title, else its key and file; and "by <level>" when a level is given
+ * and the title does not already name it ("Air quality, by province" is left as it is for the level
+ * "province or territory": its first word is enough). */
+export function datasetTitle(d: { key: string; file: string; title?: string }, level?: string): string {
+  const t = d.title?.trim() || `${d.key} (${d.file})`;
+  const word = level?.trim().split(/\s+/)[0]?.toLowerCase();
+  return level && word && !t.toLowerCase().includes(word) ? `${t}, by ${level.toLowerCase()}` : t;
 }
 
 /** A whole number with thousands separators (1,234). */

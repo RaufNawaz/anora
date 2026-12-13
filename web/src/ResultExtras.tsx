@@ -11,11 +11,11 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
 import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Gamma, type Ppml, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type BoxCox, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
-import { capitalise, count, csvCell, fn, formatValue, fp, num, termName } from "./format";
-import { save as saveFile } from "./figure";
+import { capitalise, count, csvCell, fn, fp, num, termName } from "./format";
+import { saveCsv } from "./figure";
 import type { ResidualMap } from "./Maps";
 import type { KindsMap } from "./Crosswalk";
-import { LISA_ROWS, MoranPlot, lisaKinds } from "./Explore";
+import { CorrelogramTable, LISA_ROWS, MoranPlot, lisaKinds } from "./Explore";
 import { Failure, useRequest } from "./Panels";
 import { toast } from "./Toasts";
 
@@ -443,7 +443,7 @@ export function GwrPart(props: { e: Entry; label: (key: string) => string; unitP
   const save = () => {
     const head = ["id", "name", ...d.terms.flatMap((t) => [`b ${name(t)}`, `se ${name(t)}`])].map(csvCell).join(",");
     const lines = d.rows.map((r) => [r.id, r.name, ...r.b.flatMap((b, j) => [b, r.se[j]])].map((v) => csvCell(String(v))).join(","));
-    saveFile(`gwr-${d.id}-${d.unit}.csv`, new Blob([[head, ...lines].join("\n") + "\n"], { type: "text/csv" }));
+    saveCsv(`gwr-${d.id}-${d.unit}.csv`, [head, ...lines]);
   };
   return (
     <>
@@ -555,15 +555,7 @@ export function ResidualCorrelogramPart(props: { e: Entry }) {
     {busy ? "Computing…" : "Residuals’ Moran’s I up to each Conley cutoff"}</button></div>;
   return (
     <>
-      <div className="cj-table-wrap">
-        <table className="cj-table">
-          <thead><tr><th scope="col">Distance (km)</th><th scope="col">Pairs</th><th scope="col">Moran’s I of the residuals</th><th scope="col">Pseudo p</th></tr></thead>
-          <tbody>{d.rows.map((b) => (
-            <tr key={b.hi}><th scope="row">{formatValue(b.lo)}–{formatValue(b.hi)}</th><td className="num">{count(b.pairs)}</td>
-              <td className="num">{fn(b.I, 3)}</td><td className="num">{fp(b.p)}</td></tr>
-          ))}</tbody>
-        </table>
-      </div>
+      <CorrelogramTable rows={d.rows} head="Moran’s I of the residuals" />
       <p className="note">{d.model === "poisson" ? "Pearson residuals" : "Residuals"} of the test's {count(d.n)} units, pairs in each band
         weighted alike, {count(d.perms)} permutations (seed {d.seed}). Where Moran's I falls to about −1/(n − 1), the
         residuals' dependence has run out: Conley cutoffs beyond that add little, ones short of it allow for too little.

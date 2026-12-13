@@ -6,9 +6,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { GitCompareArrows, Map as MapIcon, Upload } from "lucide-react";
 import { api, type AddResult, type Crosswalk, type CrosswalkKind, type Dataset, type LevelInfo, type Preview } from "./api";
-import { columnTitle } from "./Data";
-import { capitalise, count, plural, sortChecks } from "./format";
-import type { FigureKey } from "./Maps";
+import { capitalise, columnTitle, count, plural, sortChecks } from "./format";
+import { figureRows, LegendFrame, LegendRows, type Elsewhere, type FigureKey, type KeyRow } from "./Maps";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Skeleton } from "./Panels";
 import "./outputs.css";
@@ -56,44 +55,27 @@ export function kindsMap(xw: Crosswalk): KindsMap {
 }
 
 const KIND_TITLE = (k: KindsMap) => k.legend?.kind ?? `Boundary years: each ${k.levelName} by what the old unit holding most of it became`;
-const KIND_ROWS = (k: KindsMap) => k.legend?.rows ?? MAP_KINDS;
 const KIND_SOURCE = (k: KindsMap) => k.legend?.source ?? `Kinds from crosswalks/${k.key}.tsv`;
-const swatch = (k: KindsMap, step: number) => `--${k.choropleth.palette ?? "biv"}-${step}`;
+const kindRows = (k: KindsMap): KeyRow[] => (k.legend?.rows ?? MAP_KINDS).map((m, i) => ({
+  token: `--${k.choropleth.palette ?? "biv"}-${m.step}`, text: m.text, n: k.choropleth.units[i]!.length }));
 
 /** The kinds' key for an exported figure. */
 export function kindsFigureKey(k: KindsMap, colour: (v: string) => string): FigureKey {
   return {
     title: k.legend?.title ?? `Boundary years: ${k.key}`, kind: KIND_TITLE(k),
-    rows: KIND_ROWS(k).map((m, i) => ({ color: colour(swatch(k, m.step)), text: m.text, n: k.choropleth.units[i]!.length })),
+    rows: figureRows(kindRows(k), colour),
     noData: { text: k.legend?.noData ?? "No old unit", n: k.choropleth.noData.length }, notes: [], source: KIND_SOURCE(k),
   };
 }
 
-/** The map's key for the kinds, in the data legend's place and look. */
-export function KindsLegend(props: { kinds: KindsMap; elsewhere: { levelName: string; onShow: () => void } | null; onClear: () => void }) {
-  const ch = props.kinds.choropleth;
+/** The map's key for the kinds, in the data legend's place and look (no hatched row: a unit in no kind is left plain). */
+export function KindsLegend(props: { kinds: KindsMap; elsewhere: Elsewhere; onClear: () => void }) {
   return (
-    <section className="legend legend-kinds" aria-labelledby="legend-title">
-      <div className="legend-head">
-        <h2 id="legend-title">{props.kinds.legend?.title ?? props.kinds.key}</h2>
-        <button type="button" className="link legend-clear" onClick={props.onClear}>Remove from the map</button>
-      </div>
-      {props.elsewhere && (
-        <p className="legend-note">Drawn at the {props.elsewhere.levelName} level.{" "}
-          <button type="button" className="link" onClick={props.elsewhere.onShow}>Show it</button></p>
-      )}
+    <LegendFrame className="legend-kinds" title={props.kinds.legend?.title ?? props.kinds.key} elsewhere={props.elsewhere} onClear={props.onClear}>
       <p className="legend-kind">{KIND_TITLE(props.kinds)}</p>
-      <ul className="legend-rows">
-        {KIND_ROWS(props.kinds).map((k, i) => (
-          <li key={k.text}>
-            <span className="swatch" style={{ background: `var(${swatch(props.kinds, k.step)})` }} aria-hidden="true" />
-            <span className="legend-bounds">{k.text}</span>
-            <span className="legend-n num">{count(ch.units[i]!.length)}</span>
-          </li>
-        ))}
-      </ul>
+      <LegendRows rows={kindRows(props.kinds)} />
       <p className="legend-source">{KIND_SOURCE(props.kinds)}</p>
-    </section>
+    </LegendFrame>
   );
 }
 

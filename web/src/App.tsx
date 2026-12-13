@@ -5,13 +5,13 @@ import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type Analyses, type CheckRow,
 import { aiApi } from "./aiApi";
 import type { CjStart, View } from "./Conjecture";
 import { kindsFigureKey, KindsLegend, type KindsMap } from "./Crosswalk";
-import { columnTitle, DataPicker, DataSheet, DataValue, datasetTitle, Legend, useDataLayer, type DataStart, type DataTab } from "./Data";
+import { DataPicker, DataSheet, DataValue, useDataLayer, type DataStart, type DataTab } from "./Data";
 import { ExportSheet } from "./Export";
 import { AiPanel } from "./Ai";
-import { over, type VectorLevel } from "./figure";
+import { downloadUrl, over, type VectorLevel } from "./figure";
 import { FigureSheet, type FigureSource } from "./FigureSheet";
-import { CLASS_TEXT, defaultKey, multiFigureKey, multiHover, MultiLegend, MultiValue, ResidualLegend, residualChoropleth, singleFigureKey, useMulti, type FigureKey, type ResidualMap } from "./Maps";
-import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, message, plural, withArticle } from "./format";
+import { defaultKey, Legend, multiFigureKey, multiHover, MultiLegend, MultiValue, residualChoropleth, residualFigureKey, ResidualLegend, singleFigureKey, useMulti, type FigureKey, type ResidualMap } from "./Maps";
+import { altNames, areaName, capitalise, columnTitle, count, datasetTitle, folded, level0Rows, levelLabel, message, plural, withArticle } from "./format";
 import { formatMap, readHash, sameMap, writeHash, type Col, type LevelKey, type MapKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
 import { CellCardView, ChecksPanel, Skeleton, StatusIcon, UnitCardView, summariseChecks, useCopied, type LineageItem } from "./Panels";
@@ -1147,13 +1147,6 @@ export default function App() {
     if (b[0] <= b[2]) window.setTimeout(() => fit(b), glideMs() + 20);
   }
 
-  function download(href: string) {
-    const a = document.createElement("a");
-    a.href = href;
-    a.download = "";
-    a.click();
-  }
-
   /** Draw a dataset's column (null: none), switching to its level. */
   function showLayer(key: string | null, column = "") {
     setResidual(null);
@@ -1414,13 +1407,7 @@ export default function App() {
     figureKey: (): FigureKey | null => {
       const colour = (v: string) => cssVar(v);
       if (kinds) return kindsFigureKey(kinds, colour);
-      if (residual && residualMap) {
-        return {
-          title: "Residual (SD)", kind: `Test #${residual.id}: observed minus fitted, over the residuals' standard deviation`,
-          rows: CLASS_TEXT.map((text, k) => ({ color: colour(`--div-${k + 1}`), text, n: residualMap.units[k]!.length })),
-          noData: { text: "Not in the test", n: residualMap.noData.length }, notes: [], source: "Teal: below the fit; brown: above it.",
-        };
-      }
+      if (residual && residualMap) return residualFigureKey(residual.id, residualMap, colour);
       if (multiKey) return multiDrawn ? multiFigureKey(multiDrawn, colour) : null;
       return data.drawn?.classes ? singleFigureKey(data.drawn.dataset, data.drawn.shown.column, data.drawn.classes, colour) : null;
     },
@@ -1496,9 +1483,9 @@ export default function App() {
         ? { id: "do:resid", group: "Test", label: "Remove the residual map", hint: `test #${residual.id}`, icon: <MapIcon size={15} />, run: () => mapResidual(null) }
         : { id: "do:resid", group: "Test", label: "Residual map", hint: "of the test shown, or the latest", icon: <MapIcon size={15} />, run: () => openCj({ view: "result", action: "residual" }) },
       { id: "do:rerun", group: "Test", label: "Re-run a JSON file", hint: "a specification, a list or an export", icon: <FileUp size={15} />, run: () => openCj({ view: "log", action: "rerun" }) },
-      { id: "do:log-csv", group: "Test", label: "Export the log as CSV", icon: <Download size={15} />, run: () => download(logExportUrl("csv")) },
-      { id: "do:log-md", group: "Test", label: "Export the log as Markdown", icon: <Download size={15} />, run: () => download(logExportUrl("md")) },
-      { id: "do:log-json", group: "Test", label: "Export the log as JSON", icon: <Download size={15} />, run: () => download(logExportUrl("json")) },
+      { id: "do:log-csv", group: "Test", label: "Export the log as CSV", icon: <Download size={15} />, run: () => downloadUrl(logExportUrl("csv")) },
+      { id: "do:log-md", group: "Test", label: "Export the log as Markdown", icon: <Download size={15} />, run: () => downloadUrl(logExportUrl("md")) },
+      { id: "do:log-json", group: "Test", label: "Export the log as JSON", icon: <Download size={15} />, run: () => downloadUrl(logExportUrl("json")) },
     ],
   };
   // What the palette offers (built only while it is open: a unit at every level is thousands).

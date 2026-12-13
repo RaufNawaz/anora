@@ -2,14 +2,14 @@
 // distribution at a unit, or two against each other, before a conjecture is written. Descriptive only: no p-value
 // (the server's note says why), and a planned outcome is withheld while the plan is blinded (the server refuses it;
 // the lists say so before it is picked).
-import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
 import { api, type CjUnit, type ByGroup, type Inequality, type Rates, type Neighbours, type Oaxaca, type Scale, type WardClusters, type ClusterMethod, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
-import { classify, classText } from "./Data";
-import { save as download } from "./figure";
-import { capitalise, count, csvCell, fn, formatValue, minus, termName, withKey } from "./format";
+import { classify } from "./classes";
+import { saveCsv } from "./figure";
+import { capitalise, classText, count, csvCell, fn, formatValue, fp, minus, termName, withKey } from "./format";
 import { rows } from "./browseApi";
 import { Failure, Skeleton, useRequest } from "./Panels";
 import { useWidth } from "./ResultExtras";
@@ -335,7 +335,7 @@ function Describe(props: { unit: string; vars: { key: string; label: string }[];
   const { d, busy, error, run } = useRequest<Described>(props.unit);
   // 500: the server's limit
   const load = () => run(() => api.describe(props.unit, props.vars.slice(0, 500).map((v) => v.key)));
-  const save = (r: Described) => csvFile(`summary-${r.unit}.csv`, [["key", "label", ...DESC_COLS.map(([k]) => k)].join(","),
+  const save = (r: Described) => saveCsv(`summary-${r.unit}.csv`, [["key", "label", ...DESC_COLS.map(([k]) => k)].join(","),
     ...r.rows.map((x) => [csvCell(x.key), csvCell(x.label), ...DESC_COLS.map(([k]) => (x[k] ?? "") + "")].join(","))]);
   if (!props.vars.length) return null;
   const shown = d && d.unit === props.unit ? d : null;
@@ -390,20 +390,29 @@ function CorrelogramPart(props: { unit: string; x: Pick }) {
         {busy ? "Computing…" : "Compute up to each Conley cutoff"}</button></div>
       {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && (
-        <div className="cj-table-wrap">
-          <table className="cj-table">
-            <caption className="note">{count(d.n)} {d.units}, {count(d.perms)} permutations. {d.note}{d.variance != null
-              ? ` The semivariance, half the mean squared difference between the pairs (as gstat’s variogram), rises towards the variance, ${fn(d.variance, 3)}, where the dependence runs out.` : ""}</caption>
-            <thead><tr><th scope="col">Distance (km)</th><th scope="col">Pairs</th><th scope="col">Moran’s I</th><th scope="col">Pseudo p</th><th scope="col">Semivariance</th></tr></thead>
-            <tbody>{d.rows.map((b) => (
-              <tr key={b.hi}><th scope="row">{formatValue(b.lo)}–{formatValue(b.hi)}</th><td className="num">{count(b.pairs)}</td>
-                <td className="num">{b.I == null ? "—" : minus(fn(b.I, 3))}</td><td className="num">{b.p == null ? "—" : fn(b.p, 3)}</td>
-                <td className="num">{b.gamma == null ? "—" : fn(b.gamma, 3)}</td></tr>
-            ))}</tbody>
-          </table>
-        </div>
+        <CorrelogramTable rows={d.rows} head="Moran’s I" semivariance caption={<>{count(d.n)} {d.units}, {count(d.perms)} permutations. {d.note}{d.variance != null
+          ? ` The semivariance, half the mean squared difference between the pairs (as gstat’s variogram), rises towards the variance, ${fn(d.variance, 3)}, where the dependence runs out.` : ""}</>} />
       )}
     </section>
+  );
+}
+
+/** Moran's I by distance band, a variable's (above) or a test's residuals' (ResultExtras), with each band's pairs and
+ * pseudo p; the semivariance too where the server sends it. */
+export function CorrelogramTable(props: { rows: Correlogram["rows"]; head: string; semivariance?: boolean; caption?: ReactNode }) {
+  return (
+    <div className="cj-table-wrap">
+      <table className="cj-table">
+        {props.caption && <caption className="note">{props.caption}</caption>}
+        <thead><tr><th scope="col">Distance (km)</th><th scope="col">Pairs</th><th scope="col">{props.head}</th><th scope="col">Pseudo p</th>
+          {props.semivariance && <th scope="col">Semivariance</th>}</tr></thead>
+        <tbody>{props.rows.map((b) => (
+          <tr key={b.hi}><th scope="row">{formatValue(b.lo)}–{formatValue(b.hi)}</th><td className="num">{count(b.pairs)}</td>
+            <td className="num">{fn(b.I, 3)}</td><td className="num">{fp(b.p)}</td>
+            {props.semivariance && <td className="num">{fn(b.gamma, 3)}</td>}</tr>
+        ))}</tbody>
+      </table>
+    </div>
   );
 }
 
@@ -441,7 +450,7 @@ function ByGroupPart(props: { unit: string; x: Pick; groups: { key: string; plur
             ))}</tbody>
           </table>
         </div>
-        <button type="button" className="btn btn-small" onClick={() => csvFile(`bygroup-${d.key}-${d.group}-${d.unit}.csv`,
+        <button type="button" className="btn btn-small" onClick={() => saveCsv(`bygroup-${d.key}-${d.group}-${d.unit}.csv`,
           [[d.name, "n", "mean", "sd", "min", "q25", "median", "q75", "max"].map(csvCell).join(","),
             ...d.rows.map((r) => [r.name, r.n, r.mean, r.sd ?? "", r.min, r.q25, r.median, r.q75, r.max].map((c) => csvCell(String(c))).join(","))])}>
           <Download size={14} aria-hidden="true" /> The table (CSV)</button>
@@ -481,7 +490,7 @@ function RankPart(props: { unit: string; units: string; x: string; label: string
       {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && <>
         <RankBars hi={d.hi} lo={d.lo} label={props.label} units={props.units} n={props.n} />
-        <button type="button" className="btn btn-small" onClick={() => csvFile(`rank-${props.x}-${props.unit}.csv`,
+        <button type="button" className="btn btn-small" onClick={() => saveCsv(`rank-${props.x}-${props.unit}.csv`,
           [["end", "name", props.label].map(csvCell).join(","),
             ...[...d.hi.map((b) => ["highest", b] as const), ...d.lo.map((b) => ["lowest", b] as const)]
               .map(([end, b]) => [end, b.name, String(b.value)].map(csvCell).join(","))])}>
@@ -567,7 +576,7 @@ function RatesPart(props: { unit: CjUnit; x: string; pers: { key: string; label:
     props.announce(`The ${c[3]} is drawn on the map.`);
   };
   const head = ["id", "name", "events", "population", "raw", "expected", "excess", "eb", "local", "spatial"] as const;   // rates per 1
-  const save = () => d && csvFile(`rates-${d.key}-${d.per.key}-${d.unit}.csv`,
+  const save = () => d && saveCsv(`rates-${d.key}-${d.per.key}-${d.unit}.csv`,
     [head.join(","), ...d.rows.map((r) => head.map((h) => csvCell(String(r[h]))).join(","))]);
   return (
     <section className="ex-corr" aria-labelledby="ex-rt-title">
@@ -859,7 +868,7 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undef
     props.onKinds!(wardKinds(d, u));
     props.announce(`The ${d.k} ${one}s are drawn on the map.`);
   } : undefined;
-  const save = () => csvFile(`${one}s-${d.k}-${d.unit}.csv`,
+  const save = () => saveCsv(`${one}s-${d.k}-${d.unit}.csv`,
     [`id,name,${one}`, ...d.members.map((m) => [m.id, m.name, m.cluster].map((x) => csvCell(String(x))).join(","))]);
   return (
     <div className="cj-table-wrap">
@@ -1283,7 +1292,7 @@ function Result({ d, onMap }: { d: Exploration; onMap?: () => void }) {
       <div className="ex-actions">
       {onMap && <button type="button" className="btn btn-small ex-map" onClick={onMap}>
         <MapIcon size={14} aria-hidden="true" /> {d.y ? "Compare the two on the map" : "Show on the map"}</button>}
-      {d.pairs && <button type="button" className="btn btn-small ex-csv" onClick={() => saveCsv(d)}>
+      {d.pairs && <button type="button" className="btn btn-small ex-csv" onClick={() => savePairs(d)}>
         <Download size={14} aria-hidden="true" /> Every {d.units.replace(/s$/, "")}’s pair (CSV)</button>}
       </div>
     </div>
@@ -1304,19 +1313,15 @@ function saveLisa(d: Lisa) {
     : d.stat === "geary" ? ["lag", "c", "p", "p_adj", "cluster"] as const : ["lag", "I", "p", "p_adj", "cluster"] as const;
   const head = ["id", "name", d.per ? `${d.label} per ${d.per.label} (EB standardised)` : termName(d.label, d.tf), ...(d.y ? [termName(d.y.label, d.y.tf)] : []), ...cols].map(csvCell).join(",");
   const rows = d.rows.map((r) => [r.id, r.name, r.value, ...(d.y ? [r.y ?? ""] : []), ...cols.map((c) => r[c] ?? "")].map((v) => csvCell(String(v))).join(","));
-  csvFile(`${hot(d.stat) ? "hotspots" : d.stat === "geary" ? "geary" : d.stat === "join" ? "joins" : "lisa"}-${d.key}${d.y ? `-${d.y.key}` : ""}-${d.unit}.csv`, [head, ...rows]);
+  saveCsv(`${hot(d.stat) ? "hotspots" : d.stat === "geary" ? "geary" : d.stat === "join" ? "joins" : "lisa"}-${d.key}${d.y ? `-${d.y.key}` : ""}-${d.unit}.csv`, [head, ...rows]);
 }
 
 /** Every pair of a scatter (x against y) as CSV. */
-function saveCsv(d: Exploration) {
-  csvFile(`${d.x.key}-${d.y?.key}-${d.unit}.csv`, [["id", "name", termName(d.x.label, d.x.tf), termName(d.y!.label, d.y!.tf)].map(csvCell).join(","),
+function savePairs(d: Exploration) {
+  saveCsv(`${d.x.key}-${d.y?.key}-${d.unit}.csv`, [["id", "name", termName(d.x.label, d.x.tf), termName(d.y!.label, d.y!.tf)].map(csvCell).join(","),
     ...(d.pairs ?? []).map((p) => [p.id, p.name, p.x, p.y].map((c) => csvCell(String(c))).join(","))]);
 }
 
-/** Download CSV lines (the header first, cells already escaped) as name. */
-function csvFile(name: string, lines: string[]) {
-  download(name, new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
-}
 
 // --- the charts ---------------------------------------------------------------------------------
 
