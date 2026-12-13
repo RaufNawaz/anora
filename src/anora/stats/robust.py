@@ -146,7 +146,8 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
     G = F["XtXi"]
     A = ctx.geometry[u]
     idx = [int(f) for f in d["idx"]]
-    # The level a hexagon is named by: the district for Pakistan, else the finest polygon level.
+    # The level a hexagon is named by: the district for Pakistan, else ctx.units[1], the level above the finest
+    # (the finest polygon level when hexagons are the finest unit).
     near = "district" if ctx.group_ids is None else ctx.units[1]
     dtab = ctx.tables[near]
     d_at = {v: i for i, v in enumerate(dtab.ids)}

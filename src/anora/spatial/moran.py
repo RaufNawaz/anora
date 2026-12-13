@@ -76,7 +76,10 @@ def neighbours(ctx, spec, u, idx) -> dict:
     return {"nb": nb, "w": f"{k} nearest centroids"}
 
 
-EARTH_KM = 6371.0   # haversine's radius, as GWR's distances (anora.stats.gwr)
+EARTH_KM = 6371.0   # haversine's radius, as GWR's distances (anora.stats.gwr) and spdep/mgwr, whose goldens these
+# match; the viewer ports (conley.KM, Context.km) use the IUGG mean 6371.0088 with an equirectangular
+# distance, as the viewer did. The two differ by about 1.4e-6 relatively, so a cutoff near a pair's distance can
+# fall on different sides of it in the two.
 MAX_BAND = 100   # the most neighbours a distance band may give a unit on average: past it, a few remote units set
                  # a band that links everything to hundreds of others (and permutations crawl)
 

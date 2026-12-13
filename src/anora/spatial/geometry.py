@@ -88,15 +88,6 @@ def feat_at(geoms: list[dict], lat: float, lng: float, bboxes: list | None = Non
     return -1
 
 
-def feat_at_hex(ids: list[str], lat: float, lng: float) -> int:
-    """The hexagon branch of featAt: the index of the H3 cell holding the point, or -1."""
-    if not ids:
-        return -1
-    by_id = {c: i for i, c in enumerate(ids)}
-    i = by_id.get(h3.latlng_to_cell(lat, lng, h3.get_resolution(ids[0])))
-    return -1 if i is None else i
-
-
 def _in_ring_many(x: np.ndarray, y: np.ndarray, ring: np.ndarray) -> np.ndarray:
     """in_ring for many points at once: same comparisons and arithmetic, an edge at a time."""
     c = np.zeros(x.shape[0], dtype=bool)
