@@ -3,15 +3,14 @@ import { Blend, Bot, ChartColumn, ChartScatter, Check, ClipboardList, CodeXml, D
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type Analyses, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { aiApi } from "./aiApi";
-import { ConjectureSheet, type CjStart, type View } from "./Conjecture";
+import type { CjStart, View } from "./Conjecture";
 import { kindsFigureKey, KindsLegend, type KindsMap } from "./Crosswalk";
 import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer, type DataStart, type DataTab } from "./Data";
 import { ExportSheet } from "./Export";
 import { AiPanel } from "./Ai";
 import { over, type VectorLevel } from "./figure";
 import { FigureSheet, type FigureSource } from "./FigureSheet";
-import { defaultKey, multiFigureKey, multiHover, MultiLegend, MultiValue, singleFigureKey, useMulti, type FigureKey } from "./Maps";
-import { CLASS_TEXT, ResidualLegend, residualChoropleth, type ResidualMap } from "./ResultExtras";
+import { CLASS_TEXT, defaultKey, multiFigureKey, multiHover, MultiLegend, MultiValue, ResidualLegend, residualChoropleth, singleFigureKey, useMulti, type FigureKey, type ResidualMap } from "./Maps";
 import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, plural, withArticle } from "./format";
 import { readHash, sameMap, writeHash, type Col, type LevelKey, type MapKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
@@ -29,6 +28,8 @@ import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
 
 /** The Code view, with Monaco: loaded the first time it opens, so the map's first paint does not pay for it. */
 const CodeSheet = lazy(() => import("./Code"));
+/** The conjectures sheet (Explore, Plan, Test, Figures, Paper) and its results' views: loaded the first time one opens. */
+const ConjectureSheet = lazy(() => import("./Conjecture").then((m) => ({ default: m.ConjectureSheet })));
 
 /** The browser's WebGL renderer, from a throwaway context. */
 function webglRenderer(): string {
@@ -1496,11 +1497,13 @@ export default function App() {
         onFormula={(line, unit) => { setCodeLine({ line, unit }); openSection("code"); }} />
     ),
     cj: (
-      <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce} listed={data.listed}
-        section={cjSection} views={(SECTIONS.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
-        viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")}
-        mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds}
-        onCodeFile={(path) => { setCodeFile(path); openSection("code"); }} />
+      <Suspense fallback={<div className="sheet" aria-busy="true"><p className="visually-hidden">Loading the section.</p><Skeleton rows={6} /></div>}>
+        <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce} listed={data.listed}
+          section={cjSection} views={(SECTIONS.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
+          viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")}
+          mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds}
+          onCodeFile={(path) => { setCodeFile(path); openSection("code"); }} />
+      </Suspense>
     ),
     code: (
       <Suspense fallback={<div className="sheet" aria-busy="true"><p className="visually-hidden">Loading the code view.</p><Skeleton rows={6} /></div>}>

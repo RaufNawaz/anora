@@ -18,7 +18,7 @@ import PlanView, { addToPlan } from "./Plan";
 import RoundsView from "./Rounds";
 import ExploreView from "./Explore";
 import type { Col, LevelKey } from "./hash";
-import type { ResidualMap } from "./ResultExtras";
+import type { ResidualMap } from "./Maps";
 import type { KindsMap } from "./Crosswalk";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";

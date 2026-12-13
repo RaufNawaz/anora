@@ -5,7 +5,7 @@
 // rank in quantile classes. A column whose codebook states no direction never joins a composite:
 // Anora does not guess which way is better.
 import { useEffect, useMemo, useState } from "react";
-import { api, type Codebook, type Dataset } from "./api";
+import { api, type Codebook, type Dataset, type Num, type TestId } from "./api";
 import { classify, classText, columnTitle, CLASSES, figure, type Classes } from "./Data";
 import { classKind } from "./classes";
 import type { Col, MapKey } from "./hash";
@@ -438,4 +438,68 @@ export function multiHover(m: Multi, id: string): string | null {
     return m.parts.map((p, i) => `${short(p)}${c ? ` (${THIRDS[c[i]!]})` : ""}`).join("; ");
   }
   return ok(m.scores[id]) ? `Composite ${figure(m.scores[id] as number)}` : "Composite: no data";
+}
+
+// --- the residual map ------------------------------------------------------------------------------
+
+/** The residual map the app draws (a test's, from the conjectures sheet; kept here, with the map's other
+ * modes, so the app does not load that sheet to draw it): a test's standardised residuals at its level. */
+export interface ResidualMap { id: TestId; level: number; ids: string[]; std: Num[] }
+
+/** The class bounds in residual SDs, symmetric around 0: five classes, the middle one neutral. */
+const BOUNDS = [-1.5, -0.5, 0.5, 1.5];
+export const CLASS_TEXT = ["below −1.5", "−1.5 to −0.5", "−0.5 to 0.5", "0.5 to 1.5", "above 1.5"];
+
+/** The class (0-4) of a standardised residual: symmetric, so -v falls in 4 - class(v). */
+export function residualClass(v: number): number {
+  if (v < BOUNDS[0]!) return 0;
+  if (v < BOUNDS[1]!) return 1;
+  if (v <= BOUNDS[2]!) return 2;
+  return v <= BOUNDS[3]! ? 3 : 4;
+}
+
+/** The choropleth of a residual map; units of the level outside the fit are hatched. */
+export function residualChoropleth(r: ResidualMap, allIds: Iterable<string>): Choropleth {
+  const units: string[][] = [[], [], [], [], []];
+  const fitted = new Set<string>();
+  r.ids.forEach((id, i) => {
+    const v = r.std[i];
+    if (typeof v !== "number" || !Number.isFinite(v)) return;
+    units[residualClass(v)]!.push(id);
+    fitted.add(id);
+  });
+  return { level: r.level, steps: [1, 2, 3, 4, 5], units, noData: [...allIds].filter((id) => !fitted.has(id)), palette: "div" };
+}
+
+/** The map's key for the residual map, in the data legend's place and look. */
+export function ResidualLegend(props: { id: TestId; choropleth: Choropleth; elsewhere: { levelName: string; onShow: () => void } | null; onClear: () => void }) {
+  const ch = props.choropleth;
+  return (
+    <section className="legend legend-resid" aria-labelledby="legend-title">
+      <div className="legend-head">
+        <h2 id="legend-title">Residual (SD)</h2>
+        <button type="button" className="link legend-clear" onClick={props.onClear}>Remove from the map</button>
+      </div>
+      {props.elsewhere && (
+        <p className="legend-note">Drawn at the {props.elsewhere.levelName} level.{" "}
+          <button type="button" className="link" onClick={props.elsewhere.onShow}>Show it</button></p>
+      )}
+      <p className="legend-kind">Test #{props.id}: observed minus fitted, over the residuals' standard deviation</p>
+      <ul className="legend-rows">
+        {CLASS_TEXT.map((t, k) => (
+          <li key={k}>
+            <span className="swatch" style={{ background: `var(--div-${k + 1})` }} aria-hidden="true" />
+            <span className="legend-bounds">{t}</span>
+            <span className="legend-n num">{count(ch.units[k]!.length)}</span>
+          </li>
+        ))}
+        <li>
+          <span className="swatch swatch-none" aria-hidden="true" />
+          <span className="legend-bounds">Not in the test</span>
+          <span className="legend-n num">{count(ch.noData.length)}</span>
+        </li>
+      </ul>
+      <p className="legend-source">Teal: below the fit; brown: above it.</p>
+    </section>
+  );
 }
