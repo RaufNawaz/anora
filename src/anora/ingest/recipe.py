@@ -175,6 +175,21 @@ def layer_path(project: proj.Project, key: str) -> Path:
     return project.layers_dir / f"{key}.parquet"
 
 
+def layer_values(project: proj.Project, r: Recipe, column: str, level, ids) -> pd.Series:
+    """One column of a dataset's layer over ids, the unit ids of `level` (a level number, or "hex" for every
+    hexagon), NaN where the layer has no row: what the map reads (GET /api/datasets/{key}/layer/{column},
+    anora.api's Project.layer). ValueError when a table is asked for at a level other than its own (hexagons
+    included); FileNotFoundError when the dataset has no layer."""
+    if r.kind == "table" and level != r.level:
+        raise ValueError(f"dataset {r.key} is at level {r.level}, not {level}")
+    path = layer_path(project, r.key)
+    if not path.is_file():
+        raise FileNotFoundError(f"dataset {r.key} has no layer: it is not imported or a check FAILed")
+    df = pd.read_parquet(path, columns=["unit_id", column])
+    s = pd.Series(df[column].to_numpy(), index=df["unit_id"].astype(str), name=column)
+    return s.reindex(pd.Index(list(ids), name="unit_id"))
+
+
 def source_path(project: proj.Project, recipe: Recipe) -> Path:
     """The dataset's pinned file: build/sources/datasets/<key>/<file>."""
     return project.datasets_dir / recipe.key / recipe.file

@@ -42,7 +42,7 @@ MEDIA = {"md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8
          "json": "application/json"}
 BLIND_LIMIT = 1_000_000          # a test's body is a few kB; while blinding is on, a larger one is refused
 # The second part of every path why() can refuse: any other request passes without reading plan.toml or the log.
-GUARDED = {"layers", "datasets", "explore", "lisa", "power", "paper", "analyses"}
+GUARDED = {"datasets", "explore", "lisa", "power", "paper", "analyses"}
 
 
 class Blind:
@@ -79,11 +79,8 @@ class Blind:
             return None
         msg = ("outcome blinding is on until the plan is sealed: {} is a planned outcome (the plan's blind = true; "
                "`anora plan seal` lifts it)")
-        if method == "GET" and len(parts) == 4 and parts[1] == "layers":                     # /api/layers/k/c
-            # A column named "value" is the dataset's one variable and goes by the dataset's key.
-            hit = parts[3] if parts[3] in blinded else parts[2] if parts[3] == "value" and parts[2] in blinded else None
-            return None if hit is None else msg.format(hit)
         if method == "GET" and len(parts) == 5 and parts[1] == "datasets" and parts[3] == "layer":
+            # A column named "value" is the dataset's one variable and goes by the dataset's key.
             hit = parts[4] if parts[4] in blinded else parts[2] if parts[4] == "value" and parts[2] in blinded else None
             return None if hit is None else msg.format(hit)
         # Variables named in the query: x (a list for power and oaxaca), y, per, the weight w, the counts a and b

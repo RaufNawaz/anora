@@ -103,14 +103,14 @@ def test_match_verdicts_import_and_layer(setup):
     assert d["key"] == "pop" and d["level"] == 2 and d["matches"] == {"confirmed": 1, "exact_code": 2}
     assert d["layer"] and not d["failed"] and [x["check"] for x in d["checks"]][:2] == ["rows_read", "keys"]
 
-    r = c.get("/api/layers/pop/pop?level=2")
+    r = c.get("/api/datasets/pop/layer/pop?level=2")
     assert r.status_code == 200
     assert r.json() == {u: {"XX1a": 10.0, "XX2b": 20.0, "XX2f": 30.0}.get(u) for u in L2}
     tag = r.headers["etag"]
-    assert c.get("/api/layers/pop/pop?level=2", headers={"If-None-Match": tag}).status_code == 304
-    assert c.get("/api/layers/pop/pop?level=1").status_code == 404
-    assert c.get("/api/layers/pop/label?level=2").status_code == 404
-    assert c.get("/api/layers/nope/pop?level=2").status_code == 404
+    assert c.get("/api/datasets/pop/layer/pop?level=2", headers={"If-None-Match": tag}).status_code == 304
+    assert c.get("/api/datasets/pop/layer/pop?level=1").status_code == 404
+    assert c.get("/api/datasets/pop/layer/label?level=2").status_code == 404
+    assert c.get("/api/datasets/nope/layer/pop?level=2").status_code == 404
 
     # Re-matching the dataset's own file (no upload) replays the saved verdict.
     (p.folder / "build" / "graph.json").unlink(missing_ok=True)

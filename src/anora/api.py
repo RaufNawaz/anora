@@ -271,7 +271,7 @@ class Project:
     def layer(self, key: str, column: str, level):
         """One column of a dataset's layer at `level` (a level number, or "hex"), as the map reads it
         (GET /api/datasets/{key}/layer/{column}): a Series indexed by unit id over every unit of the
-        level, NaN where a unit has no value."""
+        level, NaN where a unit has no value. ValueError for a table at another level (hexagons included)."""
         import pandas as pd
         p = self.p
         r = rc.read_recipe(p, key)
@@ -282,15 +282,8 @@ class Project:
             from anora.frame.io import FILES
             ids = [str(c) for c in pd.read_parquet(p.frame_dir / FILES["crosswalk"], columns=["h3_id"])["h3_id"]]
         else:
-            if r.kind == "table" and level != r.level:
-                raise ValueError(f"dataset {key} is at level {r.level}, not {level}")
             ids = [str(u) for u in self.units(level)["unit_id"]]
-        path = rc.layer_path(p, key)
-        if not path.is_file():
-            raise FileNotFoundError(f"dataset {key} has no layer: it is not imported or a check FAILed")
-        df = pd.read_parquet(path, columns=["unit_id", column])
-        s = pd.Series(df[column].to_numpy(), index=df["unit_id"].astype(str), name=column)
-        return s.reindex(pd.Index(ids, name="unit_id"))
+        return rc.layer_values(p, r, column, level, ids)
 
     # ---- tests -------------------------------------------------------------------------------------
 

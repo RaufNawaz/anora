@@ -151,7 +151,7 @@ def test_raster_with_weights_polygons_and_an_excel_table(setup, tmp_path):
     assert r.status_code == 200 and r.json()["layer"] and r.json()["rows"][0]["how"] == "exact_code", r.text
     assert c.get("/api/datasets/xl/layer/pop?level=2").json()["D55"] == 2.0
     assert c.get("/api/datasets/xl/layer/pop?level=1").status_code == 404        # a table has one level
-    assert c.get("/api/layers/xl/pop?level=2").json()["D00"] == 1.0              # app.py's own endpoint still works
+    assert c.get("/api/datasets/xl/layer/pop?level=hex").status_code == 404      # nor at the hexagons
 
 
 def test_a_broken_recipe_is_named_not_a_500(setup):

@@ -28,20 +28,7 @@ geometry response and saved nothing worth having):
                                      is at least as new as frame.json, otherwise run once and cached
     GET /                            web/dist when it has been built; otherwise a page saying how
 
-Datasets (a project only; anora.ingest):
-
-    GET  /api/datasets                   every recipe with its match counts and its checks
-    GET  /api/layers/{key}/{column}?level=N
-                                         {unit_id: value or null} for every unit at the level
-    POST /api/datasets?filename=NAME     the raw file as the body: stored as
-                                         build/sources/uploads/<sha256>.<ext>; returns a preview
-                                         (columns, first 20 rows, row count, format, a proposed key)
-    POST /api/datasets/{key}/match       (ingest_routes) a table import: /add with kind "table"
-    PUT  /api/datasets/{key}/verdicts    {verdicts: [{source_key, source_parent, unit_id or null}]}: one
-                                         person's verdict per row, saved in matches/<key>.tsv
-    PUT  /api/datasets/{key}/names       {title, labels: {column: label}} (either left out: unchanged; "" clears):
-                                         written into the recipe; the dataset as GET /api/datasets lists it
-    POST /api/datasets/{key}/import      replays the recipe with the saved verdicts; the checks
+Datasets and crosswalks (a project only; anora.ingest) are anora.server.ingest_routes and crosswalk_routes.
 
 Conjectures (a project only; anora.analysis, the viewer's "Test a conjecture"):
 
@@ -98,18 +85,16 @@ import threading
 import webbrowser
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from functools import partial
+from functools import cached_property, partial
 from pathlib import Path
 from typing import Annotated, Any
 
 import numpy as np
-import pandas as pd
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from anora import graph
 from anora import project as anora_project
 from anora.frame.checks import read_checks, run_checks
 from anora.frame.display import (  # noqa: F401 - re-exported for callers and tests
@@ -134,7 +119,7 @@ from anora.server.crosswalk_routes import add_crosswalk_routes
 from anora.server.explore_routes import add_explore_routes
 from anora.server.export_routes import add_export_routes
 from anora.server.formula_routes import add_formula_routes
-from anora.server.ingest_routes import add_ingest_routes, project_or_404
+from anora.server.ingest_routes import add_ingest_routes
 from anora.server.paper_routes import add_paper_routes
 from anora.server.plan_routes import add_plan_routes
 from anora.server.review_routes import add_review_routes
@@ -314,6 +299,11 @@ class FrameIndex:
                 if pid is not None:
                     self.cell_counts[(0, pid)] = self.cell_counts.get((0, pid), 0) + n
 
+    @cached_property
+    def hex_ids(self) -> list[str]:
+        """Every hexagon's H3 id, in the grid's order (a dataset's layer at level "hex")."""
+        return [str(c) for c in self.frame.crosswalk["h3_id"]]
+
     def level_name(self, level: int) -> str | None:
         """The level's name from the frame ("district"), or None."""
         return self.frame.level_names.get(level)
@@ -478,106 +468,6 @@ def checks_from_file(checks_path: Path | None, frame_dir: Path) -> tuple[list[di
         return read_checks(checks_path), None
     except (OSError, UnicodeDecodeError, ValueError) as e:
         return None, f"{checks_path.name} could not be read ({e})"
-
-
-def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> None:
-    """The /api/datasets and /api/layers endpoints (see the module's docstring). Writes are made one
-    at a time; errors in what was asked are 400 or 404 with the reason, never a traceback."""
-    from anora.ingest import recipe as rc
-    from anora.ingest.table import IngestError
-
-    # Recipes, matches/<key>.tsv and layers are read, changed and rewritten: one writer at a time, the same lock
-    # as ingest_routes' and the library's own (project.WRITE).
-    write_lock = anora_project.WRITE
-
-    need_project = partial(project_or_404, proj)
-
-    def need_dataset(key: str):
-        """The dataset's recipe, or 404 naming why it cannot be read."""
-        try:
-            return rc.read_recipe(need_project(), key)
-        except IngestError as e:
-            raise HTTPException(404, detail=str(e)) from None
-
-    def answered(fn, *args, **kwargs):
-        """fn(...), a project error turned into 400 with its message."""
-        try:
-            return fn(*args, **kwargs)
-        except anora_project.ProjectError as e:          # IngestError is one
-            raise HTTPException(400, detail=str(e)) from None
-
-    def guarded(fn, *args, **kwargs):
-        """answered(fn, ...) under the write lock."""
-        with write_lock:
-            return answered(fn, *args, **kwargs)
-
-    def table(res) -> dict:
-        """An import's result as the page's match table shows it."""
-        return {"key": res.recipe.key, "rows": res.rows, "unresolved": len(res.unresolved), "checks": res.checks,
-                "failed": res.failed, "layer": res.layer is not None, "left_out": res.left_out,
-                "dropped": res.dropped}
-
-    @app.get("/api/datasets")
-    def datasets(request: Request):
-        """Every recipe with its match counts and checks."""
-        p = need_project()
-        # Not under the write lock, which an import holds for minutes: recipes and matches are written atomically.
-        listed = answered(lambda: [rc.describe(p, k) for k in rc.list_keys(p)])      # a broken recipe: 400 naming it
-        return tagged_response(request, json_tagged(listed),
-                               "application/json")
-
-    @app.get("/api/layers/{key}/{column}")
-    def layer(key: str, column: str, level: int, request: Request):
-        """{unit_id: value or null} for one imported column, over every unit at its level."""
-        r = need_dataset(key)
-        if level != r.level:
-            raise HTTPException(404, detail=f"dataset {key} is at level {r.level}, not {level}")
-        if column not in r.column_names:
-            raise HTTPException(404, detail=f"dataset {key} has no column {column!r}; it has "
-                                            f"{', '.join(r.column_names)}")
-        path = rc.layer_path(proj, key)
-        if not path.is_file():
-            raise HTTPException(404, detail=f"dataset {key} has no layer: it is not imported or a check FAILed")
-        df = pd.read_parquet(path, columns=["unit_id", column])
-        have = {str(u): _f(v) for u, v in zip(df["unit_id"], df[column], strict=True)}
-        return tagged_response(request, json_tagged({u["unit_id"]: have.get(u["unit_id"])
-                                                     for u in index.by_level.get(level, [])}), "application/json")
-
-    @app.put("/api/datasets/{key}/verdicts")
-    def verdicts(key: str, body: Annotated[dict, Body()]):
-        """Save a person's verdicts (confirm a unit, or null to reject); the rows and how many are left."""
-        p = need_project()
-        need_dataset(key)
-        items = body.get("verdicts")
-        if not isinstance(items, list) or not all(isinstance(v, dict) and "source_key" in v and "unit_id" in v
-                                                  for v in items):
-            raise HTTPException(400, detail="verdicts must be a list of {source_key, source_parent, unit_id} "
-                                            "(unit_id null rejects the key)")
-        _, left = guarded(rc.set_verdicts, p, key, [
-            (str(v["source_key"]), None if v["unit_id"] is None else str(v["unit_id"]),
-             None if v.get("source_parent") is None else str(v["source_parent"])) for v in items])
-        return JSONResponse(jsonable_encoder({"rows": list(rc.read_matches(p, key).values()), "unresolved": left}))
-
-    @app.put("/api/datasets/{key}/names")
-    def names(key: str, body: Annotated[dict, Body()]):
-        """Set the dataset's title and its columns' labels; the dataset as the list shows it."""
-        p = need_project()
-        need_dataset(key)
-        title, labels = body.get("title"), body.get("labels")
-        if not (title is None or isinstance(title, str)) or not (labels is None or isinstance(labels, dict) and all(
-                isinstance(v, str) for v in labels.values())):
-            raise HTTPException(400, detail="title must be text, and labels {column: text}")
-        guarded(rc.set_names, p, key, title=title, labels=labels)
-        return JSONResponse(jsonable_encoder(rc.describe(p, key)))
-
-    @app.post("/api/datasets/{key}/import")
-    def import_(key: str):
-        """Replay the recipe with the saved verdicts; the match table and checks."""
-        need_dataset(key)
-        res = guarded(rc.replay, proj, key)
-        if res.layer is not None:        # tell `anora rebuild` this step is up to date
-            graph.note_built(proj, f"dataset:{key}")
-        return JSONResponse(jsonable_encoder(table(res)))
 
 
 CODE_SUFFIX = {"stata": "do", "r": "R", "python": "py"}
@@ -945,7 +835,6 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
                                "application/json")
 
     # Serving a frame folder, the project-only modules get None (export and paper get the folder) and 404.
-    add_dataset_routes(app, proj, index, json_tagged)
     add_ingest_routes(app, proj, index, max_body)
     stops.extend(add_analysis_routes(app, proj, index, json_tagged))
     stops.extend(add_more_analysis_routes(app, proj.folder if proj is not None else None))
