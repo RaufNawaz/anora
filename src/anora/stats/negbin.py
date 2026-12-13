@@ -7,11 +7,10 @@ half the chi2(1) tail because alpha cannot be negative (Stata's "chibar2(01)").
 from __future__ import annotations
 
 import numpy as np
-from scipy.optimize import minimize
 from scipy.special import digamma, gammaln, polygamma
 from scipy.stats import chi2
 
-from anora.stats.mle import score_sandwich
+from anora.stats.mle import newton, score_sandwich
 
 
 def _ll_scores(theta, X, y, off, hessian=False):
@@ -56,40 +55,7 @@ def fit_nb2(X, y, b_poisson, off=None, cl=None) -> dict:
     a0 = float(((y - mu0) ** 2 - y).sum() / (mu0 ** 2).sum())   # the moment estimate of alpha, as a start
     t = np.r_[start, np.log(max(a0, 0.05))]
     lo = np.log(ALPHA_MIN) - 2
-    converged = False
-    for _ in range(200):
-        ll, S, H = _ll_scores(t, X, y, off, hessian=True)
-        g = S.sum(axis=0)
-        try:
-            step = np.linalg.solve(-H, g)
-        except np.linalg.LinAlgError:
-            break
-        if not np.all(np.isfinite(step)) or g @ step <= 0:
-            break                                     # not an ascent direction: hand over to BFGS
-        lam = 1.0
-        while lam > 1e-8:
-            tn = t + lam * step
-            if tn[-1] >= lo and _ll_scores(tn, X, y, off)[0] >= ll - 1e-12 * abs(ll):
-                break
-            lam /= 2
-        else:
-            break
-        t = tn
-        if lam == 1.0 and np.abs(step).max() < 1e-10 * (1 + np.abs(t).max()):   # a full step, not a halved one
-            converged = True
-            break
-
-    def scores_ok(u):
-        """True when the log-likelihood at u is finite and the scores sum to about 0."""
-        v, s = _ll_scores(u, X, y, off)
-        return np.isfinite(v) and np.abs(s.sum(axis=0)).max() <= 1e-4 * max(1.0, np.abs(s).sum() / n)
-
-    if not converged or not scores_ok(t):
-        def f(u):
-            """The negative log-likelihood and its gradient at u, for the BFGS fallback."""
-            v, s = _ll_scores(u, X, y, off)
-            return -v, -s.sum(axis=0)
-        t = minimize(f, t, jac=True, method="BFGS", options={"gtol": 1e-10, "maxiter": 2000}).x
+    t = newton(lambda u, hessian=False: _ll_scores(u, X, y, off, hessian), t, lambda u: u[-1] >= lo, 200, 2000)
     ll, S, H = _ll_scores(t, X, y, off, hessian=True)
     if not np.isfinite(ll) or np.abs(S.sum(axis=0)).max() > 1e-4 * max(1.0, np.abs(S).sum() / n):
         if t[-1] <= lo + 1:
