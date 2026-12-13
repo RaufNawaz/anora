@@ -270,9 +270,9 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
             raise HTTPException(404, detail=f"no dataset {key!r}: give sha256 and filename of an upload")
         sheet = body.get("sheet")
         try:
-            if not isinstance(body.get("columns"), list | None):
-                raise TypeError("columns as a list")
             if kind == "table":
+                if not isinstance(body.get("columns"), list | None):
+                    raise TypeError("columns as a list")
                 job = partial(rc.add_dataset, p, path, key=key, level=int(body["level"]),
                               key_column=str(body["key_column"]), by=str(body.get("by", "name")),
                               parent_column=str(body.get("parent_column") or ""), columns=body.get("columns"),

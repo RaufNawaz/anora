@@ -170,7 +170,8 @@ def test_an_error_inside_an_import_is_not_reported_as_the_requests(setup, monkey
     body = {"kind": "points", "sha256": sha, "filename": "pts.csv", "lat": "lat", "lon": "lon"}
     r = c.post("/api/datasets/pts/add", headers=W, json={**body, "max_outside": "many"})       # the request's: 400
     assert r.status_code == 400 and "a points import needs" in r.json()["detail"]
-    assert c.post("/api/datasets/pts/add", headers=W, json={**body, "columns": 5}).status_code == 400
+    assert c.post("/api/datasets/pts/match", headers=W, json={"sha256": sha, "filename": "pts.csv", "level": 2,
+                                                              "key_column": "id", "columns": 5}).status_code == 400
 
     def broken(*a, **k):
         raise KeyError("an internal bug")
