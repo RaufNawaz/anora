@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from anora.stats.mle import full_rank
+from anora.stats.mle import full_rank, lstsq
 
 PERM_B = 9999
 MAX_WORK = 200_000_000                                 # n * B: about a minute at the most
@@ -38,10 +38,11 @@ def freedman_lane(X, y, j: int, B: int = PERM_B, seed: int = 1, vc: str = "class
         raise ValueError("the columns are collinear, so the coefficient is not identified")
     if n - k < 1:
         raise ValueError("no residual degrees of freedom")
-    A = np.linalg.solve(X.T @ X, X.T)                 # k x n: b = A y
+    XtXi = np.linalg.inv(X.T @ X)
+    A = XtXi @ X.T                                     # k x n: b = A y
     a = A[j]
     Z = np.delete(X, j, axis=1)
-    fit_r = Z @ np.linalg.lstsq(Z, y, rcond=None)[0]           # the model without column j
+    fit_r = Z @ lstsq(Z, y)           # the model without column j
     e_r = y - fit_r
     if vc == "cluster":
         _, g = np.unique(np.asarray(cl), return_inverse=True)
@@ -53,7 +54,7 @@ def freedman_lane(X, y, j: int, B: int = PERM_B, seed: int = 1, vc: str = "class
         factor = G / (G - 1) * (n - 1) / (n - k)
     elif vc not in ("classical", "hc1"):
         raise ValueError(f"no covariance {vc!r}")
-    XtXi_jj = float(np.linalg.inv(X.T @ X)[j, j])
+    XtXi_jj = float(XtXi[j, j])
 
     def t_of(Y):                                       # Y: m x n outcomes -> m t-statistics of column j
         """Each row of Y's t-statistic of column j, with the test's kind of standard error."""

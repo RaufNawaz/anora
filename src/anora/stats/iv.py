@@ -18,7 +18,7 @@ from scipy.stats import chi2
 from scipy.stats import f as fdist
 from scipy.stats import t as tdist
 
-from anora.stats.mle import full_rank
+from anora.stats.mle import full_rank, resid
 
 
 def _vcov(A, Xh, u, n, k, cl, se):
@@ -48,8 +48,8 @@ def _ols(y, X, cl, se):
 def _ar(y, xe, Z, m, cl, se):
     """The Anderson-Rubin test of b = 0 and, with one instrument (the last column of Z), its 95% set; F with the
     reduced form's degrees of freedom (n - columns of Z, or G - 1)."""
-    _, Vr, _, df = _ols(y, Z, cl, se)
-    pr = np.linalg.lstsq(Z, y, rcond=None)[0][-m:]
+    br, Vr, _, df = _ols(y, Z, cl, se)
+    pr = br[-m:]
     try:
         stat = float(pr @ np.linalg.solve(Vr[-m:, -m:], pr)) / m
     except np.linalg.LinAlgError:
@@ -132,7 +132,7 @@ def fit_2sls(y, X, endo: int, Zx, cl=None, se: str = "robust") -> dict:
     He = float(bc[-1] ** 2 / Vc[-1, -1])
     sargan = None
     if m > 1:
-        e = u - Z @ np.linalg.lstsq(Z, u, rcond=None)[0]
+        e = resid(Z, u)
         r2 = 1 - float(e @ e) / float((u - u.mean()) @ (u - u.mean()))
         stat = n * r2
         sargan = {"stat": stat, "df": m - 1, "p": float(chi2.sf(stat, m - 1))}

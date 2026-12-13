@@ -65,7 +65,7 @@ from anora.stats.hurdle import fit_truncated_poisson
 from anora.stats.iv import fit_2sls
 from anora.stats.jackknife import jackknife, jackknife_poisson
 from anora.stats.logit import fit_cloglog, fit_logit, fit_probit
-from anora.stats.mle import full_rank, lstsq, xtx_pinv
+from anora.stats.mle import full_rank, lstsq, resid, xtx_pinv
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
 from anora.stats.ordered import brant, fit_ordered
@@ -152,7 +152,7 @@ def lm_of(ctx: Context, e: dict) -> dict:
     exact = None
     if d["n"] <= ML_MAX:
         try:
-            exact = moran_exact(y - X @ np.linalg.lstsq(X, y, rcond=None)[0], X, nbw["nb"])
+            exact = moran_exact(resid(X, y), X, nbw["nb"])
         except ValueError as err:
             exact = {"error": str(err)}
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "k": d["k"], "w": nbw["w"],
@@ -326,7 +326,7 @@ def lag_of(ctx: Context, e: dict, method: str = "gm") -> dict:
         sac = {"error": str(x)}
     fit = {}
     if ml:                                             # log likelihoods and AIC counting rho or lambda (spreg's ML_Error leaves lambda out)
-        eo = yv - X @ np.linalg.lstsq(X, yv, rcond=None)[0]
+        eo = resid(X, yv)
         n = d["n"]
         # OLS's Gaussian log likelihood at the ML variance e'e / n, so it compares with the ML fits'
         ll_ols = float(-n / 2 * (np.log(2 * np.pi) + np.log(float(eo @ eo) / n) + 1))
@@ -414,7 +414,7 @@ def dominance_of(ctx: Context, e: dict) -> dict:
     # the terms (columns 1..p) share R²; the constant and FE dummies are the base every subset keeps
     r = lmg(d["y"], X[:, 1:p + 1], np.delete(X, np.s_[1:p + 1], axis=1))
     y = np.asarray(d["y"], dtype=np.float64)
-    b = np.linalg.lstsq(X, y, rcond=None)[0]
+    b = lstsq(X, y)
     sy = float(y.std(ddof=1))
     beta = [float(b[j] * X[:, j].std(ddof=1) / sy) if sy > 0 else None for j in range(1, p + 1)]   # regress, beta
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "fe": bool(d.get("nFe")), "r2_base": r["r2_base"],
@@ -441,7 +441,7 @@ def gwr_of(ctx: Context, e: dict) -> dict:
     idx = [int(i) for i in d["idx"]]
     r = gwr(y, X, [cen[i][0] for i in idx], [cen[i][1] for i in idx])
     n, k = X.shape
-    e_ols = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+    e_ols = resid(X, y)
     llf = -n / 2 * (1 + math.log(2 * math.pi) + math.log(float(e_ols @ e_ols) / n))   # for the OLS AICc, mgwr's form
     B = np.asarray(r["beta"])
     t = ctx.tables[s["unit"]]
@@ -464,7 +464,7 @@ def quantile_of(ctx: Context, e: dict, q: float = 0.5) -> dict:
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     y = np.asarray(d["y"], dtype=np.float64)
     r = rq(y, X, q)
-    ols = np.linalg.lstsq(X, y, rcond=None)[0]
+    ols = lstsq(X, y)
     c = float(t_dist.ppf(0.975, r["df"]))
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
     return {"id": e["id"], "unit": s["unit"], "n": d["n"], "q": q, "df": r["df"], "fe": bool(d.get("nFe")),
@@ -595,7 +595,7 @@ def mixed_of(ctx: Context, e: dict, group: str, method: str | None = None, vc: s
         r, b0 = {**r, "ll_ols": r["ll_logit"], "sd_e": None}, r["b_logit"]
     else:
         r = fit_mixed(yk, Xk, gk, reml=method == "reml", robust=vc == "robust")
-        b0 = np.linalg.lstsq(Xk, yk, rcond=None)[0].tolist()
+        b0 = lstsq(Xk, yk).tolist()
         if x is not None:                              # the slope may fail (fewer than 3 groups) while the intercept fits
             try:
                 rs = fit_mixed_slope(yk, Xk, 1 + x, gk, reml=method == "reml")
@@ -816,7 +816,7 @@ def avplot_of(ctx: Context, e: dict, x: int = 0) -> dict:
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
     y = np.asarray(d["y"], dtype=np.float64)
     others = np.delete(X, 1 + x, axis=1)
-    part = lambda v: v - others @ np.linalg.lstsq(others, v, rcond=None)[0]
+    part = lambda v: resid(others, v)
     xr, yr = part(X[:, 1 + x]), part(y)
     b = float(xr @ yr / (xr @ xr))
     t = ctx.tables[s["unit"]]

@@ -13,14 +13,14 @@ import math
 
 import numpy as np
 
-from anora.stats.mle import lstsq
+from anora.stats.mle import lstsq, resid
 
 RMAX_FACTOR = 1.3
 
 
 def _r2(y, X):
     """The R² of y regressed on X, and the residuals."""
-    r = y - X @ lstsq(X, y)
+    r = resid(X, y)
     return 1 - float(r @ r) / float(((y - y.mean()) ** 2).sum()), r
 
 
@@ -40,7 +40,7 @@ def oster(y, x, W, M=None, rmax: float | None = None) -> dict:
     base = np.ones((n, 1)) if M is None or np.size(M) == 0 else np.column_stack([np.ones(n), M])
     Z = np.column_stack([y, x, W])
     before = ((Z - Z.mean(axis=0)) ** 2).sum(axis=0)
-    Z = Z - base @ lstsq(base, Z)
+    Z = resid(base, Z)
     left = (Z ** 2).sum(axis=0) > 1e-12 * np.maximum(before, 1e-300)   # relative: any scale of units
     if not (left[0] and left[1]):
         raise ValueError("the outcome or the variable does not vary once the fixed effects are taken out")

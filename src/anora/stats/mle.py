@@ -31,6 +31,11 @@ def lstsq(X, y):
     return (np.linalg.lstsq(X / m, y, rcond=None)[0].T / m).T
 
 
+def resid(X, v):
+    """The residuals of v (a vector or n x p) regressed on X, by lstsq."""
+    return v - X @ lstsq(X, v)
+
+
 def xtx_pinv(X):
     """The pseudo-inverse of X'X, taken on X's columns scaled to unit length (as lstsq) and mapped back."""
     X = np.asarray(X, dtype=np.float64)

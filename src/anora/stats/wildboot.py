@@ -14,7 +14,7 @@ import itertools
 
 import numpy as np
 
-from anora.stats.mle import lstsq, xtx_pinv
+from anora.stats.mle import lstsq, resid, xtx_pinv
 
 MAX_ENUM = 2**16
 CHUNK = 2000                                           # draws at a time: bounds the G x draws temporaries
@@ -96,7 +96,7 @@ def wild_cluster_ci(X, y, cl, j: int, B: int = 9999, seed: int = 1, level: float
 
     def resid_r(v):
         """The residuals of v regressed on every column but j."""
-        return v - Xr @ lstsq(Xr, v)
+        return resid(Xr, v)
     uy, ux = resid_r(y), resid_r(X[:, j])              # u(b0) = uy - b0 ux; fit(b0) = (y - uy) + b0 ux
     # y*(b0) = A + b0 Bm: A = (y - uy) + uy v_g, Bm = ux (1 - v_g)
     parts = [(na, nb_, (SA * SA).sum(axis=0), (SA * SB).sum(axis=0), (SB * SB).sum(axis=0))
