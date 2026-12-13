@@ -65,7 +65,7 @@ from anora.stats.hurdle import fit_truncated_poisson
 from anora.stats.iv import fit_2sls
 from anora.stats.jackknife import jackknife, jackknife_poisson
 from anora.stats.logit import fit_cloglog, fit_logit, fit_probit
-from anora.stats.mle import full_rank, lstsq, resid, xtx_pinv
+from anora.stats.mle import cluster_meat, full_rank, lstsq, resid, xtx_pinv
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
 from anora.stats.ordered import brant, fit_ordered
@@ -1973,17 +1973,13 @@ def compare_of(ctx: Context, e: dict, other: dict, x: int = 0, std: float = 0.1)
     same = s.get("se") == o.get("se") and cluster_of(s.get("se")) is not None
     if same:                                           # the groups' own ids: cj_data's codes are per sample
         of = ctx.group_of(cluster_of(s["se"]), s["unit"])
-        _, gi = np.unique(np.asarray([str(of[u]) for u in units]), return_inverse=True)
+        labels = [str(of[u]) for u in units]
     else:
-        gi = np.arange(len(units))
-    G = int(gi.max()) + 1
-    if G < 2:
-        raise ValueError("one cluster: the two fits' joint covariance needs at least two")
-    Sg = np.zeros((G, ka + kb))
-    np.add.at(Sg, gi, S)
+        labels = np.arange(len(units))
+    M, G = cluster_meat(S, labels)
     Binv = np.zeros((ka + kb, ka + kb))
     Binv[:ka, :ka], Binv[ka:, ka:] = np.linalg.inv(Ba), np.linalg.inv(Bb)
-    V = Binv @ (Sg.T @ Sg) @ Binv * G / (G - 1)        # suest's sandwich with the G / (G - 1) small-sample factor
+    V = Binv @ M @ Binv * G / (G - 1)                  # suest's sandwich with the G / (G - 1) small-sample factor
     c = np.zeros(ka + kb)
     c[ja], c[ka + jb] = 1.0, -1.0
     diff, se = float(ba[ja] - bb[jb]), float(np.sqrt(max(c @ V @ c, 0.0)))

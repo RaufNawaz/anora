@@ -97,6 +97,18 @@ def fit_ml(f, t):
     return t, -v, -gr, H
 
 
+def cluster_meat(S, cl):
+    """sum over clusters g of s_g s_g', s_g the sum of S's rows (each unit's scores, n x k) in cluster g, and G.
+    ValueError for one cluster, where the G / (G - 1) every clustered covariance takes is undefined."""
+    _, gi = np.unique(np.asarray(cl), return_inverse=True)
+    G = int(gi.max()) + 1
+    if G < 2:
+        raise ValueError("one cluster: a clustered covariance needs at least two")
+    Sg = np.zeros((G, S.shape[1]))
+    np.add.at(Sg, gi, S)
+    return Sg.T @ Sg, G
+
+
 def score_sandwich(H, S, cl=None, robust: bool = True):
     """The covariance from log L's Hessian H (or minus the information) and each unit's scores S (n x k): the sandwich
     robust, times n / (n - 1), or clustered by cl, times G / (G - 1), as Stata's vce(robust) and vce(cluster); with
@@ -113,10 +125,5 @@ def score_sandwich(H, S, cl=None, robust: bool = True):
     n = len(S)
     if cl is None:
         return Hi @ (S.T @ S) @ Hi * n / (n - 1) if robust else Hi
-    _, gi = np.unique(np.asarray(cl), return_inverse=True)
-    G = int(gi.max()) + 1
-    if G < 2:
-        raise ValueError("one cluster: a clustered covariance needs at least two")
-    Sg = np.zeros((G, S.shape[1]))
-    np.add.at(Sg, gi, S)
-    return Hi @ (Sg.T @ Sg) @ Hi * G / (G - 1)
+    M, G = cluster_meat(S, cl)
+    return Hi @ M @ Hi * G / (G - 1)
