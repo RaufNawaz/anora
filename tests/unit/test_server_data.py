@@ -172,6 +172,33 @@ def test_matching_a_workbook_again_keeps_its_sheet_and_verdicts(setup, tmp_path)
                                                                                "Typo Name": "confirmed"}
 
 
+def test_the_list_answers_while_an_import_holds_the_write_lock(setup):
+    """An import holds project.WRITE for minutes; GET /api/datasets reads the atomically written files without it."""
+    import threading
+
+    from anora import project as proj
+    _, c = setup
+    held, done = threading.Event(), threading.Event()
+
+    def hold():
+        with proj.WRITE:
+            held.set()
+            done.wait(30)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    try:
+        held.wait(10)
+        got = []
+        reader = threading.Thread(target=lambda: got.append(c.get("/api/datasets")))
+        reader.start()
+        reader.join(10)
+        assert got and got[0].status_code == 200 and got[0].json() == []
+    finally:
+        done.set()
+        holder.join()
+
+
 def test_a_frame_folder_has_no_datasets(frame_dir, tmp_path):
     with TestClient(create_app(frame_dir, web_dist=tmp_path), base_url=BASE) as c:
         assert c.get("/api/datasets").status_code == 404

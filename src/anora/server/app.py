@@ -499,13 +499,17 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
         except IngestError as e:
             raise HTTPException(404, detail=str(e)) from None
 
+    def answered(fn, *args, **kwargs):
+        """fn(...), a project error turned into 400 with its message."""
+        try:
+            return fn(*args, **kwargs)
+        except anora_project.ProjectError as e:          # IngestError is one
+            raise HTTPException(400, detail=str(e)) from None
+
     def guarded(fn, *args, **kwargs):
-        """fn(...) under the write lock, a project error turned into 400 with its message."""
+        """answered(fn, ...) under the write lock."""
         with write_lock:
-            try:
-                return fn(*args, **kwargs)
-            except anora_project.ProjectError as e:          # IngestError is one
-                raise HTTPException(400, detail=str(e)) from None
+            return answered(fn, *args, **kwargs)
 
     def table(res) -> dict:
         """An import's result as the page's match table shows it."""
@@ -517,7 +521,8 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
     def datasets(request: Request):
         """Every recipe with its match counts and checks."""
         p = need_project()
-        listed = guarded(lambda: [rc.describe(p, k) for k in rc.list_keys(p)])      # a broken recipe: 400 naming it
+        # Not under the write lock, which an import holds for minutes: recipes and matches are written atomically.
+        listed = answered(lambda: [rc.describe(p, k) for k in rc.list_keys(p)])      # a broken recipe: 400 naming it
         return tagged_response(request, json_tagged(listed),
                                "application/json")
 
@@ -706,8 +711,8 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         return JSONResponse(jsonable_encoder(jb._plain(j)))
 
     def stats_of(*paths) -> tuple:
-        """(name, size, mtime) of each file that exists: what a cached answer was made from."""
-        return tuple((p.name, s.st_size, s.st_mtime_ns) for p in paths if p.is_file() and (s := p.stat()))
+        """(name, size, mtime, inode) of each file that exists: what a cached answer was made from."""
+        return tuple((p.name, s.st_size, s.st_mtime_ns, s.st_ino) for p in paths if p.is_file() and (s := p.stat()))
 
     listed: list = [None]        # GET /api/analyses: (what it was made from, its tagged body)
 

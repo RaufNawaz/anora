@@ -51,7 +51,7 @@ class Blind:
     def __init__(self, app, root: Path):
         """Wrap the ASGI app for the project at root."""
         self.app, self.root = app, root
-        self._seen = None        # (plan.toml's and the log's mtime and size, the outcomes the plan blinds then)
+        self._seen = None        # (plan.toml's and the log's mtime, size and inode, the outcomes the plan blinds then)
 
     def blinded(self) -> set:
         """pr.state(root)["blinded"], reading plan.toml and the log again only when one of them changed."""
@@ -61,7 +61,7 @@ class Blind:
             return set()                                   # no plan, nothing blinded
         log = self.root / LOG
         ls = log.stat() if log.is_file() else None
-        key = (ps.st_mtime_ns, ps.st_size, ls and (ls.st_mtime_ns, ls.st_size))
+        key = (ps.st_mtime_ns, ps.st_size, ps.st_ino, ls and (ls.st_mtime_ns, ls.st_size, ls.st_ino))
         if self._seen is None or self._seen[0] != key:
             plan = pr.read_plan(self.root)
             # As pr.state: the planned outcomes while blind = true, until the seal (the log's seal line).
