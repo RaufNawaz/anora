@@ -62,6 +62,8 @@ def _same(got, want, path, pkey=False):
         assert len(got) == len(want), f"{path}: length {len(got)} != {len(want)}"
         for i, (g, w) in enumerate(zip(got, want)):
             _same(g, w, f"{path}[{i}]", pkey)
+    elif want is None and path.endswith(".fit") and isinstance(got, dict):
+        pass  # deliberate: the viewer cannot refit without the base fixed-effect group; refit makes another the base
     elif want is None or isinstance(want, (bool, str)):
         assert got == want and type(got) is type(want), f"{path}: {got!r} != {want!r}"
     elif pkey:  # jStat underflows to 0 where scipy does not: JSON then holds the integer 0

@@ -72,6 +72,10 @@ def refit(ctx: Context, d: dict, keep, pois: bool, cls: bool):
         # A fixed-effect dummy whose group was dropped entirely is all zero: leave it out.
         if j < n_named or bool(np.any(col != 0)):
             X.append(col)
+    # The base group dropped entirely: the dummies left sum to 1, as the constant does, so one becomes the base
+    # (anora.analysis.more._live_fe's rule).
+    if len(X) > n_named and np.isclose(np.sum(X[n_named:], axis=0), 1).all():
+        del X[n_named]
     y = _f64(d["y"])[ixa]
     off = _f64(d["off"])[ixa] if d.get("off") is not None else None
     cl = np.asarray(d["cl"])[ixa].astype(np.int32) if d.get("cl") is not None else None
