@@ -25,6 +25,9 @@ from anora.stats.rng import mulberry32
 
 MAX_PASSES = 16  # the most neighbour-smoothing passes the placebo tries (the viewer's cap)
 BWS = [25, 50, 100, 150, 250, 400, 600]  # Gaussian-kernel bandwidths in km, the viewer's grid
+# The most sample units for the kernel family: its dense n x n matrices (several at once, each draw O(n²)) would
+# take gigabytes and minutes beyond it (the viewer has no cap; its levels below the hexagons are smaller).
+KERNEL_MAX = 3000
 
 
 def _f64(c) -> np.ndarray:
@@ -336,7 +339,7 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
     """One entry per explanatory variable: {passes, bw, Ix, Inoise, R, pN, pK, p, capped}.
 
     After Kelly (2019): each explanatory variable in turn is replaced by spatially smooth noise
-    matched to its Moran's I (neighbour passes; and, except for hexagons, a Gaussian kernel), the
+    matched to its Moran's I (neighbour passes; and, except for hexagons or over KERNEL_MAX units, a Gaussian kernel), the
     regression refitted, and p = (1 + #{|t*| >= |t|}) / (1 + R), the larger of the two families.
     """
     # Noise is drawn and smoothed over every unit at level u (allnb), then read off at the sample (nb).
@@ -387,9 +390,10 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
                 z = smooth(z)
             curve[s] += moran_i(z[idx]) / 12
 
-    # Kernel family (not for hexagons): the kernel matrix for one bandwidth, row-normalised.
-    kernel_ok = u != "hex"
+    # Kernel family (not for hexagons, nor over KERNEL_MAX units): the kernel matrix for one bandwidth,
+    # row-normalised.
     n = d["n"]
+    kernel_ok = u != "hex" and n <= KERNEL_MAX
     km = ctx.km
     if kernel_ok:
         cen = ctx.geometry[u].centroids

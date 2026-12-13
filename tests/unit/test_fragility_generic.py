@@ -79,6 +79,18 @@ def test_viewer_rule_without_lahore_drops_nothing(project):
     assert _frag(ctx)["lahore"] is None
 
 
+def test_placebo_kernel_family_capped(project, monkeypatch):
+    """Over KERNEL_MAX sample units the placebo leaves out the Gaussian-kernel family (its n x n matrices), as for
+    hexagons: bw and pK None, p the neighbour family's."""
+    from anora.stats import robust
+    ctx = project_context_for(project[0])
+    got = run_spec(ctx, sp.spec(), sp.FINE_KEY, True)["terms"][1]["placebo"]
+    assert got["pK"] is not None and got["bw"] is not None
+    monkeypatch.setattr(robust, "KERNEL_MAX", 10)
+    got = run_spec(ctx, sp.spec(), sp.FINE_KEY, True)["terms"][1]["placebo"]
+    assert got["pK"] is None and got["bw"] is None and got["p"] == got["pN"]
+
+
 def test_refit_without_the_province_of_the_base_group():
     """District fixed effects, and the province dropped holds the base district: the dummies left sum to 1, as the
     constant does. The refit made another district the base; it returned None (cannot be fitted)."""
