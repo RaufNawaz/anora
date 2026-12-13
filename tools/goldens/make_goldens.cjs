@@ -213,6 +213,8 @@ const write = (name, obj) => {
           out.entry = e;
           out.stataCode = stataCode(e);
           out.rCode = rCode(e);
+          // No test reads stataRequest or stataDataCsv_length since Anora's stata_request was removed; they stay so a
+          // regenerated golden equals the recorded one, whose hash tests/unit/test_guard.py checks (GOLDEN.sha256).
           const q = stataRequest(e, false);
           out.stataRequest = { ...q, rows: u === 'hex' ? null : q.rows };
           out.stataDataCsv_length = stataDataCsv(q).length;
