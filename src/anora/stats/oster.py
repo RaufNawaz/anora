@@ -13,12 +13,14 @@ import math
 
 import numpy as np
 
+from anora.stats.mle import lstsq
+
 RMAX_FACTOR = 1.3
 
 
 def _r2(y, X):
     """The R² of y regressed on X, and the residuals."""
-    r = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+    r = y - X @ lstsq(X, y)
     return 1 - float(r @ r) / float(((y - y.mean()) ** 2).sum()), r
 
 
@@ -38,7 +40,7 @@ def oster(y, x, W, M=None, rmax: float | None = None) -> dict:
     base = np.ones((n, 1)) if M is None or np.size(M) == 0 else np.column_stack([np.ones(n), M])
     Z = np.column_stack([y, x, W])
     before = ((Z - Z.mean(axis=0)) ** 2).sum(axis=0)
-    Z = Z - base @ np.linalg.lstsq(base, Z, rcond=None)[0]
+    Z = Z - base @ lstsq(base, Z)
     left = (Z ** 2).sum(axis=0) > 1e-12 * np.maximum(before, 1e-300)   # relative: any scale of units
     if not (left[0] and left[1]):
         raise ValueError("the outcome or the variable does not vary once the fixed effects are taken out")
@@ -48,8 +50,8 @@ def oster(y, x, W, M=None, rmax: float | None = None) -> dict:
     one = np.ones((n, 1))
     S = np.column_stack([one, x])
     L = np.column_stack([one, x, W])
-    b0 = float(np.linalg.lstsq(S, y, rcond=None)[0][1])
-    b1 = float(np.linalg.lstsq(L, y, rcond=None)[0][1])
+    b0 = float(lstsq(S, y)[1])
+    b1 = float(lstsq(L, y)[1])
     r0, _ = _r2(y, S)
     r1, _ = _r2(y, L)
     _, ex = _r2(x, np.column_stack([one, W]))

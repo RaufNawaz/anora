@@ -65,6 +65,7 @@ from anora.stats.hurdle import fit_truncated_poisson
 from anora.stats.iv import fit_2sls
 from anora.stats.jackknife import jackknife, jackknife_poisson
 from anora.stats.logit import fit_cloglog, fit_logit, fit_probit
+from anora.stats.mle import full_rank, lstsq, xtx_pinv
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.negbin import fit_nb2
 from anora.stats.ordered import brant, fit_ordered
@@ -643,9 +644,9 @@ def _block(X, y, gi, G) -> tuple[float | None, float, list[float]]:
     for g in range(G):
         test = gi == g
         tr = ~test
-        if np.linalg.matrix_rank(X[tr]) < X.shape[1]:
+        if not full_rank(X[tr]):
             raise ValueError("without one of the groups the test's columns are collinear")
-        pred[test] = X[test] @ np.linalg.lstsq(X[tr], y[tr], rcond=None)[0]
+        pred[test] = X[test] @ lstsq(X[tr], y[tr])
     m = gi >= 0
     r = y[m] - pred[m]
     sst = float(np.sum((y[m] - y[m].mean()) ** 2))
@@ -730,9 +731,9 @@ def dispersion_of(ctx: Context, e: dict) -> dict:
 def _classical(X, y):
     """OLS coefficients, classical standard errors and residual df."""
     n, k = X.shape
-    b, *_ = np.linalg.lstsq(X, y, rcond=None)
+    b = lstsq(X, y)
     e = y - X @ b
-    XtXi = np.linalg.pinv(X.T @ X)
+    XtXi = xtx_pinv(X)
     return b, np.sqrt(np.diag(XtXi) * float(e @ e) / (n - k)), n - k
 
 

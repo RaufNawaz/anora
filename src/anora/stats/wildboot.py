@@ -11,6 +11,8 @@ import itertools
 
 import numpy as np
 
+from anora.stats.mle import lstsq, xtx_pinv
+
 MAX_ENUM = 2**16
 
 
@@ -26,7 +28,7 @@ def wild_cluster_p(X, y, cl, j: int, B: int = 9999, seed: int = 1, b0: float = 0
         raise ValueError("one cluster: there is nothing to bootstrap over")
     C = np.zeros((n, G))
     C[np.arange(n), g] = 1.0
-    XtXi = np.linalg.pinv(X.T @ X)
+    XtXi = xtx_pinv(X)
     w = X @ XtXi[j]                                   # b_j = w'y
     adj = G / (G - 1) * (n - 1) / (n - k)
 
@@ -39,7 +41,7 @@ def wild_cluster_p(X, y, cl, j: int, B: int = 9999, seed: int = 1, b0: float = 0
     t = float(t_of(y[:, None])[0]) - b0 / float(np.sqrt(adj * ((C.T @ (w * (y - X @ (XtXi @ (X.T @ y))))) ** 2).sum()))
     Xr = np.delete(X, j, axis=1)
     y0 = y - b0 * X[:, j]
-    fit_r = Xr @ np.linalg.lstsq(Xr, y0, rcond=None)[0] + b0 * X[:, j]
+    fit_r = Xr @ lstsq(Xr, y0) + b0 * X[:, j]
     u = y - fit_r
     enumerated = 2**G <= min(B, MAX_ENUM)
     if enumerated:
@@ -78,7 +80,7 @@ def wild_cluster_ci(X, y, cl, j: int, B: int = 9999, seed: int = 1, level: float
         raise ValueError("one cluster: there is nothing to bootstrap over")
     C = np.zeros((n, G))
     C[np.arange(n), g] = 1.0
-    XtXi = np.linalg.pinv(X.T @ X)
+    XtXi = xtx_pinv(X)
     w = X @ XtXi[j]
     adj = G / (G - 1) * (n - 1) / (n - k)
     b = float(w @ y)
@@ -88,7 +90,7 @@ def wild_cluster_ci(X, y, cl, j: int, B: int = 9999, seed: int = 1, level: float
 
     def resid_r(v):
         """The residuals of v regressed on every column but j."""
-        return v - Xr @ np.linalg.lstsq(Xr, v, rcond=None)[0]
+        return v - Xr @ lstsq(Xr, v)
     uy, ux = resid_r(y), resid_r(xj)                   # u(b0) = uy - b0 ux; fit(b0) = (y - uy) + b0 ux
     if 2**G <= min(B, MAX_ENUM):
         V = np.array(list(itertools.product((1.0, -1.0), repeat=G))).T

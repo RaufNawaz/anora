@@ -16,6 +16,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.stats import chi2
 
+from anora.stats.mle import lstsq, rank
+
 
 def _row_std(nb: list[list[int]], n: int):
     """W as (rows, cols, weights) for the sparse products, row-standardised; a link listed twice counts once."""
@@ -43,7 +45,7 @@ def _check_fit(y, X) -> None:
     yy = float(y @ y)
     if float(yc @ yc) <= 1e-26 * yy:
         raise ValueError("the outcome does not vary, so the spatial models are undefined")
-    e = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+    e = y - X @ lstsq(X, y)
     if float(e @ e) <= 1e-26 * yy:
         raise ValueError("the fit is exact (every residual is zero), so the spatial models are undefined")
 
@@ -64,7 +66,7 @@ def lm_tests(y, X, nb: list[list[int]]) -> dict:
     X = np.asarray(X, dtype=np.float64)
     n = len(y)
     W = _row_std(nb, n)
-    b, *_ = np.linalg.lstsq(X, y, rcond=None)
+    b = lstsq(X, y)
     e = y - X @ b
     s2 = float(e @ e) / n
     if not any(nb):
@@ -73,7 +75,7 @@ def lm_tests(y, X, nb: list[list[int]]) -> dict:
         raise ValueError("the fit is exact (every residual is zero), so the LM tests are undefined")
     T = _T(W)
     WXb = _lag(W, X @ b)
-    MWXb = WXb - X @ np.linalg.lstsq(X, WXb, rcond=None)[0]
+    MWXb = WXb - X @ lstsq(X, WXb)
     D = float(WXb @ MWXb) / s2 + T
     if D - T <= 1e-12 * D:
         raise ValueError("the spatial lag of the fitted values lies in the regressors' span, so the lag tests are undefined")
@@ -100,14 +102,14 @@ def lm_durbin(y, X, Z, nb: list[list[int]], lm: dict) -> dict:
     X = np.asarray(X, dtype=np.float64)
     n = len(y)
     W = _row_std(nb, n)
-    b, *_ = np.linalg.lstsq(X, y, rcond=None)
+    b = lstsq(X, y)
     e = y - X @ b
     s2 = float(e @ e) / n
     WZ = np.column_stack([_lag(W, z) for z in np.asarray(Z, dtype=np.float64).T])
     B = np.column_stack([_lag(W, X @ b), WZ])          # the score directions: rho (via W X b), then W Z
-    MB = B - X @ np.linalg.lstsq(X, B, rcond=None)[0]
+    MB = B - X @ lstsq(X, B)
     S = B.T @ MB                                       # B' M B: J22 less J21 J11^-1 J12 (spreg's), sigma's row zero
-    if np.linalg.matrix_rank(S[1:, 1:]) < WZ.shape[1]:
+    if rank(S[1:, 1:]) < WZ.shape[1]:
         raise ValueError("the neighbours' averages of the variables lie in the regressors' span, so the WX tests are "
                          "undefined")
     g = WZ.T @ e

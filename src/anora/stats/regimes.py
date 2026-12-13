@@ -9,6 +9,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.stats import chi2
 
+from anora.stats.mle import full_rank, lstsq
+
 
 def chow(y, X, regimes, vc: str = "classical") -> dict:
     """y: n; X: n x k (the intercept first); regimes: n labels. Returns {labels, n_by, b: R x k, joint: {stat, df, p},
@@ -27,7 +29,7 @@ def chow(y, X, regimes, vc: str = "classical") -> dict:
     for r in range(R):
         if n_by[r] <= k:
             raise ValueError(f"regime {labels[r]} has {n_by[r]} units: too few to fit its own {k} coefficients")
-        if np.linalg.matrix_rank(X[g == r]) < k:
+        if not full_rank(X[g == r]):
             raise ValueError(f"in regime {labels[r]} a variable does not vary, or is a combination of the others, so "
                              "its own coefficients cannot all be fitted")
     Z = np.zeros((n, R * k))
@@ -40,7 +42,7 @@ def chow(y, X, regimes, vc: str = "classical") -> dict:
         # uncentred y'y (rounding scales with the mean, as spatial _check_fit), and lstsq residuals: inv(Z'Z)'s
         # leave ~1e-22 of y'y on an exact fit with a mildly ill-conditioned X (y = 0.5 year - 1000)
         yr, Xr = y[g == r], X[g == r]
-        er = yr - Xr @ np.linalg.lstsq(Xr, yr, rcond=None)[0]
+        er = yr - Xr @ lstsq(Xr, yr)
         if float(er @ er) <= 1e-26 * float(yr @ yr):
             raise ValueError(f"the fit in regime {labels[r]} is exact, so the tests are undefined")
     if vc == "classical":

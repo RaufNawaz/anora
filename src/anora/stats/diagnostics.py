@@ -18,12 +18,13 @@ import math
 import numpy as np
 from scipy.stats import chi2, f, norm
 
+from anora.stats.mle import lstsq, norms
 from anora.stats.mle import rank as rank_of  # on unit-length columns (raw ones undercount GDP in dollars)
 
 
 def _resid(X, v):
     """The residuals of v regressed on X."""
-    return v - X @ np.linalg.lstsq(X, v, rcond=None)[0]
+    return v - X @ lstsq(X, v)
 
 
 def _r2(X, v) -> float:
@@ -42,7 +43,7 @@ QQ_MAX = 1000
 def qq_points(X, e) -> dict:
     """{theory, resid}: the sorted standardised residuals (rstandard: e_i / (s sqrt(1 - h_i)), s² = RSS / (n - rank))
     against the normal quantiles of ppoints(n), units with leverage 1 left out; at most QQ_MAX, evenly spaced."""
-    U, sv, _ = np.linalg.svd(X, full_matrices=False)
+    U, sv, _ = np.linalg.svd(X / norms(X), full_matrices=False)   # leverage does not change with the units
     keep = sv > sv.max() * max(X.shape) * np.finfo(float).eps
     h = (U[:, keep] ** 2).sum(axis=1)
     n = len(e)

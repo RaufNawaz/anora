@@ -20,7 +20,7 @@ from scipy.optimize import minimize, minimize_scalar
 from scipy.special import digamma, expit, gammaln, logsumexp
 from scipy.stats import chi2, norm
 
-from anora.stats.mle import full_rank
+from anora.stats.mle import full_rank, lstsq, rank
 
 
 def _profile(t: float, X, y, g, sizes, reml: bool):
@@ -183,13 +183,15 @@ def _swamy_arora(y, X, g, T):
     N, G = len(y), len(T)
     mX, my = _gmean(X, g, T), _gmean(y, g, T)
     Xw, yw = X[:, 1:] - mX[g, 1:], y - my[g]
-    ew = yw - Xw @ np.linalg.lstsq(Xw, yw, rcond=None)[0]
-    s2e = float(ew @ ew) / (N - G - np.linalg.matrix_rank(Xw))
-    eb = my - mX @ np.linalg.lstsq(mX, my, rcond=None)[0]
-    s2u = max(float(eb @ eb) / (G - np.linalg.matrix_rank(mX)) - s2e * float(np.mean(1 / T)), 0.0)
+    # a column constant within groups leaves rounding, which lstsq and rank on unit-length columns would count
+    Xw = np.where(np.linalg.norm(Xw, axis=0) > 1e-10 * np.linalg.norm(X[:, 1:], axis=0), Xw, 0.0)
+    ew = yw - Xw @ lstsq(Xw, yw)
+    s2e = float(ew @ ew) / (N - G - rank(Xw))
+    eb = my - mX @ lstsq(mX, my)
+    s2u = max(float(eb @ eb) / (G - rank(mX)) - s2e * float(np.mean(1 / T)), 0.0)
     th = (1 - np.sqrt(s2e / (T * s2u + s2e)))[g]
     Xr, yr = X - th[:, None] * mX[g], y - th * my[g]
-    b = np.linalg.lstsq(Xr, yr, rcond=None)[0]
+    b = lstsq(Xr, yr)
     return b, Xr, yr - Xr @ b, s2u, s2e
 
 
@@ -236,7 +238,7 @@ def fe_re_tests(y, X, groups) -> dict:
     if G <= p or N - G - k <= 0:
         raise ValueError(f"too few groups ({G}) or units for {p} coefficients")
     Xw = Xw[:, j - 1]
-    bw = np.linalg.lstsq(Xw, y - _gmean(y, g, T)[g], rcond=None)[0]
+    bw = lstsq(Xw, y - _gmean(y, g, T)[g])
     b, Xr, e, s2u, s2e = _swamy_arora(y, X, g, T)
     Vfe = s2e * np.linalg.inv(Xw.T @ Xw)               # s2e has the within fit's df, N - G - k, as xtreg, fe
     Vre = float(e @ e) / (N - p) * np.linalg.inv(Xr.T @ Xr)

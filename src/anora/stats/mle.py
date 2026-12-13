@@ -1,6 +1,6 @@
-"""Shared pieces of the likelihood models: the rank and unit-size checks of a design (full_rank, unit_scale), the
-search for the maximum from an analytic gradient (fit_ml: zeroinfl.fit_zinb, hurdle.fit_truncated_nb), and the
-covariance from the Hessian and each unit's scores (score_sandwich: every model here).
+"""Shared pieces of the likelihood models: the rank and unit-size checks of a design (full_rank, unit_scale), least
+squares on unit-length columns (lstsq, xtx_pinv), the search for the maximum from an analytic gradient (fit_ml:
+zeroinfl.fit_zinb, hurdle.fit_truncated_nb), and the covariance from the Hessian and each unit's scores (score_sandwich: every model here).
 """
 from __future__ import annotations
 
@@ -8,13 +8,35 @@ import numpy as np
 from scipy.optimize import minimize
 
 
+def norms(X):
+    """X's column lengths, 1 for a column of 0s."""
+    m = np.sqrt((X * X).sum(axis=0))
+    return np.where(m > 0, m, 1.0)
+
+
 def rank(X) -> int:
     """The rank of X judged on its columns scaled to unit length (as anora.stats.linalg.lsq judges OLS's): numpy's
     matrix_rank on raw columns in very different units (GDP in dollars beside a share) takes the small singular
     values for rounding and undercounts a well-identified design."""
     X = np.asarray(X, dtype=np.float64)
-    m = np.sqrt((X * X).sum(axis=0))
-    return int(np.linalg.matrix_rank(X / np.where(m > 0, m, 1.0)))
+    return int(np.linalg.matrix_rank(X / norms(X)))
+
+
+def lstsq(X, y):
+    """np.linalg.lstsq(X, y)'s solution (y a vector or n x p), solved on X's columns scaled to unit length and mapped
+    back: on raw columns a regressor in large units (GDP in dollars beside a share) puts the others' singular values
+    under lstsq's cutoff, and it silently drops them. A column of 0s gets 0, as lstsq's minimum-norm solution."""
+    X = np.asarray(X, dtype=np.float64)
+    m = norms(X)
+    return (np.linalg.lstsq(X / m, y, rcond=None)[0].T / m).T
+
+
+def xtx_pinv(X):
+    """The pseudo-inverse of X'X, taken on X's columns scaled to unit length (as lstsq) and mapped back."""
+    X = np.asarray(X, dtype=np.float64)
+    m = norms(X)
+    Xs = X / m
+    return np.linalg.pinv(Xs.T @ Xs) / np.outer(m, m)
 
 
 def full_rank(X) -> bool:
