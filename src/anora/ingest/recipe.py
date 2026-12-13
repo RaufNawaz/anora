@@ -438,7 +438,7 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
         raise IngestError(f"{name}: no column other than the key holds a number; name the value columns with --columns")
     if any(c["name"] in (key_column, parent_column) for c in given):
         raise IngestError("a value column cannot also be the key or parent column")
-    old ={c["name"]: c for c in prev.columns} if prev else {}
+    old = {c["name"]: c for c in prev.columns} if prev else {}
     cols = [codebook_entry(c["name"], {**old.get(c["name"], {}), **{k: v for k, v in c.items() if v is not None}})
             for c in given]
     m.read_level_units(project, int(level))          # the level exists, before anything is written

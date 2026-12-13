@@ -181,10 +181,15 @@ def atomic_write(path: Path):
     """Yield a temporary path beside `path` (its folder created) to write; when the block ends without an error it
     replaces `path` in one os.replace, else it is removed. A reader sees the old file or the new one, never half."""
     path = Path(path)
+    if path.is_symlink():          # as open(path, "w") did: write the file the link names, the link stays
+        path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".part")
     os.close(fd)
-    os.chmod(tmp, 0o644)           # mkstemp makes it 0600; the file it replaces was an ordinary one
+    if path.is_file():
+        shutil.copymode(path, tmp)     # a script keeps its executable bit
+    else:
+        os.chmod(tmp, 0o644)           # mkstemp makes it 0600; a new file is an ordinary one
     try:
         yield Path(tmp)
         for attempt in range(20):

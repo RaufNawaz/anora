@@ -200,6 +200,7 @@ def keep(project_dir, run: dict, picks: list[dict]) -> list[str]:
             raise WorkbenchError(f"{name}: give it a label to keep it")
         if cased.get(dataset_key(name), name) != name:     # one recipe per lower-cased name: it would be overwritten
             raise Conflict(f"{name}: the variable {cased[dataset_key(name)]} differs from it only in case")
+        cased[dataset_key(name)] = name                    # a second pick differing only in case is refused too
         x = new[name]
         if x["exists"] and not x["same"] and not pk.get("replace"):
             raise Conflict(f"{name} exists with other values (made by {x['owner']}); keep it with replace to replace them")

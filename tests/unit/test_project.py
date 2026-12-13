@@ -361,3 +361,21 @@ def test_atomic_write_keeps_the_old_file_when_the_write_fails(tmp_path):
     proj.write_text(target, "new\n")
     assert target.read_bytes() == b"new\n"
     assert [p.name for p in target.parent.iterdir()] == ["a.txt"]    # no part file left behind
+
+
+def test_atomic_write_keeps_the_mode_and_writes_through_a_link(tmp_path):
+    import os
+    import stat
+    script = tmp_path / "run.sh"
+    proj.write_text(script, "echo 1\n")
+    script.chmod(0o755)
+    before = stat.S_IMODE(script.stat().st_mode)
+    proj.write_text(script, "echo 2\n")
+    assert stat.S_IMODE(script.stat().st_mode) == before                # an executable stays executable
+    link = tmp_path / "link.sh"
+    try:
+        os.symlink(script, link)
+    except OSError:
+        pytest.skip("this system does not let a test make a symbolic link")
+    proj.write_text(link, "echo 3\n")
+    assert link.is_symlink() and script.read_text(encoding="utf-8") == "echo 3\n"

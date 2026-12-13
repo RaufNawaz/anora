@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 import uuid
+from collections import Counter
 from pathlib import Path, PurePosixPath
 
 from anora import project as proj
@@ -156,6 +157,7 @@ def _read_back(root: Path, run: dict, handed: dict) -> None:
     imported = set(handed["variables"]) - set(code)        # at any level: a variable key names one column
     datasets = set(rc.list_keys(proj.load(root))) - {wv.dataset_key(n) for n in code}
     cased = {wv.dataset_key(n): n for n in code}           # "Pop" and "pop" would share one recipe
+    twins = Counter(wv.dataset_key(c) for c in df.columns)  # ... and so would two columns of this table
     handed_in = {"id", "name", *handed["groups"], *handed["columns"]}
     for c in df.columns:
         if c in handed_in or _GENERATED.match(c) or not pd.api.types.is_numeric_dtype(df[c]) \
@@ -167,6 +169,8 @@ def _read_back(root: Path, run: dict, handed: dict) -> None:
                or (f"a dataset is named {wv.dataset_key(c)}" if wv.dataset_key(c) in datasets else None)
                or (f"the variable {cased[wv.dataset_key(c)]} differs from it only in case"
                    if cased.get(wv.dataset_key(c), c) != c else None)
+               or ("another column of the table differs from it only in case"
+                   if twins[wv.dataset_key(c)] > 1 and wv.dataset_key(c) not in cased else None)
                or (None if len(v) else "it has no value at any unit"))
         if why:
             run["refused"].append({"name": c, "why": why})

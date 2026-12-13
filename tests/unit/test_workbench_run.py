@@ -210,6 +210,10 @@ def test_a_name_differing_only_in_case_or_a_code_key_cannot_overwrite_a_kept_var
         rc.add_dataset(proj.load(root), root / "build" / "code" / "runs" / f"{run['id']}.csv", key="code-pop2",
                        level=2, key_column="id", by="code")
     assert wv.code_variables(root)["pop2"].columns[0]["label"] == "Twice"
+    both = code(root, "code/both.py", FINE, 'd["Pop3"] = d["welfare"]\nd["pop3"] = d["welfare"] * 2\n')
+    run = run_file(root, both)                            # two columns of one table, one recipe: neither is kept
+    assert run["new"] == [] and [x["name"] for x in run["refused"]] == ["Pop3", "pop3"]
+    assert {x["why"] for x in run["refused"]} == {"another column of the table differs from it only in case"}
 
 
 def test_a_code_variable_is_blinded_by_its_files_text_and_rebuild_reruns_it(root):
