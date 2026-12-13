@@ -336,11 +336,13 @@ def _ols_t(X0: list, j: int, y, n: int, cl, cls: bool):
 
 
 def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls: bool) -> list[dict]:
-    """One entry per explanatory variable: {passes, bw, Ix, Inoise, R, pN, pK, p, capped}.
+    """One entry per explanatory variable: {passes, bw, Ix, Inoise, R, pN, pK, p, capped}, and kernel (why the
+    kernel family was left out) over KERNEL_MAX units.
 
     After Kelly (2019): each explanatory variable in turn is replaced by spatially smooth noise
-    matched to its Moran's I (neighbour passes; and, except for hexagons or over KERNEL_MAX units, a Gaussian kernel), the
-    regression refitted, and p = (1 + #{|t*| >= |t|}) / (1 + R), the larger of the two families.
+    matched to its Moran's I (neighbour passes; and, except for hexagons or over KERNEL_MAX units, a
+    Gaussian kernel), the regression refitted, and p = (1 + #{|t*| >= |t|}) / (1 + R), the larger of
+    the two families.
     """
     # Noise is drawn and smoothed over every unit at level u (allnb), then read off at the sample (nb).
     allnb = ctx.geometry[u].contiguity
@@ -491,4 +493,6 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
                 "capped": passes == MAX_PASSES and Ix > curve[MAX_PASSES],
             }
         )
+        if u != "hex" and not kernel_ok:              # only then: the viewer's entries keep their keys
+            out[-1]["kernel"] = f"skipped: over {KERNEL_MAX:,} units"
     return out

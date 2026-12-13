@@ -328,7 +328,9 @@ function ResultTable(props: { e: Entry; names: string[]; cls: boolean; pois: boo
       {props.children}
       <p className="note cj-table-note">SE and the 95% interval: {props.seLabel}. Conley p: the largest across the cutoffs
         ({cuts.map((c) => `${c} km`).join(", ")}; each below). Placebo p: {e.terms.find((t) => t.placebo)?.placebo?.R ?? "the"} draws
-        per family of spatial noise as smooth as the variable. Headline p: the largest of the {props.seLabel} p, every Conley
+        {e.terms.some((t) => t.placebo && t.placebo.bw === null)
+          ? "of neighbour-smoothed noise (the one family here: no kernel family) "
+          : "per family of spatial noise "}as smooth as the variable. Headline p: the largest of the {props.seLabel} p, every Conley
         p and the placebo p. BH-adjusted: the headline p adjusted across every distinct hypothesis in the log.</p>
       <details className="cj-more">
         <summary>Conley standard errors at each cutoff</summary>

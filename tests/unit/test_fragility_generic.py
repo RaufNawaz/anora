@@ -81,14 +81,15 @@ def test_viewer_rule_without_lahore_drops_nothing(project):
 
 def test_placebo_kernel_family_capped(project, monkeypatch):
     """Over KERNEL_MAX sample units the placebo leaves out the Gaussian-kernel family (its n x n matrices), as for
-    hexagons: bw and pK None, p the neighbour family's."""
+    hexagons: bw and pK None, p the neighbour family's, and kernel says why (flags turns it into a note)."""
     from anora.stats import robust
     ctx = project_context_for(project[0])
     got = run_spec(ctx, sp.spec(), sp.FINE_KEY, True)["terms"][1]["placebo"]
-    assert got["pK"] is not None and got["bw"] is not None
+    assert got["pK"] is not None and got["bw"] is not None and "kernel" not in got
     monkeypatch.setattr(robust, "KERNEL_MAX", 10)
     got = run_spec(ctx, sp.spec(), sp.FINE_KEY, True)["terms"][1]["placebo"]
     assert got["pK"] is None and got["bw"] is None and got["p"] == got["pN"]
+    assert got["kernel"] == "skipped: over 10 units"
 
 
 def test_refit_without_the_province_of_the_base_group():
