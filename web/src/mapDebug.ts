@@ -56,7 +56,7 @@ export interface DebugSource {
 }
 
 /** The hooks are installed only for a page opened with ?debug or driven by automation (Playwright sets
- * navigator.webdriver), so an ordinary session never carries them (council of 1 December 2026, item 25). */
+ * navigator.webdriver), so an ordinary session never carries them. */
 export const HOOKS = typeof window !== "undefined" &&
   (new URLSearchParams(window.location.search).has("debug") || navigator.webdriver === true);
 

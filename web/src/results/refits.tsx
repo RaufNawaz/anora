@@ -23,16 +23,16 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
   return (
     <>
       <div className="cj-actions">
-        {props.groups.length > 1 && <label>Within <select value={g} onChange={(ev) => { setGroup(ev.target.value); reset(); }}>
+        {props.groups.length > 1 && <label>Within <select disabled={busy} value={g} onChange={(ev) => { setGroup(ev.target.value); reset(); }}>
           {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
-        <label>Fitted by <select value={method} onChange={(ev) => { const m = ev.target.value as MixedMethod; setMethod(m); if (m === "reml" || m === "logit") setVc("model"); if (m === "logit") setX(null); reset(); }}>
+        <label>Fitted by <select disabled={busy} value={method} onChange={(ev) => { const m = ev.target.value as MixedMethod; setMethod(m); if (m === "reml" || m === "logit") setVc("model"); if (m === "logit") setX(null); reset(); }}>
           {pois ? <><option value="aghq">maximum likelihood, 30 quadrature points</option><option value="laplace">Laplace approximation (glmer’s default)</option>
             <option value="nb">negative binomial counts, 30 quadrature points</option></>
             : <><option value="reml">REML</option><option value="ml">maximum likelihood</option>
               <option value="logit">logit of a 0/1 outcome, 30 quadrature points</option></>}</select></label>
-        {!glm && <><label>Errors <select value={vc} onChange={(ev) => { const v = ev.target.value as "model" | "robust"; setVc(v); if (v === "robust") { setMethod("ml"); setX(null); } reset(); }}>
+        {!glm && <><label>Errors <select disabled={busy} value={vc} onChange={(ev) => { const v = ev.target.value as "model" | "robust"; setVc(v); if (v === "robust") { setMethod("ml"); setX(null); } reset(); }}>
           <option value="model">model-based</option><option value="robust">robust, clustered by group (ML)</option></select></label>
-        <label>Slope free too <select value={x ?? ""} onChange={(ev) => { const v = ev.target.value === "" ? null : Number(ev.target.value); setX(v); if (v !== null) setVc("model"); reset(); }}>
+        <label>Slope free too <select disabled={busy} value={x ?? ""} onChange={(ev) => { const v = ev.target.value === "" ? null : Number(ev.target.value); setX(v); if (v !== null) setVc("model"); reset(); }}>
           <option value="">none</option>
           {props.e.spec.x.map((v, i) => <option key={`${v.key}-${v.tf}`} value={i}>{termName(props.label(v.key), v.tf)}</option>)}</select></label></>}
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
@@ -122,9 +122,9 @@ export function RegimesPart(props: { e: Entry; label: (key: string) => string; g
   return (
     <>
       <div className="cj-actions">
-        {props.groups.length > 1 && <label>Across <select value={g} onChange={(ev) => { setGroup(ev.target.value); reset(); }}>
+        {props.groups.length > 1 && <label>Across <select disabled={busy} value={g} onChange={(ev) => { setGroup(ev.target.value); reset(); }}>
           {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
-        <label>Errors <select value={vc} onChange={(ev) => { setVc(ev.target.value as "classical" | "white"); reset(); }}>
+        <label>Errors <select disabled={busy} value={vc} onChange={(ev) => { setVc(ev.target.value as "classical" | "white"); reset(); }}>
           <option value="classical">classical</option><option value="white">robust (White)</option></select></label>
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
           {busy ? "Computing…" : `Does the fit differ across ${props.groups.find((z) => z.key === g)?.plural ?? g}?`}</button>

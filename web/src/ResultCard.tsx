@@ -1,8 +1,8 @@
-// One logged test as an offprint: the hypothesis as it was stated before the run, then the result
-// (the Shrines viewer's cjResult, viewer_index.html 4935-5170), the codebook's caveats under it, the
-// generated Stata, R and Python, and running that code on this machine (src/anora/analysis/jobs.py)
-// with its agreement with the result to 1e-6. Every figure is the server's; nothing is computed here
-// but the largest of numbers already shown. Results are worded as associations.
+// One logged test as an offprint: the hypothesis as it was stated before the run, then the result, the
+// codebook's caveats under it, the generated Stata, R and Python, and running that code on this machine
+// (src/anora/analysis/jobs.py) with its agreement with the result to 1e-6. Every figure is the
+// server's; nothing is computed here but the largest of numbers already shown. Results are worded as
+// associations.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, Copy, Download } from "lucide-react";
 import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type TestId, type Variables } from "./api";

@@ -1,7 +1,6 @@
-// The analysis log (the Shrines viewer's cjLog, viewer_index.html 6873-6950): every test in the
-// order it was run, one row per explanatory variable, with its expected sign, its headline p and its
-// Benjamini-Hochberg-adjusted p. Hiding a test takes it off this list only: it stays in the log and
-// in the adjustment's family, and the list says how many are hidden.
+// The analysis log: every test in the order it was run, one row per explanatory variable, with its
+// expected sign, its headline p and its Benjamini-Hochberg-adjusted p. Hiding a test takes it off this
+// list only: it stays in the log and in the adjustment's family, and the list says how many are hidden.
 import { useEffect, useRef, useState } from "react";
 import { Download, FileUp, Package } from "lucide-react";
 import { api, logExportUrl, pollJob, type AdjustMethod, type Adjusted, type Analyses, type Job, type TestId, type Variables } from "./api";

@@ -7,7 +7,7 @@ import { capitalise, count, csvCell, fn, fp, termName } from "../format";
 import { saveCsv } from "../figure";
 import type { ResidualMap } from "../Maps";
 import type { KindsMap } from "../Crosswalk";
-import { CorrelogramTable, LISA_ROWS, MoranPlot, lisaKinds } from "../Explore";
+import { CorrelogramTable, LISA_ROWS, MoranPlot, lisaKinds } from "./lisa";
 import { Failure, useRequest } from "../Panels";
 import { fresh, type CardAction } from "./extras";
 import { ResidualPlot } from "./plots";

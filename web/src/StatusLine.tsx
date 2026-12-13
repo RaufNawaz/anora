@@ -1,3 +1,5 @@
+// The pills over the map's lower edge: loading, load failures with Try again, and a slow or missing map.
+
 /** The browser's WebGL renderer, from a throwaway context. */
 function webglRenderer(): string {
   try {

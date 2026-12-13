@@ -1,7 +1,7 @@
-// "Test a conjecture" (the Shrines viewer's panel, viewer_index.html 1034-1092 and 4595-4932): the
-// sheet with three views (the form, the latest result, the analysis log) and the form itself. The
-// server validates and runs every specification (src/anora/analysis); this file only builds the
-// specification, shows the server's refusal as it is written, and asks after the background job.
+// "Test a conjecture": the sheet with three views (the form, the latest result, the analysis log) and
+// the form itself. The server validates and runs every specification (src/anora/analysis); this file
+// only builds the specification, shows the server's refusal as it is written, and asks after the
+// background job.
 //
 // The owner's rules: the expected sign of every explanatory variable is chosen before the run and
 // restated above the result; every run is logged and counted in Benjamini-Hochberg; results are

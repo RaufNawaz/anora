@@ -1,3 +1,4 @@
+// What the command palette (Ctrl/Cmd+K) lists: levels, sections and their tabs, map and page actions, columns and places.
 import { Blend, Download, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, Moon, Package, Route, Sun, TableProperties } from "lucide-react";
 import { logExportUrl, type Dataset, type Project } from "./api";
 import type { CjStart } from "./Conjecture";

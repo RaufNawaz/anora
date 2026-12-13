@@ -1,3 +1,4 @@
+// The bar above the map: the study area's name and facts, and the checks, palette and theme buttons.
 import type { RefObject } from "react";
 import { Moon, Search, Sun } from "lucide-react";
 import { StatusIcon, type summariseChecks } from "./Panels";

@@ -287,7 +287,7 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
     run(() => api.lincom(props.e.id, w));
   };
   const pick = (v: number, set: (i: number) => void, label: string) => (
-    <select className="cj-tf" value={v} aria-label={label} onChange={(ev) => { set(Number(ev.target.value)); reset(); }}>
+    <select className="cj-tf" value={v} aria-label={label} disabled={busy} onChange={(ev) => { set(Number(ev.target.value)); reset(); }}>
       {terms.map((t, i) => <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
     </select>);
   // the label from the answer's own weights, so a late answer never shows under newer choices
@@ -299,7 +299,7 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
     <>
       <div className="cj-actions">
         {pick(a, setA, "First coefficient")}
-        <select className="cj-tf" value={sign} aria-label="Difference or sum" onChange={(ev) => { setSign(Number(ev.target.value) as 1 | -1); reset(); }}>
+        <select className="cj-tf" value={sign} aria-label="Difference or sum" disabled={busy} onChange={(ev) => { setSign(Number(ev.target.value) as 1 | -1); reset(); }}>
           <option value={-1}>minus</option><option value={1}>plus</option></select>
         {pick(b, setB, "Second coefficient")}
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Computing…" : "Compare the coefficients"}</button>
@@ -392,7 +392,7 @@ export function InteractionPart(props: { e: Entry; label: (key: string) => strin
     run(() => api.interaction(props.e.id, x, m));
   };
   const pick = (v: number, set: (i: number) => void, label: string, only?: number) => (
-    <select className="cj-tf" value={v} aria-label={label} onChange={(ev) => { set(Number(ev.target.value)); reset(); }}>
+    <select className="cj-tf" value={v} aria-label={label} disabled={busy} onChange={(ev) => { set(Number(ev.target.value)); reset(); }}>
       {terms.map((t, i) => (only === undefined || i < only) && <option key={`${t.key}-${t.tf}-${i}`} value={i}>{termName(props.label(t.key), t.tf)}</option>)}
     </select>);
   const stat = (t: Interaction["product"]) => (d?.model === "poisson" ? "z" : `t(${d?.df})`) + ` = ${fn(t.stat, 2)}`;
@@ -442,7 +442,7 @@ export function JointPart(props: { e: Entry; label: (key: string) => string }) {
     <>
       <div className="cj-actions" role="group" aria-label="Coefficients to test jointly">
         {terms.map((t, i) => (
-          <label className="choice" key={`${t.key}-${t.tf}-${i}`}><input type="checkbox" checked={on[i] ?? false}
+          <label className="choice" key={`${t.key}-${t.tf}-${i}`}><input type="checkbox" checked={on[i] ?? false} disabled={busy}
             onChange={(ev) => { const v = ev.target.checked; setOn((o) => o.map((x, j) => (j === i ? v : x))); reset(); }} /> {nameOf(i)}</label>
         ))}
         <button type="button" className="btn btn-small" disabled={busy || pick.length < 2} onClick={load}>{busy ? "Computing…" : "Test them jointly"}</button>

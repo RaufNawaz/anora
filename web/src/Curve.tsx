@@ -1,7 +1,6 @@
-// The specification curve (the Shrines viewer's curveUI and curveShow, viewer_index.html 6109-6300):
-// a logged test re-estimated under every combination of the choices ticked, the standardised
-// coefficients sorted with their intervals above, and beneath them which choice each specification
-// makes. Exploratory: the server fits it (src/anora/analysis/more.py) and logs nothing.
+// The specification curve: a logged test re-estimated under every combination of the choices ticked,
+// the standardised coefficients sorted with their intervals above, and beneath them which choice each
+// specification makes. Exploratory: the server fits it (src/anora/analysis/more.py) and logs nothing.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Download } from "lucide-react";
 import { api, pollJob, type Curve, type CurveChoices, type CurveItem, type Entry, type Job, type TestId, type Variables } from "./api";

@@ -1,9 +1,8 @@
-// Compare two and composite: the map modes that draw more than one dataset column (the old
-// viewer's `tertiles`, `computeView` and `compositeOf`, moved here). Compare two cuts each column
-// into tertiles and draws the 3 x 3 classes in the bivariate palette (--biv-1..9, tokens.css);
-// composite ranks each column, turns it by its codebook direction, and draws the mean percentile
-// rank in quantile classes. A column whose codebook states no direction never joins a composite:
-// Anora does not guess which way is better.
+// Compare two and composite: the map modes that draw more than one dataset column. Compare two cuts
+// each column into tertiles and draws the 3 x 3 classes in the bivariate palette (--biv-1..9,
+// tokens.css); composite ranks each column, turns it by its codebook direction, and draws the mean
+// percentile rank in quantile classes. A column whose codebook states no direction never joins a
+// composite: Anora does not guess which way is better.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type Codebook, type Dataset, type Num, type TestId } from "./api";
 import { classify, classKind, classNote, CLASS_METHODS, CLASSES, type ClassMethod, type Classes } from "./classes";
@@ -27,7 +26,7 @@ export function goodOf(c: Codebook | undefined): boolean | null {
   return GOOD[(c?.direction ?? "").trim().toLowerCase()] ?? null;
 }
 
-// --- the statistics (as the viewer computed them) ------------------------------------------------
+// --- the statistics: tertiles and percentile ranks ------------------------------------------------
 
 /** Tertile cuts. When a third or more of the values are exactly zero, zero is the low class and the
  * rest are split at their median: otherwise both cuts are 0 and every unit lands in the top class. */
