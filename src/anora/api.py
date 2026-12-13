@@ -575,7 +575,8 @@ class Project:
 
     def _blind(self, keys) -> None:
         """Refused when the plan blinds one of keys, or one is "composite" (built from parts not named here) while
-        anything is blinded: the one check of every method that shows the data's values (anora.analysis.prereg)."""
+        anything is blinded: the one check of every method that shows the data's values (anora.analysis.prereg).
+        Only keys named outside a spec can be "composite"; a spec's go through _blind_spec."""
         from anora.analysis import prereg as pr
         keys = set(keys) - {None}           # an optional variable left out
         blinded = set(pr.state(self.folder)["blinded"])
@@ -584,8 +585,9 @@ class Project:
             raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
 
     def _blind_spec(self, spec: dict) -> None:
-        """_blind of every variable a specification reads; its composite's parts are listed in it, so a composite
-        is refused only when one of them is blinded."""
+        """_blind of every variable a specification reads (prereg.spec_keys, the server's Blind guard's reader): it
+        lists a composite's parts and drops the word "composite", so a composite is refused only when a part is
+        blinded."""
         from anora.analysis.prereg import spec_keys
         self._blind(spec_keys(spec))
 
