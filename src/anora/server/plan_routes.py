@@ -34,33 +34,15 @@ from starlette.middleware import Middleware
 from anora import project as anora_project
 from anora.analysis import jobs as jb
 from anora.analysis import prereg as pr
-from anora.analysis.log import parse_id, read_log
+from anora.analysis.log import LOG, parse_id, read_log
 from anora.paper import prereg_report
+from anora.workbench.variables import blinded_with_code
 
 MEDIA = {"md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "osf": "text/markdown; charset=utf-8",
          "json": "application/json"}
 BLIND_LIMIT = 1_000_000          # a test's body is a few kB; while blinding is on, a larger one is refused
-
-
-def _keys(obj) -> set:
-    """Every value of a "key" field, and every string in a "composite" list, anywhere in a JSON body."""
-    out = set()
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            if k == "key" and isinstance(v, str):
-                out.add(v)
-            elif k == "composite" and isinstance(v, list):
-                out.update(x for x in v if isinstance(x, str))
-            out |= _keys(v)
-    elif isinstance(obj, list):
-        for v in obj:
-            out |= _keys(v)
-    return out
-
-
-def spec_keys(spec: dict) -> set:
-    """Every variable a test's specification reads: its terms, its composite's parts and its exposure."""
-    return (_keys(spec) | {spec.get("exposure")}) - {"composite", None}
+# The second part of every path why() can refuse: any other request passes without reading plan.toml or the log.
+GUARDED = {"layers", "datasets", "explore", "lisa", "power", "paper", "analyses"}
 
 
 class Blind:
@@ -69,10 +51,30 @@ class Blind:
     def __init__(self, app, root: Path):
         """Wrap the ASGI app for the project at root."""
         self.app, self.root = app, root
+        self._seen = None        # (plan.toml's and the log's mtime, size and inode, the outcomes the plan blinds then)
+
+    def blinded(self) -> set:
+        """pr.state(root)["blinded"], reading plan.toml and the log again only when one of them changed."""
+        try:
+            ps = (self.root / pr.PLAN).stat()
+        except FileNotFoundError:
+            return set()                                   # no plan, nothing blinded
+        log = self.root / LOG
+        ls = log.stat() if log.is_file() else None
+        key = (ps.st_mtime_ns, ps.st_size, ps.st_ino, ls and (ls.st_mtime_ns, ls.st_size, ls.st_ino))
+        if self._seen is None or self._seen[0] != key:
+            plan = pr.read_plan(self.root)
+            # As pr.state: the planned outcomes while blind = true, until the seal (the log's seal line).
+            self._seen = (key, set(pr.outcomes(plan)) if plan and plan["blind"] and not pr._events(self.root) else set())
+        out = self._seen[1]
+        # Not cached: a code file's text, which blinds the variables it makes, changes neither file.
+        return blinded_with_code(self.root, out) if out else set()
 
     def why(self, method: str, parts: list[str], body, query: dict | None = None) -> str | None:
         """The 403 message when the request would show a planned outcome while blinding is on, else None."""
-        blinded = set(pr.state(self.root)["blinded"])  # empty once sealed or when blind = false
+        if body is None and (len(parts) < 2 or parts[1] not in GUARDED):
+            return None
+        blinded = self.blinded()  # empty once sealed or when blind = false
         if not blinded:
             return None
         msg = ("outcome blinding is on until the plan is sealed: {} is a planned outcome (the plan's blind = true; "
@@ -108,7 +110,7 @@ class Blind:
         if method == "GET" and parts[1:] in (["paper", "sumstats"], ["paper", "quantiles"], ["paper", "spatial"], ["paper", "checks"]):          # the data's values, not logged ones
             # These name logged tests by id: check every variable their specs use.
             keys = [parse_id(x.strip()) for x in (query or {}).get("ids", "").split(",") if x.strip()]
-            hit = sorted({k for e in read_log(self.root) if e.get("id") in keys for k in _keys(e["spec"])} & blinded)
+            hit = sorted({k for e in read_log(self.root) if e.get("id") in keys for k in pr.spec_keys(e["spec"])} & blinded)
             return msg.format(", ".join(hit)) if hit else None
         # data.csv holds every variable at the unit, so it is refused outright.
         if method == "GET" and len(parts) == 4 and parts[1] == "analyses" and parts[3] == "data.csv":
@@ -119,11 +121,11 @@ class Blind:
             # /api/analyses/{id}/<view>: these show the data's values, so check the test's own variables.
             key = parse_id(parts[2])
             e = next((x for x in read_log(self.root) if x.get("id") == key), None)
-            asked = set() if e is None else _keys(e["spec"])
+            asked = set() if e is None else pr.spec_keys(e["spec"])
             if parts[3] == "compare":                  # the other test's variables too
                 other = parse_id((query or {}).get("with", ""))
                 o = next((x for x in read_log(self.root) if x.get("id") == other), None)
-                asked |= set() if o is None else _keys(o["spec"])
+                asked |= set() if o is None else pr.spec_keys(o["spec"])
             if parts[3] in ("iv", "weighted"):         # the instruments and the weight are named by the query, not the test
                 asked |= {k for k in (query or {}).get("z" if parts[3] == "iv" else "by", "").split(",") if k}
                 if blinded and "composite" in asked:
@@ -132,7 +134,7 @@ class Blind:
             return msg.format(", ".join(hit)) if hit else None
         # A posted spec (a conjecture, or a rerun file): any key it names.
         if body is not None:
-            hit = sorted(_keys(body) & blinded)
+            hit = sorted(pr.spec_keys(body) & blinded)
             return msg.format(", ".join(hit)) if hit else None
         return None
 
@@ -160,7 +162,7 @@ class Blind:
         unread = posted and not chunks           # too large (or no length) to read: cannot be checked
         try:
             query = dict(parse_qsl(scope.get("query_string", b"").decode("latin-1")))
-            if unread and await run_in_threadpool(lambda: bool(pr.state(self.root)["blinded"])):
+            if unread and await run_in_threadpool(lambda: bool(self.blinded())):
                 why = (f"outcome blinding is on until the plan is sealed, and a body over {BLIND_LIMIT:,} bytes "
                        "cannot be checked for a planned outcome; send fewer specifications at a time")
             else:

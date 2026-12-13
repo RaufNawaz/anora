@@ -41,7 +41,11 @@ import math
 import os
 import re
 import shutil
+import tempfile
+import threading
+import time
 import tomllib
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -57,6 +61,10 @@ from anora.frame.projection import laea_for, repaired
 FORMAT_VERSION = 1
 TOML_NAME = "anora.toml"
 SOURCES_NAME = "sources.tsv"
+# One writer at a time, in this process, for the files that are read, changed and written back (sources.tsv,
+# recipes, matches, made.json, build/graph.json): every server route that writes them holds it, and so do the
+# library functions that rewrite them. Reentrant, so a route holding it can call them.
+WRITE = threading.RLock()
 CHECKS_REL = Path("checks") / "frame.csv"
 GITIGNORE_TEXT = "build/\n"
 # The project's text files keep LF in every checkout, so co-authors on Windows and macOS hold the same bytes (the
@@ -168,12 +176,39 @@ def toml_dumps(data: dict) -> str:
 
 # --------------------------------------------------------------------------- writing text files
 
-def write_text(path: Path, text: str) -> Path:
-    """Write UTF-8 text with LF line endings (whatever the system), creating the folder."""
+@contextmanager
+def atomic_write(path: Path):
+    """Yield a temporary path beside `path` (its folder created) to write; when the block ends without an error it
+    replaces `path` in one os.replace, else it is removed. A reader sees the old file or the new one, never half."""
     path = Path(path)
+    if path.is_symlink():          # as open(path, "w") did: write the file the link names, the link stays
+        path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".part")
+    os.close(fd)
+    if path.is_file():
+        shutil.copymode(path, tmp)     # a script keeps its executable bit
+    else:
+        os.chmod(tmp, 0o644)           # mkstemp makes it 0600; a new file is an ordinary one
+    try:
+        yield Path(tmp)
+        for attempt in range(20):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:      # Windows: a reader has the old file open for a moment
+                if attempt == 19:
+                    raise
+                time.sleep(0.05)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def write_text(path: Path, text: str) -> Path:
+    """Write UTF-8 text with LF line endings (whatever the system), creating the folder; atomically."""
+    path = Path(path)
+    with atomic_write(path) as tmp:
+        tmp.write_text(text, encoding="utf-8", newline="\n")
     return path
 
 
@@ -417,8 +452,7 @@ def find(start=".") -> Project:
 def write_sources(project: Project, sources: list[SourceFile]) -> Path:
     """sources.tsv: a header and one row per SourceFile, tab-separated, UTF-8, LF."""
     path = project.sources_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
+    with atomic_write(path) as tmp, tmp.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_MINIMAL)
         w.writerow(SOURCE_COLUMNS)
         for s in sources:
@@ -526,9 +560,8 @@ def _copy_with_sidecar(src: Path, dest: Path) -> None:
             raise ProjectError(f"{dest} exists with SHA-256 {have}; the cached copy {src} has {digest}. "
                                f"Neither was changed.")
     else:
-        tmp = dest.with_name(dest.name + ".part")
-        shutil.copyfile(src, tmp)
-        os.replace(tmp, dest)
+        with atomic_write(dest) as tmp:
+            shutil.copyfile(src, tmp)
     fetch.write_sidecar(dest, digest)
 
 

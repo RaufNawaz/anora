@@ -155,6 +155,26 @@ def test_server_blinding_and_plan_routes(root, tmp_path):
         assert c.post("/api/analyses/rerun", headers=W, json=big).status_code != 403   # sealed: read as usual
 
 
+def test_an_exposure_is_blinded_by_the_server_and_the_python_api(root, tmp_path):
+    """A planned outcome used as another test's exposure is withheld on every path (prereg.spec_keys)."""
+    import anora
+    from anora.api import Refused
+    ctx = project_context_for(root)
+    pois = sp.spec(model="poisson", se="robust", y={"key": "n_shrines", "tf": "none"}, c=[], exposure="population",
+                   x=[{"key": "lights", "tf": "none", "sign": "+"}])
+    e = lg.run_and_log(root, ctx, pois)
+    pr.draft(root, title="T", blind=True)
+    pr.add_test(root, ctx, sp.spec(y={"key": "population", "tf": "none"}))
+    assert pr.state(root)["blinded"] == ["population"]
+    with TestClient(create_app(root, web_dist=tmp_path), base_url=BASE) as c:
+        r = c.get(f"/api/analyses/{e['id']}/units")
+        assert r.status_code == 403 and "population" in r.json()["detail"]
+        r = c.post("/api/conjectures", headers=W, json={**pois, "se": "classical"})
+        assert r.status_code == 403 and "population" in r.json()["detail"]
+    with pytest.raises(Refused, match="population"):
+        anora.open(root).lm(e["id"])
+
+
 def test_cli(root, tmp_path, capsys):
     spec = tmp_path / "spec.json"
     spec.write_text(json.dumps(sp.spec(statement="More shrines, higher welfare.")), encoding="utf-8")

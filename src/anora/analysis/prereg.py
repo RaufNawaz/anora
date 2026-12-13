@@ -200,6 +200,23 @@ def spec_hash(spec: dict) -> str:
     return hashlib.sha256(_canon(_clean({k: spec.get(k) for k in FIELDS})).encode("utf-8")).hexdigest()
 
 
+def spec_keys(obj) -> set:
+    """Every variable a test's specification reads, or a JSON body holding specifications: each "key" field, each
+    string of a "composite" list and each "exposure", anywhere in it. What outcome blinding checks, everywhere."""
+    out = set()
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in ("key", "exposure") and isinstance(v, str):
+                out.add(v)
+            elif k == "composite" and isinstance(v, list):
+                out.update(x for x in v if isinstance(x, str))
+            out |= spec_keys(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            out |= spec_keys(v)
+    return out - {"composite"}       # y's key "composite": its parts are listed in the spec
+
+
 def outcomes(plan: dict) -> set[str]:
     """The planned outcomes' variable keys (a composite outcome's components)."""
     out = set()

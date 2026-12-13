@@ -35,10 +35,9 @@ def test_of(rel: str):
 
 
 def blinded_in(project_dir, spec: dict) -> list[str]:
-    """The variables of a test's specification the plan blinds now (anora.server.plan_routes.spec_keys)."""
+    """The variables of a test's specification the plan blinds now (anora.analysis.prereg.spec_keys)."""
     from anora.analysis import prereg as pr
-    from anora.server.plan_routes import spec_keys
-    return sorted(spec_keys(spec) & set(pr.state(project_dir)["blinded"]))
+    return sorted(pr.spec_keys(spec) & set(pr.state(project_dir)["blinded"]))
 
 
 def text(project_dir, ctx, e: dict, lang: str) -> str:

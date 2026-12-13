@@ -93,6 +93,9 @@ def test_match_verdicts_import_and_layer(setup):
     bad = c.put("/api/datasets/pop/verdicts", headers=W,
                 json={"verdicts": [{"source_key": "xx2f", "unit_id": "XX9z"}]})
     assert bad.status_code == 400 and "no unit 'XX9z'" in bad.json()["detail"]
+    bad = c.put("/api/datasets/pop/verdicts", headers=W, json={"verdicts": [
+        {"source_key": "xx2f", "unit_id": None}, {"source_key": "xx2f", "unit_id": "XX9z"}]})
+    assert bad.status_code == 400 and rc.read_matches(p, "pop")[("xx2f", "")]["how"] == "confirmed"   # all or none
 
     r = c.post("/api/datasets/pop/import", headers=W)
     assert r.status_code == 200 and not r.json()["failed"] and r.json()["layer"]
@@ -110,8 +113,11 @@ def test_match_verdicts_import_and_layer(setup):
     assert c.get("/api/layers/nope/pop?level=2").status_code == 404
 
     # Re-matching the dataset's own file (no upload) replays the saved verdict.
+    (p.folder / "build" / "graph.json").unlink(missing_ok=True)
     r = c.post("/api/datasets/pop/match", headers=W, json={"level": 2, "key_column": "code", "by": "code"})
     assert r.status_code == 200 and r.json()["unresolved"] == 0 and r.json()["layer"]
+    from anora import graph
+    assert "dataset:pop" in graph.read_record(p)              # as /add: `anora rebuild` sees it up to date
 
 
 def test_names(setup):
@@ -146,6 +152,51 @@ def test_match_errors(setup):
     r = c.post(f"/api/datasets/{'frame'}/match", headers=W,
                json={"sha256": sha, "filename": "pop.csv", "level": 2, "key_column": "code"})
     assert r.status_code == 400 and "reserved" in r.json()["detail"]
+
+
+def test_matching_a_workbook_again_keeps_its_sheet_and_verdicts(setup, tmp_path):
+    """The page's Review button posts /match with no sheet: the same workbook keeps the sheet it was added from."""
+    import pandas as pd
+    p, c = setup
+    x = tmp_path / "two.xlsx"
+    with pd.ExcelWriter(x) as w:
+        pd.DataFrame({"name": ["zzz", "yyy"], "v": [1, 2]}).to_excel(w, sheet_name="A", index=False)
+        pd.DataFrame({"name": ["Unit XX1a", "Typo Name"], "v": [5, 6]}).to_excel(w, sheet_name="B", index=False)
+    rc.add_dataset(p, x, key="two", level=2, key_column="name", by="name", sheet="B")
+    rc.set_verdict(p, "two", "Typo Name", "XX2b")
+    r = c.post("/api/datasets/two/match", headers=W, json={"level": 2, "key_column": "name", "by": "name",
+                                                            "columns": ["v"]})
+    assert r.status_code == 200, r.text
+    assert rc.read_recipe(p, "two").sheet == "B"
+    assert {k[0]: v["how"] for k, v in rc.read_matches(p, "two").items()} == {"Unit XX1a": "exact_name",
+                                                                               "Typo Name": "confirmed"}
+
+
+def test_the_list_answers_while_an_import_holds_the_write_lock(setup):
+    """An import holds project.WRITE for minutes; GET /api/datasets reads the atomically written files without it."""
+    import threading
+
+    from anora import project as proj
+    _, c = setup
+    held, done = threading.Event(), threading.Event()
+
+    def hold():
+        with proj.WRITE:
+            held.set()
+            done.wait(30)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    try:
+        held.wait(10)
+        got = []
+        reader = threading.Thread(target=lambda: got.append(c.get("/api/datasets")))
+        reader.start()
+        reader.join(10)
+        assert got and got[0].status_code == 200 and got[0].json() == []
+    finally:
+        done.set()
+        holder.join()
 
 
 def test_a_frame_folder_has_no_datasets(frame_dir, tmp_path):

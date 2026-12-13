@@ -45,7 +45,6 @@ from anora.ingest.layers import (
 from anora.ingest.table import (
     FormatError,
     IngestError,
-    check_key,
     detect_kind,
     key_strings,
     numeric_column,
@@ -129,9 +128,7 @@ def add_polygons(project: proj.Project, path, *, key: str, id_column: str, exten
     interpolate the `extensive` and `intensive` columns onto every unit and hexagon, and write the
     recipe, the checks and, when nothing FAILs, the layer. Raises IngestError for a bad argument or
     an unreadable file; nothing is written then."""
-    check_key(key)
-    if key in rc.RESERVED_KEYS:
-        raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
+    rc.new_key(key)
     extensive, intensive = [str(c) for c in extensive], [str(c) for c in intensive]
     if not extensive and not intensive:
         raise IngestError("name the value columns: each is extensive (a total, split by area) or intensive "
