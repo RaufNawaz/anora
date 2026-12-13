@@ -203,6 +203,24 @@ def test_neighbor_match_matches_geoda():
     assert (r["p"][r["matches"] > 0] >= r["prob"][r["matches"] > 0]).all()
 
 
+@pytest.mark.parametrize("levels", [2, 3, 50])
+def test_neighbor_match_ties_go_to_the_lower_position(levels):
+    """Variables on a few integer levels (many units at one distance, many at distance 0 from the unit itself): the
+    tree's k nearest in the variables are the brute-force stable sort's, ties to the lower position."""
+    from anora.spatial.lisa import neighbor_match
+    rng = np.random.default_rng(levels)
+    n = 400
+    X = rng.integers(0, levels, size=(n, 2)).astype(float)
+    nb = [sorted({int(j) for j in rng.choice(n, size=rng.integers(0, 9), replace=False)} - {i}) for i in range(n)]
+    Z = (X - X.mean(axis=0)) / X.std(axis=0, ddof=1)
+    want = []
+    for i, a in enumerate(nb):                         # the O(n² log n) rule the tree replaced
+        d = ((Z - Z[i]) ** 2).sum(axis=1)
+        d[i] = np.inf
+        want.append(len(set(np.argsort(d, kind="stable")[: len(a)].tolist()) & set(a)) if a else 0)
+    assert neighbor_match(X, nb, adjust="none")["matches"].tolist() == want
+
+
 def test_losh_matches_esda():
     # esda 2.10's LOSH (chi-square inference) on a rook 9 x 9 lattice with each unit its own neighbour (binary), a
     # variable three times as spread in the first three columns.

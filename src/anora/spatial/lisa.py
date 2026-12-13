@@ -34,6 +34,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+from scipy.spatial import cKDTree
 from scipy.stats import false_discovery_control, norm
 
 ADJUST = ("fdr", "bonferroni", "none")
@@ -189,11 +190,16 @@ def neighbor_match(X, nb: list[list[int]], alpha: float = 0.05, adjust: str = "f
     Z = (X - X.mean(axis=0)) / sd
     v = np.zeros(n, dtype=np.int64)
     k = np.array([len(a) for a in nb])
-    for i, a in enumerate(nb):
-        if len(a):
-            d = ((Z - Z[i]) ** 2).sum(axis=1)
-            d[i] = np.inf
-            v[i] = len(set(np.argsort(d, kind="stable")[: len(a)].tolist()) & set(a))
+    has = np.flatnonzero(k > 0)
+    if has.size:
+        # The tree gives each unit's k-th nearest distance r; every unit within r (and rounding) is a candidate,
+        # ranked by the exact squared distance with ties to the lower position, as a stable sort over all units.
+        tree = cKDTree(Z)
+        r = tree.query(Z[has], k=int(k.max()) + 1)[0].reshape(len(has), -1)[np.arange(len(has)), k[has]]
+        for i, c in zip(has, tree.query_ball_point(Z[has], r * (1 + 1e-9) + 1e-12), strict=True):
+            c = np.array(sorted(j for j in c if j != i), dtype=np.intp)
+            d = ((Z[c] - Z[i]) ** 2).sum(axis=1)
+            v[i] = len(set(c[np.argsort(d, kind="stable")[: k[i]]].tolist()) & set(nb[i]))
     with np.errstate(invalid="ignore"):
         prob = np.where(v > 0, hypergeom.pmf(v, n - 1, k, k), np.nan)
         p = np.where(v > 0, hypergeom.sf(v - 1, n - 1, k, k), np.nan)
