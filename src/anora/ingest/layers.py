@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 from dataclasses import dataclass, field
 
 import geopandas as gpd
@@ -164,10 +163,8 @@ def finish(project: proj.Project, r: Recipe, checks: list[dict],
         names = r.column_names
         out = pd.DataFrame({"unit_id": pd.Series(list(rows), dtype=object),
                             **{c: np.array([rows[u][c] for u in rows], dtype=float) for c in names}})
-        lp.parent.mkdir(parents=True, exist_ok=True)
-        tmp = lp.with_name(lp.name + ".part")   # write then rename: a reader never sees half a layer
-        out.to_parquet(tmp, index=False)
-        os.replace(tmp, lp)
+        with proj.atomic_write(lp) as tmp:      # a reader never sees half a layer
+            out.to_parquet(tmp, index=False)
         layer = lp
     write_checks(checks, checks_path(project, r.key))
     return ImportResult(recipe=r, rows=[], checks=checks, layer=layer)

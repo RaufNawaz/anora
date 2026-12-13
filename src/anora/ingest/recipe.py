@@ -28,7 +28,6 @@ ever summed or averaged.
 from __future__ import annotations
 
 import csv
-import os
 import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
@@ -249,8 +248,7 @@ def read_matches(project: proj.Project, key: str) -> dict[tuple[str, str], dict]
 def write_matches(project: proj.Project, key: str, rows: list[dict]) -> Path:
     """Write matches/<key>.tsv sorted by key and parent, so a re-run gives the same bytes (clean diffs)."""
     path = matches_path(project, key)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
+    with proj.atomic_write(path) as tmp, tmp.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
         w.writerow(MATCH_COLUMNS)
         for r in sorted(rows, key=lambda r: (r["source_key"], r["source_parent"])):
@@ -377,10 +375,8 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
         lp.unlink(missing_ok=True)
         layer = None
     else:
-        lp.parent.mkdir(parents=True, exist_ok=True)
-        tmp = lp.with_name(lp.name + ".part")
-        out.to_parquet(tmp, index=False)
-        os.replace(tmp, lp)
+        with proj.atomic_write(lp) as tmp:
+            out.to_parquet(tmp, index=False)
         layer = lp
     write_checks(checks, checks_path(project, r.key))
     return ImportResult(recipe=r, rows=rows, checks=checks, layer=layer, left_out=left_out)

@@ -48,15 +48,12 @@ def frame_meta(frame: Frame) -> dict:
 
 def write_frame(frame: Frame, dir) -> Path:
     """Write the four tables and frame.json into `dir` (created if needed). Returns the folder."""
+    from anora.project import atomic_write, write_text
     out = Path(dir)
-    out.mkdir(parents=True, exist_ok=True)
-    frame.units.to_parquet(out / FILES["units"], index=False)
-    frame.grid.to_parquet(out / FILES["grid"], index=False)
-    frame.crosswalk.to_parquet(out / FILES["crosswalk"], index=False)
-    frame.neighbours.to_parquet(out / FILES["neighbours"], index=False)
-    text = json.dumps(frame_meta(frame), sort_keys=True, indent=2, ensure_ascii=False) + "\n"
-    with (out / META_FILE).open("w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    for name in ("units", "grid", "crosswalk", "neighbours"):
+        with atomic_write(out / FILES[name]) as tmp:
+            getattr(frame, name).to_parquet(tmp, index=False)
+    write_text(out / META_FILE, json.dumps(frame_meta(frame), sort_keys=True, indent=2, ensure_ascii=False) + "\n")
     return out
 
 

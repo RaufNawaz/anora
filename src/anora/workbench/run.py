@@ -261,9 +261,7 @@ def _run_file(project_dir, rel: str, by: str | None, run_id: str | None) -> dict
 def save(project_dir, run: dict) -> None:
     """build/code/runs/<id>.json."""
     from anora.analysis.log import _plain
-    f = Path(project_dir) / RUNS / f"{run['id']}.json"
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(_plain(run), ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    proj.write_text(Path(project_dir) / RUNS / f"{run['id']}.json", json.dumps(_plain(run), ensure_ascii=False, indent=1) + "\n")
 
 
 def load(project_dir, run_id: str) -> dict:

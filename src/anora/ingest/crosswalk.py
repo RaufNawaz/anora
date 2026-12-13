@@ -271,8 +271,7 @@ def _compute(project: proj.Project, key: str, meta: dict, gdf, targets) -> Cross
 
 def _write_rows(path: Path, rows: list[dict]) -> None:
     """Write rows as the tracked TSV: LF endings, floats to 12 significant digits so diffs stay stable."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
+    with proj.atomic_write(path) as tmp, tmp.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
         w.writerow(COLUMNS)
         for r in rows:

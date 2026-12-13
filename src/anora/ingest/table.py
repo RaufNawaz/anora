@@ -27,11 +27,9 @@ import hashlib
 import io
 import json
 import math
-import os
 import re
 import shutil
 import struct
-import tempfile
 import warnings
 import zipfile
 from datetime import UTC, datetime
@@ -309,10 +307,7 @@ def fetch_url(project: proj.Project, url: str, *, publisher: str = "", licence: 
         licence, licence_url = old.get("licence", ""), licence_url or old.get("licence_url", "")
     text = json.dumps({"url": url, "publisher": publisher or old.get("publisher", ""), "licence": licence,
                        "licence_url": licence_url, "fetched": dl.fetched}, indent=1) + "\n"
-    fd, tmp = tempfile.mkstemp(dir=side.parent, prefix=side.name + ".", suffix=".part")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, side)                 # register_source never reads half a file
+    proj.write_text(side, text)           # atomic: register_source never reads half a file
     return dl.path
 
 
@@ -337,9 +332,8 @@ def register_source(project: proj.Project, key: str, path, filename: str | None 
     digest = fetch.sha256_file(src)
     folder.mkdir(parents=True, exist_ok=True)
     if src.resolve() != dest.resolve() and not (dest.is_file() and fetch.sha256_file(dest) == digest):
-        tmp = dest.with_name(dest.name + ".part")
-        shutil.copyfile(src, tmp)
-        os.replace(tmp, dest)
+        with proj.atomic_write(dest) as tmp:
+            shutil.copyfile(src, tmp)
     for other in folder.iterdir():       # an earlier version of this dataset under another name
         if other.is_file() and other.name != dest.name:
             other.unlink()

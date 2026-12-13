@@ -214,13 +214,8 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         name, digest = path.name, fetch.sha256_file(path)
         dest = p.uploads_dir / f"{digest}{path.suffix.lower()}"   # where /add and /match look for an upload
         if not dest.is_file():
-            fd, tmp = tempfile.mkstemp(dir=p.uploads_dir, suffix=".part")
-            os.close(fd)
-            try:
+            with anora_project.atomic_write(dest) as tmp:   # never a half-copied upload for /add to read
                 shutil.copyfile(path, tmp)
-                os.replace(tmp, dest)     # never a half-copied upload for /add to read
-            finally:
-                Path(tmp).unlink(missing_ok=True)
         try:
             described = describe_file(dest, name, body.get("sheet"))
         except FormatError as e:

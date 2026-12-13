@@ -349,3 +349,15 @@ def test_study_area_label_is_read_as_written_and_never_invented():
           "level0_names": {"AAA": "Åland", "Z01": "Åland"}}
     assert proj._study_area_fields(sa, "test")["study_area_label"] == label
     assert proj._study_area_fields({"level0_included": ["AAA"]}, "test")["study_area_label"] == ""
+
+
+def test_atomic_write_keeps_the_old_file_when_the_write_fails(tmp_path):
+    target = tmp_path / "sub" / "a.txt"
+    proj.write_text(target, "old\n")
+    with pytest.raises(RuntimeError), proj.atomic_write(target) as tmp:
+        tmp.write_text("half", encoding="utf-8")
+        raise RuntimeError("crash mid-write")
+    assert target.read_text(encoding="utf-8") == "old\n"
+    proj.write_text(target, "new\n")
+    assert target.read_bytes() == b"new\n"
+    assert [p.name for p in target.parent.iterdir()] == ["a.txt"]    # no part file left behind

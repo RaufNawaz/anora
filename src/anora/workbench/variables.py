@@ -164,8 +164,8 @@ def _store(project_dir, run: dict, name: str, label: str | None, owner: str, lev
     # The level puts the layer on its level's table only (anora.analysis.context.load_layers).
     opts = {"path": owner, "unit": run["unit"], "level": level, "number": number, "language": run["language"]}
     lp = rc.layer_path(p, key)
-    lp.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame({"unit_id": pd.Series(list(s.index), dtype=object), name: s.to_numpy()}).to_parquet(lp, index=False)
+    with proj.atomic_write(lp) as tmp:
+        pd.DataFrame({"unit_id": pd.Series(list(s.index), dtype=object), name: s.to_numpy()}).to_parquet(tmp, index=False)
     rc.write_recipe(p, rc.Recipe(key=key, file=PurePosixPath(owner).name, sha256=run["sha256"], format=run["language"],
                                  rows=len(s), level=None, key_column="", by="", kind="code",
                                  options={k: v for k, v in opts.items() if v is not None},

@@ -24,7 +24,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import re
 import shutil
 import threading
@@ -33,6 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
+from anora import project as proj
 from anora.analysis.verify_log import ZERO, seal
 from anora.author import author
 from anora.stats.context import Context
@@ -192,9 +192,7 @@ def upgrade(project_dir) -> dict:
                 objs.append({"type": "event", "event": "hide", "of": e.get("id"), "hidden": True, "ts": now,
                              "by": by, "upgraded": True})
         # Write aside and swap in: a crash mid-write leaves the v1 log whole.
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(_sealed(objs, ZERO), encoding="utf-8", newline="\n")
-        os.replace(tmp, path)
+        proj.write_text(path, _sealed(objs, ZERO))
     return {"upgraded": True, "tests": len(raw), "hidden": hidden, "backup": backup}
 
 
