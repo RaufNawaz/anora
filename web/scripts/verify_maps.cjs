@@ -11,7 +11,7 @@
 // Imports fixtures/test_map_values.csv once through the server's API (made-up values: test_a with
 // the codebook direction "higher is better", test_b "lower is better", test_c none) at the district
 // level. Then at 1400x900 and 390x844 (a touch screen), light and dark: draws compare two from the
-// data picker and checks its 9 classes against tertiles computed here from /api/layers (counts,
+// data picker and checks its 9 classes against tertiles computed here from /api/datasets/{key}/layer/{column} (counts,
 // colours from the tokens, the 3 x 3 key's counts, a unit's tertiles on its card and in the
 // tooltip); copies the link (the button says "Copied") and opens it in a new page, which shows the
 // same mode and columns; draws a composite and checks every unit's class against mean percentile
@@ -256,7 +256,7 @@ async function runOne(browser, size, theme) {
     ok(`fixture: ${imported}`);
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await idle(page, ctx);
-    const layer = (c) => page.evaluate(async ([k, c, l]) => (await fetch(`/api/layers/${k}/${c}?level=${l}`)).json(), [KEY, c, LEVEL]);
+    const layer = (c) => page.evaluate(async ([k, c, l]) => (await fetch(`/api/datasets/${k}/layer/${c}?level=${l}`)).json(), [KEY, c, LEVEL]);
     const va = await layer(A), vb = await layer(B);
 
     // --- compare two ---------------------------------------------------------------------------

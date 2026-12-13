@@ -25,7 +25,7 @@ None of the three computes a number of its own. Each calls the same library func
 
 ## The project folder
 
-`src/anora/project.py` documents it. In short:
+`src/anora/project.py` documents the core of it. In short:
 
 | Path | What it is | Git |
 |---|---|---|
@@ -96,7 +96,7 @@ records the viewer's reference outputs. `tools/perf/` measures load times.
 
 1. **HostGuard** (`app.py`): refuses a Host header other than 127.0.0.1 or localhost (DNS rebinding).
 2. **WriteGuard** (`app.py`): any request other than GET or HEAD needs `X-Anora: 1`, this server's
-   own Origin when one is sent, a stated length and at most 200 MB.
+   own Origin when one is sent, no chunked body (411) and at most 200 MB (413); otherwise 403.
 3. **CacheControl** (`app.py`): `Cache-Control: immutable` on `/assets/`, `no-cache` on the rest.
    The ETags are set by the routes (`common.tagged_response`).
 4. **Blind** (`server/plan_routes.py`): while the plan blinds outcomes, refuses (403) requests that
@@ -125,8 +125,9 @@ A test is a *spec* (a dict: unit, model, se, y, x, c, fe, ...). From the form to
 
 The server's `POST /api/conjectures` and `Project.test` both end in `run_and_log`. An on-demand
 check (`analysis/more/`) refits a logged test through `cj_data` and is never logged. New
-statistics go there, not into `run_spec`. `analysis/more/__init__.py` lists the eight places a new
-check must reach (route, blinding list, API method, CLI, `api.ts`, a Part, docs/API.md).
+statistics go there, not into `run_spec`. `analysis/more/__init__.py` lists the places a new
+check must reach (its `*_of` function in a family module and its import in `__init__.py`, route,
+blinding list, API method, CLI, `api.ts`, a Part, docs/API.md).
 
 ## Set up, run, build, test
 
@@ -153,14 +154,17 @@ cd web; npm run typecheck; npm run check:classes; npm run check:notes
 ```
 
 Stata runs in the tests when `external.find_stata` finds it. Set `ANORA_STATA` to a path that is
-not a file (`$env:ANORA_STATA = "off"`) to turn it off; the Stata tests then skip. These skip, each
+not a file (`$env:ANORA_STATA = "off"`) to turn it off; the Stata tests then skip. `ANORA_RSCRIPT`
+turns R off the same way. With both off, tests/unit plus tests/parity take about 11 minutes on
+the Windows laptop. The front end needs Node 22 or newer (docs/SETUP.md). These skip, each
 with its reason printed (`addopts = "-ra"`):
 
 - Stata or Rscript not found, or an R package missing (`lmtest`, `sandwich`): the `stata` and
   `rlang` tests in `tests/parity/test_codegen_run.py` and several in `tests/unit`.
 - `ANORA_NETWORK=1` not set: tests that download real boundaries (`test_providers.py`).
 - `ANORA_SCALE=1` not set: the India-sized run (`test_scale.py`, minutes).
-- No `pdflatex` or `latexmk`: the manuscript compile (`test_paper.py`).
+- No TeX (`latexmk`, `pdflatex` or `tectonic`): the manuscript compile; one test needs `pdflatex`
+  itself (`test_paper.py`).
 - No symbolic links allowed: two path tests (`test_project.py`, `test_workbench_files.py`).
 
 The browser checks need a running server and Playwright (docs/SETUP.md, "The browser checks").
@@ -235,4 +239,5 @@ docs/README.md sorts every file in `docs/`. Current reference: this file, README
 docs/API.md, docs/TEACHING.md, docs/ROADMAP.md (where each area lives) and the package docstrings.
 Designs that were built (`SPEC_*`, `docs/superpowers/specs/`) say why things are as they are, but
 the code may have moved on. `PLAN*.md`, `COUNCIL_*.md`, `BUILD_GUIDE*.md` and `docs/findings/` are
-records of how the work was done; do not update them.
+records of how the work was done: leave them as they are, except to fix a reference that would
+mislead.

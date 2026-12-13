@@ -15,7 +15,7 @@
 // "Unmatched" with Import disabled, confirms the misspelling's first suggestion with Enter on its
 // row and leaves the other out with x (Delete on the phone), downloads the unmatched keys as CSV,
 // imports, reads every check (none FAILs), draws the column, and checks the map's choropleth
-// (its classes against quantiles computed here from /api/layers, the colours from the tokens, the
+// (its classes against quantiles computed here from /api/datasets/{key}/layer/{column}, the colours from the tokens, the
 // no-data units hatched), the legend's text, a unit's value, source and caveat on its card; then
 // reloads and finds the layer still drawn; on the desktop, switches the theme (the classes take the
 // other theme's tokens) and loses and restores the WebGL context (the choropleth and its hatch come
@@ -226,7 +226,7 @@ async function runOne(browser, size, theme) {
     await act(page.locator("[data-host=data] .sheet-head button[aria-label='Close the data sheet']"));
     if ((await page.evaluate(() => document.activeElement?.closest(".rail-item")?.dataset.section)) !== "data") fail(ctx, "closing the data sheet did not return focus to Data on the rail");
     await idle(page, ctx);
-    const values = await page.evaluate(async ([k, c, l]) => (await fetch(`/api/layers/${k}/${c}?level=${l}`)).json(), [key, COLUMN, LEVEL]);
+    const values = await page.evaluate(async ([k, c, l]) => (await fetch(`/api/datasets/${k}/layer/${c}?level=${l}`)).json(), [key, COLUMN, LEVEL]);
     const want = expectedClasses(values);
     const checkMap = async (when) => {
       const st = await page.evaluate(() => window.__anoraMapDebug.state().choropleth);
