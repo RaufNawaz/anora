@@ -12,9 +12,16 @@ import { ChevronDown, ChevronRight, FilePlus, GitMerge, NotebookPen, Pencil, Pla
 // Monaco's API without its everything-bundle (monaco-editor's index: every language, the TypeScript and HTML
 // services, every contribution): the editor's own behaviour that the Code view and the CSS box use, the
 // highlighting of the languages a project holds (each fetched when a file of it opens), and the CSS and JSON
-// services. A file of another kind opens as plain text.
+// services. A file of another kind opens as plain text. (codicon-modifiers.css, the icons' spin and dimming, is left
+// out: the package's exports do not reach a .css file.)
 import * as monaco from "monaco-editor/editor/editor.api";
 import "monaco-editor/features/codicon/register";
+import "monaco-editor/features/codeAction/register";
+import "monaco-editor/features/colorPicker/register";
+import "monaco-editor/features/documentSymbols/register";
+import "monaco-editor/features/format/register";
+import "monaco-editor/features/quickOutline/register";
+import "monaco-editor/features/stickyScroll/register";
 import "monaco-editor/editor/browser/coreCommands";
 import "monaco-editor/editor/browser/widget/diffEditor/diffEditor.contribution";
 import "monaco-editor/editor/common/standaloneStrings";
@@ -60,6 +67,7 @@ import "monaco-editor/editor/standalone/browser/quickAccess/standaloneCommandsQu
 import "monaco-editor/editor/standalone/browser/quickAccess/standaloneGotoLineQuickAccess";
 import "monaco-editor/editor/standalone/browser/quickAccess/standaloneHelpQuickAccess";
 import "monaco-editor/editor/standalone/browser/toggleHighContrast/toggleHighContrast";
+import "monaco-editor/languages/definitions/bat/register";
 import "monaco-editor/languages/definitions/css/register";
 import "monaco-editor/languages/definitions/html/register";
 import "monaco-editor/languages/definitions/ini/register";

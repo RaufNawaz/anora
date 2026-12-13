@@ -116,6 +116,13 @@ export function ConjectureSheet(props: {
   /** The test just run: its result's rows arrive in order, once. */
   const [fresh, setFresh] = useState<TestId | null>(null);
   const body = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  // This module loads lazily: when it first arrives, Rail's focus on the opened section's heading has found only the
+  // loading placeholder, so the heading takes focus here, if focus is still where Rail left it (the page or the rail).
+  useEffect(() => {
+    const a = document.activeElement;
+    if (!a || a === document.body || a.closest(".rail")) titleRef.current?.focus();
+  }, []);
 
   // The latest request of each: an answer to an earlier one is dropped.
   const varsAsked = useRef(0);
@@ -233,7 +240,7 @@ export function ConjectureSheet(props: {
 
   return (
     <Sheet className="cj-sheet" labelledBy="cj-title" busy={!vars && !varsError} size={props.size}
-      head={<SheetHead kicker={kicker} title={title} titleId="cj-title"
+      head={<SheetHead kicker={kicker} title={title} titleId="cj-title" titleRef={titleRef}
         closeLabel="Close this section" onClose={props.onClose} size={props.size} what="panel"
         extra={props.views.length > 1 && (
           <>

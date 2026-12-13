@@ -192,14 +192,14 @@ function FindBox(props: {
   grid: Map<string, number> | null;
   onUnit: (id: string, level: number) => void;
   onCell: (id: string) => void;
-  /** The selection: a new one closes the list of matches. */
-  selected: string | null;
+  /** Bumped each time a unit is picked anywhere (a card, the palette): closes the list of matches. */
+  picks: number;
 }) {
   const { level } = props;
   const [find, setFind] = useState("");
   const [findNote, setFindNote] = useState<string | null>(null);
   const [findMatches, setFindMatches] = useState<{ options: FindOption[]; more: number } | null>(null);
-  useEffect(() => setFindMatches(null), [props.selected]);
+  useEffect(() => setFindMatches(null), [props.picks]);
 
   const findOptions: FindOption[] = useMemo(() => [...(props.units?.values() ?? [])]
     .map((r) => ({
@@ -415,6 +415,8 @@ export default function App() {
   /** A test's residuals on the map, drawn in place of the dataset column until removed. */
   const [residual, setResidual] = useState<ResidualMap | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /** Units picked so far (goToUnit): the find box closes its list of matches on each. */
+  const [picks, setPicks] = useState(0);
   /** A line from the Data sheet's formula box, waiting in the Code view to be inserted. */
   const [codeLine, setCodeLine] = useState<{ line: string; unit: string } | null>(null);
   /** A file the Code view opens when it shows next (the Paper section's main.tex). */
@@ -908,6 +910,7 @@ export default function App() {
   /** Select a unit from a card, the find box or the hexagon card: show its level, fit, focus. */
   function goToUnit(id: string, lv: number) {
     if (isSingle()) setChecksOpen(false);
+    setPicks((n) => n + 1);
     const already = selection?.kind === "unit" && selection.id === id && selection.level === lv;
     pendingFit.current = true;
     pendingFocus.current = true;
@@ -1635,7 +1638,7 @@ export default function App() {
           lname={typeof level === "number" ? levelName(level).toLowerCase() : ""}
           many={levelLabel(levelUnits?.name ?? null, levelUnits?.name_plural ?? null, 2).toLowerCase()}
           h3Res={project.grid.h3_res} grid={grid ? cellIndex : null} onUnit={goToUnit} onCell={goToCell}
-          selected={selection ? `${selection.kind}:${selection.id}` : null} />
+          picks={picks} />
         <DataPicker datasets={data.datasets} shown={data.drawn?.shown ?? null} onShow={showLayer} levelName={levelName}
           mode={multiKey && multiKey.mode !== "one" ? multiKey.mode : null} modes={modeWhy} onMode={(m) => showMode(m)} />
         <div className="map-tools" role="group" aria-label="This map">

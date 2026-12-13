@@ -146,6 +146,11 @@ export function useMulti(datasets: Dataset[] | null, key: MapKey | null) {
   const parts = useMemo(() => (multi ? resolveCols(datasets, multi.cols) : null), [datasets, multi]);
   const got = (p: Omit<Part, "values">) => (cache[colId(p.col)]?.of === p.dataset ? cache[colId(p.col)]!.values : undefined);
   const missing = parts?.filter((p) => !got(p)) ?? [];
+  // Drawn meanwhile: values read for an earlier list at the same level stay on the map until the new ones arrive.
+  const shown = (p: Omit<Part, "values">) => {
+    const c = cache[colId(p.col)];
+    return c && c.of.level === p.dataset.level ? c.values : undefined;
+  };
   const want = missing.map((p) => colId(p.col)).join("\u0001");
 
   useEffect(() => {
@@ -163,8 +168,8 @@ export function useMulti(datasets: Dataset[] | null, key: MapKey | null) {
   }, [parts, want, attempt]);
 
   const drawn = useMemo((): Multi | null => {
-    if (!multi || !parts || parts.some((p) => !got(p))) return null;
-    const full: Part[] = parts.map((p) => ({ ...p, values: got(p)! }));
+    if (!multi || !parts || parts.some((p) => !shown(p))) return null;
+    const full: Part[] = parts.map((p) => ({ ...p, values: shown(p)! }));
     const level = full[0]!.dataset.level;
     if (multi.mode === "compare") return compare(level, full[0]!, full[1]!);
     if (full.some((p) => goodOf(p.codebook) === null)) return null;

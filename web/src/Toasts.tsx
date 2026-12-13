@@ -16,11 +16,14 @@ export function toast(text: string, ok = true) {
 }
 
 let sayTo: ((text: string) => void) | null = null;
+/** What was said before the region mounted (the last of it), said once it does. */
+let waiting: string | null = null;
 
 /** Say something through the page's polite live region (cleared first, so a repeated message is said again).
  * Module-level, so saying something re-renders the region and not the app. */
 export function announce(text: string) {
-  sayTo?.(text);
+  if (sayTo) sayTo(text);
+  else waiting = text;
 }
 
 /** The polite live region announce() writes to (one, in App). */
@@ -33,6 +36,10 @@ export function LiveRegion() {
       setSaid("");
       t = window.setTimeout(() => setSaid(text), 60);
     };
+    if (waiting !== null) {
+      sayTo(waiting);
+      waiting = null;
+    }
     return () => {
       window.clearTimeout(t);
       sayTo = null;
