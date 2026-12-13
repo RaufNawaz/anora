@@ -17,6 +17,7 @@ import math
 
 import numpy as np
 
+from anora.spatial.moran import _Padded
 from anora.stats.context import Context
 from anora.stats.dist import pval
 from anora.stats.jsmath import div, sqrt, view
@@ -248,31 +249,6 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
 # Spatial-noise placebo (4039-4195)
 
 
-class _Pad:
-    """Neighbour lists as a padded index matrix, so a sum over each unit's neighbours is taken
-    column by column: unit i's sum adds its neighbours in list order, as the JavaScript loop does."""
-
-    def __init__(self, lists):
-        """Store, for each position c up to the longest list, every unit's c-th neighbour and a mask."""
-        m = len(lists)
-        w = max((len(a) for a in lists), default=0)
-        self.len = np.array([len(a) for a in lists], dtype=np.float64)
-        self.cols = []
-        for c in range(w):
-            # Units with fewer than c+1 neighbours get index 0, masked out so it is never added.
-            mask = np.array([len(a) > c for a in lists], dtype=bool)
-            ix = np.array([a[c] if len(a) > c else 0 for a in lists], dtype=np.intp)
-            self.cols.append((ix, mask))
-        self.m = m
-
-    def acc(self, start, v):
-        """start[i] + v[a[0]] + v[a[1]] + ... for every unit i, left to right."""
-        out = start.copy()
-        for ix, mask in self.cols:
-            np.add(out, v[ix], out=out, where=mask)
-        return out
-
-
 def _gauss(rnd, m: int) -> np.ndarray:
     """m draws of the Box-Muller normal, each taking two numbers from rnd in order."""
     u = rnd.take(2 * m).tolist()
@@ -334,16 +310,16 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
     nb = [[pos[g] for g in allnb[f] if g in pos] for f in idx.tolist()]
     rnd = mulberry32(spec["seed"] + 2)  # seed+1 is Moran's permutations; +2 keeps the streams apart
 
-    pad_all = _Pad(allnb)
-    deg1 = pad_all.len + 1
-    pad_nb = _Pad(nb)
-    has_nb = pad_nb.len > 0
-    nb_len = pad_nb.len[has_nb]
+    pad_all = _Padded(allnb, fs_n)
+    deg1 = pad_all.deg + 1
+    pad_nb = _Padded(nb, len(nb))
+    has_nb = pad_nb.deg > 0
+    nb_len = pad_nb.deg[has_nb]
     s0 = int(np.count_nonzero(has_nb))  # S0 of a row-standardised W: one per unit with a neighbour
 
     def smooth(z):
         """One pass: each unit becomes the mean of itself and its neighbours."""
-        return pad_all.acc(z, z) / deg1
+        return pad_all.sums(z, start=z) / deg1
 
     def moran_i(v):
         """Moran's I with row-standardised contiguity weights among the sample units."""
@@ -353,7 +329,7 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
         m /= n_
         zc = v - m
         den = _seqsum(zc * zc)
-        lag = pad_nb.acc(np.zeros(n_), zc)
+        lag = pad_nb.sums(zc)
         num = _seqsum((zc[has_nb] * lag[has_nb]) / nb_len)
         # `S0 && den ? ... : 0`: a NaN denominator is falsy in JavaScript.
         return ((n_ / s0) * num) / den if (s0 and den and not math.isnan(den)) else 0

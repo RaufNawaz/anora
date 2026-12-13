@@ -148,9 +148,9 @@ class _Padded:
         self.slots = [np.nonzero(self.deg > t)[0] for t in range(width)]  # units with a t-th neighbour
         self.has = np.nonzero(self.deg > 0)[0]  # units with any neighbour (non-isolates)
 
-    def sums(self, v) -> np.ndarray:
-        """For each unit, 0 + v[a[0]] + v[a[1]] + ... in list order."""
-        out = np.zeros(len(self.deg), dtype=np.float64)
+    def sums(self, v, start=None) -> np.ndarray:
+        """For each unit, start[i] (0 when None) + v[a[0]] + v[a[1]] + ... in list order."""
+        out = np.zeros(len(self.deg), dtype=np.float64) if start is None else np.array(start, dtype=np.float64)
         for t, rows in enumerate(self.slots):
             out[rows] += v[self.rows[rows, t]]
         return out

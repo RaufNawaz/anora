@@ -15,7 +15,8 @@ import scipy.sparse as sp
 from scipy.optimize import minimize_scalar
 from scipy.stats import norm
 
-from anora.spatial.lmtests import _check_fit, _lag, _row_std
+from anora.spatial.lmtests import _check_fit, _csr, _lag, _row_std
+from anora.spatial.moran import adjacency
 from anora.stats.mle import full_rank, lstsq
 
 ML_MAX = 3000
@@ -27,12 +28,6 @@ def _dense(nb, n):
     W = np.zeros((n, n))
     W[r, c] = w
     return W
-
-
-def _sparse(nb, n):
-    """Row-standardised W as a sparse matrix: W @ dense is O(links x n), not O(n³)."""
-    r, c, w = _row_std(nb, n)
-    return sp.csr_matrix((w, (r, c)), shape=(n, n))
 
 
 def _setup(y, X, nb):
@@ -57,9 +52,7 @@ def _eigvals(nb: tuple) -> np.ndarray:
     """W's eigenvalues, once per neighbour list: the lag, error and Durbin fits of one refit share them (O(n³)).
     Symmetric when every link goes both ways, then from D^-1/2 A D^-1/2, which has the same eigenvalues."""
     n = len(nb)
-    A = np.zeros((n, n))
-    for i, a in enumerate(nb):
-        A[i, list(a)] = 1.0
+    A = adjacency(nb).toarray()
     if np.array_equal(A, A.T):
         d = A.sum(axis=1)
         s = np.where(d > 0, 1 / np.sqrt(np.where(d > 0, d, 1)), 0.0)
@@ -234,7 +227,7 @@ def hausman(y, X, nb, er: dict) -> dict:
     n, k = X.shape
     R = np.linalg.inv(X.T @ X)
     from scipy.sparse.linalg import splu
-    M = splu((sp.identity(n, format="csr") - er["lam"] * _sparse(nb, n)).T.tocsc()).solve(X)   # A' X, sparse LU
+    M = splu((sp.identity(n, format="csr") - er["lam"] * _csr(_row_std(nb, n), n)).T.tocsc()).solve(X)   # A' X, sparse LU
     Vo = er["sig2"] * R @ (M.T @ M) @ R
     d = R @ X.T @ y - np.asarray(er["b"])
     try:
