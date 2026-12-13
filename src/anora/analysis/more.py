@@ -77,7 +77,7 @@ from anora.stats.run import bh, head_p, hyp_key, valid_spec
 from anora.stats.sensitivity import bound, robustness
 from anora.stats.spline import knots_for, rcs_terms
 from anora.stats.tobit import fit_tobit
-from anora.stats.wildboot import wild_cluster_ci, wild_cluster_p
+from anora.stats.wildboot import wild_cluster_ci
 from anora.stats.zeroinfl import fit_zip
 
 CURVES = Path("analyses") / "curves"     # <id>.json: the last curve drawn for a test
@@ -889,11 +889,10 @@ def wildboot_of(ctx: Context, e: dict, x: int = 0, B: int = WILD_B, seed: int = 
         raise ValueError(f"the test has {len(s['x'])} explanatory variable(s); there is no number {x + 1}")
     d = _data(ctx, s)
     X = np.column_stack([np.asarray(c, dtype=np.float64) for c in d["X"]])
-    r = wild_cluster_p(X, d["y"], d["cl"], 1 + x, B, seed)
-    ci = wild_cluster_ci(X, d["y"], d["cl"], 1 + x, B, seed)
+    ci = wild_cluster_ci(X, d["y"], d["cl"], 1 + x, B, seed)   # its t and p are wild_cluster_p's, from one pass
     v = s["x"][x]
-    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "seed": seed, **r,
-            "lo": ci["lo"], "hi": ci["hi"]}
+    return {"id": e["id"], "unit": s["unit"], "n": d["n"], "key": v["key"], "tf": v["tf"], "seed": seed,
+            **{k: ci[k] for k in ("t", "p", "B", "G", "enumerated", "lo", "hi")}}
 
 
 def permutation_of(ctx: Context, e: dict, x: int = 0, B: int = PERM_B, seed: int = 1, within: str | None = None) -> dict:

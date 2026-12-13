@@ -55,3 +55,6 @@ def test_interval_inverts_the_test(G, B):
         assert wild_cluster_p(X, y, g, 1, B, b0=bound + inward * 1e-6)["p"] > 0.05
         assert wild_cluster_p(X, y, g, 1, B, b0=bound - inward * 1e-6)["p"] <= 0.05
     assert wild_cluster_p(X, y, g, 1, B, b0=0.0) == wild_cluster_p(X, y, g, 1, B)
+    p = wild_cluster_p(X, y, g, 1, B)                  # the interval's pass gives the test's p and t (wildboot_of)
+    assert ci["p"] == p["p"] and ci["t"] == pytest.approx(p["t"], rel=1e-12)
+    assert (ci["B"], ci["G"], ci["enumerated"]) == (p["B"], p["G"], p["enumerated"])
