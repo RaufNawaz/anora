@@ -383,7 +383,7 @@ def test_boxcox_of_a_test(built):
     cj = cj_data(ctx, s, s["unit"])
     y0 = np.asarray(cj["y"])
     y = y0 - y0.min() + 1                               # an outcome above 0: the same column, shifted
-    orig = more._data
+    orig = more.checks._data
 
     def shifted(c, spec):                               # the outcome as recorded, shifted above 0
         assert spec["y"]["tf"] == "none", "the test's transformation not undone"
@@ -391,7 +391,7 @@ def test_boxcox_of_a_test(built):
     r = fit_boxcox(y, np.column_stack(cj["X"]))
     for tf in ("none", "log1p", "z", "asinh"):
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(more, "_data", shifted)
+            mp.setattr(more.checks, "_data", shifted)
             d = more.boxcox_of(ctx, {"id": "b", "spec": {**s, "y": {**s["y"], "tf": tf}}})
         assert d["theta"] == r["theta"] and d["tests"] == r["tests"] and d["tf"] == tf and d["fe"]
         assert [t["b"] for t in d["terms"]] == r["b"][:len(d["terms"])] and d["terms"][0]["role"] == "const"
@@ -802,7 +802,7 @@ def test_gwr_of_a_test_passes_its_units(built, monkeypatch):
         seen.update(y=y, X=X, lon=lon, lat=lat)
         n, k = X.shape
         return {"bw": 9, "aicc": 1.0, "tr_s": 2.0, "r2": 0.5, "beta": [[0.0] * k] * n, "se": [[1.0] * k] * n}
-    monkeypatch.setattr(more, "gwr", fake)
+    monkeypatch.setattr(more.spatial, "gwr", fake)
     d = more.gwr_of(ctx, {"id": "g", "spec": s})
     cj = cj_data(ctx, s, s["unit"])
     cen = ctx.geometry[s["unit"]].centroids
@@ -846,20 +846,20 @@ def test_poisson_dispersion(built):
     assert nb["aic_poisson"] == pytest.approx(d["ic"]["aic"], rel=1e-9) and 0 <= nb["lr"]["p"] <= 0.5
     with pytest.raises(ValueError, match="OLS"):
         more.negbin_of(ctx, {"id": "o", "spec": sp.spec()})
-    real = more.cj_data                                # a quarter of the counts set to 0: excess zeros to fit
+    real = more.common.cj_data                                # a quarter of the counts set to 0: excess zeros to fit
     def inflated(*a, **k):
         d = real(*a, **k)
         y = np.asarray(d["y"], dtype=np.float64).copy()
         y[::4] = 0.0
         return {**d, "y": y}
-    more.cj_data = inflated
+    more.common.cj_data = inflated
     try:
         zp = more.zip_of(ctx, {"id": "p", "spec": s})
         zv = more.zip_of(ctx, {"id": "p", "spec": s}, inflate="vars")
         hu = more.hurdle_of(ctx, {"id": "p", "spec": s})
         cj = inflated(ctx, s, s["unit"])
     finally:
-        more.cj_data = real
+        more.common.cj_data = real
     assert 0.05 < zp["pi"] < 0.6 and zp["pi_lo"] < zp["pi"] < zp["pi_hi"] and zp["aic"] < zp["aic_poisson"]
     assert zp["zeros"]["predicted_poisson"] < zp["zeros"]["predicted"] <= zp["zeros"]["observed"] + 1
     with pytest.raises(ValueError, match="OLS"):
@@ -881,12 +881,12 @@ def test_poisson_dispersion(built):
     assert hu["aic"] == pytest.approx(-2 * (lg.llf + tp["ll"]) + 2 * 2 * Xh.shape[1], rel=1e-8)
     with pytest.raises(ValueError, match="OLS"):
         more.hurdle_of(ctx, {"id": "o", "spec": sp.spec()})
-    more.cj_data = lambda *a, **k: {**real(*a, **k), "y": np.minimum(yh, 1.0)}
+    more.common.cj_data = lambda *a, **k: {**real(*a, **k), "y": np.minimum(yh, 1.0)}
     try:
         with pytest.raises(ValueError, match="every positive count is 1"):
             more.hurdle_of(ctx, {"id": "p", "spec": s})
     finally:
-        more.cj_data = real
+        more.common.cj_data = real
     with pytest.raises(ValueError, match="inflate"):
         more.zip_of(ctx, {"id": "p", "spec": s}, inflate="x")
     with pytest.raises(ValueError, match="dist"):
@@ -895,7 +895,7 @@ def test_poisson_dispersion(built):
         more.hurdle_of(ctx, {"id": "p", "spec": s}, dist="zigp")
     # the hurdle's count part negative binomial: fit_truncated_nb (checked against Stata in test_hurdle), or its refusal
     from anora.stats.hurdle import fit_truncated_nb
-    more.cj_data = inflated
+    more.common.cj_data = inflated
     try:
         try:
             tn = fit_truncated_nb(Xh[pos], yh[pos], oh[pos], None if cj["cl"] is None else np.asarray(cj["cl"])[pos])
@@ -908,11 +908,11 @@ def test_poisson_dispersion(built):
             assert hn["alpha"] == pytest.approx(tn["alpha"], rel=1e-7)
             assert hn["terms"][0]["g"] == hu["terms"][0]["g"]              # the any-count logit is the same
     finally:
-        more.cj_data = real
+        more.common.cj_data = real
     assert hu["dist"] == "poisson" and hu["alpha"] is None
     # dist negbin: fit_zinb (checked against Stata in test_zeroinfl) on the same refit, or its refusal carried through
     from anora.stats.zeroinfl import fit_zinb
-    more.cj_data = inflated
+    more.common.cj_data = inflated
     try:
         Xz = np.column_stack(cj["X"])
         try:
@@ -926,7 +926,7 @@ def test_poisson_dispersion(built):
             assert zn["aic"] == -2 * fz["ll"] + 2 * (Xz.shape[1] + 2) and zn["aic_nb"] == -2 * fz["ll_nb"] + 2 * (Xz.shape[1] + 1)
             assert len(zp_b) == Xz.shape[1]
     finally:
-        more.cj_data = real
+        more.common.cj_data = real
     assert zp["dist"] == "poisson" and zp["alpha"] is None and zp["aic_nb"] is None
 
 
@@ -1085,7 +1085,7 @@ def test_the_curve_is_not_logged_and_not_counted(client, monkeypatch):
     std = [x["std"] for x in cv["items"]]
     assert std == sorted(std) and len(cv["items"]) + len(cv["failed"]) == len(specs)
     for x in cv["items"]:
-        want = more.quick_fit(ctx, specs[x["i"]], 1)
+        want = more.curves.quick_fit(ctx, specs[x["i"]], 1)
         assert x["spec"] == specs[x["i"]] and x["b"] == pytest.approx(want["b"], rel=1e-12) and x["n"] == want["n"]
     assert sum(x["as_tested"] for x in cv["items"]) == 1
     assert cv["summary"]["text"].startswith(f"{len(cv['items'])} specifications estimated")
@@ -1159,7 +1159,8 @@ def test_the_write_guard_on_the_new_posts(client):
 
 
 def test_no_causal_words_in_the_new_files():
-    texts = {m.__name__: inspect.getsource(m) for m in (fl, more, analysis_more)}
+    texts = {m.__name__: inspect.getsource(m) for m in (fl, analysis_more, more, more.common, more.spatial, more.checks,
+                                                        more.models, more.terms, more.curves, more.export)}
     found = {k: h for k, t in texts.items() if (h := _hits(t))}
     assert not found, found
 
@@ -1307,7 +1308,7 @@ def test_spatial_refit_survives_a_failed_lag_model(built, monkeypatch):
 
     def fails(*a, **k):
         raise ValueError("W y is not identified")
-    monkeypatch.setattr(more, "gm_lag", fails)
+    monkeypatch.setattr(more.spatial, "gm_lag", fails)
     r = more.lag_of(ctx, {"id": "l", "spec": s})
     assert r["lag_error"] == "W y is not identified" and r["rho"] is None and r["terms"][0]["b"] is None
     assert "lam" in r["spatial_error"] and "df" in r["slx"] and "error" in r["sdm"] and "ak" not in r
@@ -1319,7 +1320,7 @@ def test_gm_sac_lambda_at_its_bound_is_flagged(built, monkeypatch):
     from anora.spatial.lag import gm_sac
     ctx = project_context_for(built)
     s = sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se="hc1")
-    monkeypatch.setattr(more, "gm_sac", lambda *a, **k: {**gm_sac(*a, **k), "rho": 0.1, "lam": 0.98999998, "at_bound": True})
+    monkeypatch.setattr(more.spatial, "gm_sac", lambda *a, **k: {**gm_sac(*a, **k), "rho": 0.1, "lam": 0.98999998, "at_bound": True})
     assert more.lag_of(ctx, {"id": "l", "spec": s})["sac"]["at_bound"] is True
 
 
@@ -1470,7 +1471,7 @@ def test_iv_refit_puts_the_instruments_in_the_first_stage(built, se):
     assert r["terms"][0]["endogenous"] and not r["terms"][1]["endogenous"] and r["sargan"]["df"] == 1
     assert r["first"]["F"] == pytest.approx(f["first"]["F"]) and [z["key"] for z in r["first"]["z"]] == ["population", "b"]
     assert r["terms"][0]["b_ols"] == pytest.approx(float(more._refit(ctx, s)[3][1]), rel=1e-12) and r["n"] == r["n_test"]
-    real = more.cj_data
+    real = more.common.cj_data
 
     def short(ctx_, spec, u):                          # an instrument missing at the first unit
         d = real(ctx_, spec, u)
@@ -1479,11 +1480,11 @@ def test_iv_refit_puts_the_instruments_in_the_first_stage(built, se):
         cut = (lambda a: None if a is None else np.asarray(a)[1:])
         return {**d, "n": d["n"] - 1, "X": [np.asarray(c)[1:d["n"]] for c in d["X"]], "y": cut(d["y"]), "cl": cut(d["cl"]),
                 "idx": cut(d["idx"])}
-    more.cj_data = short
+    more.common.cj_data = short
     try:
         rs = more.iv_of(ctx, {"id": "i", "spec": s}, 0, ["population", "b"])
     finally:
-        more.cj_data = real
+        more.common.cj_data = real
     import statsmodels.api as sm
     o = sm.OLS(np.asarray(cj["y"])[1:], X[1:, :3]).fit()
     assert rs["n"] == r["n"] - 1 and rs["n_test"] == r["n"]
@@ -1502,11 +1503,11 @@ def test_tobit_refit_of_a_piled_outcome(built, se, monkeypatch):
     s = sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se=se)
     with pytest.raises(ValueError, match="one unit has the lowest"):
         more.tobit_of(ctx, {"id": "t", "spec": s})        # a continuous outcome: nothing piles up
-    real = more.cj_data
+    real = more.common.cj_data
     cj = real(ctx, s, s["unit"])
     y = np.asarray(cj["y"], dtype=np.float64)
     y = np.maximum(y, np.quantile(y, 0.3))                # a third of the units at the lowest value
-    monkeypatch.setattr(more, "cj_data", lambda *a, **k: {**real(*a, **k), "y": y})
+    monkeypatch.setattr(more.common, "cj_data", lambda *a, **k: {**real(*a, **k), "y": y})
     r = more.tobit_of(ctx, {"id": "t", "spec": s})
     X = np.column_stack(cj["X"])
     f = fit_tobit(X, y, float(y.min()), None, robust=se != "classical")
@@ -1522,7 +1523,7 @@ def test_tobit_refit_of_a_piled_outcome(built, se, monkeypatch):
     whole = Xf[:, 3] == 1                              # P2: columns constant, b, then the dummies of P1 and P2
     yf = y.copy()
     yf[whole] = y.min()
-    monkeypatch.setattr(more, "cj_data", lambda *a, **k: {**real(*a, **k), "y": yf})
+    monkeypatch.setattr(more.common, "cj_data", lambda *a, **k: {**real(*a, **k), "y": yf})
     rf = more.tobit_of(ctx, {"id": "t", "spec": sf})
     ff = fit_tobit(np.delete(Xf[~whole], 3, axis=1), yf[~whole], float(y.min()), None, robust=se != "classical")
     assert rf["dropped"] == int(whole.sum()) and rf["n"] == int((~whole).sum())
@@ -1578,9 +1579,9 @@ def test_firth_refit(built, monkeypatch):
     s = sp.spec(y={"key": "d", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[], se="hc1")
     cj = cj_data(ctx, s, s["unit"])
     X, y = np.column_stack(cj["X"]), np.asarray(cj["y"], dtype=float)
-    real = more.cj_data
+    real = more.common.cj_data
     for yy, sep in ((y, False), (np.where(X[:, 1] > np.median(X[:, 1]), 1.0, 0.0), True)):
-        monkeypatch.setattr(more, "cj_data", lambda *a, yy=yy, **k: {**real(*a, **k), "y": yy.tolist()})
+        monkeypatch.setattr(more.common, "cj_data", lambda *a, yy=yy, **k: {**real(*a, **k), "y": yy.tolist()})
         r = more.logit_of(ctx, {"id": "g", "spec": s}, "firth")
         f = fit_firth(X, yy, [1])
         t = r["terms"][0]
@@ -1623,7 +1624,7 @@ def test_ordered_logit_and_probit_refits(built, se):
     Xf, yf = np.column_stack(cf["X"]), np.asarray(cf["y"])
     yf[Xf[:, 2] == 1] = 3.0                            # one group all at the top value: its dummy would run off
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(more, "cj_data", lambda *a, real=more.cj_data, **k: {**real(*a, **k), "y": yf})
+        mp.setattr(more.common, "cj_data", lambda *a, real=more.common.cj_data, **k: {**real(*a, **k), "y": yf})
         rf = more.logit_of(ctx, {"id": "o", "spec": sf}, "ologit")
     keep = Xf[:, 2] == 0
     ff = fit_ordered(np.delete(Xf[keep], [0, 2], axis=1), yf[keep], robust=se != "classical")
@@ -1631,7 +1632,7 @@ def test_ordered_logit_and_probit_refits(built, se):
     yg = np.where(Xf[:, 2] == 1, 0.0, np.where(Xf[:, 3] == 1, 1.0, np.clip(yf, 1, 3)))
     # group 2 holds every 0, group 3 is all 1: once group 2 goes, 1 is the lowest value, so group 3 goes too
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(more, "cj_data", lambda *a, real=more.cj_data, **k: {**real(*a, **k), "y": yg})
+        mp.setattr(more.common, "cj_data", lambda *a, real=more.common.cj_data, **k: {**real(*a, **k), "y": yg})
         rg = more.logit_of(ctx, {"id": "o", "spec": sf}, "ologit")
     assert rg["dropped"] == int(((Xf[:, 2] == 1) | (Xf[:, 3] == 1)).sum()) and rg["levels"][0] == 1.0
     with pytest.raises(ValueError, match="refit it as a logit"):
@@ -1672,7 +1673,7 @@ def test_multinomial_logit_refit(built, se):
     Xf, yf = np.column_stack(cf["X"]), np.asarray(cf["y"])
     yf[Xf[:, 2] == 1] = 3.0                            # one group all at one value: it lacks the others
     with pytest.MonkeyPatch.context() as mp, pytest.raises(ValueError, match="every value in every group"):
-        mp.setattr(more, "cj_data", lambda *a, real=more.cj_data, **k: {**real(*a, **k), "y": yf})
+        mp.setattr(more.common, "cj_data", lambda *a, real=more.common.cj_data, **k: {**real(*a, **k), "y": yf})
         more.logit_of(ctx, {"id": "o", "spec": sf}, "mlogit")
     with pytest.raises(ValueError, match="refit it as a logit"):
         more.logit_of(ctx, {"id": "d", "spec": {**s, "y": {"key": "d", "tf": "none"}}}, "mlogit")
@@ -1746,12 +1747,12 @@ def test_logit_leaves_out_groups_whose_outcome_never_varies(built):
     cj = cj_data(ctx, s, s["unit"])
     X, y = np.column_stack(cj["X"]), np.asarray(cj["y"])
     y[X[:, 2] == 1] = 1.0                              # one group all 1: Stata drops it
-    real = more.cj_data
-    more.cj_data = lambda *a, **k: {**real(*a, **k), "y": y}
+    real = more.common.cj_data
+    more.common.cj_data = lambda *a, **k: {**real(*a, **k), "y": y}
     try:
         r = more.logit_of(ctx, {"id": "g", "spec": s})
     finally:
-        more.cj_data = real
+        more.common.cj_data = real
     keep = X[:, 2] == 0
     Xk = np.delete(X[keep], 2, axis=1)
     m = sm.Logit(y[keep], Xk).fit(disp=0, cov_type="HC0")
