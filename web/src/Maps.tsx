@@ -6,11 +6,11 @@
 // Anora does not guess which way is better.
 import { useEffect, useMemo, useState } from "react";
 import { api, type Codebook, type Dataset, type Num, type TestId } from "./api";
-import { classify, classText, columnTitle, CLASSES, figure, type Classes } from "./Data";
+import { classify, classText, columnTitle, CLASSES, type Classes } from "./Data";
 import { classKind } from "./classes";
 import type { Col, MapKey } from "./hash";
 import type { Choropleth } from "./MapView";
-import { count, plural } from "./format";
+import { count, formatValue, plural } from "./format";
 
 export type Values = Record<string, number | null>;
 const ok = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
@@ -206,9 +206,9 @@ export const THIRDS = ["low", "middle", "high"] as const;
 
 /** A tertile's bounds in words. */
 function thirdText(cuts: number[], k: number): string {
-  if (k === 0) return `under ${figure(cuts[0]!)}`;
-  if (k === 1) return `${figure(cuts[0]!)} to under ${figure(cuts[1]!)}`;
-  return `${figure(cuts[1]!)} and over`;
+  if (k === 0) return `under ${formatValue(cuts[0]!)}`;
+  if (k === 1) return `${formatValue(cuts[0]!)} to under ${formatValue(cuts[1]!)}`;
+  return `${formatValue(cuts[1]!)} and over`;
 }
 
 /** "the direction", in the words a reader sees. */
@@ -239,8 +239,8 @@ export function multiFigureKey(m: Multi, colour: (v: string) => string): FigureK
       grid: {
         colors: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => colour(`--biv-${i}`)),
         counts: m.choropleth.units.map((u) => u.length),
-        across: `Across: ${a.title}, cut at ${figure(m.cuts[0][0]!)} and ${figure(m.cuts[0][1]!)}`,
-        up: `Up: ${b.title}, cut at ${figure(m.cuts[1][0]!)} and ${figure(m.cuts[1][1]!)}`,
+        across: `Across: ${a.title}, cut at ${formatValue(m.cuts[0][0]!)} and ${formatValue(m.cuts[0][1]!)}`,
+        up: `Up: ${b.title}, cut at ${formatValue(m.cuts[1][0]!)} and ${formatValue(m.cuts[1][1]!)}`,
       },
       noData: { text: "No data (either column)", n: m.choropleth.noData.length },
       notes: [],
@@ -415,13 +415,13 @@ function CompositeKey(props: { m: Extract<Multi, { mode: "composite" }> }) {
 /** Both values and their tertiles, or the composite and its parts, on a unit's card. */
 export function MultiValue(props: { m: Multi; id: string }) {
   const { m, id } = props;
-  const val = (p: Part) => (ok(p.values[id]) ? figure(p.values[id] as number) : "no data");
+  const val = (p: Part) => (ok(p.values[id]) ? formatValue(p.values[id] as number) : "no data");
   return (
     <section className="card-section data-value" aria-labelledby="card-data">
       <h3 id="card-data">{m.mode === "compare" ? "Compare two" : `Composite of ${plural(m.parts.length, "column")}`}</h3>
       <dl className="facts">
         {m.mode === "composite" && (
-          <div><dt>Composite</dt><dd className={ok(m.scores[id]) ? "num" : undefined}>{ok(m.scores[id]) ? figure(m.scores[id] as number) : "no data"}</dd></div>
+          <div><dt>Composite</dt><dd className={ok(m.scores[id]) ? "num" : undefined}>{ok(m.scores[id]) ? formatValue(m.scores[id] as number) : "no data"}</dd></div>
         )}
         {m.parts.map((p, i) => {
           const c = m.mode === "compare" ? m.cls[id] : undefined;
@@ -437,12 +437,12 @@ export function MultiValue(props: { m: Multi; id: string }) {
 
 /** The tooltip's line for a unit in compare two or a composite. */
 export function multiHover(m: Multi, id: string): string | null {
-  const short = (p: Part) => `${p.title} ${ok(p.values[id]) ? figure(p.values[id] as number) : "no data"}`;
+  const short = (p: Part) => `${p.title} ${ok(p.values[id]) ? formatValue(p.values[id] as number) : "no data"}`;
   if (m.mode === "compare") {
     const c = m.cls[id];
     return m.parts.map((p, i) => `${short(p)}${c ? ` (${THIRDS[c[i]!]})` : ""}`).join("; ");
   }
-  return ok(m.scores[id]) ? `Composite ${figure(m.scores[id] as number)}` : "Composite: no data";
+  return ok(m.scores[id]) ? `Composite ${formatValue(m.scores[id] as number)}` : "Composite: no data";
 }
 
 // --- the residual map ------------------------------------------------------------------------------

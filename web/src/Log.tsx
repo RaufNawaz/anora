@@ -5,10 +5,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, FileUp, Package } from "lucide-react";
 import { api, logExportUrl, pollJob, type AdjustMethod, type Adjusted, type Analyses, type Job, type TestId, type Variables } from "./api";
-import { capitalise, count, plural } from "./format";
+import { capitalise, count, fn, fp, plural } from "./format";
 import { Failure } from "./Panels";
 import { Markdown } from "./Paper";
-import { fn, fp, signVerdict } from "./ResultCard";
+import { signVerdict } from "./ResultCard";
 import { toast } from "./Toasts";
 
 const FORMATS = [{ f: "csv", name: "CSV" }, { f: "md", name: "Markdown" }, { f: "json", name: "JSON" }] as const;
@@ -66,8 +66,7 @@ export default function Log(props: {
         return;
       }
       const r = done.result as { ran: number; message: string };
-      props.announce(r.message);
-      toast(r.message, r.ran > 0);
+      toast(r.message, r.ran > 0, r.message);
       props.onChanged();
     } catch (e) {
       setJob(null);
@@ -95,7 +94,7 @@ export default function Log(props: {
       <p className="note cj-log-sum">{plural(log.n, "test")} in the log{log.hidden ? ` (${count(log.hidden)} hidden, still counted)` : ""};{" "}
         <span className="cj-m">{plural(log.m, "distinct hypothesis", "distinct hypotheses")}</span> in the Benjamini–Hochberg family, which every
         adjusted p below is computed over. The log is the project's analyses/log.jsonl.</p>
-      <Chain chain={log.chain} announce={props.announce} />
+      <Chain chain={log.chain} />
       <div className="cj-actions cj-log-export" role="group" aria-label="Export and re-run">
         {FORMATS.map(({ f, name }) => (
           <a key={f} className="btn btn-small" href={logExportUrl(f)} download><Download size={14} aria-hidden="true" /> {name}</a>
@@ -242,7 +241,7 @@ function ReviewSince() {
 }
 
 /** The hash chain's state, and what an intact chain does not prove (docs/VISION.md, "Tensions"). */
-function Chain({ chain, announce }: { chain: Analyses["chain"]; announce: (t: string) => void }) {
+function Chain({ chain }: { chain: Analyses["chain"] }) {
   if (!chain) return null;
   if (chain.ok === null) {
     return <p className="note cj-chain">This log has no hash chain: it was written before 3 December 2026 (format v1).
@@ -255,11 +254,9 @@ function Chain({ chain, announce }: { chain: Analyses["chain"]; announce: (t: st
   async function copy() {
     try {
       await navigator.clipboard.writeText(chain!.last ?? "");
-      announce("The last hash is copied.");
-      toast("Last hash copied", true);
+      toast("Last hash copied", true, "The last hash is copied.");
     } catch {
-      announce("The clipboard is not available here: select the hash and copy it.");
-      toast("The clipboard is not available here: select the hash and copy it", false);
+      toast("The clipboard is not available here: select the hash and copy it", false, "The clipboard is not available here: select the hash and copy it.");
     }
   }
   return (

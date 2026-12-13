@@ -5,9 +5,9 @@ import { useEffect, useId, useMemo, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { Check, Copy, X } from "lucide-react";
-import { count } from "./format";
-import { fn } from "./ResultCard";
+import { count, fn } from "./format";
 import { formulaApi, type FormulaCheck, type FormulaPreview, type Language } from "./formulaApi";
+import { useCopied } from "./Panels";
 import "./outputs.css";
 import "./formula.css";
 
@@ -21,7 +21,7 @@ export function FormulaBox({ unit, language, onInsert, onClose }: {
   const [check, setCheck] = useState<FormulaCheck | null>(null);
   const [preview, setPreview] = useState<FormulaPreview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);     // the server's refusal or failure
-  const [copied, setCopied] = useState(false);
+  const [copied, showCopied] = useCopied();
 
   // Check, then preview, a quarter second after the typing stops; an answer for older text is dropped.
   useEffect(() => {
@@ -50,8 +50,7 @@ export function FormulaBox({ unit, language, onInsert, onClose }: {
   async function copyLatex() {
     try {
       await navigator.clipboard.writeText(check!.latex!);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      showCopied();
     } catch {
       setProblem("The clipboard is not available here: select the LaTeX below the formula and copy it.");
     }

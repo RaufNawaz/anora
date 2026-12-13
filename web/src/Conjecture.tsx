@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type Spec, type SpecVar, type Tools, type TestId, type Variables } from "./api";
 import { CurveView } from "./Curve";
-import { capitalise, count, plural, withKey } from "./format";
+import { capitalise, count, message, plural, termName, withKey } from "./format";
 import Log from "./Log";
 import FiguresView from "./Figures";
 import PaperView from "./Paper";
@@ -21,7 +21,7 @@ import type { Col, LevelKey } from "./hash";
 import type { ResidualMap } from "./Maps";
 import type { KindsMap } from "./Crosswalk";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
-import ResultCard, { termName } from "./ResultCard";
+import ResultCard from "./ResultCard";
 import "./conjecture.css";
 
 export type View = "explore" | "test" | "result" | "curve" | "log" | "figures" | "paper" | "plan" | "rounds";
@@ -39,10 +39,6 @@ const SIGNS: { value: Sign; text: string }[] = [
 export const TF_TEXT: Record<string, string> = {
   none: "as it is", log1p: "log(1 + x)", z: "z-score", log1p_z: "z-score of log(1 + x)", asinh: "asinh", asinh_z: "z-score of asinh",
 };
-
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 function blankSpec(v: Variables): Spec {
   const unit = v.units.find((u) => u.key !== "hex") ?? v.units[0];

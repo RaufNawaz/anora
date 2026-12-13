@@ -14,7 +14,7 @@ import { codeApi, type CodeState } from "./codeApi";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
 import { LinesStep } from "./Lines";
 import { api, type AddResult, type CatalogEntry, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
-import { capitalise, count, csvCell, folded, levelLabel, plural, sortChecks, withKey } from "./format";
+import { capitalise, count, csvCell, folded, formatValue, levelLabel, message, plural, sortChecks, withKey } from "./format";
 import { save } from "./figure";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
@@ -27,17 +27,6 @@ const PICK_LIST_LIMIT = 8;
 /** Preview rows shown (the server sends up to 20). */
 const PREVIEW_ROWS = 6;
 
-const nf = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
-
-/** A value as the legend and the card show it. */
-export function figure(v: number): string {
-  return nf.format(v);
-}
-
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 // --- the classes (classes.ts) --------------------------------------------------------------------
 
 export { classify, CLASSES, type Classes } from "./classes";
@@ -46,8 +35,8 @@ export { classify, CLASSES, type Classes } from "./classes";
  * percentile classes). */
 export function classText(c: Classes, k: number): string {
   const lo = c.breaks[k]!, place = placeName(c, k), at = place && `${place}: `;
-  if (k < c.breaks.length - 1) return `${at}${figure(lo)} to under ${figure(c.breaks[k + 1]!)}`;
-  return at + (lo === c.max ? figure(lo) : `${figure(lo)} to ${figure(c.max)}`);
+  if (k < c.breaks.length - 1) return `${at}${formatValue(lo)} to under ${formatValue(c.breaks[k + 1]!)}`;
+  return at + (lo === c.max ? formatValue(lo) : `${formatValue(lo)} to ${formatValue(c.max)}`);
 }
 
 /** A column's name as the codebook labels it, with its unit when one is recorded. */
@@ -286,7 +275,7 @@ export function DataValue(props: { dataset: Dataset; column: string; value: numb
     <section className="card-section data-value" aria-labelledby="card-data">
       <h3 id="card-data">{columnTitle(col, props.column)}</h3>
       <dl className="facts">
-        <div><dt>Value</dt><dd className={has ? "num" : undefined}>{has ? figure(props.value as number) : "no data"}</dd></div>
+        <div><dt>Value</dt><dd className={has ? "num" : undefined}>{has ? formatValue(props.value as number) : "no data"}</dd></div>
         {col?.year?.trim() ? <div><dt>Year</dt><dd>{col.year.trim()}</dd></div> : null}
         <div><dt>Source</dt><dd>{d.file}, column {props.column}</dd></div>
       </dl>

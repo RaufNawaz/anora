@@ -39,7 +39,8 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import type { MapboxOverlay } from "@deck.gl/mapbox";
 import type { H3HexagonLayer } from "@deck.gl/geo-layers";
 import type { PickingInfo } from "@deck.gl/core";
-import { cellToBoundary, getHexagonEdgeLengthAvg, UNITS } from "h3-js";
+import { getHexagonEdgeLengthAvg, UNITS } from "h3-js";
+import { cellBBox, whenIdle } from "./geo";
 import type { Grid, Project, UnitFeatureCollection } from "./api";
 import type { LevelKey } from "./hash";
 import type { Theme } from "./theme";
@@ -379,30 +380,6 @@ function featureBBox(g: GeoJSON.Polygon | GeoJSON.MultiPolygon): BBox {
   return [w, s, e, n];
 }
 
-function cellBBox(cell: string): BBox | null {
-  try {
-    const ring = cellToBoundary(cell, true);
-    const lngs = ring.map((p) => p[0]!);
-    const lats = ring.map((p) => p[1]!);
-    return [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)];
-  } catch {
-    return null;
-  }
-}
-
-function whenIdle(fn: () => void): () => void {
-  const w = window as unknown as {
-    requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
-    cancelIdleCallback?: (id: number) => void;
-  };
-  if (w.requestIdleCallback && w.cancelIdleCallback) {
-    const id = w.requestIdleCallback(fn, { timeout: 2000 });
-    return () => w.cancelIdleCallback!(id);
-  }
-  const id = window.setTimeout(fn, 300);
-  return () => window.clearTimeout(id);
-}
-
 // --- the component ----------------------------------------------------------------------------
 
 /** The MapLibre map with a deck.gl overlay: basemap, levels, hexagons, choropleth and selection, set by props and the `handle` ref. */
@@ -685,7 +662,7 @@ export default function MapView(p: Props) {
         if (mapRef.current !== map || latest.current.level === "hexagons") return;
         for (const [n, fc] of later) if (latest.current.allGeometry?.[n] === fc) ensureLevel(map, n, fc);
         map.triggerRepaint();
-      });
+      }, 2000, 300);
     }
 
     const show = typeof cur.level === "number" && cur.geometry ? cur.level : null;

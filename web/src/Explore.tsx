@@ -9,17 +9,15 @@ import type { KindsMap } from "./Crosswalk";
 import { groupBy, TF_TEXT } from "./Conjecture";
 import { classify, classText } from "./Data";
 import { save as download } from "./figure";
-import { capitalise, count, csvCell, withKey } from "./format";
+import { capitalise, count, csvCell, fn, formatValue, minus, termName, withKey } from "./format";
 import { rows } from "./browseApi";
 import { Failure, Skeleton } from "./Panels";
-import { fn, termName } from "./ResultCard";
 import { useWidth } from "./ResultExtras";
 import type { Col, LevelKey } from "./hash";
 import "./outputs.css";
 
 interface Pick { key: string; tf: string }
 
-const minus = (s: string) => s.replace(/^-/, "−");
 
 /** Round axis ticks: about n of them, steps of 1, 2 or 5 times a power of ten. */
 function ticks(lo: number, hi: number, n = 5): number[] {
@@ -31,10 +29,9 @@ function ticks(lo: number, hi: number, n = 5): number[] {
   return out;
 }
 
-const tickFmt = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
 const tickFmtBig = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 function tick(t: number, top: number): string {
-  return minus((Math.abs(top) >= 1e4 ? tickFmtBig : tickFmt).format(t));
+  return minus(Math.abs(top) >= 1e4 ? tickFmtBig.format(t) : formatValue(t));
 }
 
 /** The explore view: one variable, or two, at a unit (GET /api/explore), and the describe, correlation, correlogram, by-group and cluster panes. */
@@ -450,7 +447,7 @@ function CorrelogramPart(props: { unit: string; x: Pick }) {
               ? ` The semivariance, half the mean squared difference between the pairs (as gstat’s variogram), rises towards the variance, ${fn(d.variance, 3)}, where the dependence runs out.` : ""}</caption>
             <thead><tr><th scope="col">Distance (km)</th><th scope="col">Pairs</th><th scope="col">Moran’s I</th><th scope="col">Pseudo p</th><th scope="col">Semivariance</th></tr></thead>
             <tbody>{d.rows.map((b) => (
-              <tr key={b.hi}><th scope="row">{b.lo.toLocaleString()}–{b.hi.toLocaleString()}</th><td className="num">{count(b.pairs)}</td>
+              <tr key={b.hi}><th scope="row">{formatValue(b.lo)}–{formatValue(b.hi)}</th><td className="num">{count(b.pairs)}</td>
                 <td className="num">{b.I == null ? "—" : minus(fn(b.I, 3))}</td><td className="num">{b.p == null ? "—" : fn(b.p, 3)}</td>
                 <td className="num">{b.gamma == null ? "—" : fn(b.gamma, 3)}</td></tr>
             ))}</tbody>
@@ -1497,7 +1494,7 @@ function Histogram({ s, units }: { s: ExploreVar; units: string }) {
         </svg>
       )}
       <TipBox tip={tip} W={W} />
-      {kd && <p className="note">The line: a kernel density, as Stata’s kdensity draws it (Epanechnikov, its default bandwidth {Number(kd.h.toPrecision(3)).toLocaleString()}), scaled to the bars.</p>}
+      {kd && <p className="note">The line: a kernel density, as Stata’s kdensity draws it (Epanechnikov, its default bandwidth {formatValue(Number(kd.h.toPrecision(3)))}), scaled to the bars.</p>}
     </div>
   );
 }

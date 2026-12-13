@@ -84,7 +84,7 @@ import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import CssWorker from "monaco-editor/language/css/css.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
 import { codeApi, pollRun, type CodeEntry, type CodeFile, type CodeLanguage, type CodeRun, type CodeState, type MainDiff, type NewVariable } from "./codeApi";
-import { capitalise, count, plural } from "./format";
+import { capitalise, count, message, plural } from "./format";
 import { FormulaBox } from "./Formula";
 import { NotesPreview } from "./Notes";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
@@ -152,7 +152,6 @@ type Form = { kind: "file" | "note"; name: string; unit: string } | { kind: "ren
 /** A new variable's choices: its label, whether to replace one that exists, and what was done. */
 interface PickState { label: string; replace: boolean; done?: "kept" | "dropped" }
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const base = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const num = (x: number | null) => (x === null ? "–" : String(Number(x.toPrecision(4))));
 const themeOf = () => (document.documentElement.dataset.theme === "dark" ? "vs-dark" : "vs");

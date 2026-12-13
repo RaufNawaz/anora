@@ -7,10 +7,9 @@ import { Check, Copy, Download, Eye, Lock, Play } from "lucide-react";
 import {
   api, planUrl, pollJob, type Analyses, type PlanBody, type PlanView as PlanData, type Power, type Spec, type Variables,
 } from "./api";
-import { capitalise, plural } from "./format";
-import { Failure, Skeleton } from "./Panels";
+import { capitalise, plural, termName } from "./format";
+import { Failure, Skeleton, useCopied } from "./Panels";
 import { Markdown } from "./Paper";
-import { termName } from "./ResultCard";
 import "./outputs.css";
 
 const SIGN: Record<string, string> = { "+": "+", "-": "−", "0": "no prediction" };
@@ -245,12 +244,11 @@ function PlanPower(props: { spec: Partial<Spec> & Pick<Spec, "unit" | "x">; labe
 }
 
 function Anchor(props: { hash: string; announce: (t: string) => void }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, showCopied] = useCopied();
   return (
     <button type="button" className="btn btn-small plan-anchor" onClick={() => {
       navigator.clipboard.writeText(props.hash).then(() => {
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2000);
+        showCopied();
         props.announce("The seal's log line hash is copied.");
       }, () => props.announce("The browser did not allow copying."));
     }}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} <code className="num">{props.hash.slice(0, 16)}…</code></button>

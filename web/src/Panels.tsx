@@ -2,11 +2,11 @@
 // a wide screen, to the bottom on a narrow one, where they rest at three heights (sheet.ts): a
 // drag on the handle moves between them, and a button steps through them for the keyboard and
 // screen readers.
-import { useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
 import { ChevronDown, ChevronUp, CircleCheck, OctagonX, TriangleExclamationPoint, X } from "lucide-react";
 import type { Boundaries, CheckResult, CheckRow, StudyArea, UnitCard } from "./api";
-import { altNames, area, capitalise, checkName, count, levelLabel, measureClauses, plural, sortChecks, withArticle } from "./format";
-import { nearestSnap, nextSnap, snapHeights, type Snap } from "./sheet";
+import { altNames, area, capitalise, checkName, count, levelLabel, measureClauses, message, plural, sortChecks, withArticle } from "./format";
+import { isNarrow, nearestSnap, nextSnap, snapHeights, type Snap } from "./sheet";
 import { prefersReducedMotion } from "./theme";
 
 const LIST_OPEN_LIMIT = 12;
@@ -19,8 +19,6 @@ export interface SheetSize {
   onSnap: (s: Snap) => void;
 }
 
-/** Where the sheet is a bottom sheet (app.css). */
-const BOTTOM_SHEET = "(max-width: 719px)";
 
 /** Drag on the handle (or on the sheet's title): the dock follows the pointer, and on release
  * comes to rest at the nearest of the three heights; a tap on the handle steps to the next
@@ -44,7 +42,7 @@ function useSheetDrag(size: SheetSize | undefined) {
   return (tap: boolean) => ({
     onPointerDown(e: ReactPointerEvent<HTMLElement>) {
       if (!size || (e.pointerType === "mouse" && e.button !== 0)) return;
-      if (!(window.matchMedia?.(BOTTOM_SHEET).matches ?? false)) return;
+      if (!isNarrow()) return;
       if ((e.target as Element).closest("button, a, input, summary")) return;
       const dock = e.currentTarget.closest<HTMLElement>(".dock");
       const sheet = e.currentTarget.closest<HTMLElement>(".sheet");
@@ -214,6 +212,54 @@ export function Failure(props: { text: string; onRetry?: () => void }) {
       {props.onRetry && <button type="button" className="btn" onClick={props.onRetry}>Try again</button>}
     </div>
   );
+}
+
+/** A copy button's "Copied" for `ms` after a copy: [shown, show, hide]. */
+export function useCopied(ms = 2000): [boolean, () => void, () => void] {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const show = useCallback(() => {
+    window.clearTimeout(timer.current);
+    setCopied(true);
+    timer.current = window.setTimeout(() => setCopied(false), ms);
+  }, [ms]);
+  const hide = useCallback(() => {
+    window.clearTimeout(timer.current);
+    setCopied(false);
+  }, []);
+  return [copied, show, hide];
+}
+
+/** One request made on a press (a button, a choice) and its answer, kept until `key` changes. `key` names what the
+ * answer is for (a test's id, or the variable and options asked about); an answer that lands after `key` has changed,
+ * or after a newer request, is dropped, and a change of `key` clears the answer, the error and the busy state. */
+export function useRequest<T>(key: string | number) {
+  const [d, setD] = useState<T | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const shown = useRef(key);
+  shown.current = key;
+  const seq = useRef(0);
+  const reset = useCallback(() => {
+    seq.current++;
+    setD(null);
+    setError(null);
+    setBusy(false);
+  }, []);
+  useEffect(reset, [key, reset]);
+  const run = useCallback((fetch: () => Promise<T>) => {
+    const at = shown.current;
+    const ask = ++seq.current;
+    const current = () => ask === seq.current && at === shown.current;
+    setBusy(true);
+    setError(null);
+    fetch()
+      .then((r) => { if (current()) setD(r); })
+      .catch((e) => { if (current()) setError(message(e)); })
+      .finally(() => { if (current()) setBusy(false); });
+  }, []);
+  return { d, busy, error, run, reset };
 }
 
 export interface LineageItem {

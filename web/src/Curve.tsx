@@ -5,9 +5,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Download } from "lucide-react";
 import { api, pollJob, type Curve, type CurveChoices, type CurveItem, type Entry, type Job, type TestId, type Variables } from "./api";
-import { capitalise, count } from "./format";
+import { capitalise, count, fn, fp, num, termName } from "./format";
 import { Failure } from "./Panels";
-import { fn, fp, num, termName } from "./ResultCard";
 import { useWidth } from "./ResultExtras";
 import { toast } from "./Toasts";
 

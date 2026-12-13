@@ -60,7 +60,8 @@ export function sameMap(a: MapKey | null | undefined, b: MapKey | null | undefin
   return formatMap(a) === formatMap(b);
 }
 
-function formatMap(m: MapKey | null | undefined): string {
+/** The map's part of an address ("" while it is not known); also a key for comparing two map choices. */
+export function formatMap(m: MapKey | null | undefined): string {
   if (m === undefined) return "";
   if (m === null) return "layer=none";
   if (m.mode === "one") return `layer=${colText(m.cols[0])}`;

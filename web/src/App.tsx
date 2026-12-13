@@ -1,25 +1,26 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { Blend, Bot, ChartColumn, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, Search, Settings, Sigma, Sun, TableProperties } from "lucide-react";
-import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
+import { cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type Analyses, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { aiApi } from "./aiApi";
 import type { CjStart, View } from "./Conjecture";
 import { kindsFigureKey, KindsLegend, type KindsMap } from "./Crosswalk";
-import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer, type DataStart, type DataTab } from "./Data";
+import { columnTitle, DataPicker, DataSheet, DataValue, datasetTitle, Legend, useDataLayer, type DataStart, type DataTab } from "./Data";
 import { ExportSheet } from "./Export";
 import { AiPanel } from "./Ai";
 import { over, type VectorLevel } from "./figure";
 import { FigureSheet, type FigureSource } from "./FigureSheet";
 import { CLASS_TEXT, defaultKey, multiFigureKey, multiHover, MultiLegend, MultiValue, ResidualLegend, residualChoropleth, singleFigureKey, useMulti, type FigureKey, type ResidualMap } from "./Maps";
-import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, plural, withArticle } from "./format";
-import { readHash, sameMap, writeHash, type Col, type LevelKey, type MapKey } from "./hash";
+import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, message, plural, withArticle } from "./format";
+import { formatMap, readHash, sameMap, writeHash, type Col, type LevelKey, type MapKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
-import { CellCardView, ChecksPanel, Skeleton, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
+import { CellCardView, ChecksPanel, Skeleton, StatusIcon, UnitCardView, summariseChecks, useCopied, type LineageItem } from "./Panels";
 import Palette, { MAC, type PaletteItem } from "./Palette";
 import { Rail, type RailMark, type RailSection } from "./Rail";
 import { safe } from "./settingsStore";
 import { SettingsSheet } from "./Settings";
-import { SNAPS, snapHeights, type Snap } from "./sheet";
+import { isNarrow, SNAPS, snapHeights, type Snap } from "./sheet";
+import { cellBBox, whenIdle } from "./geo";
 import Toasts, { announce, LiveRegion, toast } from "./Toasts";
 import Tooltip, { type TooltipHandle } from "./Tooltip";
 import { prefersReducedMotion, useTheme } from "./theme";
@@ -59,8 +60,6 @@ function boundaryCredit(project: Project, provider: string): string {
 }
 
 const PROVIDER_LABEL: Record<string, string> = { gadm: "GADM", ocha: "OCHA COD-AB", local: "local files" };
-/** Below this width the sheets dock to the bottom (app.css). */
-const NARROW = "(max-width: 719px)";
 /** Below this width only one sheet is open at a time: opening one closes the other. */
 const SINGLE = "(max-width: 1023px)";
 /** How many matches the find box lists when a name is not unique. */
@@ -71,10 +70,6 @@ const REVEAL_MARGIN = 72;
  * a level that is drawn at once never flickers it. */
 const PILL_DELAY_MS = 150;
 
-function isNarrow(): boolean {
-  return window.matchMedia?.(NARROW).matches ?? false;
-}
-
 function isSingle(): boolean {
   return window.matchMedia?.(SINGLE).matches ?? false;
 }
@@ -84,44 +79,10 @@ function glideMs(): number {
   return isNarrow() && !prefersReducedMotion() ? 280 : 0;
 }
 
-/** Run `fn` when the browser is idle (or after a short wait where it cannot say); returns a cancel. */
-function whenIdle(fn: () => void): () => void {
-  const w = window as unknown as {
-    requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
-    cancelIdleCallback?: (id: number) => void;
-  };
-  if (w.requestIdleCallback && w.cancelIdleCallback) {
-    const id = w.requestIdleCallback(fn, { timeout: 3000 });
-    return () => w.cancelIdleCallback!(id);
-  }
-  const id = window.setTimeout(fn, 200);
-  return () => window.clearTimeout(id);
-}
-
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
-function cellBBox(cell: string): BBox | null {
-  try {
-    const ring = cellToBoundary(cell, true);
-    const lngs = ring.map((p) => p[0]!);
-    const lats = ring.map((p) => p[1]!);
-    return [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)];
-  } catch {
-    return null;
-  }
-}
-
 /** Level and selection, as one comparable key: a change of it is a step in the history. */
 function navKey(level: LevelKey | null, s: Selection): string {
   const sel = s === null ? "" : s.kind === "unit" ? `u:${s.level}:${s.id}` : `c:${s.id}`;
   return `${level}|${sel}`;
-}
-
-/** What the map draws, as the address writes it ("" before the datasets are known). */
-function mapText(m: MapKey | null | undefined): string {
-  return m === undefined ? "" : m === null ? "none" : `${m.mode}:${m.cols.map((c) => `${c.key}\u0000${c.column}`).join("\u0001")}`;
 }
 
 function sameSelection(a: Selection, b: Selection): boolean {
@@ -411,7 +372,7 @@ export default function App() {
   /** Compare two or a composite on the map, in place of the one column (null: not). */
   const [multiKey, setMultiKey] = useState<MapKey | null>(() => (initial.map && initial.map.mode !== "one" ? initial.map : null));
   /** "Copy link" says "Copied" for a moment. */
-  const [copied, setCopied] = useState(false);
+  const [copied, showCopied] = useCopied();
   /** A test's residuals on the map, drawn in place of the dataset column until removed. */
   const [residual, setResidual] = useState<ResidualMap | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -622,7 +583,7 @@ export default function App() {
             return;
           }
         }
-      });
+      }, 3000, 200);
     };
     step();
     return () => {
@@ -696,21 +657,21 @@ export default function App() {
       map: mapKey,
       view: viewText,
     }, mode);
-    // mapKey is compared by what it says (mapText), not by identity.
+    // mapKey is compared by what it says (formatMap), not by identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [level, selection, mapText(mapKey), viewText]);
+  }, [level, selection, formatMap(mapKey), viewText]);
 
   useEffect(() => {
     if (level === null) return;
-    const key = `${navKey(level, selection)}|${mapText(mapKey)}`;
+    const key = `${navKey(level, selection)}|${formatMap(mapKey)}`;
     // The map's data first becoming known is not a step of its own.
-    const known = mapText(mapKey) !== "" && lastNav.current?.endsWith("|") === true;
+    const known = formatMap(mapKey) !== "" && lastNav.current?.endsWith("|") === true;
     const mode = lastNav.current === null || lastNav.current === key || fromHistory.current || known ? "replace" : "push";
     fromHistory.current = false;
     lastNav.current = key;
     writeAddress(mode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [level, selection, mapText(mapKey), writeAddress]);
+  }, [level, selection, formatMap(mapKey), writeAddress]);
 
   // Back, Forward, and a link pasted into this tab: read the address back in.
   // A ref, so the listeners added once below always call this render's closure.
@@ -725,7 +686,7 @@ export default function App() {
       : (h.unit ? { kind: "unit", id: h.unit, level: lv } : null);
     // An address without the map's fields keeps what the map draws.
     const nextMap = h.map === undefined ? mapKey : h.map;
-    if (`${navKey(lv, sel)}|${mapText(nextMap)}` !== lastNav.current) fromHistory.current = true;
+    if (`${navKey(lv, sel)}|${formatMap(nextMap)}` !== lastNav.current) fromHistory.current = true;
     if (h.map !== undefined && !sameMap(h.map, mapKey)) {
       setResidual(null);
       if (h.map === null) {
@@ -1134,13 +1095,10 @@ export default function App() {
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-      announce("Link copied. It reopens the level, the view, the selection and the data drawn; how the classes are cut stays with this browser.");
-      toast("Link copied");
+      showCopied();
+      toast("Link copied", true, "Link copied. It reopens the level, the view, the selection and the data drawn; how the classes are cut stays with this browser.");
     } catch {
-      announce(`The link could not be copied; it is the page's address: ${window.location.href}`);
-      toast("The link could not be copied", false);
+      toast("The link could not be copied", false, `The link could not be copied; it is the page's address: ${window.location.href}`);
     }
   }
 
@@ -1566,7 +1524,7 @@ export default function App() {
     { id: "do:checks", group: "Actions", label: checksOpen ? "Close the frame checks" : "Frame checks", hint: summary.text, icon: <ListChecks size={15} />, run: toggleChecks },
     { id: "do:theme", group: "Actions", label: theme === "dark" ? "Use the light theme" : "Use the dark theme", icon: theme === "dark" ? <Sun size={15} /> : <Moon size={15} />, run: toggleTheme },
     ...(data.datasets ?? []).filter((d) => d.layer).flatMap((d) => d.columns.map((c) => ({
-      id: `col:${d.key}:${c.name}`, group: "Data on the map", label: columnTitle(c, c.name), hint: d.title?.trim() || d.file,
+      id: `col:${d.key}:${c.name}`, group: "Data on the map", label: columnTitle(c, c.name), hint: datasetTitle(d),
       icon: <TableProperties size={15} />, run: () => showLayer(d.key, c.name),
     }))),
     ...placeItems,

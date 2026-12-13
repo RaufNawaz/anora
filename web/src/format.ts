@@ -1,10 +1,47 @@
 // Number and label formatting. Numbers the app counts use thousands separators and tabular
 // figures (in CSS); text the server writes is shown as given.
-import type { CheckRow, Project } from "./api";
+import type { CheckRow, Num, Project } from "./api";
 
 const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 const nf2 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+const nf3 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
+
+/** An error's message, for a sentence (a thrown non-Error as text). */
+export function message(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** A data value as the legend, the card, the table browser and an axis show it: up to 3 decimals, with thousands separators. */
+export function formatValue(v: number): string {
+  return nf3.format(v);
+}
+
+/** A finite number from the log, else null (the log writes NaN and the infinities as text). */
+export function num(v: Num | undefined): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+/** The typographic minus for a leading "-" and an exponent's ("e-5"). */
+export const minus = (s: string) => s.replace(/^-/, "−").replace(/e-/, "e−");
+
+/** An estimate: d decimals, or 2 in exponent form for very large or small values; "—" when missing. */
+export function fn(v: Num | undefined, d = 3): string {
+  const x = num(v);
+  if (x === null) return "—";
+  return minus(Math.abs(x) >= 1e5 || (Math.abs(x) < 1e-3 && x !== 0) ? x.toExponential(2) : x.toFixed(d));
+}
+
+/** A p-value to 4 decimals, "< 0.0001" below that; "—" when missing. */
+export function fp(p: Num | undefined): string {
+  const x = num(p);
+  return x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4);
+}
+
+/** A variable's name with its transform: "log(1 + x)", "z(x)", "z(log(1 + x))". */
+export function termName(label: string, tf: string): string {
+  return tf === "log1p" ? `log(1 + ${label})` : tf === "z" ? `z(${label})` : tf === "log1p_z" ? `z(log(1 + ${label}))` : label;
+}
 
 /** A whole number with thousands separators (1,234). */
 export function count(n: number): string {

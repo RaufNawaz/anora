@@ -11,13 +11,12 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
 import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Gamma, type Ppml, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type BoxCox, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
-import { capitalise, count, csvCell } from "./format";
+import { capitalise, count, csvCell, fn, formatValue, fp, num, termName } from "./format";
 import { save as saveFile } from "./figure";
 import type { ResidualMap } from "./Maps";
 import type { KindsMap } from "./Crosswalk";
 import { LISA_ROWS, MoranPlot, lisaKinds } from "./Explore";
 import { Failure } from "./Panels";
-import { fn, fp, num, termName } from "./ResultCard";
 import { toast } from "./Toasts";
 
 /** A request from elsewhere (the command palette) to act on the card shown; `n` makes each new. */
@@ -630,7 +629,7 @@ export function ResidualCorrelogramPart(props: { e: Entry }) {
         <table className="cj-table">
           <thead><tr><th scope="col">Distance (km)</th><th scope="col">Pairs</th><th scope="col">Moran’s I of the residuals</th><th scope="col">Pseudo p</th></tr></thead>
           <tbody>{d.rows.map((b) => (
-            <tr key={b.hi}><th scope="row">{b.lo.toLocaleString()}–{b.hi.toLocaleString()}</th><td className="num">{count(b.pairs)}</td>
+            <tr key={b.hi}><th scope="row">{formatValue(b.lo)}–{formatValue(b.hi)}</th><td className="num">{count(b.pairs)}</td>
               <td className="num">{fn(b.I, 3)}</td><td className="num">{fp(b.p)}</td></tr>
           ))}</tbody>
         </table>

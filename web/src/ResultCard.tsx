@@ -6,9 +6,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, Copy, Download } from "lucide-react";
 import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type TestId, type Variables } from "./api";
-import { capitalise, count, plural } from "./format";
+import { capitalise, count, fn, fp, num, plural, termName } from "./format";
 import type { KindsMap } from "./Crosswalk";
-import { Failure } from "./Panels";
+import { Failure, useCopied } from "./Panels";
 import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, GammaPart, PpmlPart, WeightedPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, MixedPart, BoxCoxPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, DfbetaPart, SplinePart, PredictivePart, ComparePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction } from "./ResultExtras";
 import type { ResidualMap } from "./Maps";
 import { toast } from "./Toasts";
@@ -18,31 +18,6 @@ const LANGS: { lang: Lang; name: string }[] = [
   { lang: "r", name: "R" },
   { lang: "python", name: "Python" },
 ];
-
-/** A finite number from the log, else null (the log writes NaN and the infinities as text). */
-export function num(v: Num | undefined): number | null {
-  return typeof v === "number" && Number.isFinite(v) ? v : null;
-}
-
-const minus = (s: string) => s.replace(/^-/, "−").replace(/e-/, "e−");
-
-/** The viewer's fn: d decimals, or 2 in exponent form for very large or small values. */
-export function fn(v: Num | undefined, d = 3): string {
-  const x = num(v);
-  if (x === null) return "—";
-  return minus(Math.abs(x) >= 1e5 || (Math.abs(x) < 1e-3 && x !== 0) ? x.toExponential(2) : x.toFixed(d));
-}
-
-/** The viewer's fp: a p-value to 4 decimals, "< 0.0001" below that. */
-export function fp(p: Num | undefined): string {
-  const x = num(p);
-  return x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4);
-}
-
-/** A variable's name with its transform (the viewer's termName). */
-export function termName(label: string, tf: string): string {
-  return tf === "log1p" ? `log(1 + ${label})` : tf === "z" ? `z(${label})` : tf === "log1p_z" ? `z(log(1 + ${label}))` : label;
-}
 
 /** The expected sign in words, as the card states it. */
 export function signText(sign: string | undefined): string {
@@ -432,7 +407,7 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
   const [lang, setLang] = useState<Lang>("stata");
   const [code, setCode] = useState<Partial<Record<Lang, string>>>({});
   const [codeError, setCodeError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, showCopied, hideCopied] = useCopied(1800);
 
   useEffect(() => {
     setCode({});
@@ -463,7 +438,7 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
                 <button key={l.lang} type="button" className="cj-view" aria-pressed={lang === l.lang}
                   onClick={() => {
                     setLang(l.lang);
-                    setCopied(false);
+                    hideCopied();
                   }}>{l.name}</button>
               ))}
             </div>
@@ -474,8 +449,7 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
               <button type="button" className="btn btn-small" disabled={code[lang] === undefined}
                 onClick={() => {
                   navigator.clipboard?.writeText(code[lang] ?? "").then(() => {
-                    setCopied(true);
-                    window.setTimeout(() => setCopied(false), 1800);
+                    showCopied();
                     props.announce(`The ${name} code is copied.`);
                   }, () => props.announce("The browser did not allow copying; select the code instead."));
                 }}>{copied

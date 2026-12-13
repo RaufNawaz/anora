@@ -7,7 +7,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, Download, Eye, FileCode2, FileText, Package } from "lucide-react";
 import { api, paperUrl, type Analyses, type Entry, type Exported, type Manuscript, type PaperPart, type PdfBuild, type TestId } from "./api";
 import { capitalise, count, plural } from "./format";
-import { Failure, Skeleton } from "./Panels";
+import { Failure, Skeleton, useCopied } from "./Panels";
 import { toast } from "./Toasts";
 import "./outputs.css";
 
@@ -283,7 +283,7 @@ function Part(props: {
   const [shown, setShown] = useState<Fmt | null>(props.open ?? null);
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, showCopied] = useCopied();
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify(props.params);
 
@@ -305,8 +305,7 @@ function Part(props: {
     if (text === null) return;
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      showCopied();
       props.announce(`The ${props.title.toLowerCase()} is copied.`);
     } catch {
       props.announce("The browser did not allow copying; select the text instead.");
