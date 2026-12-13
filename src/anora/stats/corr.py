@@ -13,8 +13,9 @@ from anora.stats.rng import mulberry32, shuffle
 
 
 def _ok(v) -> bool:
-    """The viewer's ok(v): not null and not NaN (0 is a value)."""
-    return v is not None and not (isinstance(v, float) and math.isnan(v))
+    """The viewer's ok(v): not null and not NaN (0 is a value), nor infinite (the viewer lets ±Infinity through,
+    as anora.stats.design._ok no longer does)."""
+    return v is not None and not (isinstance(v, float) and not math.isfinite(v))
 
 
 def ranks(a) -> list[float]:
