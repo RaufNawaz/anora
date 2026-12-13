@@ -36,9 +36,7 @@ Datasets (a project only; anora.ingest):
     POST /api/datasets?filename=NAME     the raw file as the body: stored as
                                          build/sources/uploads/<sha256>.<ext>; returns a preview
                                          (columns, first 20 rows, row count, format, a proposed key)
-    POST /api/datasets/{key}/match       {level, key_column, by, parent_column, columns, and sha256 +
-                                         filename of an upload (omitted: the dataset's own file)}:
-                                         imports with exact matches and saved verdicts; the match table
+    POST /api/datasets/{key}/match       (ingest_routes) a table import: /add with kind "table"
     PUT  /api/datasets/{key}/verdicts    {verdicts: [{source_key, source_parent, unit_id or null}]}: one
                                          person's verdict per row, saved in matches/<key>.tsv
     PUT  /api/datasets/{key}/names       {title, labels: {column: label}} (either left out: unchanged; "" clears):
@@ -482,14 +480,11 @@ def checks_from_file(checks_path: Path | None, frame_dir: Path) -> tuple[list[di
         return None, f"{checks_path.name} could not be read ({e})"
 
 
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-
-
 def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> None:
     """The /api/datasets and /api/layers endpoints (see the module's docstring). Writes are made one
     at a time; errors in what was asked are 400 or 404 with the reason, never a traceback."""
     from anora.ingest import recipe as rc
-    from anora.ingest.table import IngestError, safe_filename
+    from anora.ingest.table import IngestError
 
     # Recipes, matches/<key>.tsv and layers are read, changed and rewritten: one writer at a time, the same lock
     # as ingest_routes' and the library's own (project.WRITE).
@@ -542,32 +537,6 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
         have = {str(u): _f(v) for u, v in zip(df["unit_id"], df[column], strict=True)}
         return tagged_response(request, json_tagged({u["unit_id"]: have.get(u["unit_id"])
                                                      for u in index.by_level.get(level, [])}), "application/json")
-
-    @app.post("/api/datasets/{key}/match")
-    def match(key: str, body: Annotated[dict, Body()]):
-        """Import a dataset (a new upload, or its own file again) and return the match table."""
-        p = need_project()
-        sha, filename = body.get("sha256"), body.get("filename")
-        if sha is not None:
-            # An upload is stored as <sha256><ext>; the strict hash keeps the path inside uploads_dir.
-            if not isinstance(sha, str) or not SHA256_RE.match(sha) or not filename:
-                raise HTTPException(400, detail="sha256 must be an upload's 64-character hash, with its filename")
-            name = guarded(safe_filename, str(filename))
-            path = p.uploads_dir / f"{sha}{Path(name).suffix.lower()}"
-            if not path.is_file():
-                raise HTTPException(404, detail=f"no upload {sha} with the extension of {name!r}")
-        else:        # the dataset's own file, refused unless it still has the recorded SHA-256
-            r = need_dataset(key)
-            name, path = r.file, guarded(rc.pinned, p, rc.source_path(p, r), r.sha256, f"dataset {key}")
-        try:
-            level = int(body["level"])
-            key_column = str(body["key_column"])
-        except (KeyError, TypeError, ValueError):
-            raise HTTPException(400, detail="level (a number) and key_column are required") from None
-        res = guarded(rc.add_dataset, p, path, key=key, level=level, key_column=key_column,
-                      by=str(body.get("by", "name")), parent_column=str(body.get("parent_column") or ""),
-                      columns=body.get("columns"), filename=name)
-        return JSONResponse(jsonable_encoder(table(res)))
 
     @app.put("/api/datasets/{key}/verdicts")
     def verdicts(key: str, body: Annotated[dict, Body()]):

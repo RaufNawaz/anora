@@ -28,7 +28,7 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
              kind's options}; points, rasters and polygons have no matching step, so this returns the
              import's checks directly:
                table     level, key_column, by ("code" | "name"), parent_column, columns
-                         (returns what /match returns: rows, unresolved, ...)
+                         (returns the match table: rows, unresolved, ...)
                points    lat, lon, urban_column, displacement ("none" | "dhs"), max_outside,
                          value_column, value_stat ("sum" | "mean")
                raster    stat ("mean" | "sum"), band, negatives_valid, weights_sha256 + weights_filename
@@ -42,6 +42,8 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
                          weighting the buffer share), layer
             -> {key, kind, rows ([] but for tables), unresolved, checks, failed, layer, left_out,
                 dropped, columns (the codebook rows: name, modelled, method, ...)}
+    POST /api/datasets/{key}/match
+            the page's match step: /add with kind "table" (the body's kind is ignored)
     GET  /api/datasets/{key}/layer/{column}?level=N | ?level=hex
             {id: value or null} for every unit at level N, or every hexagon; any kind of dataset
             (a table only at its own level).
@@ -310,6 +312,11 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         if res.layer is not None:
             graph.note_built(p, f"dataset:{key}")
         return JSONResponse(jsonable_encoder(result(res)))
+
+    @app.post("/api/datasets/{key}/match")
+    def match(key: str, body: Annotated[dict, Body()]):
+        """The page's match step (web/src/Data.tsx): a table import, the same code path as /add."""
+        return add(key, {**body, "kind": "table"})
 
     @app.get("/api/datasets/{key}/layer/{column}")
     def layer(key: str, column: str, level: str, request: Request):

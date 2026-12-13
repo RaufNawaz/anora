@@ -113,8 +113,11 @@ def test_match_verdicts_import_and_layer(setup):
     assert c.get("/api/layers/nope/pop?level=2").status_code == 404
 
     # Re-matching the dataset's own file (no upload) replays the saved verdict.
+    (p.folder / "build" / "graph.json").unlink(missing_ok=True)
     r = c.post("/api/datasets/pop/match", headers=W, json={"level": 2, "key_column": "code", "by": "code"})
     assert r.status_code == 200 and r.json()["unresolved"] == 0 and r.json()["layer"]
+    from anora import graph
+    assert "dataset:pop" in graph.read_record(p)              # as /add: `anora rebuild` sees it up to date
 
 
 def test_names(setup):
