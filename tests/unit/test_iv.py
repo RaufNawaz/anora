@@ -82,11 +82,13 @@ def test_anderson_rubin_set_is_where_the_reduced_form_test_crosses(data, se, clu
 
 
 def test_refusals(data):
-    y, X, _, _ = data
+    y, X, Zx, _ = data
     with pytest.raises(ValueError, match="collinear"):
         fit_2sls(y, X, 1, X[:, [2]])
     with pytest.raises(ValueError, match="exactly"):
         fit_2sls(y, X, 1, X[:, [1]] * 2 + 1)
+    with pytest.raises(ValueError, match="one cluster"):      # was ZeroDivisionError (G - 1), a 500 from the server
+        fit_2sls(y, X, 1, Zx, cl=np.zeros(len(y)))
 
 
 def test_anderson_rubin_df_is_the_reduced_forms(data):

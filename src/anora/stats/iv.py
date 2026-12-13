@@ -26,6 +26,8 @@ def _vcov(A, Xh, u, n, k, cl, se):
     if cl is not None:
         _, gi = np.unique(np.asarray(cl), return_inverse=True)
         G = int(gi.max()) + 1
+        if G < 2:
+            raise ValueError("one cluster: clustered standard errors need at least two")
         Sg = np.zeros((G, Xh.shape[1]))
         np.add.at(Sg, gi, Xh * u[:, None])
         return A @ (Sg.T @ Sg) @ A * G / (G - 1) * (n - 1) / (n - k), G - 1
@@ -95,7 +97,7 @@ def fit_2sls(y, X, endo: int, Zx, cl=None, se: str = "robust") -> dict:
     cluster labels or None; se: "classical" or else robust (ignored when clustered). Returns {b, V, p, df, first:
     {F, df1, df2, p, b, se (each instrument's first-stage coefficient)}, endog: {F, p}, sargan: {stat, df, p} or None,
     ar: {F, df1, df2, p, kind ("interval", "outside", "all", "empty"; None with several instruments), lo, hi}}.
-    ValueError for collinear columns or instruments that do not move the endogenous column."""
+    ValueError for collinear columns, one cluster, or instruments that do not move the endogenous column."""
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
     Zx = np.asarray(Zx, dtype=np.float64).reshape(len(y), -1)
