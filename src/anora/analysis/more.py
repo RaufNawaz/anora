@@ -1420,8 +1420,8 @@ def jackknife_of(ctx: Context, e: dict) -> dict:
     else:
         r = jackknife(X, yv, cl)
     Vj, df = r["V"], r["df"]
-    c2 = cr2(X, yv, cl) if cl is not None and not pois else None
     terms = [{"key": v["key"], "tf": v["tf"], "role": role} for role in ("x", "c") for v in s[role]]
+    c2 = cr2(X, yv, cl, cols=range(1, len(terms) + 1)) if cl is not None and not pois else None
     rows = []
     for j, t in enumerate(terms, start=1):
         se = float(np.sqrt(max(Vj[j, j], 0.0)))

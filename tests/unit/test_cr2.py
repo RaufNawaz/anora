@@ -25,6 +25,9 @@ def test_cr2_matches_clubsandwich(case, G):
     assert r["G"] == G
     assert r["V"] == pytest.approx(np.array(ref["V"]), rel=1e-10, abs=1e-14)
     assert r["df"] == pytest.approx(ref["df"], rel=1e-10)
+    some = cr2(np.column_stack(X), D["y"], D[case if case in ("singles", "two") else "cl"], cols=[1, 2])
+    assert some["df"][1:3] == pytest.approx(ref["df"][1:3], rel=1e-10) and some["df"][0] is None
+    assert np.array_equal(some["V"], r["V"]) and all(v is None for v in some["df"][3:])
 
 
 def test_cr2_refuses_one_cluster():

@@ -16,9 +16,11 @@ import numpy as np
 TOL = 1e-12                                            # clubSandwich's Sym_power: 1 - lambda below this counts as 0
 
 
-def cr2(X, y, cl) -> dict:
-    """X: n x k (full column rank), y: n, cl: each unit's cluster label. Returns {V (k x k), df (k), G}: the CR2
-    covariance and each coefficient's Satterthwaite degrees of freedom. ValueError with fewer than 2 clusters."""
+def cr2(X, y, cl, cols=None) -> dict:
+    """X: n x k (full column rank), y: n, cl: each unit's cluster label, cols: the columns whose degrees of freedom
+    are wanted (all by default; each costs G k^2, so a caller with fixed-effect dummies names its terms). Returns
+    {V (k x k), df (k; None outside cols), G}: the CR2 covariance and each coefficient's Satterthwaite degrees of
+    freedom. ValueError with fewer than 2 clusters."""
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     _, g = np.unique(np.asarray(cl), return_inverse=True)
@@ -44,12 +46,12 @@ def cr2(X, y, cl) -> dict:
     # Bell-McCaffrey: V_jj is sum_g (p_g' e)^2, e = (I - H) eps, p_g = embed(a_g), a_g = A_g X_g M c_j. Under eps ~ N(0, I)
     # its mean is sum_g ||G_g||^2 and its variance 2 sum_gh (G_g' G_h)^2, G_g = (I - H) p_g; df = 2 mean^2 / variance.
     # (I - H) is idempotent, so G_g' G_h = a_g'a_g [g = h] - B_g' M B_h, B_g = X_g' a_g.
-    df = []
-    for j in range(k):
+    df = [None] * k
+    for j in range(k) if cols is None else cols:
         c = M[:, j]
         a = [ax @ c for ax in AX]
         B = np.column_stack([X[r].T @ ag for r, ag in zip(rows, a, strict=True)])   # k x G
         P = -(B.T @ M @ B)
         P[np.diag_indices(G)] += [float(ag @ ag) for ag in a]
-        df.append(float(np.trace(P) ** 2 / np.sum(P * P)))
+        df[j] = float(np.trace(P) ** 2 / np.sum(P * P))
     return {"V": V, "df": df, "G": G}
