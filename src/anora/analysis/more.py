@@ -36,7 +36,6 @@ from anora import __version__
 from anora.analysis.flags import fn
 from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_units
 from anora.codegen.data import SIGNL
-from anora.codegen.jsnum import js_str, to_fixed
 from anora.spatial.lag import (
     common_factor,
     gm_error,
@@ -65,6 +64,7 @@ from anora.stats.huber import fit_huber
 from anora.stats.hurdle import fit_truncated_poisson
 from anora.stats.iv import fit_2sls
 from anora.stats.jackknife import jackknife, jackknife_poisson
+from anora.stats.jsnum import js_str, to_fixed
 from anora.stats.logit import fit_cloglog, fit_logit, fit_probit
 from anora.stats.mle import cluster_meat, full_rank, lstsq, resid, xtx_pinv
 from anora.stats.models import fit_ols, fit_poisson

@@ -21,9 +21,9 @@ from __future__ import annotations
 
 import math
 
-from anora.codegen.jsnum import to_exponential, to_fixed
 from anora.stats.design import cluster_of
 from anora.stats.jsmath import finite, sign
+from anora.stats.jsnum import to_exponential, to_fixed
 
 WARN, NOTE = "warning", "note"
 

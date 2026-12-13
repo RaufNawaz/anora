@@ -11,9 +11,9 @@ from __future__ import annotations
 import math
 import re
 
-from anora.codegen.jsnum import js_str, to_precision
 from anora.stats.context import Context
 from anora.stats.design import cluster_of
+from anora.stats.jsnum import js_str, to_precision
 
 SIGNL = {"+": "positive", "-": "negative", "0": "no prediction"}
 

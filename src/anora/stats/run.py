@@ -13,7 +13,6 @@ import math
 
 import numpy as np
 
-from anora.codegen.jsnum import js_str, to_exponential
 from anora.spatial.conley import conley
 from anora.spatial.moran import moran_of
 from anora.stats.context import Context
@@ -21,6 +20,7 @@ from anora.stats.corr import corr_perm
 from anora.stats.design import cj_data, cluster_of, ensure_composite, good_parts, group_ok, term_name
 from anora.stats.dist import chi2_sf, crit, f_sf, pval
 from anora.stats.jsmath import UNDEFINED, div, is_integer, js_max, sqrt, truthy
+from anora.stats.jsnum import js_str, to_exponential
 from anora.stats.linalg import inv_small
 from anora.stats.models import fit_ols, fit_poisson
 from anora.stats.robust import fragility, placebo

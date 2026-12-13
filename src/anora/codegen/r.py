@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from anora.codegen.data import one_line, signl, test_data, viewer_result
-from anora.codegen.jsnum import js_str
 from anora.stats.context import Context
 from anora.stats.design import cluster_of
+from anora.stats.jsnum import js_str
 
 
 def r_code(ctx: Context, e: dict) -> str:

@@ -3,9 +3,9 @@ lines 6434-6511). The text is the viewer's, character for character."""
 from __future__ import annotations
 
 from anora.codegen.data import js_len, one_line, signl, stata_name, test_data, viewer_result
-from anora.codegen.jsnum import js_str
 from anora.stats.context import Context
 from anora.stats.design import cluster_of
+from anora.stats.jsnum import js_str
 
 
 def _tf_expr(tf: str, k: str, log1p: str) -> str:
