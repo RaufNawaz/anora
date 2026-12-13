@@ -53,7 +53,6 @@ from anora.ingest import recipe as rc
 from anora.ingest.layers import HEX, Targets, counted_row, finish, intersection_areas, read_targets
 from anora.ingest.table import (
     IngestError,
-    check_key,
     detect_format,
     numeric_column,
     read_table,
@@ -94,9 +93,7 @@ def add_points(project: proj.Project, path, *, key: str, lat: str, lon: str, fil
     """Read the points in `path`, pin the file as dataset `key`, count them into every unit and
     hexagon and write the recipe, the checks and, when nothing FAILs, the layer. Raises
     IngestError for a bad argument or an unreadable file; nothing is written then."""
-    check_key(key)
-    if key in rc.RESERVED_KEYS:
-        raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
+    rc.new_key(key)
     if displacement not in DISPLACEMENTS:
         raise IngestError(f"displacement must be one of {', '.join(DISPLACEMENTS)}, not {displacement!r}")
     if displacement == "dhs" and not urban_column:

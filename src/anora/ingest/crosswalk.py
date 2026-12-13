@@ -370,9 +370,7 @@ def add_bridged(project: proj.Project, path, *, key: str, crosswalk: str, key_co
     """Pin the table as dataset `key`, match its `key_column` to the old units of `crosswalk`
     (replaying saved verdicts), and bridge its `extensive` and `intensive` columns onto the
     frame's units. Raises IngestError for a bad argument or an unreadable file."""
-    check_key(key)
-    if key in rc.RESERVED_KEYS:
-        raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
+    rc.new_key(key)
     if by not in ("code", "name"):
         raise IngestError(f"by must be 'code' or 'name', not {by!r}")
     extensive, intensive = [str(c) for c in extensive], [str(c) for c in intensive]

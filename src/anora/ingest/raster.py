@@ -47,7 +47,6 @@ from anora.ingest.layers import Targets, finish, projected, read_targets
 from anora.ingest.table import (
     FormatError,
     IngestError,
-    check_key,
     detect_kind,
     register_source,
     safe_filename,
@@ -114,9 +113,7 @@ def add_raster(project: proj.Project, path, *, key: str, stat: str = "mean", ban
     file), compute `stat` of `band` for every unit and hexagon, and write the recipe, the checks
     and, when nothing FAILs, the layer. Raises IngestError for a bad argument or an unreadable
     file; nothing is written then."""
-    check_key(key)
-    if key in rc.RESERVED_KEYS:
-        raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
+    rc.new_key(key)
     if stat not in STATS:
         raise IngestError(f"the raster statistic must be one of {', '.join(STATS)}, not {stat!r}")
     if weights is not None and stat != "mean":

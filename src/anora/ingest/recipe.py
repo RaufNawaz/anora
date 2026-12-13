@@ -62,6 +62,7 @@ OPTIONAL_FIELDS = ("rate", "modelled", "method")
 KINDS = ("table", "points", "raster", "polygons", "bridged", "lines", "code")
 CODEBOOK_FIELDS = ("label", "unit", "direction", "count", "population", "year", "native_level", "caveat")
 RESERVED_KEYS = ("frame",)          # checks/frame.csv belongs to the frame
+CODE_PREFIX = "code-"               # the recipes of variables made by code (anora.workbench.variables)
 
 RECIPE_HEADER = (
     "# Anora dataset recipe: how this dataset is read and matched to the frame. Tracked in git;\n"
@@ -140,6 +141,18 @@ def codebook_entry(name: str, given: dict | None = None) -> dict:
                                             or not isinstance(out["native_level"], int)):
         raise IngestError(f"column {name!r}: native_level must be a level number, not {out['native_level']!r}")
     return out
+
+
+def new_key(key: str) -> str:
+    """The key of a dataset to import, unchanged; IngestError when it is malformed (check_key), reserved, or a
+    code-made variable's (an import would overwrite that recipe)."""
+    check_key(key)
+    if key in RESERVED_KEYS:
+        raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
+    if key.startswith(CODE_PREFIX):
+        raise IngestError(f"dataset key {key!r}: keys starting with {CODE_PREFIX!r} are kept for variables made by "
+                          f"code; choose another with --name")
+    return key
 
 
 def recipe_path(project: proj.Project, key: str) -> Path:
@@ -399,9 +412,7 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
     key and parent columns that holds at least one number (the others are reported as left out).
     Raises IngestError for a bad argument or an unreadable file; nothing is written then.
     """
-    check_key(key)
-    if key in RESERVED_KEYS:
-        raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
+    new_key(key)
     if by not in ("code", "name"):
         raise IngestError(f"by must be 'code' or 'name', not {by!r}")
     name = safe_filename(filename or Path(path).name)

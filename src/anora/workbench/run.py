@@ -155,6 +155,7 @@ def _read_back(root: Path, run: dict, handed: dict) -> None:
     code = wv.code_variables(root)
     imported = set(handed["variables"]) - set(code)        # at any level: a variable key names one column
     datasets = set(rc.list_keys(proj.load(root))) - {wv.dataset_key(n) for n in code}
+    cased = {wv.dataset_key(n): n for n in code}           # "Pop" and "pop" would share one recipe
     handed_in = {"id", "name", *handed["groups"], *handed["columns"]}
     for c in df.columns:
         if c in handed_in or _GENERATED.match(c) or not pd.api.types.is_numeric_dtype(df[c]) \
@@ -164,6 +165,8 @@ def _read_back(root: Path, run: dict, handed: dict) -> None:
         v = v[np.isfinite(v)]
         why = (wv.name_problem(c) or ("an imported variable has this name" if c in imported else None)
                or (f"a dataset is named {wv.dataset_key(c)}" if wv.dataset_key(c) in datasets else None)
+               or (f"the variable {cased[wv.dataset_key(c)]} differs from it only in case"
+                   if cased.get(wv.dataset_key(c), c) != c else None)
                or (None if len(v) else "it has no value at any unit"))
         if why:
             run["refused"].append({"name": c, "why": why})

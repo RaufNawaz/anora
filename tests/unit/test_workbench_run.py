@@ -192,6 +192,26 @@ def test_what_is_refused_and_a_table_that_comes_back_wrong(root):
     assert [e["finished"] for e in events(root, "code-run")] == [True, True, False]
 
 
+def test_a_name_differing_only_in_case_or_a_code_key_cannot_overwrite_a_kept_variable(root):
+    from anora.ingest import recipe as rc
+    from anora.ingest.table import IngestError
+    set_language(root, "python")
+    one = code(root, "code/one.py", FINE, 'd["pop2"] = d["welfare"] * 2\n')
+    other = code(root, "code/other.py", FINE, 'd["Pop2"] = d["welfare"] * 3\n')
+    stale = run_file(root, other)                         # run before pop2 was kept: Pop2 looks new
+    assert [x["name"] for x in stale["new"]] == ["Pop2"]
+    wv.keep(root, run_file(root, one), [{"name": "pop2", "label": "Twice"}])
+    run = run_file(root, other)
+    assert run["new"] == [] and run["refused"] == [{"name": "Pop2", "why": "the variable pop2 differs from it only in case"}]
+    with pytest.raises(Conflict, match="only in case"):
+        wv.keep(root, stale, [{"name": "Pop2", "label": "Thrice"}])
+    assert wv.code_variables(root)["pop2"].options["path"] == one
+    with pytest.raises(IngestError, match="kept for variables made by code"):
+        rc.add_dataset(proj.load(root), root / "build" / "code" / "runs" / f"{run['id']}.csv", key="code-pop2",
+                       level=2, key_column="id", by="code")
+    assert wv.code_variables(root)["pop2"].columns[0]["label"] == "Twice"
+
+
 def test_a_code_variable_is_blinded_by_its_files_text_and_rebuild_reruns_it(root):
     set_language(root, "python")
     p = anora.open(root)

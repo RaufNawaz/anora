@@ -189,6 +189,7 @@ def keep(project_dir, run: dict, picks: list[dict]) -> list[str]:
     new = {x["name"]: x for x in run.get("new") or []}
     refused = {x["name"]: x["why"] for x in run.get("refused") or []}
     todo = []
+    cased = {dataset_key(n): n for n in code_variables(project_dir)}
     for pk in picks:
         name, label = pk.get("name"), str(pk.get("label") or "").strip()
         if name in refused:
@@ -197,6 +198,8 @@ def keep(project_dir, run: dict, picks: list[dict]) -> list[str]:
             raise WorkbenchError(f"{name!r} is not a new variable of this run")
         if not label:
             raise WorkbenchError(f"{name}: give it a label to keep it")
+        if cased.get(dataset_key(name), name) != name:     # one recipe per lower-cased name: it would be overwritten
+            raise Conflict(f"{name}: the variable {cased[dataset_key(name)]} differs from it only in case")
         x = new[name]
         if x["exists"] and not x["same"] and not pk.get("replace"):
             raise Conflict(f"{name} exists with other values (made by {x['owner']}); keep it with replace to replace them")
