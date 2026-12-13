@@ -90,7 +90,7 @@ def test_the_apps_generated_code_is_refused_for_a_blinded_test(blinded, tmp_path
 
 def test_an_exposure_is_a_variable_of_the_test_for_its_conjecture_file(blinded, monkeypatch):
     from anora.workbench import conjecture, set_language
-    b, _, e = blinded
+    b, _, _ = blinded
     set_language(b, "python")
     monkeypatch.setattr(conjecture, "text", lambda *a: "ROWS = []  # the data inline\n")
     spec = sp.spec(y={"key": "n_shrines", "tf": "none"}, x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[],
