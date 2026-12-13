@@ -258,9 +258,9 @@ so tasks can be done in parallel.
 
 | | |
 |---|---|
-| Files | `src/anora/codegen/jsnum.py`, `data.py`, `stata.py`, `r.py`; `tests/parity/test_jsnum.py`, `test_codegen_text.py` |
-| Port | `jsnum.py`: helpers reproducing JavaScript's `String(number)`, `toPrecision`, `toFixed`, `toExponential` (see the traps). `data.py`: 6356–6432 (`testData`, `stataName`, `stataRequest`, `stataDataCsv`, `viewerResult`). `stata.py`: 6434–6511 (`stataCode`). `r.py`: 6512–6593 (`rCode`) |
-| Goldens | `stata_code(ctx, entry)` equals `stataCode` and `r_code(ctx, entry)` equals `rCode`, character for character, for every non-refused specification; `stata_name` against `primitives.json`; `stata_request(ctx, entry, False)` against `stataRequest` (rows compared except for hexagons, where the golden holds `None`) |
+| Files | `src/anora/stats/jsnum.py` (first written as `codegen/jsnum.py`), `src/anora/codegen/data.py`, `stata.py`, `r.py`; `tests/parity/test_jsnum.py`, `test_codegen_text.py` |
+| Port | `jsnum.py`: helpers reproducing JavaScript's `String(number)`, `toPrecision`, `toFixed`, `toExponential` (see the traps). `data.py`: 6356–6432 (`testData`, `stataName`, `viewerResult`; the viewer's `stataRequest` and `stataDataCsv`, its Stata service's request, were ported and later removed as unused). `stata.py`: 6434–6511 (`stataCode`). `r.py`: 6512–6593 (`rCode`) |
+| Goldens | `stata_code(ctx, entry)` equals `stataCode` and `r_code(ctx, entry)` equals `rCode`, character for character, for every non-refused specification; `stata_name` against `primitives.json`. The goldens still hold `stataRequest`, which no test reads since `stata_request` was removed |
 | Needs | nothing: it reads the recorded `entry`, which already holds the estimates |
 | Notes | the first comment line of the generated code says "Shrines and Welfare viewer"; keep the text identical in Phase 0. Renaming it to Anora is a later, deliberate change |
 

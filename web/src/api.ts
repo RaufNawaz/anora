@@ -324,7 +324,7 @@ export const api = {
       Array.isArray(r) ? r : r.rows,
     ),
   datasets: () => get<ListedDataset[]>("/api/datasets"),
-  // ingest_routes' layer: any kind at any level it has (a table only at its own), unlike /api/layers.
+  // One column's {unit id: value or null} (ingest_routes): any kind of dataset at any level it has; a table only at its own.
   layer: (key: string, column: string, level: number) =>
     get<Record<string, number | null>>(`/api/datasets/${encodeURIComponent(key)}/layer/${encodeURIComponent(column)}?level=${level}`),
   upload: (file: File) => send<Preview>("POST", `/api/datasets?filename=${encodeURIComponent(file.name)}`, undefined, file),
@@ -356,7 +356,7 @@ export const api = {
   code: (id: TestId, lang: Lang) => request<string>("GET", codeUrl(id, lang), {}, REQUEST_LIMIT_MS, true),
   tools: () => get<Tools>("/api/tools"),
   runCode: (id: TestId, lang: Lang) => send<{ job: string }>("POST", `/api/analyses/${id}/run/${lang}`),
-  // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
+  // The rest of the conjectures (src/anora/server/analysis_more.py; results/*.tsx, Curve.tsx, Log.tsx).
   residuals: (id: TestId) => get<Residuals>(`/api/analyses/${id}/units`),
   lmTests: (id: TestId) => get<LmTests>(`/api/analyses/${id}/lm`),
   predictive: (id: TestId, group: string) => get<Predictive>(`/api/analyses/${id}/predictive${group ? `?group=${encodeURIComponent(group)}` : ""}`),

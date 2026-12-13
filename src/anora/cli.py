@@ -945,8 +945,9 @@ def _test_id(text: str):
 
 # The on-demand checks of a logged test (anora.api.Project's methods of the same names), with their options.
 # CHECKS feeds `anora check`'s choices and its --help; "-" becomes "_" to find the method. A new check also
-# goes in anora/api.py, anora/analysis/more.py, anora/server/analysis_more.py, anora/server/plan_routes.py
-# (its blinding list), web/src/api.ts, web/src/ResultExtras.tsx and docs/API.md.
+# goes in anora/api.py, a module of anora/analysis/more/ (the steps are in its __init__.py),
+# anora/server/analysis_more.py, anora/server/plan_routes.py (its blinding list), web/src/api.ts,
+# web/src/results/*.tsx and docs/API.md.
 CHECKS = {
     "diagnostics": "VIF, Breusch-Pagan, White, Jarque-Bera, RESET, condition number, AIC/BIC of an OLS test",
     "dispersion": "overdispersion and zero counts of a Poisson test", "negbin": "a Poisson test refitted as NB2", "zip": "a Poisson test refitted as zero-inflated Poisson (inflate=cons or vars; dist=negbin for zinb)",

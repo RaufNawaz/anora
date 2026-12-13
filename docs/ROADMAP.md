@@ -63,16 +63,17 @@ licences for replication; bundling boundary files whose licence forbids redistri
   sentence counts code runs and the tests an AI ran (`paper/appendix.py`).
 - The navigation (docs/SPEC_NAVIGATION.md, docs/PLAN_NAVIGATION.md): `web/src/Rail.tsx` and `rail.css` are the left
   rail (Data, Explore, Plan, Test, Code, Paper; AI at its foot; a bar along the bottom on a phone) and the section
-  panel docked between it and the map; the list of sections is `SECTIONS` in `App.tsx` (a new section is one entry
-  there and its sheet in `panels`); its sizes and colours are the `--rail-*` and `--panel-*` tokens, and its class
+  panel docked between it and the map; the list of sections is `SECTIONS` in `web/src/sections.ts` (a new section is
+  one entry there and its sheet in `App.tsx`'s `panels`); its sizes and colours are the `--rail-*` and `--panel-*` tokens, and its class
   names, kept stable for a user's CSS, are listed at the top of `rail.css`. The address's `view=` is the open tab.
 - Settings (docs/SPEC_SETTINGS.md): `web/src/settingsStore.ts` keeps them in the browser (`anora.settings`, versioned)
   and applies them as data- attributes and `--accent` on the root plus the user's CSS in `<style id="anora-user-css">`;
   `settings.css` turns the attributes into tokens; `Settings.tsx` is the rail's Settings section; the script in
   `web/index.html` applies the same before the first paint; `?safe` in the address applies neither.
-- `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
-  `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
-  (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
+- `src/anora/analysis/more/`: every on-demand check of a logged test (`*_of(ctx, e, ...)`), one module per family;
+  each is wired through `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py`
+  (Project method), `cli.py` (`anora check`), `web/src/api.ts` and a Part in one of `web/src/results/*.tsx`, and
+  listed in `docs/API.md` (the steps are in `analysis/more/__init__.py`).
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
 

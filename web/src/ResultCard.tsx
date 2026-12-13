@@ -55,7 +55,7 @@ function moranText(M: Moran | null): string {
   return `${head} No clear spatial pattern in the residuals at this weighting. That does not make the independent-unit p-values safe: the test has little power against correlation at other scales, so the Conley p remains part of the headline.`;
 }
 
-/** One logged test as a card: the result from the log, then each check in ResultExtras, asked for on request. */
+/** One logged test as a card: the result from the log, then each check's Part from results/, asked for on request. */
 export default function ResultCard(props: {
   entry: Entry;
   vars: Variables;

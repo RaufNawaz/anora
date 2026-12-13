@@ -102,7 +102,7 @@
 .cj-log-actions .link + .link { margin-left: 12px; }
 .cj-show-hidden { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: var(--fs-sm); }
 
-/* --- read with care, the correlations, the residuals, every unit (ResultExtras.tsx) ----------------- */
+/* --- read with care, the correlations, the residuals, every unit (results/*.tsx) -------------------- */
 
 .cj-care { margin: 12px 0 4px; }
 .cj-care h4 { margin: 0 0 6px; font-size: var(--fs-sm); font-weight: 600; }

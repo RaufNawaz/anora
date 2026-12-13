@@ -32,7 +32,7 @@ and the on-demand checks, *_of(ctx, e, ...), each refitting a logged test e from
 #   4. api.py: Project.<name>(id_) -> self._check(id_, "name_of", ...) (blinding and data checks, Refused on ValueError)
 #   5. cli.py: CHECKS["<name>"], the help line `anora check` lists
 #   6. web/src/api.ts: api.<name>(id) and its response type
-#   7. web/src/ResultExtras.tsx: the Part that fetches and draws it on a result card
+#   7. web/src/results/<section>.tsx: the Part that fetches and draws it, placed on the result card by ResultCard.tsx
 #   8. docs/API.md: the `.<name>(id)` row
 # The design X from cj_data (via _data / _refit) is a list of columns [const, x terms, c terms, FE dummies], so the
 # j-th explanatory variable is column 1 + j, the terms are 1..nt, and columns from extra(d) come after the dummies.

@@ -1,4 +1,4 @@
-// Browser check of the conjecture extras (ResultExtras.tsx, Curve.tsx, Log.tsx's exports, Export.tsx),
+// Browser check of the conjecture extras (web/src/results/, Curve.tsx, Log.tsx's exports, Export.tsx),
 // against a running Anora server serving a THROWAWAY COPY of a Pakistan (OCHA) project: it imports two
 // made-up datasets, runs tests (the log grows), and writes replication packages into the copy's
 // build/exports/. Never point it at projects/pak-ocha itself. Not part of the build.

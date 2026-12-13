@@ -611,8 +611,9 @@ class Project:
     def _check(self, id_: int | str, name: str, *args):
         """Run the on-demand check more.<name>(ctx, e, *args) on test id_, its ValueError a Refused (the shared
         body of the per-test methods below)."""
-        # A new on-demand check also goes in anora/analysis/more.py, anora/server/analysis_more.py,
-        # anora/server/plan_routes.py (its blinding list), web/src/api.ts, ResultExtras.tsx, docs/API.md.
+        # A new on-demand check also goes in a module of anora/analysis/more/ (the steps are in its __init__.py),
+        # anora/server/analysis_more.py, anora/server/plan_routes.py (its blinding list), web/src/api.ts,
+        # web/src/results/*.tsx, docs/API.md.
         from anora.analysis import more
         e, ctx = self._open(id_)
         try:
