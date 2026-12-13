@@ -11,8 +11,7 @@ import { classify } from "./classes";
 import { saveCsv } from "./figure";
 import { capitalise, classText, count, csvCell, fn, formatValue, fp, minus, termName, withKey } from "./format";
 import { rows } from "./browseApi";
-import { Failure, Skeleton, useRequest } from "./Panels";
-import { useWidth } from "./ResultExtras";
+import { Failure, Skeleton, useRequest, useWidth } from "./Panels";
 import type { Col, LevelKey } from "./hash";
 import "./outputs.css";
 
@@ -397,7 +396,7 @@ function CorrelogramPart(props: { unit: string; x: Pick }) {
   );
 }
 
-/** Moran's I by distance band, a variable's (above) or a test's residuals' (ResultExtras), with each band's pairs and
+/** Moran's I by distance band, a variable's (above) or a test's residuals' (results/spatial.tsx), with each band's pairs and
  * pseudo p; the semivariance too where the server sends it. */
 export function CorrelogramTable(props: { rows: Correlogram["rows"]; head: string; semivariance?: boolean; caption?: ReactNode }) {
   return (

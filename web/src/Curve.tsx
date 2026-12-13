@@ -6,8 +6,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Download } from "lucide-react";
 import { api, pollJob, type Curve, type CurveChoices, type CurveItem, type Entry, type Job, type TestId, type Variables } from "./api";
 import { capitalise, count, fn, fp, num, termName } from "./format";
-import { Failure } from "./Panels";
-import { useWidth } from "./ResultExtras";
+import { Failure, useWidth } from "./Panels";
 import { toast } from "./Toasts";
 
 const TF_SHORT: Record<string, string> = { none: "as it is", log1p: "log(1 + y)", z: "z-score", log1p_z: "z of log(1 + y)", asinh: "asinh", asinh_z: "z of asinh" };

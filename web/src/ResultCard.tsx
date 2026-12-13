@@ -9,7 +9,12 @@ import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, typ
 import { capitalise, count, fn, fp, num, plural, termName } from "./format";
 import type { KindsMap } from "./Crosswalk";
 import { Failure, useCopied } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, GammaPart, PpmlPart, WeightedPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, MixedPart, BoxCoxPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, DfbetaPart, SplinePart, PredictivePart, ComparePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction } from "./ResultExtras";
+import { type CardAction, Correlations, DataDownload, EveryUnitSection, ReadWithCare } from "./results/extras";
+import { GwrPart, LmTestsPart, ResidualCorrelogramPart, ResidualLisaPart, ResidualsSection, SpatialLagPart } from "./results/spatial";
+import { ComparePart, DfbetaPart, EquivalencePart, InteractionPart, IvPart, JointPart, LincomPart, PredictivePart, SensitivityPart } from "./results/regression";
+import { BoxCoxPart, DiagnosticsPart, DispersionPart, DominancePart, JackknifePart, PermutationPart, WildBootPart } from "./results/diagnostics";
+import { GammaPart, HuberPart, HurdlePart, LogitPart, MixedPart, NegBinPart, PpmlPart, QuantilePart, RegimesPart, TobitPart, WeightedPart, ZeroInflatedPart } from "./results/refits";
+import { AvPlotPart, PredictionsPart, SplinePart } from "./results/plots";
 import type { ResidualMap } from "./Maps";
 import { toast } from "./Toasts";
 

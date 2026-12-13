@@ -2,7 +2,7 @@
 // a wide screen, to the bottom on a narrow one, where they rest at three heights (sheet.ts): a
 // drag on the handle moves between them, and a button steps through them for the keyboard and
 // screen readers.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { ChevronDown, ChevronUp, CircleCheck, OctagonX, TriangleExclamationPoint, X } from "lucide-react";
 import type { Boundaries, CheckResult, CheckRow, StudyArea, UnitCard } from "./api";
 import { altNames, area, capitalise, checkName, count, levelLabel, measureClauses, message, plural, sortChecks, withArticle } from "./format";
@@ -212,6 +212,22 @@ export function Failure(props: { text: string; onRetry?: () => void }) {
       {props.onRetry && <button type="button" className="btn" onClick={props.onRetry}>Try again</button>}
     </div>
   );
+}
+
+/** The element's width in CSS pixels, kept current (the plots draw at their box's width). */
+export function useWidth(ref: RefObject<HTMLElement | null>): number {
+  const [w, setW] = useState(0);
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  // After every render: a chart that first returned a note gets its element only on a later one.
+  useEffect(() => { if (ref.current !== el) setEl(ref.current); });
+  useEffect(() => {
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(Math.floor(el.clientWidth)));
+    ro.observe(el);
+    setW(Math.floor(el.clientWidth));
+    return () => ro.disconnect();
+  }, [el]);
+  return w;
 }
 
 /** A copy button's "Copied" for `ms` after a copy: [shown, show, hide]. */
