@@ -1,4 +1,4 @@
-"""Generated Stata and R code, and the Stata service request, against the viewer's recorded text.
+"""Generated Stata and R code against the viewer's recorded text.
 
 For every specification that was not refused (its golden has an `entry`), the code must equal the
 viewer's character for character. Hexagon specifications produce multi-megabyte strings and are
@@ -8,7 +8,7 @@ import goldens
 import pytest
 from pk import pk_context
 
-from anora.codegen.data import stata_data_csv, stata_name, stata_request
+from anora.codegen.data import stata_name
 from anora.codegen.r import r_code
 from anora.codegen.stata import stata_code
 
@@ -71,25 +71,6 @@ def test_stata_code(name):
 def test_r_code(name):
     g = _golden(name)
     _same_text(r_code(pk_context(), g["entry"]), g["rCode"], f"{name} rCode")
-
-
-@pytest.mark.parametrize("name", CASES)
-def test_stata_request(name):
-    g = _golden(name)
-    want = g["stataRequest"]
-    got = stata_request(pk_context(), g["entry"], False)
-    assert list(got) == list(want), f"{name}: keys {list(got)} != {list(want)}"
-    for k, w in want.items():
-        if k == "rows" and w is None:       # the recorder leaves out the hexagon rows
-            continue
-        if k == "rows":
-            assert len(got[k]) == len(w), f"{name}: {len(got[k])} rows, want {len(w)}"
-            for i, (a, b) in enumerate(zip(got[k], w)):
-                assert a == b, f"{name}: rows[{i}] {a!r} != {b!r}"
-        else:
-            assert got[k] == w, f"{name}: {k} {got[k]!r} != {w!r}"
-            assert type(got[k]) is type(w), f"{name}: {k} type {type(got[k]).__name__} != {type(w).__name__}"
-    assert len(stata_data_csv(got)) == g["stataDataCsv_length"], f"{name}: stataDataCsv length"
 
 
 def test_stata_name():

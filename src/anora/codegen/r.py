@@ -2,9 +2,10 @@
 6512-6591). The text is the viewer's, character for character."""
 from __future__ import annotations
 
-from anora.codegen.data import cluster_of, one_line, signl, test_data, viewer_result
+from anora.codegen.data import one_line, signl, test_data, viewer_result
 from anora.codegen.jsnum import js_str
 from anora.stats.context import Context
+from anora.stats.design import cluster_of
 
 
 def r_code(ctx: Context, e: dict) -> str:
