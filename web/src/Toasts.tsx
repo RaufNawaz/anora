@@ -1,5 +1,5 @@
 // Finished background work (an import, a run of the code in Stata, R or Python), said for a moment
-// at the foot of the map. Visual only: the same words go through the app's live region.
+// at the foot of the map. Visual only: the same words go through the app's live region (announce(), below).
 import { useEffect, useState } from "react";
 import { CircleCheck, TriangleExclamationPoint } from "lucide-react";
 
@@ -13,6 +13,32 @@ const listeners = new Set<(t: Toast) => void>();
 export function toast(text: string, ok = true) {
   const t = { id: next++, text, ok };
   for (const l of listeners) l(t);
+}
+
+let sayTo: ((text: string) => void) | null = null;
+
+/** Say something through the page's polite live region (cleared first, so a repeated message is said again).
+ * Module-level, so saying something re-renders the region and not the app. */
+export function announce(text: string) {
+  sayTo?.(text);
+}
+
+/** The polite live region announce() writes to (one, in App). */
+export function LiveRegion() {
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    let t: number | undefined;
+    sayTo = (text) => {
+      window.clearTimeout(t);
+      setSaid("");
+      t = window.setTimeout(() => setSaid(text), 60);
+    };
+    return () => {
+      window.clearTimeout(t);
+      sayTo = null;
+    };
+  }, []);
+  return <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{said}</p>;
 }
 
 /** Where toast() messages show: the last three, each for SHOWN_MS. */
