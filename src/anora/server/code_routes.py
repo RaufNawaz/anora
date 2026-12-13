@@ -15,8 +15,8 @@ docs/PLAN_WORKBENCH_CONTRACT.md):
     POST   /add-to-main {path, write, base_sha256}              {main, before, after, sha256}
     POST   /run-all                                             202 {ids}: each main file in turn
 
-Errors are {"detail"}: 400 a bad request (a path outside code/ or the project included), 404 no such file or run,
-409 a conflict, 403 a run result while the plan blinds a variable its file names. The write guard (X-Anora: 1 and
+Errors are {"detail"} (docs/API.md, "Errors"): 422 a body without its fields, 400 a refused request (a path outside
+code/ or the project included), 404 no such file or run, 409 a conflict, 403 a run result while the plan blinds a variable its file names. The write guard (X-Anora: 1 and
 the page's own Origin) covers every route that is not GET, as it does the whole server.
 """
 from __future__ import annotations
@@ -33,6 +33,7 @@ from fastapi.responses import JSONResponse, Response
 
 from anora import workbench as wb
 from anora.analysis import jobs as jb
+from anora.server.common import answering, need_project
 from anora.workbench import conjecture, files
 from anora.workbench import run as wr
 from anora.workbench import variables as wv
@@ -47,24 +48,16 @@ def add_code_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
     lock = threading.Lock()
 
     def call(fn, *args, **kw):
-        """fn(*args, **kw) for the project, its WorkbenchError as an HTTP error."""
-        if root is None:
-            raise HTTPException(404, detail="the code workbench belongs to a project; this server is serving a frame folder")
-        try:
+        """fn(*args, **kw) for the project, its WorkbenchError as an HTTP error (403 Blinded, 404 NotFound, 409
+        Conflict, else 400)."""
+        need_project(root, "the code workbench belongs to a project")
+        with answering(wb.WorkbenchError):
             return fn(root, *args, **kw)
-        except wb.Blinded as e:
-            raise HTTPException(403, detail=str(e)) from None
-        except wb.NotFound as e:
-            raise HTTPException(404, detail=str(e)) from None
-        except wb.Conflict as e:
-            raise HTTPException(409, detail=str(e)) from None
-        except wb.WorkbenchError as e:
-            raise HTTPException(400, detail=str(e)) from None
 
     def need(body, *keys) -> list:
-        """The body's values for keys, 400 when the body is not an object or one is missing."""
+        """The body's values for keys, 422 when the body is not an object or one is missing."""
         if not isinstance(body, dict) or any(k not in body for k in keys):
-            raise HTTPException(400, detail=f"the body must be a JSON object with {', '.join(keys)}")
+            raise HTTPException(422, detail=f"the body must be a JSON object with {', '.join(keys)}")
         return [body[k] for k in keys]
 
     def queued(rel: str) -> str:

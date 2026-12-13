@@ -56,8 +56,8 @@ values on other polygons and lines.
             {id: value or null} for every unit at level N, or every hexagon; any kind of dataset
             (a table only at its own level: 404 at another, hexagons included).
 
-Writes are made one at a time (project.WRITE, the library's own lock) and pass app.py's WriteGuard; errors in
-what was asked are 400 or 404 with the reason, never a traceback.
+Writes are made one at a time (project.WRITE, the library's own lock) and pass app.py's WriteGuard. Errors are
+as docs/API.md's "Errors" gives them: 422 a body without its fields, 400 a refused import, 404 nothing there.
 """
 from __future__ import annotations
 
@@ -65,6 +65,7 @@ import hashlib
 import os
 import shutil
 import tempfile
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from typing import Annotated
@@ -78,16 +79,10 @@ from starlette.routing import Route
 
 from anora import catalog, fetch, graph
 from anora import project as anora_project
+from anora.server import common
+from anora.server.common import answering
 
-SHA256_LEN = 64
 FETCH_DEADLINE_S = 15 * 60       # POST /api/datasets/fetch: the whole download, beside the body cap
-
-
-def project_or_404(proj):
-    """The project, or 404 when a bare frame folder is served (proj None)."""
-    if proj is None:
-        raise HTTPException(404, detail="datasets belong to a project; this server is serving a frame folder")
-    return proj
 
 
 def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
@@ -115,19 +110,12 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
     # library's own writers hold too.
     write_lock = anora_project.WRITE
 
-    need_project = partial(project_or_404, proj)
-
-    def answered(fn, *args, **kwargs):
-        """fn(...), a project error (IngestError and FormatError are ones) turned into 400 with its message."""
-        try:
-            return fn(*args, **kwargs)
-        except anora_project.ProjectError as e:
-            raise HTTPException(400, detail=str(e)) from None
+    need_project = partial(common.need_project, proj, "datasets belong to a project")
 
     def guarded(fn, *args, **kwargs):
-        """answered(fn, ...) under the write lock."""
-        with write_lock:
-            return answered(fn, *args, **kwargs)
+        """fn(...) under the write lock, a project error (IngestError and FormatError are ones) a 400."""
+        with write_lock, answering():
+            return fn(*args, **kwargs)
 
     def need_dataset(key: str):
         """The dataset's recipe, or 404 naming why it cannot be read."""
@@ -146,21 +134,19 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         """Every recipe with its match counts and checks."""
         p = need_project()
         # Not under the write lock, which an import holds for minutes: recipes and matches are written atomically.
-        return tagged_json(request, answered(lambda: [rc.describe(p, k) for k in rc.list_keys(p)]))  # broken: 400
+        with answering():          # a broken recipe: 400 naming it
+            return tagged_json(request, [rc.describe(p, k) for k in rc.list_keys(p)])
 
     def upload_path(sha, filename, what="") -> tuple[str, Path]:
-        """(safe name, path) of an earlier upload; the strict hex check keeps the path inside uploads_dir."""
-        if not isinstance(sha, str) or len(sha) != SHA256_LEN or any(c not in "0123456789abcdef" for c in sha) \
-                or not filename:
-            raise HTTPException(400, detail=f"{what}sha256 must be an upload's 64-character hash, with its filename")
-        try:
-            name = safe_filename(str(filename))
-        except IngestError as e:
-            raise HTTPException(400, detail=str(e)) from None
-        path = need_project().uploads_dir / f"{sha}{Path(name).suffix.lower()}"
-        if not path.is_file():
-            raise HTTPException(404, detail=f"no upload {sha} with the extension of {name!r}")
-        return name, path
+        """(safe name, path) of an earlier upload (common.upload_path)."""
+        return common.upload_path(need_project(), sha, filename, what)
+
+    @contextmanager
+    def previewing():
+        """describe_file's errors: 400 for a file that is not what its name says, 422 for one that is but cannot be
+        used."""
+        with answering(IngestError, malformed=True), answering(FormatError):    # the inner one first
+            yield
 
     def describe_file(path: Path, name: str, sheet: str | None) -> dict:
         """The upload's preview: kind, format, and columns and first rows, sheets, layers or raster facts."""
@@ -190,12 +176,10 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         p = need_project()
         filename = request.query_params.get("filename")
         if not filename:
-            raise HTTPException(400, detail="give the file's name: ?filename=NAME")
-        try:
+            raise HTTPException(422, detail="give the file's name: ?filename=NAME")
+        with answering():
             name = safe_filename(filename)
             detect_kind(name)  # refuse an unknown extension before reading the body
-        except IngestError as e:
-            raise HTTPException(400, detail=str(e)) from None
         p.uploads_dir.mkdir(parents=True, exist_ok=True)
         # Streamed to a part file beside its destination: os.replace is atomic, the body never in memory.
         fd, tmp = tempfile.mkstemp(dir=p.uploads_dir, suffix=".part")
@@ -212,18 +196,13 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
                     await run_in_threadpool(take, f, chunk)
                     size += len(chunk)
             if size == 0:
-                raise HTTPException(400, detail="the upload is empty")
+                raise HTTPException(422, detail="the upload is empty")
             dest = p.uploads_dir / f"{h.hexdigest()}{Path(name).suffix.lower()}"  # named by content
             os.replace(tmp, dest)
         finally:
             Path(tmp).unlink(missing_ok=True)  # removes the part file after a failure
-        try:
-            # Reading a large table or raster blocks: off the event loop.
+        with previewing():          # reading a large table or raster blocks: off the event loop
             body = await run_in_threadpool(describe_file, dest, name, request.query_params.get("sheet"))
-        except FormatError as e:
-            raise HTTPException(400, detail=str(e)) from None
-        except IngestError as e:
-            raise HTTPException(422, detail=str(e)) from None
         return JSONResponse(jsonable_encoder({"filename": name, "sha256": h.hexdigest(), "size": size,
                                               "key": dataset_key(name), **body}))
 
@@ -246,18 +225,14 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         except fetch.FetchError as e:
             raise HTTPException(502, detail=str(e)) from None
         except anora_project.ProjectError as e:          # IngestError is one
-            raise HTTPException(400, detail=str(e)) from None
+            raise HTTPException(common.status_of(e), detail=str(e)) from None
         name, digest = path.name, fetch.sha256_file(path)
         dest = p.uploads_dir / f"{digest}{path.suffix.lower()}"   # where /add and /match look for an upload
         if not dest.is_file():
             with anora_project.atomic_write(dest) as tmp:   # never a half-copied upload for /add to read
                 shutil.copyfile(path, tmp)
-        try:
+        with previewing():
             described = describe_file(dest, name, body.get("sheet"))
-        except FormatError as e:
-            raise HTTPException(400, detail=str(e)) from None
-        except IngestError as e:
-            raise HTTPException(422, detail=str(e)) from None
         return JSONResponse(jsonable_encoder({"filename": name, "sha256": digest, "size": path.stat().st_size,
                                               "key": dataset_key(name), "url": url, **described}))
 
@@ -281,7 +256,7 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         if v is None:
             return []
         if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
-            raise HTTPException(400, detail=f"{what} must be a list of column names")
+            raise HTTPException(422, detail=f"{what} must be a list of column names")
         return v
 
     @app.post("/api/datasets/{key}/add")
@@ -290,7 +265,7 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         p = need_project()
         kind = body.get("kind")
         if kind not in rc.KINDS:
-            raise HTTPException(400, detail=f"kind must be one of {', '.join(rc.KINDS)}")
+            raise HTTPException(422, detail=f"kind must be one of {', '.join(rc.KINDS)}")
         old = rc.read_recipe(p, key) if rc.recipe_path(p, key).is_file() else None  # re-adding
         if body.get("sha256") is not None:
             name, path = upload_path(body["sha256"], body.get("filename"))
@@ -337,7 +312,7 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
                               intensive=as_list(body.get("intensive"), "intensive"), polygons=ppath,
                               polygons_filename=pname, layer=body.get("layer") or None, filename=name, sheet=sheet)
         except (KeyError, TypeError, ValueError) as e:  # a missing or malformed field: 400 naming it
-            raise HTTPException(400, detail=f"a {kind} import needs {e}: see the request's fields") from None
+            raise HTTPException(422, detail=f"a {kind} import needs {e}: see the request's fields") from None
         res = guarded(job)     # outside the try: an error inside the import is not the request's
         if res.layer is not None:
             graph.note_built(p, f"dataset:{key}")
@@ -356,7 +331,7 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         items = body.get("verdicts")
         if not isinstance(items, list) or not all(isinstance(v, dict) and "source_key" in v and "unit_id" in v
                                                   for v in items):
-            raise HTTPException(400, detail="verdicts must be a list of {source_key, source_parent, unit_id} "
+            raise HTTPException(422, detail="verdicts must be a list of {source_key, source_parent, unit_id} "
                                             "(unit_id null rejects the key)")
         _, left = guarded(rc.set_verdicts, p, key, [
             (str(v["source_key"]), None if v["unit_id"] is None else str(v["unit_id"]),
@@ -371,7 +346,7 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         title, labels = body.get("title"), body.get("labels")
         if not (title is None or isinstance(title, str)) or not (labels is None or isinstance(labels, dict) and all(
                 isinstance(v, str) for v in labels.values())):
-            raise HTTPException(400, detail="title must be text, and labels {column: text}")
+            raise HTTPException(422, detail="title must be text, and labels {column: text}")
         guarded(rc.set_names, p, key, title=title, labels=labels)
         return JSONResponse(jsonable_encoder(rc.describe(p, key)))
 
@@ -399,7 +374,7 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
             try:
                 lv = int(level)
             except ValueError:
-                raise HTTPException(400, detail=f"level must be a level number or {HEX!r}, not {level!r}") from None
+                raise HTTPException(422, detail=f"level must be a level number or {HEX!r}, not {level!r}") from None
             if lv not in index.levels:
                 raise HTTPException(404, detail=f"no level {lv}; the levels are {', '.join(map(str, index.levels))}")
             ids = [u["unit_id"] for u in index.by_level.get(lv, [])]

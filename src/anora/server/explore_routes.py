@@ -74,6 +74,7 @@ from fastapi.responses import JSONResponse, Response
 from anora.analysis import bygroup as bg
 from anora.analysis import explore as ex
 from anora.analysis import jobs as jb
+from anora.server.common import answering, cached_context
 
 
 def add_explore_routes(app: FastAPI, project_dir) -> None:
@@ -82,16 +83,9 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
 
     def answer(fn, *args):
         """fn(ctx, *args) as JSON: 404 without a project, 400 for unreadable data, 422 for a bad question."""
-        if cache is None:
-            raise HTTPException(404, detail="exploration belongs to a project; this server is serving a frame folder")
-        try:
-            ctx = cache.get()[0]
-        except (ValueError, OSError) as e:
-            raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
-        try:
+        ctx = cached_context(cache, "exploration belongs to a project")[0]
+        with answering(ex.ExploreError, malformed=True):
             return JSONResponse(jsonable_encoder(fn(ctx, *args)))
-        except ex.ExploreError as e:
-            raise HTTPException(422, detail=str(e)) from None
 
     @app.get("/api/explore")
     def explore(unit: str, x: str, tfx: str = "none", y: str | None = None, tfy: str = "none", c: str = ""):

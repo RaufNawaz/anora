@@ -41,6 +41,11 @@ class Verdict:
     result: rc.ImportResult | None
 
 
+def _unit(ctx, unit: str | None) -> str:
+    """unit, or the page's default: the finest unit that is not hexagons."""
+    return unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+
+
 def _cli(argv: list[str]) -> int:
     """Run one `anora` command in this process; its exceptions propagate (cli.main would turn them
     into exit code 2). Returns the command's exit code."""
@@ -341,7 +346,7 @@ class Project:
         sg = list(signs or [])                  # "+-" splits into one sign per character
         if len(sg) != len(xs):
             raise Refused(f"{len(xs)} explanatory variables but {len(sg)} expected signs (+, - or 0 each)")
-        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        unit = _unit(ctx, unit)
         cl = se.startswith("cl_") if se else False      # Poisson keeps a "cl_<level>" se, else robust
         # As specOf: exposure only for Poisson, and hexagons always on H3 neighbours.
         return {
@@ -384,17 +389,11 @@ class Project:
         Each variable is a key or (key, transform); controls (the same) adjust only the binned scatter. Refused for an
         outcome the plan blinds, as the app refuses it."""
         from anora.analysis import explore as ex
-        from anora.analysis import prereg as pr
         ctx, _ = self._cache().get()
         (kx, tx), (ky, ty) = [((v, "none") if isinstance(v, str) or v is None else tuple(v)) for v in (x, y)]
         cs = [(v, "none") if isinstance(v, str) else tuple(v) for v in controls]
-        # A sealed plan blinds its outcomes; a composite could hide one, so any blinding refuses it too.
-        blind = set(pr.state(self.folder)["blinded"])
-        asked = {kx, ky} | {k for k, _ in cs}
-        hit = sorted(asked & blind) or (["a composite"] if blind and "composite" in asked else [])
-        if hit:
-            raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
-        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        self._blind({kx, ky} | {k for k, _ in cs})
+        unit = _unit(ctx, unit)
         try:
             return ex.explore(ctx, unit, kx, tx, ky, ty, cs)
         except ex.ExploreError as e:
@@ -423,7 +422,7 @@ class Project:
         from anora.analysis.weights import summary
         ctx, _ = self._cache().get()
         try:
-            return summary(ctx, unit or next((u for u in ctx.units if u != "hex"), ctx.units[0]), weights, k)
+            return summary(ctx, _unit(ctx, unit), weights, k)
         except ExploreError as e:
             raise Refused(str(e)) from None
 
@@ -461,13 +460,10 @@ class Project:
         quartiles (anora.analysis.bygroup). Refused for a blinded variable or a composite while anything is."""
         from anora.analysis import bygroup as bg
         from anora.analysis import explore as ex
-        from anora.analysis import prereg as pr
         ctx, _ = self._cache().get()
         kx, tx = (x, "none") if isinstance(x, str) else tuple(x)
-        blind = set(pr.state(self.folder)["blinded"])
-        if kx in blind or (blind and kx == "composite"):
-            raise Refused(f"{'a composite' if kx == 'composite' else kx} is blinded by the plan until it is sealed")
-        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        self._blind([kx])
+        unit = _unit(ctx, unit)
         try:
             return bg.by_group(ctx, unit, kx, tx, group)
         except ex.ExploreError as e:
@@ -478,15 +474,11 @@ class Project:
         by weight (say population) when given, both Theil indices split within and between group's groups
         (anora.analysis.inequality; Stata's ineqdeco). Refused for a blinded variable or a composite while anything is."""
         from anora.analysis import explore as ex
-        from anora.analysis import prereg as pr
         from anora.analysis.inequality import inequality
         ctx, _ = self._cache().get()
         kx, tx = (x, "none") if isinstance(x, str) else tuple(x)
-        blind = set(pr.state(self.folder)["blinded"])
-        for k in (kx, weight):
-            if k in blind or (blind and k == "composite"):
-                raise Refused(f"{'a composite' if k == 'composite' else k} is blinded by the plan until it is sealed")
-        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        self._blind([kx, weight])
+        unit = _unit(ctx, unit)
         try:
             return inequality(ctx, unit, kx, tx, weight, group)
         except ex.ExploreError as e:
@@ -516,7 +508,7 @@ class Project:
         from anora.analysis import prereg as pr
         ctx, codebook = self._cache().get()
         try:
-            return browse.rows(ctx, unit or next((u for u in ctx.units if u != "hex"), ctx.units[0]), dataset=dataset,
+            return browse.rows(ctx, _unit(ctx, unit), dataset=dataset,
                                blinded=frozenset(pr.state(self.folder)["blinded"]), codebook=codebook, sort=sort,
                                desc=desc, q=q, offset=offset, limit=limit)
         except ex.ExploreError as e:
@@ -528,17 +520,12 @@ class Project:
         from x and controls alone (each a key or (key, transform)); no outcome is read. Refused for a blinded
         regressor."""
         from anora.analysis import explore as ex
-        from anora.analysis import prereg as pr
         from anora.analysis.power import mde
         ctx, _ = self._cache().get()
         as_terms = lambda vs: [{"key": v, "tf": "none"} if isinstance(v, str) else {"key": v[0], "tf": v[1]} for v in vs]
         xs, cs = as_terms([x] if isinstance(x, (str, tuple)) else x), as_terms(controls)
-        blinded = set(pr.state(self.folder)["blinded"])
-        keys = {t["key"] for t in xs + cs}
-        hit = sorted(keys & blinded) or (["a composite"] if blinded and "composite" in keys else [])
-        if hit:
-            raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
-        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        self._blind({t["key"] for t in xs + cs})
+        unit = _unit(ctx, unit)
         try:
             return mde(ctx, unit, xs, cs, fe, alpha, power)
         except ex.ExploreError as e:
@@ -548,13 +535,9 @@ class Project:
         """explore.<what> (or what itself, a function) (ctx, unit, keys, *args) unless the plan blinds a key; its
         errors as Refused."""
         from anora.analysis import explore as ex
-        from anora.analysis import prereg as pr
         ctx, _ = self._cache().get()
-        blinded = set(pr.state(self.folder)["blinded"])
-        hit = sorted(set(keys) & blinded) or (["a composite"] if blinded and "composite" in keys else [])
-        if hit:
-            raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
-        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        self._blind(keys)
+        unit = _unit(ctx, unit)
         try:
             return (what if callable(what) else getattr(ex, what))(ctx, unit, list(keys), *args)
         except ex.ExploreError as e:
@@ -564,13 +547,10 @@ class Project:
         """Moran's I of one variable by distance band up to each Conley cutoff (anora.analysis.explore.correlogram).
         x is a key or (key, transform). Descriptive. Refused for a variable the plan blinds."""
         from anora.analysis import explore as ex
-        from anora.analysis import prereg as pr
         ctx, _ = self._cache().get()
         kx, tx = (x, "none") if isinstance(x, str) else tuple(x)
-        blind = set(pr.state(self.folder)["blinded"])
-        if kx in blind or (blind and kx == "composite"):
-            raise Refused(f"{'a composite' if kx == 'composite' else kx} is blinded by the plan until it is sealed")
-        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        self._blind([kx])
+        unit = _unit(ctx, unit)
         try:
             return ex.correlogram(ctx, unit, kx, tx, perms, seed)
         except ex.ExploreError as e:
@@ -583,15 +563,11 @@ class Project:
         population column: x's Empirical Bayes standardised rate per it, x a count). Descriptive,
         not a test. Refused for an outcome the plan blinds."""
         from anora.analysis import explore as ex
-        from anora.analysis import prereg as pr
         ctx, _ = self._cache().get()
         kx, tx = (x, "none") if isinstance(x, str) else tuple(x)
         ky, ty = (None, "none") if y is None else (y, "none") if isinstance(y, str) else tuple(y)
-        blind = set(pr.state(self.folder)["blinded"])
-        for k in (kx, ky, kw.get("per")):
-            if k in blind or (blind and k == "composite"):
-                raise Refused(f"{'a composite' if k == 'composite' else k} is blinded by the plan until it is sealed")
-        unit = unit or next((u for u in ctx.units if u != "hex"), ctx.units[0])
+        self._blind([kx, ky, kw.get("per")])
+        unit = _unit(ctx, unit)
         try:
             return ex.lisa(ctx, unit, kx, tx, y=ky, tf_y=ty, **kw)
         except ex.ExploreError as e:
@@ -599,10 +575,11 @@ class Project:
 
     def _blind(self, keys) -> None:
         """Refused when the plan blinds one of keys, or one is "composite" (built from parts not named here) while
-        anything is blinded: the one check Project.layer, test, code and run_local share (anora.analysis.prereg)."""
+        anything is blinded: the one check of every method that shows the data's values (anora.analysis.prereg)."""
         from anora.analysis import prereg as pr
+        keys = set(keys) - {None}           # an optional variable left out
         blinded = set(pr.state(self.folder)["blinded"])
-        hit = sorted(set(keys) & blinded) or (["a composite"] if blinded and "composite" in keys else [])
+        hit = sorted(keys & blinded) or (["a composite"] if blinded and "composite" in keys else [])
         if hit:
             raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
 
@@ -612,36 +589,21 @@ class Project:
         from anora.analysis.prereg import spec_keys
         self._blind(spec_keys(spec))
 
-    def _entry(self, id_: int | str) -> dict:
-        """The logged entry with that id, its events folded in; KeyError when there is none."""
-        from anora.analysis.log import parse_id
-        key = parse_id(id_)            # "12" is the v1 id 12; "rauf-3" an author's
-        e = None if key is None else next((x for x in self.log() if x.get("id") == key), None)
-        if e is None:
-            raise KeyError(f"no test #{id_} in the log")
-        return e
-
     def _current(self, id_: int | str):
-        """The entry and a fresh Context, refused as the per-test endpoints refuse (409)."""
+        """The entry and a fresh Context, refused as the per-test endpoints refuse: KeyError when the log has no
+        such test, Refused when it did not run or its data changed since (anora.analysis.jobs.logged_test)."""
         from anora.analysis import jobs as jb
-        e = self._entry(id_)
         ctx, _ = self._cache().get()
-        if e.get("error"):
-            raise Refused(f"test #{id_} did not run ({e['error']}), so it has no code")
-        # A refit on changed data would not be the logged test; dataId hashes the layers it ran on.
-        if jb.current_data_id(self.folder, ctx, e["spec"]) != e.get("dataId"):
-            raise Refused(f"the data changed since test #{id_} was run; run it again first")
-        return e, ctx
+        try:
+            return jb.logged_test(self.folder, ctx, id_), ctx
+        except jb.Stale as e:
+            raise Refused(str(e)) from None
 
     def _open(self, id_: int | str):
         """_current, also refused while the plan blinds a variable of the test (as the server's per-test
         units, every-unit, curve, lm, diagnostics and predictions are)."""
-        from anora.analysis import prereg as pr
         e, ctx = self._current(id_)
-        # spec_keys is the server's blinding guard's own reader, so both refuse the same tests.
-        hit = sorted(pr.spec_keys(e["spec"]) & set(pr.state(self.folder)["blinded"]))
-        if hit:
-            raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
+        self._blind_spec(e["spec"])         # spec_keys: the server's blinding guard's own reader
         return e, ctx
 
     def _check(self, id_: int | str, name: str, *args):
@@ -881,11 +843,8 @@ class Project:
         """An OLS test refitted by weighted least squares, each unit weighted by the variable by (Stata's regress
         [aweight=], R's lm(weights=)), beside the unweighted fit (GET /api/analyses/{id}/weighted?by=)."""
         from anora.analysis import more
-        from anora.analysis import prereg as pr
         e, ctx = self._open(id_)
-        blinded = set(pr.state(self.folder)["blinded"])     # by is outside the spec; _open missed it
-        if blinded and (by in blinded or by == "composite"):
-            raise Refused(f"{by} is blinded by the plan until it is sealed")
+        self._blind([by])                   # by is outside the spec; _open missed it
         try:
             return more.weighted_of(ctx, e, str(by))
         except ValueError as err:
@@ -913,13 +872,9 @@ class Project:
         index) instrumented by z (variable keys, a list or a comma-joined string): 2SLS beside OLS, the first stage's
         F, the endogeneity test, Sargan's when overidentified (GET /api/analyses/{id}/iv)."""
         from anora.analysis import more
-        from anora.analysis import prereg as pr
         zs = [k for k in z.split(",") if k] if isinstance(z, str) else [str(k) for k in z]
         e, ctx = self._open(id_)
-        blinded = set(pr.state(self.folder)["blinded"])     # the instruments are not in the spec either
-        hit = sorted(set(zs) & blinded) or (["a composite"] if blinded and "composite" in zs else [])
-        if hit:
-            raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
+        self._blind(zs)                     # the instruments are not in the spec either
         try:
             return more.iv_of(ctx, e, int(x), zs)
         except ValueError as err:
@@ -941,7 +896,8 @@ class Project:
         shows them under the result."""
         from anora.analysis.flags import flags
         ctx, codebook = self._cache().get()
-        return flags(self._entry(id_), ctx, codebook)
+        from anora.analysis.jobs import find_test
+        return flags(find_test(self.folder, id_), ctx, codebook)
 
     def code(self, id_: int | str, lang: str) -> str:
         """The test's generated code in "stata", "r" or "python" (GET /api/analyses/{id}/code/{lang})."""

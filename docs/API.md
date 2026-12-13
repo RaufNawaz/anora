@@ -152,6 +152,23 @@ The code workbench is `anora.workbench` (docs/SPEC_WORKBENCH.md; the app's Code 
 its level's table and returns what came back; `variables.keep(path, run, [{"name", "label", "replace"}])`;
 `conjecture.add_to_main(path, rel, write=False)`. `anora rebuild` re-runs the files whose variables were kept.
 
+## Errors from the app's server (`/api/...`)
+
+Every error is JSON, `{"detail": "why, in words"}`, never a traceback. The status says what kind of error it is
+(`anora.server.common`, whose `answering` and `status_of` every router uses to turn a domain error into one):
+
+| Status | When |
+|---|---|
+| 400 | a well-formed request the project refuses: an import whose key column is not in the file, a verdict naming no unit, a package that cannot be made, an upload that is not what its name says (a CSV named .xlsx); also the host guard's refusal of a foreign Host header and data that cannot be read |
+| 403 | blinding: the plan blinds a variable the request would show (`anora plan seal` lifts it); also the write guard's refusal (a foreign Origin, no `X-Anora: 1`) |
+| 404 | nothing there: a bare frame folder is served (no project), no such dataset, column, level, test, plan, file, upload or job |
+| 409 | the project is in a state that refuses it: a round already open, a sealed plan, a file changed on disk since it was read, a test that did not run or whose data changed since it ran |
+| 411, 413 | the write guard: a body without a length, or over 200 MB |
+| 422 | the request itself is malformed: a field missing or of the wrong type, a value outside its choices (an unknown format or method), a spec `valid_spec` refuses, an upload that is what its name says but cannot be used (a CSV that is not UTF-8) |
+| 502 | a download (`POST /api/datasets/fetch`) or the AI's provider failed |
+
+The page reads only whether a request succeeded and shows `detail`; a script can rely on the statuses above.
+
 ## Formulas (`anora.formula`)
 
 The formula box's language, for scripts too: `parse("lit_gap = male_lit - female_lit")` (a `FormulaError` with

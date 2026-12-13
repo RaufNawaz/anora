@@ -150,6 +150,7 @@ from starlette.concurrency import run_in_threadpool
 from anora.analysis import jobs as jb
 from anora.analysis import more
 from anora.analysis.log import parse_id, read_log
+from anora.server.common import cached_context, logged_test
 from anora.stats.curve import curve_specs
 from anora.stats.run import valid_spec
 
@@ -167,17 +168,6 @@ def _file(text: str, media: str, name: str) -> Response:
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-def cached_context(cache: jb.ContextCache | None):
-    """(a copy of the Context, the codebook) from `cache`; 404 for a frame folder (no cache), 400 when
-    the data is unreadable."""
-    if cache is None:
-        raise HTTPException(404, detail="conjectures belong to a project; this server is serving a frame folder")
-    try:
-        return cache.get()
-    except (ValueError, OSError) as e:
-        raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
-
-
 def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
     """The endpoints above. project_dir: the project's folder, or None when serving a bare frame.
     Returns what stops their job queue."""
@@ -189,16 +179,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
     def current(id_: str):
         """The entry and a fresh Context, refused when the test did not run or its data changed."""
         ctx, _ = context()
-        key = parse_id(id_)      # "rauf-3" stays a string, a v1 "12" becomes an int; junk is None (404)
-        e = None if key is None else next((x for x in read_log(project_dir) if x.get("id") == key), None)
-        if e is None:
-            raise HTTPException(404, detail=f"no test #{id_} in the log")
-        if e.get("error"):
-            raise HTTPException(409, detail=f"test #{id_} did not run ({e['error']})")
-        # A refit on changed data would not be the logged test: refuse rather than mislead.
-        if jb.current_data_id(project_dir, ctx, e["spec"]) != e.get("dataId"):
-            raise HTTPException(409, detail=f"the data changed since test #{id_} was run; run it again first")
-        return e, ctx
+        return logged_test(project_dir, ctx, id_), ctx      # a refit on changed data would not be the logged test
 
     # Per-test routes call current(), then refit() with a more.<name>_of from anora.analysis.more.
     def refit(id_: str, e: dict, ctx, f, *args):

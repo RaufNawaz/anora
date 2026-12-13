@@ -20,6 +20,7 @@ from fastapi.responses import Response
 from anora.analysis import rounds as rd
 from anora.analysis.log import parse_id
 from anora.paper import rounds_report
+from anora.server.common import answering, need_project
 
 MEDIA = {"md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8"}
 
@@ -30,16 +31,12 @@ def add_rounds_routes(app: FastAPI, project_dir) -> None:
 
     def need() -> Path:
         """The project folder, or 404 when a bare frame folder is served."""
-        if root is None:
-            raise HTTPException(404, detail="rounds belong to a project; this server is serving a frame folder")
-        return root
+        return need_project(root, "rounds belong to a project")
 
     def guarded(fn, *args):
         """fn(*args), a RoundError as 409 (a round in the wrong state) or 422 (a bad request)."""
-        try:
+        with answering(rd.RoundError, malformed=True):
             return fn(*args)
-        except rd.RoundError as e:
-            raise HTTPException(409 if isinstance(e, rd.RoundState) else 422, detail=str(e)) from None
 
     def obj(body) -> dict:
         """The body as a dict, or 422."""

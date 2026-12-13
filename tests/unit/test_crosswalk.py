@@ -245,7 +245,7 @@ def test_server_endpoints(project, tmp_path):
         assert listed["counts"] == d["counts"] and "rows" not in listed
         assert c.get("/api/crosswalks/old").json()["rows"] == d["rows"]
         assert c.get("/api/crosswalks/nope").status_code == 404
-        for body, status in (({"sha256": sha, "filename": "old.gpkg"}, 400),
+        for body, status in (({"sha256": sha, "filename": "old.gpkg"}, 422),
                              ({"sha256": "0" * 64, "filename": "x.gpkg", "id_column": "code"}, 404),
                              ({"sha256": sha, "filename": "old.gpkg", "id_column": "code", "level": 9}, 400)):
             assert c.post("/api/crosswalks", headers=W, json=body).status_code == status, body

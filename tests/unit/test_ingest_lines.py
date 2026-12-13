@@ -293,6 +293,6 @@ def test_server_upload_add_import_and_layer(project, tmp_path):
         assert len(c.get("/api/datasets/net/layer/net_within_10km?level=hex").json()) == len(read_targets(project).sets[-1].ids)
         r = c.post("/api/datasets/net/import", headers=w)
         assert r.status_code == 200 and r.json()["layer"] and not r.json()["failed"]
-        for bad in ({"kind": "lines", "measures": "density"}, {"kind": "lines", "measures": ["buffer:x"]},
-                    {"kind": "lines", "filter": "nope=1"}):
-            assert c.post("/api/datasets/net/add", headers=w, json=bad).status_code == 400, bad
+        for bad, status in (({"kind": "lines", "measures": "density"}, 422),       # malformed
+                            ({"kind": "lines", "measures": ["buffer:x"]}, 400), ({"kind": "lines", "filter": "nope=1"}, 400)):
+            assert c.post("/api/datasets/net/add", headers=w, json=bad).status_code == status, bad

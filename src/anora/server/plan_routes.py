@@ -36,6 +36,7 @@ from anora.analysis import jobs as jb
 from anora.analysis import prereg as pr
 from anora.analysis.log import LOG, parse_id, read_log
 from anora.paper import prereg_report
+from anora.server.common import answering, cached_context, need_project
 from anora.workbench.variables import blinded_with_code
 
 MEDIA = {"md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "osf": "text/markdown; charset=utf-8",
@@ -194,24 +195,16 @@ def add_plan_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
 
     def need():
         """The project folder, or 404 when a bare frame folder is served."""
-        if root is None:
-            raise HTTPException(404, detail="a plan belongs to a project; this server is serving a frame folder")
-        return root
+        return need_project(root, "a plan belongs to a project")
 
     def context():
-        """A copy of the project's Context (call need() first: cache is None without a project)."""
-        try:
-            return cache.get()[0]
-        except (ValueError, OSError) as e:
-            raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
+        """A copy of the project's Context."""
+        return cached_context(cache, "a plan belongs to a project")[0]
 
     def guarded(fn, *args):
         """fn(*args), a PlanError as 404 (no plan), 409 (wrong state) or 422 (a bad plan)."""
-        try:
+        with answering(pr.PlanError, malformed=True):
             return fn(*args)
-        except pr.PlanError as e:
-            code = 404 if isinstance(e, pr.NoPlan) else 409 if isinstance(e, pr.PlanState) else 422
-            raise HTTPException(code, detail=str(e)) from None
 
     def body_of(st) -> JSONResponse:
         """st as JSON, numpy values made plain."""

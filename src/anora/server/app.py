@@ -113,8 +113,9 @@ from anora.frame.display import (  # noqa: F401 - re-exported for callers and te
 from anora.frame.io import FILES, META_FILE, frame_meta, read_frame
 from anora.frame.model import Frame
 from anora.server.ai_routes import add_ai_routes
-from anora.server.analysis_more import add_more_analysis_routes, cached_context
+from anora.server.analysis_more import add_more_analysis_routes
 from anora.server.code_routes import add_code_routes
+from anora.server.common import cached_context, logged_test
 from anora.server.crosswalk_routes import add_crosswalk_routes
 from anora.server.explore_routes import add_explore_routes
 from anora.server.export_routes import add_export_routes
@@ -518,25 +519,11 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
             raise HTTPException(422, detail="not a conjecture spec")
         return body
 
-    def entry(id_: str) -> dict:
-        """The log entry for a test id from the URL, or 404."""
-        context()        # 404 first when there is no project (proj is None below)
-        key = parse_id(id_)      # "rauf-3" stays a string, "12" (a v1 id) becomes an int; junk is None
-        hit = None if key is None else next((e for e in read_log(proj.folder) if e.get("id") == key), None)
-        if hit is None:
-            raise HTTPException(404, detail=f"no test #{id_} in the log")
-        return hit
-
     def runnable(id_: str):
         """The entry and a Context it can be regenerated from: refused when it did not run, or when
         the data changed since (the code would carry other data than the estimates it ends with)."""
-        e = entry(id_)
-        ctx, _ = context()
-        if e.get("error"):
-            raise HTTPException(409, detail=f"test #{id_} did not run ({e['error']}), so it has no code")
-        if jb.current_data_id(proj.folder, ctx, e["spec"]) != e.get("dataId"):
-            raise HTTPException(409, detail=f"the data changed since test #{id_} was run; run it again for code "
-                                            "that matches its estimates")
+        ctx, _ = context()       # 404 first when there is no project (proj is None below)
+        e = logged_test(proj.folder, ctx, id_)
         # The code carries the test's data inline and its run prints the estimates: as Project.code refuses.
         hit = sorted(prereg.spec_keys(e["spec"]) & set(prereg.state(proj.folder)["blinded"]))
         if hit:
@@ -632,7 +619,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         context()
         hidden = (body or {}).get("hidden", True)
         if not isinstance(hidden, bool):
-            raise HTTPException(400, detail="hidden must be true or false")
+            raise HTTPException(422, detail="hidden must be true or false")
         try:
             e = set_hidden(proj.folder, parse_id(id_), hidden)
         except KeyError:

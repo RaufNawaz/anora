@@ -25,6 +25,8 @@ from anora import project as anora_project
 from anora.analysis import prereg
 from anora.analysis.log import parse_id
 from anora.export import ExportError, build_package, manifest, plan
+from anora.server import common
+from anora.server.common import answering
 
 NAME = re.compile(r"^\d{8}T\d{6}Z$")
 
@@ -38,17 +40,12 @@ def add_export_routes(app: FastAPI, project_dir) -> None:
 
     def need_project() -> Path:
         """The project folder, or 404 when a bare frame folder is served."""
-        if not is_project:
-            raise HTTPException(404, detail="a replication package belongs to a project; this server is serving a "
-                                            "frame folder")
-        return root
+        return common.need_project(root if is_project else None, "a replication package belongs to a project")
 
     def planned(paper_ids=None):
         """What the package would hold, or 400 with why it cannot be made."""
-        try:
+        with answering():          # an ExportError is a ProjectError
             return plan(need_project(), paper_ids=paper_ids)
-        except anora_project.ProjectError as e:          # ExportError is one
-            raise HTTPException(400, detail=str(e)) from None
 
     @app.get("/api/export/manifest")
     def export_manifest():
@@ -71,7 +68,7 @@ def add_export_routes(app: FastAPI, project_dir) -> None:
             try:
                 build_package(root, out, make_zip=True, _plan=pl)
             except ExportError as e:
-                raise HTTPException(400, detail=str(e)) from None
+                raise HTTPException(common.status_of(e), detail=str(e)) from None
             except BaseException:
                 # a half-written package must not pass for a whole one
                 shutil.rmtree(out, ignore_errors=True)

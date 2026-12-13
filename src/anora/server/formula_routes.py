@@ -25,7 +25,7 @@ from anora.analysis.explore import summary
 from anora.formula import FormulaError, emit, evaluate, parse, to_latex
 from anora.formula.emit import LANGUAGES
 from anora.formula.parse import walk
-from anora.server.analysis_more import cached_context
+from anora.server.common import cached_context, need_project
 from anora.workbench.variables import name_problem
 
 
@@ -35,8 +35,7 @@ def add_formula_routes(app: FastAPI, project_dir) -> None:
 
     def read(body: Any):
         """(the formula or the FormulaError, the unit's UnitTable) for a request body."""
-        if cache is None:
-            raise HTTPException(404, detail="the formula box belongs to a project; this server is serving a frame folder")
+        need_project(cache, "the formula box belongs to a project")
         if not isinstance(body, dict) or not isinstance(body.get("text"), str) or not isinstance(body.get("unit"), str):
             raise HTTPException(422, detail='the body is {"text": "name = expression", "unit": a unit level}')
         ctx = cached_context(cache)[0]
