@@ -42,27 +42,6 @@ MEDIA = {"md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8
 BLIND_LIMIT = 1_000_000          # a test's body is a few kB; while blinding is on, a larger one is refused
 
 
-def _keys(obj) -> set:
-    """Every value of a "key" field, and every string in a "composite" list, anywhere in a JSON body."""
-    out = set()
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            if k == "key" and isinstance(v, str):
-                out.add(v)
-            elif k == "composite" and isinstance(v, list):
-                out.update(x for x in v if isinstance(x, str))
-            out |= _keys(v)
-    elif isinstance(obj, list):
-        for v in obj:
-            out |= _keys(v)
-    return out
-
-
-def spec_keys(spec: dict) -> set:
-    """Every variable a test's specification reads: its terms, its composite's parts and its exposure."""
-    return (_keys(spec) | {spec.get("exposure")}) - {"composite", None}
-
-
 class Blind:
     """Outcome blinding, as an ASGI middleware inside the host and write guards."""
 
@@ -108,7 +87,7 @@ class Blind:
         if method == "GET" and parts[1:] in (["paper", "sumstats"], ["paper", "quantiles"], ["paper", "spatial"], ["paper", "checks"]):          # the data's values, not logged ones
             # These name logged tests by id: check every variable their specs use.
             keys = [parse_id(x.strip()) for x in (query or {}).get("ids", "").split(",") if x.strip()]
-            hit = sorted({k for e in read_log(self.root) if e.get("id") in keys for k in _keys(e["spec"])} & blinded)
+            hit = sorted({k for e in read_log(self.root) if e.get("id") in keys for k in pr.spec_keys(e["spec"])} & blinded)
             return msg.format(", ".join(hit)) if hit else None
         # data.csv holds every variable at the unit, so it is refused outright.
         if method == "GET" and len(parts) == 4 and parts[1] == "analyses" and parts[3] == "data.csv":
@@ -119,11 +98,11 @@ class Blind:
             # /api/analyses/{id}/<view>: these show the data's values, so check the test's own variables.
             key = parse_id(parts[2])
             e = next((x for x in read_log(self.root) if x.get("id") == key), None)
-            asked = set() if e is None else _keys(e["spec"])
+            asked = set() if e is None else pr.spec_keys(e["spec"])
             if parts[3] == "compare":                  # the other test's variables too
                 other = parse_id((query or {}).get("with", ""))
                 o = next((x for x in read_log(self.root) if x.get("id") == other), None)
-                asked |= set() if o is None else _keys(o["spec"])
+                asked |= set() if o is None else pr.spec_keys(o["spec"])
             if parts[3] in ("iv", "weighted"):         # the instruments and the weight are named by the query, not the test
                 asked |= {k for k in (query or {}).get("z" if parts[3] == "iv" else "by", "").split(",") if k}
                 if blinded and "composite" in asked:
@@ -132,7 +111,7 @@ class Blind:
             return msg.format(", ".join(hit)) if hit else None
         # A posted spec (a conjecture, or a rerun file): any key it names.
         if body is not None:
-            hit = sorted(_keys(body) & blinded)
+            hit = sorted(pr.spec_keys(body) & blinded)
             return msg.format(", ".join(hit)) if hit else None
         return None
 

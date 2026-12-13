@@ -1129,8 +1129,7 @@ def cmd_paper(args) -> int:
     elif what in ("sumstats", "quantiles", "spatial", "checks"):
         # These print the data's values: a blinded outcome is refused, as the server's paper routes do.
         from anora.analysis import prereg as pr
-        from anora.server.plan_routes import _keys
-        hit = sorted({k for e in pp.log if e.get("id") in (ids or []) for k in _keys(e["spec"])}
+        hit = sorted({k for e in pp.log if e.get("id") in (ids or []) for k in pr.spec_keys(e["spec"])}
                      & set(pr.state(p.folder)["blinded"]))
         if hit:
             raise UsageError(f"{', '.join(hit)} is blinded by the plan until it is sealed: no {what} of it before "

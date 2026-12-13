@@ -616,7 +616,7 @@ class Project:
     def _blind_spec(self, spec: dict) -> None:
         """_blind of every variable a specification reads; its composite's parts are listed in it, so a composite
         is refused only when one of them is blinded."""
-        from anora.server.plan_routes import spec_keys
+        from anora.analysis.prereg import spec_keys
         self._blind(spec_keys(spec))
 
     def _entry(self, id_: int | str) -> dict:
@@ -644,10 +644,9 @@ class Project:
         """_current, also refused while the plan blinds a variable of the test (as the server's per-test
         units, every-unit, curve, lm, diagnostics and predictions are)."""
         from anora.analysis import prereg as pr
-        from anora.server.plan_routes import _keys
         e, ctx = self._current(id_)
-        # _keys is the server's blinding guard's own reader, so both refuse the same tests.
-        hit = sorted(_keys(e["spec"]) & set(pr.state(self.folder)["blinded"]))
+        # spec_keys is the server's blinding guard's own reader, so both refuse the same tests.
+        hit = sorted(pr.spec_keys(e["spec"]) & set(pr.state(self.folder)["blinded"]))
         if hit:
             raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
         return e, ctx
