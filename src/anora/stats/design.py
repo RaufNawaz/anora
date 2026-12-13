@@ -14,30 +14,7 @@ import numpy as np
 
 from anora.stats.context import Context, Variable
 from anora.stats.corr import pct_ranks
-
-
-def _ok(v) -> bool:
-    """The viewer's ok(v): not null and not NaN (0 is a value), nor infinite: the viewer lets ±Infinity through,
-    and a design with one reads as nearly collinear."""
-    return v is not None and not (isinstance(v, float) and not math.isfinite(v))
-
-
-def _truthy(v) -> bool:
-    """JavaScript truthiness: an empty list or dict is true; None, False, 0, NaN and "" are false."""
-    if v is None or v is False or v == "":
-        return False
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
-        return v != 0 and not math.isnan(v)
-    return True
-
-
-def _is_integer(v) -> bool:
-    """Number.isInteger: 2.0 is an integer; NaN, infinities and non-numbers are not."""
-    if isinstance(v, bool):
-        return False
-    if isinstance(v, int):
-        return True
-    return isinstance(v, float) and math.isfinite(v) and v.is_integer()
+from anora.stats.jsmath import is_integer, js_round, ok, truthy
 
 
 def _to_fixed(x: float, d: int) -> str:
@@ -52,21 +29,15 @@ def _to_fixed(x: float, d: int) -> str:
     return str(Decimal(x).quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP))
 
 
-def _js_round(x: float) -> int:
-    """Math.round: the nearest integer, halves towards +infinity."""
-    r = math.floor(x)
-    return r + 1 if x - r >= 0.5 else r
-
-
 def fmt(v) -> str:
     """The viewer's fmt(v). Math.round(v).toLocaleString() is taken in the en-US locale."""
-    if not _ok(v):
+    if not ok(v):
         return "—"
     a = abs(v)
     if a >= 1e6:
         return _to_fixed(v / 1e6, 2) + " M"
     if a >= 1e4:
-        return f"{_js_round(v):,}"
+        return f"{js_round(v):,}"
     if a >= 100:
         return _to_fixed(v, 0)
     if a >= 10:
@@ -83,7 +54,7 @@ def composite_of(ctx: Context, keys: list[str], vals: dict[str, list]) -> list[f
     """Each component's percentile rank among the units that have every component, turned so that
     higher = better off, averaged with equal weight, times 100; None where a component is missing."""
     n = len(vals[keys[0]])
-    all_ = [all(_ok(vals[key][i]) for key in keys) for i in range(n)]
+    all_ = [all(ok(vals[key][i]) for key in keys) for i in range(n)]
     pr = {key: pct_ranks([v if all_[i] else None for i, v in enumerate(vals[key])]) for key in keys}
     out: list[float | None] = []
     for i in range(n):
@@ -154,13 +125,13 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
     Returns idx, n, k, y, X (a list of columns, the intercept first, then x, c and the fixed-effect
     dummies), off, nMiss, nBad, distinct, nFe, nFeG, nZeroFe, cl; or {"error": message}.
     """
-    if _truthy(spec.get("composite")):
+    if truthy(spec.get("composite")):
         ensure_composite(ctx, spec["composite"], u)
     vars_ = [spec["y"], *spec["x"], *spec["c"]]
     pois = spec["model"] == "poisson"
     ex = spec.get("exposure") if pois else None
-    ex = ex if _truthy(ex) else None
-    fe = spec.get("fe") if _truthy(spec.get("fe")) else None
+    ex = ex if truthy(ex) else None
+    fe = spec.get("fe") if truthy(spec.get("fe")) else None
     clv = cluster_of(spec.get("se"))
     miss = [ctx.label(v["key"]) for v in vars_ if not ctx.has(v["key"], u)]
     if ex and not ctx.has(ex, u):
@@ -190,7 +161,7 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
     idx: list[int] = []
     n_miss = n_bad = 0
     for i in range(len(t)):
-        if any(not _ok(val(v["key"], i)) for v in vars_) or (ex and not _ok(val(ex, i))):
+        if any(not ok(val(v["key"], i)) for v in vars_) or (ex and not ok(val(ex, i))):
             n_miss += 1
             continue
         # A unit in no district or province (a hexagon off the boundaries) has no group.
@@ -206,7 +177,7 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
                 "the variable. Use asinh(x) instead, which is defined for negatives."
             }
         # log(exposure) needs exposure > 0; a Poisson outcome must be a non-negative whole count.
-        if (ex and val(ex, i) <= 0) or (pois and (yv < 0 or not _is_integer(yv))):
+        if (ex and val(ex, i) <= 0) or (pois and (yv < 0 or not is_integer(yv))):
             n_bad += 1
             continue
         idx.append(i)
@@ -280,7 +251,7 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
             x = val(v["key"], i)
             c[x] = c.get(x, 0) + 1
         mode = max(c.values()) if c else -math.inf
-        whole = all(_is_integer(x) for x in c)
+        whole = all(is_integer(x) for x in c)
         distinct[v["key"]] = {"k": len(c) - 1, "m": n - mode, "whole": whole}
 
     return {

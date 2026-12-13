@@ -1,8 +1,7 @@
-"""The data the generated code carries, and the request sent to the Stata service.
+"""The data the generated code carries.
 
-Port of the viewer's testData, stataName, stataRequest, stataDataCsv and viewerResult
-(viewer_index.html lines 6348-6433), with the helpers they read (oneLine 6352, SIGNL 3021,
-clusterOf 3086, groupOk 3085, ST_PROTOCOL 5198).
+Port of the viewer's testData, stataName and viewerResult (viewer_index.html lines 6348-6433), with the
+helpers they read (oneLine 6352, SIGNL 3021, groupOk 3085; clusterOf 3086 is anora.stats.design's).
 
 The code carries its own data: every unit's id, its groups, and the columns the test reads, values
 exactly as the viewer holds them, so it runs with nothing else downloaded.
@@ -12,10 +11,10 @@ from __future__ import annotations
 import math
 import re
 
-from anora.codegen.jsnum import js_str, to_precision
 from anora.stats.context import Context
+from anora.stats.design import cluster_of
+from anora.stats.jsnum import js_str, to_precision
 
-ST_PROTOCOL = 2  # the request format's version; the Stata service checks it
 SIGNL = {"+": "positive", "-": "negative", "0": "no prediction"}
 
 # C0 and C1 control characters, DEL, and the literal U+2028 / U+2029 line and paragraph separators.
@@ -43,11 +42,6 @@ def signl(sign) -> str:
         return "undefined"
     k = sign if isinstance(sign, str) else js_str(sign)
     return SIGNL.get(k, "undefined")
-
-
-def cluster_of(se) -> str | None:
-    """The viewer's clusterOf: 'cl_district' -> 'district', anything else -> None."""
-    return se[3:] if isinstance(se, str) and se.startswith("cl_") else None
 
 
 def group_ok(ctx: Context, g, u: str, fe: bool = False) -> bool:
@@ -112,39 +106,6 @@ def stata_name(k: str, i: int) -> str:
     # 28 code units + "_v" + the number keeps it within 32 for up to 99 keys.
     head =k.encode("utf-16-le", "surrogatepass")[:56].decode("utf-16-le", "surrogatepass")  # k.slice(0, 28)
     return f"{head}_v{i + 1}"
-
-
-def stata_request(ctx: Context, e: dict, extras) -> dict:
-    """What the page sends the Stata service (protocol 2): the test as data, never as code."""
-    s = e["spec"]
-    T = test_data(ctx, e)
-    short = {k: stata_name(k, i) for i, k in enumerate(T["keys"])}
-
-    def v(x):
-        """A variable as the request names it: its short Stata column and its transform."""
-        return {"col": short.get(x["key"]), "tf": x.get("tf")}
-
-    return {
-        "protocol": ST_PROTOCOL,
-        "test": {"id": e["id"], "unit": s["unit"]},
-        "model": s["model"],
-        "se": s["se"],
-        "fe": s.get("fe") or None,
-        "exposure": short[s["exposure"]] if s["model"] == "poisson" and s.get("exposure") else None,
-        "y": v(s["y"]),
-        "x": [v(x) for x in s["x"]],
-        "c": [v(x) for x in s["c"]],
-        "columns": [short[k] for k in T["keys"]],
-        "groups": T["groups"],
-        "rows": T["rows"],
-        "extras": bool(extras),
-    }
-
-
-def stata_data_csv(q: dict) -> str:
-    """The request's data as CSV, byte for byte as the service hashes it."""
-    lines = [["id", *q["groups"], *q["columns"]], *q["rows"]]
-    return "\n".join(",".join("" if v is None else v for v in r) for r in lines) + "\n"
 
 
 def viewer_result(e: dict, c: str) -> list[str]:

@@ -17,8 +17,9 @@ The script prints each named term (constant, x1.., c1..; not the fixed-effect du
 """
 from __future__ import annotations
 
-from anora.codegen.data import cluster_of, one_line, signl, test_data, viewer_result
+from anora.codegen.data import one_line, signl, test_data, viewer_result
 from anora.stats.context import Context
+from anora.stats.design import cluster_of
 
 
 def _lit(v) -> str:

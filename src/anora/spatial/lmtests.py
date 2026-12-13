@@ -14,6 +14,7 @@ they do not estimate one; and like every test here they are associations among a
 from __future__ import annotations
 
 import numpy as np
+import scipy.sparse as sp
 from scipy.stats import chi2
 
 from anora.stats.mle import lstsq, rank
@@ -26,6 +27,12 @@ def _row_std(nb: list[list[int]], n: int):
     c = np.array([j for a in nb for j in a], dtype=np.intp)
     w = np.array([1.0 / len(a) for a in nb for _ in a])
     return r, c, w
+
+
+def _csr(W, n):
+    """W given as (rows, columns, weights) as an n x n scipy CSR matrix, for products with many columns."""
+    r, c, w = W
+    return sp.csr_matrix((w, (r, c)), shape=(n, n))
 
 
 def _lag(W, v):

@@ -11,6 +11,7 @@ import re
 from anora.stats.context import Context
 from anora.stats.design import cj_data, cluster_of, group_ok
 from anora.stats.dist import crit, pval
+from anora.stats.jsmath import div
 from anora.stats.models import fit_ols, fit_poisson
 
 SC_MAX = 1536  # the viewer's cap on specifications: 2^6 control subsets x 4 units x 3 tf x 2 fe
@@ -82,13 +83,6 @@ def curve_specs(ctx: Context, e: dict, dims: dict) -> list[dict]:
     return out
 
 
-def _div(a: float, b: float) -> float:
-    """a / b as JavaScript divides: a zero divisor gives an infinity or NaN rather than an error."""
-    if b == 0:
-        return math.nan if a == 0 or math.isnan(a) else math.copysign(math.inf, a) * math.copysign(1.0, b)
-    return a / b
-
-
 def sd_of(a) -> float:
     """The sample standard deviation, summed left to right."""
     a = [float(t) for t in a]
@@ -124,7 +118,7 @@ def quick_fit(ctx: Context, spec: dict, j: int) -> dict:
     return {
         "b": b,
         "se": se,
-        "p": None if few else pval(_div(b, se), df),
+        "p": None if few else pval(div(b, se), df),
         "n": d["n"],
         "std": b * sc,
         "lo": None if q is None else (b - q * se) * sc,

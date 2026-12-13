@@ -36,6 +36,7 @@ from anora.spatial.moran import neighbours
 from anora.stats.context import Context
 from anora.stats.corr import spearman
 from anora.stats.design import tf_fn
+from anora.stats.mle import resid
 from anora.stats.run import TF
 
 NOTE = ("Descriptive only: no p-value is given, because neighbouring units are not independent. To test an "
@@ -294,7 +295,7 @@ def _partial_r(x, y, W) -> float | None:
     Z = np.column_stack([np.ones(n), W])
     if n - np.linalg.matrix_rank(Z) < 3:  # with fewer residual df the partial r is 1 or undefined
         return None
-    ex_, ey = (v - Z @ np.linalg.lstsq(Z, v, rcond=None)[0] for v in (np.asarray(x, float), np.asarray(y, float)))
+    ex_, ey = (resid(Z, v) for v in (np.asarray(x, float), np.asarray(y, float)))
     sx, sy = float(ex_ @ ex_), float(ey @ ey)
     cx, cy = (np.asarray(v, float) - np.mean(v) for v in (x, y))
     if sx <= 1e-12 * float(cx @ cx) or sy <= 1e-12 * float(cy @ cy):     # nothing left once W is taken out

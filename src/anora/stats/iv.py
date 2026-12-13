@@ -18,19 +18,14 @@ from scipy.stats import chi2
 from scipy.stats import f as fdist
 from scipy.stats import t as tdist
 
-from anora.stats.mle import full_rank
+from anora.stats.mle import cluster_meat, full_rank, resid
 
 
 def _vcov(A, Xh, u, n, k, cl, se):
     """The covariance of a linear estimator with bread A = (Xh'Xh)^-1 and scores Xh_i u_i, as fit_ols's."""
     if cl is not None:
-        _, gi = np.unique(np.asarray(cl), return_inverse=True)
-        G = int(gi.max()) + 1
-        if G < 2:
-            raise ValueError("one cluster: clustered standard errors need at least two")
-        Sg = np.zeros((G, Xh.shape[1]))
-        np.add.at(Sg, gi, Xh * u[:, None])
-        return A @ (Sg.T @ Sg) @ A * G / (G - 1) * (n - 1) / (n - k), G - 1
+        M, G = cluster_meat(Xh * u[:, None], cl)
+        return A @ M @ A * G / (G - 1) * (n - 1) / (n - k), G - 1
     if se == "classical":
         return A * float(u @ u) / (n - k), n - k
     return A @ ((Xh * (u * u)[:, None]).T @ Xh) @ A * n / (n - k), n - k
@@ -48,8 +43,8 @@ def _ols(y, X, cl, se):
 def _ar(y, xe, Z, m, cl, se):
     """The Anderson-Rubin test of b = 0 and, with one instrument (the last column of Z), its 95% set; F with the
     reduced form's degrees of freedom (n - columns of Z, or G - 1)."""
-    _, Vr, _, df = _ols(y, Z, cl, se)
-    pr = np.linalg.lstsq(Z, y, rcond=None)[0][-m:]
+    br, Vr, _, df = _ols(y, Z, cl, se)
+    pr = br[-m:]
     try:
         stat = float(pr @ np.linalg.solve(Vr[-m:, -m:], pr)) / m
     except np.linalg.LinAlgError:
@@ -132,7 +127,7 @@ def fit_2sls(y, X, endo: int, Zx, cl=None, se: str = "robust") -> dict:
     He = float(bc[-1] ** 2 / Vc[-1, -1])
     sargan = None
     if m > 1:
-        e = u - Z @ np.linalg.lstsq(Z, u, rcond=None)[0]
+        e = resid(Z, u)
         r2 = 1 - float(e @ e) / float((u - u.mean()) @ (u - u.mean()))
         stat = n * r2
         sargan = {"stat": stat, "df": m - 1, "p": float(chi2.sf(stat, m - 1))}

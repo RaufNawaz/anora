@@ -21,7 +21,7 @@ from scipy.linalg import block_diag
 from scipy.optimize import minimize_scalar
 from scipy.stats import chi2, norm
 
-from anora.spatial.lmtests import _check_fit, _lag, _row_std
+from anora.spatial.lmtests import _check_fit, _csr, _lag, _row_std
 from anora.stats.mle import lstsq, rank
 
 
@@ -145,7 +145,7 @@ def gm_sac(y, X, nb: list[list[int]], robust: bool = False) -> dict:
 
     Z = np.column_stack([X, Wy])
     if robust:
-        return _sac_het(y, Z, H, _sp.csr_matrix((W[2], (W[0], W[1])), shape=(n, n)), lambda v, M: tsls(v, M)[0])
+        return _sac_het(y, Z, H, _csr(W, n), lambda v, M: tsls(v, M)[0])
     d, _ = tsls(y, Z)
     lam = _gm_lambda(W, y - Z @ d)
     f = lambda v: v - lam * _lag(W, v)                 # the filter I - lambda W, column by column
@@ -213,8 +213,7 @@ def resid_moran(e, nb: list[list[int]], perms: int = MORAN_PERMS, seed: int = 1)
     i0 = n / s0 * float(z @ _lag(W, z)) / zz
     if n * perms > MORAN_MAX_WORK:
         return {"I": i0, "p": None, "perms": 0}
-    r, c, w = W
-    Ws = _sp.csr_matrix((w, (r, c)), shape=(n, n))
+    Ws = _csr(W, n)
     rng = np.random.default_rng(seed)
     hits = 0
     for start in range(0, perms, 100):
@@ -237,8 +236,7 @@ def total_split(nb: list[list[int]], rho: float, b, V, theta=None) -> list[dict]
     n = len(nb)
     if abs(rho) >= 1:
         return None
-    r, c, w = _row_std(nb, n)
-    W = _sp.csr_matrix((w, (r, c)), shape=(n, n))
+    W = _csr(_row_std(nb, n), n)
     lu = splu((_sp.identity(n, format="csc") - rho * W).tocsc())
     s = lu.solve(np.column_stack([np.ones(n), W @ np.ones(n)]))      # S 1 and S W 1, S = (I - rho W)^-1
     T, dT = s.mean(0), lu.solve(np.asarray(W @ s)).mean(0)          # their means and the means' derivatives (dS = S W S)
@@ -329,8 +327,7 @@ def gm_error_het(y, X, nb: list[list[int]], D=None) -> dict:
     if not any(nb):
         raise ValueError("no unit in the sample has a neighbour, so there is no spatial error process")
     _check_fit(y, X)
-    r, c, w = _row_std(nb, n)
-    W = _sp.csr_matrix((w, (r, c)), shape=(n, n))
+    W = _csr(_row_std(nb, n), n)
     u = y - X @ lstsq(X, y)
     A1, G, g = _het_parts(W, u)
     lam1 = _het_lambda(G, g)
