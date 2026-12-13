@@ -263,13 +263,15 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
             raise HTTPException(404, detail=f"no dataset {key!r}: give sha256 and filename of an upload")
         sheet = body.get("sheet")
         try:
+            if not isinstance(body.get("columns"), list | None):
+                raise TypeError("columns as a list")
             if kind == "table":
-                res = guarded(rc.add_dataset, p, path, key=key, level=int(body["level"]),
+                job = partial(rc.add_dataset, p, path, key=key, level=int(body["level"]),
                               key_column=str(body["key_column"]), by=str(body.get("by", "name")),
                               parent_column=str(body.get("parent_column") or ""), columns=body.get("columns"),
                               filename=name, sheet=sheet)
             elif kind == "points":
-                res = guarded(points.add_points, p, path, key=key, lat=str(body["lat"]), lon=str(body["lon"]),
+                job = partial(points.add_points, p, path, key=key, lat=str(body["lat"]), lon=str(body["lon"]),
                               filename=name, sheet=sheet, urban_column=str(body.get("urban_column") or ""),
                               displacement=str(body.get("displacement") or "none"),
                               max_outside=int(body.get("max_outside") or 0),
@@ -277,28 +279,29 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
                               value_stat=str(body.get("value_stat") or "sum"))
             elif kind == "raster":
                 wname, wpath = second_file(body, "weights", old)
-                res = guarded(raster.add_raster, p, path, key=key, stat=str(body.get("stat") or "mean"),
+                job = partial(raster.add_raster, p, path, key=key, stat=str(body.get("stat") or "mean"),
                               band=int(body.get("band") or 1), weights=wpath, weights_filename=wname,
                               negatives_valid=bool(body.get("negatives_valid", False)), filename=name)
             elif kind == "bridged":
-                res = guarded(crosswalk.add_bridged, p, path, key=key, crosswalk=str(body["crosswalk"]),
+                job = partial(crosswalk.add_bridged, p, path, key=key, crosswalk=str(body["crosswalk"]),
                               key_column=str(body["key_column"]), by=str(body.get("by", "name")),
                               extensive=as_list(body.get("extensive"), "extensive"),
                               intensive=as_list(body.get("intensive"), "intensive"),
                               weights=str(body.get("weights") or "area"), filename=name, sheet=sheet)
             elif kind == "lines":
-                res = guarded(lines.add_lines, p, path, key=key,
+                job = partial(lines.add_lines, p, path, key=key,
                               measures=as_list(body.get("measures"), "measures") or None,
                               filter=str(body.get("filter") or ""), population=str(body.get("population") or ""),
                               layer=body.get("layer") or None, filename=name)
             else:
                 pname, ppath = second_file(body, "polygons", old)
-                res = guarded(interpolate.add_polygons, p, path, key=key, id_column=str(body["id_column"]),
+                job = partial(interpolate.add_polygons, p, path, key=key, id_column=str(body["id_column"]),
                               extensive=as_list(body.get("extensive"), "extensive"),
                               intensive=as_list(body.get("intensive"), "intensive"), polygons=ppath,
                               polygons_filename=pname, layer=body.get("layer") or None, filename=name, sheet=sheet)
         except (KeyError, TypeError, ValueError) as e:  # a missing or malformed field: 400 naming it
             raise HTTPException(400, detail=f"a {kind} import needs {e}: see the request's fields") from None
+        res = guarded(job)     # outside the try: an error inside the import is not the request's
         if res.layer is not None:
             graph.note_built(p, f"dataset:{key}")
         return JSONResponse(jsonable_encoder(result(res)))

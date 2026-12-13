@@ -162,3 +162,18 @@ def test_a_broken_recipe_is_named_not_a_500(setup):
     (p.folder / "recipes" / "bad.toml").write_text('[source]\nfile = "x.csv"\n\n[match]\nby = "code"\n', encoding="utf-8")
     r = c.get("/api/datasets")
     assert r.status_code == 400 and "bad.toml is not a valid recipe" in r.json()["detail"], r.text
+
+
+def test_an_error_inside_an_import_is_not_reported_as_the_requests(setup, monkeypatch):
+    _, c = setup
+    sha = upload(c, "pts.csv", POINTS).json()["sha256"]
+    body = {"kind": "points", "sha256": sha, "filename": "pts.csv", "lat": "lat", "lon": "lon"}
+    r = c.post("/api/datasets/pts/add", headers=W, json={**body, "max_outside": "many"})       # the request's: 400
+    assert r.status_code == 400 and "a points import needs" in r.json()["detail"]
+    assert c.post("/api/datasets/pts/add", headers=W, json={**body, "columns": 5}).status_code == 400
+
+    def broken(*a, **k):
+        raise KeyError("an internal bug")
+    monkeypatch.setattr("anora.ingest.points.add_points", broken)
+    with pytest.raises(KeyError, match="an internal bug"):                          # a 500, not a 400 blaming the body
+        c.post("/api/datasets/pts/add", headers=W, json=body)
