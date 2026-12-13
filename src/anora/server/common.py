@@ -1,5 +1,5 @@
-"""What every router shares: the project a route needs, how a domain error becomes an HTTP status, and where an
-earlier upload is.
+"""What every router shares: the project a route needs, how a domain error becomes an HTTP status, where an
+earlier upload is, and the ETag every cached JSON response carries (app.py's docstring, "Caching in the browser").
 
 The statuses (docs/API.md, "Errors"): 403 a refusal of blinding (or of the write guard), 404 nothing there (no project
 when a bare frame folder is served, no such dataset, test, plan or file), 409 the project is in a state that refuses
@@ -9,15 +9,52 @@ refusal of a well-formed request (an import whose key column is not in the file)
 """
 from __future__ import annotations
 
+import hashlib
+import math
 import re
 from contextlib import contextmanager
 from pathlib import Path
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from fastapi.responses import Response
 
 from anora import project as anora_project
 
 SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def finite(v) -> float | None:
+    """A float for JSON, or None for a missing, NaN or infinite value (JSON has no NaN)."""
+    if v is None:
+        return None
+    x = float(v)
+    return x if math.isfinite(x) else None
+
+
+def etag_of(body: bytes) -> str:
+    """A strong ETag for a response body: a hash of its bytes."""
+    return '"' + hashlib.blake2b(body, digest_size=16).hexdigest() + '"'
+
+
+def with_etag(body: bytes) -> tuple[bytes, str]:
+    """(body, its ETag): the form every cached response is kept in, hashed once."""
+    return body, etag_of(body)
+
+
+def if_none_match(header: str | None, etag: str) -> bool:
+    """Whether an If-None-Match header names `etag` (or is "*"); weak tags compare by their value."""
+    if not header:
+        return False
+    tags = [t.strip() for t in header.split(",")]
+    return any(t == "*" or t.removeprefix("W/") == etag for t in tags)
+
+
+def tagged_response(request: Request, tagged: tuple[bytes, str], media_type: str) -> Response:
+    """The body with its ETag, or 304 with the tag and no body when the client already has it."""
+    body, tag = tagged
+    if if_none_match(request.headers.get("if-none-match"), tag):
+        return Response(status_code=304, headers={"ETag": tag})
+    return Response(body, media_type=media_type, headers={"ETag": tag})
 
 
 def need_project(x, what: str):

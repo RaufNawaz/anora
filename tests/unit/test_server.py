@@ -18,11 +18,12 @@ from test_frame import TEST_RES, boundary_set, sea_cell
 from anora import project as proj
 from anora.frame.build import build_frame
 from anora.frame.checks import run_checks, write_checks
-from anora.frame.display import display_path, level_geojson, write_display
+from anora.frame.display import COORD_DECIMALS, display_path, level_geojson, simplify_tolerance, write_display
 from anora.frame.io import read_frame, write_frame
 from anora.frame.model import BoundaryLevel
 from anora.server import app as server_app
-from anora.server.app import COORD_DECIMALS, create_app, simplify_tolerance
+from anora.server.app import create_app
+from anora.server.common import etag_of
 
 BASE = "http://127.0.0.1:8750"
 L2 = ["XX1a", "XX1c", "XX2b", "XX2d", "XX2e", "XX2f"]
@@ -300,7 +301,7 @@ def test_api_etag_and_304(client, path):
     tag = r.headers["etag"]
     assert tag.startswith('"') and tag.endswith('"') and len(tag) > 10
     assert r.headers["cache-control"] == "no-cache"
-    assert tag == server_app.etag_of(r.content)                    # the tag is the body's hash
+    assert tag == etag_of(r.content)                    # the tag is the body's hash
     again = client.get(path, headers={"If-None-Match": tag})
     assert again.status_code == 304 and again.content == b""
     assert again.headers["etag"] == tag and again.headers["cache-control"] == "no-cache"

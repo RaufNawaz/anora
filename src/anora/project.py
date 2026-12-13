@@ -59,6 +59,7 @@ from anora.frame.projection import laea_for, repaired
 
 FORMAT_VERSION = 1
 TOML_NAME = "anora.toml"
+MODELLED = ("project", "boundaries", "frame", "levels", "study_area", "local", "code")   # anora.toml's tables Project models
 SOURCES_NAME = "sources.tsv"
 # One writer at a time, in this process, for the files that are read, changed and written back (sources.tsv,
 # recipes, matches, made.json, build/graph.json): every server route that writes them holds it, and so do the
@@ -246,6 +247,9 @@ class Project:
     # [code] language: the one language of the project's code files ("stata", "r" or "python"; anora.workbench),
     # "" until chosen, the first time the Code view opens.
     code_language: str = ""
+    # anora.toml as read: the tables and keys this class does not model ([analysis] fragility_unit, [levels] keys)
+    # are written back from it by save(), so saving a loaded project keeps them.
+    read_toml: dict = field(default_factory=dict, repr=False, compare=False)
 
     # ---- paths
     @property
@@ -334,6 +338,11 @@ class Project:
             data["local"] = self.local
         if self.code_language:
             data["code"] = {"language": self.code_language}
+        for name, table in self.read_toml.items():
+            if name not in MODELLED:
+                data[name] = table
+            elif name in data and isinstance(table, dict) and name != "local":     # [local] is written whole
+                data[name] = {**data[name], **{k: v for k, v in table.items() if k not in data[name]}}
         return data
 
     def study_area(self) -> dict:
@@ -417,6 +426,7 @@ def load(folder) -> Project:
         local=data.get("local"),
         code_language=str((data.get("code") or {}).get("language", "")),
         **_study_area_fields(data.get("study_area"), w),
+        read_toml=data,
     )
 
 
@@ -605,9 +615,7 @@ def _offline_ocha(project: Project):
     rec_path = project.sources_dir / "ocha" / _ocha_record_name(project.country)
     if rec_path.is_file():
         rec = json.loads(rec_path.read_text(encoding="utf-8"))
-        # OchaProvider caches records per country in _records; seeding it is how the saved record
-        # is used in place of a new API call.
-        p._records[project.country.upper()] = (rec, "")
+        p.use_record(project.country, rec)      # the saved record in place of a new API call
     return p
 
 

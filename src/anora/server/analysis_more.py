@@ -158,8 +158,8 @@ EXPORTS = {"csv": "text/csv; charset=utf-8", "md": "text/markdown; charset=utf-8
 
 
 def _json(obj) -> JSONResponse:
-    """obj as a JSON response; jb._plain makes numpy values plain and NaN or infinity a string."""
-    return JSONResponse(jsonable_encoder(jb._plain(obj)))
+    """obj as a JSON response; jb.plain makes numpy values plain and NaN or infinity a string."""
+    return JSONResponse(jsonable_encoder(jb.plain(obj)))
 
 
 def _file(text: str, media: str, name: str) -> Response:

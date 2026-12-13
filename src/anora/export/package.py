@@ -55,7 +55,7 @@ from anora import project as proj
 from anora.analysis import jobs as jb
 from anora.analysis import prereg, rounds, verify_log
 from anora.analysis.context import _id
-from anora.analysis.log import LOG, _plain, read_log
+from anora.analysis.log import LOG, plain, read_log
 from anora.codegen.python import python_code
 from anora.codegen.r import r_code
 from anora.codegen.stata import stata_code
@@ -435,7 +435,7 @@ def _write_results(pl: Plan, out: Path, b: dict, views: list[dict]) -> None:
     log.jsonl with its checker, and any recorded runs."""
     res = out / "results"
     body = {"m": b["m"], "runs": b["runs"], "hidden": b["hidden"], "n": len(views), "entries": views}
-    _text(res / "log.json", json.dumps(_plain(body), ensure_ascii=False, indent=1))
+    _text(res / "log.json", json.dumps(plain(body), ensure_ascii=False, indent=1))
     rows = []
     for v in views:
         s = v["spec"]

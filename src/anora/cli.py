@@ -979,7 +979,7 @@ def _check_value(text: str):
 
 def cmd_check(args) -> int:
     """`anora check ID NAME k=v ...`: the anora.api.Project method of that name, its result as JSON."""
-    from anora.analysis.log import _plain
+    from anora.analysis.log import plain
     from anora.api import Refused, open_project
     opts = {}
     for kv in args.options:
@@ -1000,7 +1000,7 @@ def cmd_check(args) -> int:
         raise UsageError(f"{args.name}: {e}") from None
     except Refused as e:
         raise UsageError(f"test {args.analysis_id}: {e}") from None
-    print(json.dumps(_plain(out), indent=None if args.compact else 2, ensure_ascii=False))
+    print(json.dumps(plain(out), indent=None if args.compact else 2, ensure_ascii=False))
     return 0
 
 

@@ -28,7 +28,12 @@ geometry response and saved nothing worth having):
                                      is at least as new as frame.json, otherwise run once and cached
     GET /                            web/dist when it has been built; otherwise a page saying how
 
-Datasets and crosswalks (a project only; anora.ingest) are anora.server.ingest_routes and crosswalk_routes.
+Every other endpoint is in a module of its own that lists its routes in its docstring: datasets
+(ingest_routes), crosswalks, the analyses' further checks (analysis_more), explore, the plan and outcome
+blinding (plan_routes), referee rounds, the review sheet, the code workbench (code_routes), formulas,
+paper outputs, the replication package (export_routes) and the AI. What they share (the project-or-404
+check, ETags, how a domain error becomes a status) is anora.server.common; every error is
+{"detail": why}, its status as docs/API.md's "Errors" table gives it.
 
 Conjectures (a project only; anora.analysis, the viewer's "Test a conjecture"):
 
@@ -38,7 +43,8 @@ Conjectures (a project only; anora.analysis, the viewer's "Test a conjecture"):
     POST /api/conjectures/check          {refused: the viewer's message, or null}: valid_spec, nothing run
     POST /api/conjectures                a specification: 422 with valid_spec's message when it is refused,
                                          else {job}: run in the background, one at a time, and logged
-    GET  /api/jobs/{id}                  {state: queued | running | done | failed, result, error, seconds}
+    GET  /api/jobs/{id}                  {state: queued | running | done | failed, result, error, seconds}: a
+                                         job of any queue (the tests, the runs, the plan, the code runs)
     GET  /api/analyses                   the log in order, each entry with its terms' names, its
                                          Benjamini-Hochberg-adjusted p per hypothesis (hidden entries
                                          counted), the codebook's caveats, its saved local runs and its
@@ -77,7 +83,6 @@ everything else (index.html) is `no-cache`, so a rebuilt front end is picked up.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import re
@@ -97,25 +102,13 @@ from fastapi.staticfiles import StaticFiles
 
 from anora import project as anora_project
 from anora.frame.checks import read_checks, run_checks
-from anora.frame.display import (  # noqa: F401 - re-exported for callers and tests
-    COORD_DECIMALS,
-    GEOMETRY_BUDGET_BYTES,
-    SIMPLIFY_FRACTION,
-    SIMPLIFY_MAX_DOUBLINGS,
-    SIMPLIFY_MAX_M,
-    SIMPLIFY_MIN_M,
-    _s,
-    fresh_display,
-    json_bytes,
-    level_geojson,
-    simplify_tolerance,
-)
+from anora.frame.display import COORD_DECIMALS, _s, fresh_display, json_bytes, level_geojson
 from anora.frame.io import FILES, META_FILE, frame_meta, read_frame
 from anora.frame.model import Frame
 from anora.server.ai_routes import add_ai_routes
 from anora.server.analysis_more import add_more_analysis_routes
 from anora.server.code_routes import add_code_routes
-from anora.server.common import cached_context, logged_test
+from anora.server.common import cached_context, finite, logged_test, tagged_response, with_etag
 from anora.server.crosswalk_routes import add_crosswalk_routes
 from anora.server.explore_routes import add_explore_routes
 from anora.server.export_routes import add_export_routes
@@ -147,50 +140,13 @@ NOT_BUILT_PAGE = """<!doctype html>
 
 # --- helpers -------------------------------------------------------------------------------------
 
-def _f(v) -> float | None:
-    """A float for JSON, or None for a missing, NaN or infinite value (JSON has no NaN)."""
-    if v is None:
-        return None
-    x = float(v)
-    return x if math.isfinite(x) else None
-
-
-_json_bytes = json_bytes
-
-
 def _levels_text(levels) -> str:
     """"level 1", "levels 1, 2": for a person, never a Python list."""
     levels = list(levels)
     return f"level{'s' if len(levels) != 1 else ''} {', '.join(str(lv) for lv in levels)}"
 
 
-# --- HTTP caching ---------------------------------------------------------------------------------
-
-def etag_of(body: bytes) -> str:
-    """A strong ETag for a response body: a hash of its bytes."""
-    return '"' + hashlib.blake2b(body, digest_size=16).hexdigest() + '"'
-
-
-def _tagged(body: bytes) -> tuple[bytes, str]:
-    """(body, its ETag): the form every cached response is kept in, hashed once."""
-    return body, etag_of(body)
-
-
-def if_none_match(header: str | None, etag: str) -> bool:
-    """Whether an If-None-Match header names `etag` (or is "*"); weak tags compare by their value."""
-    if not header:
-        return False
-    tags = [t.strip() for t in header.split(",")]
-    return any(t == "*" or t.removeprefix("W/") == etag for t in tags)
-
-
-def tagged_response(request: Request, tagged: tuple[bytes, str], media_type: str) -> Response:
-    """The body with its ETag, or 304 with the tag and no body when the client already has it."""
-    body, tag = tagged
-    if if_none_match(request.headers.get("if-none-match"), tag):
-        return Response(status_code=304, headers={"ETag": tag})
-    return Response(body, media_type=media_type, headers={"ETag": tag})
-
+# --- HTTP caching (the ETags: anora.server.common.with_etag and tagged_response) ---------------------
 
 class CacheControl:
     """Sets Cache-Control on every response that has none: immutable for a successful /assets/*
@@ -268,7 +224,7 @@ class FrameIndex:
                 "name": _s(u["name"].iat[i]),
                 "name_alt": _s(u["name_alt"].iat[i]),
                 "parent_id": _s(u["parent_id"].iat[i]),
-                "area_km2": _f(u["area_km2"].iat[i]),
+                "area_km2": finite(u["area_km2"].iat[i]),
                 "bbox": [round(float(b[k]), COORD_DECIMALS) for k in ("minx", "miny", "maxx", "maxy")]
                 if all(math.isfinite(float(b[k])) for k in ("minx", "miny", "maxx", "maxy")) else None,
             }
@@ -579,11 +535,12 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
 
     @app.get("/api/jobs/{job_id}")
     def job(job_id: str):
-        """A job's state, from either queue, so the page polls one URL."""
-        j = tests.status(job_id) or runs.status(job_id)
+        """A job's state, from any queue (Jobs.status looks in every one: the plan's, the code runs' too), so the page
+        polls one URL."""
+        j = tests.status(job_id)
         if j is None:
             raise HTTPException(404, detail=f"no job {job_id!r} (jobs are kept until the server stops)")
-        return JSONResponse(jsonable_encoder(jb._plain(j)))
+        return JSONResponse(jsonable_encoder(jb.plain(j)))
 
     def stats_of(*paths) -> tuple:
         """(name, size, mtime, inode) of each file that exists: what a cached answer was made from."""
@@ -597,7 +554,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         ctx, codebook = context()
         # The log (tests, events, rounds), the plan, the data and the saved runs: unchanged, the same answer, without
         # verifying the chain and annotating every test again.
-        made_from = (stats_of(proj.folder / LOG, proj.folder / prereg.PLAN), jb._signature(proj.folder),
+        made_from = (stats_of(proj.folder / LOG, proj.folder / prereg.PLAN), jb.signature(proj.folder),
                      stats_of(*sorted((proj.folder / jb.RUNS).glob("*.json"))))
         if listed[0] is not None and listed[0][0] == made_from:
             return tagged_response(request, listed[0][1], "application/json")
@@ -608,7 +565,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         rounds.annotate(proj.folder, views)          # round: the referee round a test was run in, or None
         body = {"entries": views, "m": b["m"], "runs": b["runs"], "hidden": b["hidden"], "n": len(log),
                 "chain": chain_state(proj.folder / LOG)}
-        listed[0] = made_from, _tagged(_json_bytes(jb._plain(body)))
+        listed[0] = made_from, with_etag(json_bytes(jb.plain(body)))
         return tagged_response(request, listed[0][1], "application/json")
 
     @app.post("/api/analyses/{id_}/hide")
@@ -720,7 +677,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
 
     def json_tagged(obj) -> tuple[bytes, str]:
         """obj as JSON bytes with their ETag; passed to the route modules that cache responses."""
-        return _tagged(_json_bytes(jsonable_encoder(obj)))
+        return with_etag(json_bytes(jsonable_encoder(obj)))
 
     level0 = index.by_level.get(0, [])
     if proj is not None and proj.country_name:
@@ -776,7 +733,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     def level_geometry(level: int, request: Request):
         """The level's GeoJSON for the map, cached in memory after the first request."""
         need_level(level)
-        tagged = cache.get(f"geometry:{level}", lambda: _tagged(geometry_bytes(level)))
+        tagged = cache.get(f"geometry:{level}", lambda: with_etag(geometry_bytes(level)))
         return tagged_response(request, tagged, "application/geo+json")
 
     def grid_bytes() -> bytes:
@@ -784,7 +741,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
         cw = frame.crosswalk
         units = {f"l{lv}": [_s(v) for v in cw[f"unit_id_l{lv}"]]
                  for lv in index.levels if f"unit_id_l{lv}" in cw.columns}
-        return _json_bytes({
+        return json_bytes({
             "h3_res": int(frame.h3_res),
             "cells": [str(c) for c in cw["h3_id"]],
             "units": units,
@@ -794,7 +751,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     @app.get("/api/grid")
     def grid(request: Request):
         """Cell ids and the unit holding each one, as parallel arrays."""
-        return tagged_response(request, cache.get("grid", lambda: _tagged(grid_bytes())), "application/json")
+        return tagged_response(request, cache.get("grid", lambda: with_etag(grid_bytes())), "application/json")
 
     @app.get("/api/units/{unit_id}")
     def unit(unit_id: str, request: Request, level: int | None = None):

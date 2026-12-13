@@ -27,7 +27,7 @@ from pathlib import Path
 
 from anora.analysis.context import load_layers, project_context
 from anora.analysis.flags import flags
-from anora.analysis.log import _plain, data_id, data_layers, parse_id, read_log, used_keys
+from anora.analysis.log import data_id, data_layers, parse_id, plain, read_log, used_keys
 from anora.codegen import runlocal
 from anora.codegen.runlocal import RunError
 from anora.external import find_rscript, find_stata
@@ -50,6 +50,7 @@ _QUEUES: weakref.WeakSet = weakref.WeakSet()
 class Jobs:
     """One worker: jobs run in the order submitted, one at a time. A job's status is kept in memory
     for as long as the server runs, and any queue's status() finds it, so the page polls one URL."""
+    # shortcut: a finished job's record (and its result) is never freed; drop old ones if a server ever runs for weeks.
 
     def __init__(self, name: str):
         """One worker thread, so the queue's jobs run one at a time; the queue is registered for status()."""
@@ -121,7 +122,7 @@ def settings(project_dir) -> dict:
     return {"level_keys": (data.get("levels") or {}).get("keys"), "fragility_unit": None if fu is None else str(fu)}
 
 
-def _signature(root: Path) -> tuple:
+def signature(root: Path) -> tuple:
     """What the Context is built from, by name, size and time: anora.toml, the frame, the layers and
     the recipes."""
     paths = [root / "anora.toml", root / "build" / "frame" / "frame.json", root / "build" / "frame" / "units.parquet",
@@ -177,7 +178,7 @@ class ContextCache:
         """(a copy of the Context, the codebook), rebuilt first when the project's files changed."""
         b = self._b
         with b.lock:
-            sig = _signature(self.root)
+            sig = signature(self.root)
             if b.ctx is None or sig != b.sig:
                 s = settings(self.root)
                 layers, codebook = load_layers(self.root)
@@ -313,5 +314,5 @@ def run_local(project_dir, ctx: Context, entry: dict, lang: str, timeout: float 
                        terms=rows, log_tail=got["log_tail"], seconds=round(got["seconds"], 1))
     path = Path(project_dir) / RUNS / f"{entry['id']}_{lang}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(_plain(out), ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    path.write_text(json.dumps(plain(out), ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
     return out

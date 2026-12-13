@@ -126,6 +126,10 @@ class OchaProvider:
 
     # ---- the HDX record
 
+    def use_record(self, country: str, rec: dict) -> None:
+        """Take rec as the country's HDX record instead of asking the API (a record saved beside the download)."""
+        self._records[country.strip().upper()] = (rec, "")
+
     def record(self, country: str) -> tuple[dict | None, str]:
         """(the dataset record, "") or (None, what the API answered). Network failures raise FetchError."""
         iso3 = country.strip().upper()

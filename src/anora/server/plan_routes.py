@@ -66,7 +66,7 @@ class Blind:
         if self._seen is None or self._seen[0] != key:
             plan = pr.read_plan(self.root)
             # As pr.state: the planned outcomes while blind = true, until the seal (the log's seal line).
-            self._seen = (key, set(pr.outcomes(plan)) if plan and plan["blind"] and not pr._events(self.root) else set())
+            self._seen = (key, set(pr.outcomes(plan)) if plan and plan["blind"] and not pr.seal_events(self.root) else set())
         out = self._seen[1]
         # Not cached: a code file's text, which blinds the variables it makes, changes neither file.
         return blinded_with_code(self.root, out) if out else set()
@@ -208,7 +208,7 @@ def add_plan_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
 
     def body_of(st) -> JSONResponse:
         """st as JSON, numpy values made plain."""
-        return JSONResponse(jsonable_encoder(jb._plain(st)))
+        return JSONResponse(jsonable_encoder(jb.plain(st)))
 
     def event(ev: dict) -> dict:
         """The log event without the plan copied into it, and the plan's state after it."""

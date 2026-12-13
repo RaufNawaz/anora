@@ -69,12 +69,12 @@ def entry_of(spec: dict, res: dict, id_, ts: str, data_id: str | None, maup_of=N
     return {**e, **{k: v for k, v in res.items() if k != "_"}}
 
 
-def _plain(v):
+def plain(v):
     """JSON-ready: NumPy values as Python ones, non-finite numbers as their names."""
     if isinstance(v, dict):
-        return {str(k): _plain(x) for k, x in v.items()}
+        return {str(k): plain(x) for k, x in v.items()}
     if isinstance(v, (list, tuple, np.ndarray)):
-        return [_plain(x) for x in v]
+        return [plain(x) for x in v]
     if isinstance(v, (bool, np.bool_)):
         return bool(v)
     if isinstance(v, (int, np.integer)):
@@ -85,8 +85,11 @@ def _plain(v):
     return v
 
 
+_plain = plain          # the name anora.analysis.more imports it by
+
+
 def _decode(v):
-    """_plain undone: "NaN", "Infinity" and "-Infinity" back to floats, at any depth."""
+    """plain undone: "NaN", "Infinity" and "-Infinity" back to floats, at any depth."""
     if isinstance(v, str):
         return _NONFINITE.get(v, v)
     if isinstance(v, list):
@@ -133,7 +136,7 @@ def _sealed(objs: list[dict], prev: str) -> str:
     """The lines for objs, chained from prev."""
     out = []
     for o in objs:
-        line = seal({**_plain(o), "prev": prev})
+        line = seal({**plain(o), "prev": prev})
         prev = line[-66:-2]  # the line ends with <64 hex>"}
         out.append(line + "\n")
     return "".join(out)
@@ -368,7 +371,7 @@ def write_units(project_dir, id_, ctx: Context, unit: str, hidden: dict) -> dict
            "y": hidden["y"], "fitted": hidden["fitted"], "resid": hidden["resid"]}
     p = units_path(project_dir, id_)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(_plain(out), separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8",
+    p.write_text(json.dumps(plain(out), separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8",
                  newline="\n")
     return out
 

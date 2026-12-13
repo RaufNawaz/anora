@@ -79,8 +79,9 @@ from starlette.routing import Route
 
 from anora import catalog, fetch, graph
 from anora import project as anora_project
+from anora.frame.display import json_bytes
 from anora.server import common
-from anora.server.common import answering
+from anora.server.common import answering, finite, tagged_response, with_etag
 
 FETCH_DEADLINE_S = 15 * 60       # POST /api/datasets/fetch: the whole download, beside the body cap
 
@@ -103,9 +104,6 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
         sheet_names,
     )
 
-    # Imported here, not at the top: app.py imports this module, so a top-level import would be circular.
-    from anora.server.app import _f, _json_bytes, etag_of, tagged_response
-
     # Recipes, matches/<key>.tsv and layers are read, changed and rewritten: one writer at a time, the lock the
     # library's own writers hold too.
     write_lock = anora_project.WRITE
@@ -126,8 +124,7 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
 
     def tagged_json(request: Request, obj) -> Response:
         """obj as JSON with its ETag (304 when the client has it)."""
-        body = _json_bytes(jsonable_encoder(obj))
-        return tagged_response(request, (body, etag_of(body)), "application/json")
+        return tagged_response(request, with_etag(json_bytes(jsonable_encoder(obj))), "application/json")
 
     @app.get("/api/datasets")
     def datasets(request: Request):
@@ -382,5 +379,5 @@ def add_ingest_routes(app: FastAPI, proj, index, max_body: int) -> None:
             values = rc.layer_values(p, r, column, lv, ids)
         except (ValueError, FileNotFoundError) as e:      # a table at another level, or no layer
             raise HTTPException(404, detail=str(e)) from None
-        body = _json_bytes({u: _f(v) for u, v in values.items()})   # str keys, float or None values: already JSON
-        return tagged_response(request, (body, etag_of(body)), "application/json")
+        body = json_bytes({u: finite(v) for u, v in values.items()})   # str keys, float or None values: already JSON
+        return tagged_response(request, with_etag(body), "application/json")
