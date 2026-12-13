@@ -2,7 +2,7 @@
 // distribution at a unit, or two against each other, before a conjecture is written. Descriptive only: no p-value
 // (the server's note says why), and a planned outcome is withheld while the plan is blinded (the server refuses it;
 // the lists say so before it is picked).
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { Download, Map as MapIcon } from "lucide-react";
 import { api, type CjUnit, type ByGroup, type Inequality, type Rates, type Neighbours, type Oaxaca, type Scale, type WardClusters, type ClusterMethod, type Segregation, type Correlogram, type CorrMatrix, type Described, type Exploration, type ExplorePair, type ExploreVar, type Lisa, type LisaCluster, type LisaStat, type Variables } from "./api";
 import type { KindsMap } from "./Crosswalk";
@@ -568,6 +568,7 @@ function RankPart(props: { unit: string; units: string; x: string; label: string
 
 /** Horizontal bars, the highest first, then (after a gap) the lowest; 0 is the baseline, a value labels each bar's end. */
 function RankBars(props: { hi: Ranked[]; lo: Ranked[]; label: string; units: string; n: number }) {
+  const sid = useId();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const row = 20, left = 150, gap = props.lo.length ? 26 : 0, right = 64;
@@ -580,9 +581,9 @@ function RankBars(props: { hi: Ranked[]; lo: Ranked[]; label: string; units: str
   return (
     <div className="ex-plot" ref={box}>
       {W > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="ex-rk-title ex-rk-desc">
-          <title id="ex-rk-title">{`${props.label}: the highest and lowest ${props.units}`}</title>
-          <desc id="ex-rk-desc">{bars.map((b) => `${b.name} ${fn(b.value, 3)}`).join("; ")}</desc>
+        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
+          <title id={`${sid}t`}>{`${props.label}: the highest and lowest ${props.units}`}</title>
+          <desc id={`${sid}d`}>{bars.map((b) => `${b.name} ${fn(b.value, 3)}`).join("; ")}</desc>
           {head(T + 8, props.lo.length ? `Highest ${props.hi.length}` : `All ${props.hi.length}, highest first`)}
           {props.lo.length > 0 && head(yOf(props.hi.length) - 8, `Lowest ${props.lo.length}`)}
           <g className="ex-axis">
@@ -770,14 +771,15 @@ function InequalityPart(props: { unit: string; x: Pick; weights: { key: string; 
 /** The Lorenz curve (the share of the total held by the smallest share p of the units, or of their weight) against
  * the diagonal of equality; the Gini is twice the area between them. */
 function Lorenz({ d }: { d: Inequality }) {
+  const sid = useId();
   const S = 240, M = 40, E = 10, side = S - M - E;
   const sx = (p: number) => M + p * side, sy = (l: number) => E + (1 - l) * side;
   const who = d.weight_label ? `of ${d.weight_label.toLowerCase()}` : `of ${d.units}`;
   const name = termName(d.label, d.tf);
   return (
     <figure className="ex-lorenz">
-      <svg viewBox={`0 0 ${S} ${S}`} width={S} height={S} role="img" aria-labelledby="ex-lz-title">
-        <title id="ex-lz-title">{`Lorenz curve of ${name}: the share of the total held by the units with the least, against their share ${who}; Gini ${fn(d.gini ?? 0, 3)}`}</title>
+      <svg viewBox={`0 0 ${S} ${S}`} width={S} height={S} role="img" aria-labelledby={`${sid}t`}>
+        <title id={`${sid}t`}>{`Lorenz curve of ${name}: the share of the total held by the units with the least, against their share ${who}; Gini ${fn(d.gini ?? 0, 3)}`}</title>
         <g className="ex-axis">
           {[0, 0.5, 1].map((t) => <g key={t}>
             <line x1={M} x2={S - E} y1={sy(t)} y2={sy(t)} />
@@ -798,6 +800,7 @@ function Lorenz({ d }: { d: Inequality }) {
 /** Horizontal box plots, one per group: whiskers to min and max, the box the quartiles, a line at the median and a
  * dot at the mean (the mean Statalist asks for on box plots). */
 function BoxPlots({ d }: { d: ByGroup }) {
+  const sid = useId();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const rows = d.rows.slice(0, 40);
@@ -809,9 +812,9 @@ function BoxPlots({ d }: { d: ByGroup }) {
   return (
     <div className="ex-plot" ref={box}>
       {W > 0 && rows.length > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="ex-bp-title ex-bp-desc">
-          <title id="ex-bp-title">{`${name} within each ${d.name}`}</title>
-          <desc id="ex-bp-desc">{rows.map((r) => `${r.name}: median ${fn(r.median, 3)}, mean ${fn(r.mean, 3)}, ${count(r.n)} ${d.units}`).join("; ")}</desc>
+        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
+          <title id={`${sid}t`}>{`${name} within each ${d.name}`}</title>
+          <desc id={`${sid}d`}>{rows.map((r) => `${r.name}: median ${fn(r.median, 3)}, mean ${fn(r.mean, 3)}, ${count(r.n)} ${d.units}`).join("; ")}</desc>
           <g className="ex-axis">
             {ticks(lo, hi).map((t) => <text key={t} x={sx(t)} y={H - B + 14} textAnchor="middle">{minus(fn(t, 3))}</text>)}
             <text className="ex-axis-name" x={left + (W - left - R) / 2} y={H - 4} textAnchor="middle">{name}</text>
@@ -1016,6 +1019,7 @@ function WardTable(props: { d: WardClusters; u?: CjUnit; onK: (k: number | undef
 /** Each cluster's mean on each variable in standard deviations from the mean of all (the scale the clusters were
  * formed on): one row per variable, one dot per cluster in its map colour, so what sets each apart reads at a glance. */
 function ClusterProfile({ d }: { d: WardClusters }) {
+  const sid = useId();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const one = d.method === "skater" ? "region" : "cluster";
@@ -1028,9 +1032,9 @@ function ClusterProfile({ d }: { d: WardClusters }) {
   return (
     <div className="ex-plot" ref={box}>
       {W > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="ex-cp-title ex-cp-desc">
-          <title id="ex-cp-title">{`Each ${one}’s mean, in standard deviations from the mean of all`}</title>
-          <desc id="ex-cp-desc">{d.keys.map((k, i) => `${k.label}: ${d.groups.map((g, c) => `${one} ${g.cluster} ${sd(c, i)}`).join(", ")}`).join("; ")}</desc>
+        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
+          <title id={`${sid}t`}>{`Each ${one}’s mean, in standard deviations from the mean of all`}</title>
+          <desc id={`${sid}d`}>{d.keys.map((k, i) => `${k.label}: ${d.groups.map((g, c) => `${one} ${g.cluster} ${sd(c, i)}`).join(", ")}`).join("; ")}</desc>
           <g className="ex-axis">
             {ticks(-top, top).map((t) => <text key={t} x={sx(t)} y={H - B + 14} textAnchor="middle">{minus(fn(t, 3))}</text>)}
             <text className="ex-axis-name" x={left + (W - left - R) / 2} y={H - 4} textAnchor="middle">Standard deviations from the mean of all</text>
@@ -1309,6 +1313,7 @@ function Clusters(props: { unit: CjUnit; x: { key: string; tf: string }; y?: { k
 /** The Moran scatterplot: each unit's centred value against its neighbours' mean, coloured by its cluster; the
  * line through the origin has the slope of the least-squares fit, which is the global Moran's I without isolates. */
 export function MoranPlot({ d }: { d: Lisa }) {
+  const sid = useId();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const H = Math.min(320, Math.max(200, W * 0.55));
@@ -1325,9 +1330,9 @@ export function MoranPlot({ d }: { d: Lisa }) {
   return (
     <div className="ex-plot" ref={box}>
       {W > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="ex-m-title ex-m-desc">
-          <title id="ex-m-title">{`Moran scatterplot of ${name}`}</title>
-          <desc id="ex-m-desc">{`${count(pts.length)} ${d.units}: each one's value minus the mean across, its neighbours' mean of that up. Global Moran's I is ${fn(d.global_I ?? null, 3)}.`}</desc>
+        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
+          <title id={`${sid}t`}>{`Moran scatterplot of ${name}`}</title>
+          <desc id={`${sid}d`}>{`${count(pts.length)} ${d.units}: each one's value minus the mean across, its neighbours' mean of that up. Global Moran's I is ${fn(d.global_I ?? null, 3)}.`}</desc>
           <g className="ex-axis">
             <line x1={sx(0)} x2={sx(0)} y1={T} y2={H - B} /><line x1={L} x2={W - R} y1={sy(0)} y2={sy(0)} />
             <text className="ex-axis-name" x={L + (W - L - R) / 2} y={H - 4} textAnchor="middle">{name}, minus its mean</text>
@@ -1437,6 +1442,7 @@ function TipBox({ tip, W }: { tip: Tip | null; W: number }) {
 const L = 48, R = 12, T = 10, B = 34;
 
 function Histogram({ s, units }: { s: ExploreVar; units: string }) {
+  const sid = useId();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const [tip, setTip] = useState<Tip | null>(null);
@@ -1467,9 +1473,9 @@ function Histogram({ s, units }: { s: ExploreVar; units: string }) {
   return (
     <div className="ex-plot" ref={box} onPointerLeave={() => { setTip(null); setOn(null); }}>
       {W > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="ex-h-title ex-h-desc">
-          <title id="ex-h-title">{`Distribution of ${name} over ${count(s.n)} ${units}`}</title>
-          <desc id="ex-h-desc">{`${bins.length} bins from ${fn(bins[0]!.lo)} to ${fn(bins[bins.length - 1]!.hi)}${kd ? ", with a kernel density curve" : ""}. The table below gives the quartiles.`}</desc>
+        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
+          <title id={`${sid}t`}>{`Distribution of ${name} over ${count(s.n)} ${units}`}</title>
+          <desc id={`${sid}d`}>{`${bins.length} bins from ${fn(bins[0]!.lo)} to ${fn(bins[bins.length - 1]!.hi)}${kd ? ", with a kernel density curve" : ""}. The table below gives the quartiles.`}</desc>
           <g className="ex-axis">
             {yt.map((t) => <g key={t}><line x1={L} x2={W - R} y1={sy(t)} y2={sy(t)} /><text x={L - 6} y={sy(t) + 4} textAnchor="end">{tick(t, y1)}</text></g>)}
             {xt.map((t) => <text key={t} x={sx(t)} y={H - B + 16} textAnchor="middle">{tick(t, Math.max(Math.abs(x0), Math.abs(x1)))}</text>)}
@@ -1497,6 +1503,7 @@ function Histogram({ s, units }: { s: ExploreVar; units: string }) {
 }
 
 function Scatter({ d }: { d: Exploration }) {
+  const sid = useId();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const [on, setOn] = useState<ExplorePair | null>(null);
@@ -1530,9 +1537,9 @@ function Scatter({ d }: { d: Exploration }) {
   return (
     <div className="ex-plot" ref={box} onPointerMove={find} onPointerDown={find} onPointerLeave={() => setOn(null)}>
       {W > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="ex-s-title ex-s-desc">
-          <title id="ex-s-title">{`${yn} against ${xn}, ${count(pairs.length)} ${d.units}`}</title>
-          <desc id="ex-s-desc">{`Each dot is one of the ${d.units}. ${d.r == null ? "" : `Pearson's r is ${fn(d.r, 2)}. `}Every pair is in the CSV below.`}</desc>
+        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
+          <title id={`${sid}t`}>{`${yn} against ${xn}, ${count(pairs.length)} ${d.units}`}</title>
+          <desc id={`${sid}d`}>{`Each dot is one of the ${d.units}. ${d.r == null ? "" : `Pearson's r is ${fn(d.r, 2)}. `}Every pair is in the CSV below.`}</desc>
           <g className="ex-axis">
             {yt.map((t) => <g key={`y${t}`}><line x1={L} x2={W - R} y1={sy(t)} y2={sy(t)} /><text x={L - 6} y={sy(t) + 4} textAnchor="end">{tick(t, Math.max(Math.abs(y0), Math.abs(y1)))}</text></g>)}
             {xt.map((t) => <text key={`x${t}`} x={sx(t)} y={H - B + 16} textAnchor="middle">{tick(t, Math.max(Math.abs(x0), Math.abs(x1)))}</text>)}

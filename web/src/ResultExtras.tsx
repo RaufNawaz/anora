@@ -1724,6 +1724,7 @@ export function AvPlotPart(props: { e: Entry; label: (key: string) => string }) 
 
 /** The partialled-out scatter with the slope through the origin, drawn at the box's width. */
 function AvScatter(props: { d: AvPlot; xName: string; yName: string }) {
+  const sid = useId();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const H = 220;
@@ -1739,10 +1740,10 @@ function AvScatter(props: { d: AvPlot; xName: string; yName: string }) {
   return (
     <div className="cj-plot" ref={box}>
       {W > 0 && P.length > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="cj-av-title cj-av-desc">
+        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
           {/* role="img" with a title and desc: a screen reader hears one summary, not every dot. */}
-          <title id="cj-av-title">{`${props.yName} against ${props.xName}, the other regressors partialled out`}</title>
-          <desc id="cj-av-desc">{`${P.length} points; the fitted line has slope ${fn(props.d.b, 3)}.`}</desc>
+          <title id={`${sid}t`}>{`${props.yName} against ${props.xName}, the other regressors partialled out`}</title>
+          <desc id={`${sid}d`}>{`${P.length} points; the fitted line has slope ${fn(props.d.b, 3)}.`}</desc>
           <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
           <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />
           {[y1, y0].map((v, i) => <text key={i} className="plot-tick" x={pad.l - 6} y={sy(v) + 4} textAnchor="end">{fn(v, 2)}</text>)}
@@ -2551,6 +2552,7 @@ function PredictionPlot(props: { d: Pick<Predictions, "rows">; xName: string; yN
 
 /** Residuals against fitted values: one path of round dots (thousands of hexagons stay one element). */
 function ResidualPlot(props: { r: Residuals }) {
+  const sid = useId();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const H = 180;
@@ -2566,9 +2568,9 @@ function ResidualPlot(props: { r: Residuals }) {
   return (
     <div className="cj-plot" ref={box}>
       {W > 0 && pts.length > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="cj-rvf-title cj-rvf-desc">
-          <title id="cj-rvf-title">Residuals against fitted values</title>
-          <desc id="cj-rvf-desc">{`${pts.length} points; fitted values from ${fn(x0)} to ${fn(x1)}, residuals between ${fn(Math.min(...ys))} and ${fn(Math.max(...ys))}. A residual is the observed outcome minus the fitted one.`}</desc>
+        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
+          <title id={`${sid}t`}>Residuals against fitted values</title>
+          <desc id={`${sid}d`}>{`${pts.length} points; fitted values from ${fn(x0)} to ${fn(x1)}, residuals between ${fn(Math.min(...ys))} and ${fn(Math.max(...ys))}. A residual is the observed outcome minus the fitted one.`}</desc>
           <line className="plot-zero" x1={pad.l} x2={W - pad.r} y1={sy(0)} y2={sy(0)} />
           <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
           <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />
@@ -2586,6 +2588,7 @@ function ResidualPlot(props: { r: Residuals }) {
 
 /** Normal Q-Q plot of the standardised residuals (R's plot.lm, second panel): on the line when they are normal. */
 function QQPlot(props: { qq: { theory: number[]; resid: number[]; n: number } }) {
+  const sid = useId();
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);
   const H = 200;
@@ -2599,9 +2602,9 @@ function QQPlot(props: { qq: { theory: number[]; resid: number[]; n: number } })
   return (
     <div className="cj-plot" ref={box}>
       {W > 0 && (
-        <svg width={W} height={H} role="img" aria-labelledby="cj-qq-title cj-qq-desc">
-          <title id="cj-qq-title">Normal Q-Q plot of the standardised residuals</title>
-          <desc id="cj-qq-desc">{`${count(q.length)} of ${count(props.qq.n)} residuals, sorted, against the quantiles of a normal distribution; ${count(out)} lie more than 1 from the line, where normal residuals would sit.`}</desc>
+        <svg width={W} height={H} role="img" aria-labelledby={`${sid}t ${sid}d`}>
+          <title id={`${sid}t`}>Normal Q-Q plot of the standardised residuals</title>
+          <desc id={`${sid}d`}>{`${count(q.length)} of ${count(props.qq.n)} residuals, sorted, against the quantiles of a normal distribution; ${count(out)} lie more than 1 from the line, where normal residuals would sit.`}</desc>
           <line className="plot-zero" x1={sx(-m)} x2={sx(m)} y1={sy(-m)} y2={sy(m)} />
           <line className="plot-axis" x1={pad.l} x2={pad.l} y1={pad.t} y2={H - pad.b} />
           <line className="plot-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />

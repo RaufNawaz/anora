@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { aiApi, type AiCall, type AiPending, type AiScope, type AiState } from "./aiApi";
 import { capitalise } from "./format";
-import { Failure, Sheet, SheetHead, Skeleton } from "./Panels";
+import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import "./ai.css";
 
 /** How often the panel asks again while the AI is answering. */
@@ -17,6 +17,7 @@ const SCOPE_TEXT: Record<AiScope, string> = { once: "Allow once", session: "Allo
 
 /** <AiPanel>: connect an AI, the notice, the conversation, its grants (docs/PLAN_WORKBENCH_CONTRACT.md, "D"). */
 export function AiPanel(props: {
+  size?: SheetSize;
   onClose: () => void;
   announce: (text: string) => void;
   /** Whether an AI is connected, each time that changes (the rail's dot). */
@@ -66,9 +67,9 @@ export function AiPanel(props: {
     if (connected !== null) onConnected?.(connected);
   }, [connected, onConnected]);
   return (
-    <Sheet className="ai-sheet" labelledBy="ai-title" busy={!s || working || s.busy}
+    <Sheet className="ai-sheet" labelledBy="ai-title" busy={!s || working || s.busy} size={props.size}
       head={<SheetHead kicker="Optional, off by default" title="AI" titleId="ai-title" titleRef={title}
-        closeLabel="Close the AI panel" onClose={props.onClose} what="AI panel" />}>
+        closeLabel="Close the AI panel" onClose={props.onClose} size={props.size} what="AI panel" />}>
       {!s ? (error ? <Failure text={`The AI's state could not be read: ${error}`} onRetry={load} /> : <Skeleton rows={4} />) : (
         <div className="ai-body">
           {error && <Failure text={error} />}

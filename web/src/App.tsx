@@ -1449,7 +1449,7 @@ export default function App() {
           } />
       </Suspense>
     ),
-    ai: <AiPanel onClose={closeSection} announce={announce} onConnected={setAiOn} />,
+    ai: <AiPanel size={sheetSize} onClose={closeSection} announce={announce} onConnected={setAiOn} />,
     settings: <SettingsSheet size={sheetSize} onClose={closeSection} announce={announce} theme={theme} />,
   };
   const marks: Record<string, RailMark | null> = {
@@ -1618,7 +1618,7 @@ export default function App() {
         <DataPicker datasets={data.datasets} shown={data.drawn?.shown ?? null} onShow={showLayer} levelName={levelName}
           mode={multiKey && multiKey.mode !== "one" ? multiKey.mode : null} modes={modeWhy} onMode={(m) => showMode(m)} />
         <div className="map-tools" role="group" aria-label="This map">
-          <button type="button" className="btn map-tool" onClick={() => void copyLink()} aria-live="polite"
+          <button type="button" className="btn map-tool" onClick={() => void copyLink()}
             title="Copy a link that reopens this map">
             {copied ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />}
             <span className="map-tool-text">{copied ? "Copied" : "Copy link"}</span>

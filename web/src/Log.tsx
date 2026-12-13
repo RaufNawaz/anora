@@ -258,6 +258,7 @@ function Chain({ chain, announce }: { chain: Analyses["chain"]; announce: (t: st
       announce("The last hash is copied.");
       toast("Last hash copied", true);
     } catch {
+      announce("The clipboard is not available here: select the hash and copy it.");
       toast("The clipboard is not available here: select the hash and copy it", false);
     }
   }
