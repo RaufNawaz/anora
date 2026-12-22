@@ -155,4 +155,8 @@ def test_generated_r_reproduces_an_absorbed_test(ctx, tmp_path):
     if rscript is None:
         pytest.skip("Rscript not found: looked for " + ", ".join(rscript_places()))
     e = _absorbed_entry(ctx)
+    from anora.codegen.r import r_code
+    missing = runlocal.r_missing(str(rscript), tuple(runlocal.r_packages(r_code(ctx, e))))
+    if missing:
+        pytest.skip(f"R package(s) missing: {', '.join(missing)} (not installed for {rscript})")
     _reproduces("r", runlocal.run_r(e, ctx, tmp_path, rscript=rscript), e)
