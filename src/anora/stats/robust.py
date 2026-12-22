@@ -17,6 +17,7 @@ import math
 
 import numpy as np
 
+from anora.stats.absorb import fit_ols_absorbed, leverage, partial_out
 from anora.stats.context import Context
 from anora.stats.dist import pval
 from anora.stats.linalg import EXACT_K, _seqsum
@@ -65,6 +66,12 @@ def refit(ctx: Context, d: dict, keep, pois: bool, cls: bool):
     if n < d["k"] + 2:
         return None
     ixa = np.asarray(ix, dtype=np.intp)
+    if d.get("absorbed"):
+        # The fixed effects absorbed: the named columns and each kept unit's group (a group dropped entirely
+        # simply has no units, as its all-zero dummy is left out below). b and p for the named terms only.
+        G = fit_ols_absorbed([_f64(c)[ixa] for c in d["X"]], _f64(d["y"])[ixa], n, np.asarray(d["fe"])[ixa],
+                             np.asarray(d["cl"])[ixa] if d.get("cl") is not None else None)
+        return _refit_result(ctx, d, G, n, cls)
     n_named = len(d["X"]) - d["nFe"]  # X columns: [const, x, c] then nFe fixed-effect dummies
     X = []
     for j, c in enumerate(d["X"]):
@@ -78,6 +85,11 @@ def refit(ctx: Context, d: dict, keep, pois: bool, cls: bool):
     if pois and not bool(np.any(y > 0)):
         return None
     G = fit_poisson(X, y, off, n, cl) if pois else fit_ols(X, y, n, cl)
+    return _refit_result(ctx, d, G, n, cls, pois)
+
+
+def _refit_result(ctx: Context, d: dict, G: dict, n: int, cls: bool, pois: bool = False):
+    """refit's {"n", "b", "p"} from the fit G of the kept units, or None when it failed."""
     if "error" in G or (G["G"] is not None and G["G"] < 2):
         return None
     df = math.inf if pois else G["dfP"]  # Poisson tests are z-tests (normal reference)
@@ -192,10 +204,12 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
     # Leverage h_i = x_i' G x_i, each unit's sums in the JavaScript's order (b inner, a outer).
     X = [_f64(c)[:n] for c in d["X"]]
     h = np.zeros(n)
-    if k > EXACT_K:                                             # numpy's order above the viewer's sizes
+    if F.get("absorbed"):                                       # fixed effects absorbed: 1/n_g + x~' S x~
+        h = leverage(F["absorbed"])
+    elif k > EXACT_K:                                           # numpy's order above the viewer's sizes
         Xa = np.array(X)
         h = np.einsum("ij,ij->j", np.asarray(G) @ Xa, Xa)
-    for a in range(k if k <= EXACT_K else 0):
+    for a in range(k if k <= EXACT_K and not F.get("absorbed") else 0):
         r = np.zeros(n)
         for b in range(k):
             r = r + G[a][b] * X[b]
@@ -206,10 +220,14 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
     e2l = (resid**2).tolist()
     sc = 1.0 if pois else s2  # Poisson resid are Pearson residuals, already scaled (dispersion 1)
     hmax, ih, dmax, id_ = -1.0, -1, -1.0, -1
+    # Absorbed, a unit alone in its group has h = 1 and e = 0 exactly: its dummy fits it and dropping it changes no
+    # coefficient, so D is 0 (the dummy fit gets h = 1 - 1e-16 and e of 1e-16, so D about 0 too, by rounding).
+    alone = F.get("absorbed") is not None
     for i in range(n):
         hi = hl[i]
         # Cook's D = e_i^2 h_i / (k s^2 (1 - h_i)^2); a unit with h_i = 1 is fitted exactly, D infinite.
-        D = _div(e2l[i] * hi, k * sc * (1 - hi) ** 2) if hi < 1 else math.inf
+        D = (_div(e2l[i] * hi, k * sc * (1 - hi) ** 2) if hi < 1 else
+             0.0 if alone and e2l[i] == 0 else math.inf)
         if hi > hmax:
             hmax, ih = hi, i
         if D > dmax:
@@ -292,16 +310,26 @@ def _gauss(rnd, m: int) -> np.ndarray:
     return np.array([sqrt(-2 * log(a or 1e-12)) * cos(tau * c) for a, c in zip(u[0::2], u[1::2])])
 
 
-def _ols_t(X0: list, j: int, y, n: int, cl, cls: bool):
+def _ols_t(X0: list, j: int, y, n: int, cl, cls: bool, ab: dict | None = None):
     """|t| of column j in the OLS of y on X0 with column j replaced, for many replacements: by Frisch-Waugh-Lovell
     the coefficient, the residuals and every sandwich of column j are those of y and x partialled on the other
     columns (factored once), so each draw is one column, not a refit of k (with fixed effects, hundreds).
-    The small-sample factors are fit_ols's, with its k. None for a column the others (nearly) determine."""
-    W = np.column_stack([c[:n] for i, c in enumerate(X0) if i != j])
-    Q, _ = np.linalg.qr(W)
-    yv = _f64(y)[:n]
-    yt = yv - Q @ (Q.T @ yv)
-    k = len(X0)
+    The small-sample factors are fit_ols's, with its k. None for a column the others (nearly) determine.
+    ab: fit_ols_absorbed's "absorbed" when X0 holds only the named columns, the fixed effects absorbed: the
+    other columns are then the group effects and the other regressors (absorb.partial_out)."""
+    if ab is not None:
+        project, yt = partial_out(ab, j, y, n)
+        k = ab["k"]
+    else:
+        W = np.column_stack([c[:n] for i, c in enumerate(X0) if i != j])
+        Q, _ = np.linalg.qr(W)
+
+        def project(x):
+            """x less its projection on the other columns."""
+            return x - Q @ (Q.T @ x)
+
+        yt = project(_f64(y)[:n])
+        k = len(X0)
     codes = None
     if cl is not None:
         _, codes = np.unique(np.asarray(cl[:n]), return_inverse=True)
@@ -310,7 +338,7 @@ def _ols_t(X0: list, j: int, y, n: int, cl, cls: bool):
     def t_of(x):
         """|t| of x's coefficient beside the other columns, or None when x is collinear with them."""
         x = _f64(x)[:n]
-        xt = x - Q @ (Q.T @ x)
+        xt = project(x)
         xx = float(xt @ xt)
         if not xx > 1e-20 * float(x @ x):                     # collinear: fit_ols refuses it
             return None
@@ -426,7 +454,7 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
         t0 = _abs_t(F["beta"][j], V0[j][j])
         hits = 0
         R = 0
-        ols_t = None if pois else _ols_t(X0, j, y, n, cl, cls)
+        ols_t = None if pois else _ols_t(X0, j, y, n, cl, cls, F.get("absorbed"))
         for _ in range(ctx.placebo_r):
             if ols_t is not None:
                 t = ols_t(gen())
@@ -450,7 +478,7 @@ def placebo(ctx: Context, spec: dict, u: str, d: dict, F: dict, pois: bool, cls:
 
     out = []
     for xi in range(len(spec["x"])):
-        j = 1 + xi  # X columns: [const, x..., c..., FE dummies]
+        j = 1 + xi  # X columns: [const, x..., c..., FE dummies] (no dummies when absorbed)
         Ix = moran_i(X0[j])
         # The number of passes (and below, the bandwidth) whose noise I is closest to the variable's.
         passes = 0

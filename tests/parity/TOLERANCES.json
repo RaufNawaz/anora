@@ -5,6 +5,11 @@
   "rel=1e-9",
   "abs_=1e-12"
  ],
+ "test_absorb.py": [
+  "rel=1e-9",
+  "rel=1e-9",
+  "rel=1e-9"
+ ],
  "test_codegen_run.py": [
   "REL=1e-6"
  ],

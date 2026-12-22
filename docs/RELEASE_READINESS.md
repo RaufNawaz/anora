@@ -97,16 +97,47 @@ A stray space when a source has no version. Fixed.
   the code.
 - **The map's first load**: 2.9 MB of JavaScript, almost all MapLibre, deck.gl, React and h3. Anora's
   own code is small, and the code editor (Monaco) already loads only when the Code view opens. Not split.
-- **Tests on many units**. A test with fixed effects for districts takes 12 to 17 s on 20,000
-  hexagons, and its full checks take 70 s. On 160,000 hexagons the regression alone takes 9 s and the
-  test 101 s. Profiled: the placebo check 8 s, Conley errors 3.3 s, Moran's I 3.4 s.
-  The cause is that each fixed effect becomes a dummy column, so the design is 20,000 × 838 and every
-  QR, placebo and check works on it. An attempt to vectorise Conley's loop gained nothing and was
-  reverted.
-- **Recommended, not done**: absorb fixed effects by demeaning, as Stata's `areg`/`reghdfe` do
-  (Frisch-Waugh-Lovell). The coefficients are identical, and the degrees of freedom need care to keep
-  Stata's standard errors. It changes the core estimator, which is pinned to Stata and R to 1e-6, so it
-  should be done with the parity tests run on a machine that has both.
+- **Tests on many units**. Before: a test with fixed effects for districts took 12 to 17 s on 20,000
+  hexagons and its full checks 70 s; on 160,000 hexagons the test took 101 s. Each fixed effect was a
+  dummy column, so the design was 20,000 × 838 and every QR, placebo draw, Conley sum and refit worked
+  on it. (An attempt to vectorise Conley's loop gained nothing and was reverted.)
+- **Done: fixed effects absorbed by demeaning** (`stats/absorb.py`, Frisch-Waugh-Lovell, as Stata's
+  `areg` and `reghdfe` do). It is used for an OLS wider than 200 columns, the point where the fit already
+  leaves the viewer's order of additions. Below that the dummy fit is kept, so every recorded result is
+  reproduced digit for digit. The generated Stata, R and Python code is unchanged: it still writes
+  `i.district`, and the estimates it reproduces are the same.
+
+  | 20,000 hexagons, 700 districts | dummies | absorbed |
+  |---|---|---|
+  | a test | 8.6 s | 1.1 s |
+  | a test with all its checks | 56.8 s | 3.4 s |
+  | 160,000 hexagons, a test | 101 s | 35 s |
+
+  The 35 s left at 160,000 hexagons is the placebo's noise (31 s; `robust._gauss` draws with `math` to
+  keep the viewer's digits) and Conley's pairs (16 s), neither tied to fixed effects.
+
+  **Verified.** Every recorded Pakistan test with fixed effects was forced through the absorbed path and
+  judged against the viewer's recorded results by the parity suite's own rules
+  (`tests/parity/test_absorb.py`): estimates to 1e-9, placebo and permutation counts exactly. That covers
+  coefficients, classical, robust, clustered and Conley errors, the placebo, Moran's I, leverage, Cook's
+  distance, every refit, Wald and R². On a made-up country wide enough to absorb, the absorbed and dummy
+  fits agree to 7e-12 with clustered, classical and robust errors (`tests/unit/test_absorb.py`). Stata and
+  Stata could not be run here; it is not needed for this check: the generated code is unchanged, and the
+  estimates it is compared with agree with the dummy fit's to 1e-11. R was installed here (Ubuntu's r-base, sandwich, lmtest) and every R parity test passed, the 15 recorded Pakistan tests and an absorbed one; CI now runs them too.
+
+  What differs, by design: `kappa` is the condition number of the demeaned regressors (the "close to
+  collinear" note), and a refit returns no coefficients for the dummies, which nothing reads.
+
+- **Found: three places where the dummy fit, and the viewer it copies, is wrong.** These are kept in
+  the dummy path, because the parity suite holds it to the viewer. The absorbed path gets them right,
+  as checked against a direct least-squares fit:
+  1. A unit alone in its group (Islamabad, alone in its province) has leverage 1 and residual 0.
+     Dropping it changes nothing, so its Cook's distance is 0. Rounding gives it 5.1, or infinity, so the
+     card names Islamabad "the most influential" unit of every Pakistan test with province or district
+     fixed effects.
+  2. Of several units with leverage 1, the card names whichever rounding puts highest.
+  3. Dropping the province that holds the base group makes the remaining dummies sum to the intercept,
+     so that refit is refused and the card shows no fit for that province.
 
 ## Audit
 
@@ -145,9 +176,10 @@ finding was reproduced before it was fixed, and each fix has a test that fails w
 ## Open, for a person to decide
 
 - **Code runs while blinded** (9d above): withhold all output, or document the limit.
-- **Fixed effects by demeaning** (above): worth doing before large hexagon studies.
+- **The dummy fit's three errors** (above): fix them in the dummy path too (changing what the viewer
+  recorded), or keep the parity with the viewer and leave them.
 - **Licence**: the repository has none; choose one before a public release.
-- **Stata and R parity** were not run here (neither is installed); run `pytest tests/parity` on the
+- **Stata parity** was not run here (R parity was, and passed); run `pytest -m stata` on the
   laptop before tagging.
 - **Real boundaries** (OCHA, GADM) were not downloaded here (the network allows neither host); the
   network tests (`ANORA_NETWORK=1`) and the Pakistan-based browser checks should be run once before tagging.

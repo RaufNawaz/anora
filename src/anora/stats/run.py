@@ -16,6 +16,7 @@ import numpy as np
 from anora.codegen.jsnum import js_str, to_exponential
 from anora.spatial.conley import conley
 from anora.spatial.moran import moran_of
+from anora.stats.absorb import fit_ols_absorbed
 from anora.stats.context import Context
 from anora.stats.corr import corr_perm
 from anora.stats.design import cj_data, cluster_of, ensure_composite, good_parts, group_ok, term_name
@@ -134,12 +135,18 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
     Returns the viewer's result dict, or {"unit", "error"}. The hidden arrays the viewer attaches as
     a non-enumerable property are under the key "_": idx, resid, fitted, y.
     """
-    d = cj_data(ctx, spec, u)
+    # absorb: a wide OLS with fixed effects is fitted by demeaning, not dummies (anora.stats.absorb).
+    d = cj_data(ctx, spec, u, absorb=True)
     if "error" in d:
         return {"unit": u, "error": d["error"]}
     pois = spec["model"] == "poisson"
     cls = not pois and spec.get("se") == "classical"  # cls: report Vc (classical) rather than Vr (robust)
-    F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"]) if pois else fit_ols(d["X"], d["y"], d["n"], d["cl"])
+    if pois:
+        F = fit_poisson(d["X"], d["y"], d["off"], d["n"], d["cl"])
+    elif d.get("absorbed"):
+        F = fit_ols_absorbed(d["X"], d["y"], d["n"], d["fe"], d["cl"])
+    else:
+        F = fit_ols(d["X"], d["y"], d["n"], d["cl"])
     # One entry per named column of X, in X's order: [const, x..., c...]; FE dummies follow, unnamed.
     tv = (
         [{"key": None, "tf": "none", "role": "const"}]
@@ -187,7 +194,13 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
     C = [cent[int(f)] for f in d["idx"]]
     sc = (np.asarray(d["y"], dtype=np.float64) - F["fitted"]) if pois else F["resid"]
     # The same small-sample factors as Vr without clusters: n/(n-1) for Poisson, n/(n-k) (HC1) for OLS.
-    VK = conley(F["XtXi"], d["X"], sc, C, n, cuts, n / (n - 1) if pois else n / (n - k), ctx.km)
+    fac = n / (n - 1) if pois else n / (n - k)
+    if F.get("absorbed"):
+        # Absorbed: the sandwich on the named terms' influence vectors, with an identity bread (absorb's docstring).
+        A = F["absorbed"]["A"]
+        VK = conley(np.eye(A.shape[1]).tolist(), list(A.T), sc, C, n, cuts, fac, ctx.km)
+    else:
+        VK = conley(F["XtXi"], d["X"], sc, C, n, cuts, fac, ctx.km)
     pl = None if few else placebo(ctx, spec, u, d, F, pois, cls)
 
     terms = []
@@ -277,7 +290,8 @@ def run_spec(ctx: Context, spec: dict, u: str, full: bool) -> dict:
         if G is not None:
             out["dfP"] = df
     # Moran's I of the residuals: OLS passes its design (analytic Cliff-Ord moments), Poisson None (permutations).
-    out["moran"] = moran_of(ctx, spec, u, d["idx"], F["resid"], None if pois else {"cols": d["X"], "XtXi": F["XtXi"]})
+    out["moran"] = moran_of(ctx, spec, u, d["idx"], F["resid"], None if pois else
+                            {"absorbed": F["absorbed"]} if F.get("absorbed") else {"cols": d["X"], "XtXi": F["XtXi"]})
     if few and out["moran"]:
         out["moran"] = {**out["moran"], "z": None, "p": None}
     if full:

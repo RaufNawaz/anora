@@ -77,6 +77,11 @@ why some functions keep the viewer's order of operations, its random numbers (`s
 `robust._gauss` uses `math`, not numpy, to keep its digits) and comments citing its line numbers. The
 parity tests hold them to it, so a faster rewrite must keep their output within `tests/parity/TOLERANCES.json`.
 
+One deliberate exception: an OLS with fixed effects wider than 200 columns is fitted by demeaning
+(`stats/absorb.py`) rather than with dummy columns. `cj_data(..., absorb=True)` leaves the dummies out,
+and the fit, Conley, Moran, placebo and fragility code each take the absorbed form. Its docstring gives
+the algebra, and `tests/parity/test_absorb.py` holds it to the recorded results.
+
 ## The server
 
 - `create_app(path)` (`server/app.py`) builds one FastAPI app per project. Three middlewares wrap it:

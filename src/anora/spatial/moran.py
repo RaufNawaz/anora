@@ -239,10 +239,40 @@ def moran_i(nb, z, zz, s0, p=None) -> float:
     return _moran_padded(_Padded(nb, n), z, zz, n, s0, p)
 
 
+def _hat_traces_absorbed(nb, n: int, ab: dict):
+    """moran_of's traces of products with the hat matrix H, for a fit with its fixed effects absorbed:
+    (tr(MA), tr(HAA'), tr(HA'A), tr(HAA), tr(GP G P'), tr(GP GP)) with G and P as moran_of's.
+
+    H is the projection on the group indicators plus that on the demeaned regressors X~, which is Z G Z' with
+    Z = [each group's indicator / sqrt(its size), X~] and G = blockdiag(I, S): the dummy fit's H, written with
+    columns that are sparse but for X~'s few. So moran_of's k x k traces are computed as sparse products, with
+    no n x G dense matrix (at 160,000 hexagons and 700 districts, 900 MB and minutes of products)."""
+    import scipy.sparse as sp
+    grp, Xt, S = ab["groups"], ab["Xt"], ab["S"]
+    deg = np.array([len(a) for a in nb], dtype=np.float64)
+    rows = np.repeat(np.arange(n), deg.astype(np.intp))
+    cols = np.fromiter((j for a in nb for j in a), dtype=np.intp, count=len(rows))
+    W = sp.csr_matrix((1 / deg[rows], (rows, cols)), shape=(n, n))      # row-standardised, as lag_cols
+    D = sp.csr_matrix((1 / np.sqrt(grp.size[grp.g]), (np.arange(n), grp.g)), shape=(n, grp.G))
+    Z = sp.hstack([D, sp.csr_matrix(Xt)]).tocsr()
+    Gi = sp.block_diag([sp.identity(grp.G), sp.csr_matrix(S)]).tocsr()
+    AZ, AtZ = (W @ Z).tocsr(), (W.T @ Z).tocsr()
+    Pm = (Z.T @ AZ).tocsr()                                               # X'AX
+    GP = (Gi @ Pm).tocsr()
+
+    def tr(P, Q) -> float:
+        """trace(PQ) of two sparse square matrices."""
+        return float(P.multiply(Q.T).sum())
+
+    return (-float(GP.diagonal().sum()), tr(Gi, AtZ.T @ AtZ), tr(Gi, AZ.T @ AZ), tr(Gi, AtZ.T @ AZ),
+            tr(GP, Gi @ Pm.T), tr(GP, GP))
+
+
 def moran_of(ctx, spec, u, idx, e, X):
     """Moran's I of the residuals e on the units idx, with its expectation, variance, z and p.
 
-    X = {"cols": regressor columns, "XtXi": (X'X)^-1} gives the analytic Cliff-Ord moments (OLS);
+    X = {"cols": regressor columns, "XtXi": (X'X)^-1} gives the analytic Cliff-Ord moments (OLS), as does
+    X = {"absorbed": fit_ols_absorbed's "absorbed"} for an OLS with its fixed effects absorbed;
     X = None gives the permutation distribution of spec["mperms"] shuffles seeded spec["seed"] + 1
     (Poisson). Returns None when no unit has a neighbour.
     """
@@ -261,7 +291,10 @@ def moran_of(ctx, spec, u, idx, e, X):
     P = _Padded(nb, n)
     I0 = _moran_padded(P, z, zz, n, S0)
 
-    if X is not None and X.get("XtXi") is not None:  # JS `X && X.XtXi`: any array is truthy
+    if X is not None and X.get("absorbed") is not None:  # fixed effects absorbed (anora.stats.absorb)
+        k = X["absorbed"]["k"]
+        trMA, trHAAt, trHAtA, trHAA, GPGPt, GPGP = _hat_traces_absorbed(nb, n, X["absorbed"])
+    elif X is not None and X.get("XtXi") is not None:  # JS `X && X.XtXi`: any array is truthy
         cols = [np.asarray(c, dtype=np.float64)[:n] for c in X["cols"]]
         k = len(cols)
         G = X["XtXi"]
@@ -274,6 +307,14 @@ def moran_of(ctx, spec, u, idx, e, X):
             tr = tr + r[a]
         # tr(MA) = tr(A) - tr(HA) = -tr((X'X)^-1 X'AX): A has a zero diagonal (no unit neighbours itself).
         trMA = -tr
+        # Each trace of a product with H = X G X' is reduced to a k x k trace via tr(XGX'Q) = tr(G X'QX).
+        trHAAt = _tr_prod(G, _cross(AtX, AtX))
+        trHAtA = _tr_prod(G, _cross(AX, AX))
+        trHAA = _tr_prod(G, _cross(AtX, AX))
+        Pt = [[r[b] for r in Pm] for b in range(len(Pm[0]))]
+        GPGPt = _tr_prod(GP, mm(G, Pt))
+        GPGP = _tr_prod(GP, GP)
+    if X is not None and (X.get("absorbed") is not None or X.get("XtXi") is not None):
         sets = [set(a) for a in nb]
         trAAt = 0.0
         trAA = 0.0
@@ -286,13 +327,6 @@ def moran_of(ctx, spec, u, idx, e, X):
             for j in a:
                 if i in sets[j]:
                     trAA += 1 / (len(a) * len(nb[j]))
-        # Each trace of a product with H = X G X' is reduced to a k x k trace via tr(XGX'Q) = tr(G X'QX).
-        trHAAt = _tr_prod(G, _cross(AtX, AtX))
-        trHAtA = _tr_prod(G, _cross(AX, AX))
-        trHAA = _tr_prod(G, _cross(AtX, AX))
-        Pt = [[r[b] for r in Pm] for b in range(len(Pm[0]))]
-        GPGPt = _tr_prod(GP, mm(G, Pt))
-        GPGP = _tr_prod(GP, GP)
         # Expanding M = I - H: tr(MAMA') and tr(MAMA), using tr(HA'HA) etc. computed above.
         trMAMAt = trAAt - trHAAt - trHAtA + GPGPt
         trMAMA = trAA - 2 * trHAA + GPGP

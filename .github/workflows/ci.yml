@@ -45,6 +45,13 @@ jobs:
           cache-dependency-glob: pyproject.toml
       - run: uv venv
       - run: uv pip install -e ".[geo,server,dev]"
+      # R and the two packages the generated R code loads, from Ubuntu's archive, so the R parity tests run
+      # (they skip without Rscript). Stata cannot be installed here: run `pytest -m stata` on a licensed machine.
+      - name: R for the parity tests
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends r-base-core r-cran-sandwich r-cran-lmtest
       - name: pytest
         run: uv run --no-sync python -m pytest -q -n auto -p no:cacheprovider ${{ matrix.suite }}
         env:

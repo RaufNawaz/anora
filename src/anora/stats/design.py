@@ -12,6 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import numpy as np
 
+from anora.stats.absorb import absorbs
 from anora.stats.context import Context, Variable
 from anora.stats.corr import pct_ranks
 
@@ -147,11 +148,16 @@ def codes(ids) -> dict:
     return {"g": np.array([at[v] for v in ids], dtype=np.int32), "G": len(lv), "levels": lv}
 
 
-def cj_data(ctx: Context, spec: dict, u: str) -> dict:
+def cj_data(ctx: Context, spec: dict, u: str, absorb: bool = False) -> dict:
     """The sample and design matrix of a test (the viewer's cjData, without `fs`).
 
     Returns idx, n, k, y, X (a list of columns, the intercept first, then x, c and the fixed-effect
     dummies), off, nMiss, nBad, distinct, nFe, nFeG, nZeroFe, cl; or {"error": message}.
+
+    With absorb, a design that anora.stats.absorb.absorbs (OLS wider than ABSORB_K columns) leaves the dummies
+    out: X is [const, x..., c...], and two keys are added, absorbed (True) and fe (each unit's group code, 0 the
+    base); k still counts the dummies (the degrees of freedom are the dummy fit's). Only run_spec asks for it;
+    every other caller gets the dummies.
     """
     if _truthy(spec.get("composite")):
         ensure_composite(ctx, spec["composite"], u)
@@ -263,8 +269,9 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
         X.append(a)
     # vars_ starts with y, so X was [const, y, x..., c...]; take y out. X columns: [const, x, c, FE dummies].
     y = X.pop(1)
-    # Fixed effects as dummies after every named regressor, the lowest group the base.
-    if FE:
+    # Fixed effects as dummies after every named regressor, the lowest group the base; none when absorbed.
+    absorbed = absorb and absorbs(pois, n_fe, k)
+    if FE and not absorbed:
         for g in range(1, FE["G"]):
             X.append((FE["g"] == g).astype(np.float64))
     if pois and not bool(np.any(y > 0)):
@@ -296,4 +303,6 @@ def cj_data(ctx: Context, spec: dict, u: str) -> dict:
         "nFeG": FE["G"] if FE else 0,
         "nZeroFe": n_zero_fe,
         "cl": CL["g"] if CL else None,
+        # Only when absorbed, so the keys are otherwise the viewer's cjData's (tests/parity/test_design.py).
+        **({"fe": FE["g"], "absorbed": True} if absorbed else {}),
     }
