@@ -125,6 +125,9 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
         working-directory: tools/goldens
+      - name: the map's own modules (verify.cjs reads h3-js from web/node_modules)
+        run: npm ci
+        working-directory: web
       - name: serve it
         run: |
           anora open --project "$RUNNER_TEMP/testland/project" --port 8761 --no-browser > "$RUNNER_TEMP/server.log" 2>&1 &
@@ -133,7 +136,7 @@ jobs:
       - name: the map's own checks (levels, hexagons, cards, find, keyboard, both themes and sizes)
         run: node web/scripts/verify.cjs http://127.0.0.1:8761/ "$RUNNER_TEMP/shots" testland offline
         env:
-          NODE_PATH: ${{ github.workspace }}/tools/goldens/node_modules
+          NODE_PATH: ${{ github.workspace }}/tools/goldens/node_modules:${{ github.workspace }}/web/node_modules
           VERIFY_SOFTWARE_GL: "1"
       - name: a whole study in the browser
         run: node web/scripts/verify_workflow.cjs http://127.0.0.1:8761/ "$RUNNER_TEMP/shots" schools lights

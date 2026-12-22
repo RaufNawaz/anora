@@ -68,6 +68,13 @@ A stray space when a source has no version. Fixed.
 
 ## Open, for a person to decide
 
+- **One standard error drifts on Windows (found by the new CI).** `test_mixed.py::test_mepoisson_matches_stata[bigsd-laplace]`
+  passes on Linux and fails on GitHub's Windows runner: the constant's standard error is 0.45391 there against
+  Stata's 0.45410 (0.043%; the test allows 0.01%). The case is the badly scaled one (variables on 1e4 and 1e-3)
+  that the test notes Stata itself barely converges on. Cause: `fit_mepoisson` takes the standard errors from a
+  central-difference Hessian with step 1e-4 (`_grad_hess`), which multiplies the log likelihood's rounding,
+  different per platform, by about 1e8. A Richardson-extrapolated or analytic Hessian would remove it. The test
+  was left as it is, so Windows CI stays red until this is decided.
 - **Licence**: the repository has none; choose one before a public release.
 - **Stata and R parity** were not run here (neither is installed); run `pytest tests/parity` on the
   laptop before tagging.
