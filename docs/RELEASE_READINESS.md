@@ -110,6 +110,31 @@ A stray space when a source has no version. Fixed.
 
 ## Audit
 
+A security review of the server and the code paths behind it, made against a blinded project. Each
+finding was reproduced before it was fixed, and each fix has a test that fails without it.
+
+- **9a. Blinding bypassed by a UTF-16 body (high, fixed).** The blinding check read a posted test as
+  UTF-8 and let through a body it could not read; the route's JSON parser reads UTF-16, so a test on the
+  blinded outcome ran and was logged. While blinded, a body the check cannot read is now refused.
+- **9b. The replication package ignored blinding (high, fixed).** `POST /api/export` and `anora export`
+  wrote the blinded outcome's values and each test's code with its data. Both now refuse until the plan
+  is sealed.
+- **9c. Unit ids could become code in the generated R and Stata (medium, fixed).** An id holding a quote
+  and a line break, from a boundary file, could end the string it is written in. The frame build now
+  refuses ids with a quote, backslash, comma, `$`, `` ` `` or control character, and the generators
+  refuse them in frames built before. Python was safe (it writes ids with `repr`).
+- **9d. A code run can show blinded values when its file never names the variable (medium, open, for a
+  person to decide).** A run's output is withheld when the file names a blinded variable; a script
+  that reaches the layer some other way (a glob over `build/layers/`) prints it. A user's own code can read
+  anything on the disk, so this cannot be closed by a better name check; the choice is to withhold every
+  run's output while an outcome is blinded (the Code view then shows no output before the seal), or to keep
+  the check and say plainly that blinding binds the page and the generated code, not code the user writes.
+- **Sound**: the host and origin guards (DNS rebinding, cross-site writes), path handling in the
+  workbench (`..`, absolute paths, symlinks, other spellings of a name), uploads, export names, zip
+  extraction in `anora verify`, and every subprocess (argument lists, never a shell).
+- **Low**: the AI's import tools take any path on the computer once that session grant is given; a
+  shapefile zip is opened without a size cap (only the user can upload one).
+
 - **Dead code**: vulture finds only route functions, which FastAPI calls by decorator.
   `stata_request` and `stata_data_csv` in `codegen/data.py` are used only by the parity tests (the
   viewer's old protocol) and are kept for them.
@@ -119,6 +144,7 @@ A stray space when a source has no version. Fixed.
 
 ## Open, for a person to decide
 
+- **Code runs while blinded** (9d above): withhold all output, or document the limit.
 - **Fixed effects by demeaning** (above): worth doing before large hexagon studies.
 - **Licence**: the repository has none; choose one before a public release.
 - **Stata and R parity** were not run here (neither is installed); run `pytest tests/parity` on the

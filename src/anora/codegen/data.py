@@ -21,6 +21,11 @@ SIGNL = {"+": "positive", "-": "negative", "0": "no prediction"}
 # C0 and C1 control characters, DEL, and the literal U+2028 / U+2029 line and paragraph separators.
 _ONE_LINE = re.compile("[\u0000-\u001f\u007f-\u009f  ]+")
 
+# A character a unit id may not hold. Ids are written inside quoted strings of generated Stata and R code and
+# of CSV files, so a quote, backslash, comma, Stata macro character ($, `) or control character (a newline)
+# could end the string and turn the rest of the id into code. Real codes (PK0101, PAK.1.2_1) hold none.
+UNSAFE_ID = re.compile(r'["\\,$`\x00-\x1f\x7f-\x9f\u2028\u2029]')
+
 
 def one_line(t) -> str:
     """A statement goes into a comment line, so nothing in it may start a new line."""
@@ -100,6 +105,11 @@ def test_data(ctx: Context, e: dict) -> dict:
     for i, fid in enumerate(t.ids):
         row = [str(fid)]
         row.extend((gid[g][i] or None) for g in groups)  # an empty group id is missing too
+        # The frame build refuses such ids; a frame built before it did is refused here, failing closed.
+        bad = next((v for v in row if v is not None and UNSAFE_ID.search(v)), None)
+        if bad is not None:
+            raise ValueError(f"the unit id {bad!r} holds a quote, backslash, comma, $, ` or a line break, which "
+                             "generated code cannot carry safely; rebuild the frame with ids without them")
         row.extend(_num(None if c is None else c[i]) for c in cols)
         rows.append(row)
     return {"keys": keys, "groups": groups, "used": used, "rows": rows}

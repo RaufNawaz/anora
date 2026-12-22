@@ -77,3 +77,13 @@ def test_r(ctx, name, tmp_path):
     if missing:
         pytest.skip(f"R package(s) missing: {', '.join(missing)} (not installed for {rscript})")
     _check("R", runlocal.run_r(e, ctx, tmp_path, rscript=rscript), e)
+
+
+def test_an_unsafe_id_in_an_older_frame_is_refused(ctx, monkeypatch):
+    # A frame built before the build refused such ids: the generators refuse it, so no id becomes code.
+    e = _entry(ctx, "ols_fe_cluster")
+    t = ctx.tables[e["spec"]["unit"]]
+    monkeypatch.setattr(t, "ids", ['D00"); cat("INJECTED"); x <- ("', *list(t.ids)[1:]])
+    for gen in (r_code, stata_code):
+        with pytest.raises(ValueError, match="generated code cannot carry"):
+            gen(ctx, e)

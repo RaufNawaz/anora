@@ -769,7 +769,11 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
             raise HTTPException(404, detail=f"no code in {lang!r}; the languages are stata, r and python")
         e, ctx = runnable(id_)
         headers = {"Content-Disposition": f'attachment; filename="anora_test_{e["id"]}.{CODE_SUFFIX[lang]}"'}             if download else {}
-        return Response(gen(ctx, e), media_type="text/plain; charset=utf-8", headers=headers)
+        try:
+            text = gen(ctx, e)
+        except ValueError as err:                 # e.g. a unit id the code cannot carry (codegen.data.UNSAFE_ID)
+            raise HTTPException(422, detail=str(err)) from None
+        return Response(text, media_type="text/plain; charset=utf-8", headers=headers)
 
     @app.get("/api/tools")
     def tools():

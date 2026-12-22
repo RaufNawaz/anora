@@ -544,3 +544,13 @@ def test_grid_mapping_names_levels_not_numbers():
     r = check_grid_mapping(g)
     assert r["result"] == "FAIL"
     assert "1 hexagon with no district, e.g. " in r["measured"]
+
+
+@pytest.mark.parametrize("bad", ['D1"); system("x"); ("', "D1\nend", "D1,2", "D1$x"])
+def test_an_id_generated_code_cannot_carry_is_refused(bad):
+    # Ids go inside quoted strings of the generated Stata and R code: one that could end the string is refused.
+    bs = boundary_set()
+    units = bs.levels[2].units
+    units.loc[units.index[0], "unit_id"] = bad
+    with pytest.raises(ValueError, match="generated code cannot carry"):
+        build_frame(bs, h3_res=TEST_RES)

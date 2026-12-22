@@ -23,6 +23,8 @@ import numpy as np
 import pandas as pd
 import shapely
 
+from anora.codegen.data import UNSAFE_ID
+
 from .grid import DEFAULT_CELL_CAP, build_grid, cell_centres, default_resolution
 from .model import UNIT_COLUMNS, BoundarySet, Frame
 from .neighbours import contiguity
@@ -46,6 +48,12 @@ def _validate_shape(boundaries: BoundarySet) -> None:
         if lv.units.crs is None or not lv.units.crs.equals("EPSG:4326"):
             raise ValueError(f"{boundaries.country} level {lv.level}: CRS must be EPSG:4326, "
                              f"got {lv.units.crs}")
+        for c in ("unit_id", "parent_id"):
+            bad = [str(v) for v in lv.units[c] if not pd.isna(v) and UNSAFE_ID.search(str(v))]
+            if bad:
+                raise ValueError(f"{boundaries.country} level {lv.level}: {len(bad)} {c} value(s) hold a quote, "
+                                 f"backslash, comma, $, ` or a line break (e.g. {bad[0]!r}), which generated code "
+                                 "cannot carry safely; use a code column without them as the id")
 
 
 def _str_or_none(s: pd.Series) -> pd.Series:

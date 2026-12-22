@@ -133,6 +133,11 @@ def test_server_blinding_and_plan_routes(root, tmp_path):
         assert r.json()["state"]["blinded"] == ["welfare"]
         r = c.post("/api/conjectures", headers=W, json=sp.spec(se="classical"))
         assert r.status_code == 403 and "blinding" in r.json()["detail"]
+        utf16 = json.dumps(sp.spec(se="classical")).encode("utf-16")         # the route would read it: refused
+        r = c.post("/api/conjectures", headers={**W, "content-type": "application/json"}, content=utf16)
+        assert r.status_code == 403 and "UTF-8 JSON" in r.json()["detail"]
+        r = c.post("/api/export", headers=W)                                # a package holds the outcome's values
+        assert r.status_code == 400 and "blinded" in r.json()["detail"]
         big = {"specs": [sp.spec(se="classical")], "pad": "x" * 1_100_000}        # too large to read: refused
         r = c.post("/api/analyses/rerun", headers=W, json=big)
         assert r.status_code == 403 and "cannot be checked" in r.json()["detail"]

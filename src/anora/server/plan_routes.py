@@ -156,13 +156,19 @@ class Blind:
             try:
                 body = json.loads(b"".join(m.get("body", b"") for m in chunks).decode("utf-8-sig"))
             except (UnicodeDecodeError, json.JSONDecodeError):
-                body = None              # the route says what is wrong with it
-        unread = posted and not chunks           # too large (or no length) to read: cannot be checked
+                body = None              # unblinded, the route says what is wrong with it
+        # A body this check cannot read must not reach the route while blinded: fail closed. Too large (or no
+        # length) is one case; another is a body that is not UTF-8 JSON here but that the route would still read
+        # (json.loads takes UTF-16 and UTF-32 bytes too), which would otherwise pass unchecked.
+        unread = posted and not chunks
+        unparsed = posted and bool(chunks) and not isinstance(body, dict | list)
         try:
             query = dict(parse_qsl(scope.get("query_string", b"").decode("latin-1")))
-            if unread and await run_in_threadpool(lambda: bool(pr.state(self.root)["blinded"])):
+            if (unread or unparsed) and await run_in_threadpool(lambda: bool(pr.state(self.root)["blinded"])):
                 why = (f"outcome blinding is on until the plan is sealed, and a body over {BLIND_LIMIT:,} bytes "
-                       "cannot be checked for a planned outcome; send fewer specifications at a time")
+                       "cannot be checked for a planned outcome; send fewer specifications at a time" if unread else
+                       "outcome blinding is on until the plan is sealed, and this body could not be read as UTF-8 "
+                       "JSON to check it for a planned outcome; send it as UTF-8 JSON")
             else:
                 # why() reads plan.toml and the log: blocking file reads, kept off the event loop.
                 why = await run_in_threadpool(self.why, scope["method"], parts, body, query)

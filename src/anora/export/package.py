@@ -750,8 +750,14 @@ def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False
     with make_zip, out_dir + ".zip" beside it holding the folder. Returns out_dir.
 
     include: which of "data", "code", "results" to write (the README always). Raises ExportError
-    when there is no built frame, the project's data cannot be read, or out_dir is not empty."""
+    when there is no built frame, the project's data cannot be read, out_dir is not empty, or the plan blinds
+    an outcome (a package holds every layer's values and each test's code with its data inline)."""
     pl = _plan or plan(project_dir, include)
+    # Blinding holds on every path: the CLI's `anora export` and the server's POST /api/export both come here.
+    blinded = prereg.state(pl.p.folder)["blinded"]
+    if blinded:
+        raise ExportError(f"{', '.join(blinded)} is blinded by the plan until it is sealed, and a package holds its "
+                          "values; seal the plan (`anora plan seal`) before exporting")
     out = Path(out_dir)
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ExportError(f"{out} exists and is not an empty folder; nothing was written")
