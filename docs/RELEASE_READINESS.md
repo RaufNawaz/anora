@@ -55,6 +55,12 @@ most unmatched keys are the level's unit codes, a line says to add the file agai
 ### 7. Semicolon- or tab-separated CSV gave a confusing error (low)
 **Fix:** refused saying it is separated by semicolons (or tabs) and how to save it from Excel.
 
+### 8b. A fresh install could not run its own Python replication code (high, found by the new CI)
+The generated Python scripts import statsmodels, which only the dev extra installed; on a fresh
+`pip install "anora-workbench[all]"`, `anora run --lang python` and `anora verify` failed with a traceback.
+**Fix:** a `replicate` extra (statsmodels, pandas) in `[all]`; a missing module is now reported as what to
+install (`pip install X`, or `pipx inject anora-workbench X`).
+
 ### 8. Credit line read "local files , not for redistribution" (cosmetic)
 A stray space when a source has no version. Fixed.
 
@@ -73,8 +79,9 @@ A stray space when a source has no version. Fixed.
   Stata's 0.45410 (0.043%; the test allows 0.01%). The case is the badly scaled one (variables on 1e4 and 1e-3)
   that the test notes Stata itself barely converges on. Cause: `fit_mepoisson` takes the standard errors from a
   central-difference Hessian with step 1e-4 (`_grad_hess`), which multiplies the log likelihood's rounding,
-  different per platform, by about 1e8. A Richardson-extrapolated or analytic Hessian would remove it. The test
-  was left as it is, so Windows CI stays red until this is decided.
+  different per platform, by about 1e8. A Richardson-extrapolated or analytic Hessian would remove it. It is
+  flaky rather than constant: the next Windows run passed. The test was left as it is (not loosened or
+  skipped), so a Windows CI run can fail on it until this is decided.
 - **Licence**: the repository has none; choose one before a public release.
 - **Stata and R parity** were not run here (neither is installed); run `pytest tests/parity` on the
   laptop before tagging.

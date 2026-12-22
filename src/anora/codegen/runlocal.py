@@ -221,6 +221,11 @@ def _run(args: list[str], cwd: Path, timeout: float, lang: str) -> str:
         raise RunError(f"{lang} did not finish within {timeout:g} s; stopped it") from None
     text = out.decode("utf-8", "replace")
     if proc.returncode != 0:
+        missing = re.search(r"ModuleNotFoundError: No module named '([\w.]+)'", text)
+        if missing:      # the generated script's imports: say what to install, not only that it failed
+            mod = missing[1].split(".")[0]
+            raise RunError(f"{lang}: the module {mod} is not installed for {args[0]}; install it with "
+                           f"`pip install {mod}` (with pipx: `pipx inject anora-workbench {mod}`)", _tail(text))
         raise RunError(f"{lang}: exit code {proc.returncode}", _tail(text))
     return text
 
