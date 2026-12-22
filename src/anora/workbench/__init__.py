@@ -95,13 +95,15 @@ def state(project_dir) -> dict:
     from anora.analysis.jobs import ContextCache
     root = Path(project_dir)
     lang = language(root)
+    problem = None
     try:
         ctx, _ = ContextCache(root).get()
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
         ctx = None
+        problem = f"the project's data could not be read: {e}" if (root / "build" / "frame").is_dir() else None
     units = []
     for u in ctx.units if ctx is not None else []:
         main = main_path(u, lang) if lang in LANGS else None
         units.append({"key": u, "name": ctx.unit1.get(u, u), "plural": ctx.unitn.get(u, u), "main": main,
                       "main_exists": main is not None and (root / main).is_file()})
-    return {"language": lang, "available": available(), "ext": EXT.get(lang), "units": units}
+    return {"language": lang, "available": available(), "ext": EXT.get(lang), "units": units, "problem": problem}

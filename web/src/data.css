@@ -287,7 +287,9 @@
 
 @media (max-width: 719px) {
   /* One row with the data picker; the buttons keep their words for a screen reader. */
-  .data-pick:has(+ .map-tools) { flex: 1 1 0; }
+  /* A floor, so at 320 px (a 1280 px window at 400 %) the map tools wrap below instead of the
+     select spilling past the window. */
+  .data-pick:has(+ .map-tools) { flex: 1 1 0; min-width: min(150px, 100%); }
   .map-tool { min-height: 44px; width: 44px; padding: 0; }
   .map-tool-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .legend-multi h2 { overflow-wrap: normal; }

@@ -55,7 +55,7 @@ function boundaryCredit(project: Project, provider: string): string {
   const b = project.boundaries;
   const terms = !b ? "" : !b.redistributable ? ", not for redistribution"
     : `, ${b.licence.match(/\(([^()]+)\)\s*$/)?.[1] ?? b.licence}`;
-  return `Boundaries: ${provider} ${project.version}${terms}`;
+  return `Boundaries: ${[provider, project.version].filter(Boolean).join(" ")}${terms}`;
 }
 
 const PROVIDER_LABEL: Record<string, string> = { gadm: "GADM", ocha: "OCHA COD-AB", local: "local files" };
@@ -1364,7 +1364,7 @@ export default function App() {
   // facts open the checks panel instead. ("H3 resolution 7" is kept on one line.)
   const facts = [
     project.country,
-    `Boundaries: ${provider} ${project.version}`,
+    `Boundaries: ${provider} ${project.version}`.trim(),
     `Hexagons: H3 resolution ${project.grid.h3_res}`,
     ...(studyArea ? [studyArea] : []),
   ];

@@ -156,6 +156,31 @@ def checks_path(project: proj.Project, key: str) -> Path:
     return project.checks_path.parent / f"{key}.csv"
 
 
+def name_clash_check(project: proj.Project, key: str, names) -> dict:
+    """FAIL when a variable this dataset would write is already a variable of another dataset's layer:
+    the analysis joins every layer by column name, so two layers holding `pop` would leave the project's
+    data unreadable. A column called "value" is named after its dataset, as the analysis names it."""
+    import pyarrow.parquet as pq
+    mine = {key if n == "value" else str(n) for n in names}
+    clash = []
+    folder = layer_path(project, key).parent
+    for other in sorted(folder.glob("*.parquet")) if folder.is_dir() else []:
+        if other.stem == key:
+            continue
+        try:
+            cols = pq.read_schema(other).names
+        except (OSError, ValueError):  # an unreadable layer is the analysis's to report, not this import's
+            cols = []
+        for c in cols:
+            name = other.stem if c == "value" else c
+            if c != "unit_id" and name in mine:
+                clash.append(f"{name} (in {other.stem})")
+    return _row("variable_names", f"{_n(len(clash), 'variable')} already held by another dataset"
+                + (f": {_listed(clash)}" if clash else ""),
+                "every variable name is used once in the project; choose other columns with --columns, "
+                "or rename the column in the file", FAIL if clash else PASS, "; ".join(clash))
+
+
 def layer_path(project: proj.Project, key: str) -> Path:
     """build/layers/<key>.parquet (rebuilt, never tracked)."""
     return project.layers_dir / f"{key}.parquet"
@@ -362,6 +387,7 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
     checks.append(_row("coverage", f"{len(on_unit):,} of {_n(len(lu.names), level_name)} have a row",
                        "units without a row have no value (shown as no data)", PASS))
 
+    checks.append(name_clash_check(project, r.key, r.column_names))
     lp = layer_path(project, r.key)
     out = None
     if not any_failed(checks):

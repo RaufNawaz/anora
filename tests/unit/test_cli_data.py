@@ -119,3 +119,33 @@ def test_bad_verdicts_and_arguments_exit_2(folder, capsys, tmp_path):
 def test_data_list_without_datasets(folder, capsys):
     code, out, _ = run(capsys, "data", "list", "--project", str(folder))
     assert code == 0 and "No datasets yet" in out
+
+
+def _all_matched_csv(path, col="pop"):
+    rows = [("West Lower", 10), ("West Upper", 20), ("East Lower", 30), ("East Upper", 40), ("Island", 5)]
+    path.write_text(f"district,{col}\n" + "".join(f"{k},{v}\n" for k, v in rows), encoding="utf-8", newline="\n")
+    return path
+
+
+def test_level_is_taken_by_name_or_plural(folder, capsys, tmp_path):
+    for i, level in enumerate(("district", "Districts")):
+        code, out, err = run(capsys, "data", "add", str(_all_matched_csv(tmp_path / f"a{i}.csv", f"v{i}")),
+                             "--project", str(folder), "--level", level, "--key", "district", "--by", "name")
+        assert code == 0, out + err
+        assert (folder / "build" / "layers" / f"a{i}.parquet").is_file()
+    code, out, err = run(capsys, "data", "add", str(tmp_path / "a0.csv"), "--project", str(folder),
+                         "--level", "tehsil", "--key", "district")
+    assert code == 2 and "not a level of this project" in err and "2 district" in err
+
+
+def test_a_variable_name_held_by_another_dataset_fails_the_import(folder, capsys, tmp_path):
+    first = _all_matched_csv(tmp_path / "first.csv")
+    assert add(capsys, folder, first)[0] == 0
+    code, out, err = add(capsys, folder, _all_matched_csv(tmp_path / "second.csv"))
+    assert code == 1, out + err
+    assert "FAIL: variable_names." in out
+    checks = pd.read_csv(folder / "checks" / "second.csv").set_index("check")
+    assert checks.loc["variable_names", "result"] == "FAIL" and "pop (in first)" in checks.loc["variable_names", "detail"]
+    assert not (folder / "build" / "layers" / "second.parquet").exists()
+    # The same dataset added again is not a clash with itself.
+    assert add(capsys, folder, first)[0] == 0

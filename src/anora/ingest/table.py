@@ -135,6 +135,11 @@ def read_table(path, fmt: str | None = None, name: str | None = None, sheet: str
         if not header:
             raise IngestError(f"{name} is empty: no header row")
         names = [h.strip() for h in header]
+        for sep, what in ((";", "semicolons"), ("\t", "tabs")):
+            if len(names) == 1 and sep in header[0]:
+                raise IngestError(f"{name} is separated by {what}, not commas (its header reads as one column, "
+                                  f"{header[0][:60]!r}); save it as a comma-separated CSV (in Excel: 'CSV UTF-8 "
+                                  "(Comma delimited)') and add it again")
         _check_names(names, name)
         # A row longer than the header: pandas would make the first column the index and shift every value one
         # column left. Empty extra fields (a trailing comma) are dropped; a value in one is refused.

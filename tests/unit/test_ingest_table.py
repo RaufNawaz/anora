@@ -102,3 +102,11 @@ def test_a_trailing_comma_on_the_rows_shifts_nothing(tmp_path):
     assert list(df["id"]) == ["007", "008"] and list(df["val"]) == ["5", "6"]
     with pytest.raises(IngestError, match="row 2 has 3 fields, the header 2"):
         read_table(write(tmp_path / "u.csv", b"id,val\n007,5,9\n"))
+
+
+@pytest.mark.parametrize("sep,word", [(";", "semicolons"), ("\t", "tabs")])
+def test_a_csv_separated_otherwise_is_refused_saying_so(tmp_path, sep, word):
+    p = tmp_path / "x.csv"
+    p.write_text(f"district{sep}pop\nA{sep}1,5\n", encoding="utf-8")
+    with pytest.raises(IngestError, match=f"separated by {word}, not commas"):
+        read_table(p)

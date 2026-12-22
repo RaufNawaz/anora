@@ -27,7 +27,7 @@ from anora import project as proj
 from anora.frame.checks import FAIL, PASS, WARN, _listed, _n, _row, any_failed, write_checks
 from anora.frame.io import FILES, META_FILE
 from anora.frame.projection import repaired
-from anora.ingest.recipe import ImportResult, Recipe, checks_path, layer_path
+from anora.ingest.recipe import ImportResult, Recipe, checks_path, layer_path, name_clash_check
 
 HEX = "hex"
 # Two levels' values for one shared id agree when within this relative difference: the same
@@ -156,6 +156,7 @@ def finish(project: proj.Project, r: Recipe, checks: list[dict],
                        + (f": {_listed(clash)}" if clash else ""),
                        "an id two levels share is written once, so both levels must give it one value",
                        FAIL if clash else PASS, "; ".join(clash)))
+    checks.append(name_clash_check(project, r.key, r.column_names))
     lp = layer_path(project, r.key)
     if any_failed(checks):
         lp.unlink(missing_ok=True)

@@ -289,7 +289,9 @@ def cmd_new(args) -> int:
             lv.name = nm
         provider = LocalProvider(levels, add_country_level=args.add_country_level,
                                  country_name=args.country_name or "", licence=args.licence or "",
-                                 publisher=args.publisher or "")
+                                 publisher=args.publisher or "",
+                                 redistributable=bool(getattr(args, "redistributable", False))
+                                 or _open_licence(args.licence or ""))
         d = provider.describe(country)
         say(f"Boundary sources for {country}:")
         for line in _describe_line("local", d):
@@ -686,7 +688,7 @@ def cmd_data_add(args) -> int:
                                        intensive=_names(args.intensive), polygons=args.polygons, layer=args.layer,
                                        sheet=args.sheet)
     else:
-        res = rc.add_dataset(p, path, key=key, level=args.level, key_column=args.key, by=args.by,
+        res = rc.add_dataset(p, path, key=key, level=_level_arg(p, args.level), key_column=args.key, by=args.by,
                              parent_column=args.parent_col or "", columns=_names(args.columns) or None, sheet=args.sheet)
     r = res.recipe
     sheet = f", sheet {r.sheet!r}" if r.sheet else ""
@@ -787,6 +789,34 @@ def _report_crosswalk(p: proj.Project, xw, max_shown: int = 50) -> int:
     return EXIT_OK
 
 
+def _open_licence(text: str) -> bool:
+    """True for a licence named as one that allows redistribution with attribution: CC0, CC BY (any
+    version), CC BY-SA, ODC-By, ODbL, PDDL, as OCHA's open licences. Anything else stays not
+    redistributable unless --redistributable is given."""
+    import re
+
+    from anora.frame.providers.ocha import OPEN_LICENCES
+    t = re.sub(r"[\s_]+", "-", text.strip().lower())
+    t = re.sub(r"-\d+(\.\d+)*$", "", t)              # "cc-by-4.0" -> "cc-by"
+    t = {"cc-0": "cc0", "cc-zero": "cc0", "odbl": "odc-odbl", "pddl": "odc-pddl", "cc-by-igo": "cc-by-igo"}.get(t, t)
+    return t in OPEN_LICENCES
+
+
+def _level_arg(p, value: str | None) -> int | None:
+    """A --level given as a number ("2") or as the project's name for it ("district", "Districts")."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if text.lstrip("-").isdigit():
+        return int(text)
+    want = text.casefold()
+    for n in sorted(p.level_names):
+        if want in (p.level_names[n].casefold(), p.level_names_plural.get(n, "").casefold()):
+            return n
+    known = ", ".join(f"{n} {p.level_names[n]}" for n in sorted(p.level_names))
+    raise UsageError(f"--level {text!r} is not a level of this project; its levels are {known}")
+
+
 def cmd_crosswalk_add(args) -> int:
     """`anora crosswalk add`."""
     from anora.ingest import crosswalk as cw
@@ -794,7 +824,7 @@ def cmd_crosswalk_add(args) -> int:
     path = Path(args.file)
     if not path.is_file():
         raise UsageError(f"{path} does not exist")
-    xw = cw.build_crosswalk(p, path, args.id, args.name, args.level, key=args.key, tolerance=args.tolerance)
+    xw = cw.build_crosswalk(p, path, args.id, args.name, _level_arg(p, args.level), key=args.key, tolerance=args.tolerance)
     m = xw.meta
     say(f"Crosswalk {xw.key}: {m['file']} ({m['format']}, sha256 {m['sha256'][:12]}...), copied to "
         f"{p.relative(cw.source_file(p, xw.key, m))}; recipe crosswalks/{xw.key}.toml")
@@ -1383,6 +1413,9 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--country-name", default=None, help="local only: the country's name")
     n.add_argument("--licence", default=None, help="local only: the files' licence")
     n.add_argument("--publisher", default=None, help="local only: who published the files")
+    n.add_argument("--redistributable", action="store_true",
+                   help="local only: the files' licence allows sharing them; implied by --licence CC0, CC BY, "
+                        "CC BY-SA, ODbL, ODC-By or PDDL; default: not")
     n.set_defaults(func=cmd_new)
 
     f = sub.add_parser("frame", help="build or check the frame")
@@ -1406,7 +1439,8 @@ def build_parser() -> argparse.ArgumentParser:
                     "measured); a table (.csv, .xlsx, .dta) with --lat and --lon is points; any other table is "
                     "matched to units at --level by --key."))
     a.add_argument("file", help="the file: .csv (UTF-8), .xlsx, .dta, .tif, .gpkg, .geojson or .zip (a shapefile)")
-    a.add_argument("--level", type=int, default=None, help="table: the level the rows are units of")
+    a.add_argument("--level", default=None,
+                   help="table: the level the rows are units of, by number or name (2, district, districts)")
     a.add_argument("--key", default=None, help="table: the column holding each row's unit code or name")
     a.add_argument("--by", choices=["code", "name"], default="name", help="the key column holds codes or names")
     a.add_argument("--parent-col", default=None,
@@ -1465,7 +1499,7 @@ def build_parser() -> argparse.ArgumentParser:
     xa.add_argument("file", help="the old polygons: .gpkg, .geojson or .zip (a shapefile)")
     xa.add_argument("--id", required=True, help="the old units' id column")
     xa.add_argument("--name", default=None, help="the old units' name column (to match names and see renames)")
-    xa.add_argument("--level", type=int, default=None,
+    xa.add_argument("--level", default=None,
                     help="the frame level to compare with (default: the one whose unit count is closest)")
     xa.add_argument("--key", default=None, help="the crosswalk's key (default: from the file name)")
     xa.add_argument("--tolerance", type=float, default=0.001,

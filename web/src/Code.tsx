@@ -491,11 +491,12 @@ export default function CodeSheet(props: CodeSlots & {
           </div>
         </section>
       )}
+      {st?.problem && <p className="error" role="alert">No new code file can be made: {st.problem}. See the Data section.</p>}
       <div className="code-body">
         <div className="code-files">
           <div className="code-file-actions" role="group" aria-label="New">
             <button type="button" className="btn btn-small" disabled={!st?.language || !st.units.length}
-              onClick={() => setForm({ kind: "file", name: "", unit: st?.units[0]?.key ?? "" })}><FilePlus size={14} aria-hidden="true" /> New file</button>
+              onClick={() => setForm({ kind: "file", name: "", unit: (st?.units.find((u) => u.key !== "hex") ?? st?.units[0])?.key ?? "" })}><FilePlus size={14} aria-hidden="true" /> New file</button>
             <button type="button" className="btn btn-small" disabled={!st}
               onClick={() => setForm({ kind: "note", name: "", unit: "" })}><NotebookPen size={14} aria-hidden="true" /> New note</button>
           </div>

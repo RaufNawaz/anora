@@ -21,6 +21,8 @@ export interface CodeState {
   available: CodeLanguage[];
   ext: string | null;
   units: CodeUnit[];
+  /** Why there are no levels when the frame is built but the project's data cannot be read; else null. */
+  problem?: string | null;
 }
 
 /** One row of the file tree (anora.workbench.files.tree); paths are POSIX, relative to the project folder. */

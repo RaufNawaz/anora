@@ -435,3 +435,9 @@ def test_new_with_an_unknown_level0_id(tmp_path, capsys):
     assert code == 2
     assert "level-0 id P9 is not in the boundary file; its level-0 rows are P1, P2" in err
     assert not (tmp_path / "a" / "anora.toml").exists()
+
+
+@pytest.mark.parametrize("text,want", [("CC0", True), ("CC0 1.0", True), ("CC BY 4.0", True), ("cc-by-sa-4.0", True),
+                                       ("ODbL", True), ("CC BY-NC 4.0", False), ("proprietary", False), ("", False)])
+def test_open_licences_are_redistributable(text, want):
+    assert cli._open_licence(text) is want
