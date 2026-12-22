@@ -37,6 +37,7 @@ anora open --project myproject
 Without network access, or to try Anora on made-up data first: `python tools/ci/testland.py demo` makes
 a small country from local files (`anora new --provider local`), then `anora open --project demo/project`.
 Developing Anora itself: [docs/SETUP.md](docs/SETUP.md). Making a release: [docs/RELEASING.md](docs/RELEASING.md).
+How the code fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); working on it: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Commands
 

@@ -553,11 +553,11 @@ def fit_menbreg(y, X, groups, off=None, nq: int = 30) -> dict:
     with no overdispersion at all (nbreg's alpha runs to 0: the Poisson random intercept is the fit)."""
     from anora.stats.negbin import _ll_scores, fit_nb2
 
-    def base(Z, y, off):
+    def base(Z, y, off):                              # the fit without groups (nbreg), _fit_aghq's start
         nb = fit_nb2(Z, y, _poisson(Z, y, off)[0], off)
         t = np.r_[nb["b"], np.log(nb["alpha"])]
         return t, nb["ll"], np.linalg.inv(-_ll_scores(t, Z, y, off, hessian=True)[2])[:-1, :-1], *_nb_fam(y)
-    def edge(ex, ll0, b0):
+    def edge(ex, ll0, b0):                            # alpha ran to 0: no overdispersion, so mepoisson's fit
         if ex[0] >= np.log(1e-6):
             return None
         rp = fit_mepoisson(y, X, groups, off, nq)
@@ -577,7 +577,7 @@ def fit_melogit(y, X, groups, nq: int = 30) -> dict:
     n_groups, sizes, nq, quad_gap}. ValueError as _fit_aghq's or fit_logit's (an outcome not 0/1 or never varying, separation)."""
     from anora.stats.logit import fit_logit
 
-    def base(Z, y, off):
+    def base(Z, y, off):                              # the fit without groups (logit), _fit_aghq's start
         r0 = fit_logit(Z, y, robust=False)
         return np.asarray(r0["b"]), r0["ll"], np.asarray(r0["V"]), *_logit_fam(y)
     r = _fit_aghq(y, X, groups, None, nq, base)

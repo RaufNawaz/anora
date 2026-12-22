@@ -90,8 +90,36 @@ A stray space when a source has no version. Fixed.
 - CI and release workflows, and how to release: [RELEASING.md](RELEASING.md).
 - `tools/ci/testland.py`: a made-up country from local files, for CI and for trying Anora offline.
 
+## Efficiency: what was measured
+
+- **Start-up**: `anora` takes 0.43 s to import, nearly all of it geopandas loaded by the frame modules.
+  Left as is: a lazy import would save a fraction of a second per command and spread imports through
+  the code.
+- **The map's first load**: 2.9 MB of JavaScript, almost all MapLibre, deck.gl, React and h3. Anora's
+  own code is small, and the code editor (Monaco) already loads only when the Code view opens. Not split.
+- **Tests on many units**. A test with fixed effects for districts takes 12 to 17 s on 20,000
+  hexagons, and its full checks take 70 s. On 160,000 hexagons the regression alone takes 9 s and the
+  test 101 s. Profiled: the placebo check 8 s, Conley errors 3.3 s, Moran's I 3.4 s.
+  The cause is that each fixed effect becomes a dummy column, so the design is 20,000 × 838 and every
+  QR, placebo and check works on it. An attempt to vectorise Conley's loop gained nothing and was
+  reverted.
+- **Recommended, not done**: absorb fixed effects by demeaning, as Stata's `areg`/`reghdfe` do
+  (Frisch-Waugh-Lovell). The coefficients are identical, and the degrees of freedom need care to keep
+  Stata's standard errors. It changes the core estimator, which is pinned to Stata and R to 1e-6, so it
+  should be done with the parity tests run on a machine that has both.
+
+## Audit
+
+- **Dead code**: vulture finds only route functions, which FastAPI calls by decorator.
+  `stata_request` and `stata_data_csv` in `codegen/data.py` are used only by the parity tests (the
+  viewer's old protocol) and are kept for them.
+- **Comments**: 1,800 of 1,823 functions and classes have a docstring; the rest are short inner
+  helpers (a log-likelihood `ll`, a family `fam`). A guide to the code for a new reader is in
+  [ARCHITECTURE.md](ARCHITECTURE.md), and how to work on it in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
 ## Open, for a person to decide
 
+- **Fixed effects by demeaning** (above): worth doing before large hexagon studies.
 - **Licence**: the repository has none; choose one before a public release.
 - **Stata and R parity** were not run here (neither is installed); run `pytest tests/parity` on the
   laptop before tagging.
