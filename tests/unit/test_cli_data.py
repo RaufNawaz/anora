@@ -149,3 +149,13 @@ def test_a_variable_name_held_by_another_dataset_fails_the_import(folder, capsys
     assert not (folder / "build" / "layers" / "second.parquet").exists()
     # The same dataset added again is not a clash with itself.
     assert add(capsys, folder, first)[0] == 0
+
+
+def test_codes_matched_by_name_get_a_hint(folder, capsys, tmp_path):
+    path = tmp_path / "codes.csv"
+    path.write_text("district,pop\nD1a,1\nD1c,2\nD2b,3\n", encoding="utf-8", newline="\n")
+    code, out, err = add(capsys, folder, path)
+    assert code == 1 and "add the file again with --by code" in out, out + err
+    code, out, err = run(capsys, "data", "add", str(path), "--project", str(folder), "--level", "2",
+                         "--key", "district", "--by", "code")
+    assert code == 0, out + err

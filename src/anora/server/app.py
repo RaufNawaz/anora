@@ -145,16 +145,27 @@ DEFAULT_PORT = 8750
 NO_CACHE = "no-cache"
 IMMUTABLE = "public, max-age=31536000, immutable"
 
-# src/anora/server/app.py -> the repository's web/dist, when running from a checkout.
-DEFAULT_WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
+# An installed wheel carries the built front end as anora/web (hatch_build.py); a checkout has it
+# at the repository's web/dist once `npm run build` has run there.
+PACKAGED_WEB_DIST = Path(__file__).resolve().parents[1] / "web"
+CHECKOUT_WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
+
+
+def default_web_dist() -> Path:
+    """The checkout's web/dist when built (a developer's latest build wins), else the packaged one."""
+    return CHECKOUT_WEB_DIST if (CHECKOUT_WEB_DIST / "index.html").is_file() else PACKAGED_WEB_DIST
+
+
+DEFAULT_WEB_DIST = default_web_dist()
 
 NOT_BUILT_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Anora</title></head>
 <body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; line-height: 1.5">
 <h1>The map is not built yet</h1>
 <p>The server is running and the frame is loaded; the API is at <a href="/api/project">/api/project</a>.</p>
-<p>To build the map, from the repository's <code>web</code> folder run <code>npm install</code> and then
-<code>npm run build</code>, and restart the server.</p>
+<p>This copy of Anora was installed without its map. Install a release (<code>pipx install "anora-workbench[all]"</code>)
+or, in a checkout, run <code>npm ci</code> and then <code>npm run build</code> in the repository's <code>web</code>
+folder, and restart the server.</p>
 </body></html>
 """
 

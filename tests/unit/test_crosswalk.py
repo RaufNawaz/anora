@@ -135,7 +135,9 @@ def test_bridge_by_area_keeps_totals_and_averages_rates(built, tmp_path):
     assert "(intensive)" in cols["rate"]["method"] and rc.read_recipe(p, "t").kind == "bridged"
     rc.layer_path(p, "t").unlink()
     assert not rc.replay(p, "t").failed and layer(p, "t").equals(df)
-    # An old unit the table leaves out spoils the frame units it covers.
+    # An old unit the table leaves out spoils the frame units it covers. (t's layer goes first: two
+    # layers holding pop would be refused by the variable_names check.)
+    rc.layer_path(p, "t").unlink()
     res = cw.add_bridged(p, table(tmp_path / "t2.csv", [(k, a, b) for k, (a, b) in v.items() if k != "D10a"]), key="t2",
                          crosswalk="old", key_column="code", by="code", extensive=["pop"])
     assert not res.failed and pd.isna(layer(p, "t2").loc["D10", "pop"]) and layer(p, "t2").loc["D11", "pop"] == v["D11"][0]

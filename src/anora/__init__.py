@@ -4,7 +4,7 @@
 imported on first use so that `import anora` stays fast and loads no data library.
 """
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"
 
 
 def __getattr__(name):

@@ -705,7 +705,25 @@ def cmd_data_add(args) -> int:
     say(f"  recipe: {p.relative(rc.recipe_path(p, key))}; matches: {p.relative(rc.matches_path(p, key))}")
     if res.left_out:
         say(f"  columns left out (no number in them): {', '.join(res.left_out)}")
-    return _noted(p, f"dataset:{res.recipe.key}", _report_import(p, res))
+    code = _noted(p, f"dataset:{res.recipe.key}", _report_import(p, res))
+    if kind == "table" and args.by == "name":
+        _hint_codes(p, res)
+    return code
+
+
+def _hint_codes(p, res) -> None:
+    """When keys matched by name fail but most of them are the level's unit codes, say so (nothing is
+    matched by it: the person adds the file again with --by code)."""
+    from anora.ingest import match as m
+    unmatched = [x["source_key"] for x in res.rows if x.get("how") == "unmatched"]
+    if not unmatched:
+        return
+    ids = set(m.read_level_units(p, res.recipe.level).names)
+    hits = sum(1 for k in unmatched if str(k).strip() in ids)
+    if hits >= max(1, len(unmatched) // 2):
+        say(f"Hint: {hits:,} of the {len(unmatched):,} unmatched keys are unit codes of this level "
+            "(e.g. " + ", ".join(repr(k) for k in [k for k in unmatched if str(k).strip() in ids][:3]) + "): "
+            "add the file again with --by code.")
 
 
 def _verdict(args, unit_id: str | None) -> int:
@@ -1384,6 +1402,8 @@ def cmd_open(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """Every subcommand and option; each parser's func default is the cmd_* that runs it."""
     ap = argparse.ArgumentParser(prog="anora", description="Anora: a checked frame for any country.")
+    from anora import __version__
+    ap.add_argument("--version", action="version", version=f"anora {__version__}")
     sub = ap.add_subparsers(dest="command", required=True, metavar="command")
 
     def with_project(sp):

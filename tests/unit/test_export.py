@@ -21,6 +21,7 @@ import pytest
 import synthetic_project as sp
 from fastapi.testclient import TestClient
 
+import anora
 from anora import cli
 from anora import project as proj
 from anora.analysis import jobs as jb
@@ -95,7 +96,7 @@ def test_readme_has_the_templates_sections(built):
     at = [text.index(s + "\n") for s in SECTIONS]
     assert at == sorted(at)
     assert "\r" not in text and "Testland (XXX)" in text
-    assert "Python " in text and "Anora 0.0.1" in text
+    assert "Python " in text and f"Anora {anora.__version__}" in text
 
 
 def test_a_source_that_may_not_be_redistributed_is_left_out_and_explained(built):

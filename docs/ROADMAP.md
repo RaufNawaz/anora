@@ -94,3 +94,7 @@ merged from five parallel builds and checked by `tsc`, the build and the touched
 opened in a browser, and the full test suite has not been run since. Rauf postponed both until the laptop is on a
 charger. Not built: a variable kept from a file holding a formula-box line does not yet record the formula and its
 LaTeX in its codebook entry (spec 7 C); the inserted line would need to carry the formula, e.g. as a comment.
+
+22 December 2026: the full suite was run (1,946 passed) and the workbench, Settings and every section were
+opened and driven in a browser on a made-up country; what broke was fixed. The record, and what is still open
+before a public release: [RELEASE_READINESS.md](RELEASE_READINESS.md). Publishing: [RELEASING.md](RELEASING.md).

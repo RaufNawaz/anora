@@ -15,6 +15,29 @@ on the map, the outcome blinded); LM tests for a spatial lag or error after OLS 
 To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teaching a course: [docs/TEACHING.md](docs/TEACHING.md). The Python scripting API:
 [docs/API.md](docs/API.md). The plan and its decisions: [PLAN.md](PLAN.md).
 
+## Install
+
+Python 3.12 or newer. With [pipx](https://pipx.pypa.io) (each release carries the built map, so Node is
+not needed):
+
+```bash
+pipx install "anora-workbench[all]"
+anora --version
+```
+
+Or download the wheel from the [latest release](https://github.com/RaufNawaz/anora/releases) and
+`pipx install "anora_workbench-<version>-py3-none-any.whl[all]"`. Then, for any country:
+
+```bash
+anora new myproject --country KEN
+anora frame build --project myproject
+anora open --project myproject
+```
+
+Without network access, or to try Anora on made-up data first: `python tools/ci/testland.py demo` makes
+a small country from local files (`anora new --provider local`), then `anora open --project demo/project`.
+Developing Anora itself: [docs/SETUP.md](docs/SETUP.md). Making a release: [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Commands
 
 `anora --help` lists them all, with every option. In the order a study uses them:
