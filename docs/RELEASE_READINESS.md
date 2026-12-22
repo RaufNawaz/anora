@@ -61,6 +61,24 @@ The generated Python scripts import statsmodels, which only the dev extra instal
 **Fix:** a `replicate` extra (statsmodels, pandas) in `[all]`; a missing module is now reported as what to
 install (`pip install X`, or `pipx inject anora-workbench X`).
 
+### 8c. Blinded data readable by another spelling on macOS (high, security; found by the new CI)
+Blinding hides the per-unit values of a blinded outcome from the Code view and the AI's tools. The check used
+the path "as the file system spells it" through `Path.resolve()`, which gives the stored spelling on Windows
+but not on macOS: APFS ignores case yet returns the case asked for, so `Analyses/units/x-1.json` passed.
+**Fix:** `workbench.files.on_disk` takes each part's spelling from its folder's listing. The existing test
+`test_another_spelling_of_a_hidden_file_is_refused_too` caught it on the macOS runner.
+
+### 8d. A mixed Poisson model's standard errors moved between runs (medium, numerical)
+`fit_mepoisson`'s standard errors came from a central-difference Hessian with step 1e-4; in a badly scaled
+fit the log likelihood's rounding, amplified by 1/h², moved one standard error by up to 4e-4 between machines
+and even between runs (Stata parity test flaky on Linux, Windows and macOS). **Fix:** the Hessian for the
+standard errors takes step 1e-3; every Stata case now agrees to its tolerance (the badly scaled one to 6e-6,
+was 4e-4). Measured per case before the change.
+
+### 8e. A test asked for more precision than an argmin has (test only)
+`test_robust_gm_sac_with_an_island_region_and_its_dummy` compared a bounded search's argmin to 1e-8 absolute;
+a minimum's position is fixed only to about sqrt(eps). macOS landed 1.3e-8 away. Tolerance 5e-8, with the reason.
+
 ### 8. Credit line read "local files , not for redistribution" (cosmetic)
 A stray space when a source has no version. Fixed.
 
@@ -74,14 +92,6 @@ A stray space when a source has no version. Fixed.
 
 ## Open, for a person to decide
 
-- **One standard error drifts on Windows (found by the new CI).** `test_mixed.py::test_mepoisson_matches_stata[bigsd-laplace]`
-  passes on Linux and fails on GitHub's Windows runner: the constant's standard error is 0.45391 there against
-  Stata's 0.45410 (0.043%; the test allows 0.01%). The case is the badly scaled one (variables on 1e4 and 1e-3)
-  that the test notes Stata itself barely converges on. Cause: `fit_mepoisson` takes the standard errors from a
-  central-difference Hessian with step 1e-4 (`_grad_hess`), which multiplies the log likelihood's rounding,
-  different per platform, by about 1e8. A Richardson-extrapolated or analytic Hessian would remove it. It is
-  flaky rather than constant: the next Windows run passed. The test was left as it is (not loosened or
-  skipped), so a Windows CI run can fail on it until this is decided.
 - **Licence**: the repository has none; choose one before a public release.
 - **Stata and R parity** were not run here (neither is installed); run `pytest tests/parity` on the
   laptop before tagging.

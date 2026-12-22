@@ -302,7 +302,10 @@ def test_robust_gm_sac_with_an_island_region_and_its_dummy():
     Hr = np.column_stack([X, _lag(W, X[:, 1])])
     o = lag._sac_het(y, np.column_stack([X, _lag(W, y)]), Hr, sps.csr_matrix((W[2], (W[0], W[1])), shape=(n, n)),
                      lambda v, M: np.linalg.lstsq(Hr @ np.linalg.lstsq(Hr, M, rcond=None)[0], v, rcond=None)[0])
-    assert [*r["b"], r["rho"], r["lam"]] == pytest.approx([*o["b"], o["rho"], o["lam"]], rel=1e-7, abs=1e-8)
+    # lam is the argmin of a bounded 1-D search: a minimum's position is fixed only to about sqrt(eps) of its scale
+    # (the objective is flat to rounding there), so the two routes, each through its own LAPACK path, agree to about
+    # 1e-8, not to 1e-8 for certain (macOS's Accelerate: 1.3e-8 apart).
+    assert [*r["b"], r["rho"], r["lam"]] == pytest.approx([*o["b"], o["rho"], o["lam"]], rel=1e-7, abs=5e-8)
     assert np.array(r["V"]) == pytest.approx(np.array(o["V"]), rel=1e-6)
 
 

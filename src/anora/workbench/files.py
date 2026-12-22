@@ -118,8 +118,28 @@ def read(project_dir, rel: str) -> dict:
 def on_disk(project_dir, path: Path) -> str:
     """path as the file system spells it, relative to the project folder: Windows and macOS open
     Analyses/units/..., build./... or an 8.3 short name as analyses/units/... and build/..., so what is listed and
-    writable is decided on this spelling, not the one asked for."""
-    return path.resolve().relative_to(Path(project_dir).resolve()).as_posix()
+    writable is decided on this spelling, not the one asked for.
+
+    resolve() gives that spelling on Windows but not on macOS, whose file system ignores case yet hands back
+    the case it was asked in; so each part is looked up in its folder's listing, which holds the name as it was
+    created (the one entry that is the same file as the part asked for)."""
+    root = Path(project_dir).resolve()
+    rel = path.resolve().relative_to(root)
+    here, out = root, []
+    for part in rel.parts:
+        name = part
+        try:
+            names = os.listdir(here)
+        except OSError:
+            names = []
+        if part not in names:
+            for n in names:
+                if n.casefold() == part.casefold() and os.path.samefile(here / n, here / part):
+                    name = n
+                    break
+        out.append(name)
+        here = here / name
+    return PurePosixPath(*out).as_posix() if out else "."
 
 
 def _not_blinded(project_dir, real: str, text: str) -> None:

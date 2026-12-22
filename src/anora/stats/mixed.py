@@ -377,8 +377,10 @@ def fit_mepoisson(y, X, groups, off=None, nq: int = 30) -> dict:
     if th[p] < np.log(1e-6) or lv - llp < 1e-9:
         b, V, su, lv = bp, Vp, 0.0, llp
     else:
-        if H is None:
-            H = _grad_hess(ll, th, 1e-4 * np.maximum(1, np.abs(th)))[1]
+        # The standard errors' Hessian takes a step 10 times Newton's: at 1e-4 the log likelihood's rounding,
+        # amplified by 1/h², moved a badly scaled fit's standard errors by up to 4e-4 between machines and runs
+        # (s_u 2.5 with variables on 1e4 and 1e-3); at 1e-3 every Stata case agrees to its tolerance.
+        H = _grad_hess(ll, th, 1e-3 * np.maximum(1, np.abs(th)))[1]
         b, V, su = th[:p], np.linalg.inv(-H)[:p, :p], float(np.exp(th[p]))
     b, V, bp = C @ b, C @ V @ C.T, C @ bp
     se = np.sqrt(np.diag(V))
