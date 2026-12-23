@@ -10,20 +10,12 @@ Two things differ by design and are set aside: `kappa` (the absorbed fit's is th
 condition number) and a refit's coefficients on the fixed-effect dummies (an absorbed refit returns the named
 terms only, all that is read).
 
-Three things differ because the recorded dummy fit is wrong there, by rounding or by its design; each is
-checked here against a direct least-squares fit instead of the recording:
-
-- A unit alone in its group (Islamabad, alone in its province) has leverage 1 and residual 0: its dummy fits it,
-  and dropping it changes nothing, so its Cook's distance is 0. The dummy fit's h is 1 - 1e-16 and e 1e-16, so
-  its D is rounding (5.1, or infinite), and Islamabad is named "the most influential" unit. Absorbed, D is 0, and
-  the most influential unit (and the refit without it) is another.
-- Of several units with leverage 1, the dummy fit names the one rounding puts highest; here the first.
-- Dropping the province holding the base group leaves dummies that sum to the intercept, so the dummy refit is
-  refused as collinear (no fit). Absorbed, the refit is made, and matches the direct fit.
+The three points where the recording itself is wrong (recording.py) are checked against a direct fit instead.
 """
 import goldens
 import numpy as np
 import pytest
+import recording
 from pk import pk_context
 from test_run import INDEX, _case, _judge
 
@@ -65,7 +57,7 @@ def test_absorbed_run_matches_the_recording(name, monkeypatch):
     want = _named_only(g["runSpec"], len(got["terms"]))
     assert got["kappa"] > 0
     got["kappa"] = want["kappa"]
-    _check_where_the_recording_is_wrong(ctx, spec, got, want)
+    recording.check(ctx, spec, got, want)
     _judge(got, want, [name])
     h = g["hidden"]
     assert [int(i) for i in hidden["idx"]] == h["idx"]
@@ -77,53 +69,3 @@ def test_absorbed_run_matches_the_recording(name, monkeypatch):
         for i, (a, w) in enumerate(zip(np.asarray(hidden[key], dtype=np.float64).tolist(), h[key], strict=True)):
             assert goldens.close(a, w, rel=1e-9, abs_=scale), f"{name}._.{key}[{i}]: {a!r} != {w!r}"
 
-
-
-def _direct(ctx, spec, keep):
-    """The named coefficients on the units of the full sample that keep selects, by least squares on the named
-    columns and one indicator per group present (no intercept: the base is then the lowest group present, whose
-    indicator's coefficient is the intercept). The independent check of an absorbed refit."""
-    d = cj_data(ctx, spec, spec["unit"])                        # the dummy design: its sample and named columns
-    m = 1 + len(spec["x"]) + len(spec["c"])
-    keep = np.asarray(keep)
-    fe = np.asarray(ctx.group_of(spec["fe"], spec["unit"]))[np.asarray(d["idx"])][keep]
-    levels = sorted(set(fe.tolist()))
-    D = np.column_stack([(fe == v).astype(float) for v in levels])
-    X = np.column_stack([np.asarray(c)[keep] for c in d["X"][1:m]] + [D])
-    b = np.linalg.lstsq(X, np.asarray(d["y"])[keep], rcond=None)[0]
-    return [b[m - 1], *b[:m - 1]], int(keep.sum())
-
-
-def _close(got, want):
-    return len(got) == len(want) and all(goldens.close(a, b, rel=1e-9) for a, b in zip(got, want, strict=True))
-
-
-def _check_where_the_recording_is_wrong(ctx, spec, got, want):
-    """Check the three points of the module docstring against the direct fit, then put the recording's values
-    in their place, so _judge holds everything else to the recording."""
-    fg, fw = got["frag"], want["frag"]
-    u = spec["unit"]
-    idx = np.asarray(cj_data(ctx, spec, u)["idx"])
-    n = got["n"]
-    top = fg["top"]
-    assert np.isfinite(top["D"]) and top["D"] < 1e3
-    if fw["top"]["name"] != top["name"]:
-        # The recording's top unit is a singleton whose D is rounding; ours is a real one: its refit is the
-        # direct fit without it, and the recording's D for the singleton is above it only by rounding.
-        assert u != "hex"
-        names = [ctx.tables[u].names[f] for f in idx]
-        i = names.index(top["name"])
-        b, nn = _direct(ctx, spec, np.arange(n) != i)
-        assert nn == top["fit"]["n"] and _close(top["fit"]["b"], b)
-        assert fw["top"]["D"] > top["D"]
-        fg["top"] = fw["top"]
-    if fw["lev"]["name"] != fg["lev"]["name"]:
-        assert fg["lev"]["h"] == 1.0 and goldens.close(fw["lev"]["h"], 1.0, rel=1e-9)   # a tie at h = 1
-        fg["lev"] = {**fg["lev"], "name": fw["lev"]["name"]}
-    # A province dropped where the recording has no fit: the direct fit.
-    prov = np.asarray(ctx.group_of(ctx.top_group or "province", u))[idx]
-    for o, w in zip(fg["lopo"], fw["lopo"], strict=True):
-        if w["fit"] is None and o["fit"] is not None:
-            b, nn = _direct(ctx, spec, prov != o["id"])
-            assert nn == o["fit"]["n"] and _close(o["fit"]["b"], b)
-            o["fit"] = None

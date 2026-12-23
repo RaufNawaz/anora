@@ -12,6 +12,7 @@ draws) exactly; p-values from the t and normal distributions to absolute 1e-6 (s
 import goldens
 import numpy as np
 import pytest
+import recording
 from pk import pk_context
 
 from anora.stats.robust import fragility, placebo
@@ -76,9 +77,13 @@ def _same(got, want, path, pkey=False):
 
 @pytest.mark.parametrize("name", SPECS)
 def test_fragility(name):
-    s, _, u, d, F, pois, cls = _inputs(name)
-    got = fragility(pk_context(), u, d, F, pois, cls)
-    _same(got, s["runSpec"]["frag"], "frag")
+    s, spec, u, d, F, pois, cls = _inputs(name)
+    got = fragility(pk_context(), u, d, F, pois, cls, spec)
+    want = s["runSpec"]["frag"]
+    if got is not None:
+        # three points where the viewer's fragility check was wrong, checked against a direct fit (recording.py)
+        recording.check(pk_context(), spec, {"frag": got, "n": d["n"]}, {"frag": want})
+    _same(got, want, "frag")
 
 
 @pytest.mark.parametrize("name", SPECS)

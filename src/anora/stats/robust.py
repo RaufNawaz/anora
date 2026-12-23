@@ -79,6 +79,10 @@ def refit(ctx: Context, d: dict, keep, pois: bool, cls: bool):
         # A fixed-effect dummy whose group was dropped entirely is all zero: leave it out.
         if j < n_named or bool(np.any(col != 0)):
             X.append(col)
+    # With the base group's units all dropped, the dummies left sum to the intercept (collinear: the viewer gave no
+    # fit). The lowest group left becomes the base, as in a fit of the kept units alone: its dummy is left out.
+    if len(X) > n_named and not bool(np.any(np.sum(X[n_named:], axis=0) == 0)):
+        del X[n_named]
     y = _f64(d["y"])[ixa]
     off = _f64(d["off"])[ixa] if d.get("off") is not None else None
     cl = np.asarray(d["cl"])[ixa].astype(np.int32) if d.get("cl") is not None else None
@@ -152,6 +156,19 @@ def _share_drop(ctx: Context, u: str, d: dict, spec: dict | None, idx: list[int]
                  "rule": "largest share of the first explanatory variable"}
 
 
+def _alone(ctx: Context, spec: dict, u: str, idx: list[int]) -> np.ndarray:
+    """For each sample unit, whether it is the only one of its fixed-effect group (all False without them)."""
+    fe = spec.get("fe")
+    if not fe:
+        return np.zeros(len(idx), dtype=bool)
+    gid = ctx.group_of(fe, u)
+    g = [gid[f] for f in idx]
+    count: dict = {}
+    for v in g:
+        count[v] = count.get(v, 0) + 1
+    return np.array([count[v] == 1 for v in g], dtype=bool)
+
+
 def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spec: dict | None = None):
     """The largest leverage, the most influential unit (Cook's distance; for Poisson the one-step
     approximation from the weighted hat matrix) refitted away, `ctx.lahore` refitted away, and each
@@ -216,18 +233,21 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
         h = h + X[a] * r
     if pois:
         h = h * _f64(F["fitted"])[:n]  # weighted hat diagonal: W = mu, so h_i = mu_i x_i'(X'WX)^-1 x_i
+    # A unit alone in its fixed-effect group (Islamabad, alone in its province) is fitted exactly by its own dummy:
+    # h = 1, and dropping it changes no coefficient, so its Cook's D is 0. Computed, h is 1 -+ 1e-16 and the residual
+    # 1e-16 of rounding, which made D anything from 0 to infinity, and named such a unit "the most influential"
+    # (the viewer did; tests/parity/recording.py checks these points against a direct fit instead).
+    alone = _alone(ctx, spec, u, idx) if spec is not None else np.zeros(n, dtype=bool)
+    h[alone] = 1.0
     hl = h.tolist()
     e2l = (resid**2).tolist()
     sc = 1.0 if pois else s2  # Poisson resid are Pearson residuals, already scaled (dispersion 1)
     hmax, ih, dmax, id_ = -1.0, -1, -1.0, -1
-    # Absorbed, a unit alone in its group has h = 1 and e = 0 exactly: its dummy fits it and dropping it changes no
-    # coefficient, so D is 0 (the dummy fit gets h = 1 - 1e-16 and e of 1e-16, so D about 0 too, by rounding).
-    alone = F.get("absorbed") is not None
+    al = alone.tolist()
     for i in range(n):
         hi = hl[i]
         # Cook's D = e_i^2 h_i / (k s^2 (1 - h_i)^2); a unit with h_i = 1 is fitted exactly, D infinite.
-        D = (_div(e2l[i] * hi, k * sc * (1 - hi) ** 2) if hi < 1 else
-             0.0 if alone and e2l[i] == 0 else math.inf)
+        D = 0.0 if al[i] else _div(e2l[i] * hi, k * sc * (1 - hi) ** 2) if hi < 1 else math.inf
         if hi > hmax:
             hmax, ih = hi, i
         if D > dmax:

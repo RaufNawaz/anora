@@ -128,16 +128,22 @@ A stray space when a source has no version. Fixed.
   What differs, by design: `kappa` is the condition number of the demeaned regressors (the "close to
   collinear" note), and a refit returns no coefficients for the dummies, which nothing reads.
 
-- **Found: three places where the dummy fit, and the viewer it copies, is wrong.** These are kept in
-  the dummy path, because the parity suite holds it to the viewer. The absorbed path gets them right,
-  as checked against a direct least-squares fit:
-  1. A unit alone in its group (Islamabad, alone in its province) has leverage 1 and residual 0.
-     Dropping it changes nothing, so its Cook's distance is 0. Rounding gives it 5.1, or infinity, so the
-     card names Islamabad "the most influential" unit of every Pakistan test with province or district
-     fixed effects.
-  2. Of several units with leverage 1, the card names whichever rounding puts highest.
-  3. Dropping the province that holds the base group makes the remaining dummies sum to the intercept,
-     so that refit is refused and the card shows no fit for that province.
+- **Fixed: three errors in the fragility check, inherited from the viewer** (found by comparing the
+  absorbed and dummy fits). They affected every Pakistan test with province or district fixed effects,
+  OLS and Poisson:
+  1. A unit alone in its fixed-effect group (Islamabad, alone in its province) is fitted exactly by its
+     own dummy: dropping it changes nothing, so its Cook's distance is 0. Rounding gave it 5.1 or
+     infinity, so the card named Islamabad "the most influential" unit. Such a unit now gets D = 0, and
+     the card names the most influential unit whose removal does change the fit.
+  2. Of several units at leverage 1, rounding chose which to name; now the first.
+  3. Dropping the province that holds the base group made the remaining dummies sum to the intercept,
+     so the card showed no fit for that province. The lowest group left is now the base, and it fits.
+
+  The recorded viewer results are not edited: they are the viewer's output, checksummed. At these three
+  points the parity tests now check Anora against a direct fit written independently of its fitting
+  code (least squares for OLS, Newton's method for Poisson), and they hold everything else to the
+  recording as before (`tests/parity/recording.py`). Tests logged before this change keep their old
+  fragility rows until they are run again.
 
 ## Audit
 
@@ -176,8 +182,6 @@ finding was reproduced before it was fixed, and each fix has a test that fails w
 ## Open, for a person to decide
 
 - **Code runs while blinded** (9d above): withhold all output, or document the limit.
-- **The dummy fit's three errors** (above): fix them in the dummy path too (changing what the viewer
-  recorded), or keep the parity with the viewer and leave them.
 - **Licence**: the repository has none; choose one before a public release.
 - **Stata parity** was not run here (R parity was, and passed); run `pytest -m stata` on the
   laptop before tagging.

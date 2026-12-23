@@ -2,7 +2,8 @@
 
 valid_spec(ctx, spec) against `validSpec` for all 24 recorded specifications; run_spec(ctx, spec,
 unit, True) against the whole of `runSpec` (every key) and its hidden arrays against `hidden`, for
-the 20 the viewer did not refuse; hyp_key against `hypKeys`; bh over the recorded entries against
+the 20 the viewer did not refuse (but for three points of its fragility check where the viewer was
+wrong, checked against a direct fit instead: recording.py); hyp_key against `hypKeys`; bh over the recorded entries against
 bh.json.
 
 Each number is judged by the rule for its kind (BUILD_GUIDE section 0): estimates to relative
@@ -16,6 +17,7 @@ import math
 import goldens
 import numpy as np
 import pytest
+import recording
 from pk import pk_context
 
 from anora.stats.run import bh, head_p, hyp_key, run_spec, valid_spec
@@ -120,6 +122,8 @@ def test_run_spec(name):
     got = run_spec(pk_context(), spec, spec["unit"], True)
     want = g["runSpec"]
     hidden = got.pop("_", None)
+    if "error" not in want:
+        recording.check(pk_context(), spec, got, want)       # three points where the recording is wrong
     _judge(got, want, [name])
     if "error" in want:
         assert hidden is None

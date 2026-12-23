@@ -20,6 +20,7 @@ import geopandas as gpd
 import goldens
 import pandas as pd
 import pytest
+import recording
 import shapely
 from shapely.geometry import shape
 from test_run import _judge
@@ -236,6 +237,7 @@ def test_run_spec(ctx, name):
     # The one exclusion: the generic "drop" row replaces the viewer's Lahore row.
     drop = got["frag"].pop("drop")
     want["frag"] = {k: v for k, v in want["frag"].items() if k != "lahore"}
+    recording.check(ctx, spec, got, want)        # three points where the viewer was wrong (recording.py)
     _judge(got, want, [name])
     h = g["hidden"]
     assert [int(i) for i in hidden["idx"]] == h["idx"]
