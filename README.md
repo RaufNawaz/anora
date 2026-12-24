@@ -56,7 +56,7 @@ How the code fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); workin
 | `anora round open / request / answer / close / report` | referee rounds and the response table |
 | `anora review --git REF` | what co-authors added since a commit, and whether the log was rewritten |
 | `anora log verify [--anchor HASH]` | the analysis log's hash chain |
-| `anora export FOLDER [--zip]` | the replication package (AEA/REStud README, data, code, results) |
+| `anora export FOLDER [--zip]` | the replication package (AEA/REStud README, data, code, results); refused while the plan blinds an outcome |
 | `anora verify PACKAGE` | referee mode: check a package without its project, re-running every script |
 | `anora course new / task / grade` | teaching packs: tasks made from logged tests; students' packages checked (manifest, hash chain) and each answering test fitted again on the course data, no submitted code run |
 | `anora rebuild [--plan] [--all]` | rebuild what changed since the last build, and say why |

@@ -120,7 +120,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.avplot(id, x=0)` | the added-variable plot's points (outcome and variable, the other regressors partialled out); the slope is the coefficient | nothing |
 | `.wildboot(id, x=0, B=9999, seed=1)` | the wild cluster bootstrap p of a clustered OLS test (WCR, Rademacher, as boottest; exact when 2^G <= B) and its 95% interval by test inversion | nothing |
 | `.predictions(id, x=0, points=25)` | the average prediction across explanatory variable x with a 95% band (margins, at()); for Poisson also the average slope (margins, dydx()) | nothing |
-| `.export(out_dir, zip=False)` | `anora export` | out_dir (and out_dir.zip) |
+| `.export(out_dir, zip=False)` | `anora export` (refused while the plan blinds an outcome) | out_dir (and out_dir.zip) |
 
 Every per-test check above (`curve`, `every_unit`, `lm`, `diagnostics`, `predictions`, `compare` and the rest) is refused while the plan blinds a variable of the test, as the page's are; `compare` also when it blinds one of the other test's, and `iv` one of the instruments named.
 `layer`, `test`, `code` and `run_local` refuse a blinded variable too (a composite while anything is blinded), so a script and `anora run` are refused as the page is.

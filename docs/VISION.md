@@ -87,9 +87,11 @@ students' packages: the manifest and chain checked, each answering test fitted a
 rasters are read in bands of rows (`raster.MAX_CELLS`), so a raster larger than memory imports. A test with hundreds of
 fixed effects is fast: above 200 columns least squares is LAPACK's (the viewer's exact code below, so every
 golden is bit-for-bit), and the placebo partials the other regressors out once. `tools/perf/scale.py`: 5,000
-hexagons, 578 district dummies, a test with every check 53 s (the fit alone took 65 s before). Not done:
-absorbing fixed effects (the design is still n x k: at India's size, 600,000 x 700, 3.4 GB; at the default
-60,000-cell cap, 340 MB). The grid needs no parallel build (`tools/perf/frame_scale.py`: 125,120 cells in 6 s).
+hexagons, 578 district dummies, a test with every check 53 s (the fit alone took 65 s before). Since 23 December
+2026 an OLS wider than 200 columns absorbs its fixed effects by demeaning (`stats/absorb.py`), held to the
+dummy path and the goldens (tests/parity/test_absorb.py): 20,000 hexagons and 700 districts, a test with
+every check 3.4 s (56.8 s with dummies); 160,000 hexagons, a test 35 s (101 s), most of it the placebo's
+noise and Conley's pairs. Poisson keeps the dummies. The grid needs no parallel build (`tools/perf/frame_scale.py`: 125,120 cells in 6 s).
 `ANORA_SCALE=1` runs an India-sized end-to-end test (tests/unit/test_scale.py). From "A day in 2029": 5 (the Explore view: distributions and scatters,
 the outcome blinded; since 2026-12-02 also local Moran's I clusters, Gi* (and, since 2026-12-03, Gi) hot spots, the Moran scatterplot and a binned
 scatter adjusted as Cattaneo et al. 2024 show), 10 (`anora review`), 11 (referee rounds). After an OLS test, LM tests
@@ -109,14 +111,16 @@ error, Durbin, with impacts) is not built: it is a new model in the log, a decis
   line with two parents (the chain becomes a graph, and verify_log follows both) or re-chaining one side
   (its lines get new hashes, so any hash recorded from that branch no longer matches). `anora review`
   already reports the divergence; nothing merges logs yet.
-- Open (for Rauf, 2 December 2026): the fragility check's "most influential unit" can name a unit that has
+- Decided (24 December 2026, Rauf: fix it): the fragility check's "most influential unit" could name a unit that has
   leverage one: a unit alone in its fixed effect's group (Islamabad, alone in its province) is fitted
   exactly, so its Cook's D is rounding divided by rounding (residual about 1e-27). The viewer reports it
   anyway: in 4 of the Pakistan goldens (ols_district_fe_province, ols_tehsil_fe_province_cl_district,
   ols_tehsil_fe_district, poisson_district_fe_province) "top" is Islamabad with D about 5, and the
   largest-leverage row picks among tied units by rounding. Stata's `cooksd` gives such a unit no value.
-  Fixing it (no D at leverage 1 - 1e-9) changes those four goldens' `frag.top` and `frag.lev` rows, so it
-  waits for a decision; Anora reproduces the viewer until then.
+  Fixed: such a unit has leverage exactly 1 and D = 0 (dropping it changes nothing); ties at leverage 1
+  name the first; and dropping the province of the base group refits with the lowest group left as base
+  (the viewer gave no fit). The goldens are not edited: tests/parity/recording.py checks those rows
+  against a direct fit instead.
 - Open (for Rauf, 2 December 2026): the default cell cap (60,000, `grid.DEFAULT_CELL_CAP`, provisional until the
   front end was measured on India). Measured on an India-sized synthetic country (`tools/perf/measure.cjs`, real
   GPU, 1400 x 900): at the default, resolution 5, 17,877 cells; at resolution 6, 125,120 cells. Both pan and hover

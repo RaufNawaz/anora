@@ -98,3 +98,10 @@ LaTeX in its codebook entry (spec 7 C); the inserted line would need to carry th
 22 December 2026: the full suite was run (1,946 passed) and the workbench, Settings and every section were
 opened and driven in a browser on a made-up country; what broke was fixed. The record, and what is still open
 before a public release: [RELEASE_READINESS.md](RELEASE_READINESS.md). Publishing: [RELEASING.md](RELEASING.md).
+
+23-24 December 2026: CI on Linux, Windows and macOS (it found a macOS blinding bypass and a flaky
+mixed-model standard error, both fixed); a security review (blinding now holds for odd request encodings
+and the replication package; unit ids can no longer become code); fixed effects absorbed in wide OLS tests
+(about 17 times faster with every check); and three errors of the fragility check inherited from the viewer
+fixed (Islamabad named "most influential"). All in RELEASE_READINESS.md. Guides for a new contributor:
+[ARCHITECTURE.md](ARCHITECTURE.md) and [CONTRIBUTING.md](../CONTRIBUTING.md).

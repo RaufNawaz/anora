@@ -233,7 +233,8 @@ documented in `GIS_FOUNDATION.md` ("Estimators", "Revised after review"):
 - OLS by Householder QR on column-scaled X, with the collinearity refusal and instability flag;
   classical, HC1, clustered and Conley (Bartlett kernel) covariances;
 - Poisson by IRLS with an optional exposure offset; robust and clustered covariances;
-- fixed effects as dummies with the lowest group as base; the separation rule for Poisson;
+- fixed effects as dummies with the lowest group as base; the separation rule for Poisson
+  (since 23 December 2026, an OLS wider than 200 columns absorbs them instead: `stats/absorb.py`);
 - Pearson and Spearman with permutation p-values;
 - Moran's I of residuals: Cliff–Ord moments for OLS, permutation for Poisson;
 - the spatial-noise placebo, the headline p (the largest of robust, Conley and placebo), the

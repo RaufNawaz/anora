@@ -47,7 +47,10 @@ and, in another terminal, with Playwright installed (`cd tools/goldens && npm ci
 NODE_PATH=tools/goldens/node_modules:web/node_modules node web/scripts/verify_workflow.cjs http://127.0.0.1:8761/ /tmp/shots schools lights
 ```
 
-CI runs all of this on every push (`.github/workflows/ci.yml`).
+CI runs all of this on every push (`.github/workflows/ci.yml`), with R on Linux. To run the R tests
+yourself on Debian or Ubuntu: `sudo apt-get install r-base-core r-cran-sandwich r-cran-lmtest`; elsewhere,
+R and `install.packages(c("sandwich", "lmtest"))`. The Stata tests need a licensed Stata
+(`pytest -m stata`; see docs/SETUP.md).
 
 ## How the code is written
 
@@ -58,6 +61,9 @@ CI runs all of this on every push (`.github/workflows/ci.yml`).
 - **Nothing is guessed.** A failed match is listed; a missing value stays missing.
 - **A new estimate needs a reference**: values from Stata, R or PySAL in `tests/unit/<name>.json`, with
   the command that made them, and a test holding the estimate to them.
+- **The goldens in `tests/parity/pakistan` are never edited**: they are the earlier viewer's output,
+  checksummed (`tests/unit/test_guard.py`). Where the viewer was wrong, the test checks Anora against an
+  independent fit at that point and holds the rest to the recording (`tests/parity/recording.py`).
 - **Tolerances are argued, not loosened.** If a test fails by a hair on one platform, find why (a
   numerical Hessian's step, an argmin's precision) and say it in a comment beside the tolerance.
 - Python: ruff's rules in `pyproject.toml`, lines up to 110. TypeScript: `npm run typecheck`.

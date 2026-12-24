@@ -1,6 +1,6 @@
 # How Anora is built: a guide for a developer new to the code
 
-*22 December 2026.* Read this first, then the docstring at the top of whichever module you are changing:
+*24 December 2026.* Read this first, then the docstring at the top of whichever module you are changing:
 every module opens with what it does, what it reads and writes, and the decisions behind it.
 The design documents (`PLAN.md`, `docs/SPEC_*.md`, `docs/PLAN_*.md`) say *why*; this file says *where*.
 
@@ -111,9 +111,9 @@ the algebra, and `tests/parity/test_absorb.py` holds it to the recorded results.
 | Where | What | Run |
 |---|---|---|
 | `tests/unit` | each module, on small made-up projects (`tests/synthetic_project.py`) and reference values from Stata, R and PySAL (`tests/unit/*.json`) | `python -m pytest -q -n auto tests/unit` |
-| `tests/parity` | against the earlier viewer's recorded outputs on Pakistan (`tests/parity/pakistan/golden`); generated code run in Stata and R when installed | `python -m pytest -q tests/parity` |
+| `tests/parity` | against the earlier viewer's recorded outputs on Pakistan (`tests/parity/pakistan/golden`, never edited); generated code run in Stata and R when installed. Where the viewer was wrong (three points of its fragility check), `recording.py` checks Anora against a direct fit instead | `python -m pytest -q tests/parity` |
 | `web/scripts/verify*.cjs` | the app in Chromium (Playwright) against a running server: `verify.cjs` the map, `verify_workflow.cjs` a whole study; the others need a Pakistan project | see each script's header |
-| CI | all of the above that need no Stata, R or download, on Linux, Windows and macOS | `.github/workflows/ci.yml` |
+| CI | all of the above that need no Stata or download, on Linux, Windows and macOS; R on Linux | `.github/workflows/ci.yml` |
 
 Markers: `slow`, `stata`, `rlang`, `network` (only with `ANORA_NETWORK=1`). Tests that need Stata or R
 skip, saying so, when the program is not found (`external.py` says where it looks).

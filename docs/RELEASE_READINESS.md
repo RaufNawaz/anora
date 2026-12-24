@@ -1,4 +1,4 @@
-# Release readiness: testing and verification, 22 December 2026
+# Release readiness: testing and verification, 22-24 December 2026
 
 The testing phase before publishing: everything in the app was run end to end, on a fresh machine, as a
 researcher would; what broke was fixed and each fix has a test. Written so it can be copied into the
@@ -19,6 +19,10 @@ tracker (Linear) as it stands: one heading per issue.
 | `anora export --zip`, then `anora verify` on the package | "Nothing failed"; every test re-run within 1e-6 |
 | Bad input: missing file, UTF-16, semicolons, wrong key column, duplicate rows, no project | each refused in words, exit 2 (or 1 for a failed check); one message improved (below) |
 | The wheel installed alone into a fresh venv (`pip install "anora-workbench[all]"`) | before: no map (the server only looked in a git checkout). Fixed: the wheel carries it |
+| CI on GitHub (lint, tests on Linux, Windows and macOS, the map built, the wheel, the browser checks) | three platform findings (below), fixed; all jobs green |
+| A security review of the server against a blinded project | three findings fixed, one open (Audit, below) |
+| R installed (Ubuntu's `r-base-core`, `r-cran-sandwich`, `r-cran-lmtest`): `pytest -m rlang` | all 21 passed, the 15 recorded Pakistan tests among them; CI now installs R too |
+| Full suite at the end, 24 December (R installed) | 1,996 passed, 27 skipped (Stata, pdflatex, network, India-sized); 0 failed |
 
 ## Issues found and fixed
 
@@ -121,9 +125,12 @@ A stray space when a source has no version. Fixed.
   (`tests/parity/test_absorb.py`): estimates to 1e-9, placebo and permutation counts exactly. That covers
   coefficients, classical, robust, clustered and Conley errors, the placebo, Moran's I, leverage, Cook's
   distance, every refit, Wald and R². On a made-up country wide enough to absorb, the absorbed and dummy
-  fits agree to 7e-12 with clustered, classical and robust errors (`tests/unit/test_absorb.py`). Stata and
-  Stata could not be run here; it is not needed for this check: the generated code is unchanged, and the
-  estimates it is compared with agree with the dummy fit's to 1e-11. R was installed here (Ubuntu's r-base, sandwich, lmtest) and every R parity test passed, the 15 recorded Pakistan tests and an absorbed one; CI now runs them too.
+  fits agree to 7e-12 with clustered, classical and robust errors (`tests/unit/test_fe_absorbed.py`), and
+  the generated Python and R reproduce an absorbed test's logged estimates. R was installed here and
+  every R parity test passed, the 15 recorded Pakistan tests and the absorbed one; CI now runs them too.
+  Stata could not be run here. It is not needed for this check, since the generated code is unchanged and
+  the estimates it is compared with agree with the dummy fit's to 1e-11, but `pytest -m stata` should
+  still be run before a release.
 
   What differs, by design: `kappa` is the condition number of the demeaned regressors (the "close to
   collinear" note), and a refit returns no coefficients for the dummies, which nothing reads.
