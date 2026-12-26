@@ -539,11 +539,12 @@ class Project:
         from anora.analysis import browse
         from anora.analysis import explore as ex
         from anora.analysis import prereg as pr
+        from anora.ingest.remove import retired
         ctx, codebook = self._cache().get()
         try:
             return browse.rows(ctx, unit or next((u for u in ctx.units if u != "hex"), ctx.units[0]), dataset=dataset,
                                blinded=frozenset(pr.state(self.folder)["blinded"]), codebook=codebook, sort=sort,
-                               desc=desc, q=q, offset=offset, limit=limit)
+                               desc=desc, q=q, offset=offset, limit=limit, retired=frozenset(retired(self.folder)))
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
 

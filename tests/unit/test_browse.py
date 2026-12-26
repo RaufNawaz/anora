@@ -106,3 +106,28 @@ def test_route_and_project(built, tmp_path):
         assert c.get(f"/api/explore/rows?unit={FINE}&sort=welfare").status_code == 422
         with pytest.raises(anora.api.Refused, match="blinded"):
             anora.open(root).rows(unit=FINE, sort="welfare")
+
+
+def test_a_retired_dataset_is_left_out_of_every_variable_but_shown_by_name(ctx, built, tmp_path):
+    """Decision 5: a retired dataset (recipes/retired.tsv) is hidden from Browse's every-variable table as from the
+    pickers; its own table, asked for by name, still shows it."""
+    every = browse.rows(ctx, FINE)
+    gone = browse.rows(ctx, FINE, retired=frozenset({"welfare"}))
+    assert {c["dataset"] for c in every["columns"]} > {"welfare"} and "welfare" not in {c["dataset"] for c in gone["columns"]}
+    assert len(gone["rows"][0]["values"]) == len(gone["columns"])
+    assert browse.rows(ctx, FINE, dataset="welfare", retired=frozenset({"welfare"})) == browse.rows(ctx, FINE, dataset="welfare")
+    with pytest.raises(ExploreError, match="no column"):         # a hidden column is no sort key of the page
+        browse.rows(ctx, FINE, sort="lights", retired=frozenset({"welfare"}))
+    root = tmp_path / "p"
+    shutil.copytree(built, root)
+    (root / "recipes" / "retired.tsv").write_text("key\tretired\tby\nwelfare\t2026-12-26T11:00:00+00:00\tzq\n",
+                                                  encoding="utf-8")
+    with TestClient(create_app(root, web_dist=tmp_path), base_url=BASE) as c:
+        d = c.get(f"/api/explore/rows?unit={FINE}").json()
+        assert [col["key"] for col in d["columns"]] == [col["key"] for col in gone["columns"]]
+        assert d == anora.open(root).rows(unit=FINE)
+        one = c.get(f"/api/explore/rows?unit={FINE}&dataset=welfare").json()
+        assert {col["dataset"] for col in one["columns"]} == {"welfare"}
+        (root / "recipes" / "retired.tsv").write_text("nope\n", encoding="utf-8")
+        r = c.get(f"/api/explore/rows?unit={FINE}")
+        assert r.status_code == 400 and "retired.tsv" in r.json()["detail"]
