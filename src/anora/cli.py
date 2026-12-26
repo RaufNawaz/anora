@@ -127,6 +127,7 @@ import time
 from pathlib import Path
 
 from anora import project as proj
+from anora.analysis import registry
 from anora.buildinfo import version_line
 from anora.fetch import FetchError
 from anora.frame.model import ProviderUnavailable
@@ -941,25 +942,9 @@ def _test_id(text: str):
 
 
 # The on-demand checks of a logged test (anora.api.Project's methods of the same names), with their options.
-# CHECKS feeds `anora check`'s choices and its --help; "-" becomes "_" to find the method. A new check also
-# goes in anora/api.py, anora/analysis/more.py, anora/server/analysis_more.py, anora/server/plan_routes.py
-# (its blinding list), web/src/api.ts, web/src/ResultExtras.tsx and docs/API.md.
-CHECKS = {
-    "diagnostics": "VIF, Breusch-Pagan, White, Jarque-Bera, RESET, condition number, AIC/BIC of an OLS test",
-    "dispersion": "overdispersion and zero counts of a Poisson test", "negbin": "a Poisson test refitted as NB2", "zip": "a Poisson test refitted as zero-inflated Poisson (inflate=cons or vars; dist=negbin for zinb)",
-    "hurdle": "a Poisson test refitted as a hurdle model (dist=negbin for negative binomial counts)",
-    "huber": "an OLS test refitted by Huber's M-estimator", "gamma": "an OLS test of an outcome above 0 refitted as a gamma GLM (log link)", "ppml": "an OLS test refitted by Poisson pseudo-maximum likelihood on its outcome untransformed (its 0s as they are, no 1 added before a log)", "jackknife": "jackknife SEs (CV3 and CR2 over clusters, else HC3)", "tobit": "an OLS test refitted as Tobit (limits=lower, upper or both)", "lag": "an OLS test refitted as spatial lag and error models (method=gm or ml) and SLX",
-    "logit": "an OLS test of a 0/1 outcome refitted as a logit (link=probit for a probit, cloglog for a complementary log-log model; ologit or oprobit for 3 to 10 ordered values; firth for Firth's penalized logit; mlogit for 3 to 10 unordered values; clogit for the conditional logit of a test with fixed effects; beta for a beta regression of shares)", "lm": "LM tests for a spatial lag or error",
-    "dominance": "Shapley shares of R² and beta coefficients", "sensitivity": "omitted-variable bounds", "boxcox": "the Box-Cox power of the outcome, with LR tests of -1, 0 (log) and 1",
-    "residual-correlogram": "Moran's I of the residuals by distance band (perms=)",
-    "residual-lisa": "local Moran clusters of the residuals (perms=)", "regimes": "Chow tests across regimes (group=, vc=)",
-    "mixed": "a random intercept by group: ICC, LR, Hausman and Mundlak tests (group=, method=reml, ml or logit for OLS, aghq, laplace or nb for Poisson, vc=model or robust, x= for a random slope)",
-    "avplot": "added-variable plot (x=)", "predictive": "out-of-sample R² with and without x: leave one out, leave each group out (group=)", "dfbeta": "DFBETAS: units that move x's coefficient most (x=)", "wildboot": "wild cluster bootstrap p (x=, B=, seed=)",
-    "permutation": "Freedman-Lane permutation p (x=, B=, seed=, within=province)",
-    "predictions": "predicted outcome across x (x=, points=)", "gwr": "geographically weighted regression",
-    "quantile": "quantile regression (q=)", "lincom": "a weighted sum of coefficients (w=1,-1)", "compare": "x's coefficient against another test's, as suest (other=ID, x=, std=)", "spline": "is x's relation linear? a restricted cubic spline (x=, knots=4)", "equivalence": "TOST that x's coefficient is near 0 (x=, std=0.1 or bound=)",
-    "joint": "joint Wald test (pick=0,1)", "interaction": "refit with x times m (x=, m=)", "iv": "2SLS, x instrumented by z (x=, z=key1,key2)", "weighted": "an OLS test by weighted least squares (by=key)", "flags": "the test's warnings",
-}
+# CHECKS feeds `anora check`'s choices and its --help; "-" becomes "_" to find the method. Every on-demand check comes
+# from its declaration in anora/analysis/registry.py (its line, its name); flags is the test's warnings, not a check.
+CHECKS = {**{c.cli: c.help for c in registry.CHECKS}, "flags": "the test's warnings"}
 
 
 def _check_value(text: str):

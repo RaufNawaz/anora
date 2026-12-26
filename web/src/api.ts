@@ -333,6 +333,7 @@ export const api = {
   // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
   residuals: (id: TestId) => get<Residuals>(`/api/analyses/${id}/units`),
   plate: (id: TestId) => get<import("./Plate").PlateFacts>(`/api/analyses/${id}/plate`),
+  checkRegistry: () => get<import("./checks").CheckRegistry>("/api/analyses/checks"),
   lmTests: (id: TestId) => get<LmTests>(`/api/analyses/${id}/lm`),
   predictive: (id: TestId, group: string) => get<Predictive>(`/api/analyses/${id}/predictive${group ? `?group=${encodeURIComponent(group)}` : ""}`),
   dfbeta: (id: TestId, x: number) => get<Dfbeta>(`/api/analyses/${id}/dfbeta?x=${x}`),

@@ -11,10 +11,11 @@ import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, typ
 import { capitalise, count, plural } from "./format";
 import type { KindsMap } from "./Crosswalk";
 import { Failure } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, GammaPart, PpmlPart, WeightedPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, MixedPart, BoxCoxPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, DfbetaPart, SplinePart, PredictivePart, ComparePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
+import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, GammaPart, PpmlPart, WeightedPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, MixedPart, BoxCoxPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, DfbetaPart, SplinePart, PredictivePart, ComparePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ResidualsSection, fresh as freshAction, type CardAction, type ResidualMap } from "./ResultExtras";
 import { AllChecks, Plate, type CheckRow } from "./Plate";
 import { toast } from "./Toasts";
 import { ledgerApi } from "./ledger";
+import { checkWhy, useChecks } from "./checks";
 
 const LANGS: { lang: Lang; name: string }[] = [
   { lang: "stata", name: "Stata" },
@@ -143,50 +144,59 @@ export default function ResultCard(props: {
     go(`[data-check="${check}"]`, true);
   };
 
-  // Layer 3: every check, by the question it asks; one that cannot apply says why before any click.
-  const olsOnly = ols ? null : "for an OLS test; this test is Poisson";
-  const poisOnly = pois ? null : "for a Poisson test; this test is OLS";
+  // Layer 3: every check in the registry (checks.tsx), by the question it asks; one that cannot apply says why before
+  // any click. Each check's Part, by its key; a check the registry has and this page has no Part for says so.
+  const reg = useChecks();
   const stale = e.stale ? "the data changed since this test ran; run it again first" : null;
-  const row = (id: string, name: string, group: number, why: string | null, part: ReactNode): CheckRow => ({ id, name, group, why: stale ?? why, part });
-  const checks: CheckRow[] = [
-    row("dfbeta", "DFBETAS and the leverage plot", 0, olsOnly, <DfbetaPart e={e} label={label} unit={unit} onKinds={props.onKinds} announce={props.announce} />),
-    row("jackknife", "Jackknife standard errors", 0, ols || cl ? null : "for an OLS test or clustered standard errors", <JackknifePart e={e} label={label} />),
-    row("residual-lisa", "Where the residuals cluster (local Moran)", 0, null, <ResidualLisaPart e={e} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />),
-    row("predictive", "Prediction out of sample", 0, olsOnly, <PredictivePart e={e} groups={groups} />),
-    row("lm", "LM tests for lag and error", 1, olsOnly, <LmTestsPart e={e} />),
-    row("lag", "Spatial lag and error models", 1, olsOnly, <SpatialLagPart e={e} label={label} />),
-    row("correlogram", "Residual correlogram", 1, null, <ResidualCorrelogramPart e={e} />),
-    row("gwr", "Geographically weighted regression", 1, olsOnly, <GwrPart e={e} label={label} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />),
-    row("regimes", "Coefficients free across groups (regimes)", 1, olsOnly, <RegimesPart e={e} label={label} groups={groups} />),
-    row("wildboot", "Wild cluster bootstrap", 2, olsOnly ?? (cl ? null : "the standard errors are not clustered, so there are no clusters to resample"), <WildBootPart e={e} label={label} />),
-    row("permutation", "Permutation p", 2, olsOnly, <PermutationPart e={e} label={label}
-      groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, name: v.units.find((z) => z.key === g)?.name ?? g }))} />),
-    row("diagnostics", "VIF, heteroskedasticity, normality and RESET", 2, olsOnly, <DiagnosticsPart e={e} label={label} />),
-    row("mixed", "Mixed model (random intercepts)", 2, null, <MixedPart e={e} label={label} groups={groups} />),
-    row("logit", "Logit refit", 3, olsOnly, <LogitPart e={e} label={label} />),
-    row("ppml", "Poisson refit (PPML)", 3, olsOnly, <PpmlPart e={e} label={label} />),
-    row("gamma", "Gamma GLM", 3, olsOnly, <GammaPart e={e} label={label} />),
-    row("tobit", "Tobit", 3, olsOnly, <TobitPart e={e} label={label} />),
-    row("boxcox", "Box-Cox", 3, olsOnly, <BoxCoxPart e={e} />),
-    row("dispersion", "Dispersion test", 3, poisOnly, <DispersionPart e={e} />),
-    row("negbin", "Negative binomial", 3, poisOnly, <NegBinPart e={e} label={label} />),
-    row("zip", "Zero-inflated counts", 3, poisOnly, <ZeroInflatedPart e={e} label={label} />),
-    row("hurdle", "Hurdle model", 3, poisOnly, <HurdlePart e={e} label={label} />),
-    row("predictions", "Predictions", 4, null, <PredictionsPart e={e} label={label} />),
-    row("spline", "Spline", 4, null, <SplinePart e={e} label={label} />),
-    row("avplot", "Added-variable plot", 4, olsOnly, <AvPlotPart e={e} label={label} />),
-    row("quantile", "Quantile regression", 4, olsOnly, <QuantilePart e={e} label={label} />),
-    row("interaction", "Interaction", 4, null, <InteractionPart e={e} label={label} />),
-    row("huber", "Huber's robust regression", 4, olsOnly, <HuberPart e={e} label={label} />),
-    row("sensitivity", "An omitted variable (sensitivity)", 5, olsOnly, <SensitivityPart e={e} label={label} />),
-    row("dominance", "Each variable's share of R² (dominance)", 5, olsOnly, <DominancePart e={e} label={label} />),
-    row("iv", "Instrumental variables (2SLS)", 5, null, <IvPart e={e} vars={v} label={label} />),
-    row("weighted", "Weighted least squares", 5, null, <WeightedPart e={e} vars={v} label={label} />),
-    row("lincom", "A weighted sum of coefficients", 6, null, <LincomPart e={e} label={label} />),
-    row("equivalence", "Equivalence (two one-sided tests)", 6, null, <EquivalencePart e={e} label={label} />),
-    row("compare", "Compare with another test", 6, null, <ComparePart e={e} others={props.others ?? []} label={label} />),
-    row("joint", "Joint test of several terms", 6, null, <JointPart e={e} label={label} />),
-  ];
+  const parts: Record<string, ReactNode> = {
+    dfbeta: <DfbetaPart e={e} label={label} unit={unit} onKinds={props.onKinds} announce={props.announce} />,
+    jackknife: <JackknifePart e={e} label={label} />,
+    "residual-lisa": <ResidualLisaPart e={e} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />,
+    predictive: <PredictivePart e={e} groups={groups} />,
+    lm: <LmTestsPart e={e} />,
+    lag: <SpatialLagPart e={e} label={label} />,
+    correlogram: <ResidualCorrelogramPart e={e} />,
+    gwr: <GwrPart e={e} label={label} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />,
+    regimes: <RegimesPart e={e} label={label} groups={groups} />,
+    wildboot: <WildBootPart e={e} label={label} />,
+    permutation: <PermutationPart e={e} label={label}
+      groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, name: v.units.find((z) => z.key === g)?.name ?? g }))} />,
+    diagnostics: <DiagnosticsPart e={e} label={label} />,
+    mixed: <MixedPart e={e} label={label} groups={groups} />,
+    logit: <LogitPart e={e} label={label} />,
+    ppml: <PpmlPart e={e} label={label} />,
+    gamma: <GammaPart e={e} label={label} />,
+    tobit: <TobitPart e={e} label={label} />,
+    boxcox: <BoxCoxPart e={e} />,
+    dispersion: <DispersionPart e={e} />,
+    negbin: <NegBinPart e={e} label={label} />,
+    zip: <ZeroInflatedPart e={e} label={label} />,
+    hurdle: <HurdlePart e={e} label={label} />,
+    predictions: <PredictionsPart e={e} label={label} />,
+    spline: <SplinePart e={e} label={label} />,
+    avplot: <AvPlotPart e={e} label={label} />,
+    quantile: <QuantilePart e={e} label={label} />,
+    interaction: <InteractionPart e={e} label={label} />,
+    huber: <HuberPart e={e} label={label} />,
+    sensitivity: <SensitivityPart e={e} label={label} />,
+    dominance: <DominancePart e={e} label={label} />,
+    iv: <IvPart e={e} vars={v} label={label} />,
+    weighted: <WeightedPart e={e} vars={v} label={label} />,
+    lincom: <LincomPart e={e} label={label} />,
+    equivalence: <EquivalencePart e={e} label={label} />,
+    compare: <ComparePart e={e} others={props.others ?? []} label={label} />,
+    joint: <JointPart e={e} label={label} />,
+  };
+  const checks: CheckRow[] = (reg?.checks ?? []).map((c) => ({
+    id: c.key, name: c.name, group: c.group, part: parts[c.key],
+    why: stale ?? checkWhy(reg!, c, { ols, pois, cl }) ?? (parts[c.key] ? null : "this version of the page cannot show it"),
+  }));
+  // A check chosen in the command palette: asked once, as a Next check is, once "All checks" is there.
+  useEffect(() => {
+    const a = props.action;
+    if (reg && a?.check && freshAction(a, "check")) next(a.check);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.action?.n, !!reg]);
 
   return (
     <article ref={art} className={`offprint plate-card${props.fresh ? " cj-fresh" : ""}`} aria-labelledby="cj-result-title">
@@ -195,7 +205,7 @@ export default function ResultCard(props: {
       <Plate e={e} vars={v} m={props.m} others={props.others ?? [e]} seLine={seLine} groupName={groupName} label={label}
         onNext={next} onNewTest={() => next("every")} onRuns={() => next("runs")} />
 
-      {!e.error && <AllChecks rows={checks} open={allOpen} onToggle={setAllOpen} />}
+      {!e.error && reg && <AllChecks rows={checks} questions={reg.questions} open={allOpen} onToggle={setAllOpen} />}
 
       {e.error ? (
         <section aria-labelledby="cj-result-title">

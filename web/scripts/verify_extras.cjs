@@ -22,7 +22,8 @@
 // specification curve (the plot, a point per specification, the one as tested marked, the summary as
 // the server's, nothing logged) and downloads its CSV; exports the log as CSV; re-runs the JSON export
 // (desktop, light); opens Export (from the command palette), sees the manifest as the server's, builds the package and
-// downloads the zip, which holds a README.md. No causal word, no console error, no sideways scroll. At 390x844 (a touch
+// downloads the zip, which holds a README.md; types "moran" in the palette (the check registry's three checks found by
+// their words) and asks the residual correlogram from it. No causal word, no console error, no sideways scroll. At 390x844 (a touch
 // screen), light and dark, the phone is a reader (decision 12): a link to New test and one to the specification curve
 // each say they open on a larger screen (reader.cjs). Exits 1 on any failure.
 const launch = require("./launch.cjs");
@@ -472,6 +473,21 @@ async function runOne(browser, size, theme, n) {
     await page.locator("#export-panel .export-build").focus();
     await page.keyboard.press("Escape");
     if (await page.locator("#export-panel").count()) fail(ctx, "Esc did not close the export sheet");
+
+    // Every check in the registry is found by its words (PLAN_1_0 0.2): "moran" finds three; one chosen is asked.
+    if (!phone) {
+      await page.keyboard.press("Control+k");
+      const input = page.locator("dialog.palette[open] .palette-search input");
+      await input.fill("moran");
+      const moran = await page.locator(".palette-item", { hasText: "Residual correlogram" }).first().waitFor({ timeout: 10000 })
+        .then(() => page.locator(".palette-item .palette-label").allTextContents(), () => []);
+      if (!["LM tests for lag and error", "Residual correlogram", "Where the residuals cluster (local Moran)"].every((w) => moran.includes(w))) fail(ctx, `"moran" finds ${JSON.stringify(moran)}`);
+      else ok(`"moran" finds ${JSON.stringify(moran)}`);
+      await input.fill("residual correlogram");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.querySelector("[data-host=cj] .plate-all[open] [data-check=correlogram] .cj-table"), null, { timeout: 60000 })
+        .then(() => ok("the palette's Residual correlogram opened All checks and asked it"), () => fail(ctx, "the palette's check asked nothing"));
+    }
   } finally {
     if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);
     else ok("no console errors");

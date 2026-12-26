@@ -34,12 +34,16 @@ from starlette.middleware import Middleware
 from anora import project as anora_project
 from anora.analysis import jobs as jb
 from anora.analysis import prereg as pr
+from anora.analysis import registry
 from anora.analysis.log import parse_id, read_log
 from anora.paper import prereg_report
 
 MEDIA = {"md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "osf": "text/markdown; charset=utf-8",
          "json": "application/json"}
 BLIND_LIMIT = 1_000_000          # a test's body is a few kB; while blinding is on, a larger one is refused
+# The per-test routes that show the data's values: every check in the registry, and the views that are not checks.
+CHECKS = {c.key: c for c in registry.CHECKS}
+PER_TEST = (*registry.BLINDED_VIEWS, *CHECKS)
 
 
 def _keys(obj) -> set:
@@ -114,19 +118,18 @@ class Blind:
         # data.csv holds every variable at the unit, so it is refused outright.
         if method == "GET" and len(parts) == 4 and parts[1] == "analyses" and parts[3] == "data.csv":
             return msg.format("every variable at the unit, the planned outcomes among them,")
-        if len(parts) == 4 and parts[1] == "analyses" and parts[3] in ("units", "every-unit", "curve", "curve.csv", "lm", "diagnostics",
-                                                                   "predictions", "sensitivity", "boxcox", "wildboot", "avplot", "dfbeta", "predictive",
-                                                                   "dispersion", "correlogram", "dominance", "regimes", "mixed", "lincom", "equivalence", "compare", "spline", "joint", "interaction", "iv", "weighted", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "gamma", "ppml", "jackknife", "tobit", "lag", "lag-code", "quantile", "residual-lisa", "gwr"):
+        if len(parts) == 4 and parts[1] == "analyses" and parts[3] in PER_TEST:
             # /api/analyses/{id}/<view>: these show the data's values, so check the test's own variables.
             key = parse_id(parts[2])
             e = next((x for x in read_log(self.root) if x.get("id") == key), None)
             asked = set() if e is None else _keys(e["spec"])
-            if parts[3] == "compare":                  # the other test's variables too
-                other = parse_id((query or {}).get("with", ""))
+            c = CHECKS.get(parts[3])
+            if c is not None and c.other:              # the other test's variables too (compare's)
+                other = parse_id((query or {}).get(c.other.alias or c.other.name, ""))
                 o = next((x for x in read_log(self.root) if x.get("id") == other), None)
                 asked |= set() if o is None else _keys(o["spec"])
-            if parts[3] in ("iv", "weighted"):         # the instruments and the weight are named by the query, not the test
-                asked |= {k for k in (query or {}).get("z" if parts[3] == "iv" else "by", "").split(",") if k}
+            if c is not None and c.query_keys:         # iv's instruments, weighted's weight: named by the query, not the test
+                asked |= {k for q in c.query_keys for k in (query or {}).get(q, "").split(",") if k}
                 if blinded and "composite" in asked:
                     return msg.format("a composite (it may hold one)")
             hit = sorted(asked & blinded)

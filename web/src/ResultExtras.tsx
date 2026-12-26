@@ -20,12 +20,13 @@ import { fn, fp, num, termName } from "./ResultCard";
 import { heldAt, PRuleNote } from "./PRule";
 import { toast } from "./Toasts";
 
-/** A request from elsewhere (the command palette) to act on the card shown; `n` makes each new. */
-export type CardAction = { kind: "every" | "residual"; n: number };
+/** A request from elsewhere (the command palette) to act on the card shown; `n` makes each new; `check` the
+ * registry's key of the check to ask (kind "check"). */
+export type CardAction = { kind: "every" | "residual" | "check"; n: number; check?: string };
 
 /** The last request of each kind acted on: a card mounted later must not act on it again. */
-const acted: Record<CardAction["kind"], number> = { every: 0, residual: 0 };
-function fresh(a: CardAction | undefined, kind: CardAction["kind"]): boolean {
+const acted: Record<CardAction["kind"], number> = { every: 0, residual: 0, check: 0 };
+export function fresh(a: CardAction | undefined, kind: CardAction["kind"]): boolean {
   if (!a || a.kind !== kind || a.n <= acted[kind]) return false;
   acted[kind] = a.n;
   return true;

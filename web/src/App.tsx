@@ -18,6 +18,7 @@ import { readHash, sameMap, writeHash, type Col, type LevelKey, type MapKey } fr
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
 import { CellCardView, ChecksPanel, Skeleton, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
 import Palette, { MAC, type PaletteItem } from "./Palette";
+import { checkItems, useChecks } from "./checks";
 import { Rail, RailHead, type RailMark, type RailReaderItem, type RailSection } from "./Rail";
 import { safe } from "./settingsStore";
 import { SettingsSheet } from "./Settings";
@@ -253,6 +254,7 @@ export default function App() {
   /** A test's residuals on the map, drawn in place of the dataset column until removed. */
   const [residual, setResidual] = useState<ResidualMap | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const checkReg = useChecks(paletteOpen);           // the palette's checks (the registry), asked for when it opens
   /** A line from the Data sheet's formula box, waiting in the Code view to be inserted. */
   const [codeLine, setCodeLine] = useState<{ line: string; unit: string } | null>(null);
   /** A render with nothing else changed, so the effect that fits to the selection runs. */
@@ -1474,6 +1476,7 @@ export default function App() {
       { id: "do:log-csv", group: "Test", label: "Export the log as CSV", icon: <Download size={15} />, run: () => download(logExportUrl("csv")) },
       { id: "do:log-md", group: "Test", label: "Export the log as Markdown", icon: <Download size={15} />, run: () => download(logExportUrl("md")) },
       { id: "do:log-json", group: "Test", label: "Export the log as JSON", icon: <Download size={15} />, run: () => download(logExportUrl("json")) },
+      ...checkItems(checkReg, (check) => openCj({ view: "result", check })),
     ],
   };
   // What the palette offers (built only while it is open: a unit at every level is thousands).

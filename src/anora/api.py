@@ -22,6 +22,7 @@ from pathlib import Path
 
 from anora import cli
 from anora import project as proj
+from anora.analysis import registry
 from anora.ingest import recipe as rc
 
 __all__ = ["Project", "Refused", "Verdict", "new_project", "open_project"]
@@ -671,200 +672,8 @@ class Project:
             raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
         return e, ctx
 
-    def _check(self, id_: int | str, name: str, *args):
-        """Run the on-demand check more.<name>(ctx, e, *args) on test id_, its ValueError a Refused (the shared
-        body of the per-test methods below)."""
-        # A new on-demand check also goes in anora/analysis/more.py, anora/server/analysis_more.py,
-        # anora/server/plan_routes.py (its blinding list), web/src/api.ts, ResultExtras.tsx, docs/API.md.
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        try:
-            return getattr(more, name)(ctx, e, *args)
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def lm(self, id_: int | str) -> dict:
-        """The LM tests for a spatial lag or error process after an OLS test (GET /api/analyses/{id}/lm)."""
-        from anora.analysis import more
-        try:                                # reversed: _open gives (e, ctx), the *_of take (ctx, e)
-            return more.lm_of(*reversed(self._open(id_)))
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def diagnostics(self, id_: int | str) -> dict:
-        """VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET of an OLS test (GET /api/analyses/{id}/diagnostics)."""
-        from anora.analysis import more
-        try:
-            return more.diagnostics_of(*reversed(self._open(id_)))
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def residual_correlogram(self, id_: int | str, perms: int = 999) -> dict:
-        """Moran's I of a test's residuals by distance band up to its Conley cutoffs
-        (GET /api/analyses/{id}/correlogram)."""
-        from anora.analysis import more
-        try:
-            return more.correlogram_of(*reversed(self._open(id_)), perms)
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def regimes(self, id_: int | str, group: str, vc: str = "classical") -> dict:
-        """An OLS test with every coefficient free across the provinces or districts, and Chow's tests that they do
-        not differ (spreg's OLS_Regimes; GET /api/analyses/{id}/regimes)."""
-        from anora.analysis import more
-        try:
-            return more.regimes_of(*reversed(self._open(id_)), group, vc)
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def mixed(self, id_: int | str, group: str, method: str | None = None, vc: str = "model", x: int | None = None) -> dict:
-        """A test with a random intercept by province or district. OLS (Stata's mixed, method "reml" or "ml"): the
-        share of the unexplained variance between groups (ICC) and its LR test, the within-group b with Hausman's and
-        Mundlak's tests; vc="robust" clusters b's errors by group, ML only; x: that explanatory variable's slope random
-        too, with each group's slope. Poisson (Stata's mepoisson, method "aghq", 30 quadrature points, or "laplace";
-        or negative binomial, "nb", as menbreg, with alpha): sd_u on the log scale and the LR test against the model
-        without it. An OLS test of a 0/1 outcome with method "logit": Stata's melogit, sd_u on the log-odds scale, the
-        latent ICC (GET /api/analyses/{id}/mixed)."""
-        from anora.analysis import more
-        try:
-            return more.mixed_of(*reversed(self._open(id_)), group, method, vc, x)
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def dominance(self, id_: int | str) -> dict:
-        """Each variable's Shapley share of an OLS test's R² (relaimpo's lmg; GET /api/analyses/{id}/dominance)."""
-        from anora.analysis import more
-        try:
-            return more.dominance_of(*reversed(self._open(id_)))
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def dispersion(self, id_: int | str) -> dict:
-        """Pearson, deviance and Cameron-Trivedi overdispersion checks of a Poisson test
-        (GET /api/analyses/{id}/dispersion)."""
-        from anora.analysis import more
-        try:
-            return more.dispersion_of(*reversed(self._open(id_)))
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def boxcox(self, id_: int | str) -> dict:
-        """Which power of an OLS test's outcome (as recorded) fits best: Box-Cox's theta with its interval and LR tests
-        of -1, 0 (log) and 1 (as Stata's boxcox, model(lhsonly)) (GET /api/analyses/{id}/boxcox)."""
-        from anora.analysis import more
-        try:
-            return more.boxcox_of(*reversed(self._open(id_)))
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def sensitivity(self, id_: int | str) -> dict:
-        """How strong an omitted variable would have to be to move an OLS test's coefficients (Cinelli and Hazlett
-        2020, as sensemakr): partial R², robustness values, bounds benchmarked on each control
-        (GET /api/analyses/{id}/sensitivity)."""
-        from anora.analysis import more
-        try:
-            return more.sensitivity_of(*reversed(self._open(id_)))
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def avplot(self, id_: int | str, x: int = 0) -> dict:
-        """The added-variable plot's points of an OLS test's explanatory variable x; the slope is its coefficient
-        (GET /api/analyses/{id}/avplot)."""
-        return self._check(id_, "avplot_of", x)
-
-    def predictive(self, id_: int | str, group: str | None = None) -> dict:
-        """An OLS test's fit out of sample with and without its explanatory variables: in the sample, leaving each
-        unit out (PRESS), and with group, leaving each province or district out (spatial block cross-validation)
-        (GET /api/analyses/{id}/predictive)."""
-        return self._check(id_, "predictive_of", group)
-
-    def dfbeta(self, id_: int | str, x: int = 0) -> dict:
-        """DFBETAS of an OLS test's explanatory variable x: the units that move its coefficient most when left out
-        (GET /api/analyses/{id}/dfbeta)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)                       # blinding first; a bad number is then refused, not raised
-        try:
-            return more.dfbeta_of(ctx, e, int(x))
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def wildboot(self, id_: int | str, x: int = 0, B: int = 9999, seed: int = 1) -> dict:
-        """The wild cluster bootstrap p (WCR, Rademacher; exact by enumeration when 2^G <= B) of a clustered OLS
-        test's explanatory variable x (GET /api/analyses/{id}/wildboot)."""
-        return self._check(id_, "wildboot_of", x, B, seed)
-
-    def permutation(self, id_: int | str, x: int = 0, B: int = 9999, seed: int = 1, within: str | None = None) -> dict:
-        """Freedman and Lane's permutation p of an OLS test's explanatory variable x, its t studentised by the
-        test's own standard errors (R's permuco; GET /api/analyses/{id}/permutation)."""
-        return self._check(id_, "permutation_of", x, B, seed, within)
-
-    def predictions(self, id_: int | str, x: int = 0, points: int = 25) -> dict:
-        """The average prediction as explanatory variable x (an index) runs over its range, with a 95% band
-        (GET /api/analyses/{id}/predictions; Stata's margins, at())."""
-        return self._check(id_, "predictions_of", x, points)
-
-    def gwr(self, id_: int | str) -> dict:
-        """An OLS test as a geographically weighted regression (mgwr's; GET /api/analyses/{id}/gwr)."""
-        return self._check(id_, "gwr_of")
-
-    def residual_lisa(self, id_: int | str, perms: int = 999) -> dict:
-        """Local Moran's I of a test's residuals under its own neighbours (GET /api/analyses/{id}/residual-lisa)."""
-        return self._check(id_, "residual_lisa_of", perms)
-
-    def quantile(self, id_: int | str, q: float = 0.5) -> dict:
-        """An OLS test refitted as a quantile regression at q (Stata's qreg, R's rq; GET /api/analyses/{id}/quantile)."""
-        return self._check(id_, "quantile_of", q)
-
-    def compare(self, id_: int | str, other: int | str, x: int = 0, std: float = 0.1) -> dict:
-        """The difference of a test's x-th explanatory variable's coefficient from the same variable's in another test
-        of the same unit, model and outcome, under both fits' joint covariance (as Stata's suest), and two one-sided
-        tests that it lies inside ±bound (GET /api/analyses/{id}/compare?with=)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)
-        o, _ = self._open(other)            # the other test is refused on the same grounds
-        try:
-            return more.compare_of(ctx, e, o, int(x), float(std))
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def spline(self, id_: int | str, x: int = 0, knots: int = 4) -> dict:
-        """A test refitted with its x-th explanatory variable as a restricted cubic spline (rms's rcs) with 3 to 5
-        knots: Wald tests that the relation is linear and that there is none, and the fitted curve
-        (GET /api/analyses/{id}/spline)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)                       # blinding first; a bad number is then refused, not raised
-        try:
-            return more.spline_of(ctx, e, int(x), int(knots))
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def equivalence(self, id_: int | str, x: int = 0, std: float = 0.1, bound: float | None = None) -> dict:
-        """Two one-sided tests (TOST) that a test's x-th explanatory variable's coefficient lies inside (-bound,
-        bound), by default std standard deviations of the outcome per standard deviation of x, under the test's own
-        covariance (GET /api/analyses/{id}/equivalence)."""
-        from anora.analysis import more
-        e, ctx = self._open(id_)                       # blinding first; a bad number is then refused, not raised
-        try:
-            return more.equivalence_of(ctx, e, int(x), float(std), None if bound is None else float(bound))
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def lincom(self, id_: int | str, w) -> dict:
-        """A weighted sum of a test's coefficients (w over its explanatory variables then its controls), its
-        standard error under the test's own covariance and a test that it is 0 (Stata's lincom;
-        GET /api/analyses/{id}/lincom)."""
-        return self._check(id_, "lincom_of", w)
-
-    def logit(self, id_: int | str, link: str = "logit") -> dict:
-        """An OLS test of a 0/1 outcome refitted as a logit (Stata's logit and margins, dydx(*)): coefficients, odds
-        ratios and average slopes of the probability beside the linear probability model's (GET /api/analyses/{id}/logit); a share from 0 to 1 as a fractional logit (fracreg logit); link="probit" a probit (probit), "cloglog" a complementary log-log model (cloglog, for a rare 1); "ologit" or "oprobit" an outcome with 3 to 10 ordered values as an ordered logit or probit (ologit, oprobit: cutpoints, and the average slope of the chance of each value); "firth" Firth's penalized logit (R's logistf), finite under separation, with penalized likelihood-ratio p's and profile intervals; "mlogit" an outcome with 3 to 10 unordered values as a multinomial logit (Stata's mlogit: per value but the base, coefficients and relative-risk ratios; a joint test per term; the average slope of each value's chance); "clogit" a 0/1 outcome of a test with fixed effects as a conditional logit (Stata's clogit, xtlogit, fe: the groups' intercepts conditioned out, no incidental-parameter bias); "beta" shares strictly between 0 and 1 as a beta regression (Stata's betareg: the mean share's odds ratios and average slopes, and the precision phi)."""
-        return self._check(id_, "logit_of", link)
-
-    def lag(self, id_: int | str, method: str = "gm") -> dict:
-        """An OLS test refitted as spatial lag and error models under its own neighbours (method "gm": spreg's GM_Lag
-        and GM_Error; "ml": ML_Lag and ML_Error, GeoDa's) and as SLX: rho, lambda, the coefficients beside OLS's and
-        b / (1 - rho) (GET /api/analyses/{id}/lag)."""
-        return self._check(id_, "lag_of", method)
+    # The on-demand checks (Project.lm, .diagnostics, ... .joint) are made from their declarations in
+    # anora/analysis/registry.py at the end of this file (_check_method), each with the p rule (P_RULE).
 
     def lag_code(self, id_: int | str, method: str = "gm") -> str:
         """That spatial refit as a PySAL spreg script carrying its data and neighbours, with Anora's estimates as
@@ -875,93 +684,6 @@ class Project:
             return spreg_code(ctx, e, method)
         except ValueError as err:
             raise Refused(str(err)) from None
-
-    def tobit(self, id_: int | str, limits: str = "lower") -> dict:
-        """An OLS test refitted as a Tobit model (Stata's tobit, R's survreg), censored at the outcome's lowest value
-        ("lower"), highest ("upper") or both: latent coefficients and average slopes of E[y | x] beside OLS's, sigma,
-        the units at each limit (GET /api/analyses/{id}/tobit)."""
-        return self._check(id_, "tobit_of", limits)
-
-    def jackknife(self, id_: int | str) -> dict:
-        """An OLS test's jackknife standard errors: CV3 over its clusters (MacKinnon, Nielsen and Webb 2023,
-        summclust) and CR2 with Bell-McCaffrey df (clubSandwich), else HC3, beside the test's own (GET /api/analyses/{id}/jackknife)."""
-        return self._check(id_, "jackknife_of")
-
-    def ppml(self, id_: int | str) -> dict:
-        """An OLS test refitted by Poisson pseudo-maximum likelihood on its outcome untransformed (Stata's poisson,
-        vce(robust); ppmlhdfe's separated units left out): b, exp(b) and the average slope beside OLS's
-        (GET /api/analyses/{id}/ppml)."""
-        return self._check(id_, "ppml_of")
-
-    def gamma(self, id_: int | str) -> dict:
-        """An OLS test of an outcome above 0 refitted as a gamma GLM with a log link (Stata's glm, family(gamma)
-        link(log)): coefficients, exp(b) and the average slope of the expected outcome beside OLS's, and Pearson's
-        dispersion (GET /api/analyses/{id}/gamma)."""
-        return self._check(id_, "gamma_of")
-
-    def huber(self, id_: int | str) -> dict:
-        """An OLS test refitted by Huber's M-estimator (statsmodels' RLM, MASS::rlm): robust coefficients with H1
-        standard errors beside OLS's, and the units downweighted (GET /api/analyses/{id}/huber)."""
-        return self._check(id_, "huber_of")
-
-    def weighted(self, id_: int | str, by: str) -> dict:
-        """An OLS test refitted by weighted least squares, each unit weighted by the variable by (Stata's regress
-        [aweight=], R's lm(weights=)), beside the unweighted fit (GET /api/analyses/{id}/weighted?by=)."""
-        from anora.analysis import more
-        from anora.analysis import prereg as pr
-        e, ctx = self._open(id_)
-        blinded = set(pr.state(self.folder)["blinded"])     # by is outside the spec; _open missed it
-        if blinded and (by in blinded or by == "composite"):
-            raise Refused(f"{by} is blinded by the plan until it is sealed")
-        try:
-            return more.weighted_of(ctx, e, str(by))
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def hurdle(self, id_: int | str, dist: str = "poisson") -> dict:
-        """A Poisson test refitted as a hurdle model (R's pscl::hurdle): a logit of any count and a zero-truncated
-        Poisson of the positive counts (dist="negbin": negative binomial, as tnbreg, with alpha), each term's
-        coefficients beside Poisson's (GET /api/analyses/{id}/hurdle)."""
-        return self._check(id_, "hurdle_of", dist)
-
-    def zip(self, id_: int | str, inflate: str = "cons", dist: str = "poisson") -> dict:
-        """A Poisson test refitted as zero-inflated Poisson (Stata's zip) or, dist="negbin", negative binomial (zinb,
-        with alpha), the inflation a constant ("cons") or on the test's variables ("vars", inflate(varlist)): the share
-        of excess zeros, the coefficients beside Poisson's, zeros observed and predicted (GET /api/analyses/{id}/zip)."""
-        return self._check(id_, "zip_of", inflate, dist)
-
-    def negbin(self, id_: int | str) -> dict:
-        """A Poisson test refitted as negative binomial (NB2; Stata's nbreg), its own kind of standard errors, with
-        alpha and the LR test of alpha = 0 (GET /api/analyses/{id}/negbin)."""
-        return self._check(id_, "negbin_of")
-
-    def iv(self, id_: int | str, x: int, z) -> dict:
-        """An OLS test by two-stage least squares (Stata's ivregress 2sls, fixest), its explanatory variable x (an
-        index) instrumented by z (variable keys, a list or a comma-joined string): 2SLS beside OLS, the first stage's
-        F, the endogeneity test, Sargan's when overidentified (GET /api/analyses/{id}/iv)."""
-        from anora.analysis import more
-        from anora.analysis import prereg as pr
-        zs = [k for k in z.split(",") if k] if isinstance(z, str) else [str(k) for k in z]
-        e, ctx = self._open(id_)
-        blinded = set(pr.state(self.folder)["blinded"])     # the instruments are not in the spec either
-        hit = sorted(set(zs) & blinded) or (["a composite"] if blinded and "composite" in zs else [])
-        if hit:
-            raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
-        try:
-            return more.iv_of(ctx, e, int(x), zs)
-        except ValueError as err:
-            raise Refused(str(err)) from None
-
-    def interaction(self, id_: int | str, x: int, m: int) -> dict:
-        """A test refitted with the product of two of its terms (indices over its explanatory variables then its
-        controls): the product's coefficient and x's slope at m's 10th to 90th percentiles (Stata's c.x##c.m and
-        margins; GET /api/analyses/{id}/interaction)."""
-        return self._check(id_, "interaction_of", x, m)
-
-    def joint(self, id_: int | str, pick) -> dict:
-        """A joint Wald test that a test's coefficients at pick (indices over its explanatory variables then its
-        controls) are all 0, under its own covariance (Stata's test; GET /api/analyses/{id}/joint)."""
-        return self._check(id_, "joint_of", pick)
 
     def flags(self, id_: int | str) -> list[dict]:
         """The warnings on each explanatory variable of a logged test (anora.analysis.flags), as the page
@@ -1026,33 +748,60 @@ class Project:
         return Path(out_dir)
 
 
-# The p rule (decision 2): each on-demand check above withholds its p-values below 10 residual df of the fit it rests
-# on (anora.analysis.more.withhold_p; compare's other test counts too), as the page's checks and the paper's table do;
-# show_p=True is the page's "Show anyway". Wrapped here, so each check's own body stays as the page's route calls it.
-P_RULE = ["lm", "diagnostics", "residual_correlogram", "regimes", "mixed", "dominance", "dispersion", "boxcox",
-          "sensitivity", "avplot", "predictive", "dfbeta", "wildboot", "permutation", "predictions", "gwr",
-          "residual_lisa", "quantile", "compare", "spline", "equivalence", "lincom", "logit", "lag", "tobit",
-          "jackknife", "ppml", "gamma", "huber", "weighted", "hurdle", "zip", "negbin", "iv", "interaction",
-          "joint"]
+# The on-demand checks, one Project method each from its declaration (anora.analysis.registry), and the p rule
+# (decision 2): each withholds its p-values below 10 residual df of the fit it rests on (anora.analysis.more.withhold_p;
+# compare's other test counts too), as the page's checks and the paper's table do; show_p=True is the page's "Show
+# anyway". `anora check` calls these.
+def _cast(kind: str, v):
+    """A check's argument v as its declared kind (registry.Param); ValueError for one that is not."""
+    if v is None or kind in ("test",):
+        return v
+    if kind in ("ints", "floats", "keys"):      # a list, a comma-joined string or one value; no empty key, as the route
+        vs = v.split(",") if isinstance(v, str) else v if isinstance(v, (list, tuple)) else [v]
+        return [_cast(kind[:-1] if kind != "keys" else "str", x) for x in vs if kind != "keys" or x != ""]
+    if kind == "int" and isinstance(v, float) and not v.is_integer():
+        raise ValueError(f"{v!r} is not a whole number")
+    return {"int": int, "float": float, "str": str}[kind](v)
 
 
-def _p_rule(f, check: str):
-    """Project method f with the p rule of more.<check> applied to its answer, and its show_p escape."""
-    import functools
+def _check_method(c):
+    """Project.<c.method>(id_, *c.params, show_p=False): check c on logged test id_, refused (Refused) as the page's
+    route is (the test not run or its data changed, a variable it reads or its query names blinded, the check's own
+    ValueError), its p-values withheld below 10 residual df unless show_p."""
+    import inspect
+    P = inspect.Parameter
+    sig = inspect.Signature([P("self", P.POSITIONAL_OR_KEYWORD), P("id_", P.POSITIONAL_OR_KEYWORD),
+                             *(P(p.name, P.POSITIONAL_OR_KEYWORD,
+                                 default=P.empty if p.default is registry.REQUIRED else p.default) for p in c.params),
+                             P("show_p", P.KEYWORD_ONLY, default=False)])
 
-    @functools.wraps(f)
-    def run(self, id_, *args, show_p: bool = False, **kw):
+    def run(*args, **kw):
         from anora.analysis import more
-        out = f(self, id_, *args, **kw)
-        if show_p:
-            return out
-        other = kw.get("other", args[0] if args else None) if check == "compare_of" else None
-        fits = [self._entry(id_), *([] if other is None else [self._entry(other)])]
-        return more.withhold_p(self._cache().get()[0], out, check, *fits)
-    run.__doc__ = f"{f.__doc__} Its p-values are withheld below 10 residual df of the test's fit; show_p=True shows them."
+        from anora.analysis import prereg as pr
+        b = sig.bind(*args, **kw)
+        b.apply_defaults()
+        a = dict(b.arguments)
+        self, id_, show_p = a.pop("self"), a.pop("id_"), a.pop("show_p")
+        e, ctx = self._open(id_)
+        other = self._open(a[c.other.name])[0] if c.other else None     # the other test is refused on the same grounds
+        named = {k for q in c.query_keys for k in _cast("keys", a[q] if a[q] is not None else [])}
+        if named:                                         # the instruments, the weight: outside the spec, _open missed them
+            blinded = set(pr.state(self.folder)["blinded"])
+            hit = sorted(named & blinded) or (["a composite"] if blinded and "composite" in named else [])
+            if hit:
+                raise Refused(f"{', '.join(hit)} is blinded by the plan until it is sealed")
+        try:                                              # blinding first; a bad number is then refused, not raised
+            out = getattr(more, c.fn)(ctx, e, *(other if p.kind == "test" else _cast(p.kind, a[p.name])
+                                                for p in c.params))
+        except ValueError as err:
+            raise Refused(str(err)) from None
+        return out if show_p else more.withhold_p(ctx, out, c.fn, e, *([] if other is None else [other]))
+
+    run.__signature__, run.__name__, run.__qualname__ = sig, c.method, f"Project.{c.method}"
+    run.__doc__ = f"{c.doc} Its p-values are withheld below 10 residual df of the test's fit; show_p=True shows them."
     return run
 
 
-for _name in P_RULE:
-    setattr(Project, _name, _p_rule(getattr(Project, _name), "correlogram_of" if _name == "residual_correlogram"
-                                    else f"{_name}_of"))
+for _c in registry.CHECKS:
+    setattr(Project, _c.method, _check_method(_c))
+P_RULE = [c.method for c in registry.CHECKS]

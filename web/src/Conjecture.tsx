@@ -27,7 +27,7 @@ import "./conjecture.css";
 export type View = "explore" | "test" | "result" | "curve" | "log" | "paper" | "plan" | "rounds";
 
 /** What the command palette or an address asks of the sheet: a view, and an action there; `n` makes each new. */
-export interface CjStart { view: View; action?: "every" | "residual" | "rerun" | "review"; n: number }
+export interface CjStart { view: View; action?: "every" | "residual" | "rerun" | "review"; check?: string; n: number }
 
 const SIGNS: { value: Sign; text: string }[] = [
   { value: "+", text: "+ positive" },
@@ -159,7 +159,8 @@ export function ConjectureSheet(props: {
     setFresh(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start?.n, !log]);
-  const action = start?.action === "every" || start?.action === "residual" ? { kind: start.action, n: start.n } : undefined;
+  const action = start?.action === "every" || start?.action === "residual" ? { kind: start.action, n: start.n }
+    : start?.check ? { kind: "check" as const, n: start.n, check: start.check } : undefined;   // a check from the palette
 
   const entry = log?.entries.find((e) => e.id === shown) ?? null;
   const ran = entry && !entry.error ? entry : null;
