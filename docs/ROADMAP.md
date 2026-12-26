@@ -74,6 +74,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   change to `pyproject.toml`, `uv lock` and commit both; docs/SETUP.md step 2).
 - CI: `.github/workflows/ci.yml` (python, web and browser jobs; docs/PLAN_1_0.md "Quality gates");
   `tools/ci/make_ci_project.py` builds the browser job's project offline; `tools/browser/` holds its Playwright.
+  `tools/ci/audit_compare.cjs` holds `npm audit` to the triage in docs/findings/npm_audit_2027-01.md (lower its
+  `audit-baseline` line when a finding is fixed).
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
