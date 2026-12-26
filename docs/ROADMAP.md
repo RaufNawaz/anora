@@ -75,7 +75,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - CI: `.github/workflows/ci.yml` (python, web and browser jobs; docs/PLAN_1_0.md "Quality gates");
   `tools/ci/make_ci_project.py` builds the browser job's project offline; `tools/browser/` holds its Playwright.
   `tools/ci/audit_compare.cjs` holds `npm audit` to the triage in docs/findings/npm_audit_2027-01.md (lower its
-  `audit-baseline` line when a finding is fixed).
+  `audit-baseline` line when a finding is fixed). `.github/workflows/nightly.yml`, nightly on `main` only: the slow
+  tests and every browser check script that runs on the CI project (its `SCRIPTS`: `verify.cjs` until F5).
 - The version: `__version__` in `src/anora/__init__.py` (the wheel takes it; `web/package.json` repeats it;
   CHANGELOG.md heads with it); `src/anora/buildinfo.py` adds the commit and lock from the release job's `_build.py`.
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through

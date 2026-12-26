@@ -1,0 +1,95 @@
+# The nightly run on main (Rauf's ruling of 26 December 2026; docs/PLAN_1_0.md, F2's daily run on main): what
+# ci.yml's push jobs leave out. Two jobs: slow (the slow tests, today the hexagon goldens: pytest -m slow; the Stata
+# and R tests skip, as no runner has them) and browser (every browser check script that runs on the CI project, one
+# after another, red if any is: today web/scripts/verify.cjs only, as the others need a throwaway copy of a Pakistan
+# project until F5 makes them project-neutral; add each to SCRIPTS when it runs on the CI project). A schedule runs
+# on the default branch, main; a run by hand runs only from main.
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  slow:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: Install from the lock
+        run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
+      - name: Slow tests (the hexagon goldens)
+        run: uv run --locked pytest -q -m slow
+
+  browser:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PORT: "8750"
+      PROJECT: /tmp/ci/sample
+      SCRIPTS: verify.cjs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            tools/browser/package-lock.json
+      - name: Build the map
+        run: |
+          npm ci --prefix web
+          npm run --prefix web build
+      - name: Install from the lock
+        run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
+      - name: Playwright and Chromium
+        run: |
+          npm ci --prefix tools/browser
+          npx --prefix tools/browser playwright install --with-deps chromium
+      - name: The CI project (until A4's anora demo)
+        run: uv run --locked python tools/ci/make_ci_project.py "$PROJECT"
+      - name: Start Anora
+        run: |
+          nohup uv run --locked anora open --project "$PROJECT" --port "$PORT" --no-browser > /tmp/ci/server.log 2>&1 &
+          for i in $(seq 1 120); do
+            curl -sf --noproxy 127.0.0.1 "http://127.0.0.1:$PORT/api/project" > /dev/null && exit 0
+            sleep 0.5
+          done
+          cat /tmp/ci/server.log
+          exit 1
+      - name: The browser checks under SwiftShader
+        env:
+          NODE_PATH: tools/browser/node_modules
+          VERIFY_SOFTWARE_GL: "1"
+        run: |
+          failed=""
+          for s in $SCRIPTS; do
+            echo "::group::$s"
+            node "web/scripts/$s" "http://127.0.0.1:$PORT/" "shots/${s%.cjs}" nightly-chromium || failed="$failed $s"
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "red:$failed" >&2; exit 1; }
+      - name: Keep the screenshots and the server log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-browser-shots
+          path: |
+            shots
+            /tmp/ci/server.log
+          retention-days: 7
