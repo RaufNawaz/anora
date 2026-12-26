@@ -45,7 +45,6 @@ wheels = [
 
 [[package]]
 name = "anora"
-version = "0.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "h3" },
@@ -95,7 +94,7 @@ requires-dist = [
     { name = "statsmodels", marker = "extra == 'dev'", specifier = ">=0.14" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.30" },
 ]
-provides-extras = ["geo", "server", "dev"]
+provides-extras = ["dev", "geo", "server"]
 
 [[package]]
 name = "anyio"

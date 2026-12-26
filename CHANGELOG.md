@@ -1,0 +1,26 @@
+# Changelog
+
+Anora's versions follow SemVer, and stay 0.x while the project and log formats may change. The version is
+`__version__` in `src/anora/__init__.py`; the wheel takes it from there, `web/package.json` repeats it, and
+`tests/unit/test_version.py` checks that they and the newest heading below agree. A version ending in `-dev`
+is a checkout between releases; a release is tagged `v` and the version, by Rauf, after its gate
+(docs/PLAN_1_0.md). Each entry says what changed for someone using Anora; a change to a project or log format
+says so first.
+
+## 0.1.0-dev
+
+Not released. The alpha's green floor and its plumbing (docs/PLAN_1_0.md), so far:
+
+- `uv.lock` pins every Python package for macOS, Windows and Linux; docs/SETUP.md installs with
+  `uv sync --locked` (F1).
+- CI on Linux for every pull request and push to `main`: the lock, lint, the fast tests with the non-hexagon
+  Pakistan goldens, the goldens guard, the map's typecheck, classes and build, `npm audit` against its recorded
+  triage, and `verify.cjs` on a synthetic project (F2, F9).
+- `anora --version` prints the version, and for a release build the commit and the first 12 hex of `uv.lock`'s
+  SHA-256 ("from a checkout" otherwise) (A2).
+- Formats: unchanged (project `format_version` 1, log v2).
+
+## 0.0.1
+
+Never released: the version every build carried from the first commit to 26 December 2026, through phases 1 to 9
+of docs/VISION.md, the workbench, the left rail and Settings (README.md, docs/ROADMAP.md).

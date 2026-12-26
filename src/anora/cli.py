@@ -119,6 +119,7 @@ import time
 from pathlib import Path
 
 from anora import project as proj
+from anora.buildinfo import version_line
 from anora.fetch import FetchError
 from anora.frame.model import ProviderUnavailable
 from anora.frame.providers import PROVIDER_NAMES, BoundaryValidationError, provider_label
@@ -1354,6 +1355,7 @@ def cmd_open(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """Every subcommand and option; each parser's func default is the cmd_* that runs it."""
     ap = argparse.ArgumentParser(prog="anora", description="Anora: a checked frame for any country.")
+    ap.add_argument("--version", action="version", version=version_line())
     sub = ap.add_subparsers(dest="command", required=True, metavar="command")
 
     def with_project(sp):

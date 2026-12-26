@@ -20,4 +20,5 @@ build/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+src/anora/_build.py
 design/concept-1.0/fonts/
