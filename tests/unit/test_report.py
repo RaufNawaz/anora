@@ -229,3 +229,121 @@ def test_a_project_a_newer_anora_saved_answers_the_route(built, tmp_path):
         assert c.post("/api/conjectures", json={}, headers={"X-Anora": "1"}).status_code == 409     # read-only
         r = c.post("/api/report", json={}, headers={"X-Anora": "1"})
     assert r.status_code == 200 and "format_version: 99" in r.json()["text"]
+
+
+def write_raw_log(lines: list[str]) -> None:
+    p = applog.path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def log_part(text: str) -> str:
+    return text[text.index("## Anora's log"):]
+
+
+OTHER_PROJECT = [
+    ("2027-09-01 09:59:01,002 ERROR anora.applog: POST /api/datasets/hiv_clinics_2023/match failed: KeyError; "
+     "its message is not written, as it may hold data"),
+    "  anora/ingest/match.py:120 in match",
+    "  <project>/analyses/code/RN-7_python.py:3 in <module>",
+    "  <project>/build/layers/hiv_prevalence_kenya.parquet:1 in load",
+    "2027-09-01 09:59:02,002 ERROR anora.applog: GET /api/analyses/RN-7/units failed: ValueError",
+    "2027-09-01 09:59:03,002 ERROR anora.applog: GET /api/layers/hiv_clinics_2023/stunting_rate failed: OSError",
+    "2027-09-01 09:59:04,002 ERROR anora.applog: POST /api/datasets/kenya_wells/add failed: KeyError",
+]
+
+
+@pytest.mark.parametrize("project", ["built", None])
+def test_names_of_another_project_in_anoras_log_are_masked(built, project):
+    """Anora's log is one per machine: its routes and project paths are masked by position, whatever the project."""
+    write_raw_log(OTHER_PROJECT)
+    tail = log_part(report.build(built if project else None, now=NOW))
+    for name in ("hiv", "clinics_2023", "RN-7", "kenya", "stunting"):
+        assert name.casefold() not in tail.casefold(), tail
+    assert "POST /api/datasets/<other dataset 1>/match failed: KeyError" in tail
+    assert "  <project>/analyses/code/<other test 1>_python.py:3 in <module>" in tail
+    assert "  <project>/build/layers/<other dataset 2>.parquet:1 in load" in tail
+    assert "GET /api/analyses/<other test 1>/units failed" in tail
+    assert "GET /api/layers/<other dataset 1>/<other variable 1> failed" in tail
+    assert "POST /api/datasets/<other dataset 3>/add failed" in tail
+    assert "  anora/ingest/match.py:120 in match" in tail
+
+
+def test_a_known_name_in_a_route_takes_its_own_placeholder(built):
+    write_raw_log(["2027-09-01 09:59:01,002 ERROR anora.applog: POST /api/datasets/districts/match failed: KeyError",
+                   "2027-09-01 09:59:01,003 ERROR anora.applog: GET /api/datasets/health failed: KeyError"])
+    tail = log_part(report.build(built, now=NOW))
+    assert re.search(r"POST /api/datasets/<dataset \d+>/match failed", tail) and "districts" not in tail
+    assert "GET /api/datasets/health failed" in tail             # a route of Anora's own words stays
+
+
+def test_every_route_of_the_app_is_masked_by_position(built, tmp_path):
+    """Each route's parameters are masked and its own words kept: a new route without a template here fails."""
+    from fastapi.routing import APIRoute
+    red = report.Redactor(None, None, {})
+    keep = {"lang": "python", "fmt": "csv", "level": "1", "job_id": "ab12cd", "run_id": "ab12cd", "rid": "ab12cd"}
+    for route in create_app(built, web_dist=tmp_path).routes:
+        if not isinstance(route, APIRoute) or not route.path.startswith("/api"):
+            continue
+        filled = re.sub(r"\{(\w+)\}", lambda m: keep.get(m.group(1), "zq_secret_" + m.group(1)), route.path)
+        want = re.sub(r"\{(\w+)\}", lambda m: keep.get(m.group(1), "<other"), route.path)
+        got = red.log([f"2027-09-01 09:59:01,002 ERROR anora.applog: GET {filled} failed: KeyError"])[0]
+        assert "zq_secret" not in got, (route.path, got)
+        got_route = got.split("GET ", 1)[1].split(" failed", 1)[0]
+        assert re.sub(r"<other \w+ \d+>", "<other", got_route) == want, (route.path, got_route)
+
+
+def test_names_of_a_discarded_import_are_read(built, tmp_path):
+    root = tmp_path / "proj"
+    shutil.copytree(built, root, ignore=shutil.ignore_patterns("package"))
+    gone = root / "build" / "discarded" / "2027-08-01" / "wells_secret"
+    (gone / "recipes").mkdir(parents=True)
+    (gone / "matches").mkdir()
+    recipe = next((root / "recipes").glob("*.toml")).read_text(encoding="utf-8")
+    (gone / "recipes" / "wells_secret.toml").write_text(recipe, encoding="utf-8")
+    (gone / "matches" / "wells_secret.tsv").write_text(
+        "source_key\tsource_parent\tunit_id\tunit_name\nZembla Hollow\t\tQQ1\tZembla Hollow\n", encoding="utf-8")
+    names, problems = report.project_names(root)
+    assert problems == [] and "wells_secret" in names["dataset"] and "Zembla Hollow" in names["unit"]
+    write_raw_log(["2027-09-01 09:59:01,002 WARNING anora.ingest: wells_secret in Zembla Hollow"])
+    tail = log_part(report.build(root, now=NOW))
+    assert "wells_secret" not in tail and "Zembla" not in tail
+
+
+def test_a_dotted_capital_i_is_matched():
+    r = report.Redactor("/home/İlker", "/home/İlker/Çalışma", {"unit": ["İstanbul", "Kadıköy", "İzmir"]})
+    got = r("/home/İlker/Çalışma/build/layers/x.parquet ; /home/İlker/other ; İstanbul ; KADIKÖY ; İzmir ; İlker")
+    assert "İ" not in got and "Kad" not in got and "Çalışma" not in got, got
+    assert got.startswith("<project>/build/layers/x.parquet ; ~/other ; <unit ")
+    assert got.endswith(" ; <user>")
+    assert r("C:\\Users\\İlker\\x") == "C:\\Users\\<user>\\x"
+
+
+def test_anoras_own_words_are_left_in_the_log():
+    """Short names (a person's app.R, log.txt, a column "code", unit ids of four digits) do not eat Anora's module
+    paths, route words, line numbers, logger names or the timestamp."""
+    r = report.Redactor("/home/u", "/home/u/p", {"file": ["app", "app.R", "log", "log.txt", "match", "api", "server"],
+                                                  "variable": ["code", "label"], "unit": ["2027", "1204", "612"],
+                                                  "dataset": ["wells"]})
+    lines = ["2027-01-01 10:00:00,000 ERROR anora.applog: POST /api/datasets/wells/match failed: KeyError",
+             "  anora/workbench/code.py:1204 in run_code",
+             "  anora/server/app.py:612 in import_",
+             "  <python>/lib/python3.13/asyncio/runners.py:118 in run",
+             "  fastapi/routing.py:2027 in app",
+             "2027-01-02 10:00:00,000 WARNING anora.server: GET /api/units/1204 failed: KeyError"]
+    got = r.log(lines)
+    assert got[0] == "2027-01-01 10:00:00,000 ERROR anora.applog: POST /api/datasets/<dataset 1>/match failed: KeyError"
+    assert got[1:5] == lines[1:5]
+    assert got[5] == "2027-01-02 10:00:00,000 WARNING anora.server: GET /api/units/<unit 1> failed: KeyError"
+    assert r.folder("/home/u/.config/anora/logs/anora.log") == "~/.config/anora/logs/anora.log"
+
+
+def test_environment_folders_are_not_walked(tmp_path):
+    for d in (".venv/lib/site-packages/x", "venv/lib", "renv/library", "env2/lib", "mine"):
+        (tmp_path / d).mkdir(parents=True)
+    (tmp_path / "env2" / "pyvenv.cfg").write_text("", encoding="utf-8")
+    for f in (".venv/lib/site-packages/x/applog.py", "venv/lib/ingest.py", "renv/library/server.R",
+              "env2/lib/match.py", "mine/notes_secret.txt"):
+        (tmp_path / f).write_text("", encoding="utf-8")
+    names, _ = report.project_names(tmp_path)
+    assert set(names["file"]) == {"notes_secret.txt", "notes_secret"}

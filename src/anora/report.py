@@ -16,12 +16,21 @@ name of the project a typed, numbered placeholder: <dataset 1>, <variable 3>, <u
 column names, labels, source files), the match tables (the keys as the datasets spell them), build/frame/units.parquet
 (unit ids and names), anora.toml (the boundary files and their columns, the level-0 names), sources.tsv, the analysis
 log (test ids, the variables and files its lines name), the plan, the crosswalks and every other file the person
-keeps in the folder. A path is matched with either slash, doubled backslashes (a repr) and any letter case (a Windows
+keeps in the folder (not hidden folders, nor a Python or R environment), and the imports discarded under
+build/discarded/. A path is matched with either slash, doubled backslashes (a repr) and any letter case (a Windows
 path), and under ~ as well; a name is matched whole (not inside a longer word; an underscore or a dot ends a word, so
 build/layers/<dataset 1>.parquet keeps its shape), in any letter case. The placeholders are numbered by kind in
-sorted order, so the same project gives the same text; a number of fewer than four digits is never taken for a unit
-id (it would eat line numbers and versions). When a source of names cannot be read the report says so at its top,
+sorted order, so the same project gives the same text; a name of digits only is never matched as a word (it
+would eat line numbers, versions and dates), only by position (below). The letter case of İ and ı is not told from I
+and i. When a source of names cannot be read the report says so at its top,
 so the person looks harder before sending it.
+
+Anora's own log is one file per machine, holding lines of every project opened on it, so its lines are masked by
+their structure too (Redactor.log): a route's parameters (ROUTES: /api/datasets/<key>/match, ...) and every part of a
+path under <project>/ but Anora's own folder and file names (OWN_PARTS) become placeholders whether or not the project
+knows the name, a name it does not know as <other dataset 1>, <other test 1>, ...; Anora's own words are kept: a
+line's time, level and logger, the frames of Anora's code, Python and the packages (anora/workbench/code.py:1204 in
+run_code), a route's fixed words.
 
 Deterministic: the same inputs give the same text, but for the one "Made at" line.
 """
@@ -32,6 +41,7 @@ import json
 import os
 import platform
 import re
+import sys
 import tomllib
 from collections import Counter, defaultdict
 from collections.abc import Iterable
@@ -47,10 +57,45 @@ PACKAGES = ("numpy", "scipy", "pandas", "statsmodels", "h3", "geopandas", "shape
             "openpyxl", "requests", "truststore", "pypac", "fastapi", "uvicorn", "httpx")
 # Folders not walked for the person's own files (Anora's own, or holding only names read elsewhere), and Anora's
 # own file names, which are no one's names.
-NOT_WALKED = {"build", "package", ".git", "node_modules", "__pycache__", "analyses", "recipes", "checks", "matches"}
+NOT_WALKED = {"build", "package", "node_modules", "__pycache__", "analyses", "recipes", "checks", "matches", "venv",
+              "renv", "site-packages", "__pypackages__"}     # and every hidden folder, and one holding pyvenv.cfg
 OWN_FILES = {"anora.toml", "sources.tsv", "readme.md", ".gitignore", ".gitattributes", "plan.toml", "log.jsonl",
              "labels.toml", "frame.csv"}
 MAX_WALKED = 20_000
+# The routes with parameters (anora.server; test_report checks every route of the app against these), and the
+# kind of each parameter's value; a parameter of no kind (a route's own word, a format, a language, a level, a job id)
+# is Anora's own. Only a route the app has can fail, so an {act} is one of its words.
+ROUTES = ("/api/analyses/export.{fmt}", "/api/analyses/{test}/{act}", "/api/analyses/{test}/{act}/{lang}",
+          "/api/code/runs/{job}", "/api/crosswalks/{dataset}", "/api/datasets/{dataset}",
+          "/api/datasets/{dataset}/{act}", "/api/datasets/{dataset}/layer/{variable}", "/api/export/{file}.referee.md",
+          "/api/export/{file}.zip", "/api/jobs/{job}", "/api/layers/{dataset}/{variable}", "/api/levels/{level}/{act}",
+          "/api/rounds/requests/{job}/answer", "/api/start/jobs/{job}", "/api/start/jobs/{job}/cancel",
+          "/api/units/{unit}")
+ROUTE_LITERALS = {"/api/datasets/health", "/api/datasets/usage", "/api/analyses/adjust", "/api/analyses/checks",
+                  "/api/analyses/rerun"}                  # routes without parameters that a template above would take
+# The parts of the routes without parameters.
+ROUTE_WORDS = {"add-to-main", "adjust", "ai", "amend", "analyses", "anchor", "answer", "appendix", "build", "bygroup",
+               "check", "checks", "clear", "close", "clusters", "code", "coefplot", "columns", "conjectures",
+               "connect", "correlations", "correlogram", "crosswalks", "datasets", "describe", "disconnect", "explore",
+               "export", "file", "forget", "formula", "grid", "health", "inequality", "install", "keep", "labels",
+               "language", "ledger", "lisa", "manifest", "message", "methods", "models", "network", "new", "notice",
+               "numbers", "oaxaca", "open", "paper", "plan", "power", "preview", "project", "quantiles", "r", "rates",
+               "rename", "report", "requests", "rerun", "review", "revoke", "rounds", "rows", "run", "run-all",
+               "sample", "scale", "seal", "segregation", "spatial", "start", "state", "submit", "sumstats", "table",
+               "tools", "tree", "usage", "user", "variables", "weights"}
+_ROUTE_RX = [re.compile("".join(f"(?P<{x}>[^/]+?)" if x and i % 2 else re.escape(x)
+                                for i, x in enumerate(re.split(r"\{(\w+)\}", t)))) for t in ROUTES]
+# Anora's own folder and file names in a project (a path under <project>/ keeps them), and the kind of a name in each.
+OWN_PARTS = {"analyses", "build", "recipes", "matches", "checks", "code", "runs", "units", "layers", "frame",
+             "discarded", "crosswalks", "paper", "package", "retired.tsv", "manifest.json", "units.parquet"}
+PART_KIND = {"recipes": "dataset", "matches": "dataset", "layers": "dataset", "crosswalks": "dataset",
+             "discarded": "dataset", "code": "test", "runs": "test", "units": "test"}
+ANORA_DIRS = {"anora", "logs", "anora.log", ".config", "library", "application support", "appdata", "roaming"}
+_HEAD = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} [A-Z]+ [\w.]+: ")
+_FRAME = re.compile(r"(\s+)(\S.*?):(\d+) in (.+)")
+_MARK = r"<(?:project|python|module|lambda|genexpr|listcomp|dictcomp|setcomp|string)>"
+_LOG_PARTS = re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) (?:(?P<r1>/[^\n]*?)(?= failed: )|(?P<r2>/\S*))"
+                        rf"|(?P<p><project>(?:[/\\][^\s/\\\"'(),;:]+)+)|(?P<m>{_MARK})")
 _ALNUM = r"[^\W_]"
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _WORD = re.compile(r"\w")
@@ -189,12 +234,23 @@ def _from_plan(folder: Path, names: dict) -> None:
             _keys(t.get("spec") or {}, names["variable"])
 
 
+def _from_discarded(folder: Path, names: dict) -> None:
+    """The recipes and match tables of the imports discarded to build/discarded/<date>/<key>/."""
+    for d in sorted((folder / "build" / "discarded").glob("*/*")):
+        if d.is_dir():
+            names["dataset"].append(d.name)
+            _from_recipes(d, names)
+            _from_matches(d, names)
+
+
 def _from_files(folder: Path, names: dict) -> None:
-    """The crosswalks, and every file the person keeps in the folder outside Anora's own folders."""
+    """The crosswalks, and every file the person keeps in the folder outside Anora's own folders, hidden folders
+    and Python or R environments."""
     names["dataset"] += [p.stem for p in sorted((folder / "crosswalks").glob("*.tsv"))]
     n = 0
     for root, dirs, files in os.walk(folder):
-        dirs[:] = sorted(d for d in dirs if d not in NOT_WALKED)
+        dirs[:] = sorted(d for d in dirs if d not in NOT_WALKED and not d.startswith(".")
+                         and not os.path.isfile(os.path.join(root, d, "pyvenv.cfg")))
         for f in sorted(files):
             if f.lower() not in OWN_FILES:
                 names["file"] += _file_names(f)
@@ -205,7 +261,7 @@ def _from_files(folder: Path, names: dict) -> None:
 
 SOURCES = (("recipes", _from_recipes), ("match tables", _from_matches), ("units", _from_units),
            ("anora.toml", _from_toml), ("sources.tsv", _from_sources), ("analysis log", _from_log),
-           ("plan", _from_plan), ("files", _from_files))
+           ("plan", _from_plan), ("discarded imports", _from_discarded), ("files", _from_files))
 
 
 def project_names(folder) -> tuple[dict[str, list[str]], list[str]]:
@@ -223,6 +279,11 @@ def project_names(folder) -> tuple[dict[str, list[str]], list[str]]:
 
 
 # ---- redaction --------------------------------------------------------------------------------------------------
+
+def _key(s: str) -> str:
+    """s in lower case, İ and ı as i: one character for one (a regular expression in any case matches them so)."""
+    return s.replace("İ", "i").replace("ı", "i").lower()
+
 
 def _trie(words: Iterable[str]) -> str:
     """One regular expression matching any of the (lower-case) words, the longest first: a trie, so a project of
@@ -257,7 +318,7 @@ def _variants(path: str) -> set[str]:
 def _under(path: str, home: str) -> str | None:
     """path relative to home (with its leading separator), or None when it is not inside it."""
     h = home.rstrip("/\\")
-    if len(path) > len(h) and path[:len(h)].lower() == h.lower() and path[len(h)] in "/\\":
+    if len(path) > len(h) and _key(path[:len(h)]) == _key(h) and path[len(h)] in "/\\":
         return path[len(h):]
     return None
 
@@ -274,37 +335,41 @@ class Redactor:
         self.user: str | None = None
         for p in projects:
             for v in _variants(p):
-                self.table.setdefault(v.lower(), "<project>")
+                self.table.setdefault(_key(v), "<project>")
             for h in homes:
                 rel = _under(p, h)
                 if rel is not None:
                     for v in _variants("~" + rel):
-                        self.table.setdefault(v.lower(), "<project>")
+                        self.table.setdefault(_key(v), "<project>")
         for h in homes:
             for v in _variants(h):
-                self.table.setdefault(v.lower(), "~")
+                self.table.setdefault(_key(v), "~")
+        self.paths = dict(self.table)
+        self.known: dict[str, str] = {}             # every name, digits only too (matched by position in the log)
         for kind in KINDS:
             n = 0
-            for name in sorted({x.strip() for x in names.get(kind, []) if x and x.strip()}, key=lambda s: (s.lower(), s)):
-                if name.lower() in self.table or (name.isdigit() and len(name) < 4):
+            for name in sorted({x.strip() for x in names.get(kind, []) if x and x.strip()}, key=lambda s: (_key(s), s)):
+                if _key(name) in self.table or _key(name) in self.known:
                     continue
                 n += 1
-                self.table[name.lower()] = f"<{kind} {n}>"
+                self.known[_key(name)] = f"<{kind} {n}>"
+                if not name.isdigit():
+                    self.table[_key(name)] = f"<{kind} {n}>"
         for p in projects:
             base = re.split(r"[\\/]", p.rstrip("/\\"))[-1]
             if len(base) >= 3:
-                self.table.setdefault(base.lower(), "<project>")
+                self.table.setdefault(_key(base), "<project>")
         if homes:
             user = re.split(r"[\\/]", homes[0].rstrip("/\\"))[-1]
-            if len(user) >= 2 and user.lower() not in self.table:
-                self.user = user.lower()
+            if len(user) >= 2 and _key(user) not in self.table:
+                self.user = _key(user)
                 self.table[self.user] = "<user>"
-        body = _trie(self.table)
-        self.rx = re.compile(rf"(?<!{_ALNUM})(?:{body})(?!{_ALNUM})", re.IGNORECASE) if body else None
+        self.rx, self.path_rx = (re.compile(rf"(?<!{_ALNUM})(?:{body})(?!{_ALNUM})", re.IGNORECASE) if body else None
+                                 for body in (_trie(self.table), _trie(self.paths)))
 
     def _sub(self, m: re.Match) -> str:
         """The placeholder of a match; the user's name only as a whole word (user_routes.py is not a name)."""
-        got = m.group(0).lower()
+        got = _key(m.group(0))
         if got == self.user:
             s, a, b = m.string, m.start(), m.end()
             if (a > 0 and _WORD.match(s[a - 1])) or (b < len(s) and _WORD.match(s[b])):
@@ -315,6 +380,89 @@ class Redactor:
         """text with each line ending as \\n, no control character but tab and newline, and every name replaced."""
         text = _CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
         return self.rx.sub(self._sub, text) if self.rx else text
+
+    def folder(self, text: str) -> str:
+        """A folder of Anora's (the settings folder, its log): the home and project folders replaced, then each part
+        but Anora's own folder names."""
+        text = self.path_rx.sub(lambda m: self.paths[_key(m.group(0))], text) if self.path_rx else text
+        return "".join(x if _key(x) in ANORA_DIRS or x in "/\\" else self(x) for x in re.split(r"([/\\])", text))
+
+    def log(self, lines: Iterable[str]) -> list[str]:
+        """Lines of Anora's own log, masked by their structure as well as by name (see the module docstring)."""
+        other: dict[tuple[str, str], str] = {}
+
+        def name(kind: str, value: str) -> str:
+            k = _key(value)
+            if k in self.known:
+                return self.known[k]
+            if (kind, k) not in other:
+                other[(kind, k)] = f"<other {kind} {1 + sum(x == kind for x, _ in other)}>"
+            return other[(kind, k)]
+
+        def route(r: str) -> str:
+            if r in ROUTE_LITERALS:
+                return r
+            for rx in _ROUTE_RX:
+                if m := rx.fullmatch(r):
+                    out, at = [], 0
+                    for g, v in m.groupdict().items():
+                        if g in KINDS:
+                            out += [r[at:m.start(g)], name(g, v)]
+                            at = m.end(g)
+                    return "".join(out) + r[at:]
+            return "/".join(x if x in ("", "api") or x in ROUTE_WORDS else name("file", x) for x in r.split("/"))
+
+        def project_path(p: str) -> str:
+            parts, kind = re.split(r"([/\\])", p), "file"
+            for i in range(2, len(parts), 2):
+                x = parts[i]
+                if re.fullmatch(r"\d{4}-\d\d-\d\d", x):        # build/discarded/<date>/<key>
+                    continue
+                if _key(x) in OWN_PARTS or _key(x) in OWN_FILES:
+                    kind = PART_KIND.get(_key(x), "file")
+                    continue
+                stem, dot, ext = x.rpartition(".")
+                if not (dot and stem and re.fullmatch(r"[A-Za-z0-9]{1,8}", ext)):
+                    stem, ext = x, ""
+                core, lang = re.fullmatch(r"(.+?)((?:_(?:python|r|stata))?)", stem).groups()
+                parts[i] = name(kind, core) + lang + ("." + ext if ext else "")
+                kind = "file"
+            return "".join(parts)
+
+        def free(text: str) -> list[tuple[str, bool]]:
+            out, at = [], 0
+            for m in _LOG_PARTS.finditer(text):
+                out.append((text[at:m.start()], False))
+                if m.group("p"):
+                    out.append((project_path(m.group("p")), True))
+                elif m.group("m"):
+                    out.append((m.group("m"), True))
+                else:
+                    g = "r1" if m.group("r1") is not None else "r2"
+                    out += [(text[m.start():m.start(g)], True), (route(m.group(g)), True)]
+                at = m.end()
+            return out + [(text[at:], False)]
+
+        res = []
+        for line in lines:
+            line = _CONTROL.sub("", line)
+            if self.path_rx:
+                line = self.path_rx.sub(lambda m: self.paths[_key(m.group(0))], line)
+            f = _FRAME.fullmatch(line)
+            head = _HEAD.match(line)
+            if f and (f.group(2).startswith(("anora/", "<")) and not f.group(2).startswith("<project>")
+                      or f.group(2).split("/")[0].removesuffix(".py") in sys.modules):
+                res.append(line)                  # a frame of Anora's code, of Python or of a package it imported
+                continue
+            if f and f.group(2).startswith("<project>"):
+                pieces = [(f.group(1), True), (project_path(f.group(2)), True), (f":{f.group(3)} in ", True)]
+                pieces += [(f.group(4), bool(re.fullmatch(_MARK, f.group(4))))]
+            elif head:
+                pieces = [(head.group(0), True), *free(line[head.end():])]
+            else:
+                pieces = free(line)
+            res.append("".join(t if keep else self(t) for t, keep in pieces))
+        return res
 
 
 # ---- the report -------------------------------------------------------------------------------------------------
@@ -485,7 +633,9 @@ def build(project=None, page: dict | None = None, *, now: str | None = None, log
     out = ["Anora problem report", f"Made at {made}.",
            ("Anora sends this nowhere: read all of it, then attach it to an issue yourself. The home folder is written "
             "as ~, the project folder as <project>, and each dataset, variable, unit, test, file and label of the "
-            "project as a numbered placeholder (<dataset 1>, <variable 3>, ...): one placeholder, one name.")]
+            "project as a numbered placeholder (<dataset 1>, <variable 3>, ...): one placeholder, one name. Anora's "
+            "own log is shared by every project, so in its routes and project paths a name this project does not hold "
+            "is written <other dataset 1>, <other test 1>, ...")]
     if problems:
         out.append("Some names could not be read, so they may be left in the text: " + ", ".join(problems)
                    + ". Look for them before you send it.")
@@ -493,15 +643,15 @@ def build(project=None, page: dict | None = None, *, now: str | None = None, log
         log_path, tail = _log_tail(log_lines)
     except Exception as e:  # noqa: BLE001 - said in the report, which goes on
         log_path, tail = "", [f"could not be read ({type(e).__name__})"]
-    parts = [("Anora", _section(_anora_lines) + [("settings folder", str(ledger.folder()))]),
+    parts = [("Anora", _section(_anora_lines) + [("settings folder", red.folder(str(ledger.folder())))]),
              ("Page", _page_lines(page)), ("Project", _section(_project_lines, folder)),
              ("Stata and R", _section(_program_lines)), ("Network", _section(_ledger_lines))]
     for head, rows in parts:
-        out += ["", f"## {head}"] + [f"{k}: {red(v)}" if k in PAGE_FIELDS or k in _LABELS else f"{red(k)}: {red(v)}"
-                                     for k, v in rows]
-    out += ["", f"## Anora's log: the last {f'{len(tail)} lines' if len(tail) > 1 else 'line'} of {red(log_path)}" if tail
-            else f"## Anora's log: nothing at {red(log_path)}"]
-    out += [red(x) for x in tail]
+        out += ["", f"## {head}"] + [f"{k}: {v if k == 'settings folder' else red(v)}" if k in PAGE_FIELDS or k in _LABELS
+                                     else f"{red(k)}: {red(v)}" for k, v in rows]
+    out += ["", f"## Anora's log: the last {f'{len(tail)} lines' if len(tail) > 1 else 'line'} of {red.folder(log_path)}"
+            if tail else f"## Anora's log: nothing at {red.folder(log_path)}"]
+    out += red.log(tail)
     return "\n".join(out) + "\n"
 
 

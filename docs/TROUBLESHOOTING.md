@@ -131,5 +131,8 @@ settings folder). No name of the project is in it: the home folder is written as
 `<project>`, and every dataset, variable, unit name and id, file name, label and test id as a numbered placeholder
 (`<dataset 1>`, `<variable 3>`; one placeholder stands for one name throughout). The names are read from the project
 itself (`src/anora/report.py` lists where); if a source of names cannot be read, the report says so at its top, so
-look for names before you send it. A folder outside your home and the project (another drive, say) is written as it
-is: read the paths too.
+look for names before you send it. Anora's own log is one file for every project you open, so in its lines each
+route's dataset key, test id, column or unit and each file and folder name under `<project>/` is a placeholder whether
+or not this project holds it (`<other dataset 1>` when it does not); Anora's own words (times, module paths, line
+numbers, a route's fixed parts) stay. A folder outside your home and the project (another drive, say) is written as
+it is: read the paths too.
