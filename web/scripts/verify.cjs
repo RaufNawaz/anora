@@ -1287,6 +1287,40 @@ async function runOne(browser, size, theme) {
   if (!ring || ring.outline.startsWith("none")) fail(ctx, `no focus ring on the first control: ${JSON.stringify(ring)}`);
   else ok(`focus ring on first Tab: ${JSON.stringify(ring)}`);
 
+  // PLAN_1_0 A11: rings for the keyboard only. A section opened with the mouse (or a tap) focuses
+  // its heading without a ring; Tab from there rings the next control; the same section opened
+  // with Enter rings its heading.
+  const headRing = () => page.evaluate(() => {
+    const a = document.activeElement;
+    if (!a?.matches(".sheet-title h2")) return null;
+    const s = getComputedStyle(a);
+    return { style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
+  });
+  const focusRing = () => page.evaluate(() => {
+    const a = document.activeElement;
+    if (!a || a === document.body) return null;
+    const s = getComputedStyle(a);
+    return { tag: a.tagName, cls: String(a.className), style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
+  });
+  const item = page.locator('.rail-item[data-section="data"]');
+  await act(item);
+  const mouseHead = await page.waitForFunction(() => document.activeElement?.matches(".sheet-title h2"), null, { timeout: 3000 }).then(headRing, () => null);
+  if (!mouseHead || mouseHead.style !== "none") fail(ctx, `a ${phone ? "tap" : "click"} on a section rings its heading: ${JSON.stringify(mouseHead)}`);
+  else ok(`no ring on the heading after a ${phone ? "tap" : "click"}`);
+  await page.keyboard.press("Tab");
+  const tabbed = await focusRing();
+  if (!tabbed || tabbed.style === "none" || tabbed.width < 2) fail(ctx, `no ring after Tab from the heading: ${JSON.stringify(tabbed)}`);
+  else ok(`Tab from the heading rings the next control: ${JSON.stringify(tabbed)}`);
+  await page.keyboard.press("Escape");
+  const toItem = await page.waitForFunction(() => document.activeElement?.matches('.rail-item[data-section="data"]'), null, { timeout: 3000 }).then(() => true, () => false);
+  if (!toItem) await item.focus();
+  await page.keyboard.press("Enter");
+  const keyHead = await page.waitForFunction(() => document.activeElement?.matches(".sheet-title h2"), null, { timeout: 3000 }).then(headRing, () => null);
+  if (!keyHead || keyHead.style === "none" || keyHead.width < 2) fail(ctx, `Enter on a section leaves its heading without a ring: ${JSON.stringify(keyHead)}`);
+  else ok(`ring on the heading after Enter: ${JSON.stringify(keyHead)}`);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("#section-panel")?.hidden !== false, null, { timeout: 3000 }).catch(() => fail(ctx, "Esc did not close the section"));
+
   if (size.width < 720) {
     const small = await page.evaluate(() => [...document.querySelectorAll(".level-btn, .icon-btn, .chip, .btn, .find-match, .maplibregl-ctrl-group button, .find input")]
       .map((e) => ({ cls: e.className, h: Math.round(e.getBoundingClientRect().height), w: Math.round(e.getBoundingClientRect().width) }))
