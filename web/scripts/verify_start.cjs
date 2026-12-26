@@ -11,7 +11,8 @@
 // opened on a project server of its own; back on the start screen, the sample listed as a recent project with its
 // outline, and its card opening the same server; New study refused in one sentence for a folder that is not empty;
 // New study on local files at H3 8 showing its progress and cancelled, leaving no folder; New study built and opened;
-// no page error, no host but 127.0.0.1.
+// no page error, no host but 127.0.0.1; the start page and /api/start carry the Content-Security-Policy and nothing
+// on the start screen is refused by it.
 const fs = require("node:fs");
 const path = require("node:path");
 const launch = require("./launch.cjs");
@@ -65,10 +66,16 @@ async function fillStudy(page, { h3, to }) {
   const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
   const errors = [], hosts = new Set();
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (/Content Security Policy/.test(m.text())) errors.push(m.text()); });   // a refused inline script or request
   page.on("request", (r) => { if (!r.url().startsWith("data:")) hosts.add(new URL(r.url()).hostname); });
   try {
-    await page.goto(url, { waitUntil: "domcontentloaded" });
+    const first = await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".start", { timeout: 30000 });
+    // The start screen carries the policy project pages do (ledger_routes): 'self' and only the hosts opted into.
+    const csp = first.headers()["content-security-policy"] || "";
+    const api = (await page.request.get(new URL("api/start", url).href)).headers()["content-security-policy"] || "";
+    ok(/(^|; )connect-src 'self'(;| https:)/.test(csp) && /(^|; )img-src 'self' data: blob:(;| https:)/.test(csp) && /default-src 'self'/.test(csp) && api === csp,
+      `the start page and /api/start carry the Content-Security-Policy (${csp.split("; ").filter((d) => /^(connect|img)-src/.test(d)).join("; ") || "none"})`);
     ok(await page.locator(".start-head .mark").count() === 1, "the start screen draws the mark");
     const serif = await page.locator(".start-word h1").evaluate((h) => `${h.textContent}|${getComputedStyle(h).fontFamily}`);
     ok(/^Anora\|.*Source Serif/.test(serif), `the wordmark "Anora" is set in the serif (${serif})`);

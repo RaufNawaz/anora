@@ -239,7 +239,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `web/src/ledger.ts`; Settings' Network group in `web/src/Network.tsx`. Checked by `tests/unit/test_ledger.py`,
   `verify_hosts.cjs` (127.0.0.1 only; a fetch to example.org refused; R's packages absent, installed after a yes and
   present, with CI's stand-in R `tools/ci/fake_rscript.py`) and `verify_maps.cjs ... offline` (the policy on and off
-  with the choice).
+  with the choice). The start screen (`server/launcher.py`) carries the same policy through the same middleware
+  (`test_launcher.py`, `verify_start.cjs`).
 - The OS proxy settings, PAC included, and the OS trust store (PLAN_1_0 0.3): `src/anora/netsettings.py`
   (`proxy_for`, `ssl_context`, `session`; truststore and pypac, chosen in `docs/findings/proxy_and_trust_store.md`),
   used by `fetch.py` and `ai/providers.py`; on Linux by `tests/unit/test_netsettings.py`. Not done until the plan's

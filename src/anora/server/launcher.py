@@ -61,6 +61,7 @@ from anora.server.app import (
     HostGuard,
     WriteGuard,
 )
+from anora.server.ledger_routes import ContentSecurityPolicy
 from anora.server.port import bind_port
 
 START_META = '<meta name="anora-start" content="1">'
@@ -501,6 +502,7 @@ def create_launcher(web_dist: Path | None = None, opener=None, project_port: int
 
     dist = Path(web_dist) if web_dist is not None else next(
         (d for d in (PACKAGE_WEB_DIST, DEFAULT_WEB_DIST) if (d / "index.html").is_file()), DEFAULT_WEB_DIST)
+    app.add_middleware(ContentSecurityPolicy, index=dist / "index.html")   # as a project's pages (ledger_routes)
 
     @app.get("/", response_class=HTMLResponse)
     def index():
