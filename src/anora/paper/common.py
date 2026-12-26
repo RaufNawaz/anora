@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from anora import project as proj
@@ -40,6 +40,7 @@ class Paper:
     ctx: object                 # the analysis Context (None when the log is empty)
     codebook: dict              # variable key -> its codebook fields
     hashes: dict                # json.dumps(test id) -> its log line's SHA-256 (v2 logs only)
+    labels: dict = field(default_factory=lambda: {"labels": {}, "order": [], "omit": []})  # paper/labels.toml
 
 
 def load(project_dir, ctx=None, codebook=None) -> Paper:
@@ -52,7 +53,12 @@ def load(project_dir, ctx=None, codebook=None) -> Paper:
         except (ValueError, OSError) as e:
             raise PaperError(f"the project's data could not be read: {e}") from e
     hashes = {json.dumps(o.get("id")): o.get("hash") for o in _raw(p.folder / LOG) if o.get("type") == "test"}
-    return Paper(p, p.folder, log, bh(log), ctx, codebook or {}, hashes)
+    from anora.paper import labels  # it reads this module's PaperError
+    try:
+        lab = labels.read(p.folder)
+    except PaperError as e:     # only the regression table reads the labels, so only it is refused (tables.build)
+        lab = {**labels.EMPTY, "error": str(e)}
+    return Paper(p, p.folder, log, bh(log), ctx, codebook or {}, hashes, lab)
 
 
 def chosen(pp: Paper, ids=None) -> list[dict]:

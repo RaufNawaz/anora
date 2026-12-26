@@ -1,4 +1,4 @@
-"""The paper endpoints (anora.paper), for a project only. GET only: nothing is written.
+"""The paper endpoints (anora.paper), for a project only. Only PUT /api/paper/labels writes (paper/labels.toml).
 
     GET /api/paper/table?ids=rauf-1,rauf-2&format=tex|md|docx|csv[&ci=1][&stars=1][&eform=1][&standalone=1]
     GET /api/paper/coefplot?ids=rauf-1,rauf-2&format=svg|csv               estimates with 95% intervals
@@ -9,6 +9,9 @@
     GET /api/paper/appendix?format=tex|md|docx[&standalone=1]
     GET /api/paper/methods?format=md|tex[&ids=...][&standalone=1]
     GET /api/paper/numbers?format=tex|csv[&ids=...]
+    GET /api/paper/labels[?ids=...]           {path, labels, order, omit, terms}: paper/labels.toml (anora.paper.labels)
+                                              and, for the tests ids, each term's row ({term, role, name, label, shown})
+    PUT /api/paper/labels[?ids=...]           {labels, order, omit}: writes paper/labels.toml; answers as GET
 
 ids: comma-separated test ids (methods and numbers default to every test shown that ran). The text is
 the body (UTF-8); with download=1 it is an attachment named paper_<what>.<ext>. A .docx is always an
@@ -18,8 +21,9 @@ attachment. 404 when the server is serving a frame folder, 422 for an unknown fo
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import Response
 
 from anora import paper
@@ -123,3 +127,33 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
     def numbers(format: str = "tex", ids: str | None = None, download: bool = False):
         """One TeX macro (or CSV row) per reported number, so each traces to a log id."""
         return answer("numbers", format, ids, download, lambda pp, k: paper.numbers.render(pp, format, k))
+
+    def labels_answer(ids: str | None) -> dict:
+        """paper/labels.toml and the composer's rows for the tests ids (none: no rows)."""
+        if not is_project:
+            raise HTTPException(404, detail="paper outputs belong to a project; this server is serving a frame folder")
+        keys = [parse_id(x.strip()) for x in (ids or "").split(",") if x.strip()]
+        if any(k is None for k in keys):
+            raise HTTPException(422, detail=f"{ids!r} is not a list of test ids (rauf-3,rauf-4)")
+        try:
+            pp = paper.load(root)
+            L = paper.labels.read(root)
+            return {"path": paper.labels.PATH.as_posix(), **L, "terms": paper.labels.terms(pp, keys) if keys else []}
+        except anora_project.ProjectError as e:
+            raise HTTPException(400, detail=str(e)) from None
+
+    @app.get("/api/paper/labels")
+    def get_labels(ids: str | None = None):
+        """The table composer's labels, order and rows left out, with the named tests' rows."""
+        return labels_answer(ids)
+
+    @app.put("/api/paper/labels")
+    def put_labels(body: Annotated[Any, Body()], ids: str | None = None):
+        """Write paper/labels.toml (400, nothing written, for a wrong shape or an explanatory variable left out)."""
+        if not is_project:
+            raise HTTPException(404, detail="paper outputs belong to a project; this server is serving a frame folder")
+        try:
+            paper.labels.write(root, body, paper.load(root).log)
+        except anora_project.ProjectError as e:
+            raise HTTPException(400, detail=str(e)) from None
+        return labels_answer(ids)

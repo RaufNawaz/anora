@@ -9,7 +9,9 @@ fixed effects, the standard errors and the Conley cutoffs. Notes state the stand
 cutoffs, the number of units and the BH family's size. No significance stars unless asked for, and
 then with their thresholds stated. Every number is the logged one, formatted. With eform, a Poisson column's
 coefficients are rate ratios exp(b), their standard errors exp(b) SE (the delta method) and their intervals
-exponentiated, as Stata's esttab, eform shows them; OLS columns are unchanged.
+exponentiated, as Stata's esttab, eform shows them; OLS columns are unchanged. The project's paper/labels.toml
+(anora.paper.labels, written by the composer) renames rows, orders the terms and leaves out control and constant rows,
+a note naming those left out; without it the table is as described above.
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ import io
 import math
 
 from anora.paper import common as c
+from anora.paper import labels as lb
 from anora.paper.docx import docx
 from anora.stats.run import head_p
 
@@ -35,14 +38,29 @@ def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False, eform: bool =
     E = c.chosen(pp, ids)
     if not E:
         raise c.PaperError("no test to tabulate: name the tests, or show one that ran")
+    L = pp.labels
+    if L.get("error"):
+        raise c.PaperError(L["error"])
+
+    def name(key, tf: str = "none") -> str:
+        """The row's name: its label in paper/labels.toml, else the codebook's."""
+        return L["labels"].get(lb.term_of(key, tf)) or c.name(pp, key, tf)
+
     k = len(E)
     rows: list = [["Test", *[str(e["id"]) for e in E]],
-                  ["Outcome", *[c.name(pp, e["spec"]["y"]["key"], e["spec"]["y"]["tf"]) for e in E]], None]
-    # Every term of any test, once: explanatory variables first, then controls, then the constant.
-    terms = list(dict.fromkeys((t["role"], t["key"], t["tf"]) for role in ("x", "c", "const") for e in E
-                               for t in e["terms"] if t["role"] == role))
+                  ["Outcome", *[name(e["spec"]["y"]["key"], e["spec"]["y"]["tf"]) for e in E]], None]
+    # Every term of any test, once: explanatory variables first, then controls, then the constant (unless
+    # paper/labels.toml orders them); the control and constant rows it leaves out are named in a note.
+    terms = lb.ordered(L, list(dict.fromkeys((t["role"], t["key"], t["tf"]) for role in ("x", "c", "const")
+                                             for e in E for t in e["terms"] if t["role"] == role)))
+    held = [str(e["id"]) for e in E if any(lb.term_of(t["key"], t["tf"]) in L["omit"] for t in c.x_terms(e))]
+    if held:
+        raise c.PaperError(f"paper/labels.toml leaves out an explanatory variable of test {', '.join(held)}: a "
+                           "hypothesis's row stays in its table; take it out of [rows] omit")
+    left = list(dict.fromkeys(name(key, tf) for role, key, tf in terms if lb.term_of(key, tf) in L["omit"]))
+    terms = [r for r in terms if lb.term_of(r[1], r[2]) not in L["omit"]]
     for role, key, tf in terms:
-        top, under = [c.name(pp, key, tf)], [""]
+        top, under = [name(key, tf)], [""]
         for e in E:
             t = _find(e, role, key, tf)
             if t is None:
@@ -60,7 +78,7 @@ def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False, eform: bool =
     rows.append(None)
     xs = [(key, tf) for role, key, tf in terms if role == "x"]
     for key, tf in xs:
-        of = f": {c.name(pp, key, tf)}" if len(xs) > 1 else ""
+        of = f": {name(key, tf)}" if len(xs) > 1 else ""
         ts = [_find(e, "x", key, tf) for e in E]
         rows += [[f"Expected sign{of}", *["" if t is None else c.SIGN.get(t.get("sign"), c.NR) for t in ts]],
                  [f"Headline p{of}", *["" if t is None else c.pnum(head_p(t)) for t in ts]],
@@ -108,9 +126,11 @@ def build(pp: c.Paper, ids, ci: bool = False, stars: bool = False, eform: bool =
         notes.append(f"Hidden in the analysis log's table: {', '.join(hidden)}.")
     if any("—" in x for r in rows if r for x in r):
         notes.append(DASH_NOTE)
+    if left:
+        notes.append(f"Rows left out of this table: {', '.join(left)}. Every estimate is in the analysis log.")
     notes.append(c.READ_WITH)
-    return {"title": "Tests " + ", ".join(str(e["id"]) for e in E), "head": ["", *col], "rows": rows,
-            "notes": notes}
+    out = {"title": "Tests " + ", ".join(str(e["id"]) for e in E), "head": ["", *col], "rows": rows, "notes": notes}
+    return out | {"labelled": True} if L["labels"] or L["order"] or L["omit"] else out
 
 
 def to_md(t: dict) -> str:
@@ -155,6 +175,8 @@ def to_tex(t: dict, standalone: bool = False) -> str:
             *[("Notes: " if i == 0 else "") + c.tex(n) + r"\par" for i, n in enumerate(t["notes"])],
             r"\end{minipage}", r"\end{table}"]
     head = ["% Anora regression table from analyses/log.jsonl: " + t["title"]]
+    if t.get("labelled"):
+        head.append("% Row labels, order and rows left out from paper/labels.toml.")
     if standalone:
         return "\n".join([*head, *PREAMBLE, *body, r"\end{document}"]) + "\n"
     return "\n".join([*head, r"% Needs \usepackage{booktabs} in the preamble.", *body]) + "\n"
