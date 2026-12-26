@@ -9,6 +9,7 @@
       checks/<key>.csv    each dataset import's checks (tracked)
       recipes/<key>.toml  each dataset import, replayable (tracked; anora.ingest)
       matches/<key>.tsv   each dataset's source keys and how each was matched (tracked)
+      matches/<key>.parents.json  a person's parent mappings for that dataset, when made (tracked)
       .gitignore          "build/"
       .gitattributes      "* text=auto eol=lf": LF in every checkout, Windows too
       build/sources/      the downloads themselves, and datasets/<key>/ and uploads/ (not tracked)

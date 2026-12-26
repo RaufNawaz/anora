@@ -70,6 +70,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   and applies them as data- attributes and `--accent` on the root plus the user's CSS in `<style id="anora-user-css">`;
   `settings.css` turns the attributes into tokens; `Settings.tsx` is the rail's Settings section; the script in
   `web/index.html` applies the same before the first paint; `?safe` in the address applies neither.
+- Parent mapping (decision 18): `src/anora/ingest/recipe.py` (`parent_proposals`, `map_parent`, `unmap_parent`;
+  each mapping one verdict with `by` and its rows in `matches/<key>.parents.json`, replayed by `_import`), the
+  `mapped` argument of `match.py`'s `match_one`, the `/api/datasets/{key}/parents` routes in
+  `server/ingest_routes.py`, `web/src/ParentMap.tsx` in the match review; `web/scripts/verify_parent_map.cjs`.
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.

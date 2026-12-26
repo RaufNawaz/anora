@@ -133,3 +133,35 @@ def test_a_frame_folder_has_no_datasets(frame_dir, tmp_path):
     with TestClient(create_app(frame_dir, web_dist=tmp_path), base_url=BASE) as c:
         assert c.get("/api/datasets").status_code == 404
         assert upload(c).status_code == 404
+
+
+def test_a_parent_value_is_mapped_with_one_request_listing_its_rows_first(setup):
+    # Decision 18: the file spells province XX1 "W" and XX2 "E"; "Unit XX2e" is fuzzy ("Unit XX2ee").
+    p, c = setup
+    body = b"name,prov,pop\nUnit XX1a,W,1\nUnit XX1c,W,2\nUnit XX2b,E,3\nUnit XX2ee,E,4\n"
+    sha = upload(c, name="nt.csv", body=body).json()["sha256"]
+    t = c.post("/api/datasets/nt/match", headers=W, json={"sha256": sha, "filename": "nt.csv", "level": 2,
+                                                          "key_column": "name", "by": "name",
+                                                          "parent_column": "prov"}).json()
+    assert t["unresolved"] == 4
+    got = {x["source_parent"]: x for x in c.get("/api/datasets/nt/parents").json()["parents"]}
+    assert got["W"]["choices"] == [{"unit_id": "XX1", "name": "Unit XX1", "turns_exact": ["Unit XX1a", "Unit XX1c"]}]
+    assert got["E"]["choices"][0]["turns_exact"] == ["Unit XX2b"]
+    assert c.post("/api/datasets/nt/parents", json={"source_parent": "W", "unit_id": "XX1"}).status_code == 403
+    r = c.post("/api/datasets/nt/parents", headers=W, json={"source_parent": "W", "unit_id": "XX1"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["verdict"]["rows"] == ["Unit XX1a", "Unit XX1c"] and d["unresolved"] == 2
+    assert [(x["source_key"], x["how"], x["unit_id"]) for x in d["rows"]] == [
+        ("Unit XX1a", "exact_name", "XX1a"), ("Unit XX1c", "exact_name", "XX1c")]
+    assert [x["source_parent"] for x in d["parents"]] == ["E"]
+    assert [(m["source_parent"], m["unit_id"]) for m in d["maps"]] == [("W", "XX1")]
+    assert rc.parents_path(p, "nt").is_file()
+    r = c.post("/api/datasets/nt/parents", headers=W, json={"source_parent": "E", "unit_id": "XX9"})
+    assert r.status_code == 400 and "no unit 'XX9'" in r.json()["detail"]
+    assert c.post("/api/datasets/nt/parents", headers=W, json={"source_parent": "E"}).status_code == 400
+    assert c.get("/api/datasets/nope/parents").status_code == 404
+    r = c.delete("/api/datasets/nt/parents", headers=W, params={"source_parent": "W"})
+    assert r.status_code == 200 and [x["source_key"] for x in r.json()["rows"]] == ["Unit XX1a", "Unit XX1c"]
+    assert r.json()["unresolved"] == 4 and r.json()["maps"] == [] and not rc.parents_path(p, "nt").exists()
+    assert r.json()["rows"][0]["suggestions"]                    # to decide again, with its suggestions

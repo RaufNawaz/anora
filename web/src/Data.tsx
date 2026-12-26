@@ -6,13 +6,16 @@
 // The owner's rules (docs/PLAN_PHASE_2_3.md, slice 1): every fuzzy match is confirmed one by one,
 // never in bulk (one keystroke may confirm the focused row); unmatched and ambiguous rows are
 // always shown and can be left out on purpose or confirmed to a chosen unit; a dataset with
-// unresolved keys writes no layer; nothing here says what the values mean.
+// unresolved keys writes no layer; nothing here says what the values mean. A parent value the file
+// spells differently is mapped with one keystroke per value, its rows listed first (ParentMap.tsx,
+// decision 18).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { Download, Sigma, Upload } from "lucide-react";
 import { BrowseTable } from "./Browse";
 import { codeApi, type CodeState } from "./codeApi";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
 import { LinesStep } from "./Lines";
+import { ParentMap } from "./ParentMap";
 import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
@@ -892,7 +895,8 @@ function MatchStep(props: {
 
   const byGroup = new Map<Group, MatchRow[]>();
   for (const r of table.rows) {
-    const g = props.origin.get(rowId(r)) ?? groupOf(r);
+    // A row keeps the group it was first listed in, but one a parent mapping turned exact is exact.
+    const g = r.how === "exact_name" ? "exact" : props.origin.get(rowId(r)) ?? groupOf(r);
     byGroup.set(g, [...(byGroup.get(g) ?? []), r]);
   }
 
@@ -947,6 +951,12 @@ function MatchStep(props: {
     }
   }
 
+  /** Rows a parent mapping (or its undo) changed, in place; the keys still to decide as the server counts them. */
+  function changed(rows: MatchRow[], left: number) {
+    const by = new Map(rows.map((x) => [rowId(x), x]));
+    props.onTable({ ...table, rows: table.rows.map((x) => by.get(rowId(x)) ?? x), unresolved: left });
+  }
+
   const exact = byGroup.get("exact") ?? [];
   const counts = GROUPS.map((g) => [g.title, byGroup.get(g.group)?.length ?? 0] as const);
   return (
@@ -963,6 +973,11 @@ function MatchStep(props: {
       <datalist id={listId}>
         {options.map((o) => <option key={o.id} value={o.label} />)}
       </datalist>
+      {!props.units && (
+        <ParentMap dataKey={props.dataKey} levelName={props.levelText(props.level - 1)} version={left}
+          parentName={(id) => props.names[props.level - 1]?.get(id)?.name ?? id} disabled={saving !== null || props.busy}
+          onRows={changed} onError={props.onError} announce={props.announce} />
+      )}
       <div ref={list}>
         {GROUPS.map((g) => {
           const rows = byGroup.get(g.group) ?? [];
