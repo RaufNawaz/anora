@@ -96,3 +96,22 @@ def test_no_cooks_d_at_leverage_one(project):
         assert f["lev"]["name"] == name and f["lev"]["h"] == pytest.approx(1, abs=1e-9)
         assert f["top"]["name"] != name and np.isfinite(f["top"]["D"]) and f["top"]["D"] < 1
         assert f["top"]["fit"]["n"] == dd["n"] - 1
+
+
+def test_largest_leverage_tie_at_one_first_by_unit_id(project):
+    """Rauf's ruling of 26 December 2026 (K1b): among units at leverage 1 - 1e-9 or above, the largest-leverage
+    row names the first by unit id, not whichever rounding puts highest; otherwise the largest leverage."""
+    from anora.stats.design import cj_data
+    from anora.stats.models import fit_ols
+
+    ctx = project_context_for(project[0])
+    d = cj_data(ctx, sp.spec(), sp.FINE_KEY)
+    tab = ctx.tables[sp.FINE_KEY]
+    ids = [tab.ids[int(f)] for f in d["idx"]]
+    for alone in ([5, 1, 3], [7, 2], [4, 0, 6, 8]):    # a dummy for each: each is at leverage 1 up to rounding
+        dd = {**d, "X": [*d["X"], *(np.eye(d["n"])[a] for a in alone)], "k": d["k"] + len(alone)}
+        F = fit_ols(dd["X"], dd["y"], dd["n"])
+        f = fragility(ctx, sp.FINE_KEY, dd, F, False, False)
+        first = min(alone, key=lambda a: ids[a])
+        assert f["lev"]["name"] == tab.names[int(dd["idx"][first])]
+        assert f["lev"]["h"] == pytest.approx(1, abs=1e-9)
