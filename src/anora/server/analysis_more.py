@@ -1,5 +1,9 @@
 """The rest of the conjecture endpoints (a project only; anora.analysis.more):
 
+    GET  /api/analyses/{id}/plate        {id, line, lines, hash, last, seal, reruns, outcome, outcome_why, rules,
+                                         next, stale}: the result plate's receipt facts (its log line, the log's
+                                         last hash, the plan seal in force, its rerun events) and its Next checks by
+                                         the fixed table (anora.analysis.nextchecks); nothing logged
     GET  /api/analyses/{id}/units        {id, unit, level, n, ids, y, fitted, resid, std}: the test's units in
                                          fit order with the outcome as fitted (transformed), the fitted value,
                                          the residual and the residual over their SD (the residual map's
@@ -150,7 +154,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from anora.analysis import jobs as jb
-from anora.analysis import more
+from anora.analysis import more, nextchecks, unit_names
 from anora.analysis.log import parse_id, read_log
 from anora.stats.curve import curve_specs
 from anora.stats.run import valid_spec
@@ -248,6 +252,22 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             return more.rerun(project_dir, ctx, obj)
 
         return {"job": queue.submit("rerun", work)}
+
+    @app.get("/api/analyses/{id_}/plate")
+    def plate(id_: str):
+        """The plate's receipt facts and Next checks (a stale test too: its Next checks are none)."""
+        from anora.analysis import prereg
+        from anora.server.plan_routes import spec_keys
+        ctx, _ = context()
+        key = parse_id(id_)
+        e = None if key is None else next((x for x in read_log(project_dir) if x.get("id") == key), None)
+        if e is None:
+            raise HTTPException(404, detail=f"no test #{id_} in the log")
+        stale = not e.get("error") and jb.current_data_id(project_dir, ctx, e["spec"]) != e.get("dataId")
+        e = unit_names.on_screen(ctx, e)             # the fragility rows' unit ids named, as GET /api/analyses does
+        # a composite's parts too, as the Blind middleware checks GET /units, whose values the summary reads
+        blinded = set(prereg.state(project_dir)["blinded"]) & spec_keys(e["spec"])
+        return _json(nextchecks.plate(project_dir, ctx, e, stale=stale, blinded=blinded))
 
     @app.get("/api/analyses/{id_}/units")
     def units(id_: str):

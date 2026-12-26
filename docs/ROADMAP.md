@@ -125,6 +125,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
   at display in `analysis/jobs.py` `entry_view` (the page, the package's `results/log.json`) and `api.py` `flags`;
   `flags()` and the log are unchanged; `ReadWithCare` in `web/src/ResultExtras.tsx` shows three, "and N more" and
   "Exploratory"; `web/scripts/verify_care.cjs`.
+- The result plate (PLAN_1_0 0.3): `web/src/Plate.tsx` (parts A to E, the closing line, the receipt; `AllChecks`, the
+  checks by question) and `plate.css`, placed by `web/src/ResultCard.tsx` (whose `checks` list says which check applies
+  to which test and why not); Next checks by the fixed table in `src/anora/analysis/nextchecks.py` (`RULES`, decision
+  3's thresholds), served with the receipt's log line and rerun events at `GET /api/analyses/{id}/plate`
+  (`server/analysis_more.py`); `web/scripts/verify_plate.cjs`.
 - The sample (`anora demo FOLDER`): `src/anora/sample/country.py` draws the made-up country (4 provinces, 48
   districts, seed `SEED`) and its three datasets into the project's `made_up/`; `src/anora/sample/__init__.py` builds the
   project from them through the local provider and imports the datasets under `anora.author.fixed("sample")`; the

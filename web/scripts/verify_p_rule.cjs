@@ -4,7 +4,7 @@
 //
 //   node web/scripts/verify_p_rule.cjs <server url> <screenshot folder>
 //
-// At 1400x900: opens the latest result (#view=result), runs "VIF, heteroskedasticity, normality and RESET",
+// At 1400x900: opens the latest result (#view=result) and its "All checks", runs "VIF, heteroskedasticity, normality and RESET",
 // finds the note "p withheld: the fit this check rests on has 3 residual degrees of freedom (5 units less 2
 // coefficients), fewer than 10" and every p cell of the checks table a dash while the statistics are shown;
 // presses "Show anyway" and finds the p cells as the server computed them (p_rule.values of
@@ -44,6 +44,7 @@ const fp = (x) => (x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4));
   const linesBefore = (await (await page.request.get(`${url}api/analyses`)).text()).length;
 
   await page.goto(`${url}#view=result`);
+  await page.locator(".plate-all > summary").click({ timeout: 60000 });   // the checks sit under "All checks" (PLAN_1_0 0.3)
   const button = page.getByRole("button", { name: "VIF, heteroskedasticity, normality and RESET" });
   await button.waitFor({ timeout: 60000 });
   await button.click();
@@ -91,6 +92,7 @@ const fp = (x) => (x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4));
       text: "p withheld: the fit this check rests on has 2 residual degrees of freedom (3 clusters, G \u2212 1), fewer than 10. "
         + "The test\u2019s own p is shown, flagged as resting on few clusters: read it with care. The statistics are shown." } } }));
   await mock.goto(`${url}#view=result`);
+  await mock.locator(".plate-all > summary").click({ timeout: 60000 });
   const jointButton = mock.getByRole("button", { name: "Test them jointly" });
   await jointButton.waitFor({ timeout: 60000 });
   await jointButton.click();

@@ -10,8 +10,8 @@
 # naming every script that failed (or whose server did not start), else 0.
 #
 # How each copy is prepared, from the scripts' headers:
-#   bare (nothing imported): the seven that import their own datasets: verify_care, verify_conjecture, verify_data,
-#     verify_extras, verify_maps, verify_paper_lines_crosswalk, verify_plan;
+#   bare (nothing imported): the eight that import their own datasets: verify_care, verify_conjecture, verify_data,
+#     verify_extras, verify_maps, verify_paper_lines_crosswalk, verify_plan, verify_plate;
 #   the fixture's datasets imported first (`node web/scripts/fixture.cjs <url>`): verify.cjs and verify_a11y (so the
 #     toolbar's Data picker and the datasets' pages are on what they measure and scan; axe_baseline.json was recorded
 #     on a project with datasets), verify_explore, verify_rounds, verify_review (whose copy is also a git
@@ -32,7 +32,7 @@ set -u
 
 CHECKS="verify.cjs verify_a11y.cjs verify_hosts.cjs verify_workbench.cjs verify_explore.cjs verify_review.cjs
 verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify_maps.cjs
-verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs"
+verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs"
 
 if [ $# -lt 2 ]; then
   sed -n '4,6p' "$0" >&2
