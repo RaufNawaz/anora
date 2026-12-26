@@ -51,7 +51,8 @@ def make(root, redistributable: bool):
                      else "ocha", provider_version="4.1", licence="no redistribution" if not redistributable
                      else "CC BY-IGO", redistributable=redistributable, crs=f.crs, h3_res=f.h3_res,
                      h3_parent_res=f.h3_parent_res, cell_cap=60_000, level_names=f.level_names,
-                     level_names_plural=f.level_names_plural)
+                     level_names_plural=f.level_names_plural, level0_included=["XXX"], level0_excluded=["Z01"],
+                     level0_names={"XXX": "Testland mainland", "Z01": "Neighbourland"})
     p.save()
     raw = root / "build" / "sources" / "gadm" / "gadm41_XXX.gpkg"
     raw.parent.mkdir(parents=True)
@@ -254,7 +255,7 @@ def test_server_export(built, tmp_path):
         assert c.get("/api/export/20990101T000000Z.zip").status_code == 404
 
 
-_NAME = re.compile(r"(District|Province) [0-9]")       # a unit name of the made-up country's boundaries
+_NAME = re.compile(r"(District|Province) [0-9]|Testland mainland|Neighbourland")   # unit names of the boundaries
 
 
 def test_units_by_id_where_boundaries_may_not_travel(built):
@@ -274,6 +275,8 @@ def test_units_by_id_where_boundaries_may_not_travel(built):
             assert not _NAME.search((out / rel).read_text(encoding="utf-8")), rel
     methods = (out / "paper" / "methods.md").read_text(encoding="utf-8")
     assert "leaving out P2," in methods
+    assert "The study area is the level-0 row XXX; Z01 is left out." in methods
+    assert "level-0 row XXX; Z01 is left out." in (out / "paper" / "methods.tex").read_text(encoding="utf-8")
     readme = (out / "README.md").read_text(encoding="utf-8")
     assert "named by their unit_id" in readme and "GID_" in readme
 
@@ -300,5 +303,8 @@ def test_a_redistributable_project_logs_names_as_before(tmp_path):
     want = {**entry_of(e["spec"], res, e["id"], e["ts"], e["dataId"]), "dataIdFull": e["dataIdFull"], "by": e["by"]}
     assert _plain(want) == {k: v for k, v in e.items() if k not in ("type", "prev", "hash")}
     assert e["frag"]["drop"]["name"] == "Province 2" and _NAME.match(e["frag"]["top"]["name"])
+    pkg = build_package(root, tmp_path / "pkg")
+    assert ("The study area is the level-0 row Testland mainland (XXX); Neighbourland (Z01) is left out."
+            in (pkg / "paper" / "methods.md").read_text(encoding="utf-8"))
     with TestClient(create_app(root, web_dist=root), base_url="http://127.0.0.1:8750") as c:
         assert c.get("/api/analyses").json()["entries"][0]["frag"] == json.loads(json.dumps(_plain(e["frag"])))

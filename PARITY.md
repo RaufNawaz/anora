@@ -5,7 +5,15 @@ Every change to a recorded reference output (`tests/parity/pakistan/golden/`, gu
 each with the ruling that allowed it. Parity with Stata and R is never loosened; a tolerance has never changed.
 The vision allows one golden change before 1.0, this first entry (docs/VISION_1_0.md, "Freeze until 1.0").
 
+Open for Rauf: docs/PLAN_1_0.md G1 makes `PARITY.md` the release's receipt, attached to each tag and not committed;
+this committed file of golden changes was written for K1 before that was settled. Either this entry moves into
+G1's receipt, or G1 and the vision say the file is committed and the receipt adds to it.
+
 ## 26 December 2026: fragility gives no Cook's D at leverage 1 (decision 17)
+
+**Status: not finished, not to be merged yet.** K1's check is the guard red before `--write` and green after (done,
+below) and the Stata and R parity re-run on Rauf's laptop (not done: neither is on the machine that made this
+change). The task is done when that re-run passes and its receipt is attached.
 
 **Ruling.** Rauf, 26 December 2026, in the chat, on decision 17 of docs/VISION_1_0.md: "Fix before 0.1". A unit at
 leverage 1 - 1e-9 or above is given no Cook's D, as Stata's `cooksd`; the most influential unit is the largest D
