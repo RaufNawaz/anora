@@ -94,6 +94,14 @@ licences for replication; bundling boundary files whose licence forbids redistri
   constraints file from `uv.lock` and `SHA256SUMS`, checks them with `tools/check_wheel.sh` and, run on a tag,
   attaches them to a draft release; `docs/INSTALL.md` is the one page a person follows with those three files. Both
   are A3's first draft, not A3 done: its check G2 has not been run and A2, A4b, A4c, A8 and A13 are outstanding.
+- Parent mapping (decision 18): `src/anora/ingest/recipe.py` (`parent_proposals`, `map_parent`, `unmap_parent`;
+  each mapping one verdict with `by` and its rows in `matches/<key>.parents.json`, replayed by `_import`), the
+  `mapped` argument of `match.py`'s `match_one`, the `/api/datasets/{key}/parents` routes in
+  `server/ingest_routes.py`, `web/src/ParentMap.tsx` in the match review; `web/scripts/verify_parent_map.cjs`.
+- The p rule for checks (decision 2): `withhold_p` in `src/anora/analysis/more.py` (with `RANK_P`, the checks whose p is
+  a rank), applied once in `server/analysis_more.py`'s `refit` and in `paper/checks.py`'s table; `web/src/PRule.tsx`
+  (the note, "Show anyway", `heldAt`) in each Part of `ResultExtras.tsx`; `web/scripts/verify_p_rule.cjs`. Not yet the
+  specification curve (a job, its clustered specifications' p on t(G − 1) shown) or the Python API and CLI.
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
 - `PARITY.md`: every change to a golden or a tolerance, with its ruling (committed, or moved into G1's receipt: for

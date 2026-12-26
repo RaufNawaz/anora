@@ -14,7 +14,10 @@ text (the same name can be a unit under two parents). Its match, in this order:
                            for a person to confirm; a suggestion is never accepted automatically
 
 A unique exact name whose parent contradicts the parent column is not accepted either: it is
-unmatched, with that unit as a suggestion. Normalising: Unicode NFKD, accents removed, case folded,
+unmatched, with that unit as a suggestion. A person can map a parent value the frame spells
+differently ("West" for Westprovinz) for the rows of one file (anora.ingest.recipe.map_parent): for
+those rows the parent column then stands for that unit, and the exact-name rule above is applied as
+it is; a fuzzy name stays a suggestion. Normalising: Unicode NFKD, accents removed, case folded,
 every run of punctuation or spaces made one space.
 """
 from __future__ import annotations
@@ -58,6 +61,9 @@ class LevelUnits:
     by_name: dict[str, list[str]] = field(default_factory=dict)      # normalised name -> unit_ids
     parent_norms: dict[str, set[str]] = field(default_factory=dict)  # unit_id -> parent's names, normalised
     name_choices: list[tuple[str, str]] = field(default_factory=list)  # (normalised name, unit_id)
+    parent_ids: dict[str, str] = field(default_factory=dict)     # unit_id -> its parent's unit_id
+    parent_units: dict[str, str] = field(default_factory=dict)   # the level above: unit_id -> name
+    parent_by_name: set[str] = field(default_factory=set)        # the level above's names, normalised
 
     @property
     def ids(self) -> list[str]:
@@ -74,11 +80,15 @@ def level_units(units: pd.DataFrame, level: int) -> LevelUnits:
     up = units[units["level"] == level - 1]
     parent_rows = {str(i): (n, a) for i, n, a in zip(up["unit_id"], up["name"], up["name_alt"], strict=True)}
     lu = LevelUnits(level=level, names={}, parent_names={})
+    for pid, (pname, palt) in parent_rows.items():
+        lu.parent_units[pid] = "" if pname is None else str(pname)
+        lu.parent_by_name |= {normalise(x) for x in [pname or "", *alt_names(palt)] if x}
     for uid, name, alt, pid in zip(u["unit_id"], u["name"], u["name_alt"], u["parent_id"], strict=True):
         uid = str(uid)
         lu.names.setdefault(uid, "" if name is None else str(name))
         pname, palt = parent_rows.get(str(pid), ("", None)) if pid is not None else ("", None)
         lu.parent_names[uid] = "" if pname is None else str(pname)
+        lu.parent_ids[uid] = "" if pid is None else str(pid)
         lu.parent_norms[uid] = {normalise(x) for x in [pname or "", *alt_names(palt)] if x}
         for n in {normalise(x) for x in [name or "", *alt_names(alt)] if x}:
             if n and uid not in lu.by_name.setdefault(n, []):
@@ -123,9 +133,16 @@ def suggest(lu: LevelUnits, key: str, by: str, n: int = SUGGESTIONS, cutoff: flo
     return [_brief(lu, uid, r) for uid, r in ranked]
 
 
-def match_one(lu: LevelUnits, key: str, parent: str, by: str, verdict: dict | None = None) -> dict:
+def known_parent(lu: LevelUnits, parent: str) -> bool:
+    """True when the parent column's text is the name (or an alternative name) of a unit one level up."""
+    return normalise(parent) in lu.parent_by_name
+
+
+def match_one(lu: LevelUnits, key: str, parent: str, by: str, verdict: dict | None = None,
+              mapped: str | None = None) -> dict:
     """One source row's match (see the module's docstring). `verdict`: a saved row of
-    matches/<key>.tsv, used when its `how` is confirmed or rejected."""
+    matches/<key>.tsv, used when its `how` is confirmed or rejected. `mapped`: the unit one level up
+    that a person mapped this row's parent value to, or None."""
     row = {"source_key": key, "source_parent": parent, "how": "unmatched", "unit_id": "", "unit_name": "",
            "parent_name": "", "suggestions": [], "note": "", "decided": "", "by": ""}
 
@@ -147,6 +164,12 @@ def match_one(lu: LevelUnits, key: str, parent: str, by: str, verdict: dict | No
             return landed("exact_code", key.strip())
         return {**row, "suggestions": suggest(lu, key, by)}
     cands = lu.by_name.get(normalise(key), [])
+    if parent and mapped:
+        fits = [u for u in cands if lu.parent_ids.get(u) == mapped]
+        if len(fits) == 1:
+            return {**landed("exact_name", fits[0], f"the parent {parent!r} mapped to "
+                                                    f"{lu.parent_units.get(mapped, mapped)!r} by a person"),
+                    "parent_map": mapped}
     if parent:
         pn = normalise(parent)
         fits = [u for u in cands if pn in lu.parent_norms.get(u, set())]
@@ -169,12 +192,14 @@ def match_one(lu: LevelUnits, key: str, parent: str, by: str, verdict: dict | No
 
 
 def match_keys(lu: LevelUnits, keys: list[tuple[str, str]], by: str,
-               verdicts: dict[tuple[str, str], dict] | None = None) -> list[dict]:
-    """Every distinct (key, parent) pair matched, in the order first seen."""
-    verdicts = verdicts or {}
+               verdicts: dict[tuple[str, str], dict] | None = None,
+               mapped: dict[tuple[str, str], str] | None = None) -> list[dict]:
+    """Every distinct (key, parent) pair matched, in the order first seen. `mapped`: (key, parent) ->
+    the unit one level up a person mapped that row's parent value to."""
+    verdicts, mapped = verdicts or {}, mapped or {}
     out, seen = [], set()
     for k in keys:
         if k not in seen:
             seen.add(k)
-            out.append(match_one(lu, k[0], k[1], by, verdicts.get(k)))
+            out.append(match_one(lu, k[0], k[1], by, verdicts.get(k), mapped.get(k)))
     return out

@@ -6,13 +6,16 @@
 // The owner's rules (docs/PLAN_PHASE_2_3.md, slice 1): every fuzzy match is confirmed one by one,
 // never in bulk (one keystroke may confirm the focused row); unmatched and ambiguous rows are
 // always shown and can be left out on purpose or confirmed to a chosen unit; a dataset with
-// unresolved keys writes no layer; nothing here says what the values mean.
+// unresolved keys writes no layer; nothing here says what the values mean. A parent value the file
+// spells differently is mapped with one keystroke per value, its rows listed first (ParentMap.tsx,
+// decision 18).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { Download, Sigma, Upload } from "lucide-react";
 import { BrowseTable } from "./Browse";
 import { codeApi, type CodeState } from "./codeApi";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
 import { LinesStep } from "./Lines";
+import { ParentMap } from "./ParentMap";
 import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
@@ -633,7 +636,7 @@ export function DataSheet(props: {
         {step.kind === "match" && (
           <MatchStep key={step.key} dataKey={step.key} level={step.level} table={step.table} origin={step.origin} units={step.units}
             names={props.names} levelText={levelText} busy={!!busy} announce={props.announce}
-            onTable={(table) => setStep({ ...step, table })}
+            onTable={(f) => setStep((s) => (s.kind === "match" ? { ...s, table: f(s.table) } : s))}
             onError={setError}
             onImport={() => void doImport(step.key)}
             onBack={() => {
@@ -868,7 +871,8 @@ function MatchStep(props: {
   levelText: (n: number, many?: boolean) => string;
   busy: boolean;
   announce: (text: string) => void;
-  onTable: (t: MatchTable) => void;
+  /** The table changed from the one shown when the answer comes (a verdict and a parent mapping can cross). */
+  onTable: (f: (t: MatchTable) => MatchTable) => void;
   onError: (e: string | null) => void;
   onImport: () => void;
   onBack: () => void;
@@ -876,6 +880,8 @@ function MatchStep(props: {
   const { table } = props;
   const list = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [mapping, setMapping] = useState(false);     // a parent mapping is being saved: no verdict until it is
+  const held = saving !== null || mapping;
   const left = unresolved(table.rows);
 
   // Every unit at the level, for "another unit": its name, its parent's, its id.
@@ -892,7 +898,8 @@ function MatchStep(props: {
 
   const byGroup = new Map<Group, MatchRow[]>();
   for (const r of table.rows) {
-    const g = props.origin.get(rowId(r)) ?? groupOf(r);
+    // A row keeps the group it was first listed in, but one a parent mapping turned exact is exact.
+    const g = r.how === "exact_name" ? "exact" : props.origin.get(rowId(r)) ?? groupOf(r);
     byGroup.set(g, [...(byGroup.get(g) ?? []), r]);
   }
 
@@ -910,10 +917,9 @@ function MatchStep(props: {
     props.onError(null);
     try {
       const res = await api.verdict(props.dataKey, { source_key: r.source_key, source_parent: r.source_parent, unit_id: unit ? unit.id : null });
-      const rows = table.rows.map((x) => (rowId(x) === id
+      props.onTable((t) => ({ ...t, unresolved: res.unresolved, rows: t.rows.map((x) => (rowId(x) === id
         ? { ...x, how: unit ? "confirmed" as const : "rejected" as const, unit_id: unit?.id ?? "", unit_name: unit?.name ?? "" }
-        : x));
-      props.onTable({ ...table, rows, unresolved: res.unresolved });
+        : x)) }));
       props.announce(`${r.source_key}: ${unit ? `confirmed as ${unit.name}` : "left out"}. ${res.unresolved ? `${plural(res.unresolved, "key")} still to decide.` : "Every key is decided; the dataset can be imported."}`);
       // After React has drawn the verdict, so the row's pending mark is current.
       window.requestAnimationFrame(() => focusNext(id));
@@ -940,11 +946,17 @@ function MatchStep(props: {
       // One keystroke confirms this row's first suggestion, and only this row's.
       e.preventDefault();
       const s = r.suggestions[0];
-      if (s && saving === null) void verdict(r, { id: s.unit_id, name: s.name });
+      if (s && !held) void verdict(r, { id: s.unit_id, name: s.name });
     } else if ((e.key === "Delete" || e.key === "x" || e.key === "X") && !e.repeat) {
       e.preventDefault();
-      if (saving === null) void verdict(r, null);
+      if (!held) void verdict(r, null);
     }
+  }
+
+  /** Rows a parent mapping (or its undo) changed, in place; the keys still to decide as the server counts them. */
+  function changed(rows: MatchRow[], left: number) {
+    const by = new Map(rows.map((x) => [rowId(x), x]));
+    props.onTable((t) => ({ ...t, rows: t.rows.map((x) => by.get(rowId(x)) ?? x), unresolved: left }));
   }
 
   const exact = byGroup.get("exact") ?? [];
@@ -963,6 +975,11 @@ function MatchStep(props: {
       <datalist id={listId}>
         {options.map((o) => <option key={o.id} value={o.label} />)}
       </datalist>
+      {!props.units && (
+        <ParentMap dataKey={props.dataKey} levelName={props.levelText(props.level - 1)} version={left}
+          parentName={(id) => props.names[props.level - 1]?.get(id)?.name ?? id} disabled={saving !== null || props.busy}
+          onSaving={setMapping} onRows={changed} onError={props.onError} announce={props.announce} />
+      )}
       <div ref={list}>
         {GROUPS.map((g) => {
           const rows = byGroup.get(g.group) ?? [];
@@ -974,7 +991,7 @@ function MatchStep(props: {
               <ul className="match-list">
                 {rows.map((r) => (
                   <MatchRowView key={rowId(r)} row={r} options={options} listId={listId}
-                    levelName={props.units ? "old unit" : props.levelText(props.level)} saving={saving === rowId(r)} disabled={saving !== null}
+                    levelName={props.units ? "old unit" : props.levelText(props.level)} saving={saving === rowId(r)} disabled={held}
                     onKeyDown={(e) => onRowKey(e, r)} onVerdict={(u) => void verdict(r, u)} />
                 ))}
               </ul>
@@ -1000,7 +1017,7 @@ function MatchStep(props: {
         )}
       </div>
       <div className="data-actions">
-        <button type="button" className="btn btn-primary" disabled={left > 0 || props.busy || saving !== null}
+        <button type="button" className="btn btn-primary" disabled={left > 0 || props.busy || held}
           aria-describedby="import-state" onClick={props.onImport}>Import</button>
         {exact.length < table.rows.length && (
           <button type="button" className="btn" onClick={() => save(`${props.dataKey}-unmatched.csv`, unmatchedCsv(table.rows))}>

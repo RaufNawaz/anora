@@ -17,6 +17,7 @@ import type { KindsMap } from "./Crosswalk";
 import { LISA_ROWS, MoranPlot, lisaKinds } from "./Explore";
 import { Failure } from "./Panels";
 import { fn, fp, num, termName } from "./ResultCard";
+import { heldAt, PRuleNote } from "./PRule";
 import { toast } from "./Toasts";
 
 /** A request from elsewhere (the command palette) to act on the card shown; `n` makes each new. */
@@ -251,6 +252,7 @@ export function LmTestsPart(props: { e: Entry }) {
     {busy ? "Computing…" : "LM tests for a spatial lag or error"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Lagrange multiplier test</th><th scope="col">χ²</th><th scope="col">df</th><th scope="col">p</th></tr></thead>
@@ -316,6 +318,7 @@ export function DominancePart(props: { e: Entry; label: (key: string) => string 
     {busy ? "Computing…" : "Each variable’s share of R²"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">Role</th><th scope="col">Share of R²</th><th scope="col">Of the variables’ part</th><th scope="col">Beta</th></tr></thead>
@@ -361,6 +364,7 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
   };
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         {props.groups.length > 1 && <label>Within <select value={g} onChange={(ev) => { setGroup(ev.target.value); setD(null); }}>
           {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
@@ -417,10 +421,10 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
             <p className="note">Is a random intercept enough? It assumes the {d.plural}’ intercepts are unrelated to the variables;
               the within column does not. Hausman’s test (Stata’s hausman fe re) compares the within column with xtreg, re’s Swamy–Arora
               fit, which is close to, but not the same as, the random intercept column: χ²({d.tests.h_df}) = {fn(d.tests.h, 2)}
-              {d.tests.h < 0 ? ": negative, so its assumptions fail on these data; read Mundlak’s test" : d.tests.h_p === null ? "" : `, p ${fp(d.tests.h_p)}`}.
-              {d.tests.mundlak === null || d.tests.mundlak_p === null ? " Mundlak’s test has no group mean left to test: each is collinear with the variables." : <> Mundlak’s test adds
+              {d.tests.h < 0 ? ": negative, so its assumptions fail on these data; read Mundlak’s test" : heldAt(d, "tests", "h_p") ? ", p withheld" : d.tests.h_p === null ? "" : `, p ${fp(d.tests.h_p)}`}.
+              {d.tests.mundlak === null || (d.tests.mundlak_p === null && !heldAt(d, "tests", "mundlak_p")) ? " Mundlak’s test has no group mean left to test: each is collinear with the variables." : <> Mundlak’s test adds
               each variable’s mean within {d.plural} to the random-intercept model and tests that their coefficients are all 0, with standard
-              errors clustered by {d.plural}: χ²({d.tests.mundlak_df}) = {fn(d.tests.mundlak, 2)}, p {fp(d.tests.mundlak_p)}.</>} A small p: the
+              errors clustered by {d.plural}: χ²({d.tests.mundlak_df}) = {fn(d.tests.mundlak, 2)}, p {heldAt(d, "tests", "mundlak_p") ? "withheld" : fp(d.tests.mundlak_p)}.</>} A small p: the
               coefficients within {d.plural} and the random intercept’s differ by more than chance. Hausman’s assumes errors with one variance,
               independent within {d.plural}; Mundlak’s does not, so where they disagree, read Mundlak’s. Variables constant within {d.plural},
               and variables or means collinear with others there, are left out of both.</p>)}
@@ -470,6 +474,7 @@ export function RegimesPart(props: { e: Entry; label: (key: string) => string; g
   const name = (t: Regimes["terms"][number]) => t.role === "const" ? "Intercept" : termName(props.label(t.key), t.tf);
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         {props.groups.length > 1 && <label>Across <select value={g} onChange={(ev) => { setGroup(ev.target.value); setD(null); }}>
           {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
@@ -560,6 +565,7 @@ export function GwrPart(props: { e: Entry; label: (key: string) => string; unitP
   };
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Local coefficient</th><th scope="col">Min</th><th scope="col">25%</th><th scope="col">Median</th><th scope="col">75%</th><th scope="col">Max</th></tr></thead>
@@ -649,6 +655,7 @@ export function ResidualLisaPart(props: { e: Entry; unitPlural: string; unit?: C
   const sig = d.rows.filter((r) => r.cluster !== "ns" && r.cluster !== "isolate");
   return (
     <>
+      <PRuleNote d={d} />
       <ul className="ex-lisa-counts">
         {LISA_ROWS.map((r) => (
           <li key={r.c}><span className="swatch" style={{ background: `var(--div-${r.step})` }} aria-hidden="true" />
@@ -688,6 +695,7 @@ export function ResidualCorrelogramPart(props: { e: Entry }) {
     {busy ? "Computing…" : "Residuals’ Moran’s I up to each Conley cutoff"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Distance (km)</th><th scope="col">Pairs</th><th scope="col">Moran’s I of the residuals</th><th scope="col">Pseudo p</th></tr></thead>
@@ -730,6 +738,7 @@ export function DispersionPart(props: { e: Entry }) {
   ];
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Check (null: variance equals the mean)</th><th scope="col">Statistic</th><th scope="col">Per df or estimate</th><th scope="col">Distribution</th><th scope="col">p</th></tr></thead>
@@ -774,6 +783,7 @@ export function HurdlePart(props: { e: Entry; label: (key: string) => string }) 
     {busy ? "Fitting…" : "Refit as a hurdle model (any count, then how many)"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">Poisson</th><th scope="col">Any count (logit)</th><th scope="col">p</th>
@@ -832,6 +842,7 @@ export function ZeroInflatedPart(props: { e: Entry; label: (key: string) => stri
   const nb = d.dist === "negbin";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {pick}
       <div className="cj-table-wrap">
         <table className="cj-table">
@@ -877,6 +888,7 @@ export function NegBinPart(props: { e: Entry; label: (key: string) => string }) 
     {busy ? "Fitting…" : "Refit as negative binomial"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">Poisson</th><th scope="col">Negative binomial</th><th scope="col">p</th></tr></thead>
@@ -934,6 +946,7 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
   const ml = d.method === "ml";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {pick}
       <div className="cj-table-wrap">
         <table className="cj-table">
@@ -1119,6 +1132,7 @@ export function JackknifePart(props: { e: Entry; label: (key: string) => string 
   const cr2 = d.terms.some((t) => t.se_cr2 !== undefined);
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">Coefficient</th><th scope="col">Test’s SE</th><th scope="col">{d.kind} SE</th><th scope="col">p</th>
@@ -1173,6 +1187,7 @@ export function TobitPart(props: { e: Entry; label: (key: string) => string }) {
     d.upper !== null ? `${count(d.n_upper)} at the highest (${fn(d.upper, 3)})` : null].filter(Boolean).join(" and ");
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {pick}
       <div className="cj-table-wrap">
         <table className="cj-table">
@@ -1214,6 +1229,7 @@ export function HuberPart(props: { e: Entry; label: (key: string) => string }) {
     {busy ? "Fitting…" : "Robust (Huber) regression, less moved by unusual units"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Huber</th><th scope="col">p</th></tr></thead>
@@ -1253,6 +1269,7 @@ export function GammaPart(props: { e: Entry; label: (key: string) => string }) {
     {busy ? "Fitting…" : "Gamma model (a positive outcome whose spread grows with its mean)"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Gamma (log)</th><th scope="col">p</th>
@@ -1297,6 +1314,7 @@ export function PpmlPart(props: { e: Entry; label: (key: string) => string }) {
     : ", and the OLS column is on the test’s transformed outcome, so neither b nor the average slope is in its units";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">OLS (the test’s)</th><th scope="col">PPML</th><th scope="col">p</th>
@@ -1340,6 +1358,7 @@ export function WeightedPart(props: { e: Entry; vars: Variables; label: (key: st
   };
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         <span>Weight each unit by</span>
         <select className="cj-tf" value={by} aria-label="Weight each unit by" disabled={busy}
@@ -1408,6 +1427,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
   const cond = d.link === "clogit";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {multi ? <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Value (against {d.base})</th><th scope="col">Multinomial logit</th>
@@ -1533,6 +1553,7 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
   if (d.reset) rows.push(["RESET (ŷ², ŷ³, ŷ⁴), functional form", fn(d.reset.stat, 3), `F(${d.reset.df[0]}, ${d.reset.df[1]})`, d.reset.p]);
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">Role</th><th scope="col">VIF</th></tr></thead>
@@ -1592,6 +1613,7 @@ export function PredictivePart(props: { e: Entry; groups: { key: string; plural:
   const xs = props.e.spec.x.length > 1 ? "the explanatory variables" : "the explanatory variable";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         {props.groups.length > 0 && (
           <select className="cj-tf" value={g} aria-label="Hold out each" disabled={busy}
@@ -1649,6 +1671,7 @@ export function DfbetaPart(props: { e: Entry; label: (key: string) => string; un
   const name = d ? termName(props.label(d.key), d.tf) : "";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         {s.x.length > 1 && (
           <select className="cj-tf" value={x} aria-label="Coefficient" disabled={busy}
@@ -1714,6 +1737,7 @@ export function AvPlotPart(props: { e: Entry; label: (key: string) => string }) 
   const xName = termName(props.label(d.key), d.tf);
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {pick && <div className="cj-actions">{pick}</div>}
       <AvScatter d={d} xName={xName} yName={props.e.spec.y ? termName(props.label(props.e.spec.y.key), props.e.spec.y.tf) : "Outcome"} />
       <p className="note">Each dot is one of the {count(d.n)} units: the outcome and {xName}, each with the other regressors
@@ -1781,6 +1805,7 @@ export function WildBootPart(props: { e: Entry; label: (key: string) => string }
   const first = d[0];
   return (
     <>
+      <PRuleNote d={d[0]} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Explanatory variable</th><th scope="col">Clustered t</th><th scope="col">Bootstrap p</th><th scope="col">95% interval</th></tr></thead>
@@ -1833,6 +1858,7 @@ export function PermutationPart(props: { e: Entry; label: (key: string) => strin
   const se = first?.vc === "cluster" ? "clustered" : first?.vc === "hc1" ? "robust (HC1)" : "classical";
   return (
     <>
+      <PRuleNote d={d[0]} />
       {pick}
       <div className="cj-table-wrap">
         <table className="cj-table">
@@ -1873,7 +1899,9 @@ export function BoxCoxPart(props: { e: Entry }) {
     {busy ? "Computing…" : "Which power of the outcome fits best (Box-Cox)?"}</button></div>;
   const named: Record<string, string> = { "-1": "the reciprocal, 1/y", "0": "the log", "1": "y as it is" };
   return (
-    <div className="cj-table-wrap">
+    <>
+      <PRuleNote d={d} onShow={setD} />
+      <div className="cj-table-wrap">
       <table className="cj-table">
         <caption className="note">Box-Cox, as Stata’s boxcox with model(lhsonly): the outcome as recorded{d.tf === "none" ? "" : " (the test’s own transformation undone)"},
           raised to the power θ that fits the test’s variables{d.fe ? " and fixed effects" : ""} best under normal errors. θ = {fn(d.theta, 3)}
@@ -1884,7 +1912,8 @@ export function BoxCoxPart(props: { e: Entry }) {
         <tbody>{d.tests.map((t) => <tr key={t.theta}><th scope="row">{fn(t.theta, 0)}: {named[String(t.theta)]}</th>
           <td className="num">{fn(t.chi2, 2)}</td><td className="num">{fp(t.p)}</td></tr>)}</tbody>
       </table>
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -1908,6 +1937,7 @@ export function SensitivityPart(props: { e: Entry; label: (key: string) => strin
     {busy ? "Computing…" : "How strong would an omitted variable have to be?"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {d.rows.map((r) => {
         const name = termName(props.label(r.key), r.tf);
         return (
@@ -2048,6 +2078,7 @@ export function QuantilePart(props: { e: Entry; label: (key: string) => string }
   const at = (v: number) => (v === 0.5 ? "median" : `${Math.round(100 * v)}th percentile`);
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         <label>At the <select className="cj-tf" value={q} onChange={(ev) => { setQ(Number(ev.target.value)); setD(null); }}>
           {[0.1, 0.25, 0.5, 0.75, 0.9].map((v) => <option key={v} value={v}>{at(v)}</option>)}</select></label>
@@ -2113,6 +2144,7 @@ export function ComparePart(props: { e: Entry; others: Entry[]; label: (key: str
   const name = d ? termName(props.label(d.key), d.tf) : "";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         <span>Compare</span>
         {s.x.length > 1 && (
@@ -2169,10 +2201,13 @@ export function SplinePart(props: { e: Entry; label: (key: string) => string }) 
   };
   const pois = s.model === "poisson";
   const name = d ? termName(props.label(d.key), d.tf) : "";
-  const stat = (w: Spline["nonlinear"]) => w.p == null ? "no p (too few degrees of freedom, or too few clusters for this many restrictions)"
+  const stat = (w: Spline["nonlinear"], at: "nonlinear" | "overall") => heldAt(d, at, "p")
+    ? `${pois ? "χ²" : "F"}(${w.df.join(", ")}) = ${fn(w.stat, 3)}, p withheld`
+    : w.p == null ? "no p (too few degrees of freedom, or too few clusters for this many restrictions)"
     : `${pois ? "χ²" : "F"}(${w.df.join(", ")}) = ${fn(w.stat, 3)}, p ${fp(w.p)}`;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         {s.x.length > 1 && (
           <select className="cj-tf" value={x} aria-label="Variable" disabled={busy} onChange={(ev) => { setX(Number(ev.target.value)); reset(); }}>
@@ -2190,8 +2225,8 @@ export function SplinePart(props: { e: Entry; label: (key: string) => string }) 
           <PredictionPlot d={{ rows: d.rows }} ref_={d.rows.map((r) => r.linear)} xName={name}
             yName={pois ? "Ratio to the median" : "Difference from the median"} />
           <p className="note">{name} as a restricted cubic spline with {d.knots.length} knots (at {d.knots.map((v) => fn(v, 3)).join(", ")}; where rms’s rcs puts them: Harrell’s
-            recommended quantiles, the outer two 5 values in from each end in samples under 100, and a heavily tied end its own knot), every other term as in the test. That the relation is a straight line: {stat(d.nonlinear)};
-            {" "}that there is none: {stat(d.overall)}, under the test’s own standard errors. The solid curve is the spline
+            recommended quantiles, the outer two 5 values in from each end in samples under 100, and a heavily tied end its own knot), every other term as in the test. That the relation is a straight line: {stat(d.nonlinear, "nonlinear")};
+            {" "}that there is none: {stat(d.overall, "overall")}, under the test’s own standard errors. The solid curve is the spline
             {pois ? " (as a ratio of expected counts)" : ""} relative to the median, {fn(d.median, 3)}, with a 95% band; the dashed line is the test’s
             {" "}straight line. A small p for the first says the straight line misses a bend; a large one does not show the line is right. Not logged.</p>
         </>
@@ -2223,6 +2258,7 @@ export function EquivalencePart(props: { e: Entry; label: (key: string) => strin
   const inside = d?.p != null && d.p < 0.05;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         <span>Is</span>
         <select className="cj-tf" value={x} aria-label="Coefficient" disabled={busy} onChange={(ev) => { setX(Number(ev.target.value)); reset(); }}>
@@ -2239,7 +2275,7 @@ export function EquivalencePart(props: { e: Entry; label: (key: string) => strin
         <p className="note">Two one-sided tests (Schuirmann 1987; Lakens 2017) that the coefficient of {name}, {fn(d.est, 3)} (se {fn(d.se, 3)}),
           lies between −{fn(d.bound, 3)} and {fn(d.bound, 3)}{d.std != null ? ` (±${d.std} ${pois ? "on the log of the expected count" : "SD of the outcome"} per SD of ${name})` : ""}, under
           the test’s own standard errors: p {fp(d.p_lower)} against its being at or below −{fn(d.bound, 3)}, p {fp(d.p_upper)} against its being at or above {fn(d.bound, 3)};
-          {d.p == null ? " no p: too few degrees of freedom." : ` the equivalence p is the larger, ${fp(d.p)}. 90% interval ${fn(d.lo, 3)} to ${fn(d.hi, 3)}${inside
+          {heldAt(d, "p") ? " the equivalence p is withheld." : d.p == null ? " no p: too few degrees of freedom." : ` the equivalence p is the larger, ${fp(d.p)}. 90% interval ${fn(d.lo, 3)} to ${fn(d.hi, 3)}${inside
             ? ", inside the bounds: an association this large or larger is rejected at 5%."
             : ", not inside the bounds: the data do not rule out an association this large."}`}
           {" "}The bounds are a choice, best made before seeing the result. Not logged.</p>
@@ -2281,6 +2317,7 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
   const what = `${nameOf(first)} ${minus ? "−" : "+"} ${nameOf(second)}`;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         {pick(a, setA, "First coefficient")}
         <select className="cj-tf" value={sign} aria-label="Difference or sum" onChange={(ev) => { setSign(Number(ev.target.value) as 1 | -1); setD(null); }}>
@@ -2291,7 +2328,8 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
       {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && !error && (
         <p className="note">{what} = {fn(d.est, 3)} (SE {fn(d.se, 3)}{d.lo != null && d.hi != null ? `; 95% CI ${fn(d.lo, 3)} to ${fn(d.hi, 3)}` : ""}){d.p != null
-          ? `, ${d.model === "poisson" ? "z" : `t(${d.df})`} = ${fn(d.stat, 2)}, two-sided p ${fp(d.p)}` : d.few ? ": too few residual degrees of freedom for a p-value" : ""}.
+          ? `, ${d.model === "poisson" ? "z" : `t(${d.df})`} = ${fn(d.stat, 2)}, two-sided p ${fp(d.p)}` : heldAt(d, "p")
+          ? `, ${d.model === "poisson" ? "z" : `t(${d.df})`} = ${fn(d.stat, 2)}, p withheld` : d.few ? ": too few residual degrees of freedom for a p-value" : ""}.
           Under the test’s own standard errors (Stata’s lincom); a small p says the two coefficients {minus ? "differ" : "do not cancel out"} in this
           sample. It means something only when both are on the same scale. Not logged and not counted in Benjamini–Hochberg: a comparison chosen after seeing the results is exploratory.</p>
       )}
@@ -2331,6 +2369,7 @@ export function IvPart(props: { e: Entry; vars: Variables; label: (key: string) 
   const weak = d !== null && d.first.F < 10;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         <span>Instrument</span>
         <select className="cj-tf" value={x} aria-label="Instrumented variable" disabled={busy} onChange={(ev) => { setX(Number(ev.target.value)); reset(); }}>
@@ -2397,6 +2436,7 @@ export function InteractionPart(props: { e: Entry; label: (key: string) => strin
   const stat = (t: Interaction["product"]) => (d?.model === "poisson" ? "z" : `t(${d?.df})`) + ` = ${fn(t.stat, 2)}`;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         <span>Slope of</span>{pick(x, setX, "Slope of", props.e.spec.x.length)}<span>across</span>{pick(m, setM, "Across")}
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Computing…" : "Fit with their product"}</button>
@@ -2414,7 +2454,7 @@ export function InteractionPart(props: { e: Entry; label: (key: string) => strin
               ))}</tbody>
             </table>
           </div>
-          <p className="note">The product’s coefficient is {fn(d.product.est, 4)} (SE {fn(d.product.se, 4)}{d.product.p != null ? `; ${stat(d.product)}, p ${fp(d.product.p)}` : d.few ? "; too few residual degrees of freedom for a p-value" : ""}).
+          <p className="note">The product’s coefficient is {fn(d.product.est, 4)} (SE {fn(d.product.se, 4)}{d.product.p != null ? `; ${stat(d.product)}, p ${fp(d.product.p)}` : heldAt(d, "product", "p") ? `; ${stat(d.product)}, p withheld` : d.few ? "; too few residual degrees of freedom for a p-value" : ""}).
             The test refitted with {nameOf(d.x.i)} × {nameOf(d.m.i)} added (Stata’s c.x##c.m, then margins, dydx() at()), under the
             test’s own standard errors. A small p for the product says the slope differs across {nameOf(d.m.i)} in this sample. Not logged
             and not counted in Benjamini–Hochberg: exploratory.</p>
@@ -2448,6 +2488,7 @@ export function JointPart(props: { e: Entry; label: (key: string) => string }) {
   };
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions" role="group" aria-label="Coefficients to test jointly">
         {terms.map((t, i) => (
           <label className="choice" key={`${t.key}-${t.tf}-${i}`}><input type="checkbox" checked={on[i] ?? false}
@@ -2459,6 +2500,7 @@ export function JointPart(props: { e: Entry; label: (key: string) => string }) {
       {d && !error && (
         <p className="note">{d.pick.map(nameOf).join(", ")} all 0: {d.p != null
           ? `${d.model === "poisson" ? `χ²(${d.df[0]})` : `F(${d.df[0]}, ${d.df[1]})`} = ${fn(d.stat, 3)}, p ${fp(d.p)}`
+          : heldAt(d, "p") ? `${d.model === "poisson" ? `χ²(${d.df[0]})` : `F(${d.df[0]}, ${d.df[1]})`} = ${fn(d.stat, 3)}, p withheld`
           : d.few ? "too few residual degrees of freedom for a p-value" : "undefined (their covariance is singular)"}.
           A joint Wald test under the test’s own standard errors (Stata’s test); a small p says at least one of them is
           not 0 in this sample, not which. Not logged and not counted in Benjamini–Hochberg: exploratory.</p>
@@ -2496,6 +2538,7 @@ export function PredictionsPart(props: { e: Entry; label: (key: string) => strin
   const yName = d.model === "poisson" ? `Predicted ${props.label(d.y.key)}` : `Predicted ${termName(props.label(d.y.key), d.y.tf)}`;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {pick && <div className="cj-actions">{pick}</div>}
       <PredictionPlot d={d} xName={xName} yName={yName} />
       <p className="note">The average over the test's {count(d.n)} units of the {d.model === "poisson" ? "predicted count" : "fitted outcome"} when

@@ -12,7 +12,8 @@ any project; anora.server.analysis_more serves it.
 # How one on-demand check (the *_of(ctx, e, ...) functions below, e.g. huber_of) is wired end to end; a new one
 # needs every step, or it is missing from a surface or leaks blinded data:
 #   1. here: name_of(ctx, e, ...) -> dict, refitting test e from its spec; ValueError for anything it refuses
-#   2. server/analysis_more.py: GET /api/analyses/{id}/<name> -> refit(id_, e, ctx, more.name_of, ...) (409 on ValueError)
+#   2. server/analysis_more.py: GET /api/analyses/{id}/<name> -> refit(id_, e, ctx, more.name_of, ...) (409 on ValueError;
+#      refit applies withhold_p, the p rule for checks; a check whose p is a rank, not read from t, F or chi2, goes in RANK_P)
 #   3. server/plan_routes.py: <name> in the per-test route list, so a sealed plan's blinded variables stay unseen
 #   4. api.py: Project.<name>(id_) -> self._check(id_, "name_of", ...) (blinding and data checks, Refused on ValueError)
 #   5. cli.py: CHECKS["<name>"], the help line `anora check` lists
@@ -97,6 +98,76 @@ CURVE_NOTE = (
 CURVE_P_NOTE = (
     "p uses the test's own standard errors (robust, classical or clustered) where the unit allows them, otherwise "
     "robust; it does not allow for spatial correlation, so read the recorded test's Conley and placebo p beside it.")
+
+
+# ---- the p rule for checks (decision 2, Rauf 26 December 2026) ---------------------------------------
+# A check withholds its p-values when the fit it rests on, the logged test, has fewer than ctx.min_df residual
+# degrees of freedom: n - k, or G - 1 when clustered (the clustered t's df, stats/models.py dfP). The rule is about
+# the fit, so a chi-square of 1 df on a fit with 34 keeps its p. The headline's own rule (stats/run.py, n - k) is
+# not changed, and nothing is logged: server/analysis_more.py applies withhold_p to every check's answer from refit,
+# paper/checks.py to its table, and the page's "Show anyway" puts the values back from p_rule. A p that is a rank
+# among permutations or sign patterns has no t, F or chi-square reference: it is shown, and p_rule says why. Not
+# yet the specification curve (a queued job, not refit): each specification is its own fit, whose p quick_fit
+# withholds on its own n - k as the headline does, but a clustered one's p on t(G - 1) is shown; left for the
+# check registry (PLAN_1_0 0.3).
+RANK_P = {"wildboot_of": "the bootstrap's sign patterns", "permutation_of": "permutations",
+          "correlogram_of": "permutations", "residual_lisa_of": "permutations"}
+
+
+def is_p_key(key: str) -> bool:
+    """A key that holds a p-value in a check's answer: p, p_lr, mundlak_p, pK."""
+    return key == "p" or key.startswith("p_") or key.endswith("_p") or re.match(r"p[A-Z]", key) is not None
+
+
+def fit_df(e: dict) -> tuple[int, str] | None:
+    """The residual df of logged test e and how they are counted; None when the entry does not say. Clustered, the
+    fewer of G - 1 and n - k, so a check never shows a p the headline withholds on n - k."""
+    got = []
+    if e.get("n") is not None and e.get("k") is not None:
+        got.append((int(e["n"]) - int(e["k"]), f"{int(e['n'])} units less {int(e['k'])} coefficients"))
+    if e.get("G") is not None:
+        got.append((int(e["G"]) - 1, f"{int(e['G'])} clusters, G \u2212 1"))
+    return min(got, key=lambda x: x[0]) if got else None
+
+
+def withhold_p(ctx: Context, out: dict, check: str, *fits: dict) -> dict:
+    """`out`, the answer of check `check` (a *_of name) on the logged fits (one, or two for compare_of), with every
+    p-value replaced by None when the fewest residual df among them is below ctx.min_df, and p_rule: {df, min_df,
+    why, withheld, text, values: [[path, p], ...]} (the values withheld, for "Show anyway"). `out` itself is not
+    changed, and is returned as it is when the fits have enough df or it holds no p."""
+    got = [x for x in (fit_df(e) for e in fits) if x is not None]
+    if not got or min(got)[0] >= ctx.min_df:
+        return out
+    df, how = min(got)
+    base = f"the fit this check rests on has {df} residual degrees of freedom ({how}), fewer than {ctx.min_df}"
+    values: list = []
+
+    def walk(v, path, inside):
+        """v with the numbers under a p key set to None, each recorded with its path."""
+        if isinstance(v, dict):
+            return {k: walk(x, [*path, k], inside or is_p_key(k)) for k, x in v.items()}
+        if isinstance(v, list):
+            return [walk(x, [*path, i], inside) for i, x in enumerate(v)]
+        if inside and isinstance(v, (int, float)) and not isinstance(v, bool):
+            values.append([path, v])
+            return None
+        return v
+
+    rule = {"df": df, "min_df": ctx.min_df, "why": base}
+    if check in RANK_P:
+        return {**out, "p_rule": {**rule, "withheld": False, "values": [], "text": (
+            f"Its p is shown although {base}: it is a rank among {RANK_P[check]}, not read from a t, F or "
+            "\u03c7\u00b2 distribution.")}}
+    new = walk(out, [], False)
+    if not values:
+        return out
+    # The headline withholds its own p on n - k alone (stats/run.py); when only G - 1 is short it shows it, flagged.
+    if any(e.get("n") is not None and e.get("k") is not None and int(e["n"]) - int(e["k"]) < ctx.min_df for e in fits):
+        head = f", as the test's own p is withheld below {ctx.min_df}"
+    else:
+        head = ". The test's own p is shown, flagged as resting on few clusters: read it with care"
+    return {**new, "p_rule": {**rule, "withheld": True, "values": values,
+                              "text": f"p withheld: {base}{head}. The statistics are shown."}}
 
 
 # ---- the residuals ---------------------------------------------------------------------------------

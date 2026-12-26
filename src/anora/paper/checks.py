@@ -1,8 +1,9 @@
 """A table of the specification checks of one or more OLS tests, one column each (an appendix table): N, the
 largest VIF, Belsley's condition number, and the p of Breusch-Pagan, White, RESET and Jarque-Bera, as
 anora.analysis.more.diagnostics_of computes them (Stata's estat vif, collin, hettest, imtest, ovtest; R's car and
-lmtest). Like the summary statistics these are recomputed from the data, not read from the log, so the table is
-refused when the data changed since a test ran.
+lmtest), a dash below 10 residual df of the test's fit (more.withhold_p, decision 2). Like the summary statistics
+these are recomputed from the data, not read from the log, so the table is refused when the data changed since a
+test ran.
 """
 from __future__ import annotations
 
@@ -29,7 +30,8 @@ def build(pp: c.Paper, ids) -> dict:
     ds = []
     for e in es:
         try:
-            ds.append(more.diagnostics_of(pp.ctx, e))
+            # Decision 2: below 10 residual df of the fit, a dash for each p, as the page withholds them.
+            ds.append(more.withhold_p(pp.ctx, more.diagnostics_of(pp.ctx, e), "diagnostics_of", e))
         except ValueError as err:
             raise c.PaperError(f"test #{e['id']}: {err}") from None
 
@@ -58,6 +60,8 @@ def build(pp: c.Paper, ids) -> dict:
               + (" Fixed effects are in each fit and RESET, not in Breusch-Pagan or White." if fe else "")),
              "A small p says an assumption of plain OLS looks strained in that sample, not what to change.",
              "Computed from the project's data, which match each test's recorded data id."]
+    notes[2:2] = [f"\u2014: p withheld for test {e['id']}: {d['p_rule']['why']}." for e, d in zip(es, ds, strict=True)
+                  if d.get("p_rule", {}).get("withheld")]
     return {"title": "Specification checks", "head": ["", *[f"({i + 1})" for i in range(len(es))]],
             "rows": rows, "notes": notes}
 

@@ -7,6 +7,10 @@
                                 per distinct key (and parent) in the file; `how` is exact_code,
                                 exact_name, confirmed, rejected, unmatched or ambiguous; `by` the author
                                 (anora.author) who decided it ("" in a file written before it existed)
+    matches/<key>.parents.json  a person's parent mappings (decision 18): [{source_parent, unit_id, rows,
+                                decided, by}], each one keystroke: the file's parent value (as "West")
+                                stands for that unit one level up for the source keys in `rows` (the
+                                rows it turned exact, listed before it was made); absent when none
     checks/<key>.csv            the import's checks, in the frame checks' format
     build/layers/<key>.parquet  unit_id and the value columns, one row per matched unit; written only
                                 when no check FAILs (and removed when one does)
@@ -21,13 +25,15 @@ level and every hexagon (anora.ingest.layers). `replay` dispatches on the kind. 
 file; its options are in [bridged].
 `replay` re-imports from a recipe and its saved matches; a key the matches file does not list is a
 FAIL ("new key"), so a rebuild never matches anything a person has not seen. `set_verdict` records a
-person's confirmation or rejection of one row. A rejected row is the explicit exclusion: its values
+person's confirmation or rejection of one row; `map_parent` maps one parent value for the rows it
+turns exact (`parent_proposals` lists them first), and the mapping is replayed with the verdicts. A rejected row is the explicit exclusion: its values
 are not used and it is listed in the checks. Two source rows landing on one unit is a FAIL; nothing is
 ever summed or averaged.
 """
 from __future__ import annotations
 
 import csv
+import json
 import os
 import tomllib
 from collections import Counter
@@ -149,6 +155,11 @@ def recipe_path(project: proj.Project, key: str) -> Path:
 def matches_path(project: proj.Project, key: str) -> Path:
     """matches/<key>.tsv (tracked)."""
     return project.matches_dir / f"{key}.tsv"
+
+
+def parents_path(project: proj.Project, key: str) -> Path:
+    """matches/<key>.parents.json (tracked): the dataset's parent mappings, beside its verdicts."""
+    return project.matches_dir / f"{key}.parents.json"
 
 
 def checks_path(project: proj.Project, key: str) -> Path:
@@ -304,7 +315,8 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
         level_name = "old unit"
     pairs = _pairs(df, r)
     present = [p for p in pairs if p is not None]
-    rows = m.match_keys(lu, present, r.by, saved)
+    mapped = mapped_pairs(project, r.key) if place is None else {}
+    rows = m.match_keys(lu, present, r.by, saved, mapped)
     checks = [_row("rows_read", f"{_n(len(df), 'row')} read from {r.file}", f"SHA-256 {r.sha256}", PASS)]
 
     blank = [i + 1 for i, p in enumerate(pairs) if p is None]
@@ -323,8 +335,10 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
                        FAIL if bad else PASS, "; ".join(bad)))
 
     how = Counter(x["how"] for x in rows)
+    via = sum(1 for x in rows if x.get("parent_map") and x["how"] == "exact_name")
     checks.append(_row("matched_exact", f"{_n(how['exact_code'] + how['exact_name'], 'key')} matched exactly "
-                       f"({how['exact_code']:,} by code, {how['exact_name']:,} by name)",
+                       f"({how['exact_code']:,} by code, {how['exact_name']:,} by name"
+                       + (f"; {via:,} by name under a parent mapped by a person" if via else "") + ")",
                        f"{_n(len(rows), 'distinct key')}; by {r.by}, {where}", PASS))
     checks.append(_row("confirmed", f"{_n(how['confirmed'], 'key')} confirmed by a person",
                        "each confirmed one by one; saved in " + project.relative(matches_path(project, r.key)), PASS))
@@ -504,6 +518,133 @@ def set_verdict(project: proj.Project, key: str, source_key: str, unit_id: str |
     saved[hits[0]] = row
     write_matches(project, key, list(saved.values()))
     return row, sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous"))
+
+
+# --------------------------------------------------------------------------- parent mappings (decision 18)
+
+def read_parent_maps(project: proj.Project, key: str) -> list[dict]:
+    """matches/<key>.parents.json: the parent mappings, sorted by parent value and date; [] when none."""
+    path = parents_path(project, key)
+    if not path.is_file():
+        return []
+    try:
+        maps = json.loads(path.read_text(encoding="utf-8"))
+        return [{"source_parent": str(v["source_parent"]), "unit_id": str(v["unit_id"]),
+                 "rows": [str(x) for x in v["rows"]], "decided": str(v.get("decided", "")),
+                 "by": str(v.get("by", ""))} for v in maps]
+    except (ValueError, KeyError, TypeError) as e:
+        raise IngestError(f"{path} is not a valid parent-mapping file: {e!r}") from e
+
+
+def write_parent_maps(project: proj.Project, key: str, maps: list[dict]) -> Path | None:
+    """Write matches/<key>.parents.json sorted (clean diffs); remove it when no mapping is left."""
+    path = parents_path(project, key)
+    if not maps:
+        path.unlink(missing_ok=True)
+        return None
+    maps = sorted(maps, key=lambda v: (v["source_parent"], v["decided"], v["rows"]))
+    return proj.write_text(path, json.dumps(maps, ensure_ascii=False, indent=2) + "\n")
+
+
+def mapped_pairs(project: proj.Project, key: str) -> dict[tuple[str, str], str]:
+    """(source_key, source_parent) -> the unit a person mapped that parent value to, for each row a
+    mapping listed: a row the mapping did not list (a key new to the file) is not decided by it."""
+    return {(k, v["source_parent"]): v["unit_id"] for v in read_parent_maps(project, key) for k in v["rows"]}
+
+
+def _mappable(project: proj.Project, key: str) -> tuple[Recipe, m.LevelUnits]:
+    """The recipe and level units of a table matched by name with a parent column; IngestError otherwise."""
+    r = read_recipe(project, key)
+    if r.kind != "table" or r.by != "name" or not r.parent_column or not r.level:
+        raise IngestError(f"dataset {key}: only a table matched by name with a parent-name column, below "
+                          "level 0, has parent values to map")
+    return r, m.read_level_units(project, r.level)
+
+
+def parent_proposals(project: proj.Project, key: str) -> list[dict]:
+    """Each parent value of the file that names no unit one level up and still has keys to decide:
+    {source_parent, rows (its keys to decide), mapped (the unit it is mapped to, or ""), choices}. A
+    choice is a unit one level up under which at least one of those keys is an exact name, with the
+    keys a mapping to it would turn exact ("turns_exact"), most first. Nothing is recorded or guessed:
+    a person maps one value with `map_parent`; an empty `choices` has no unit to map it to."""
+    try:
+        _, lu = _mappable(project, key)
+    except IngestError:
+        return []
+    saved = read_matches(project, key)
+    mapped = {v["source_parent"]: v["unit_id"] for v in read_parent_maps(project, key)}
+    waiting: dict[str, list[str]] = {}
+    for (k, p), v in sorted(saved.items()):
+        if p and v["how"] in ("unmatched", "ambiguous") and not m.known_parent(lu, p):
+            waiting.setdefault(p, []).append(k)
+    out = []
+    for p, keys in waiting.items():
+        pids = {lu.parent_ids.get(u, "") for k in keys for u in lu.by_name.get(m.normalise(k), [])} - {""}
+        if p in mapped:
+            pids &= {mapped[p]}
+        choices = []
+        for pid in sorted(pids):
+            turns = [k for k in keys if m.match_one(lu, k, p, "name", None, pid)["how"] == "exact_name"]
+            if turns:
+                choices.append({"unit_id": pid, "name": lu.parent_units.get(pid, ""), "turns_exact": turns})
+        choices.sort(key=lambda c: -len(c["turns_exact"]))
+        out.append({"source_parent": p, "rows": keys, "mapped": mapped.get(p, ""), "choices": choices})
+    return out
+
+
+def map_parent(project: proj.Project, key: str, source_parent: str, unit_id: str) -> tuple[dict, list[dict], int]:
+    """Record a person's mapping of the file's parent value `source_parent` to `unit_id` (one level
+    up), one verdict with its author and the rows it turned exact (those `parent_proposals` listed),
+    and save those rows in matches/<key>.tsv. Returns (the verdict, the rows, how many keys are still
+    unresolved). IngestError when the value names a unit already, the unit is not one, it is mapped to
+    another unit, or the mapping turns no key exact."""
+    r, lu = _mappable(project, key)
+    up = project.level_names.get(r.level - 1, f"level {r.level - 1}")
+    if unit_id not in lu.parent_units:
+        raise IngestError(f"no unit {unit_id!r} at level {r.level - 1} ({up})")
+    if m.known_parent(lu, source_parent):
+        raise IngestError(f"{source_parent!r} is already a {up} in the frame; there is nothing to map")
+    maps = read_parent_maps(project, key)
+    other = {v["unit_id"] for v in maps if v["source_parent"] == source_parent} - {unit_id}
+    if other:
+        raise IngestError(f"{source_parent!r} is mapped to {lu.parent_units.get(min(other), min(other))} "
+                          f"({min(other)}); undo that mapping first")
+    saved = read_matches(project, key)
+    turned = [x for (k, p), v in sorted(saved.items()) if p == source_parent and v["how"] in ("unmatched", "ambiguous")
+              for x in [m.match_one(lu, k, p, "name", None, unit_id)] if x["how"] == "exact_name"]
+    if not turned:
+        raise IngestError(f"mapping {source_parent!r} to {lu.parent_units[unit_id]} turns no key exact; "
+                          "decide its keys one by one")
+    now, who = _now(), author(project.folder)
+    verdict = {"source_parent": source_parent, "unit_id": unit_id, "rows": [x["source_key"] for x in turned],
+               "decided": now, "by": who}
+    write_parent_maps(project, key, [*maps, verdict])        # first: a rebuild then replays it either way
+    for x in turned:
+        x.update(decided=now, by=who)
+        saved[(x["source_key"], x["source_parent"])] = {c: x.get(c, "") for c in MATCH_COLUMNS}
+    write_matches(project, key, list(saved.values()))
+    return verdict, turned, sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous"))
+
+
+def unmap_parent(project: proj.Project, key: str, source_parent: str) -> list[dict]:
+    """Undo every mapping of `source_parent`: the rows they decided (still matched by name, not since
+    confirmed or rejected one by one) are to decide again. Returns those rows as matched now, with
+    their suggestions."""
+    _, lu = _mappable(project, key)
+    maps = read_parent_maps(project, key)
+    gone = {k for v in maps if v["source_parent"] == source_parent for k in v["rows"]}
+    if not gone:
+        raise IngestError(f"dataset {key}: no mapping of the parent value {source_parent!r}")
+    write_parent_maps(project, key, [v for v in maps if v["source_parent"] != source_parent])
+    saved = read_matches(project, key)
+    back = []
+    for k in sorted(gone):
+        v = saved.get((k, source_parent))
+        if v is not None and v["how"] == "exact_name":
+            v.update(how="unmatched", unit_id="", unit_name="", decided="", by="")
+            back.append(m.match_one(lu, k, source_parent, "name"))
+    write_matches(project, key, list(saved.values()))
+    return back
 
 
 def describe(project: proj.Project, key: str) -> dict:

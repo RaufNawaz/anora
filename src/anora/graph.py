@@ -4,9 +4,9 @@ A project's build is a graph of steps, each with the files it reads and the file
 
     frame                 reads anora.toml and the boundary rows of sources.tsv; writes build/frame/
     crosswalk:<key>       reads crosswalks/<key>.toml; needs the frame; writes crosswalks/<key>.tsv and .checks.csv
-    dataset:<key>         reads recipes/<key>.toml and matches/<key>.tsv; needs the frame, the crosswalk it bridges
-                          through and any dataset whose population it weights by; writes build/layers/<key>.parquet
-                          and its checks
+    dataset:<key>         reads recipes/<key>.toml, matches/<key>.tsv and .parents.json; needs the frame, the
+                          crosswalk it bridges through and any dataset whose population it weights by; writes
+                          build/layers/<key>.parquet and its checks
 
 A step's key is the SHA-256 of its inputs' bytes and of each step it needs' output hash; its output hash is the
 SHA-256 of what it wrote. build/graph.json records both for every step built. A step is up to date when its key
@@ -118,7 +118,8 @@ def nodes(p: proj.Project) -> dict[str, Node]:
             out[f"dataset:{k}"] = Node(f"dataset:{k}", [rc.recipe_path(p, k), root / o["path"]], [rc.layer_path(p, k)],
                                        needs)
             continue
-        out[f"dataset:{k}"] = Node(f"dataset:{k}", [rc.recipe_path(p, k), rc.matches_path(p, k)],
+        maps = [f for f in [rc.parents_path(p, k)] if f.is_file()]     # parent mappings, when a person made one
+        out[f"dataset:{k}"] = Node(f"dataset:{k}", [rc.recipe_path(p, k), rc.matches_path(p, k), *maps],
                                    [rc.layer_path(p, k), rc.checks_path(p, k)], needs, unknown)
     for n in out.values():
         n.unknown += [x for x in n.needs if x not in out]

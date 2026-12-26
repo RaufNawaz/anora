@@ -37,6 +37,18 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
             {id: value or null} for every unit at level N, or every hexagon; any kind of dataset
             (a table only at its own level).
 
+    GET  /api/datasets/{key}/parents
+            {parents: [{source_parent, rows, mapped, choices: [{unit_id, name, turns_exact}]}], maps}: each
+            parent value of a table that names no unit one level up and still has keys to decide, with
+            every row a mapping would turn exact (anora.ingest.recipe.parent_proposals; decision 18), and
+            the mappings recorded (read_parent_maps)
+    POST /api/datasets/{key}/parents
+            {source_parent, unit_id}: one keystroke maps that value for this file, recorded as one
+            verdict with its author and rows in matches/<key>.parents.json
+            -> {verdict, rows (the match rows it turned exact), unresolved, parents, maps}
+    DELETE /api/datasets/{key}/parents?source_parent=V
+            undoes it: {rows (to decide again, with their suggestions), unresolved, parents, maps}
+
 POST /api/datasets/{key}/import (app.py) replays any kind's recipe. Every write passes app.py's
 WriteGuard; errors in what was asked are 400 or 404 with the reason, never a traceback.
 """
@@ -95,9 +107,9 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
 
     need_project = partial(project_or_404, proj)
 
-    def guarded(fn, *args, **kwargs):
+    def guarded(fn, *args, lock=write_lock, **kwargs):
         """fn(...) under the write lock, a format or project error turned into 400 with its message."""
-        with write_lock:
+        with lock:
             try:
                 return fn(*args, **kwargs)
             except FormatError as e:
@@ -291,3 +303,51 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         have = {str(u): _f(v) for u, v in zip(df["unit_id"], df[column], strict=True)}
         body = _json_bytes({u: have.get(u) for u in ids})   # str keys, float or None values: already JSON
         return tagged_response(request, (body, etag_of(body)), "application/json")
+
+    def mappable(key: str):
+        """The project, after a 404 when dataset `key` has no recipe."""
+        p = need_project()
+        try:
+            rc.read_recipe(p, key)
+        except IngestError as e:
+            raise HTTPException(404, detail=str(e)) from None
+        return p
+
+    # The parents routes rewrite matches/<key>.tsv, as app.py's verdicts route does: they take its lock, so neither
+    # writes over the other's rows (app.py registers its dataset routes first).
+    match_lock = getattr(app.state, "dataset_write_lock", write_lock)
+
+    def parents_after(p, key: str, rows: list[dict]) -> dict:
+        """What a mapping or its undo returns: the rows it changed, the keys left, the values to map."""
+        saved = rc.read_matches(p, key)
+        return {"rows": rows, "unresolved": sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous")),
+                "parents": rc.parent_proposals(p, key), "maps": rc.read_parent_maps(p, key)}
+
+    @app.get("/api/datasets/{key}/parents")
+    def parents(key: str):
+        """The parent values a person can map, each with the rows a mapping would turn exact (decision 18)."""
+        p = mappable(key)
+        return JSONResponse(jsonable_encoder({"parents": guarded(rc.parent_proposals, p, key, lock=match_lock),
+                                              "maps": guarded(rc.read_parent_maps, p, key, lock=match_lock)}))
+
+    @app.post("/api/datasets/{key}/parents")
+    def map_parent(key: str, body: Annotated[dict, Body()]):
+        """One keystroke: map the file's parent value to a unit one level up, recorded as one verdict."""
+        p = mappable(key)
+        sp, unit = body.get("source_parent"), body.get("unit_id")
+        if not isinstance(sp, str) or not sp or not isinstance(unit, str) or not unit:
+            raise HTTPException(400, detail="source_parent and unit_id (a unit one level up) are required")
+
+        def do():
+            """The mapping and what follows from it, under one hold of the lock."""
+            verdict, rows, _ = rc.map_parent(p, key, sp, unit)
+            return {"verdict": verdict, **parents_after(p, key, rows)}
+
+        return JSONResponse(jsonable_encoder(guarded(do, lock=match_lock)))
+
+    @app.delete("/api/datasets/{key}/parents")
+    def unmap_parent(key: str, source_parent: str):
+        """Undo the mapping of one parent value; the rows it decided are to decide again."""
+        p = mappable(key)
+        return JSONResponse(jsonable_encoder(guarded(
+            lambda: parents_after(p, key, rc.unmap_parent(p, key, source_parent)), lock=match_lock)))
