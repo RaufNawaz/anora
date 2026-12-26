@@ -225,7 +225,7 @@ def _project(args) -> proj.Project:
     is refused except by the commands that only read (PLAN_1_0 A15)."""
     p = proj.load(Path(args.project)) if args.project is not None else proj.find(Path.cwd())
     if p.read_only and getattr(args, "func", None) not in (cmd_status, cmd_open, cmd_log_verify, cmd_log_adjust,
-                                                            cmd_data_list, cmd_crosswalk_show):
+                                                            cmd_data_list, cmd_crosswalk_show, cmd_review):
         raise proj.ProjectError(p.read_only)
     return p
 

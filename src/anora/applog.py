@@ -5,7 +5,7 @@
 
 Five files of 1 MB (anora.log, anora.log.1 ... anora.log.4). start() writes one line of versions (Anora, Python, the
 system, the numerical packages) and from then on every warning and error logged in this process. A failing server
-route is written by route_error: the method and path (no query string), the error's type and where it was raised,
+route is written by route_error, and a failing queued job (anora.analysis.jobs) by job_error with its kind: the method and path (no query string), the error's type and where it was raised,
 file and line. Its message is not written, nor any local variable, because either may hold a value of the data the
 route read; paths are written relative to the project, to Anora's package or to the Python installation, and the
 home folder as ~. Nothing here is a statistic or part of a project: the file lives outside every project folder.
@@ -103,6 +103,16 @@ def portable(filename: str) -> str:
 
 def route_error(method: str, route: str, exc: BaseException) -> None:
     """Write a failed request: method, path, the error's type and its frames (file and line), never its message."""
+    _error(f"{method} {route}", exc)
+
+
+def job_error(kind: str, exc: BaseException) -> None:
+    """Write a failed queued job (a test run, a local run, a workbench code run) as route_error writes a request."""
+    _error(f"job {kind}", exc)
+
+
+def _error(what: str, exc: BaseException) -> None:
+    """"<what> failed: <type> (raised while handling ...)" and the frames, file and line; never the message."""
     frames = traceback.extract_tb(exc.__traceback__)
     where = "\n".join(f"  {portable(f.filename)}:{f.lineno} in {f.name}" for f in frames)
     chain = []
@@ -111,7 +121,7 @@ def route_error(method: str, route: str, exc: BaseException) -> None:
         chain.append(type(cause).__qualname__)
         cause = cause.__cause__ or cause.__context__
     after = f" (raised while handling {', '.join(chain)})" if chain else ""
-    log.error("%s %s failed: %s%s; its message is not written, as it may hold data\n%s", method, route,
+    log.error("%s failed: %s%s; its message is not written, as it may hold data\n%s", what,
               type(exc).__qualname__, after, where)
 
 

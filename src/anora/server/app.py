@@ -408,6 +408,7 @@ class HostGuard:
 
 MAX_BODY_BYTES = 200 * 1024 * 1024
 READ_METHODS = ("GET", "HEAD")
+READ_POSTS = ("/api/conjectures/check", "/api/formula/check", "/api/formula/preview")   # compute, write nothing
 
 
 class WriteGuard:
@@ -432,7 +433,7 @@ class WriteGuard:
         if h.get("x-anora") != "1":
             return 403, "refused: a change needs the header X-Anora: 1"
         length = h.get("content-length")
-        if self.read_only:
+        if self.read_only and scope.get("path") not in READ_POSTS:
             return 409, self.read_only
         if length is None:       # chunked bodies are refused (no size to check); no body at all is fine
             return (411, "refused: a body must state its Content-Length") if "transfer-encoding" in h else None

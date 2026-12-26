@@ -382,12 +382,17 @@ def test_a_newer_format_opens_read_only(tmp_path, capsys):
     client = TestClient(create_app(root), base_url=BASE)
     r = client.get("/api/project")
     assert r.status_code == 200 and r.json()["read_only"] == want
-    for path, body in (("/api/analyses", {"spec": {}}), ("/api/log/upgrade", {})):
-        r = client.post(path, json=body, headers=W)
-        assert r.status_code == 409 and r.json()["detail"] == want
+    r = client.post("/api/conjectures", json={"spec": {}}, headers=W)       # a write route
+    assert r.status_code == 409 and r.json()["detail"] == want
+    for path, body in (("/api/conjectures/check", {}), ("/api/formula/check", {"text": "z = 1", "unit": "x"}),
+                       ("/api/formula/preview", {"text": "z = 1", "unit": "x"})):
+        r = client.post(path, json=body, headers=W)                       # POSTs that only read are answered
+        assert r.status_code != 409, path
     assert cli.main(["log", "upgrade", "--project", str(root)]) == cli.EXIT_ERROR
     assert capsys.readouterr().err.strip() == f"anora: error: {want}"
     assert cli.main(["status", "--project", str(root)]) == 0              # reading is allowed
+    cli.main(["review", "--since", "0" * 64, "--project", str(root)])     # read, past the read-only refusal
+    assert "no line of the analysis log has the hash" in capsys.readouterr().err
     assert _snapshot(root) == before
     for bad in ("0", "-1", "1.5", '"2"', "true"):
         toml.write_text(toml.read_text(encoding="utf-8").replace("format_version = 2", f"format_version = {bad}"),

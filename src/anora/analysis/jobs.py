@@ -27,6 +27,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from anora import applog
 from anora.analysis.context import load_layers, project_context
 from anora.analysis.flags import flags
 from anora.analysis.log import _plain, append_event, data_id
@@ -79,6 +80,7 @@ class Jobs:
                 res = fn(*args)
             except Exception as e:  # noqa: BLE001 - whatever stops a job is its answer to the page
                 traceback.print_exc(file=sys.stderr)
+                applog.job_error(kind, e)
                 self._set(job_id, state="failed", error=str(e) or type(e).__name__, finished=time.time())
             else:
                 self._set(job_id, state="done", result=res, finished=time.time())

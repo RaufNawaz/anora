@@ -58,3 +58,27 @@ def test_a_failing_route_writes_its_error_and_no_value_it_read(logdir, tmp_path,
     assert "anora/server/explore_routes.py" in text.replace("\\", "/")
     assert str(root) not in text and "District 03" not in text
     assert seen["values"] and not any(v in text for v in seen["values"] if len(v) > 3)
+
+
+def test_a_failing_job_writes_its_kind_and_error_type_and_no_message(logdir, tmp_path):
+    """Test runs, local runs and workbench code runs are queued jobs: one that fails is written to the log file
+    with its kind, the error's type and its frames, never the error's message."""
+    import time
+
+    from anora.analysis import jobs as jb
+    applog.start(tmp_path)
+
+    def boom():
+        raise RuntimeError("District 03 has 12.5 in column y")
+
+    q = jb.Jobs("t")
+    job = q.submit("run-local", boom)
+    for _ in range(200):
+        if q.status(job)["state"] == "failed":
+            break
+        time.sleep(0.01)
+    q.shutdown()
+    assert q.status(job)["state"] == "failed"
+    text = (logdir / "anora.log").read_text(encoding="utf-8")
+    assert "job run-local failed: RuntimeError" in text
+    assert "in boom" in text and "District 03" not in text and "12.5" not in text
