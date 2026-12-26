@@ -247,3 +247,27 @@ def test_a_rerun_is_chained_as_an_event(root):
     assert {k: ev[k] for k in ("of", "lang", "version", "ok", "worst")} == {
         "of": e["id"], "lang": "python", "version": res["program"]["version"], "ok": True, "worst": res["worst"]}
     assert cli.main(["log", "verify", "--project", str(root)]) == 0
+
+
+_APPENDER = """
+import sys
+from anora.analysis import log as lg
+root = sys.argv[1]
+for _ in range(200):
+    with lg.writing(root):     # run_and_log's step: the next id and its append under one lock
+        lg.append(root, {"id": lg._next_id(lg.read_log(root), "w"), "ts": "2026-12-26T00:00:00.000Z", "terms": [],
+                         "by": "w"})
+"""
+
+
+def test_two_processes_appending_at_once_keep_one_chain(tmp_path):
+    """PLAN_1_0 F11: every append holds build/log.lock as well as the thread lock, so two processes (the server and a
+    script) appending at the same moment neither fork the chain nor take the same id."""
+    import os
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    procs = [subprocess.Popen([sys.executable, "-c", _APPENDER, str(tmp_path)], env=env) for _ in range(2)]
+    assert [p.wait(timeout=300) for p in procs] == [0, 0]
+    raw = [json.loads(x) for x in lines(tmp_path) if x]
+    assert len(raw) == 401 and len({x["id"] for x in raw[1:]}) == 400
+    assert verify(tmp_path / lg.LOG)[0] is True
+    assert (tmp_path / "build" / "log.lock").is_file()

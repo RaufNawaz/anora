@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import threading
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -47,10 +48,67 @@ _LINE_ONLY = ("type", "prev", "hash")          # a line's own fields, not the te
 # An id as a URL or the command line gives it: a v1 integer or "<author>-<n>" (also a safe file name).
 _ID = re.compile(r"[0-9]+|[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]+")
 # One writer at a time: two appends must not chain to the same line, and two queues logging at once
-# must not take the same id. Re-entrant: run_and_log holds it around append.
-# shortcut: a thread lock, so two processes (the server and a script) writing at the same moment
-# could fork the chain, which verify then reports; a lock file if that ever happens in practice.
+# must not take the same id. Re-entrant: run_and_log holds it around append. writing(project) holds this
+# thread lock and, across processes (the server and a script writing at the same moment), the project's
+# build/log.lock (PLAN_1_0 F11); build/ is in the project's .gitignore.
 _WRITE = threading.RLock()
+LOCK = Path("build") / "log.lock"
+_held: dict[str, tuple[int, object]] = {}   # project folder -> (depth, open lock file); read and written under _WRITE
+
+
+def _lock_file(f) -> None:
+    """Block until this process holds the whole-file lock on f (flock on macOS and Linux, msvcrt on Windows)."""
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        while True:
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)   # retries for 10 s, then OSError: wait again
+                return
+            except OSError:
+                continue
+    import fcntl
+    fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+
+
+def _unlock_file(f) -> None:
+    """Release _lock_file's lock."""
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def writing(project_dir):
+    """Hold the log's writer lock: _WRITE in this process and build/log.lock across processes. Re-entrant."""
+    with _WRITE:
+        key = str(Path(project_dir).resolve())
+        depth, f = _held.get(key, (0, None))
+        if depth == 0:
+            path = Path(project_dir) / LOCK
+            path.parent.mkdir(parents=True, exist_ok=True)
+            f = path.open("a+b")
+            try:
+                _lock_file(f)
+            except BaseException:
+                f.close()
+                raise
+        _held[key] = (depth + 1, f)
+        try:
+            yield
+        finally:
+            if depth == 0:
+                del _held[key]
+                try:
+                    _unlock_file(f)
+                finally:
+                    f.close()
+            else:
+                _held[key] = (depth, f)
 
 
 def entry_of(spec: dict, res: dict, id_, ts: str, data_id: str | None, maup_of=None, ctx=None) -> dict:
@@ -141,7 +199,7 @@ def _sealed(objs: list[dict], prev: str) -> str:
 
 def _append_lines(project_dir, objs: list[dict]) -> Path:
     """Chain objs onto the end of the log (a v2 log, or none yet: then the header first). The caller
-    holds _WRITE."""
+    holds writing(project_dir)."""
     path = Path(project_dir) / LOG
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = _raw(path)
@@ -167,7 +225,7 @@ def upgrade(project_dir) -> dict:
     hide event. Returns {upgraded, tests, hidden, backup}; upgraded is False when there is nothing to
     convert (no log, or already v2)."""
     path = Path(project_dir) / LOG
-    with _WRITE:
+    with writing(project_dir):
         raw = _raw(path)
         if not raw or _is_v2(raw):
             return {"upgraded": False, "tests": sum(1 for o in raw if o.get("type") == "test"), "hidden": 0,
@@ -207,7 +265,7 @@ def _writable(project_dir) -> None:
 def append(project_dir, entry: dict) -> Path:
     """Add one test to analyses/log.jsonl (created if needed), as given, with `by` when it has none.
     Returns the log's path."""
-    with _WRITE:
+    with writing(project_dir):
         _writable(project_dir)
         e = {k: v for k, v in entry.items() if k not in _LINE_ONLY}
         return _append_lines(project_dir, [{"type": "test", **e, "by": e.get("by") or author(project_dir)}])
@@ -217,7 +275,7 @@ def set_hidden(project_dir, id_, hidden: bool = True) -> dict:
     """Hide one test (the viewer's "cleared") or show it again, by appending an event, and return its
     view. The test stays in the log and in the Benjamini-Hochberg family either way. KeyError when
     there is no such id."""
-    with _WRITE:
+    with writing(project_dir):
         _writable(project_dir)
         hit = next((e for e in read_log(project_dir) if e.get("id") == id_), None)
         if hit is None:
@@ -234,7 +292,7 @@ def set_hidden(project_dir, id_, hidden: bool = True) -> dict:
 def append_event(project_dir, event: dict) -> dict:
     """Chain one event line ({"event": name, ...}, with ts and by added) onto the log and return it as
     written, its line hash included. read_log ignores events other than "hide"."""
-    with _WRITE:
+    with writing(project_dir):
         _writable(project_dir)
         obj = {"type": "event", **event, "ts": _now(), "by": author(project_dir)}
         path = _append_lines(project_dir, [obj])
@@ -378,7 +436,7 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, m
     full = data_id_full(project_dir, [ctx.variables[k].layer or k for k in used if k != "composite"])
     ts = now or _now()
     who = author(project_dir)
-    with _WRITE:  # the next id and its append in one step, so no other writer takes the same id
+    with writing(project_dir):  # the next id and its append in one step, so no other writer takes the same id
         e = {**entry_of(spec, res, _next_id(read_log(project_dir), who), ts, full[:14], maup_of, info),
              "dataIdFull": full, "by": who, **({"via": via} if via else {})}
         append(project_dir, e)

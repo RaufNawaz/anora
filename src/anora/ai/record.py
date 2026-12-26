@@ -4,12 +4,12 @@ researcher granted once); a test the AI ran also carries "via" in the analysis l
 from __future__ import annotations
 
 import json
-import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
+from anora.analysis.log import writing  # one line at a time, whole, across processes too (PLAN_1_0 F11)
+
 RECORD = Path("analyses") / "ai.jsonl"
-_WRITE = threading.Lock()          # one line at a time, whole
 
 
 def note(project_dir, cfg: dict, tool: str, args, granted: bool) -> dict:
@@ -17,7 +17,7 @@ def note(project_dir, cfg: dict, tool: str, args, granted: bool) -> dict:
     line = {"ts": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"), "provider": cfg["provider"],
             "model": cfg["model"], "tool": tool, "args": args, "granted": bool(granted)}
     path = Path(project_dir) / RECORD
-    with _WRITE:
+    with writing(project_dir):
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")
