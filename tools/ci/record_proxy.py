@@ -6,6 +6,9 @@ web/scripts/verify_hosts.cjs reads the record.
     python tools/ci/record_proxy.py <port> <record file>
     HTTP_PROXY=http://127.0.0.1:<port> HTTPS_PROXY=http://127.0.0.1:<port> anora open ...
 
+(with http_proxy and https_proxy set the same, since Python reads the lower-case ones first, and NO_PROXY and
+no_proxy set to 127.0.0.1,localhost, so no other host bypasses the proxy; verify_hosts.cjs's canary fails otherwise)
+
 Each line of the record is "<method> <host>[:<port>] <target>", appended as it happens; the file is created empty at
 start. Requests to 127.0.0.1 itself normally bypass the proxy (NO_PROXY), and are not Anora leaving the machine.
 """

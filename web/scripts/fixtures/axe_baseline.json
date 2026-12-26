@@ -1,905 +1,1157 @@
 {
  "axe": "4.14.1",
- "url_project": "Testland (web/scripts/fixtures/make_testland.py) with its datasets imported",
+ "url_project": "the CI project (tools/ci/make_ci_project.py, F2), nothing else imported",
  "pages": {
   "desktop-light-none": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-light-data": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-light-explore": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-light-plan": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-light-test": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-light-code": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-light-paper": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-light-ai": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-light-settings": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-dark-none": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-dark-data": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-dark-explore": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-dark-plan": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-dark-test": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-dark-code": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-dark-paper": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-dark-ai": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "desktop-dark-settings": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 1,
     "nodes": 1,
     "ids": [
      "label-content-name-mismatch"
-    ]
+    ],
+    "by_rule": {
+     "label-content-name-mismatch": 1
+    }
    },
    "moderate": {
     "rules": 1,
     "nodes": 4,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 4
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-light-none": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-light-data": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-light-explore": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-light-plan": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-light-test": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-light-code": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-light-paper": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-light-ai": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-light-settings": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-dark-none": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-dark-data": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-dark-explore": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-dark-plan": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-dark-test": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-dark-code": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-dark-paper": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-dark-ai": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   },
   "phone-dark-settings": {
    "critical": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "serious": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 1,
     "nodes": 3,
     "ids": [
      "region"
-    ]
+    ],
+    "by_rule": {
+     "region": 3
+    }
    },
    "minor": {
     "rules": 0,
     "nodes": 0,
-    "ids": []
+    "ids": [],
+    "by_rule": {}
    }
   }
  }

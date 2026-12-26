@@ -310,7 +310,7 @@ async function withoutP(browser) {
   const ctx = "no-p";
   console.log(`\n${ctx}`);
   const F = FX.few;
-  if (!F) return console.log(`  skip the fixture (${path.basename(FX.path)}) names no dataset with values at a few units`);
+  if (!F) return fail(ctx, `the fixture (${path.basename(FX.path)}) names no dataset with values at a few units (few), so the sentences of A10 go unread`);
   await importFixture(F.file, F.key, []);
   const v = await api("GET", "/api/variables");
   const unit = v.units.find((u) => u.level === LEVEL)?.key;

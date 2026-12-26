@@ -9,7 +9,7 @@
   "values": { "key": "pak_districts_test_values", "file": "pak_districts_test_values.csv" },
   "outcome": { "key": "test_conjecture_values", "file": "test_conjecture_values.csv" },
   "extra": [],
-  "few": null,
+  "few": { "key": "pak_few_values", "file": "pak_few_values.csv", "x": "few_value", "y": "few_outcome" },
   "map_values": "test_map_values.csv",
   "misspelt": "Muzafarabad",
   "meant": { "id": "PK107", "name": "Muzaffarabad", "value": 17, "parent": "Azad Kashmir", "ratio": "0.96" },

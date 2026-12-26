@@ -290,7 +290,7 @@ async function runOne(browser, size, theme) {
     };
     await checkCompare(page, "compare two");
     const hash = await page.evaluate(() => location.hash);
-    if (!hash.includes(`mode=compare&cols=${KEY}:${A},${KEY}:${B}`) || !/level=2/.test(hash)) fail(ctx, `the address does not keep compare two: ${hash}`);
+    if (!hash.includes(`mode=compare&cols=${KEY}:${A},${KEY}:${B}`) || !new RegExp(`(^#|&)level=${LEVEL}(&|$)`).test(hash)) fail(ctx, `the address does not keep compare two: ${hash}`);
     else ok(`the address keeps it: ${hash}`);
     const legendText = (await page.locator(".legend-multi").innerText()).replace(/\s+/g, " ");
     if (!legendText.includes("Tertiles") || !legendText.includes("test_map_values.csv") || !legendText.includes("No data")) fail(ctx, `compare key "${legendText}"`);
@@ -411,8 +411,11 @@ async function runOne(browser, size, theme) {
     // --- the figure ----------------------------------------------------------------------------
     await pick.selectOption(`${MODE}compare`);
     await idle(page, ctx);
-    // The whole country in view; an address without the map's fields keeps compare two drawn.
-    await page.evaluate(() => { location.hash = "level=2&at=69.36,30.62&z=4.3"; });
+    // The whole study area in view (the figure is drawn from the view's bounds); an address without the map's fields
+    // keeps compare two drawn.
+    const whole = await studyView(page);
+    await page.evaluate((h) => { location.hash = h; }, whole);
+    console.log(`  (the figure's view: ${whole})`);
     await idle(page, ctx);
     if ((await state())?.palette !== "biv") fail(ctx, "a link without the map's fields dropped compare two");
     const save = async (format) => {
@@ -453,6 +456,26 @@ async function runOne(browser, size, theme) {
     else ok("no console errors");
     await context.close();
   }
+}
+
+/** The address that puts the fixture's whole level in the map's view: the centre and the zoom that fit the level's
+ * outline (its geometry's bounds, Web Mercator, 512-px tiles) into the map's canvas with a tenth to spare. */
+async function studyView(page) {
+  return page.evaluate(async (level) => {
+    const g = await (await fetch(`/api/levels/${level}/geometry`)).json();
+    let [w, s, e, n] = [180, 90, -180, -90];
+    const walk = (c) => {
+      if (typeof c[0] === "number") { w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); } else c.forEach(walk);
+    };
+    for (const f of g.features) if (f.geometry) walk(f.geometry.coordinates);
+    const y = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));     // Mercator, radians
+    const lat = (v) => (Math.atan(Math.exp(v)) * 360) / Math.PI - 90;
+    const box = document.querySelector(".maplibregl-canvas").getBoundingClientRect();
+    const zx = Math.log2((box.width * 360) / (512 * (e - w) * 1.1));
+    const zy = Math.log2((box.height * 2 * Math.PI) / (512 * (y(n) - y(s)) * 1.1));
+    const z = Math.min(zx, zy);
+    return `level=${level}&at=${((w + e) / 2).toFixed(4)},${lat((y(s) + y(n)) / 2).toFixed(4)}&z=${(Math.floor(z * 100) / 100).toFixed(2)}`;
+  }, LEVEL);
 }
 
 (async () => {

@@ -6,11 +6,16 @@
 // basemap's (the one known routine leak, until the bundled basemap of 0.3 takes it off this list).
 //
 //   python tools/ci/record_proxy.py 8790 /tmp/ci/hosts.txt &
-//   HTTP_PROXY=http://127.0.0.1:8790 HTTPS_PROXY=http://127.0.0.1:8790 http_proxy=... https_proxy=... \
+//   P=http://127.0.0.1:8790; HTTP_PROXY=$P HTTPS_PROXY=$P http_proxy=$P https_proxy=$P \
+//     NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost ANORA_SETTINGS_DIR=/tmp/ci/settings \
 //     anora open --project /tmp/ci/hosts --port 8750 --no-browser &
 //   node web/scripts/verify_hosts.cjs http://127.0.0.1:8750/ /tmp/shots /tmp/ci/hosts.txt
 //
-// (Set the lower-case variables too where the shell already has them: Python prefers those.) A THROWAWAY COPY of a
+// All four proxy variables, because Python reads the lower-case ones first, and NO_PROXY no wider than this machine,
+// or a host it names never reaches the proxy. The record is read whole: record_proxy.py starts it empty, so what the
+// server tried while it started counts. Last, a canary proves the proxy is in the server's path: an AI connected at
+// https://hosts-canary.invalid/v1 is asked for its models (the one request the server makes on its own), then
+// disconnected; the check fails unless that host is in the record, and leaves it out of the tally. A THROWAWAY COPY of a
 // project with the fixture's two datasets imported (node web/scripts/fixture.cjs <server url>): the test is logged and
 // the package written into it. Exits 1 on any other host, naming each and what asked for it.
 const launch = require("./launch.cjs");
@@ -26,6 +31,7 @@ fs.mkdirSync(outDir, { recursive: true });
 // The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
 const FX = require("./fixture.cjs");
 const ALLOWED = new Set(["127.0.0.1", "localhost", "tiles.openfreemap.org"]);
+const CANARY = "hosts-canary.invalid";   // reserved (RFC 2606): it resolves nowhere, and only the canary asks for it
 const SECTIONS = ["data", "explore", "plan", "test", "code", "paper", "ai", "settings"];
 const failures = [];
 const fail = (ctx, msg) => { failures.push(`${ctx}: ${msg}`); console.log(`  FAIL ${msg}`); };
@@ -62,8 +68,6 @@ async function idle(page) {
     s.n += 1;
     seen.set(host, s);
   };
-  // The record is read from where it stands now: an attempt before this run is not this run's.
-  const start = fs.existsSync(record) ? fs.readFileSync(record, "utf8").length : 0;
   const browser = await launch();
   try {
     const ai = await api("GET", "/api/ai");
@@ -114,19 +118,29 @@ async function idle(page) {
     else ok(`a package exported (${ex.name}) and its zip downloaded`);
     await page.screenshot({ path: path.join(outDir, "hosts-result.png") });
     await context.close();
+    // The canary: one request the server must send through the recording proxy (refused there, so a 502 here).
+    await api("POST", "/api/ai/connect", { provider: "openai", model: "canary", base_url: `https://${CANARY}/v1`, key: null });
+    await api("POST", "/api/ai/models").then(() => fail(ctx, `the canary's models came back from ${CANARY}`), () => {});
+    await api("POST", "/api/ai/disconnect");
   } catch (e) {
     fail(ctx, e.message.split("\n")[0]);
   } finally {
     await browser.close();
   }
   // What the server tried, through the recording proxy.
-  const lines = fs.existsSync(record) ? fs.readFileSync(record, "utf8").slice(start).split("\n").filter(Boolean) : [];
+  const all = fs.existsSync(record) ? fs.readFileSync(record, "utf8").split("\n").filter(Boolean) : [];
   if (!fs.existsSync(record)) fail(ctx, `no record at ${record}: is tools/ci/record_proxy.py running?`);
+  const host = (l) => l.split(" ")[1].replace(/:\d+$/, "");
+  if (!all.some((l) => host(l) === CANARY)) {
+    fail(ctx, `the canary's request to ${CANARY} is not in the record: the server's requests do not reach the recording `
+      + "proxy (set HTTP_PROXY, HTTPS_PROXY and their lower-case twins, and a NO_PROXY of 127.0.0.1,localhost only)");
+  } else ok(`the canary's request to ${CANARY} reached the recording proxy`);
+  const lines = all.filter((l) => host(l) !== CANARY);
   for (const l of lines) {
-    const [method, hostPort, target] = l.split(" ");
-    note(hostPort.replace(/:\d+$/, ""), `server ${method} ${target}`);
+    const [method, , target] = l.split(" ");
+    note(host(l), `server ${method} ${target}`);
   }
-  console.log(`\nhosts reached or tried (page and server; the server's ${lines.length} through the recording proxy):`);
+  console.log(`\nhosts reached or tried (page and server; the server's ${lines.length} through the recording proxy, the canary's left out):`);
   for (const [host, s] of [...seen].sort()) console.log(`  ${ALLOWED.has(host) ? "allowed" : "NOT ALLOWED"} ${host} x${s.n}, first: ${s.what}`);
   const bad = [...seen.keys()].filter((h) => !ALLOWED.has(h));
   if (bad.length) fail(ctx, `hosts besides ${[...ALLOWED].join(", ")}: ${bad.map((h) => `${h} (${seen.get(h).what})`).join("; ")}`);
