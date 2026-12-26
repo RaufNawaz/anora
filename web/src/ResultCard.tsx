@@ -153,7 +153,7 @@ export default function ResultCard(props: {
                   <li key={j}>
                     <span className="cj-term">{names[j]}</span>: coefficient {fn(t.b, 4)}{pois ? ` (log rate; rate ratio ${rateRatio(t)})` : ""}, {g.text}.
                     {e.few
-                      ? ` No p-value: ${plural(e.n, unit?.name ?? "unit", unit?.plural)} leave ${e.n - e.k} residual degrees of freedom, fewer than ${v.min_df}.`
+                      ? ` No p-value: ${plural(e.n, unit?.name ?? "unit", unit?.plural)} leave ${e.n - e.k} residual degrees of freedom, fewer than ${v.min_df}. A test without a p joins no Benjamini–Hochberg family.`
                       : <> Headline p = {fp(t.pH)}; adjusted for the {plural(props.m, "distinct hypothesis", "distinct hypotheses")} in the log
                         (Benjamini–Hochberg): <b className="cj-bh">{fp(e.bh?.[j])}</b>.</>}
                   </li>
@@ -362,7 +362,7 @@ function Caveats(props: { e: Entry; unitPlural: string; m: number }) {
       ) : <p className="note">The codebook records no caveat for these variables.</p>}
       <p className="note">These are associations among {props.unitPlural}, not among people: an association here does
         not show why the values go together. The Benjamini–Hochberg adjustment covers the {plural(props.m, "distinct hypothesis", "distinct hypotheses")} in
-        the log, not the maps and tables looked at before the test, so it understates the search behind a test those
+        the log{props.e.few ? " (this test, without a p, joins none)" : ""}, not the maps and tables looked at before the test, so it understates the search behind a test those
         prompted.</p>
     </section>
   );

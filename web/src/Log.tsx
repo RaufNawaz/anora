@@ -77,6 +77,8 @@ export default function Log(props: {
   }
   const unitName = (k: string) => props.vars?.units.find((u) => u.key === k)?.name ?? k;
   const rows = log.entries.filter((e) => showHidden || !e.cleared);
+  /** Tests with too few residual degrees of freedom for a p: they join no Benjamini–Hochberg family (stats/run.py bh). */
+  const noP = log.entries.filter((e) => e.few && !e.error).length;
 
   async function toggle(id: TestId, hidden: boolean) {
     setError(null);
@@ -93,7 +95,8 @@ export default function Log(props: {
     <section className="cj-log" aria-labelledby="cj-log-title">
       <h3 id="cj-log-title" className="visually-hidden">Every test, in order</h3>
       <p className="note cj-log-sum">{plural(log.n, "test")} in the log{log.hidden ? ` (${count(log.hidden)} hidden, still counted)` : ""};{" "}
-        <span className="cj-m">{plural(log.m, "distinct hypothesis", "distinct hypotheses")}</span> in the Benjamini–Hochberg family, which every
+        <span className="cj-m">{plural(log.m, "distinct hypothesis", "distinct hypotheses")}</span> in the Benjamini–Hochberg family{noP
+          ? ` (a test without a p joins none: ${plural(noP, "test")} here)` : ""}, which every
         adjusted p below is computed over. The log is the project's analyses/log.jsonl.</p>
       <Chain chain={log.chain} announce={props.announce} />
       <div className="cj-actions cj-log-export" role="group" aria-label="Export and re-run">

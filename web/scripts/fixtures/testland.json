@@ -9,6 +9,7 @@
   "values": { "key": "testland_test_values", "file": "testland/test_values.csv" },
   "outcome": { "key": "testland_test_outcome", "file": "testland/test_outcome.csv" },
   "extra": [{ "key": "testland_literacy", "file": "testland/literacy.csv" }],
+  "few": { "key": "testland_few_values", "file": "testland/few_values.csv", "x": "few_value", "y": "few_outcome" },
   "map_values": "testland/test_map_values.csv",
   "misspelt": "Elsbrige",
   "meant": { "id": "D05", "name": "Elsbridge", "value": 17, "parent": "Highmoor", "ratio": "0.94" },

@@ -7,6 +7,8 @@
 //     column of the CSVs;
 //   values, outcome, extra: the made-up datasets ({ key, file }): test_value, test_outcome, and any the project needs
 //     beside them (Testland: literacy, which as on Pakistan sorts before test_outcome, and is explore_x2);
+//   few: a dataset with values at a few units of the level ({ key, file, x, y }), for a test with too few residual
+//     degrees of freedom for a p (verify_conjecture.cjs); null where the fixture has none (Pakistan's, for now);
 //   map_values: verify_maps.cjs's CSV (test_a, test_b, test_c); figure_min: the fewest paths and closed rings its SVG
 //     and PDF figures hold (one per unit at least);
 //   misspelt, meant ({ id, name, value, parent, ratio }), unknown, no_value: the values CSV's misspelt key, the unit it
@@ -29,6 +31,7 @@ const fx = JSON.parse(fs.readFileSync(FILE, "utf8"));
 const at = (rel) => path.resolve(path.dirname(FILE), rel);
 for (const d of [fx.values, fx.outcome, ...fx.extra]) d.file = at(d.file);
 fx.map_values = at(fx.map_values);
+if (fx.few) fx.few.file = at(fx.few.file);
 fx.lines = at(fx.lines);
 fx.old.values = at(fx.old.values);
 fx.path = FILE;

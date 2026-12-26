@@ -20,7 +20,8 @@
 // section, and no causal word anywhere but the code; opens the Stata, R and Python tabs (each
 // starts "Test #<id> from Anora"); runs the test in R and sees "R agrees to 1e-6"; opens the log and
 // finds every visible test with its BH-adjusted p equal to the server's. No console error, no
-// sideways scroll. Exits 1 on any failure.
+// sideways scroll. Then (desktop, light) a test on the fixture's few units, too few for a p, run through the API: its card says that a test without a p joins no Benjamini-Hochberg family, and the log, beside its count of
+// distinct hypotheses, how many tests join none. Exits 1 on any failure.
 const launch = require("./launch.cjs");
 const fs = require("fs");
 const path = require("path");
@@ -303,6 +304,59 @@ async function runOne(browser, size, theme, n) {
   }
 }
 
+/** A test on a few units, too few for a p (PLAN_1_0 A10): its card and the log say that a test without a p joins no
+ * Benjamini-Hochberg family, beside the count of distinct hypotheses. Desktop, light. */
+async function withoutP(browser) {
+  const ctx = "no-p";
+  console.log(`\n${ctx}`);
+  const F = FX.few;
+  if (!F) return console.log(`  skip the fixture (${path.basename(FX.path)}) names no dataset with values at a few units`);
+  await importFixture(F.file, F.key, []);
+  const v = await api("GET", "/api/variables");
+  const unit = v.units.find((u) => u.level === LEVEL)?.key;
+  const spec = {
+    statement: `Districts with higher few_value have higher few_outcome (${ctx})`, unit, y: { key: F.y, tf: "none" },
+    x: [{ key: F.x, tf: "none", sign: "+" }], c: [], model: "ols", se: "hc1", fe: null, exposure: null, weights: "contig",
+    k: 6, perms: 199, mperms: 199, seed: 11, places: null, composite: null,
+  };
+  const { job } = await api("POST", "/api/conjectures", spec);
+  let entry = null;
+  for (let i = 0; i < 300 && !entry; i++) {
+    const j = await api("GET", `/api/jobs/${job}`);
+    if (j.state === "failed") return fail(ctx, `the ${unit} test was not run: ${j.error}`);
+    if (j.state === "done") entry = j.result;
+    else await new Promise((r) => setTimeout(r, 500));
+  }
+  const logged = (await api("GET", "/api/analyses")).entries.find((e) => String(e.id) === String(entry?.id));
+  if (!logged?.few || logged.error) return fail(ctx, `test #${entry?.id}: n ${logged?.n}, few ${logged?.few}, ${logged?.error ?? "no error"}: the check needs one estimated without a p`);
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: "light" });
+  const page = await context.newPage();
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await openSection(page, (l) => l.click(), "test");
+    await page.locator("[data-host=cj] .cj-view", { hasText: /^Log/ }).click();
+    const sum = (await page.locator("[data-host=cj] .cj-log-sum").innerText()).replace(/\s+/g, " ");
+    const log = await api("GET", "/api/analyses");
+    const noP = log.entries.filter((e) => e.few && !e.error).length;
+    const want = `in the Benjamini–Hochberg family (a test without a p joins none: ${noP === 1 ? "1 test" : `${noP} tests`} here)`;
+    if (!sum.includes(want)) fail(ctx, `the log's sum: "${sum}"; want "${want}"`);
+    else ok(`the log: "${sum}"`);
+    await shot(page, ctx, "log");
+    // Opened from the log: the card.
+    await page.locator("[data-host=cj] .cj-log-table tr", { hasText: spec.statement }).locator("button.link", { hasText: "Open" }).click();
+    await page.waitForFunction((id) => new RegExp(`Test #${id}\\b`).test(document.querySelector("#cj-title")?.textContent ?? ""), String(entry.id), { timeout: 30000 });
+    const verdict = (await page.locator("[data-host=cj] .cj-verdicts li").first().innerText()).replace(/\s+/g, " ");
+    if (!/No p-value: .*A test without a p joins no Benjamini–Hochberg family\./.test(verdict)) fail(ctx, `the card's verdict: "${verdict}"`);
+    else ok(`test #${entry.id} on ${logged.n} ${unit}s: "${verdict}"`);
+    const caveat = (await page.locator("[data-host=cj] .cj-caveats").innerText()).replace(/\s+/g, " ");
+    if (!/distinct hypothes[ie]s in the log \(this test, without a p, joins none\)/.test(caveat)) fail(ctx, `the card's caveats: "${caveat}"`);
+    else ok("the caveats say this test, without a p, joins none");
+    await shot(page, ctx, "card");
+  } finally {
+    await context.close();
+  }
+}
+
 (async () => {
   try {
     await setup();
@@ -324,6 +378,7 @@ async function runOne(browser, size, theme, n) {
         }
       }
     }
+    await within(withoutP(browser), CONTEXT_LIMIT_MS, () => `no-p, last step: ${lastStep}`).catch((e) => fail("no-p", e.message.split("\n")[0]));
   } finally {
     await within(browser.close(), 15000, "closing the browser").catch((e) => console.log(`  ${e.message}`));
   }
