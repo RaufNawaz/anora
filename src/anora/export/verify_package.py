@@ -241,7 +241,10 @@ def check_python(root, timeout):
     if missing:
         return "SKIP", (f"{', '.join(missing)} not installed in this Python ({sys.executable}): the scripts were not "
                         "run (pip install pandas numpy statsmodels, then run this again)")
-    entries = _entries(log)
+    try:
+        entries = _entries(log)
+    except (ValueError, AttributeError) as e:           # a damaged line (JSON or UTF-8): said here, not a crash
+        return "FAIL", f"results/log.jsonl cannot be read ({e}): the scripts were not run"
     ran, failed, absent = [], [], []
     for e in entries:
         name = f"test_{e['id']}.py"

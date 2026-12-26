@@ -215,7 +215,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   with the choice).
 - The OS proxy settings, PAC included, and the OS trust store (PLAN_1_0 0.3): `src/anora/netsettings.py`
   (`proxy_for`, `ssl_context`, `session`; truststore and pypac, chosen in `docs/findings/proxy_and_trust_store.md`),
-  used by `fetch.py` and `ai/providers.py`; checked by `tests/unit/test_netsettings.py`.
+  used by `fetch.py` and `ai/providers.py`; on Linux by `tests/unit/test_netsettings.py`. Not done until the plan's
+  check runs: on the Windows laptop (the CA in the Windows store only, "Use a proxy server", then "Use setup script")
+  and on the Mac, its result in that findings file; the Windows store, the Keychain and the OS proxy and PAC reads
+  are not yet run anywhere.
 - Door C and Ready to submit (PLAN_1_0 0.4): `src/anora/export/verify_package.py` (standard library only), copied
   into every package by `export/package.py` (the README's "If a SHA-256 does not match"); Ready to submit in
   `src/anora/export/submit.py` (build, verify_package.py and `anora verify` on the zip in clean folders, the referee's

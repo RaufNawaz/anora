@@ -59,7 +59,7 @@ class Provider:
             net = {} if self.transport else {"proxy": netsettings.proxy_for(url), "verify": netsettings.ssl_context()}
             with httpx.Client(transport=self.transport, timeout=TIMEOUT, trust_env=False, **net) as client:
                 r = client.request(method, url, headers=self.headers(), json=body)
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:     # ValueError: a proxy httpx cannot use
             ledger.request(method, url, action, error=type(e).__name__)
             raise ProviderError(f"could not reach {self.base}: {self._scrub(str(e))}") from None
         ledger.request(method, url, action, status=r.status_code, sent=len(r.request.content), received=len(r.content))

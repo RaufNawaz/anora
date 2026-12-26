@@ -197,6 +197,17 @@ def test_environment_proxy_wins_and_no_proxy_is_kept(monkeypatch):
     assert netsettings.proxy_for("http://data.humdata.org/x") is None         # no HTTP_PROXY: an http URL goes direct
 
 
+def test_a_proxy_without_a_scheme_is_http_and_cidr_no_proxy_is_kept(monkeypatch):
+    # HTTPS_PROXY=host:port is read as http://host:port, as requests and httpx read it; a NO_PROXY range is honoured.
+    monkeypatch.setenv("HTTPS_PROXY", "proxy.corp:8080")
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.corp:3128")
+    monkeypatch.setenv("NO_PROXY", "10.0.0.0/8, fd00::/8,.corp.example")
+    assert netsettings.proxy_for("https://data.humdata.org/x") == "http://proxy.corp:8080"
+    for url in ("http://10.1.2.3/data.csv", "https://[fd00::5]/x", "https://files.corp.example/x"):
+        assert netsettings.proxy_for(url) is None, url
+    assert netsettings.proxy_for("http://11.1.2.3/data.csv") == "http://proxy.corp:3128"
+
+
 def test_this_machine_is_always_direct(monkeypatch):
     monkeypatch.setenv("HTTP_PROXY", "http://proxy.corp:3128")
     monkeypatch.setattr(netsettings, "os_pac_url", lambda: "http://wpad.corp/proxy.pac")
@@ -331,6 +342,20 @@ def test_ai_connector_goes_through_the_pac_proxy_and_trusts_the_os_store(proxy, 
     assert proxy.seen == ["CONNECT llm.example.test:443"]
     line = _requests()[0]
     assert line["host"] == "llm.example.test" and line["status"] == 200 and line["action"] == "AI: the list of models"
+
+
+def test_ai_connector_takes_a_proxy_written_without_a_scheme(proxy, ca, monkeypatch):
+    pytest.importorskip("truststore")
+    pytest.importorskip("httpx")
+    from anora.ai import providers
+    monkeypatch.setenv("SSL_CERT_DIR", str(ca[0] / "store"))
+    monkeypatch.setenv("HTTPS_PROXY", f"127.0.0.1:{proxy.server_address[1]}")
+    p = providers.make({"provider": "openai", "base_url": "https://llm.example.test/v1", "model": "m", "key": None})
+    assert p.models() == ["model-a", "model-b"]
+    assert proxy.seen == ["CONNECT llm.example.test:443"]
+    monkeypatch.setenv("HTTPS_PROXY", "ftp://127.0.0.1:1")      # a scheme httpx cannot use: a ProviderError, no crash
+    with pytest.raises(providers.ProviderError, match="could not reach"):
+        p.models()
 
 
 def test_ai_connector_refuses_a_ca_the_store_does_not_hold(proxy, monkeypatch):

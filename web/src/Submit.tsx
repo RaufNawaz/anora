@@ -48,7 +48,8 @@ export default function Submit(props: { announce: (t: string) => void }) {
       <h3 id="paper-submit-title">Ready to submit</h3>
       <p className="note">Builds the replication package, checks a copy in a clean folder as a referee would (its own
         verify_package.py, then anora verify in every language installed), and writes the referee’s view by fixed
-        rules. Nothing leaves this computer.</p>
+        rules. Anora fetches nothing; a Stata or R run may use the network on its own, and the network ledger lists
+        it.</p>
       <div className="cj-actions" role="group" aria-label="Ready to submit">
         <button type="button" className="btn btn-small paper-submit-go" onClick={() => void go()} disabled={busy} aria-busy={busy}>
           <PackageCheck size={14} aria-hidden="true" /> {busy ? "Building and verifying…" : "Build and verify"}</button>

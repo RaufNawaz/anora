@@ -173,6 +173,18 @@ def test_an_edited_estimate_in_a_script_fails_its_rerun(pkg):
     assert lines(p, "FAIL  python") and script.stem in "".join(lines(p, "FAIL  python"))
 
 
+def test_a_damaged_log_line_is_reported_where_pandas_is_installed(pkg):
+    # A log line no longer JSON: the python check must not end the run before the manifest's FAIL is printed.
+    pytest.importorskip("statsmodels")
+    log = pkg / "results" / "log.jsonl"
+    log.write_bytes(b"X" + log.read_bytes())
+    p = run(pkg, bare=False)
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert "results/log.jsonl" in "".join(lines(p, "FAIL  manifest")) and lines(p, "FAIL  chain")
+    assert "results/log.jsonl cannot be read" in "".join(lines(p, "FAIL  python"))
+    assert "If a SHA-256 does not match" in p.stdout
+
+
 def test_a_source_file_is_checked_against_its_pinned_hash(built, pkg, tmp_path):
     readme = (pkg / "README.md").read_text(encoding="utf-8")
     # the first raw file the README pins (the boundaries'), found in the sample's folder by its name

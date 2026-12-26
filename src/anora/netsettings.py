@@ -6,8 +6,9 @@ Which proxy a request goes through (`proxy_for`), first answer wins:
 
 1. A host on this machine (localhost, 127.0.0.0/8, ::1) goes direct: a model served on this machine is not reached
    through a proxy, whatever a PAC file says.
-2. HTTP_PROXY, HTTPS_PROXY and ALL_PROXY (lower case too): set by hand, they override the OS. A host NO_PROXY names
-   goes direct, whether the proxy would come from these variables or from the OS.
+2. HTTP_PROXY, HTTPS_PROXY and ALL_PROXY (lower case too): set by hand, they override the OS (host:port is read as
+   http://host:port). A host NO_PROXY names, or an address in a range it names (10.0.0.0/8), goes direct, whether the
+   proxy would come from these variables or from the OS.
 3. The OS's automatic configuration script (a PAC file): on Windows the "Use setup script" address in the registry
    (AutoConfigURL), on macOS the "Automatic proxy configuration" URL, both read by pypac. The file is fetched once
    (a ledger line; a file:// address or a path is read from disk and asks no host) and kept ten minutes; its
@@ -78,6 +79,22 @@ def _on_this_machine(host: str) -> bool:
         return ipaddress.ip_address(host.strip("[]")).is_loopback
     except ValueError:
         return False
+
+
+def _in_ranges(host: str, no_proxy: str) -> bool:
+    """True when host is an IP address inside a range NO_PROXY names (10.0.0.0/8), as requests matched it before;
+    urllib's own test reads names only."""
+    try:
+        ip = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    for entry in no_proxy.replace(" ", "").split(","):
+        try:
+            if "/" in entry and ip in ipaddress.ip_network(entry, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def os_pac_url() -> str | None:
@@ -172,10 +189,11 @@ def proxy_for(url: str) -> str | None:
     if not host or _on_this_machine(host):
         return None
     env = urllib.request.getproxies_environment()
-    if env.get("no") and urllib.request.proxy_bypass_environment(host, env):
+    if env.get("no") and (urllib.request.proxy_bypass_environment(host, env) or _in_ranges(host, env["no"])):
         return None
     if env.get(scheme) or env.get("all"):
-        return env.get(scheme) or env.get("all")
+        chosen = env.get(scheme) or env.get("all")
+        return chosen if "://" in chosen else f"http://{chosen}"     # host:port is http://, as requests and httpx read it
     pac = _pac()
     if pac is not None:
         answered, proxy = _from_pac(pac, url, host)
