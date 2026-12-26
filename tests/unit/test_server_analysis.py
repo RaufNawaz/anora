@@ -135,7 +135,7 @@ def test_a_run_is_logged_and_bh_counts_two_runs_and_a_hidden_one(client):
     assert "cleared" not in read_log(root)[0]
     assert c.post("/api/analyses/99/hide", headers=W, json={}).status_code == 404
     raw = (root / "analyses" / "log.jsonl").read_bytes()
-    assert b"\r" not in raw and raw.count(b"\n") == 5          # the v2 header, two tests, two hide events
+    assert b"\r" not in raw and raw.count(b"\n") == 6          # the v2 header, "opened-by", two tests, two hide events
 
 
 def test_the_code_endpoints(client):
@@ -275,7 +275,7 @@ def test_chain_state_reports_an_edited_line(client, tmp_path):
     f.write_text((root / "analyses" / "log.jsonl").read_text(encoding="utf-8").replace('"n":36', '"n":37', 1),
                  encoding="utf-8")
     st = chain_state(f)
-    assert st["ok"] is False and st["last"] is None and st["report"][0].startswith("broken at line 2")
+    assert st["ok"] is False and st["last"] is None and st["report"][0].startswith("broken at line 3")  # after "opened-by"
     assert chain_state(tmp_path / "none.jsonl") is None
 
 

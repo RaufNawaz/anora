@@ -218,6 +218,17 @@ class Project:
     # [code] language: the one language of the project's code files ("stata", "r" or "python"; anora.workbench),
     # "" until chosen, the first time the Code view opens.
     code_language: str = ""
+    # The format anora.toml says the project was saved in; above FORMAT_VERSION the project is read-only (PLAN_1_0 A15).
+    format_version: int = FORMAT_VERSION
+
+    @property
+    def read_only(self) -> str | None:
+        """The sentence every write refuses with when a newer Anora saved the project, else None."""
+        if self.format_version <= FORMAT_VERSION:
+            return None
+        return (f"This project was saved by a newer Anora (format {self.format_version}); this Anora reads format "
+                f"{FORMAT_VERSION}, so it opens the project read-only. To change it, use an Anora that reads format "
+                f"{self.format_version}.")
 
     # ---- paths
     @property
@@ -317,7 +328,9 @@ class Project:
                 "label": self.study_area_label}
 
     def save(self) -> Path:
-        """Write anora.toml with its header; returns its path."""
+        """Write anora.toml with its header; returns its path. ProjectError for a read-only project."""
+        if self.read_only:
+            raise ProjectError(self.read_only)
         return write_text(self.toml_path, TOML_HEADER + "\n" + toml_dumps(self.to_toml()))
 
     def relative(self, path: Path) -> str:
@@ -359,9 +372,11 @@ def load(folder) -> Project:
     b = _require(data, "boundaries", w)
     fr = _require(data, "frame", w)
     lv = _require(data, "levels", w)
-    if p.get("format_version") != FORMAT_VERSION:
-        raise ProjectError(f"{path}: format_version {p.get('format_version')!r}; this program reads "
-                           f"{FORMAT_VERSION}")
+    version = p.get("format_version")
+    # A newer format opens read-only (Project.read_only); anything but a whole number above 0 is refused.
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise ProjectError(f"{path}: format_version {version!r}; this program reads {FORMAT_VERSION}, and a newer "
+                           "one read-only")
     names = list(_require(lv, "names", f"{w} [levels]"))
     plural = list(_require(lv, "names_plural", f"{w} [levels]"))
     if len(names) != len(plural):
@@ -384,6 +399,7 @@ def load(folder) -> Project:
         created=str(p.get("created", "")),
         local=data.get("local"),
         code_language=str((data.get("code") or {}).get("language", "")),
+        format_version=version,
         **_study_area_fields(data.get("study_area"), w),
     )
 

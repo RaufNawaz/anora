@@ -224,10 +224,13 @@ def _iso3(text: str) -> str:
 
 
 def _project(args) -> proj.Project:
-    """The --project folder, else the nearest one at or above the working directory."""
-    if args.project is not None:
-        return proj.load(Path(args.project))
-    return proj.find(Path.cwd())
+    """The --project folder, else the nearest one at or above the working directory; a project a newer Anora saved
+    is refused except by the commands that only read (PLAN_1_0 A15)."""
+    p = proj.load(Path(args.project)) if args.project is not None else proj.find(Path.cwd())
+    if p.read_only and getattr(args, "func", None) not in (cmd_status, cmd_open, cmd_log_verify, cmd_log_adjust,
+                                                            cmd_data_list, cmd_crosswalk_show, cmd_review):
+        raise proj.ProjectError(p.read_only)
+    return p
 
 
 # --------------------------------------------------------------------------- anora new
@@ -259,7 +262,7 @@ def _list_providers(country: str, cache: Path) -> None:
         try:
             d = p.describe(country)
         except FetchError as e:
-            say(f"  {provider_label(name)} (--provider {name}): could not be asked: {e}")
+            say(f"  {provider_label(name)} (--provider {name}): could not be asked: {str(e).splitlines()[0]}")
             continue
         for line in _describe_line(name, d):
             say(line)
@@ -1349,6 +1352,10 @@ def cmd_open(args) -> int:
         serve(p.folder, **kwargs)
     except KeyboardInterrupt:
         say("Stopped.")
+    except OSError as e:
+        if type(e).__name__ != "PortsInUse":       # every port up to 8799 is taken (anora.server.port)
+            raise
+        raise UsageError(str(e)) from None
     return EXIT_OK
 
 
@@ -1395,6 +1402,7 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--country-name", default=None, help="local only: the country's name")
     n.add_argument("--licence", default=None, help="local only: the files' licence")
     n.add_argument("--publisher", default=None, help="local only: who published the files")
+    n.add_argument("--verbose", action="store_true", help="after a network error, also print what the library said")
     n.set_defaults(func=cmd_new)
 
     dm = sub.add_parser("demo", help="write the sample (a made-up country and its datasets) into a new folder")
@@ -1655,6 +1663,8 @@ def main(argv: list[str] | None = None) -> int:
         kind = {ProviderUnavailable: "provider unavailable", FetchError: "download failed",
                 BoundaryValidationError: "invalid boundaries"}.get(type(e), "error")
         print(f"anora: {kind}: {e}", file=sys.stderr, flush=True)
+        if getattr(args, "verbose", False) and getattr(e, "details", ""):   # PLAN_1_0 A6
+            print(f"Details: {e.details}", file=sys.stderr, flush=True)
         return EXIT_ERROR
 
 

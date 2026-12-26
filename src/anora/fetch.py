@@ -11,8 +11,9 @@ The rules (docs/BUILD_GUIDE.md, "Two machines"; docs/BUILD_GUIDE_PHASE_1.md, P1)
 - A file at `dest` with no sidecar is a file the user placed by hand (for example after a
   certificate failure that a browser or `curl` did not have). It is accepted, hashed, and a
   sidecar is written; when an expected hash was given, it must match.
-- A certificate or network failure raises `FetchError`, which names the host and says the file
-  may be placed at `dest` by hand. A connection error or timeout is retried at most twice, each
+- A certificate or network failure raises `FetchError`, whose first line says in one sentence what
+  happened and names the host, whose next says the file may be placed at `dest` by hand, and whose
+  `details` keep the library's own text (printed by `anora new --verbose`). A connection error or timeout is retried at most twice, each
   retry logged; a certificate failure or an HTTP error status is not retried.
 """
 from __future__ import annotations
@@ -43,12 +44,13 @@ class FetchError(Exception):
     """A download or API call failed, or a file on disk does not match its recorded hash."""
 
     def __init__(self, message: str, *, host: str = "", dest: Path | None = None,
-                 status: int | None = None):
-        """The message, with the host, destination file and HTTP status kept for the caller."""
+                 status: int | None = None, details: str = ""):
+        """The message, with the host, destination file, HTTP status and the library's text kept for the caller."""
         super().__init__(message)
         self.host = host
         self.dest = dest
         self.status = status          # the HTTP status, when the server answered
+        self.details = details        # what requests and urllib3 said, for --verbose (PLAN_1_0 A6)
 
 
 @dataclass
@@ -162,16 +164,17 @@ def _request_with_retries(method: str, url: str, dest: Path | None, *, stream: b
                                  status=resp.status_code)
             return resp
         except requests.exceptions.SSLError as e:
-            raise FetchError(f"The certificate of {host} could not be verified ({e}). {hint}",
-                             host=host, dest=dest) from e
+            raise FetchError(f"Anora could not check the certificate of {host}: a proxy or security program may be "
+                             f"in the way.\n{hint}", host=host, dest=dest, details=str(e)) from e
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
             last = e
             if attempt < MAX_RETRIES:
-                log.warning("could not reach %s (%s); retry %d of %d", host, e, attempt + 1, MAX_RETRIES)
+                log.warning("could not reach %s; retry %d of %d", host, attempt + 1, MAX_RETRIES)
+                log.debug("could not reach %s: %s", host, e)
         except requests.exceptions.RequestException as e:
-            raise FetchError(f"The request to {host} failed ({e}). {hint}", host=host, dest=dest) from e
-    raise FetchError(f"Could not reach {host} after {MAX_RETRIES + 1} attempts ({last}). {hint}",
-                     host=host, dest=dest) from last
+            raise FetchError(f"The request to {host} failed.\n{hint}", host=host, dest=dest, details=str(e)) from e
+    raise FetchError(f"Anora could not reach {host}: no network, or a proxy blocks it.\n{hint}",
+                     host=host, dest=dest, details=str(last)) from last
 
 
 def get_json(url: str, params: dict | None = None) -> dict:

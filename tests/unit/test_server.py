@@ -521,3 +521,40 @@ def test_stale_display_file_is_not_served(frame_dir, tmp_path):
     with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
         fc = c.get("/api/levels/2/geometry").json()
     assert fc["type"] == "FeatureCollection" and len(fc["features"]) == len(L2)
+
+
+def test_serve_takes_the_next_free_port_and_says_so_after_the_bind(monkeypatch, capsys, tmp_path):
+    """PLAN_1_0 A5: the server binds 127.0.0.1 first (the asked port, else the next free one up to 8799), then
+    prints the ready line with the port it holds, and hands uvicorn the bound socket."""
+    import socket
+
+    import uvicorn
+    held = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    port = server_app.DEFAULT_PORT                     # 8750, or the first port after it nothing else holds
+    while True:
+        try:
+            held.bind(("127.0.0.1", port))
+            break
+        except OSError:
+            port += 1
+    held.listen()
+    seen = {}
+
+    def run(self, sockets=None):
+        seen["port"] = sockets[0].getsockname()[1]
+        seen["out"] = capsys.readouterr().out          # the ready line was printed before uvicorn ran
+        with socket.create_connection(("127.0.0.1", seen["port"]), timeout=5):
+            pass                                       # already listening: a browser's request waits in the queue
+        sockets[0].close()
+
+    monkeypatch.setattr(uvicorn.Server, "run", run)
+    monkeypatch.setattr(server_app, "create_app", lambda *a, **k: object())
+    monkeypatch.setattr(server_app, "start_log", lambda *a: None)      # no log file in the user's settings folder
+    try:
+        server_app.serve(tmp_path, port=port, open_browser=False)
+        with pytest.raises(OSError, match="no free port"):
+            server_app.bind_port(port, last=port)
+    finally:
+        held.close()
+    assert seen["port"] > port
+    assert f"at http://127.0.0.1:{seen['port']}/ " in seen["out"] and f"port {port} is in use" in seen["out"]

@@ -78,6 +78,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `audit-baseline` line when a finding is fixed).
 - The version: `__version__` in `src/anora/__init__.py` (the wheel takes it; `web/package.json` repeats it;
   CHANGELOG.md heads with it); `src/anora/buildinfo.py` adds the commit and lock from the release job's `_build.py`.
+- `src/anora/server/port.py`: the server's port (`bind_port`: 127.0.0.1, the asked port or the next free one up to
+  8799, listening before `serve` prints its ready line).
+- `src/anora/applog.py`: Anora's own log file, `<settings folder>/logs/anora.log` (five of 1 MB; the versions at
+  start, warnings, and each failing route's type and frames, never its message), started by `serve`.
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.

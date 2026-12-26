@@ -308,3 +308,41 @@ def test_a_redistributable_project_logs_names_as_before(tmp_path):
             in (pkg / "paper" / "methods.md").read_text(encoding="utf-8"))
     with TestClient(create_app(root, web_dist=root), base_url="http://127.0.0.1:8750") as c:
         assert c.get("/api/analyses").json()["entries"][0]["frag"] == json.loads(json.dumps(_plain(e["frag"])))
+
+
+def test_runs_in_the_package_name_versions_not_paths(built, tmp_path, monkeypatch):
+    """PLAN_1_0 F10: a run records the program's name and version, never where it is installed; the package writer
+    strips the path from run files an older project already holds."""
+    import os
+    import tempfile
+    root, out = built
+    run = json.loads((out / "results" / "runs" / f"{sp.tid(root, 1)}_python.json").read_text(encoding="utf-8"))
+    assert run["program"] == {"name": "Python", "version": jb.platform.python_version(), "edition": None}
+    copy = tmp_path / "p"
+    shutil.copytree(root, copy)
+    home = str(jb.Path.home())
+    old = {"id": 9, "lang": "stata", "program": "C:/Program Files/Stata18/StataSE-64.exe", "ok": False,
+           "error": f"stata: exit code 1 in {home}{os.sep}x", "log_tail": f"{home}{os.sep}a.do\nnext {sys.prefix}/b",
+           "ran": "2026-12-01T00:00:00Z"}
+    (copy / jb.RUNS / "9_stata.json").write_text(json.dumps(old), encoding="utf-8")
+    pkg = build_package(copy, tmp_path / "pkg", include=("results",))
+    roots = [home, sys.prefix, tempfile.gettempdir()]
+
+    def strings(v):
+        if isinstance(v, dict):
+            for x in v.values():
+                yield from strings(x)
+        elif isinstance(v, list):
+            for x in v:
+                yield from strings(x)
+        elif isinstance(v, str):
+            yield v
+            yield from v.splitlines()
+    files_ = sorted((pkg / "results" / "runs").glob("*.json"))
+    assert len(files_) == 2
+    for f in files_:
+        for s in strings(json.loads(f.read_text(encoding="utf-8"))):
+            assert not any(s.startswith(r) for r in roots), (f.name, s)
+    got = json.loads((pkg / "results" / "runs" / "9_stata.json").read_text(encoding="utf-8"))
+    assert got["program"] == {"name": "Stata", "version": "18", "edition": "SE"}
+    assert got["log_tail"].startswith(f"~{os.sep}a.do") and got["error"].endswith(f"~{os.sep}x")

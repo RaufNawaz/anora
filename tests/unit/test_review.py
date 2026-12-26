@@ -67,10 +67,10 @@ def test_since_a_log_line(root):
 def test_a_rewritten_line_is_named(root, capsys):
     path = root / lg.LOG
     lines = path.read_text(encoding="utf-8").split("\n")
-    lines[1] = lines[1].replace('"statement":"test"', '"statement":"rewritten"', 1)
+    lines[2] = lines[2].replace('"statement":"test"', '"statement":"rewritten"', 1)
     path.write_text("\n".join(lines), encoding="utf-8")
     r = rv.review(root, ref="HEAD")
-    assert r["diverged"] == 2 and r["added"] == [] and not r["chain"][0]
+    assert r["diverged"] == 3 and r["added"] == [] and not r["chain"][0]      # line 2 is "opened-by"
     assert "The analysis log was rewritten" in rv.to_md(r)
     assert cli.main(["review", "--git", "HEAD", "--project", str(root)]) == 1
 

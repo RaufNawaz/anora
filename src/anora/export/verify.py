@@ -207,7 +207,7 @@ def run_script(script: Path, entry: dict, lang: str, exe, timeout: float) -> dic
                 except (RuntimeError, OSError, subprocess.SubprocessError) as e:
                     raise rl.RunError(f"R: {e}") from None
                 if missing:
-                    raise rl.RunError(f"R package(s) missing: {', '.join(missing)}")
+                    raise rl.RunError(rl.r_refusal(missing))
                 f = rl._write(Path(tmp) / script.name, code + "\n" + rl.R_TAIL)
                 n, got = rl.parse_r(rl._run([str(exe), f.name], f.parent, timeout, "R"))
         except rl.RunError as e:

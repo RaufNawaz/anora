@@ -15,7 +15,9 @@ geometry response and saved nothing worth having):
                                      country_name (anora.toml's when serving a project; otherwise the
                                      level-0 row's name when there is exactly one row, else null),
                                      level0_rows (how many level-0 rows the frame has), and
-                                     study_area.json's contents when the frame folder has one
+                                     study_area.json's contents when the frame folder has one;
+                                     read_only: the sentence every write is refused with (409) when a
+                                     newer Anora saved the project, else null
     GET /api/levels/{level}/units    every unit at a level, attributes only
     GET /api/levels/{level}/geometry GeoJSON for the map: build/frame/display/level_<n>.geojson when it
                                      exists and is not older than units.parquet (written by
@@ -111,6 +113,8 @@ from fastapi.staticfiles import StaticFiles
 
 from anora import graph
 from anora import project as anora_project
+from anora.applog import LogErrors
+from anora.applog import start as start_log
 from anora.frame.checks import read_checks, run_checks
 from anora.frame.display import (  # noqa: F401 - re-exported for callers and tests
     COORD_DECIMALS,
@@ -137,6 +141,7 @@ from anora.server.formula_routes import add_formula_routes
 from anora.server.ingest_routes import add_ingest_routes, project_or_404
 from anora.server.paper_routes import add_paper_routes
 from anora.server.plan_routes import add_plan_routes, spec_keys
+from anora.server.port import bind_port
 from anora.server.review_routes import add_review_routes
 from anora.server.rounds_routes import add_rounds_routes
 
@@ -406,6 +411,7 @@ class HostGuard:
 
 MAX_BODY_BYTES = 200 * 1024 * 1024
 READ_METHODS = ("GET", "HEAD")
+READ_POSTS = ("/api/conjectures/check", "/api/formula/check", "/api/formula/preview")   # compute, write nothing
 
 
 class WriteGuard:
@@ -413,10 +419,11 @@ class WriteGuard:
     the module's docstring): 403 for a foreign Origin or no X-Anora: 1, 411 for a body without a
     length, 413 for one over `max_body` bytes."""
 
-    def __init__(self, app, max_body: int = MAX_BODY_BYTES):
-        """Wrap the ASGI app, refusing a body over max_body bytes."""
+    def __init__(self, app, max_body: int = MAX_BODY_BYTES, read_only: str | None = None):
+        """Wrap the ASGI app, refusing a body over max_body bytes, and every write with read_only when it is set."""
         self.app = app
         self.max_body = max_body
+        self.read_only = read_only          # a project saved by a newer Anora (PLAN_1_0 A15)
 
     def refusal(self, scope) -> tuple[int, str] | None:
         """(status, message) when the request is refused, else None."""
@@ -429,6 +436,8 @@ class WriteGuard:
         if h.get("x-anora") != "1":
             return 403, "refused: a change needs the header X-Anora: 1"
         length = h.get("content-length")
+        if self.read_only and scope.get("path") not in READ_POSTS:
+            return 409, self.read_only
         if length is None:       # chunked bodies are refused (no size to check); no body at all is fine
             return (411, "refused: a body must state its Content-Length") if "transfer-encoding" in h else None
         if not length.isdigit():
@@ -839,8 +848,9 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     app = FastAPI(title="Anora", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     # No gzip: the server is on 127.0.0.1, where compressing India's taluks (3.4 MB) took 0.17 s a
     # response against 0.003 s to send them as they are (measured with curl, 30 November 2026).
+    app.add_middleware(LogErrors)          # a failing route is written to the log file (anora.applog)
     app.add_middleware(CacheControl)
-    app.add_middleware(WriteGuard, max_body=max_body)
+    app.add_middleware(WriteGuard, max_body=max_body, read_only=proj.read_only if proj is not None else None)
     app.add_middleware(HostGuard)          # added last, so it runs first
 
     def need_level(level: int) -> None:
@@ -879,6 +889,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
             if np.isfinite(bounds).all() else None,
             "study_area": study_area,
             "boundaries": boundaries,
+            "read_only": proj.read_only if proj is not None else None,
         }
 
     @app.get("/api/project")
@@ -987,9 +998,13 @@ def serve(path, host: str = "127.0.0.1", port: int = DEFAULT_PORT, open_browser:
 
     if host not in ALLOWED_HOSTS:
         raise ValueError(f"the server binds 127.0.0.1 only; got host {host!r}")
+    start_log(path)                 # the versions, then warnings and errors, in the log file (PLAN_1_0 A8)
     app = create_app(Path(path), web_dist)
-    url = f"http://127.0.0.1:{port}/"
-    if open_browser:     # a second's delay, so uvicorn is listening before the browser asks
-        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    print(f"Anora: serving {Path(path)} at {url} (Ctrl+C stops it)", flush=True)
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    sock = bind_port(port)          # bound and listening before the ready line (PLAN_1_0 A5)
+    got = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{got}/"
+    moved = f"; port {port} is in use" if got != port else ""
+    print(f"Anora: serving {Path(path)} at {url} (Ctrl+C stops it){moved}", flush=True)
+    if open_browser:     # the socket is listening: the browser's request waits in its queue
+        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+    uvicorn.Server(uvicorn.Config(app, log_level="warning")).run(sockets=[sock])

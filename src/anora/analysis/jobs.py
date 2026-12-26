@@ -12,6 +12,8 @@ caller gets its own copy; the copy shares the column lists, which nothing writes
 from __future__ import annotations
 
 import json
+import platform
+import re
 import sys
 import tempfile
 import threading
@@ -25,9 +27,10 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from anora import applog
 from anora.analysis.context import load_layers, project_context
 from anora.analysis.flags import flags
-from anora.analysis.log import _plain, data_id
+from anora.analysis.log import _plain, append_event, data_id
 from anora.codegen import runlocal
 from anora.codegen.runlocal import RunError
 from anora.external import find_rscript, find_stata
@@ -77,6 +80,7 @@ class Jobs:
                 res = fn(*args)
             except Exception as e:  # noqa: BLE001 - whatever stops a job is its answer to the page
                 traceback.print_exc(file=sys.stderr)
+                applog.job_error(kind, e)
                 self._set(job_id, state="failed", error=str(e) or type(e).__name__, finished=time.time())
             else:
                 self._set(job_id, state="done", result=res, finished=time.time())
@@ -261,6 +265,55 @@ def program(lang: str) -> str | None:
     return None if p is None else str(p)
 
 
+PROGRAM_NAME = {"stata": "Stata", "r": "R", "python": "Python"}
+_EDITION = re.compile(r"stata[-_]?(mp|se|be|ic)", re.IGNORECASE)      # stata-mp, StataSE-64.exe
+_STATA_FOLDER = re.compile(r"Stata(?:Now)?(\d{2})", re.IGNORECASE)   # C:/Program Files/StataNow19
+
+
+def program_info(lang: str, exe=None, printed: dict | None = None) -> dict | None:
+    """What ran a test's code, without where it is installed: {"name", "version", "edition"} (PLAN_1_0 F10).
+    Stata's version and edition come from what its run printed (runlocal.stata_banner), else the install folder's
+    name and the executable's; R's from `Rscript --version`; Python's is this interpreter's. None when not found."""
+    if lang == "python":
+        return {"name": "Python", "version": platform.python_version(), "edition": None}
+    if exe is None:
+        return None
+    printed = printed or {}
+    if lang == "r":
+        return {"name": "R", "version": runlocal.r_version(str(exe)), "edition": None}
+    folder = next((m.group(1) for part in Path(exe).parts if (m := _STATA_FOLDER.fullmatch(part))), None)
+    ed = _EDITION.search(Path(exe).name)
+    return {"name": "Stata", "version": printed.get("version") or folder,
+            "edition": printed.get("edition") or (ed.group(1).upper() if ed else None)}
+
+
+def portable(text, *folders):
+    """text with the run's own folders, this Python's prefix, the temporary folder and the home folder written as
+    <run folder>, <python>, <tmp> and ~, so a run file names no path of this machine (PLAN_1_0 F10)."""
+    if not isinstance(text, str) or not text:
+        return text
+    marks = {str(Path.home()): "~", tempfile.gettempdir(): "<tmp>", sys.prefix: "<python>"}
+    for f in folders:
+        marks.update({str(Path(f)): "<run folder>", str(Path(f).resolve()): "<run folder>"})
+    for k in sorted((k for k in marks if len(k) > 1), key=len, reverse=True):  # the most specific first
+        text = text.replace(k, marks[k])
+    return text
+
+
+def without_paths(run: dict) -> dict:
+    """A saved run as the package carries it: a run file an older Anora wrote names the program by its path, which
+    becomes its name (the version unknown); paths in its error and output are written portably."""
+    out = dict(run)
+    if not isinstance(out.get("program"), dict) and out.get("program") is not None:
+        exe = str(out["program"])
+        out["program"] = program_info(out.get("lang", ""), exe) if out.get("lang") == "stata" else {
+            "name": PROGRAM_NAME.get(out.get("lang"), out.get("lang")), "version": None, "edition": None}
+    for k in ("error", "log_tail"):
+        if k in out:
+            out[k] = portable(out[k])
+    return out
+
+
 def run_local(project_dir, ctx: Context, entry: dict, lang: str, timeout: float = TIMEOUT) -> dict:
     """Run the entry's generated code in Stata, R or Python, compare what it prints with the entry
     (runlocal.compare, relative 1e-6), save the result as analyses/runs/<id>_<lang>.json and return it.
@@ -271,7 +324,8 @@ def run_local(project_dir, ctx: Context, entry: dict, lang: str, timeout: float 
     if s.get("composite"):  # the generated code reads the composite column, so ctx must hold it
         ensure_composite(ctx, s["composite"], s["unit"])
     fn = {"stata": runlocal.run_stata, "r": runlocal.run_r, "python": runlocal.run_python}[lang]
-    out: dict = {"id": entry["id"], "lang": lang, "program": program(lang),
+    exe = program(lang)
+    out: dict = {"id": entry["id"], "lang": lang, "program": program_info(lang, exe),
                  "ran": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
                  "tolerance": runlocal.REL}
     t0 = time.perf_counter()
@@ -280,9 +334,11 @@ def run_local(project_dir, ctx: Context, entry: dict, lang: str, timeout: float 
         try:
             got = fn(entry, ctx, tmp, timeout=timeout)
         except RunError as e:
-            out.update(ok=False, error=str(e).splitlines()[0], log_tail=e.log_tail,
+            out.update(ok=False, error=portable(str(e).splitlines()[0], tmp), log_tail=portable(e.log_tail, tmp),
                        seconds=round(time.perf_counter() - t0, 1))
         else:
+            if lang == "stata" and got.get("program"):
+                out["program"] = program_info(lang, exe, got["program"])
             cmp = runlocal.compare(entry, got)
             _, want = runlocal.want(entry)
             labels = _labels(ctx, entry)
@@ -293,8 +349,12 @@ def run_local(project_dir, ctx: Context, entry: dict, lang: str, timeout: float 
                              "rel_b": None if gb is None else runlocal.rel(gb, wb),
                              "rel_se": None if gse is None else runlocal.rel(gse, wse)})
             out.update(ok=cmp["ok"], worst=cmp["worst"], problems=cmp["problems"], n=got["n"], want_n=entry["n"],
-                       terms=rows, log_tail=got["log_tail"], seconds=round(got["seconds"], 1))
+                       terms=rows, log_tail=portable(got["log_tail"], tmp), seconds=round(got["seconds"], 1))
     path = Path(project_dir) / RUNS / f"{entry['id']}_{lang}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(_plain(out), ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    # Each rerun is chained (PLAN_1_0 F10): which test, in what, and whether it agreed.
+    append_event(project_dir, {"event": "rerun", "of": entry["id"], "lang": lang,
+                               "version": (out["program"] or {}).get("version"), "ok": out["ok"],
+                               "worst": out.get("worst")})
     return out
