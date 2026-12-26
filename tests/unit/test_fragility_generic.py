@@ -77,3 +77,22 @@ def test_viewer_rule_without_lahore_drops_nothing(project):
     ctx.tables["province"] = ctx.tables[sp.TOP_KEY]
     ctx.tables["district"] = ctx.tables[sp.FINE_KEY]
     assert _frag(ctx)["lahore"] is None
+
+
+def test_no_cooks_d_at_leverage_one(project):
+    """Rauf's ruling of 26 December 2026 (decision 17): a unit at leverage 1 - 1e-9 or above (alone in a
+    fixed-effect group, say) is given no Cook's D, as Stata's cooksd; the most influential unit is the
+    largest D among the rest. Its leverage is still reported."""
+    from anora.stats.design import cj_data
+    from anora.stats.models import fit_ols
+
+    ctx = project_context_for(project[0])
+    d = cj_data(ctx, sp.spec(), sp.FINE_KEY)
+    for alone in range(3):                              # a dummy for one unit: that unit's h is 1 up to rounding
+        dd = {**d, "X": [*d["X"], np.eye(d["n"])[alone]], "k": d["k"] + 1}
+        F = fit_ols(dd["X"], dd["y"], dd["n"])
+        f = fragility(ctx, sp.FINE_KEY, dd, F, False, False)
+        name = ctx.tables[sp.FINE_KEY].names[int(dd["idx"][alone])]
+        assert f["lev"]["name"] == name and f["lev"]["h"] == pytest.approx(1, abs=1e-9)
+        assert f["top"]["name"] != name and np.isfinite(f["top"]["D"]) and f["top"]["D"] < 1
+        assert f["top"]["fit"]["n"] == dd["n"] - 1

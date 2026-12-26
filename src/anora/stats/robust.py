@@ -25,6 +25,7 @@ from anora.stats.rng import mulberry32
 
 MAX_PASSES = 16  # the most neighbour-smoothing passes the placebo tries (the viewer's cap)
 BWS = [25, 50, 100, 150, 250, 400, 600]  # Gaussian-kernel bandwidths in km, the viewer's grid
+LEV1 = 1 - 1e-9  # leverage at which a unit is fitted exactly and given no Cook's D (decision 17)
 
 
 def _f64(c) -> np.ndarray:
@@ -143,7 +144,7 @@ def _share_drop(ctx: Context, u: str, d: dict, spec: dict | None, idx: list[int]
 def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spec: dict | None = None):
     """The largest leverage, the most influential unit (Cook's distance; for Poisson the one-step
     approximation from the weighted hat matrix) refitted away, `ctx.lahore` refitted away, and each
-    province in turn. None at province level.
+    province in turn. None at province level. A unit at leverage LEV1 or above has no Cook's D (PARITY.md).
 
     With ctx.fragility_rule == "share" the Lahore row (key "lahore") is replaced by "drop": the unit
     one level up holding the largest share of x1 (spec["x"][0]) or ctx.fragility_unit, refitted away.
@@ -208,8 +209,10 @@ def fragility(ctx: Context, u: str, d: dict, F: dict, pois: bool, cls: bool, spe
     hmax, ih, dmax, id_ = -1.0, -1, -1.0, -1
     for i in range(n):
         hi = hl[i]
-        # Cook's D = e_i^2 h_i / (k s^2 (1 - h_i)^2); a unit with h_i = 1 is fitted exactly, D infinite.
-        D = _div(e2l[i] * hi, k * sc * (1 - hi) ** 2) if hi < 1 else math.inf
+        # Cook's D = e_i^2 h_i / (k s^2 (1 - h_i)^2). A unit at leverage 1 (alone in a fixed-effect group)
+        # is fitted exactly: its D would be rounding over rounding, so it has none, as Stata's cooksd
+        # (Rauf's ruling of 26 December 2026, decision 17).
+        D = _div(e2l[i] * hi, k * sc * (1 - hi) ** 2) if hi < LEV1 else -math.inf
         if hi > hmax:
             hmax, ih = hi, i
         if D > dmax:

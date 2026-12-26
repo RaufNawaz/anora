@@ -75,6 +75,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
+- `PARITY.md`: every change to a golden or a tolerance, with its ruling; `tools/goldens/k1_leverage1.cjs` re-records
+  the leverage-1 rows (decision 17).
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 
