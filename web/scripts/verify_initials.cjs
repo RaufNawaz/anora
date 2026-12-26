@@ -73,5 +73,7 @@ async function fill(page) {
   await page.screenshot({ path: `${shots}/initials-settings.png` });
   ok(errors.length === 0, `no page error ${errors.join("; ")}`);
   console.log(out.join("\n"));
+  const failed = out.filter((l) => l.startsWith("FAIL")).length;
+  console.log(failed ? `${failed} failed` : "all passed");       // the line tools/ci/browser_checks.sh reports
   await browser.close();
 })().catch((e) => { console.log(out.join("\n")); console.error(e); process.exit(1); });

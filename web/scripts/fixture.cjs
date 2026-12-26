@@ -18,7 +18,11 @@
 //     phone after the outcome is blinded;
 //   lines: three made-up lines across the districts; old: the boundary-years check's old units, the ids it keeps (a
 //     regular expression), the two it merges and the merged unit's code and name, the old-values CSV with its
-//     misspelt key and the name it means, and how many units the bridged column lands on.
+//     misspelt key and the name it means, and how many units the bridged column lands on;
+//   parents: verify_parent_map.cjs's dataset ({ key, file, column }), whose parent column spells the coarser
+//     level's names as the frame does not: each offer it makes ({ parent, unit, name, turns }: the parent value, the
+//     unit and name it maps to, the keys it turns exact), its fuzzy key, and an orphan ({ parent, key }) whose parent
+//     is in no unit of the frame.
 //
 // As a program it prepares a copy for the scripts that expect the two made-up datasets already imported
 // (verify_explore.cjs, verify_review.cjs, verify_rounds.cjs), with the fixture's verdicts, and the fixture's extra ones:
@@ -32,6 +36,7 @@ const at = (rel) => path.resolve(path.dirname(FILE), rel);
 for (const d of [fx.values, fx.outcome, ...fx.extra]) d.file = at(d.file);
 fx.map_values = at(fx.map_values);
 if (fx.few) fx.few.file = at(fx.few.file);
+if (fx.parents) fx.parents.file = at(fx.parents.file);
 fx.lines = at(fx.lines);
 fx.old.values = at(fx.old.values);
 fx.path = FILE;

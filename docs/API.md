@@ -73,7 +73,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.by_group(x, group, unit=)` | one variable summarised within each province or district (n, mean, sd, quartiles; Stata's tabstat, by()); refused for a blinded variable | nothing |
 | `.inequality(x, weight=, group=, unit=)` | how unequal one variable (0 or above) is across the units: Gini, Theil T, Theil L (mean log deviation, none with a 0) and CV with the Lorenz curve, each unit weighted by weight (say population) when given, and with a grouping both Theil indices split exactly within and between the groups (Stata's ineqdec0, R's ineq; a weight of 0 leaves the unit out); refused for a blinded variable or weight | nothing |
 | `.describe(keys, unit=)` | each variable's n, missing, mean, sd, min, quartiles and max (Stata's summarize), and how the gaps fall together: the units with every variable and the 10 commonest sets missing together (misstable patterns); refused for a blinded outcome | nothing |
-| `.rows(unit=, dataset=, sort=, desc=False, q="", offset=0, limit=100)` | a page of the joined table at a unit, as the Data sheet's Browse shows it: one row per unit (id, name, values), one column per variable there (or one dataset's), sorted by a column, `"name"` or `"id"` with missing values last, filtered by part of a name or id, at most 500 rows; a blinded column's values are None and sorting by it is refused | nothing |
+| `.rows(unit=, dataset=, sort=, desc=False, q="", offset=0, limit=100)` | a page of the joined table at a unit, as the Data sheet's Browse shows it: one row per unit (id, name, values), one column per variable there but a retired dataset's (or one dataset's), sorted by a column, `"name"` or `"id"` with missing values last, filtered by part of a name or id, at most 500 rows; a blinded column's values are None and sorting by it is refused | nothing |
 | `.power(x, controls=(), unit=, fe=, alpha=0.05, power=0.8)` | the smallest association each explanatory variable of a planned OLS test could detect, in SD per SD; reads no outcome; optimistic for neighbouring units | nothing |
 | `.correlations(keys, unit=, method="pearson" or "spearman")` | Pearson's r or Spearman's rho of every pair of 2 to 30 variables, with each pair's count; no p-value; refused for a blinded outcome | nothing |
 | `.correlogram(x, unit=, perms=, seed=)` | Moran's I of one variable in each distance band up to each Conley cutoff, with a permutation p, and each band's semivariance (gstat's variogram) beside the variance; shows how far the dependence reaches; refused for a blinded variable | nothing |
@@ -81,7 +81,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.hide(id, hidden=True)` | hide a test or show it again (an appended event; still counted) | analyses/log.jsonl |
 | `.log()`, `.bh()`, `.flags(id)` (an id is "author-n", "initials-n" once `anora config initials` is set, or a number in a log from before v2) | the log, Benjamini-Hochberg over it, a test's warnings | nothing |
 | `.code(id, lang)`, `.run_local(id, lang)` | the generated Stata, R or Python; `anora run` | analyses/runs/ (run_local) |
-| `.curve(id, x=0, c=, u=, tf=, fe=)` | the specification curve | analyses/curves/ |
+| `.curve(id, x=0, c=, u=, tf=, fe=, show_p=False)` | the specification curve | analyses/curves/ |
 | `.every_unit(id)` | the test at every unit, each logged as a re-run | analyses/log.jsonl |
 | `.lm(id)` | LM tests for a spatial lag or error after an OLS test, Koley and Bera's LM tests for the neighbours' averages of its variables (WX, robust WX, robust lag given WX, the joint Spatial Durbin and SLX-error tests, as spreg's LMtests), and Moran's I of its residuals with the exact p (as spdep's lm.morantest.exact; up to 3,000 units) | nothing |
 | `.diagnostics(id)` | VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET of an OLS test, and the normal Q-Q points of its standardised residuals | nothing |
@@ -125,6 +125,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 
 Every per-test check above (`curve`, `every_unit`, `lm`, `diagnostics`, `predictions`, `compare` and the rest) is refused while the plan blinds a variable of the test, as the page's are; `compare` also when it blinds one of the other test's, and `iv` one of the instruments named.
 `layer`, `test`, `code` and `run_local` refuse a blinded variable too (a composite while anything is blinded), so a script and `anora run` are refused as the page is.
+Every per-test check from `lm` to `joint` (and so `anora check`) withholds its p-values (None, with `p_rule` saying why and holding them) when the test's fit has fewer than 10 residual degrees of freedom, n - k or G - 1 when clustered, as the page's do (decision 2); `curve` withholds a clustered specification's p when its G - 1 is below 10. `show_p=True` (`anora check --show-p`) shows them anyway; the saved curve keeps them withheld.
 
 `test` with keywords fills in the page's blank form (OLS, HC1, contiguity weights, 2,000
 permutations, 999 for Moran's I, seed 20261030, the finest unit that is not hexagons). Each variable

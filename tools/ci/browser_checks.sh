@@ -10,19 +10,21 @@
 # naming every script that failed (or whose server did not start), else 0.
 #
 # How each copy is prepared, from the scripts' headers:
-#   bare (nothing imported): the eight that import their own datasets: verify_care, verify_conjecture, verify_data,
-#     verify_extras, verify_maps, verify_paper_lines_crosswalk, verify_plan, verify_plate;
+#   bare (nothing imported): the ten that import their own datasets: verify_care, verify_conjecture (with a
+#     throwaway settings folder, so it meets the initials prompt and answers VERIFY_INITIALS, default zq), verify_data,
+#     verify_extras, verify_maps, verify_paper_lines_crosswalk, verify_plan, verify_plate, verify_p_rule (the
+#     fixture's few units) and verify_parent_map (the fixture's parents file);
 #   the fixture's datasets imported first (`node web/scripts/fixture.cjs <url>`): verify.cjs and verify_a11y (so the
 #     toolbar's Data picker and the datasets' pages are on what they measure and scan; axe_baseline.json was recorded
 #     on a project with datasets), verify_explore, verify_rounds, verify_review (whose copy is also a git
 #     repository with one commit), verify_workbench (with tools/ci/fake_ai.py on AUX_PORT and a throwaway settings
-#     folder) and verify_hosts (the server's four proxy variables pointing at tools/ci/record_proxy.py on AUX_PORT,
-#     and its R the stand-in tools/ci/fake_rscript.py, its packages absent until the check says yes);
+#     folder), verify_hosts (the server's four proxy variables pointing at tools/ci/record_proxy.py on AUX_PORT,
+#     and its R the stand-in tools/ci/fake_rscript.py, its packages absent until the check says yes) and
+#     verify_remove (given the copy's folder, whose files it compares);
 #   no project at all: verify_start, against `anora start` on PORT (its projects on PORT + 1) with a throwaway settings
 #     folder and an empty work folder, where it writes the sample and two studies from the sample's own boundaries.
-# Not here: verify_p_rule.cjs, verify_parent_map.cjs and verify_remove.cjs, which need the five-district demo project
-# of the unit tests (its nt_survey dataset and its test claude-1), not Testland; they run on a copy of that project by
-# hand. verify_initials.cjs runs on `anora demo`'s sample with a throwaway settings folder, by hand.
+# verify_initials.cjs runs on `anora demo`'s sample (written in place of the copy, offline) with a throwaway settings
+# folder whose user.json does not exist yet, as its header asks.
 #
 # Environment: VERIFY_FIXTURE (default web/scripts/fixtures/testland.json), ANORA and PYTHON (default .venv/bin/anora
 # and .venv/bin/python, which `uv sync --locked` makes), PORT and AUX_PORT (default 8850, above the ports `anora open`
@@ -32,7 +34,8 @@ set -u
 
 CHECKS="verify.cjs verify_a11y.cjs verify_hosts.cjs verify_workbench.cjs verify_explore.cjs verify_review.cjs
 verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify_maps.cjs
-verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs"
+verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
+verify_parent_map.cjs verify_remove.cjs verify_initials.cjs"
 
 if [ $# -lt 2 ]; then
   sed -n '4,6p' "$0" >&2
@@ -123,6 +126,16 @@ for s in $SCRIPTS; do
       serve=(start)
       probe=api/start
       args=("$URL" "$dir/work" "$dir/shots") ;;
+    verify_remove.cjs) args+=("$copy") ;;
+    verify_initials.cjs)
+      mkdir -p "$dir/settings"
+      rm -rf "$copy"
+      env=(ANORA_SETTINGS_DIR="$dir/settings")
+      env "${env[@]}" "$ANORA" demo "$copy" > "$dir/demo.log" 2>&1 || echo "anora demo failed: see $dir/demo.log" >&2 ;;
+    verify_conjecture.cjs)
+      mkdir -p "$dir/settings"
+      env=(ANORA_SETTINGS_DIR="$dir/settings")
+      export VERIFY_INITIALS=${VERIFY_INITIALS:-zq} ;;
   esac
   ok=1
   if ! start "$copy" "$dir/server.log" "${env[@]}"; then
@@ -130,7 +143,7 @@ for s in $SCRIPTS; do
     line="the server did not start"
   else
     case $s in
-      verify.cjs | verify_a11y.cjs | verify_explore.cjs | verify_rounds.cjs | verify_review.cjs | verify_workbench.cjs | verify_hosts.cjs)
+      verify.cjs | verify_a11y.cjs | verify_explore.cjs | verify_rounds.cjs | verify_review.cjs | verify_workbench.cjs | verify_hosts.cjs | verify_remove.cjs)
         node web/scripts/fixture.cjs "$URL" || { ok=0; line="fixture.cjs could not import the fixture's datasets"; } ;;
     esac
     if [ $ok = 1 ]; then
@@ -143,6 +156,7 @@ for s in $SCRIPTS; do
   fi
   stop
   unset VERIFY_FAKE_AI VERIFY_FAKE_R
+  [ "$s" = verify_conjecture.cjs ] && unset VERIFY_INITIALS
   echo "::endgroup::"
   [ $ok = 1 ] || failed="$failed $s"
   summary="$summary$s: $line"$'\n'

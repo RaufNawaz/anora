@@ -28,5 +28,17 @@
     "misspelt": "Garrow Valey",
     "meant": "Garrow Valley",
     "units": 5
+  },
+  "parents": {
+    "key": "testland_survey",
+    "file": "testland/parent_survey.csv",
+    "column": "province",
+    "offers": [
+      { "parent": "Fell", "unit": "P2", "name": "Eastfell", "turns": ["Ashgrove"] },
+      { "parent": "Marsh", "unit": "P1", "name": "Saltmarsh", "turns": ["MARROW BAY", "Nettlecombe"] },
+      { "parent": "Moor", "unit": "P0", "name": "Highmoor", "turns": ["Alder Cross"] }
+    ],
+    "fuzzy": "Fallowfeld",
+    "orphan": { "parent": "North", "key": "Nowhere Hills" }
   }
 }

@@ -539,11 +539,12 @@ class Project:
         from anora.analysis import browse
         from anora.analysis import explore as ex
         from anora.analysis import prereg as pr
+        from anora.ingest.remove import retired
         ctx, codebook = self._cache().get()
         try:
             return browse.rows(ctx, unit or next((u for u in ctx.units if u != "hex"), ctx.units[0]), dataset=dataset,
                                blinded=frozenset(pr.state(self.folder)["blinded"]), codebook=codebook, sort=sort,
-                               desc=desc, q=q, offset=offset, limit=limit)
+                               desc=desc, q=q, offset=offset, limit=limit, retired=frozenset(retired(self.folder)))
         except ex.ExploreError as e:
             raise Refused(str(e)) from None
 
@@ -999,10 +1000,11 @@ class Project:
         e, ctx = self._open(id_)
         return more.every_unit(self.folder, ctx, e)
 
-    def curve(self, id_: int | str, x: int = 0, **choices: bool) -> dict:
+    def curve(self, id_: int | str, x: int = 0, show_p: bool = False, **choices: bool) -> dict:
         """The specification curve of the test's explanatory variable x (an index), saved as
         analyses/curves/<id>.json; exploratory, nothing is logged. choices: c, u, tf, fe (True or
-        False), defaulting to the page's first ticks."""
+        False), defaulting to the page's first ticks. A clustered specification's p is withheld when its G - 1
+        is below 10 (more.curve's p rule, decision 2); show_p=True shows it anyway."""
         from anora.analysis import more
         e, ctx = self._open(id_)
         dims = more.default_dims(e)
@@ -1013,9 +1015,7 @@ class Project:
         # bool is an int to isinstance; True must not pass as x=1.
         if isinstance(x, bool) or not isinstance(x, int) or not 0 <= x < len(e["spec"]["x"]):
             raise ValueError(f"x must be the index of an explanatory variable, 0 to {len(e['spec']['x']) - 1}")
-        c = more.curve(ctx, e, dims, x)
-        more.save_curve(self.folder, c)
-        return c
+        return more.curve(ctx, e, dims, x, show_p, save_to=self.folder)   # saved withheld, whatever show_p
 
     # ---- the package -------------------------------------------------------------------------------
 
@@ -1024,3 +1024,35 @@ class Project:
         out_dir, new or empty, and out_dir.zip with zip=True. Returns out_dir."""
         _cli(["export", "--project", str(self.folder), str(out_dir), *(["--zip"] if zip else [])])
         return Path(out_dir)
+
+
+# The p rule (decision 2): each on-demand check above withholds its p-values below 10 residual df of the fit it rests
+# on (anora.analysis.more.withhold_p; compare's other test counts too), as the page's checks and the paper's table do;
+# show_p=True is the page's "Show anyway". Wrapped here, so each check's own body stays as the page's route calls it.
+P_RULE = ["lm", "diagnostics", "residual_correlogram", "regimes", "mixed", "dominance", "dispersion", "boxcox",
+          "sensitivity", "avplot", "predictive", "dfbeta", "wildboot", "permutation", "predictions", "gwr",
+          "residual_lisa", "quantile", "compare", "spline", "equivalence", "lincom", "logit", "lag", "tobit",
+          "jackknife", "ppml", "gamma", "huber", "weighted", "hurdle", "zip", "negbin", "iv", "interaction",
+          "joint"]
+
+
+def _p_rule(f, check: str):
+    """Project method f with the p rule of more.<check> applied to its answer, and its show_p escape."""
+    import functools
+
+    @functools.wraps(f)
+    def run(self, id_, *args, show_p: bool = False, **kw):
+        from anora.analysis import more
+        out = f(self, id_, *args, **kw)
+        if show_p:
+            return out
+        other = kw.get("other", args[0] if args else None) if check == "compare_of" else None
+        fits = [self._entry(id_), *([] if other is None else [self._entry(other)])]
+        return more.withhold_p(self._cache().get()[0], out, check, *fits)
+    run.__doc__ = f"{f.__doc__} Its p-values are withheld below 10 residual df of the test's fit; show_p=True shows them."
+    return run
+
+
+for _name in P_RULE:
+    setattr(Project, _name, _p_rule(getattr(Project, _name), "correlogram_of" if _name == "residual_correlogram"
+                                    else f"{_name}_of"))

@@ -75,8 +75,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   the pinned `@fontsource-variable` packages), `web/src/Mark.tsx` (the seven-cell mark; `web/index.html`'s favicon is
   its 16 px form), `.seal` and `.seal-soft` in `app.css` on what is recorded; `web/scripts/sheet.check.ts`
   (`npm run check:sheet`, CI's web job) holds them to it. PLAN_1_0's 0.4 Sheet row stays open: none of its checks
-  passes yet (no test renders every export kind and looks for `--accent`; axe still finds 18 serious, one
-  `label-content-name-mismatch` on each desktop page, light and dark, in `web/scripts/fixtures/axe_baseline.json`; the
+  passes yet (no test renders every export kind and looks for `--accent`; axe finds no serious or critical rule in
+  `web/scripts/fixtures/axe_baseline.json` since the palette button's name holds its visible "Ctrl K"; the
   VoiceOver, NVDA and High Contrast passes and WebKit not run). Also left: the serif in exported figures (`figure.ts` sets Helvetica, the PDF's
   standard font, so a PDF needs no embedded face) and in the methods paragraph (previewed as its Markdown or TeX
   source); the 32 px headline number (no view shows one yet); the log's hash sealed once anchored; `.tag-accent`'s
@@ -108,7 +108,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   The write-type scripts read the project's names from `VERIFY_FIXTURE` (`web/scripts/fixture.cjs`: Pakistan's
   `fixtures/pak-ocha.json` by default, `fixtures/testland.json` for the offline project `fixtures/make_testland.py` builds).
   Testland is CI's project (`tools/ci/make_ci_project.py` builds it with `make_testland.build`), so the write-type
-  checks run on it in CI; F5's `fixtures/sample.json` waits on A4's sample.
+  checks run on it in CI (`verify_p_rule`, `verify_parent_map` and `verify_remove` too, on the fixture's few units,
+  its parents file `fixtures/testland/parent_survey.csv` and its values file); F5's `fixtures/sample.json` waits on A4's sample.
   `verify_workbench.cjs` opens the Code view, the formula box, a note, Browse, Settings and the AI panel, the AI against
   `tools/ci/fake_ai.py` (a stub on 127.0.0.1 in the OpenAI format, reached through the AI's address setting).
   `verify_a11y.cjs` runs axe-core (from `tools/browser`, F2, through `NODE_PATH`) on each rail section and fails on a
@@ -144,8 +145,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - Initials in new ids (decision 4): `src/anora/userconf.py` keeps them in user.json in the settings folder;
   `anora.author.prefix` picks a new id's prefix (`analysis/log.py` `_next_id`); `anora config initials`,
   `server/user_routes.py` (GET/PUT /api/user), `web/src/Initials.tsx` (Settings, and the form's prompt) write them.
-  `web/scripts/verify_initials.cjs` checks the prompt on the sample; A9's named check (`verify_conjecture.cjs` with
-  the prompt) is still owed: it waits on F5, so A9 stays open.
+  `web/scripts/verify_initials.cjs` checks the prompt on the sample (`anora demo`); A9's named check,
+  `verify_conjecture.cjs` with the prompt (VERIFY_INITIALS), passes on Testland now that F5 is done: both run in
+  `tools/ci/browser_checks.sh`, each with a throwaway settings folder (PLAN_1_0 LEFT-5).
 - The wheel (door A): `hatch_build.py` puts the built `web/dist` into a release wheel as `anora/web` (an editable
   install goes without it); `src/anora/server/app.py` serves `anora/web` first (`PACKAGE_WEB_DIST`), then a checkout's
   `web/dist`; `tools/check_wheel.sh` (run by `.github/workflows/wheel.yml`) builds the wheel, installs it with the
@@ -161,8 +163,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `server/ingest_routes.py`, `web/src/ParentMap.tsx` in the match review; `web/scripts/verify_parent_map.cjs`.
 - The p rule for checks (decision 2): `withhold_p` in `src/anora/analysis/more.py` (with `RANK_P`, the checks whose p is
   a rank), applied once in `server/analysis_more.py`'s `refit` and in `paper/checks.py`'s table; `web/src/PRule.tsx`
-  (the note, "Show anyway", `heldAt`) in each Part of `ResultExtras.tsx`; `web/scripts/verify_p_rule.cjs`. Not yet the
-  specification curve (a job, its clustered specifications' p on t(G − 1) shown) or the Python API and CLI.
+  (the note, "Show anyway", `heldAt`) in each Part of `ResultExtras.tsx`; `web/scripts/verify_p_rule.cjs`. The Python
+  API wraps each check with it at the end of `src/anora/api.py` (`P_RULE`, `show_p=True`; `anora check --show-p`), and
+  `more.curve` withholds a clustered specification's p below 10 on G − 1 (`_few_clusters`, `show_p`); the page's curve
+  has no note or "Show anyway" for it yet.
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
 - `PARITY.md`: every change to a golden or a tolerance, with its ruling (committed; each release's parity receipt,

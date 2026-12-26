@@ -124,7 +124,9 @@
                                          optional (the viewer's first ticks): 422 above 1,536 specifications,
                                          else {job, n_specs}; the result (the specifications sorted by their
                                          standardised coefficient) is saved as analyses/curves/<id>.json.
-                                         Exploratory: nothing is logged
+                                         Exploratory: nothing is logged. A clustered specification on fewer
+                                         than 11 clusters has its p null and the result a p_rule; show_p:
+                                         true shows it anyway
     GET  /api/analyses/{id}/curve.csv    the last curve drawn for the test, as the viewer's CSV
     GET  /api/analyses/adjust?method=holm|bonferroni|by
                                          {method, name, m, adjusted: {id: [p per term]}}: Holm, Bonferroni or
@@ -599,6 +601,9 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
                 if not isinstance(body[k], bool):
                     raise HTTPException(422, detail=f"{k} must be true or false")
                 dims[k] = body[k]
+        show_p = body.get("show_p", False)        # the p rule's "Show anyway" (more.curve)
+        if not isinstance(show_p, bool):
+            raise HTTPException(422, detail="show_p must be true or false")
         xi = body.get("x", 0)
         # bool is an int in Python: true must not pass as index 1.
         if isinstance(xi, bool) or not isinstance(xi, int) or not 0 <= xi < len(e["spec"]["x"]):
@@ -612,9 +617,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         def work():
             """Fit every specification of the curve and save the result."""
             c, _ = cache.get()
-            res = more.curve(c, e, dims, xi)
-            more.save_curve(project_dir, res)
-            return res
+            return more.curve(c, e, dims, xi, show_p, save_to=project_dir)   # saved withheld, whatever show_p
 
         return {"job": queue.submit("curve", work), "n_specs": n}
 

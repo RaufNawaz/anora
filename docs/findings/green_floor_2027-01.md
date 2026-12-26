@@ -94,7 +94,9 @@ once and `nightly.yml` three times. Running every script there found two more, b
    read before the plan blinded them.
 
 Not run by `browser_checks.sh`: `verify_p_rule.cjs` and `verify_parent_map.cjs`, which need the five-district demo
-project of the unit tests (its `nt_survey` dataset and test `claude-1`), for which no builder is committed.
+project of the unit tests (its `nt_survey` dataset and test `claude-1`), for which no builder is committed. (Since
+PLAN_1_0 LEFT-4 they and `verify_remove.cjs` run on Testland and are in `CHECKS`: each logs its own test and adds
+its own dataset, the parent mapping's from `fixtures/testland/parent_survey.csv`.)
 `verify_conjecture.cjs`'s R step is a skip with its reason where `/api/tools` finds no Rscript (as the Python tests
 skip R), and still a failure where R is found but cannot run it; CI's runners install no R, so CI skips it.
 

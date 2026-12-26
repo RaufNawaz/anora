@@ -982,6 +982,8 @@ def cmd_check(args) -> int:
     for key in ("w", "pick"):                       # a list even when one value is given
         if key in opts and not isinstance(opts[key], list):
             opts[key] = [opts[key]]
+    if args.show_p:                                 # the p rule's "Show anyway" (decision 2; anora.api.P_RULE)
+        opts["show_p"] = True
     # Through anora.api, so the CLI, a notebook and the page refuse the same tests (blinding, changed data).
     p = open_project(_project(args).folder)
     try:
@@ -1577,6 +1579,7 @@ def build_parser() -> argparse.ArgumentParser:
     ck.add_argument("name", choices=list(CHECKS), metavar="CHECK", help="one of: " + ", ".join(CHECKS))
     ck.add_argument("options", nargs="*", help="name=value options, such as x=0, q=0.25, w=1,-1 or pick=0,1")
     ck.add_argument("--compact", action="store_true", help="one line of JSON")
+    ck.add_argument("--show-p", action="store_true", help="show p-values withheld below 10 residual df of the fit")
     ck.set_defaults(func=cmd_check)
     x = with_project(sub.add_parser("export", help="write a replication package: README, data, code, results"))
     x.add_argument("out_dir", help="the folder to write (new or empty)")
