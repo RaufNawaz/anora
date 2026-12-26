@@ -256,7 +256,7 @@ def _list_providers(country: str, cache: Path) -> None:
         try:
             d = p.describe(country)
         except FetchError as e:
-            say(f"  {provider_label(name)} (--provider {name}): could not be asked: {e}")
+            say(f"  {provider_label(name)} (--provider {name}): could not be asked: {str(e).splitlines()[0]}")
             continue
         for line in _describe_line(name, d):
             say(line)
@@ -1387,6 +1387,7 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--country-name", default=None, help="local only: the country's name")
     n.add_argument("--licence", default=None, help="local only: the files' licence")
     n.add_argument("--publisher", default=None, help="local only: who published the files")
+    n.add_argument("--verbose", action="store_true", help="after a network error, also print what the library said")
     n.set_defaults(func=cmd_new)
 
     f = sub.add_parser("frame", help="build or check the frame")
@@ -1644,6 +1645,8 @@ def main(argv: list[str] | None = None) -> int:
         kind = {ProviderUnavailable: "provider unavailable", FetchError: "download failed",
                 BoundaryValidationError: "invalid boundaries"}.get(type(e), "error")
         print(f"anora: {kind}: {e}", file=sys.stderr, flush=True)
+        if getattr(args, "verbose", False) and getattr(e, "details", ""):   # PLAN_1_0 A6
+            print(f"Details: {e.details}", file=sys.stderr, flush=True)
         return EXIT_ERROR
 
 
