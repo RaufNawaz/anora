@@ -92,6 +92,12 @@ licences for replication; bundling boundary files whose licence forbids redistri
   are listed under "Not offered"; figures name the log in their metadata (`figure.ts`'s `withText`, SVG `<metadata>`,
   PDF Subject; `coefplot.py`'s `<metadata>`), and `FigureSheet.tsx` previews a figure at its true size;
   `web/scripts/verify_paper.cjs` checks them in `tools/ci/browser_checks.sh`.
+- The paper anchors its log (PLAN_1_0 0.4): `src/anora/analysis/anchor.py` ("Commit and record": a git commit of
+  `analyses/log.jsonl` alone, refused in one sentence outside git; the mailto: link; each an appended `anchored`
+  event, which `nextchecks.place` gives the plate's Anchor line), served by `GET`/`POST /api/paper/anchor` in
+  `server/paper_routes.py`; `web/src/ChainBadge.tsx` is the chain badge in the header's `.actions`; the methods
+  paragraph's last sentence (`paper/methods.py`'s `anchor_sentence`) and numbers.tex's `\anoraLogHash`,
+  `\anoraLogLines` and `\anoraVersion` (`paper/numbers.py`'s `log_macros`) name the log; `CITATION.cff` cites Anora.
 - `uv.lock`: every Python package's version, for macOS, Windows and Linux (`uv sync --locked` installs it; after a
   change to `pyproject.toml`, `uv lock` and commit both; docs/SETUP.md step 2).
 - CI: `.github/workflows/ci.yml` (python, web and browser jobs; docs/PLAN_1_0.md "Quality gates");

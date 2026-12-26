@@ -138,12 +138,16 @@ def place(project_dir, id_) -> dict | None:
     """Where test id_ sits in analyses/log.jsonl: {line, lines, hash, last, seal, reruns}, lines counted from 1 (the
     header is line 1); last the log's last hash, the one to anchor; seal the plan seal or amendment in force when it
     was logged ({line, hash, event, ts}, None before any); reruns its rerun events ({lang, version, ok, worst,
-    line}). None when the log has no such test."""
+    line}); anchor the log's latest anchored event ({line, anchor, lines, how, commit, ts}, anora.analysis.anchor;
+    None before any). None when the log has no such test."""
     raw = _raw(Path(project_dir) / LOG)
     key = json.dumps(id_)
-    seal = got = None
+    seal = got = anchor = None
     reruns = []
     for i, o in enumerate(raw, 1):
+        if o.get("type") == "event" and o.get("event") == "anchored":
+            anchor = {"line": i, "anchor": o.get("anchor"), "lines": o.get("lines"), "how": o.get("how"),
+                      "commit": o.get("commit"), "ts": o.get("ts")}
         if o.get("type") == "event" and o.get("event") in SEALS:
             seal = {"line": i, "hash": o.get("hash"), "event": o["event"], "ts": o.get("ts")}
         elif o.get("type", "test") == "test" and json.dumps(o.get("id")) == key and got is None:
@@ -153,7 +157,7 @@ def place(project_dir, id_) -> dict | None:
                            "worst": o.get("worst"), "line": i})
     if got is None:
         return None
-    return {**got, "lines": len(raw), "last": raw[-1].get("hash"), "reruns": reruns}
+    return {**got, "lines": len(raw), "last": raw[-1].get("hash"), "reruns": reruns, "anchor": anchor}
 
 
 def plate(project_dir, ctx, e: dict, *, stale: bool, blinded: set) -> dict:
@@ -161,7 +165,7 @@ def plate(project_dir, ctx, e: dict, *, stale: bool, blinded: set) -> dict:
     run's per-unit values (or why there is none), every rule of the table and the Next checks. blinded: the blinded
     variables the test reads, a composite's parts among them (none of its per-unit values is then summed up)."""
     at = place(project_dir, e["id"]) or {"line": None, "lines": None, "hash": None, "last": None, "seal": None,
-                                         "reruns": []}
+                                         "reruns": [], "anchor": None}
     s = e["spec"]
     ykey = s["y"]["key"]
     outcome, why = None, None

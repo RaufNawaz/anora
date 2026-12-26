@@ -41,6 +41,8 @@ class Paper:
     codebook: dict              # variable key -> its codebook fields
     hashes: dict                # json.dumps(test id) -> its log line's SHA-256 (v2 logs only)
     labels: dict = field(default_factory=lambda: {"labels": {}, "order": [], "omit": []})  # paper/labels.toml
+    lines: int = 0              # the log's lines, its header included (0: no log)
+    last: str | None = None     # the log's last line's SHA-256 (None: no log, or a v1 log without hashes)
 
 
 def load(project_dir, ctx=None, codebook=None) -> Paper:
@@ -52,13 +54,15 @@ def load(project_dir, ctx=None, codebook=None) -> Paper:
             ctx, codebook = jb.ContextCache(p.folder).get()
         except (ValueError, OSError) as e:
             raise PaperError(f"the project's data could not be read: {e}") from e
-    hashes = {json.dumps(o.get("id")): o.get("hash") for o in _raw(p.folder / LOG) if o.get("type") == "test"}
+    raw = _raw(p.folder / LOG)
+    hashes = {json.dumps(o.get("id")): o.get("hash") for o in raw if o.get("type") == "test"}
     from anora.paper import labels  # it reads this module's PaperError
     try:
         lab = labels.read(p.folder)
     except PaperError as e:     # only the regression table reads the labels, so only it is refused (tables.build)
         lab = {**labels.EMPTY, "error": str(e)}
-    return Paper(p, p.folder, log, bh(log), ctx, codebook or {}, hashes, lab)
+    return Paper(p, p.folder, log, bh(log), ctx, codebook or {}, hashes, lab, len(raw),
+                 raw[-1].get("hash") if raw else None)
 
 
 def chosen(pp: Paper, ids=None) -> list[dict]:

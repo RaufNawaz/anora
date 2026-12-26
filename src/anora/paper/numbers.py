@@ -10,7 +10,9 @@ would repeat one already made gets "Again" and a count word, in order, so names 
     per explanatory variable, also   PHead (the headline p), PBh (Benjamini-Hochberg-adjusted)
     per test    N, and RTwo or PseudoRTwo
 
-Each test's macros follow a comment giving its log id and its log line's SHA-256.
+Each test's macros follow a comment giving its log id and its log line's SHA-256. numbers.tex opens with three
+macros of the log itself (PLAN_1_0 0.4), which numbers.csv does not repeat: \anoraLogHash (the log's last line's
+SHA-256), \anoraLogLines (its lines, the header included) and \anoraVersion (the Anora that wrote the file).
 """
 from __future__ import annotations
 
@@ -73,10 +75,20 @@ def rows(pp: c.Paper, ids=None) -> list[dict]:
     return out
 
 
-def to_tex(R: list[dict]) -> str:
-    """numbers.tex: a \\newcommand per row holding the printed text, a comment line before each test."""
+def log_macros(pp: c.Paper) -> list[str]:
+    """\\anoraLogHash, \\anoraLogLines and \\anoraVersion with a comment saying what they hold."""
+    from anora import __version__
+    return ["", "% the analysis log: its last line's SHA-256 and its lines (the header included); the Anora that wrote this",
+            rf"\newcommand{{\anoraLogHash}}{{{pp.last or c.NR}}}", rf"\newcommand{{\anoraLogLines}}{{{pp.lines}}}",
+            rf"\newcommand{{\anoraVersion}}{{{c.tex(__version__)}}}"]
+
+
+def to_tex(R: list[dict], log: list[str] | None = None) -> str:
+    """numbers.tex: the log's macros (log_macros), then a \\newcommand per row holding the printed text, a comment
+    line before each test."""
     L = ["% Anora numbers.tex: every reported number of the chosen tests, from analyses/log.jsonl, as the tables",
-         "% print them (numbers.csv holds each in full). Use the macros in running text, not inside $...$."]
+         "% print them (numbers.csv holds each in full). Use the macros in running text, not inside $...$.",
+         *(log or [])]
     last = object()   # a sentinel no test id equals, so the first row starts a block
     for r in R:
         if r["test"] != last:
@@ -98,4 +110,4 @@ def to_csv(R: list[dict]) -> str:
 def render(pp: c.Paper, fmt: str = "tex", ids=None) -> str:
     """numbers.tex ("tex") or numbers.csv (anything else) for tests `ids` (default: every test shown that ran)."""
     R = rows(pp, ids)
-    return to_tex(R) if fmt == "tex" else to_csv(R)
+    return to_tex(R, log_macros(pp)) if fmt == "tex" else to_csv(R)

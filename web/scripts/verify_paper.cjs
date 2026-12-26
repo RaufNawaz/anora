@@ -19,6 +19,10 @@
 //   the coefficient plot's SVG names both tests' log ids in its <metadata>;
 //   the map's figure sheet previews the figure at its true size and its PNG carries the log's last hash in a tEXt
 //   chunk, its SVG in <metadata>.
+//   the chain badge in the header says the log's lines and "not anchored" (or "anchored" after the first pass);
+//   "Commit and record" commits the log (the copy is a git repository: browser_checks.sh makes it one) and the
+//   badge then reads "anchored", the anchored event's commit the repository's HEAD; the e-mail link is a mailto: to
+//   nobody naming the log's last hash, and opening it appends a "mail" anchor (the navigation itself is stopped).
 // The labels are written back empty at the end of each pass. No console error, no sideways scroll. Exits 1 on any
 // failure.
 const launch = require("./launch.cjs");
@@ -246,8 +250,36 @@ async function runOne(browser, theme) {
     if (!noSide) fail(ctx, "the page scrolls sideways");
     await api("PUT", "/api/paper/labels", { labels: {}, order: [], omit: [] });
 
-    // The map's figure: true size, and the log's last hash in its metadata.
+    // The chain badge: Commit and record, and the e-mail link.
     await page.locator("[data-host=cj] .sheet-head button[aria-label='Close this section']").click().catch(() => {});
+    const badge = page.locator(".actions details.chain-badge");
+    const before = await api("GET", "/api/paper/anchor");
+    const name = await badge.locator("summary").getAttribute("aria-label");
+    if (!name?.includes(`${before.lines} lines`) || !name.includes(before.anchors.length ? "anchored to line" : "not anchored")) fail(ctx, `the chain badge: ${name}`);
+    else ok(`the chain badge: "${name}"`);
+    await badge.locator("summary").click();
+    await badge.locator(".chain-commit").click();
+    await badge.locator(".chain-said").waitFor({ timeout: 30000 });
+    const said = await badge.locator(".chain-said").innerText();
+    const after = await api("GET", "/api/paper/anchor");
+    const ev = after.anchors.at(-1);
+    if (!ev || ev.how !== "git" || ev.anchor !== before.last || ev.lines !== before.lines || !/^Recorded: /.test(said)) fail(ctx, `Commit and record: ${said}; ${JSON.stringify(ev)}`);
+    else ok(`Commit and record: ${said}`);
+    if (!/anchored/.test((await badge.locator("summary").getAttribute("aria-label")) ?? "")) fail(ctx, "the badge does not read anchored");
+    const href = await badge.locator(".chain-mail").getAttribute("href");
+    const q = new URL(href).searchParams;
+    if (!href.startsWith("mailto:?") || !q.get("body")?.includes(after.last)) fail(ctx, `the e-mail link: ${href.slice(0, 200)}`);
+    else ok("the e-mail link is a mailto: to nobody, its body naming the log's last hash");
+    await badge.locator(".chain-mail").evaluate((a) => a.addEventListener("click", (e) => e.preventDefault(), { capture: true }));
+    await badge.locator(".chain-mail").click();
+    await page.waitForFunction(() => /e-mail draft/.test(document.querySelector(".chain-said")?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
+    const mailed = (await api("GET", "/api/paper/anchor")).anchors.at(-1);
+    if (!mailed || mailed.how !== "mail" || mailed.anchor !== after.last) fail(ctx, `the e-mail anchor: ${JSON.stringify(mailed)}`);
+    else ok("opening the e-mail link appended a mail anchor of the log's last hash");
+    await page.screenshot({ path: path.join(outDir, `paper-${ctx}-chain.png`) });
+    await badge.locator("summary").click();
+
+    // The map's figure: true size, and the log's last hash in its metadata.
     const last = (await api("GET", "/api/analyses")).chain?.last;
     await page.locator(`.level-btn:has-text("${FX.unit_label}"), .level-btn:has-text("${FX.unit}")`).first().click().catch(() => {});
     await page.locator(".map-tool", { hasText: "Figure" }).click();

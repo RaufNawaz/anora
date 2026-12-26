@@ -1,4 +1,5 @@
-"""The paper endpoints (anora.paper), for a project only. Only PUT /api/paper/labels writes (paper/labels.toml).
+"""The paper endpoints (anora.paper), for a project only. Only PUT /api/paper/labels (paper/labels.toml) and POST
+/api/paper/anchor (an appended `anchored` event; with "git", a commit of the log) write.
 
     GET /api/paper/table?ids=rauf-1,rauf-2&format=tex|md|docx|csv[&ci=1][&stars=1][&eform=1][&standalone=1]
     GET /api/paper/coefplot?ids=rauf-1,rauf-2&format=svg|csv               estimates with 95% intervals
@@ -12,6 +13,9 @@
     GET /api/paper/labels[?ids=...]           {path, labels, order, omit, terms}: paper/labels.toml (anora.paper.labels)
                                               and, for the tests ids, each term's row ({term, role, name, label, shown})
     PUT /api/paper/labels[?ids=...]           {labels, order, omit}: writes paper/labels.toml; answers as GET
+    GET /api/paper/anchor                     {lines, last, version, git, anchors, mailto} (anora.analysis.anchor.state)
+    POST /api/paper/anchor {how: git|mail}    {event, state}: "Commit and record" (409 with the reason outside git or
+                                              when git refuses) or the mailto: link opened; each an `anchored` event
 
 ids: comma-separated test ids (methods and numbers default to every test shown that ran). The text is
 the body (UTF-8); with download=1 it is an attachment named paper_<what>.<ext>. A .docx is always an
@@ -28,6 +32,7 @@ from fastapi.responses import Response
 
 from anora import paper
 from anora import project as anora_project
+from anora.analysis import anchor
 from anora.analysis.log import parse_id
 
 MEDIA = {"svg": "image/svg+xml; charset=utf-8", "md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "csv": "text/csv; charset=utf-8",
@@ -157,3 +162,24 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
         except anora_project.ProjectError as e:
             raise HTTPException(400, detail=str(e)) from None
         return labels_answer(ids)
+
+    @app.get("/api/paper/anchor")
+    def get_anchor():
+        """The chain badge: the log's lines and last hash, whether the project is in git, every anchor so far."""
+        if not is_project:
+            raise HTTPException(404, detail="the analysis log belongs to a project; this server is serving a frame folder")
+        return anchor.state(root)
+
+    @app.post("/api/paper/anchor")
+    def post_anchor(body: Annotated[Any, Body()]):
+        """Anchor the log's last hash: commit it in git ("git") or record that the mailto: link was opened ("mail")."""
+        if not is_project:
+            raise HTTPException(404, detail="the analysis log belongs to a project; this server is serving a frame folder")
+        how = body.get("how") if isinstance(body, dict) else None
+        if how not in anchor.HOWS:
+            raise HTTPException(422, detail=f"how must be one of {', '.join(anchor.HOWS)}")
+        try:
+            ev = anchor.commit(root) if how == "git" else anchor.mailed(root)
+        except anchor.AnchorError as e:
+            raise HTTPException(409, detail=str(e)) from None
+        return {"event": ev, "state": anchor.state(root)}

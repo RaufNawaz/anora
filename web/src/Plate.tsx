@@ -22,6 +22,8 @@ export interface PlateFacts {
   id: TestId; line: number | null; lines: number | null; hash: string | null; last: string | null; stale: boolean;
   seal: { line: number; hash: string; event: string; ts: string } | null;
   reruns: Rerun[];
+  /** The log's latest anchored event (src/anora/analysis/anchor.py), null before any. */
+  anchor: { line: number; anchor: string; lines: number; how: "git" | "mail"; commit: string | null; ts: string } | null;
   outcome: { n: number; mean: number; var: number | null; binary: boolean; count: boolean } | null;
   outcome_why: string | null; rules: NextRule[]; next: NextRule[];
 }
@@ -168,8 +170,13 @@ export function Plate(props: {
           <div><dt>Rerun</dt><dd>{e.error ? "nothing to rerun" : e.stale ? "the data changed since the run, so its code would differ"
             : <>{f ? LANG_NAMES.map(([lang, name]) => rerunText(f.reruns, lang, name)).join(" · ") : "reading the log…"}{" "}
               <button type="button" className="link" onClick={props.onRuns}>Run</button></>}</dd></div>
-          <div><dt>Anchor</dt><dd>not yet anchored: record the log&rsquo;s last hash{f?.last ? <> <code>{f.last}</code></> : null} outside
-            this machine (a commit, an e-mail, a registry), then check it with <code>anora log verify --anchor HASH</code></dd></div>
+          <div><dt>Anchor</dt><dd>{f?.anchor && f.line && f.anchor.lines >= f.line
+            ? <>anchored: the hash of line {f.anchor.lines}, <code className="seal-soft">{short(f.anchor.anchor, 12)}…</code>, {f.anchor.how === "git"
+              ? <>recorded in commit <code>{(f.anchor.commit ?? "").slice(0, 7)}</code></> : "put in an e-mail draft (whether it was sent is not recorded)"}{" "}
+              on {f.anchor.ts.slice(0, 10)} (log line {f.anchor.line}); check it with <code>anora log verify --anchor HASH</code></>
+            : <>not yet anchored{f?.anchor ? ` (the latest anchor, of line ${f.anchor.lines}, is older than this test)` : ""}: record the log&rsquo;s last
+              hash{f?.last ? <> <code>{f.last}</code></> : null} outside this machine (the header&rsquo;s chain badge: a commit or an e-mail), then check it
+              with <code>anora log verify --anchor HASH</code></>}</dd></div>
           <div><dt>Data</dt><dd>data id <code className="seal-soft">{short(e.dataId, 8)}</code>; {e.stale ? "changed since the run" : "as at the run"}
             {dataKeys(e, v, datasets)}</dd></div>
         </dl>

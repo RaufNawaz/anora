@@ -135,6 +135,7 @@ const SEALED: [string, RegExp, string][] = [
   ["src/Plan.tsx", /className="plan-seal seal"/, "the sealed plan's mark"],
   ["src/Plan.tsx", /className="num seal-soft"\>\{st\.sealed_sha256\}/, "the sealed plan's SHA-256"],
   ["src/ParentMap.tsx", /className="match-by seal-soft"/, "who confirmed a parent mapping"],
+  ["src/ChainBadge.tsx", /className="seal-soft chain-anchor"/, "the log's anchored hash"],
   ["src/conjecture.css", /\.sc-tested \.sc-dot \{ fill: var\(--seal-text\)/, "the specification as tested on its curve"],
 ];
 for (const [f, re, what] of SEALED) if (!re.test(read(f))) fail(`${f}: ${what} carries no seal class`);

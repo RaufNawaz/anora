@@ -8,6 +8,8 @@ the paragraph in Markdown, a comment after the sentence in LaTeX.
                        matches/<key>.tsv (how many keys were matched exactly, confirmed, rejected, unmatched)
     each test          analyses/log.jsonl: estimator, standard errors, Conley cutoffs, the checks it ran
     the family         analyses/log.jsonl: the number of tests and the Benjamini-Hochberg adjustment
+    the anchor         analyses/log.jsonl: Anora's version, the log's line count and its last hash, last of all, so
+                       the published paper records the chain it reports (PLAN_1_0 0.4)
 """
 from __future__ import annotations
 
@@ -153,7 +155,20 @@ def sentences(pp: c.Paper, ids=None) -> list[tuple[str, str]]:
               f"its table); each headline p is also given adjusted by Benjamini-Hochberg across all {pp.bh['m']}. The "
               "headline p is the largest of the p from the test's own standard errors, the Conley p at each cutoff "
               "and the spatial-noise placebo p."), "analyses/log.jsonl"))
+    S.append((anchor_sentence(pp), "analyses/log.jsonl"))
     return S
+
+
+def anchor_sentence(pp: c.Paper) -> str:
+    """The paragraph's last sentence: the version that wrote it, the log's line count and its last hash."""
+    from anora import __version__
+    if not pp.lines:
+        return f"Analysed with Anora {__version__}. The analysis log is empty."
+    if not pp.last:
+        return (f"Analysed with Anora {__version__}. The analysis log has {c.count(pp.lines, 'line')}, written before "
+                "its lines were hash-chained, so it has no hash to anchor.")
+    return (f"Analysed with Anora {__version__}. The analysis log has {c.count(pp.lines, 'line')}; its last hash is "
+            f"{pp.last}; the replication package's results/verify_log.py checks the chain up to it.")
 
 
 def to_md(S: list[tuple[str, str]]) -> str:

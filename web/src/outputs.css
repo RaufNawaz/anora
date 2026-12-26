@@ -190,3 +190,30 @@
 .paper-more > summary { cursor: pointer; }
 .paper-more ul { margin: 6px 0 0; padding-left: 1.2em; }
 .composer code { white-space: nowrap; }
+
+/* --- the chain badge in the header's .actions (ChainBadge.tsx) ---------------------------------- */
+.chain-badge { position: relative; flex: none; }
+.chain-summary { list-style: none; gap: 6px; white-space: nowrap; }
+.chain-summary::-webkit-details-marker { display: none; }
+.chain-anchored { border-color: var(--seal-text); }
+.chain-panel {
+  position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: 360px; padding: 12px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow);
+  color: var(--text); font-size: var(--fs-sm); white-space: normal;
+}
+.chain-panel p { margin: 0 0 8px; }
+.chain-hash { overflow-wrap: anywhere; font-size: var(--fs-xs); }
+.chain-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chain-mail { text-decoration: none; }
+.chain-said { margin: 8px 0 0; }
+.chain-refused { color: var(--text); font-weight: 550; }
+/* Below 1600 px the badge keeps its icon and the line count, its words in its name and the panel. */
+@media (max-width: 1599px) {
+  .chain-text { font-size: var(--fs-xs); }
+}
+@media (max-width: 1279px) {
+  .chain-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .chain-summary { width: var(--control-h); padding: 0; justify-content: center; }
+}
+/* A phone is a reader (decision 12): the badge is on a larger screen. */
+@media (max-width: 719px) { .chain-badge { display: none; } }
