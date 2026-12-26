@@ -73,6 +73,19 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
+- The sample (`anora demo FOLDER`): `src/anora/sample/country.py` draws the made-up country (4 provinces, 48
+  districts, seed `SEED`) and its three datasets into the project's `made_up/`; `src/anora/sample/__init__.py` builds the
+  project from them through the local provider and imports the datasets under `anora.author.fixed("sample")`; the
+  generated study (A4b) is to go in `src/anora/sample/study.py`.
+- The wheel (door A): `hatch_build.py` puts the built `web/dist` into a release wheel as `anora/web` (an editable
+  install goes without it); `src/anora/server/app.py` serves `anora/web` first (`PACKAGE_WEB_DIST`), then a checkout's
+  `web/dist`; `tools/check_wheel.sh` (run by `.github/workflows/wheel.yml`) builds the wheel, installs it with the
+  constraints file, runs `anora demo` and `anora open` and fetches the page. Monaco's TypeScript service is aliased to
+  `web/src/monacoNoTs.ts` in `web/vite.config.ts`, so its 6.96 MB worker is not built.
+- A release: `.github/workflows/release.yml` (by hand; a `v*` tag trigger waits for approval) builds the wheel, the
+  constraints file from `uv.lock` and `SHA256SUMS`, checks them with `tools/check_wheel.sh` and, run on a tag,
+  attaches them to a draft release; `docs/INSTALL.md` is the one page a person follows with those three files. Both
+  are A3's first draft, not A3 done: its check G2 has not been run and A2, A4b, A4c, A8 and A13 are outstanding.
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
 - `PARITY.md`: every change to a golden or a tolerance, with its ruling (committed, or moved into G1's receipt: for

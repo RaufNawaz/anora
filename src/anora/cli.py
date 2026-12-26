@@ -3,6 +3,8 @@
     anora new <folder> --country ISO3 [--provider gadm|ocha|local] [--h3 N] [--cap N]
               [--level0 ID [ID ...]] [--study-area-note TEXT]
               [--level path:id_column:name_column[:parent_column]] ...   (local only, coarsest first)
+    anora demo <folder>                   the sample, offline: a made-up country of 4 provinces and 48
+                                          districts and its datasets (anora.sample), in a new or empty folder
     anora frame build [--project DIR]     fetch what is missing, build the frame and the map's display
                                           geometry, run the checks
     anora frame check [--project DIR]     run the checks on the frame already built
@@ -1349,6 +1351,14 @@ def cmd_open(args) -> int:
     return EXIT_OK
 
 
+def cmd_demo(args) -> int:
+    """`anora demo`: write the sample into a new or empty folder (anora.sample), with no network."""
+    from anora import sample
+    sample.build(Path(args.folder), say=say)
+    say(f"Next: anora open --project {args.folder}")
+    return EXIT_OK
+
+
 # --------------------------------------------------------------------------- main
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1385,6 +1395,9 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--publisher", default=None, help="local only: who published the files")
     n.set_defaults(func=cmd_new)
 
+    dm = sub.add_parser("demo", help="write the sample (a made-up country and its datasets) into a new folder")
+    dm.add_argument("folder", help="the folder to write the sample into (new or empty)")
+    dm.set_defaults(func=cmd_demo)
     f = sub.add_parser("frame", help="build or check the frame")
     fsub = f.add_subparsers(dest="frame_command", required=True, metavar="action")
     with_project(fsub.add_parser("build", help="build the frame, run the checks")).set_defaults(func=cmd_frame_build)

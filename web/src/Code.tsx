@@ -10,12 +10,12 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, FilePlus, GitMerge, NotebookPen, Pencil, Play, Save, Sigma, Trash2, X } from "lucide-react";
 import * as monaco from "monaco-editor";
-// Vite builds each worker as its own file (the ?worker import); Monaco asks for one by its label.
+// Vite builds each worker as its own file (the ?worker import); Monaco asks for one by its label. TypeScript's
+// worker (6.96 MB) is left out: the project's code is Stata, R and Python, and a .js or .ts file gets the editor's.
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import CssWorker from "monaco-editor/language/css/css.worker?worker";
 import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
-import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import { codeApi, pollRun, type CodeEntry, type CodeFile, type CodeLanguage, type CodeRun, type CodeState, type MainDiff, type NewVariable } from "./codeApi";
 import { capitalise, count, plural } from "./format";
 import { FormulaBox } from "./Formula";
@@ -28,7 +28,7 @@ globalThis.MonacoEnvironment = {
   getWorker: (_id: string, label: string) => (label === "json" ? new JsonWorker()
     : label === "css" || label === "scss" || label === "less" ? new CssWorker()
       : label === "html" || label === "handlebars" || label === "razor" ? new HtmlWorker()
-        : label === "typescript" || label === "javascript" ? new TsWorker() : new EditorWorker()),
+        : new EditorWorker()),
 };
 registerStata(monaco);
 

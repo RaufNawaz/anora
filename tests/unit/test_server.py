@@ -262,6 +262,24 @@ def test_not_built_page(client):
     assert "npm run build" in r.text
 
 
+def test_not_built_page_speaks_to_an_installed_user_too(client):
+    assert "install it again from the release's" in client.get("/").text
+
+
+def test_the_map_inside_the_package_comes_before_the_checkouts(frame_dir, tmp_path, monkeypatch):
+    package, checkout = tmp_path / "package_web", tmp_path / "checkout_dist"
+    for d, title in ((package, "from the wheel"), (checkout, "from the checkout")):
+        d.mkdir()
+        (d / "index.html").write_text(f"<!doctype html><title>{title}</title>", encoding="utf-8")
+    monkeypatch.setattr(server_app, "PACKAGE_WEB_DIST", package)
+    monkeypatch.setattr(server_app, "DEFAULT_WEB_DIST", checkout)
+    with TestClient(create_app(frame_dir), base_url=BASE) as c:
+        assert "from the wheel" in c.get("/").text
+    (package / "index.html").unlink()                              # a checkout: no anora/web in the package
+    with TestClient(create_app(frame_dir), base_url=BASE) as c:
+        assert "from the checkout" in c.get("/").text
+
+
 def test_serves_built_front_end(frame_dir, tmp_path):
     (tmp_path / "index.html").write_text("<!doctype html><title>built</title>", encoding="utf-8")
     (tmp_path / "assets").mkdir()

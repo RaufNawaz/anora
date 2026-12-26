@@ -1,10 +1,15 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
 
 // `npm run dev` serves the app on Vite's port and forwards /api to the Anora server, which must
 // be running on 127.0.0.1:8750 (the server refuses any other Host header, hence changeOrigin).
 export default defineConfig({
   plugins: [react()],
+  // Monaco's TypeScript service and its 6.96 MB worker are left out of the build (src/monacoNoTs.ts).
+  resolve: {
+    alias: [{ find: /^.*\/languages\/features\/typescript\/register\.js$/, replacement: fileURLToPath(new URL("./src/monacoNoTs.ts", import.meta.url)) }],
+  },
   server: {
     host: "127.0.0.1",
     proxy: {

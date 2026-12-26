@@ -145,7 +145,9 @@ DEFAULT_PORT = 8750
 NO_CACHE = "no-cache"
 IMMUTABLE = "public, max-age=31536000, immutable"
 
-# src/anora/server/app.py -> the repository's web/dist, when running from a checkout.
+# The built map: anora/web inside an installed wheel (pyproject's force-include), else the repository's web/dist
+# when running from a checkout (src/anora/server/app.py -> parents[3]).
+PACKAGE_WEB_DIST = Path(__file__).resolve().parents[1] / "web"
 DEFAULT_WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 
 NOT_BUILT_PAGE = """<!doctype html>
@@ -153,8 +155,9 @@ NOT_BUILT_PAGE = """<!doctype html>
 <body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; line-height: 1.5">
 <h1>The map is not built yet</h1>
 <p>The server is running and the frame is loaded; the API is at <a href="/api/project">/api/project</a>.</p>
-<p>To build the map, from the repository's <code>web</code> folder run <code>npm install</code> and then
-<code>npm run build</code>, and restart the server.</p>
+<p>If you installed Anora from a release, this copy came without its map: install it again from the release's
+wheel (docs/INSTALL.md). If you run Anora from the repository, build the map: from its <code>web</code> folder run
+<code>npm install</code> and then <code>npm run build</code>, and restart the server.</p>
 </body></html>
 """
 
@@ -802,7 +805,8 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     folder: the country's name is the level-0 row's when there is exactly one, and the checks are
     computed on first request.
 
-    web_dist: the built front end to serve at `/`; None looks for the repository's `web/dist`.
+    web_dist: the built front end to serve at `/`; None looks for the package's `anora/web`, then the repository's
+    `web/dist`.
     If the frame folder holds study_area.json, its contents are returned by /api/project as
     `study_area` (otherwise `study_area` is null).
     """
@@ -962,7 +966,8 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     add_formula_routes(app, proj.folder if proj is not None else None)
     add_ai_routes(app, proj.folder if proj is not None else None)
 
-    dist = Path(web_dist) if web_dist is not None else DEFAULT_WEB_DIST
+    dist = Path(web_dist) if web_dist is not None else next(
+        (d for d in (PACKAGE_WEB_DIST, DEFAULT_WEB_DIST) if (d / "index.html").is_file()), DEFAULT_WEB_DIST)
     if (dist / "index.html").is_file():
         app.mount("/", StaticFiles(directory=dist, html=True), name="web")
     else:
