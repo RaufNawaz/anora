@@ -714,11 +714,13 @@ Each goes to him as two or three options with a recommendation, as he has decide
    lab and a course in the beta, strangers at 1.0. The alternative keeps 2027 to the two of them and moves P4–P6
    a year. Asked before P2, where outside-user polish starts.
    **Rauf (26 December 2026): widen in stages: the collaborator through the alpha, a lab and a course in the beta, strangers at 1.0; outside-user polish starts in 0.2.**
+   **Rauf (26 December 2026): the launcher, start screen and New study start in 0.2.**
 2. **p rule for on-demand checks at few df.** Call: withhold below 10 residual degrees of freedom of the fit the
    check rests on (n − k, or G − 1 when clustered), with "show anyway". The headline rule stays; a clustered test with
    G − 1 under 10 says so first under "Read with care".
    **Rauf (26 December 2026): withhold below 10 residual df of the fit the check rests on, with "show anyway".**
 3. **Next-check thresholds.** Call: fewer than 30 clusters; variance above twice the mean; no logged re-run.
+   **Rauf (26 December 2026): as called: fewer than 30 clusters; variance above twice the mean; no logged rerun; on-demand checks only, a new logged test apart under "New test, counts in BH".**
 4. **Initials in new ids.** Call: yes, asked once, before the first test is logged; logged ids never change.
    **Rauf (26 December 2026): initials, asked once; logged ids never change.**
 5. **Removing data.** Call: discard an unused import, with Undo; retire, never delete, a dataset a test used.
@@ -753,6 +755,7 @@ Each goes to him as two or three options with a recommendation, as he has decide
     app that no longer opens the same view".
    **Rauf (26 December 2026): choose from three screenshots of one result (Modern, Sheet, survey sheet) before any identity work.**
    **Rauf (26 December 2026), from the three screenshots: Sheet, with the survey sheet's flat edges (hairlines in place of shadows, smaller radii); Source Serif 4 and Geist Mono as new dependencies; tokens `--font-serif`, `--pill`, `--seal`.**
+   **Rauf (26 December 2026): all four layout Calls: the one-line header (title and facts to the rail's head, theme to Settings), the column snap (Code keeps 60% and its whole-width button), the phone as a reader, and `/p/<id>/` once the launcher exists. An old address should still lead somewhere: on a phone, a link to an editing view says where to open it; after the launcher, a pre-launcher address redirects to the one project it names.**
 13. **Panels and the logged spec.** Call: 1.0 is cross-sectional, with the long-difference bridge documented;
     panels arrive after it as data layers, with two-way FE and event studies as on-demand checks. Whether the
     logged spec ever gains a period, a second FE or another model is his ruling against the rule that new
