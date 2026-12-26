@@ -10,7 +10,7 @@
 // spells differently is mapped with one keystroke per value, its rows listed first (ParentMap.tsx,
 // decision 18). Every kind of file comes in through one drop zone (DropZone.tsx: here and on the map) and goes
 // to its importer: a table to matching or to points, a raster, polygons and lines to their steps (AddSteps.tsx,
-// Lines.tsx).
+// Lines.tsx). Each dataset's card shows its health (Health.tsx) and its codebook, edited there (Codebook.tsx).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { Download, Sigma } from "lucide-react";
 import { NO_POINTS, PointsFields, pointsBody, pointsMissing, PolygonsStep, RasterStep, type PointsChoice } from "./AddSteps";
@@ -20,6 +20,8 @@ import { BoundaryYears, type KindsMap } from "./Crosswalk";
 import { LinesStep } from "./Lines";
 import { ParentMap } from "./ParentMap";
 import { Discarded, Removal, useUsage } from "./Remove";
+import { CodebookEditor } from "./Codebook";
+import { HealthLine, useHealth } from "./Health";
 import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
@@ -616,7 +618,7 @@ export function DataSheet(props: {
             )}
             {formula && props.onFormula && <DataFormula onInsert={props.onFormula} onClose={() => setFormula(false)} />}
             <DatasetList datasets={props.datasets} error={props.datasetsError} shown={props.shown}
-              levelText={levelText} onShow={props.onShow} onReview={review} onRetry={props.onDatasets}
+              levels={props.levels} levelText={levelText} onShow={props.onShow} onReview={review} onRetry={props.onDatasets}
               busy={!!busy} run={run} onChanged={(said) => { props.onDatasets(); props.announce(said); toast(said); }}
               onBrowse={(d) => setStep({ kind: "browse", dataset: d?.key ?? null, level: d?.level ?? null })} />
           </>
@@ -718,6 +720,7 @@ function DatasetList(props: {
   datasets: Dataset[] | null;
   error: string | null;
   shown: { key: string; column: string } | null;
+  levels: LevelInfo[];
   levelText: (n: number, many?: boolean) => string;
   onShow: (key: string, column: string) => void;
   onReview: (d: Dataset) => void;
@@ -730,6 +733,7 @@ function DatasetList(props: {
   onChanged: (said: string) => void;
 }) {
   const use = useUsage(props.datasets);
+  const health = useHealth(props.datasets);
   const discarded = <Discarded list={use?.discarded} busy={props.busy} run={props.run} onChanged={props.onChanged} />;
   if (props.error) return <Failure text={`The datasets could not be listed: ${props.error}`} onRetry={props.onRetry} />;
   if (!props.datasets) return <><p className="visually-hidden">Listing the datasets.</p><Skeleton rows={2} /></>;
@@ -765,6 +769,9 @@ function DatasetList(props: {
                 })}
               </ul>
             ) : null}
+            <HealthLine health={health?.datasets.find((h) => h.key === d.key)} staleError={health?.stale_error ?? null} />
+            {!d.retired && <CodebookEditor dataset={d} levels={props.levels} levelText={props.levelText}
+              tests={use?.datasets[d.key]?.tests.map((t) => t.id) ?? []} busy={props.busy} run={props.run} onChanged={props.onChanged} />}
             {d.layer && <button type="button" className="link browse-one" onClick={() => props.onBrowse(d)}>Browse</button>}
             {isTable(d) && <button type="button" className="link" onClick={() => props.onReview(d)}>Review the matches</button>}
             <Removal dataset={d} use={use?.datasets[d.key]} busy={props.busy} run={props.run} onChanged={props.onChanged} />

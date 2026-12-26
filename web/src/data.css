@@ -335,3 +335,17 @@
 .removal .note { margin: 4px 0 0; }
 .discarded { margin-top: 14px; }
 .discarded li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+/* Dataset health and the codebook on a dataset's card (Health.tsx, Codebook.tsx; PLAN_1_0 0.3). */
+.health { margin: 0 0 8px; font-size: var(--fs-sm); color: var(--text-muted); }
+.health li { margin: 2px 0; }
+.health .is-stale { color: var(--warn); font-weight: 600; }
+.codebook { margin: 6px 0 8px; }
+.codebook summary { cursor: pointer; font-size: var(--fs-sm); }
+.codebook-column { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.codebook-column h5 { margin: 0 0 6px; font-size: var(--fs-sm); }
+.codebook-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 12px; }
+.codebook-fields .field { display: grid; gap: 2px; margin: 0; font-size: var(--fs-sm); }
+.codebook-fields input, .codebook-fields select, .codebook-fields textarea { width: 100%; min-width: 0; }
+.codebook-set { grid-column: 1 / -1; margin: 0; }
+.codebook-warning { margin: 8px 0 0; }
+.codebook-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }

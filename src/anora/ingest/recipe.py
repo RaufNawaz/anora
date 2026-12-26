@@ -669,6 +669,58 @@ def unmap_parent(project: proj.Project, key: str, source_parent: str) -> list[di
     return back
 
 
+# --------------------------------------------------------------------------- the codebook edited (PLAN_1_0 0.3)
+
+EDITABLE = (*CODEBOOK_FIELDS, *OPTIONAL_FIELDS)
+FLAGS = ("count", "population", "rate", "modelled")
+
+
+def edit_codebook(project: proj.Project, key: str, column: str, changes: dict) -> tuple[dict, bool]:
+    """Change the codebook fields `changes` of `column` in recipes/<key>.toml: (the entry, whether it changed).
+    None clears a field (text to "", rate, modelled and method left out). Nothing is written when nothing changes,
+    and an edit back restores the recipe's bytes. The recipe is the record: the data id of a logged test that read
+    the dataset names its bytes, so the test shows as run on data changed since (never rewritten). Refused
+    (IngestError, nothing written): an unknown column or field, a value of the wrong type, a direction Anora does not
+    read, a level the project does not have, modelled without a method, and the flags an importer sets (modelled and
+    method for every kind but a table; count for points)."""
+    from anora.analysis.context import _GOOD
+    r = read_recipe(project, key)
+    at = next((i for i, c in enumerate(r.columns) if c["name"] == column), None)
+    if at is None:
+        raise IngestError(f"no column {column!r} in dataset {key}; its columns are {', '.join(r.column_names)}")
+    given = dict(r.columns[at])
+    for k, v in changes.items():
+        if k not in EDITABLE:
+            raise IngestError(f"{k} is not a codebook field; the fields are {', '.join(EDITABLE)}")
+        set_by = (r.kind != "table" and k in ("modelled", "method")) or (r.kind == "points" and k == "count")
+        if set_by and v != given.get(k):
+            raise IngestError(f"column {column!r}: {k} is set by the {r.kind} import (its method says how it was "
+                              f"made); add the file again to change it")
+        if k in FLAGS and v is not None and not isinstance(v, bool):
+            raise IngestError(f"column {column!r}: {k} must be true or false, not {v!r}")
+        if k == "direction" and v and str(v).strip().lower() not in _GOOD:
+            raise IngestError(f"column {column!r}: direction must be higher is better, lower is better or empty, "
+                              f"not {v!r}")
+        if k == "native_level" and v is not None:
+            if isinstance(v, bool) or not isinstance(v, int):
+                raise IngestError(f"column {column!r}: native_level must be a level number, not {v!r}")
+            if v not in project.level_names:
+                raise IngestError(f"column {column!r}: no level {v} in this project; the levels are "
+                                  + ", ".join(f"{n} ({name})" for n, name in sorted(project.level_names.items())))
+        if v is None and k in OPTIONAL_FIELDS:
+            given.pop(k, None)
+        else:
+            given[k] = str(v).strip() if k in TEXT_FIELDS or k == "method" else v
+    if given.get("modelled") is True and not str(given.get("method") or "").strip():
+        raise IngestError(f"column {column!r}: modelled = true must say how it was made: give the method")
+    entry = codebook_entry(column, given)
+    if entry == r.columns[at]:
+        return entry, False
+    r.columns[at] = entry
+    write_recipe(project, r)
+    return entry, True
+
+
 def describe(project: proj.Project, key: str) -> dict:
     """A recipe, its match counts, its checks (None before the first import), whether its layer
     exists and its row of recipes/retired.tsv (anora.ingest.remove; None): what `anora data list` and GET

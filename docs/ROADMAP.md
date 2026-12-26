@@ -160,6 +160,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
   and `decimal` only when not the default (`Recipe.dialect`, `recipe.reading`), so older recipes are unchanged; the
   preview's `dialect` (`server/ingest_routes.py`) and its "Read as" choices in `web/src/Data.tsx`; `anora data add
   --encoding --delimiter --decimal`.
+- The codebook edited in the app and dataset health (PLAN_1_0 0.3): `edit_codebook` in `src/anora/ingest/recipe.py`
+  writes one column's fields to `recipes/<key>.toml`, the record (a logged test that read the dataset is then stale by
+  its data id; the log is never rewritten); `src/anora/ingest/health.py` counts each dataset's keys, checks, modelled
+  columns and stale tests; `GET /api/datasets/health` and `PUT /api/datasets/{key}/codebook` in
+  `server/ingest_routes.py`; `web/src/Health.tsx` and `web/src/Codebook.tsx` on each card of Data's list.
 - The p rule for checks (decision 2): `withhold_p` in `src/anora/analysis/more.py` (with `RANK_P`, the checks whose p is
   a rank), applied once in `server/analysis_more.py`'s `refit` and in `paper/checks.py`'s table; `web/src/PRule.tsx`
   (the note, "Show anyway", `heldAt`) in each Part of `ResultExtras.tsx`; `web/scripts/verify_p_rule.cjs`. Not yet the

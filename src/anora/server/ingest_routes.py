@@ -67,6 +67,18 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
             byte-identical -> {restored: "retired" | "discarded", ...}; 404 when there is nothing to put back,
             409 when a dataset of that key was added since or a file cannot be moved
 
+    GET  /api/datasets/health
+            {datasets: [{key, kind, layer, retired, keys, checks, modelled, measured, not_stated, tests, stale}],
+             stale_error}: each dataset's keys by verdict, checks by result, modelled columns with their method,
+            the logged tests that read it and those of them now stale (anora.ingest.health; ids and counts only)
+    PUT  /api/datasets/{key}/codebook
+            {column, fields: {label, unit, direction, year, caveat, count, population, native_level, rate,
+             modelled, method}} (any of them; null clears one): written to recipes/<key>.toml, the record
+            (anora.ingest.recipe.edit_codebook) -> {column (its entry), changed, stale (the ids of the logged
+            tests that read the dataset and now show as run on data changed since; the log is never rewritten)};
+            400 naming what cannot be changed (a flag the importer sets, a level the project lacks), 404 for no
+            such dataset
+
 POST /api/datasets/{key}/import (app.py) replays any kind's recipe. Every write passes app.py's
 WriteGuard; errors in what was asked are 400 or 404 with the reason, never a traceback.
 """
@@ -432,3 +444,40 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
     def restore(key: str, folder: str | None = None):
         """Undo the discard in folder; else un-retire, or Undo the last discard."""
         return removal(lambda p, k: rm.restore(p, k, folder), key)
+
+    # The codebook edited in the app, and each dataset's health (PLAN_1_0 0.3).
+    from anora.ingest import health as hl
+
+    @app.get("/api/datasets/health")
+    def health():
+        """Each dataset's keys, checks, modelled columns and stale tests."""
+        return JSONResponse(jsonable_encoder(guarded(hl.health, need_project(), lock=match_lock)))
+
+    @app.put("/api/datasets/{key}/codebook")
+    def codebook(key: str, body: Annotated[dict, Body()]):
+        """Edit one column's codebook fields; the recipe records it."""
+        p = need_project()
+        fields = body.get("fields")
+        if not isinstance(fields, dict) or not isinstance(body.get("column"), str):
+            raise HTTPException(400, detail="give the column and its fields: {column, fields: {label: ...}}")
+
+        def do():
+            if key not in rc.list_keys(p):
+                raise HTTPException(404, detail=f"no dataset {key!r} in this project")
+            fresh = up_to_date(p, f"dataset:{key}")
+            entry, changed = rc.edit_codebook(p, key, body["column"], fields)
+            if changed and fresh:
+                graph.note_built(p, f"dataset:{key}")     # the layer is as built: a codebook holds no value
+            h = next((d for d in hl.health(p)["datasets"] if d["key"] == key), {})
+            return {"column": entry, "changed": changed, "stale": h.get("stale")}
+
+        return JSONResponse(jsonable_encoder(guarded(do, lock=match_lock)))
+
+    def up_to_date(p, name: str) -> bool:
+        """The build step was up to date (anora.graph.why_stale), so an edit of its codebook alone keeps it so."""
+        try:
+            rec, ns = graph.read_record(p), graph.nodes(p)
+            outs = {n: (rec.get(n) or {}).get("out") for n in ns}
+            return name in ns and graph.why_stale(p, ns[name], rec.get(name), outs, set()) is None
+        except Exception:  # noqa: BLE001 - a graph that cannot be read records nothing
+            return False

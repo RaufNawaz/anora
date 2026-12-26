@@ -28,7 +28,11 @@
 // dropped in Data, shows the raster's facts and is imported as a zonal mean, every check passing, and drawn on the
 // map; its points CSV, as points with the DHS displacement, imports with its count recorded as modelled; its
 // Windows-1252 CSV, separated by semicolons with decimal commas, is previewed with that reading named (read as UTF-8
-// it is refused with the byte that does not fit), imported, and the reading recorded in the recipe.
+// it is refused with the byte that does not fit), imported, and the reading recorded in the recipe. Then the codebook
+// and dataset health (0.3): the check's other imports of test_value discarded, a test logged on the raster and the
+// points, each card's health read (checks, modelled, keys, tests), the raster's codebook edited in its card (the form
+// names the test it will make stale), recorded in the recipe and shown on the column's button, the test then named
+// stale while the log keeps its entries and data id, and the edit undone through the API.
 // Exits 1 on any failure.
 const launch = require("./launch.cjs");
 const fs = require("fs");
@@ -512,6 +516,71 @@ async function runDrops(browser) {
       } else ok(`recorded in the recipe: windows-1252, ";", ","; ${D.dialect_value.name} = ${v}`);
       await shot(page, ctx, "reading");
     }
+
+    // --- the codebook edited in the app, and dataset health (PLAN_1_0 0.3) --------------------------------------
+    const api = (method, p, body) => page.evaluate(async ([m, p, b]) => {
+      const r = await fetch(p, { method: m, body: b === null ? undefined : JSON.stringify(b),
+        headers: { "X-Anora": "1", ...(b === null ? {} : { "Content-Type": "application/json" }) } });
+      const t = await r.text();
+      if (!r.ok) throw new Error(`${m} ${p}: ${r.status} ${t}`);
+      return JSON.parse(t);
+    }, [method, p, body ?? null]);
+    // This check's own imports put test_value in several layers, so no Context and no test could be read: every one
+    // but the workbook's is discarded (no logged test used them; each could be put back with Undo).
+    for (const d of await api("GET", "/api/datasets")) {
+      if (d.key !== "t_xlsx" && d.columns.some((c) => c.name === "test_value")) await api("DELETE", `/api/datasets/${d.key}`);
+    }
+    const spec = { statement: "Districts with more made-up points have a higher made-up grid mean (codebook check)", unit: FX.unit,
+      y: { key: "t_grid_mean", tf: "none" }, x: [{ key: "n_t_points", tf: "none", sign: "+" }], c: [], model: "ols", se: "hc1",
+      fe: null, exposure: null, weights: "contig", k: 6, perms: 199, mperms: 199, seed: 5, places: null, composite: null };
+    const { job } = await api("POST", "/api/conjectures", spec);
+    let logged = null;
+    for (let i = 0; i < 600 && !logged; i++) {
+      const j = await api("GET", `/api/jobs/${job}`);
+      if (j.state === "failed") throw new Error(`the codebook check's test: ${j.error}`);
+      if (j.state === "done") logged = j.result.id;
+      else await new Promise((r) => setTimeout(r, 300));
+    }
+    const logBefore = (await api("GET", "/api/analyses")).entries;
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await idle(page, ctx);
+    await openSection(page, (l) => l.click(), "data");
+    const card = (k) => page.locator("[data-host=data] article.dataset").filter({ has: page.locator("h4", { hasText: new RegExp(`^${k}\\s`) }) });
+    const healthOf = async (k) => (await card(k).locator(".health").innerText({ timeout: 30000 }).catch(() => "")).replace(/[ \t]+/g, " ");
+    await page.waitForFunction(() => document.querySelectorAll("[data-host=data] .health").length >= 3, null, { timeout: 30000 }).catch(() => {});
+    const hg = await healthOf("t_grid"), hp = await healthOf("t_points"), hx = await healthOf("t_xlsx");
+    if (!/Checks: \d+ pass, 0 warn, 0 FAIL/.test(hg) || !/Measured, not modelled: t_grid_mean/.test(hg) || !/1 logged test read it; none ran on data changed since/.test(hg)
+      || !/Modelled: n_t_points \(/.test(hp) || !new RegExp(`Keys: ${D.xlsx_rows} exact, 0 confirmed, 0 left out, 0 to decide`).test(hx)) {
+      fail(ctx, `dataset health: t_grid "${hg}"; t_points "${hp}"; t_xlsx "${hx}"`);
+    } else ok(`dataset health: t_grid "${hg.replace(/\n/g, "; ")}"; t_points "${hp.split("\n").find((l) => l.startsWith("Modelled"))?.slice(0, 60)}…"; t_xlsx "${hx.split("\n")[0]}"`);
+    await card("t_grid").locator(".codebook summary").click();
+    const f = (name) => page.locator(`#cb-t_grid-t_grid_mean-${name}`);
+    await f("label").fill("Made-up grid mean");
+    await f("unit").fill("index");
+    await f("caveat").fill("made up for this check");
+    await f("direction").selectOption("higher is better");
+    await f("rate").selectOption("false");
+    const warning = (await card("t_grid").locator(".codebook-warning").innerText().catch(() => "")).replace(/\s+/g, " ");
+    if (!warning.includes(`(${logged})`) || !/will show as run on data changed since/.test(warning)) fail(ctx, `the warning before saving: "${warning}"`);
+    else ok(`before saving, the form names the test it will make stale: "${warning.slice(0, 110)}…"`);
+    await shot(page, ctx, "codebook-edit");
+    await card("t_grid").locator("button", { hasText: "Save t_grid_mean" }).click();
+    await page.waitForFunction((id) => [...document.querySelectorAll("[data-host=data] .health-tests")].some((l) => l.innerText.includes(`ran on data changed since: ${id}`)), logged, { timeout: 30000 })
+      .then(() => ok(`after the edit, t_grid's health names test ${logged} as run on data changed since`), async () => fail(ctx, `the stale test after the edit: "${await healthOf("t_grid")}"`));
+    const g2 = (await dataset("t_grid")).columns[0];
+    const shown = await card("t_grid").locator(".column-list button").first().innerText();
+    if (g2.label !== "Made-up grid mean" || g2.unit !== "index" || g2.caveat !== "made up for this check" || g2.direction !== "higher is better" || g2.rate !== false || !/^(Show|On the map:) Made-up grid mean \(index\)$/.test(shown)) {
+      fail(ctx, `the codebook recorded: ${JSON.stringify(g2)}; the column's button "${shown}"`);
+    } else ok(`recorded in recipes/t_grid.toml: ${JSON.stringify({ label: g2.label, unit: g2.unit, direction: g2.direction, rate: g2.rate })}; the button reads "${shown}"`);
+    const logAfter = (await api("GET", "/api/analyses")).entries;
+    const was = logBefore.find((e) => e.id === logged), now = logAfter.find((e) => e.id === logged);
+    if (logAfter.length !== logBefore.length || !now?.stale || was?.stale || now.dataId !== was.dataId) {
+      fail(ctx, `the log after the edit: ${logBefore.length} -> ${logAfter.length} entries, stale ${was?.stale} -> ${now?.stale}`);
+    } else ok(`the log is not rewritten (${logAfter.length} entries, the test's data id ${now.dataId} kept); the Log marks it stale`);
+    await shot(page, ctx, "codebook-health");
+    const back = await api("PUT", "/api/datasets/t_grid/codebook", { column: "t_grid_mean", fields: { label: "", unit: "", caveat: "", direction: "", rate: null } });
+    if (!back.changed || back.stale?.length) fail(ctx, `the edit undone: ${JSON.stringify(back)}`);
+    else ok("the edit undone: the recipe's bytes as before, so the test is current again");
   } finally {
     // As in runOne: the column test_value imported under several keys (the profiles', the workbook's) makes the tests
     // list refuse, which is this check's own doing.
