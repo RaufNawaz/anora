@@ -112,7 +112,8 @@ async function fillStudy(page, { h3, to }) {
     await page.screenshot({ path: path.join(shots, "start-recent.png") });
     await card.locator(".start-card-open").click();
     await page.waitForURL(away, { timeout: 60000 });
-    ok(page.url() === sampleUrl, `its card opens the same server (${page.url()})`);
+    // The same server: its origin (the page writes its address after it loads, so the hash may not be there yet).
+    ok(new URL(page.url()).origin === new URL(sampleUrl).origin, `its card opens the same server (${page.url()})`);
 
     // New study: refused in one sentence for a folder that is not empty.
     await page.goto(url, { waitUntil: "domcontentloaded" });

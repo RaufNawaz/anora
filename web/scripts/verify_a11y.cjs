@@ -89,8 +89,10 @@ function worse(counts, was) {
     for (const size of SIZES) {
       for (const theme of THEMES) {
         const phone = size.name === "phone";
+        // bypassCSP: axe is injected as a script of the check's own, which the served page's policy (script-src 'self'
+        // and the settings script's hash) rightly refuses; the policy itself is verify_hosts.cjs's to check.
         const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: theme,
-          ...(phone ? { hasTouch: true, isMobile: true } : {}) });
+          bypassCSP: true, ...(phone ? { hasTouch: true, isMobile: true } : {}) });
         const page = await context.newPage();
         const act = (l) => (phone ? l.tap() : l.click());
         for (const section of SECTIONS) {
