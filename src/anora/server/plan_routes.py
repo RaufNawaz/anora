@@ -78,7 +78,8 @@ class Blind:
         msg = ("outcome blinding is on until the plan is sealed: {} is a planned outcome (the plan's blind = true; "
                "`anora plan seal` lifts it)")
         if method == "GET" and len(parts) == 4 and parts[1] == "layers":                     # /api/layers/k/c
-            # A column named "value" is the dataset's one variable and goes by the dataset's key.
+            # A column named "value" is the dataset's one variable and goes by the dataset's key. The map holds a copy
+            # of this rule (web/src/Data.tsx, blindedColumn) so as not to ask: change both together.
             hit = parts[3] if parts[3] in blinded else parts[2] if parts[3] == "value" and parts[2] in blinded else None
             return None if hit is None else msg.format(hit)
         if method == "GET" and len(parts) == 5 and parts[1] == "datasets" and parts[3] == "layer":

@@ -79,7 +79,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      PORT: "8750"
+      PORT: "8850"
       PROJECT: /tmp/ci/sample
     steps:
       - uses: actions/checkout@v4

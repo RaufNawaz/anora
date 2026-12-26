@@ -56,7 +56,7 @@ def test_builds_testland_offline(built):
 
 def test_every_check_passes_and_nothing_is_imported(built):
     """The write-type checks import their own datasets into a fresh copy each (fixture.cjs, as a program, imports
-    the fixture's for those that expect them), and verify_a11y.cjs's baseline was recorded with nothing imported."""
+    the fixture's for those that expect them, verify.cjs and verify_a11y.cjs among them: tools/ci/browser_checks.sh)."""
     folder, _ = built
     assert set(pd.read_csv(folder / "checks" / "frame.csv")["result"]) <= {"pass", "warn"}
     assert not list(folder.glob("recipes/*.toml"))

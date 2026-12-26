@@ -113,3 +113,8 @@ on 26 December 2026 that CI gains a nightly run on main: `.github/workflows/nigh
 passed in 60 s here; the whole suite was not run here), the web one as in `ci.yml`, and `verify.cjs` on the CI
 project; its browser loop, run here, gave the same 280 ok and 13 FAIL as above in 3 min 56 s, so its browser job
 is red, as the push job is, until F5 and F8.
+
+For the merge with `claude/confident-carson-64fvcl` after d821920: `verify_care.cjs` (fixture imported, seals a plan)
+joins `CHECKS` in `tools/ci/browser_checks.sh` and its fixture-import case; `verify_initials.cjs` (`anora demo` and a
+throwaway settings folder) and `verify_remove.cjs` (the demo project's `nt_survey` and `claude-1`) join its "Not here"
+list; the runner is run again on the merged tree before the ROADMAP line that it runs every check is trusted.

@@ -7,7 +7,9 @@
 //
 // At 1400x900, light: opens Explore from the rail; districts, test_value: a histogram with bars, a hover
 // tip, the stats table; against test_outcome: a scatter with a dot per district, r and rho, a hover tip and the
-// CSV link; Compare the two on the map draws the compare-two map at districts. Then a blinded plan is saved through the API: after a reload test_outcome is disabled in the lists.
+// CSV link; Compare the two on the map draws the compare-two map at districts. Then a plan is saved through the API
+// and its blinding turned on in the Plan view: the compare legend says test_outcome is blinded and draws nothing;
+// after a reload test_outcome is disabled in the lists.
 // Then at 390x844 (touch), dark: the scatter of test_value against literacy_0 renders. No console error, no
 // sideways scroll.
 // Before those, the Explore charts of 2-3 December (F7), at 1400x900, light: the map classes (test_value drawn from
@@ -142,7 +144,18 @@ async function flow(browser) {
     places: null, composite: null,
   };
   if (!v.variables.some((z) => z.key === "test_outcome")) throw new Error("no test_outcome in this project");
-  await must("PUT", "/api/plan", { title: "Blinded check", blind: true, tests: [{ statement: "Blinded", spec }] });
+  await must("PUT", "/api/plan", { title: "Blinded check", blind: false, tests: [{ statement: "Blinded", spec }] });
+  // Blinding turned on and saved in the Plan view: the compare map, its columns already read, says test_outcome is
+  // blinded and draws neither column (before, its legend said "Reading the values…" until a reload).
+  await page.locator(".rail-item[data-section=plan]").click();
+  const plan = page.locator("[data-host=cj] .plan");
+  await plan.locator("label.choice", { hasText: "Withhold" }).locator("input").check({ timeout: 30000 });
+  await plan.locator(".plan-save").click();
+  await page.waitForFunction(() => /test_outcome is a planned outcome, blinded/.test(document.querySelector(".legend-multi")?.textContent ?? ""),
+    null, { timeout: 15000 })
+    .then(() => ok("the compare map says test_outcome is blinded, without a reload"),
+      async () => fail(ctx, `the compare legend after the plan blinds: ${(await page.locator(".legend-multi").innerText().catch(() => "?")).replace(/\s+/g, " ")}`));
+  if (await page.locator(".biv-grid").count()) fail(ctx, "the compare map still draws the blinded column");
   // A reload cuts the page's requests still in flight ("Failed to fetch"): report what came before, then start afresh.
   if (errors.length) fail(ctx, `console errors: ${errors.join(" | ")}`);
   await page.reload({ waitUntil: "domcontentloaded" });

@@ -101,7 +101,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   which records and refuses; a canary, an AI at hosts-canary.invalid asked for its models, must reach it) and fails on
   any but 127.0.0.1 and tiles.openfreemap.org.
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
-  `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
+  `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding; the map's copy of its layer rule is
+  `blindedColumn` in `web/src/Data.tsx`, used by `useDataLayer` and `useMulti`), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
 - The sample (`anora demo FOLDER`): `src/anora/sample/country.py` draws the made-up country (4 provinces, 48
   districts, seed `SEED`) and its three datasets into the project's `made_up/`; `src/anora/sample/__init__.py` builds the

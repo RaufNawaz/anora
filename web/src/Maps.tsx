@@ -171,7 +171,8 @@ export function useMulti(datasets: Dataset[] | null, key: MapKey | null, blinded
     return composite(level, full);
   }, [multi, parts, cache, blind]);
 
-  return { drawn, error: multi ? error : null, retry: blind ? null : () => setAttempt((n) => n + 1), valid: !multi || !!parts };
+  // The plan's sentence whether or not a fetch is left to run (the columns may all be read already).
+  return { drawn, error: multi ? blind ?? error : null, retry: blind ? null : () => setAttempt((n) => n + 1), valid: !multi || !!parts };
 }
 
 /** A sensible first choice for a mode, from the column on the map (else the first level that has
