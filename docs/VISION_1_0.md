@@ -716,6 +716,7 @@ Each goes to him as two or three options with a recommendation, as he has decide
    G − 1 under 10 says so first under "Read with care".
 3. **Next-check thresholds.** Call: fewer than 30 clusters; variance above twice the mean; no logged re-run.
 4. **Initials in new ids.** Call: yes, asked once, before the first test is logged; logged ids never change.
+   **Rauf (26 December 2026): initials, asked once; logged ids never change.**
 5. **Removing data.** Call: discard an unused import, with Undo; retire, never delete, a dataset a test used.
 6. **Merging logs** (open since 2 December). Call: a merge line with two parents; the driver refuses rewritten
    prefixes and double seals. Built in P3, so the alpha gate is one branch.
@@ -753,9 +754,11 @@ Each goes to him as two or three options with a recommendation, as he has decide
 15. **Update checks.** Call: never unasked; asked once, off by default.
 16. **GADM unit names in exports** (open since 2 December). Call: decide before 0.1, while the logs that matter are
     few, because the chain makes later redaction impossible; units by id where boundaries may not travel.
+   **Rauf (26 December 2026): ids where boundaries cannot travel; names stay on screen; OCHA projects unchanged.**
 17. **Older open items**: fragility's most influential unit at leverage 1 (moves the four goldens named under
     "Freeze"), the cell cap (60,000 or about 130,000), the five ROADMAP items of 3 December. Call: leverage 1
     before 0.1, for the reason in 16, as the one golden change before 1.0; the rest by 1.0.
+   **Rauf (26 December 2026): fix leverage 1 before 0.1, as the one golden change before 1.0.**
 18. **Parent mapping and PLAN_PHASE_2_3 decision 8** ("no bulk accept; one keystroke per row"). Call: one
     keystroke per parent value, every row it turns exact listed before Enter, fuzzy names still one each. The
     alternative keeps PLAN_PHASE_2_3 decision 8 literally: the mapping is the stated reason on each row, each row
@@ -773,6 +776,7 @@ Each goes to him as two or three options with a recommendation, as he has decide
     steps", and its ids name no person ("sample-3"), because the sample is a made-up study opened knowingly, not
     her project. The alternative ships the sample with no tests, and the alpha gate reads a test the collaborator
     runs on it.
+   **Rauf (26 December 2026): generated and clearly marked; verdicts ship undecided; ids "sample-N".**
 
 ## Tensions, named
 
