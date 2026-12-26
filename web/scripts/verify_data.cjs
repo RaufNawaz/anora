@@ -32,7 +32,8 @@
 // and dataset health (0.3): the check's other imports of test_value discarded, a test logged on the raster and the
 // points, each card's health read (checks, modelled, keys, tests), the raster's codebook edited in its card (the form
 // names the test it will make stale), recorded in the recipe and shown on the column's button, the test then named
-// stale while the log keeps its entries and data id, and the edit undone through the API.
+// stale while the log keeps its entries and data id, and the edit undone through the API. The list carries the Study
+// home's backup line, as GET /api/backup gives it (PLAN_1_0 0.4).
 // At 390x844 (a touch screen), light and dark, the phone is a reader (decision 12): a link to each of Data's tabs says
 // it opens on a larger screen (reader.cjs). Exits 1 on any failure.
 const launch = require("./launch.cjs");
@@ -345,6 +346,11 @@ async function runOne(browser, size, theme) {
       // Esc inside the data sheet closes it and gives focus back to Data on the rail.
       await openSection(page, (l) => l.click(), "data");
       await page.waitForSelector("[data-host=data] .dataset");
+      // The Study home's backup line (GET /api/backup): back up the folder, git holds the recipes, not the data.
+      const backup = await page.evaluate(async () => (await (await fetch("/api/backup")).json()).text);
+      const line = await page.locator("[data-host=data] .backup-line").innerText({ timeout: 10000 }).catch(() => null);
+      if (line !== backup || !/git holds the recipes, not the data/.test(line ?? "")) fail(ctx, `backup line ${JSON.stringify(line)}, the server's ${JSON.stringify(backup)}`);
+      else ok(`the backup line: ${line}`);
       await page.locator("[data-host=data] .dataset .link").first().focus();
       await page.keyboard.press("Escape");
       const after = await page.evaluate(() => ({ open: !document.querySelector("#section-panel").hidden, focus: document.activeElement?.closest(".rail-item")?.dataset.section }));

@@ -10,6 +10,9 @@ machine does not control, each time as an appended event that the v2 checker ver
     mailed(project)   the mailto: link was opened: the event with "how": "mail". Whether the e-mail was sent is not
                       recorded, and the event does not say it was. The link names nobody: she chooses whom.
     state(project)    {lines, last, version, git, anchors, mailto}: what the chain badge and the plate read.
+    backup(project)   {git, committed, commit, changed, text}: the Study home's backup line (PLAN_1_0 0.4, "Backups
+                      and a broken chain"; docs/VISION_1_0.md: "Back up this folder: git holds the recipes, not the
+                      data"), with when git last committed the folder, or that it is not under version control.
 
 The anchored hash is the log's last line before the event, so `anora log verify --anchor HASH` finds it with the
 event (and anything later) after it. Only the hash leaves the machine, and only by the person's own hand.
@@ -28,6 +31,11 @@ ANCHORED = "anchored"
 HOWS = ("git", "mail")
 NOT_GIT = ("This project is not in a git repository, so there is no commit to record the log in: use the e-mail "
            "link, or run git init in the project folder first.")
+
+
+BACKUP = "Back up this folder, build/sources/ included: git holds the recipes, not the data."
+NOT_VERSIONED = ("This folder is not under version control: back it up whole with your usual backup; "
+                 "docs/TROUBLESHOOTING.md says how, and what to do if the analysis log's chain breaks.")
 
 
 class AnchorError(proj.ProjectError):
@@ -131,3 +139,24 @@ def _first(r: subprocess.CompletedProcess) -> str:
     """git's first line of complaint, for a one-sentence refusal."""
     text = (r.stderr or r.stdout or "").strip().splitlines()
     return (text[0] if text else f"exit code {r.returncode}").rstrip(".")
+
+
+def backup(root) -> dict:
+    """The Study home's backup line: {git, committed (git's ISO commit time of the last commit touching the folder, or
+    None), commit (its short hash), changed (files changed or not committed since; None outside git), text}. Read from
+    git only; nothing is written."""
+    root = Path(root)
+    if not in_git(root):
+        return {"git": False, "committed": None, "commit": None, "changed": None, "text": f"{BACKUP} {NOT_VERSIONED}"}
+    try:
+        last = _git(root, "log", "-1", "--format=%cI%x09%h", "--", ".").stdout.strip()
+        changed = bool(_git(root, "status", "--porcelain", "--", ".").stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        last, changed = "", False
+    if "\t" not in last:
+        return {"git": True, "committed": None, "commit": None, "changed": changed,
+                "text": f"{BACKUP} Git holds no commit of this folder yet."}
+    when, short = last.split("\t", 1)
+    text = (f"{BACKUP} Git last committed this folder on {when[:10]} at {when[11:16]} ({when[19:] or 'UTC'}), "
+            f"commit {short}" + ("; files have changed since." if changed else "."))
+    return {"git": True, "committed": when, "commit": short, "changed": changed, "text": text}

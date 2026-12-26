@@ -743,6 +743,7 @@ function DatasetList(props: {
   return (
     <section className="datasets" aria-labelledby="datasets-title">
       <h3 id="datasets-title">In this project <span className="count num">{count(props.datasets.length)}</span></h3>
+      <BackupLine />
       <button type="button" className="btn browse-all" onClick={() => props.onBrowse(null)}>Browse all variables</button>
       {props.datasets.map((d) => {
         const exact = (d.matches.exact_code ?? 0) + (d.matches.exact_name ?? 0);
@@ -783,6 +784,20 @@ function DatasetList(props: {
       {discarded}
     </section>
   );
+}
+
+/** The Study home's backup line (GET /api/backup; docs/VISION_1_0.md, Study home): back up this folder, git holds the
+ * recipes, not the data, and when git last committed it. Nothing is shown while it is read or when it cannot be. */
+function BackupLine() {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    let stop = false;
+    api.backup().then((b) => !stop && setText(b.text), () => undefined);
+    return () => {
+      stop = true;
+    };
+  }, []);
+  return text ? <p className="note backup-line">{text}</p> : null;
 }
 
 /** A column's first rows look like numbers (empty, NA and . are missing): a suggestion to tick it,

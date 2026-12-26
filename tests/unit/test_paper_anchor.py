@@ -214,6 +214,37 @@ def test_the_anchor_routes(project, tmp_path):
         assert r.json()["state"]["anchors"][-1]["how"] == "mail" and r.json()["state"]["lines"] == n + 1
 
 
+def test_the_study_homes_backup_line(project, tmp_path):
+    """PLAN_1_0 0.4 "Backups and a broken chain: the Study home's backup line" (docs/VISION_1_0.md, Study home: "Back up
+    this folder: git holds the recipes, not the data"): GET /api/backup gives the sentence and, in git, when git last
+    committed the folder; outside git, that it is not under version control, pointing at docs/TROUBLESHOOTING.md."""
+    plain = fresh(project, tmp_path / "plain")
+    b = anchor.backup(plain)
+    assert (b["git"], b["committed"], b["commit"], b["changed"]) == (False, None, None, None)
+    assert b["text"] == f"{anchor.BACKUP} {anchor.NOT_VERSIONED}" and "docs/TROUBLESHOOTING.md" in b["text"]
+    assert "build/sources/" in b["text"] and "git holds the recipes, not the data" in b["text"]
+    if GIT is None:
+        pytest.skip("git is not installed")
+    kept = fresh(project, tmp_path / "git", git=True)
+    when, short = subprocess.run(["git", "log", "-1", "--format=%cI%x09%h"], cwd=kept, check=True, capture_output=True,
+                                 text=True).stdout.strip().split("\t")
+    b = anchor.backup(kept)
+    assert (b["git"], b["committed"], b["commit"], b["changed"]) == (True, when, short, False)
+    assert b["text"] == (f"{anchor.BACKUP} Git last committed this folder on {when[:10]} at {when[11:16]} "
+                         f"({when[19:] or 'UTC'}), commit {short}.")
+    (kept / "notes.md").write_text("a change\n", encoding="utf-8")
+    assert anchor.backup(kept)["changed"] is True
+    assert anchor.backup(kept)["text"].endswith(f"commit {short}; files have changed since.")
+    empty = tmp_path / "empty"
+    shutil.copytree(project[0], empty)
+    subprocess.run(["git", "init", "-q"], cwd=empty, check=True, capture_output=True)
+    b = anchor.backup(empty)
+    assert b["git"] is True and b["committed"] is None
+    assert b["text"] == f"{anchor.BACKUP} Git holds no commit of this folder yet."
+    with TestClient(create_app(kept, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        assert cl.get("/api/backup").json() == anchor.backup(kept)
+
+
 def test_citation_cff_cites_anora():
     text = (Path(__file__).resolve().parents[2] / "CITATION.cff").read_text(encoding="utf-8")
     assert text.startswith("cff-version: 1.2.0\n")

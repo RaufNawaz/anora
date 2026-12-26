@@ -277,8 +277,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - A broken chain (PLAN_1_0 LOG-REPAIR): `repair` in `src/anora/analysis/log.py` (`anora log repair`: a torn last line
   moved to `analyses/log.torn-<date>.jsonl`, the lines before it kept byte for byte; `RepairRefused` otherwise);
   `docs/TROUBLESHOOTING.md`, the page for each case (torn, edited, conflict markers, merge refusals, the bundle's);
-  `tests/unit/test_log_repair.py`. Open: the Study home's backup line waits for the Study home (no such view yet);
-  the backup advice is on the troubleshooting page only.
+  `tests/unit/test_log_repair.py`. The Study home's backup line: `backup` in `src/anora/analysis/anchor.py` (when git
+  last committed the folder, or that it is not under version control, pointing at the troubleshooting page), served
+  as `GET /api/backup` in `server/paper_routes.py`, shown atop Data's dataset list (`BackupLine` in `web/src/Data.tsx`,
+  where the Study home will open; no Study home view yet); `test_paper_anchor.py`, `verify_data.cjs`.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 
