@@ -5,12 +5,13 @@
 // no student code. The sheet says first that the lecturer sees every try, hidden tests included; Log says it beside Hide.
 import { useEffect, useState } from "react";
 import { ClipboardCheck, Download, FolderOutput, PackageCheck, Plus } from "lucide-react";
-import type { Analyses } from "./api";
-import { courseApi, type CourseFolder, type CourseState, type Graded, type HandedIn } from "./courseApi";
+import type { Analyses, Variables } from "./api";
+import { courseApi, type CourseFolder, type CourseState, type Debrief, type Graded, type HandedIn } from "./courseApi";
+import { CurveResult } from "./Curve";
 import { count } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import { Markdown } from "./Paper";
-import { fn } from "./ResultCard";
+import { fn, fp } from "./ResultCard";
 import "./course.css";
 
 /** GET /api/course, asked once per page (a pack or a new course changes it: refreshed by the view that made it). */
@@ -136,11 +137,11 @@ export function HandIn(props: { announce: (t: string) => void }) {
 }
 
 /** Paper, Course (the lecturer's): the course folder course/ in this project. */
-export function CourseView(props: { log: Analyses; announce: (t: string) => void }) {
+export function CourseView(props: { log: Analyses; vars: Variables | null; announce: (t: string) => void }) {
   const s = useCourse();
   if (!s) return <Skeleton rows={4} />;
   if (s.role !== "lecturer") return <p className="note">A course is made in the lecturer's project, not in a student's.</p>;
-  return s.course ? <CourseBody course={s.course} log={props.log} announce={props.announce} /> : <NewCourse announce={props.announce} />;
+  return s.course ? <CourseBody course={s.course} log={props.log} vars={props.vars} announce={props.announce} /> : <NewCourse announce={props.announce} />;
 }
 
 function NewCourse(props: { announce: (t: string) => void }) {
@@ -170,7 +171,7 @@ function NewCourse(props: { announce: (t: string) => void }) {
   );
 }
 
-function CourseBody(props: { course: CourseFolder; log: Analyses; announce: (t: string) => void }) {
+function CourseBody(props: { course: CourseFolder; log: Analyses; vars: Variables | null; announce: (t: string) => void }) {
   const c = props.course;
   const ran = props.log.entries.filter((e) => !e.error);
   const [test, setTest] = useState("");
@@ -297,6 +298,78 @@ function CourseBody(props: { course: CourseFolder; log: Analyses; announce: (t: 
           <p className="note">Logged tests identical line for line, so one log was copied: {Object.entries(graded.shared).map(([k, v]) => `${k} with ${v.join(", ")}`).join("; ")}.</p>
         )}
       </section>
+      {c.lab && <LabDebrief outcome={c.lab} vars={props.vars} announce={props.announce} />}
     </div>
+  );
+}
+
+/** The forking-paths lab's debrief (course.debrief): from the students' chained logs, per student the tries at the lab's
+ * outcome before the first p below 0.05 and what Benjamini–Hochberg made of that test in the student's own log, and
+ * the class's specification curve, fitted on this project by the curve's own code. */
+function LabDebrief(props: { outcome: string; vars: Variables | null; announce: (t: string) => void }) {
+  const [folder, setFolder] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [d, setD] = useState<Debrief | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  async function go() {
+    setBusy(true);
+    setError(null);
+    setD(null);
+    try {
+      const r = await courseApi.debrief(folder);
+      setD(r);
+      props.announce(`The debrief of ${count(r.rows.length)} zips.`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const tries = (n: number) => `${count(n)} tr${n === 1 ? "y" : "ies"}`;
+  return (
+    <section className="paper-part course-debrief" aria-labelledby="course-debrief-h">
+      <h3 id="course-debrief-h">The lab's debrief</h3>
+      <p className="note">{props.outcome} is a planted null: the sample's generator drew it apart from every other column,
+        so a p below 0.05 with it comes by chance. From each zip whose log's hash chain verifies: the tries at {props.outcome}{" "}
+        (hidden ones included) before the first p below 0.05, that test's Benjamini–Hochberg-adjusted p over the
+        student's whole log, as the log view shows it, and the class's specification curve of every distinct
+        specification tried, fitted on this project.</p>
+      <form className="cj-form" onSubmit={(e) => { e.preventDefault(); if (folder.trim()) void go(); }}>
+        <label className="field">The folder of zips <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="/path/to/submissions" /></label>
+        <div className="cj-actions"><button type="submit" className="btn btn-small course-debrief-go" disabled={!folder.trim() || busy} aria-busy={busy}>
+          <ClipboardCheck size={14} aria-hidden="true" /> {busy ? "Reading…" : "Debrief"}</button></div>
+      </form>
+      {error && <Failure text={error} />}
+      {d && (
+        <div className="cj-table-wrap" tabIndex={0} role="region" aria-label="The debrief">
+          <table className="cj-table course-lab">
+            <thead><tr><th scope="col">Student</th><th scope="col" className="num">Tries</th><th scope="col">First p below 0.05</th>
+              <th scope="col" className="num">p</th><th scope="col" className="num">BH-adjusted</th><th scope="col">After BH</th></tr></thead>
+            <tbody>{d.rows.map((r) => {
+              const f = r.first;
+              const name = r.submission.replace(/\.zip$/i, "");
+              if (!r.read) return <tr key={r.submission}><th scope="row">{name}</th><td colSpan={5}>not read: {r.why}</td></tr>;
+              return (
+                <tr key={r.submission}>
+                  <th scope="row">{name}</th>
+                  <td className="num">{count(r.tries ?? 0)}{r.hidden ? ` (${count(r.hidden)} hidden)` : ""}</td>
+                  <td>{f ? `after ${tries(f.before)}: #${f.id}, ${f.term}${f.hidden ? " (hidden)" : ""}` : "none"}</td>
+                  <td className="num">{f ? fp(f.p) : "—"}</td>
+                  <td className="num">{f ? fp(f.p_bh) : "—"}</td>
+                  <td>{!f ? "—" : f.p_bh === null ? "no p in the family" : `${f.p_bh < 0.05 ? "still below" : "not below"} 0.05 over ${count(f.m)} hypotheses`}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
+      )}
+      {d?.curve && d.entry && props.vars && (
+        <div className="course-class-curve">
+          <h4>The class's specification curve at {d.outcome}</h4>
+          <CurveResult c={d.curve} e={d.entry} vars={props.vars} />
+        </div>
+      )}
+      {d && !d.curve && <p className="note">No log that verifies holds a test at {d.outcome}: there is no curve to draw.</p>}
+    </section>
   );
 }

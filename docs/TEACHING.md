@@ -106,6 +106,32 @@ The rail keeps its seven sections (docs/SPEC_NAVIGATION.md, section 9).
 - **In a student's project** (it holds `course_sheet.toml`), Test has a **Tasks** tab (the sheet,
   the sentence first) and Paper has **Hand in**. The Log says the same sentence beside Hide.
 
+## 6. The forking-paths lab
+
+A lab on the sample about how many tries it takes to find a p below 0.05 where there is nothing to find.
+
+1. `anora course lab LAB` writes the lab's course project into the new or empty folder LAB: the sample
+   (`anora demo`), and its planted null `civic_index`, a civic participation index per district that the
+   sample's generator draws from a stream of its own, apart from every other column (made up for the
+   sample, as `made_up/README.md` says), imported at districts. Every line is by "sample". The course
+   folder is `LAB/course`; its sheet asks the students to find a variable whose association with
+   `civic_index` has a p below 0.05, trying as many specifications as they like. It has no task to grade.
+2. `anora course pack LAB/course STUDENTS --project LAB` makes the students' project (section 2), and
+   the students hand in as usual (section 3). Their sheet says first that you see every try.
+3. The debrief: Paper, Course, "The lab's debrief" in the app, or
+   `anora course debrief LAB/course SUBMISSIONS --project LAB`. From each zip whose log's hash chain
+   verifies, it shows:
+   - the tries at `civic_index`, hidden ones included, before the first p below 0.05 (the headline p of
+     an explanatory variable, as the log records it);
+   - what Benjamini-Hochberg made of that test: its adjusted p over every hypothesis in that student's
+     log, as the student's own log view shows it (read from the log, not computed another way);
+   - the class's specification curve: every distinct specification the class tried at `civic_index`,
+     fitted on the lab's project by the specification curve's own code (its first explanatory variable's
+     standardised coefficient), with which variable, unit, transform, fixed effects and controls each
+     one used.
+
+A zip whose chain does not verify is listed as not read, with the reason.
+
 ## Limits
 
 - The hash chain is not anchored. A student could rebuild a whole log by hand with a valid chain.

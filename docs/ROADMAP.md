@@ -282,6 +282,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
   Paper in a student's project, Course under Paper in any other; the sentence beside Hide in `Log.tsx`);
   SPEC_NAVIGATION section 9. Checked by `tests/unit/test_course_rail.py`, `tests/unit/test_course_grade30.py` (30 zips
   made from the sample, graded by refitting) and `web/scripts/verify_course.cjs`.
+- The forking-paths lab (PLAN_1_0 0.4 FORKING-LAB): the planted null in `src/anora/sample/country.py` (`make_lab`,
+  `write_lab_file`: `made_up/data/lab_civic.csv`, its own stream of the seed, written by `anora course lab` only);
+  `lab`, `tries`, `class_curve` (the curve's own `quick_fit` and `more._curve_of`) and `debrief` in
+  `src/anora/course.py`, `anora course lab` and `anora course debrief`, `POST /api/course/debrief`, the debrief in
+  `web/src/Course.tsx` (the class's curve drawn by `Curve.tsx`'s `CurveResult`); `tests/unit/test_course_lab.py`.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

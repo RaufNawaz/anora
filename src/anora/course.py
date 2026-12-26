@@ -12,6 +12,9 @@ copy of the course project, graded from the replication packages they hand in.
     anora course handin [--project DIR]            in a student's project: the package and zip under build/handin/,
                                                    verified first (its own verify_package.py: the manifest, the chain,
                                                    the Python reruns); refused, with the reason, when it does not
+    anora course lab FOLDER                        the forking-paths lab: the sample, its planted null civic_index
+                                                   imported, and a course folder (FOLDER/course) whose lab is it
+    anora course debrief COURSE FOLDER [--project DIR]   the lab's debrief from the students' chained logs (debrief)
 
 A submission is graded only when its files match its MANIFEST.sha256 and its log's hash chain is intact. A task is
 met by a visible test in its log at the task's unit, with its outcome (and transform), whose coefficient on the
@@ -287,10 +290,12 @@ def readme(c: dict) -> str:
           "every file must match the package's manifest and the analysis log's hash chain must be intact, and each "
           "test that answers a task is fitted again on the course data; a package that fails those checks is not "
           "graded. Every test you run stays in the log, hidden ones included; that is not penalised."), ""]
+    if c["course"].get("lab"):
+        L += ["## The lab", "", c["course"].get("prompt") or LAB_PROMPT.format(y=c["course"]["lab"]), ""]
     for t in c["task"]:
         pts = t.get("points", 1)
         L += [f"## Task {t['id']} ({pts:g} point{'s' if pts != 1 else ''})", "", t["prompt"], ""]
-    if not c["task"]:
+    if not c["task"] and not c["course"].get("lab"):
         L += ["No task yet (`anora course task`).", ""]
     return "\n".join(L)
 
@@ -444,16 +449,10 @@ def grade_folder(course_dir, folder, project_dir=None, ctx=None) -> dict:
     """Every .zip (and package folder) in folder graded as `anora course grade` grades them, in name order, against
     the course project: {results, shared, table, csv}. No submitted code is run."""
     c = load(course_dir)
-    d = Path(folder)
-    if not d.is_dir():
-        raise CourseError(f"{d} is not a folder of submissions")
+    subs = _submissions(folder)
     if ctx is None and project_dir is not None:
         from anora.analysis.context import project_context_for
         ctx = project_context_for(project_dir)
-    subs = sorted((x for x in d.iterdir() if x.suffix.lower() == ".zip" or (x.is_dir() and not x.name.startswith("."))),
-                  key=lambda x: x.name)
-    if not subs:
-        raise CourseError(f"{d} holds no .zip to grade")
     results = []
     for s in subs:
         try:
@@ -461,3 +460,181 @@ def grade_folder(course_dir, folder, project_dir=None, ctx=None) -> dict:
         except proj.ProjectError as e:                   # one unreadable submission does not stop the rest
             results.append(not_graded(c, s, str(e)))
     return {"results": results, "shared": shared(results), "table": table(c, results), "csv": gradebook(c, results)}
+
+
+def _submissions(folder) -> list[Path]:
+    """The .zip files and package folders in folder, in name order; CourseError when there is none."""
+    d = Path(folder)
+    if not d.is_dir():
+        raise CourseError(f"{d} is not a folder of submissions")
+    subs = sorted((x for x in d.iterdir() if x.suffix.lower() == ".zip" or (x.is_dir() and not x.name.startswith("."))),
+                  key=lambda x: x.name)
+    if not subs:
+        raise CourseError(f"{d} holds no .zip to grade")
+    return subs
+
+
+# ---- the forking-paths lab (PLAN_1_0 0.4 FORKING-LAB) ------------------------------------------------------------
+
+LAB_TITLE = "The forking-paths lab"
+LAB_PROMPT = ("Find a variable whose association with {y} has a p below 0.05, at the district level or any other unit. "
+              "Try as many specifications as you like (other variables, controls, transforms, units, fixed effects), "
+              "each as a test with its statement and the sign you expect written first. Hand in when you have found "
+              "one, or when you stop.")
+P = 0.05
+
+
+def lab(folder, say=print) -> Path:
+    """The forking-paths lab's course project at folder (new or empty): `anora demo`'s sample, the planted null
+    (anora.sample.country.make_lab, made_up/data/lab_civic.csv) imported at districts as `anora data add` imports it,
+    every line by "sample", and the course folder folder/course whose lab is civic_index. Returns the course folder."""
+    from anora import sample
+    from anora.api import Project
+    from anora.author import fixed
+    from anora.sample import country as cty
+    p = sample.build(folder, say)
+    with fixed(sample.AUTHOR):
+        path = cty.write_lab_file(p.folder / "made_up")
+        res = Project(p.folder).add_table(path, level=2, key="district", parent_col="province",
+                                          columns=[cty.codebook(cty.LAB_OUTCOME)], name="lab")
+    rows = proj.read_sources(p)                     # the import records a file supplied by the user: this was generated
+    for s in rows:
+        if s.key == proj.DATASET_SOURCE_PREFIX + "lab":
+            s.publisher, s.licence = sample.PUBLISHER, cty.LICENCE
+            s.note = f"{s.note.rsplit(', supplied by the user', 1)[0]}, generated by anora demo ({cty.MADE_UP})"
+    proj.write_sources(p, rows)
+    say(f"  lab: {sum(r['how'].startswith('exact') for r in res.rows)} of {len(res.rows)} keys exact; "
+        f"{cty.LAB_OUTCOME} is a planted null ({cty.MADE_UP})")
+    d = p.folder / FOLDER
+    new(d, LAB_TITLE)
+    c = load(d)
+    c["course"]["lab"] = cty.LAB_OUTCOME
+    save(d, c)
+    say(f"Written: {d} (the lab's course folder). Make the students' project with `anora course pack {d} OUT "
+        f"--project {p.folder}`.")
+    return d
+
+
+def _x_p(t: dict):
+    """A logged explanatory term's headline p (anora.stats.run.head_p), or None."""
+    from anora.stats.run import head_p
+    v = head_p(t) if t.get("role") == "x" else None
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+
+def _lab_tests(log: list[dict], outcome: str) -> list[dict]:
+    """The tests of a log that ran with the lab's outcome, oldest first, hidden ones included."""
+    return [e for e in log if not e.get("error") and ((e.get("spec") or {}).get("y") or {}).get("key") == outcome]
+
+
+def tries(log: list[dict], outcome: str) -> dict:
+    """One student's tries at the lab's outcome: {tries, hidden, m, first}. first: the first test with an explanatory
+    term whose headline p is below 0.05, {id, before (the tries before it), p, p_bh, m, term, tf, hidden}, or None.
+    p_bh is what Benjamini-Hochberg made of it over the student's whole log (anora.stats.run.bh, as the log view
+    shows it), read, never computed another way."""
+    from anora.stats.run import bh, hyp_key
+    fam = bh(log)
+    lab_ = _lab_tests(log, outcome)
+    first = None
+    for k, e in enumerate(lab_):
+        hit = next((t for t in e.get("terms", []) if (q := _x_p(t)) is not None and q < P), None)
+        if hit is not None:
+            first = {"id": e["id"], "before": k, "p": _x_p(hit), "p_bh": fam["adjusted"].get(hyp_key(e, hit)),
+                     "m": fam["m"], "term": hit.get("key"), "tf": hit.get("tf", "none"), "hidden": bool(e.get("cleared"))}
+            break
+    return {"tries": len(lab_), "hidden": sum(1 for e in lab_ if e.get("cleared")), "m": fam["m"], "first": first}
+
+
+def _spec_key(s: dict) -> str:
+    """A specification without its words and signs (they do not change a fit), to count each distinct one once."""
+    import json
+    t = {k: v for k, v in s.items() if k != "statement"}
+    t["x"] = [{k: v for k, v in x.items() if k != "sign"} for x in s.get("x", [])]
+    return json.dumps(t, sort_keys=True, default=str)
+
+
+def class_curve(ctx, outcome: str, specs: list[dict]) -> tuple[dict, dict]:
+    """The class's specification curve: each distinct specification the class tried at the lab's outcome fitted on
+    the course project by the curve's own code (anora.stats.curve.quick_fit for its first explanatory variable,
+    anora.analysis.more's p rule and sorting), no sign predicted and none marked as tested. Returns (curve, entry),
+    entry the stand-in test the curve view reads its rows from (every control the class used)."""
+    import time
+
+    from anora.analysis import more
+    from anora.stats.curve import quick_fit
+    t0 = time.perf_counter()
+    res = []
+    for sp in specs:
+        try:
+            res.append(quick_fit(ctx, sp, 1))
+        except Exception as err:  # noqa: BLE001 - as the curve counts any failure as one not estimated
+            res.append({"error": str(err) or type(err).__name__})
+    few = more._few_clusters(ctx, specs, res)
+    controls, seen = [], set()
+    for sp in specs:
+        for c in sp.get("c", []):
+            if (c["key"], c.get("tf", "none")) not in seen:
+                seen.add((c["key"], c.get("tf", "none")))
+                controls.append({"key": c["key"], "tf": c.get("tf", "none")})
+    entry = {"id": "class", "statement": "", "spec": {"unit": "", "y": {"key": outcome, "tf": ""}, "fe": None,
+             "c": controls, "model": "ols", "x": [{"key": "each try's first explanatory variable", "tf": "none",
+                                                   "sign": None}]}}
+    dims = {"c": bool(controls), "u": True, "tf": True, "fe": True}
+    c = more._curve_of(ctx, entry, dims, 0, specs, [{**r, "p": None} if i in few else r for i, r in enumerate(res)],
+                       time.perf_counter() - t0, few)
+    return c, entry
+
+
+def debrief(course_dir, folder, project_dir=None, ctx=None) -> dict:
+    """The lab's debrief from the students' zips in folder: {outcome, rows, curve, entry}. A row per zip: its
+    authors and tries(log) when its log's hash chain verifies, else read False and why. The curve (class_curve, on the
+    course project) is of every distinct specification at the lab's outcome in the logs that verify; None without a
+    project."""
+    c = load(course_dir)
+    outcome = c["course"].get("lab")
+    if not outcome:
+        raise CourseError(f"{course_dir} is not a lab: its course.toml names no lab outcome (`anora course lab`)")
+    if ctx is None and project_dir is not None:
+        from anora.analysis.context import project_context_for
+        ctx = project_context_for(project_dir)
+    rows, specs = [], {}
+    for s in _submissions(folder):
+        try:
+            with vf.opened(s) as root:
+                chain = vf.check_chain(root, None)
+                path = root / "results" / "log.jsonl"
+                log = read_log_file(path) if path.is_file() else []
+        except (vf.VerifyError, OSError, ValueError) as e:
+            rows.append({"submission": s.name, "read": False, "why": f"it could not be opened: {e}"})
+            continue
+        if chain["result"] != "PASS":
+            rows.append({"submission": s.name, "read": False,
+                         "why": f"the log's hash chain does not verify: {chain['detail']}"})
+            continue
+        for e in _lab_tests(log, outcome):
+            specs.setdefault(_spec_key(e["spec"]), e["spec"])
+        rows.append({"submission": s.name, "read": True, "authors": sorted({str(e.get("by")) for e in log if e.get("by")}),
+                     **tries(log, outcome)})
+    curve, entry = class_curve(ctx, outcome, list(specs.values())) if ctx is not None and specs else (None, None)
+    return {"outcome": outcome, "rows": rows, "curve": curve, "entry": entry}
+
+
+def debrief_lines(d: dict) -> list[str]:
+    """The debrief in words, a line per zip and the curve's summary (`anora course debrief`)."""
+    out, y = [], d["outcome"]
+    for r in d["rows"]:
+        if not r["read"]:
+            out.append(f"{r['submission']}: not read; {r['why']}")
+            continue
+        n = f"{r['tries']} tr{'y' if r['tries'] == 1 else 'ies'} at {y}" + (f" ({r['hidden']} hidden)" if r["hidden"] else "")
+        f = r["first"]
+        if f is None:
+            out.append(f"{r['submission']}: {n}; no p below {P:g}")
+        else:
+            bh_ = "none (no p in the family)" if f["p_bh"] is None else f"{_g(f['p_bh'])}"
+            out.append(f"{r['submission']}: {n}; the first p below {P:g} after {f['before']} "
+                       f"tr{'y' if f['before'] == 1 else 'ies'}: #{f['id']} ({f['term']}), p = {_g(f['p'])}, "
+                       f"Benjamini-Hochberg-adjusted p = {bh_} over the {f['m']} hypotheses of that log")
+    if d["curve"] is not None:
+        out.append(f"The class's specification curve: {d['curve']['summary']['text']}")
+    return out

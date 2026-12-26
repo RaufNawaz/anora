@@ -1,7 +1,7 @@
 // The course's calls (src/anora/server/course_routes.py, anora.course; PLAN_1_0 0.4 COURSE): the student's tasks and
 // Hand in, the lecturer's course folder, the students' project and Grade. Kept out of api.ts, as paperApi.ts is, so
 // parallel lanes do not edit the same lines.
-import { get, send } from "./api";
+import { get, send, type Curve, type Entry } from "./api";
 
 /** A task as course.toml holds it; a student's sheet carries only id, prompt and points. */
 export interface CourseTask {
@@ -30,7 +30,17 @@ export interface Graded {
   csv: string;
 }
 
+/** One student's tries at the lab's outcome (course.tries): the first p below 0.05 and what BH made of it, read from the log. */
+export interface LabRow {
+  submission: string; read: boolean; why?: string; authors?: string[]; tries?: number; hidden?: number; m?: number;
+  first?: { id: string; before: number; p: number; p_bh: number | null; m: number; term: string; tf: string; hidden: boolean } | null;
+}
+
+/** POST /api/course/debrief: the lab's debrief and the class's specification curve (the curve's own code). */
+export interface Debrief { outcome: string; rows: LabRow[]; curve: Curve | null; entry: Entry | null }
+
 export const courseApi = {
+  debrief: (folder: string) => send<Debrief>("POST", "/api/course/debrief", { folder }),
   state: () => get<CourseState>("/api/course"),
   make: (title: string) => send<CourseState>("POST", "/api/course", { title }),
   task: (test: string, prompt: string, points: number) =>

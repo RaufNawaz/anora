@@ -150,7 +150,7 @@ as `via`; each tool call it asks for is a line of analyses/ai.jsonl. It has no t
 Not in the API yet: re-running an exported log; plans, rounds, the review sheet, courses, merging logs and the data
 bundle (use `anora plan`, `anora round`, `anora review`, `anora course`, `anora log merge-driver`, `anora bundle`).
 The course's routes (`anora.server.course_routes`, docs/TEACHING.md): GET and POST /api/course, POST /api/course/task,
-/api/course/pack, /api/course/grade and /api/course/handin, GET /api/course/handin/{name}.zip.
+/api/course/pack, /api/course/grade, /api/course/debrief and /api/course/handin, GET /api/course/handin/{name}.zip.
 
 The code workbench is `anora.workbench` (docs/SPEC_WORKBENCH.md; the app's Code view, `/api/code`):
 `set_language(path, "stata" | "r" | "python")`; `files.tree`, `read`, `write(path, rel, text, base_sha256=None)`,

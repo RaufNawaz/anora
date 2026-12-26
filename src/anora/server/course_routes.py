@@ -11,6 +11,8 @@
     POST /api/course/pack             {out}: a student's project written into the folder out (new or empty)
     POST /api/course/grade            {folder}: every .zip in the folder graded against this project, refitting each
                                       answer on its data and running no submitted code: {results, shared, table, csv}
+    POST /api/course/debrief          {folder}: the forking-paths lab's debrief from the students' zips (course.debrief):
+                                      {outcome, rows, curve, entry}
     POST /api/course/handin           a student's Hand in: the zip, verified first ({ok, name, download, checks}); 409
                                       with the reason when it does not verify
     GET  /api/course/handin/{name}.zip  that zip
@@ -110,6 +112,13 @@ def add_course_routes(app: FastAPI, project_dir) -> None:
             res = call(cs.grade_folder, d, Path(field(body, "folder")).expanduser(), root())
         for r in res["results"]:
             r.pop("hashes", None)                     # the log lines' hashes: only shared() reads them
+        return jsonable_encoder(res)
+
+    @app.post("/api/course/debrief")
+    def course_debrief(body: Annotated[Any, Body()] = None):
+        d = course_dir()
+        with lock:
+            res = call(cs.debrief, d, Path(field(body, "folder")).expanduser(), root())
         return jsonable_encoder(res)
 
     @app.post("/api/course/handin")

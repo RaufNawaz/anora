@@ -239,7 +239,7 @@ export function ConjectureSheet(props: {
         : !log ? <Skeleton rows={4} /> : <RoundsView log={log} announce={props.announce} />)}
       {v === "tasks" && <CourseTasks />}
       {v === "handin" && <HandIn announce={props.announce} />}
-      {v === "course" && (log ? <CourseView log={log} announce={props.announce} /> : <Skeleton rows={4} />)}
+      {v === "course" && (log ? <CourseView log={log} vars={vars} announce={props.announce} /> : <Skeleton rows={4} />)}
     </div>
   );
 
