@@ -74,7 +74,13 @@ licences for replication; bundling boundary files whose licence forbids redistri
   each pair's contrast written there; flat edges), `web/src/fonts.css` (Source Serif 4 and Geist Mono, latin, from
   the pinned `@fontsource-variable` packages), `web/src/Mark.tsx` (the seven-cell mark; `web/index.html`'s favicon is
   its 16 px form), `.seal` and `.seal-soft` in `app.css` on what is recorded; `web/scripts/sheet.check.ts`
-  (`npm run check:sheet`, CI's web job) holds them to it.
+  (`npm run check:sheet`, CI's web job) holds them to it. PLAN_1_0's 0.4 Sheet row stays open: none of its checks
+  passes yet (no test renders every export kind and looks for `--accent`; axe still finds 18 serious, one
+  `label-content-name-mismatch` on each desktop page, light and dark, in `web/scripts/fixtures/axe_baseline.json`; the
+  VoiceOver, NVDA and High Contrast passes and WebKit not run). Also left: the serif in exported figures (`figure.ts` sets Helvetica, the PDF's
+  standard font, so a PDF needs no embedded face) and in the methods paragraph (previewed as its Markdown or TeX
+  source); the 32 px headline number (no view shows one yet); the log's hash sealed once anchored; `.tag-accent`'s
+  status tags still in the blue.
 - `uv.lock`: every Python package's version, for macOS, Windows and Linux (`uv sync --locked` installs it; after a
   change to `pyproject.toml`, `uv lock` and commit both; docs/SETUP.md step 2).
 - CI: `.github/workflows/ci.yml` (python, web and browser jobs; docs/PLAN_1_0.md "Quality gates");

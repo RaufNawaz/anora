@@ -3,11 +3,12 @@
  *
  * "Sheet" (decision 12, Rauf's ruling of 26 December 2026, chosen from three screenshots of one result; replacing
  * "Modern" of 1 December): the chrome looks like the print it makes. Paper and ink; one pencil blue for the reader's
- * attention only (focus, selection, links, the open section), never printed; an ochre seal on what is recorded (a
- * logged test's id, a log hash, the sealed plan, a confirmed verdict), never on the map; the pressed level an ink
- * pill. The survey sheet's flat edges: hairlines in place of layered shadows, small radii. Geist for every control,
+ * attention (focus, selection, links, the open section, a switch that is on, the status tags), never printed and
+ * never a data mark; an ochre seal on what is recorded (a logged test's id and time, the sealed plan, a source's
+ * pinned SHA-256, a confirmed key match or parent mapping, the specification as tested on its curve; the log's hash
+ * once it is anchored), never on the map; the pressed level an ink pill. The survey sheet's flat edges: hairlines in place of layered shadows, small radii. Geist for every control,
  * label and count, with tabular figures where figures are compared; Source Serif 4 for what is read (the study's
- * title, a sheet's title, the hypothesis as stated); Geist Mono for code, ids and hashes (fonts.css). The map's data
+ * title, a sheet's title, the hypothesis as stated, a result's verdict sentences); Geist Mono for code, ids and hashes (fonts.css). The map's data
  * palettes are kept from Modern. Change them here and nowhere else: the components and the map read only these
  * custom properties. docs/VISION_1_0.md Move 8 and design/concept-1.0 (the identity artboard) are the design.
  *
@@ -15,22 +16,41 @@
  * script in index.html, before the first paint) always sets data-theme to the resolved theme,
  * the system's until the reader picks one.
  *
- * Contrast (WCAG 2.x, measured for the pairs used by web/scripts/sheet.check.ts, which fails when one is under AA or
- * is not written here; AA needs 4.5 for text, 3 for non-text marks):
- *   light  ink on paper (text on surface) 14.99, on sunk 13.74, on hover 13.28, on the desk 13.16; muted 5.79 / 5.31 /
- *          5.13; pencil blue (links) 5.39 / 4.94; white on the blue 5.63 (a rail mark too); ink on the open section's
- *          blue tint 13.14, blue on it 4.72; paper on the ink pill 14.99; pass 4.57 and warn 5.52 on their tints;
- *          FAIL 5.66; ink on the ochre seal 5.14; ochre words 5.66 on paper, 5.19 on sunk, 5.14 on the seal's tint;
- *          control edge 3.56 on its fill; focus ring 5.39; map labels 5.91 on the land, 4.82 on water; the blue
- *          selection 4.85 on the land. Over the map, before the blur averages it, on the darkest map pixel: the
- *          chrome's glass (90 % surface) keeps text at 12.47, muted text at 4.82; the sheets' and the legend's
- *          (94 %) muted 5.18, the blue 4.82.
- *   dark   paper on ink (text on surface) 12.80, on sunk 11.53, on hover 10.93, on the desk 14.31; muted 6.14 / 5.53 /
- *          5.24; blue 6.39 / 5.76; dark words on the blue 7.14 (a rail mark too); text on the blue tint 10.14, blue
- *          on it 5.06; ink on the paper pill 12.80; pass 7.00, warn 7.36 on their tints; FAIL 6.95; ink on the
- *          seal 7.22; ochre words 7.22 on the surface, 6.50 on sunk, 6.04 on the seal's tint; control edge 3.51;
- *          focus ring 6.39; map labels 6.66 on the land, 7.19 on water; the selection 6.93 on the land. On the
- *          glass over the brightest map pixel: text 9.96, muted 4.78 (chrome) and 5.31 (sheets), the blue 5.52.
+ * Contrast (WCAG 2.x), measured by web/scripts/sheet.check.ts for each pair it uses, one row a pair, light then dark;
+ * the check fails when a pair is under AA (4.5 for text; 3 for a control's edge, the focus ring and the selection) or
+ * its row is missing or says another ratio. "a over b" is a translucent token laid over an opaque one. Over the map
+ * the glass is measured before the blur averages it, on the data's far end (light: --data-5, the darkest; dark: the
+ * brightest); the chrome's glass is 90 % surface, so muted words keep 4.5, the sheets' and the legend's 94 %.
+ *   --text on --surface                            14.99   12.80   ink on paper
+ *   --text on --surface-sunk                       13.74   11.53
+ *   --text on --surface-hover                      13.28   10.93
+ *   --text on --bg                                 13.16   14.31   on the desk
+ *   --text-muted on --surface                       5.79    6.14
+ *   --text-muted on --surface-sunk                  5.31    5.53
+ *   --text-muted on --surface-hover                 5.13    5.24
+ *   --accent on --surface                           5.39    6.39   links
+ *   --accent on --surface-sunk                      4.94    5.76
+ *   --accent-text on --accent                       5.63    7.14   words on the blue
+ *   --text on --accent-soft over --surface         13.14   10.14   the open section's tint
+ *   --accent on --accent-soft over --surface        4.72    5.06
+ *   --pill-text on --pill                          14.99   12.80   the pressed level
+ *   --rail-mark-text on --rail-mark                 5.63    7.14
+ *   --pass on --pass-bg                             4.57    7.00
+ *   --warn on --warn-bg                             5.52    7.36
+ *   --fail-text on --fail-bg                        5.66    6.95   FAIL
+ *   --seal-ink on --seal                            5.14    7.22   ink on the ochre seal
+ *   --seal-text on --surface                        5.66    7.22   ochre words
+ *   --seal-text on --surface-sunk                   5.19    6.50
+ *   --seal-text on --seal-bg over --surface         5.14    6.04   on the seal's tint
+ *   --map-label on --map-plain                      5.91    6.66   place names on the land
+ *   --map-label on --map-water                      4.82    7.19   on water
+ *   --text on --glass over --data-5                12.47    9.96   the chrome over the map
+ *   --text-muted on --glass over --data-5           4.82    4.78
+ *   --text-muted on --glass-sheet over --data-5     5.18    5.31   a sheet, the legend
+ *   --accent on --glass-sheet over --data-5         4.82    5.52
+ *   --border-control on --surface                   3.56    3.51   a control's edge (3:1)
+ *   --focus on --surface                            5.39    6.39   the focus ring (3:1)
+ *   --map-select on --map-plain                     4.85    6.93   the selection (3:1)
  */
 
 :root {
@@ -49,7 +69,7 @@
   --border-raised: #cbc4b6;        /* the hairline round a panel floating over the map */
   --rule-heavy: var(--text);
 
-  /* pencil blue: the reader's attention (focus, selection, links, the open section); never printed */
+  /* pencil blue: the reader's attention (focus, selection, links, the open section); never printed, never a data mark */
   --accent: #0b62d6;
   --accent-text: #ffffff;          /* words on the accent */
   --accent-soft: rgb(11 98 214 / 0.09);
@@ -60,7 +80,7 @@
   --pill: var(--text);
   --pill-text: var(--surface);
 
-  /* the ochre seal: what is recorded (a logged test's id, a log hash, a sealed plan, a confirmed verdict); never on
+  /* the ochre seal: what is recorded (a logged test's id, a sealed plan, a pinned SHA-256, a confirmed match); never on
      the map. --seal is a fill with --seal-ink on it; --seal-text is ochre as words, on the paper or on --seal-bg. */
   --seal: #c8862a;
   --seal-ink: #1b2430;

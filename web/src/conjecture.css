@@ -102,7 +102,7 @@
 .offprint .cj-hypothesis .facts { margin-bottom: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .cj-hypothesis .facts dd { overflow-wrap: break-word; }
 .cj-statement { margin-bottom: 12px; font-family: var(--font-serif); font-style: italic; font-size: 1.1875rem; font-variation-settings: "opsz" 24; line-height: 1.4; }
-.cj-verdicts { margin: 0 0 12px; padding-left: 1.1em; }
+.cj-verdicts { margin: 0 0 12px; padding-left: 1.1em; font-family: var(--font-serif); }   /* verdict sentences are read */
 .cj-verdicts li { margin-bottom: 6px; }
 .cj-verdicts li::marker { color: var(--text-muted); }
 .cj-term { font-weight: 600; }
@@ -213,7 +213,7 @@
 .cj-every-table tr.cj-as-tested > * { background: var(--accent-soft); }
 .cj-every-table thead th { white-space: normal; }
 
-/* Plots: hairline axes, the zero line dashed, marks in the text colour, the one accent for the test. */
+/* Plots: hairline axes, the zero line dashed, marks in the text colour. */
 .cj-plot, .sc-plot { width: 100%; margin: 4px 0 6px; }
 .cj-plot svg, .sc-plot svg { display: block; overflow: visible; font-family: var(--font); }
 .plot-axis { stroke: var(--border-strong); stroke-width: 1; }
@@ -237,13 +237,14 @@
 .sc-ci { stroke: var(--text-muted); stroke-opacity: 0.55; stroke-width: 1.5; }
 .sc-dot { fill: var(--surface); stroke: var(--text); stroke-width: 1.4; }
 .sc-sig .sc-dot { fill: var(--text); }
-.sc-tested .sc-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
-.sc-tested .sc-ci { stroke: var(--accent); stroke-opacity: 1; }
-.sc-tested-label { fill: var(--accent); font-size: 11px; font-weight: 600; }
+/* The specification as tested is the logged test: in the seal's ochre words, as recorded things are. */
+.sc-tested .sc-dot { fill: var(--seal-text); stroke: var(--surface); stroke-width: 1.5; }
+.sc-tested .sc-ci { stroke: var(--seal-text); stroke-opacity: 1; }
+.sc-tested-label { fill: var(--seal-text); font-size: 11px; font-weight: 600; }
 .sc-row-label { fill: var(--text-muted); font-size: 11px; }
 .sc-group-rule { stroke: var(--border); }
 .sc-mark { fill: var(--text); fill-opacity: 0.7; }
-.sc-mark.sc-tested { fill: var(--accent); fill-opacity: 1; }
+.sc-mark.sc-tested { fill: var(--seal-text); fill-opacity: 1; }
 /* The points rise into place once, one after another (off under reduced motion, app.css). */
 .sc-pt { transform-box: view-box; animation: sc-rise var(--dur-3) var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 80) * 9ms); }
 @keyframes sc-rise { from { opacity: 0; transform: translateY(14px); } }

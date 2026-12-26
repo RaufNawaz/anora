@@ -11,7 +11,8 @@
      .link               a button that reads as a link; .note a quiet sentence; .muted quieter words
      .mark               the seven-cell mark (Mark.tsx): .mark-cell its outlines, .mark-seal its ochre centre
      .seal               something recorded, sealed: ochre ground, ink words (a logged test's id, the sealed plan);
-                         .seal-soft recorded, in ochre words (a recorded time, a log hash, who confirmed a mapping).
+                         .seal-soft recorded, in ochre words (a recorded time, a pinned SHA-256, a confirmed match,
+                         who confirmed a mapping).
                          Ochre means recorded, and never goes on the map */
 
 *, *::before, *::after { box-sizing: border-box; }

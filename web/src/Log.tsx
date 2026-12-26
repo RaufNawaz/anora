@@ -265,7 +265,7 @@ function Chain({ chain, announce }: { chain: Analyses["chain"]; announce: (t: st
     }
   }
   return (
-    <p className="note cj-chain">Hash chain intact. Its last hash, <code className="cj-hash seal-soft" title={chain.last ?? ""}>{chain.last?.slice(0, 16)}…</code>{" "}
+    <p className="note cj-chain">Hash chain intact. Its last hash, <code className="cj-hash" title={chain.last ?? ""}>{chain.last?.slice(0, 16)}…</code>{" "}
       <button type="button" className="link" onClick={() => void copy()}>copy</button>, proves nothing until it is recorded
       outside this computer (a commit, an e-mail, a registry); <code>anora log verify --anchor</code> then checks the log against it.</p>
   );

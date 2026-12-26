@@ -1071,7 +1071,7 @@ function MatchRowView(props: {
     }
   }
 
-  const verdictText = r.how === "confirmed" ? <>Confirmed: <b>{r.unit_name}</b> <span className="muted">({r.unit_id})</span></>
+  const verdictText = r.how === "confirmed" ? <>Confirmed: <b className="seal-soft">{r.unit_name}</b> <span className="muted">({r.unit_id})</span></>
     : r.how === "rejected" ? <>Left out</> : r.how === "ambiguous" ? <>Ambiguous: to decide</> : <>To decide</>;
   return (
     <li className={`match-row${pending ? " is-pending" : ""}`} tabIndex={0} data-id={rowId(r)} data-pending={pending}
