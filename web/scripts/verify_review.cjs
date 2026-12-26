@@ -7,7 +7,7 @@
 // A test is run through the API; then, at 1400x900 light and 390x844 dark: Test on the rail, Log, "What co-authors added
 // since a commit", HEAD, Show: the sheet lists that test. A bad ref shows the server's message. No console error, no
 // sideways scroll.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -93,7 +93,7 @@ async function look(browser, size, theme, id) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   try {
     const id = await runTest();
     ok(`test #${id} run after the commit`);

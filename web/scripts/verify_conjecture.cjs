@@ -20,7 +20,7 @@
 // starts "Test #<id> from Anora"); runs the test in R and sees "R agrees to 1e-6"; opens the log and
 // finds every visible test with its BH-adjusted p equal to the server's. No console error, no
 // sideways scroll. Exits 1 on any failure.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -310,7 +310,7 @@ async function runOne(browser, size, theme, n) {
     console.log(`setup failed: ${e.message}`);
     process.exit(1);
   }
-  const browser = await chromium.launch({ args: require("../../tools/perf/gpu_args.cjs") });
+  const browser = await launch({ gpu: true });
   let n = 0;
   try {
     contexts: for (const size of SIZES) {

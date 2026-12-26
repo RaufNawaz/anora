@@ -8,7 +8,7 @@
 // the API while the round is open; after a reload the request is answered with that test and a note; the log tags
 // the test "round R1"; the response table previews with the request and the note; the round is closed. Then at
 // 390x844 (touch), dark: the closed round renders. No console error, no sideways scroll.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -154,7 +154,7 @@ async function look(browser, size, theme) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   try {
     await flow(browser);
     await look(browser, { width: 390, height: 844 }, "dark");

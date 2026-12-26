@@ -24,7 +24,7 @@
 //     the map with their legend; bridges fixtures/test_old_values.csv (by name, one misspelt key
 //     confirmed one by one), imports it, sees the landed share, and draws a bridged column.
 // No console error, no sideways scroll. Exits 1 on any failure.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -403,7 +403,7 @@ async function runOne(browser, size, theme, n) {
     console.log(`setup failed: ${e.message}`);
     process.exit(1);
   }
-  const browser = await chromium.launch({ args: require("../../tools/perf/gpu_args.cjs") });
+  const browser = await launch({ gpu: true });
   let n = 0;
   try {
     contexts: for (const size of SIZES) {

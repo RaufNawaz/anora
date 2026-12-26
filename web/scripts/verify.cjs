@@ -7,7 +7,8 @@
 // Start the server first (it serves web/dist, so run `npm run build` in web/ before):
 //   .venv/bin/anora open --project projects/<name> --port 8750 --no-browser
 // The browser uses the real GPU (tools/perf/gpu_args.cjs); VERIFY_SOFTWARE_GL=1 runs it on
-// SwiftShader instead. The renderer is printed first.
+// SwiftShader instead. VERIFY_ENGINE=webkit runs WebKit (web/scripts/launch.cjs; default chromium).
+// The engine and the renderer are printed first.
 // Each screen size and theme must finish within VERIFY_CONTEXT_LIMIT_MS (default 6 minutes) and
 // each wait for the map to go idle within 60 s; either limit fails the run, naming the step.
 //
@@ -67,7 +68,7 @@
 // 12345 and the server's own separators), "IDs and geometry", the checks announcement worded
 // with one sentence break; and a network failure reads "the Anora server did not answer" with no
 // request path.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
 // From web/node_modules (this script sits in web/scripts): the hexagon under a tapped point.
 const h3 = require("h3-js");
 const fs = require("fs");
@@ -1548,17 +1549,9 @@ const SOFTWARE_RE = /swiftshader|llvmpipe|softpipe|basic render/i;
   // fallback (a notice instead), so software is not a path a reader is meant to take.
   // VERIFY_SOFTWARE_GL=1 runs on SwiftShader, where the hexagons take seconds per frame.
   const software = process.env.VERIFY_SOFTWARE_GL === "1";
-  const browser = await chromium.launch({ args: software ? [] : require("../../tools/perf/gpu_args.cjs") });
-  {
-    const p = await browser.newPage();
-    RENDERER = await p.evaluate(() => {
-      const gl = document.createElement("canvas").getContext("webgl2");
-      const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
-      return gl ? String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : "no WebGL2";
-    });
-    await p.close();
-    console.log(`renderer: ${RENDERER}`);
-  }
+  // The engine is VERIFY_ENGINE's (launch.cjs, which prints it and the renderer first); the GPU flags are Chromium's.
+  const browser = await launch({ gpu: !software });
+  RENDERER = launch.renderer;
   try {
     contexts: for (const size of SIZES) {
       for (const theme of THEMES) {

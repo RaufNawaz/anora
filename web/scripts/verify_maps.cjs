@@ -20,7 +20,7 @@
 // wide, a pHYs of 300 dpi, not blank, the key's nine colours below the map); on the desktop in
 // light, an SVG and a PDF too (the key, the projection and the source line in them). No console
 // error, no sideways scroll. Exits 1 on any failure.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -454,7 +454,7 @@ async function runOne(browser, size, theme) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ args: require("../../tools/perf/gpu_args.cjs") });
+  const browser = await launch({ gpu: true });
   try {
     contexts: for (const size of SIZES) {
       for (const theme of THEMES) {

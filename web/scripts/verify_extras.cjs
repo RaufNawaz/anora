@@ -24,7 +24,7 @@
 // (desktop, light); opens Export (from the command palette on a desktop, from the log on a phone),
 // sees the manifest as the server's, builds the package and downloads the zip, which holds a
 // README.md. No causal word, no console error, no sideways scroll. Exits 1 on any failure.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -482,7 +482,7 @@ async function runOne(browser, size, theme, n) {
     console.log(`setup failed: ${e.message}`);
     process.exit(1);
   }
-  const browser = await chromium.launch({ args: require("../../tools/perf/gpu_args.cjs") });
+  const browser = await launch({ gpu: true });
   let n = 0;
   try {
     contexts: for (const size of SIZES) {

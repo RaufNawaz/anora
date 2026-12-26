@@ -9,7 +9,7 @@
 // CSV link; Compare the two on the map draws the compare-two map at districts. Then a blinded plan is saved through the API: after a reload test_outcome is disabled in the lists.
 // Then at 390x844 (touch), dark: the scatter of test_value against literacy_0 renders. No console error, no
 // sideways scroll.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -164,7 +164,7 @@ async function look(browser, size, theme) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   try {
     await flow(browser);
     await look(browser, { width: 390, height: 844 }, "dark");

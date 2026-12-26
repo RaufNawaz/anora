@@ -20,7 +20,7 @@
 // reloads and finds the layer still drawn; on the desktop, switches the theme (the classes take the
 // other theme's tokens) and loses and restores the WebGL context (the choropleth and its hatch come
 // back). No console error, no sideways scroll. Exits 1 on any failure.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -330,7 +330,7 @@ async function runOne(browser, size, theme) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ args: require("../../tools/perf/gpu_args.cjs") });
+  const browser = await launch({ gpu: true });
   try {
     contexts: for (const size of SIZES) {
       for (const theme of THEMES) {

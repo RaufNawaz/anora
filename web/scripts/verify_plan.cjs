@@ -11,7 +11,7 @@
 // planned test; the log labels it "planned p1"; the report previews with p1; the OSF text downloads; a
 // changed title needs a reason and is recorded as an amendment. Then at 390x844 (touch) and in dark: the
 // sealed plan renders. No console error (403 from the blinding probe excepted), no sideways scroll.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -191,7 +191,7 @@ async function look(browser, size, theme) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   try {
     await setup();
     await flow(browser);
