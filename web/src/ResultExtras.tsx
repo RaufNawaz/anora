@@ -17,6 +17,7 @@ import type { KindsMap } from "./Crosswalk";
 import { LISA_ROWS, MoranPlot, lisaKinds } from "./Explore";
 import { Failure } from "./Panels";
 import { fn, fp, num, termName } from "./ResultCard";
+import { PRuleNote } from "./PRule";
 import { toast } from "./Toasts";
 
 /** A request from elsewhere (the command palette) to act on the card shown; `n` makes each new. */
@@ -251,6 +252,7 @@ export function LmTestsPart(props: { e: Entry }) {
     {busy ? "Computing…" : "LM tests for a spatial lag or error"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Lagrange multiplier test</th><th scope="col">χ²</th><th scope="col">df</th><th scope="col">p</th></tr></thead>
@@ -316,6 +318,7 @@ export function DominancePart(props: { e: Entry; label: (key: string) => string 
     {busy ? "Computing…" : "Each variable’s share of R²"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">Role</th><th scope="col">Share of R²</th><th scope="col">Of the variables’ part</th><th scope="col">Beta</th></tr></thead>
@@ -361,6 +364,7 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
   };
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         {props.groups.length > 1 && <label>Within <select value={g} onChange={(ev) => { setGroup(ev.target.value); setD(null); }}>
           {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
@@ -470,6 +474,7 @@ export function RegimesPart(props: { e: Entry; label: (key: string) => string; g
   const name = (t: Regimes["terms"][number]) => t.role === "const" ? "Intercept" : termName(props.label(t.key), t.tf);
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         {props.groups.length > 1 && <label>Across <select value={g} onChange={(ev) => { setGroup(ev.target.value); setD(null); }}>
           {props.groups.map((z) => <option key={z.key} value={z.key}>{z.plural}</option>)}</select></label>}
@@ -560,6 +565,7 @@ export function GwrPart(props: { e: Entry; label: (key: string) => string; unitP
   };
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Local coefficient</th><th scope="col">Min</th><th scope="col">25%</th><th scope="col">Median</th><th scope="col">75%</th><th scope="col">Max</th></tr></thead>
@@ -649,6 +655,7 @@ export function ResidualLisaPart(props: { e: Entry; unitPlural: string; unit?: C
   const sig = d.rows.filter((r) => r.cluster !== "ns" && r.cluster !== "isolate");
   return (
     <>
+      <PRuleNote d={d} />
       <ul className="ex-lisa-counts">
         {LISA_ROWS.map((r) => (
           <li key={r.c}><span className="swatch" style={{ background: `var(--div-${r.step})` }} aria-hidden="true" />
@@ -688,6 +695,7 @@ export function ResidualCorrelogramPart(props: { e: Entry }) {
     {busy ? "Computing…" : "Residuals’ Moran’s I up to each Conley cutoff"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Distance (km)</th><th scope="col">Pairs</th><th scope="col">Moran’s I of the residuals</th><th scope="col">Pseudo p</th></tr></thead>
@@ -730,6 +738,7 @@ export function DispersionPart(props: { e: Entry }) {
   ];
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Check (null: variance equals the mean)</th><th scope="col">Statistic</th><th scope="col">Per df or estimate</th><th scope="col">Distribution</th><th scope="col">p</th></tr></thead>
@@ -774,6 +783,7 @@ export function HurdlePart(props: { e: Entry; label: (key: string) => string }) 
     {busy ? "Fitting…" : "Refit as a hurdle model (any count, then how many)"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">Poisson</th><th scope="col">Any count (logit)</th><th scope="col">p</th>
@@ -832,6 +842,7 @@ export function ZeroInflatedPart(props: { e: Entry; label: (key: string) => stri
   const nb = d.dist === "negbin";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {pick}
       <div className="cj-table-wrap">
         <table className="cj-table">
@@ -877,6 +888,7 @@ export function NegBinPart(props: { e: Entry; label: (key: string) => string }) 
     {busy ? "Fitting…" : "Refit as negative binomial"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">Poisson</th><th scope="col">Negative binomial</th><th scope="col">p</th></tr></thead>
@@ -934,6 +946,7 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
   const ml = d.method === "ml";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {pick}
       <div className="cj-table-wrap">
         <table className="cj-table">
@@ -1119,6 +1132,7 @@ export function JackknifePart(props: { e: Entry; label: (key: string) => string 
   const cr2 = d.terms.some((t) => t.se_cr2 !== undefined);
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">Coefficient</th><th scope="col">Test’s SE</th><th scope="col">{d.kind} SE</th><th scope="col">p</th>
@@ -1173,6 +1187,7 @@ export function TobitPart(props: { e: Entry; label: (key: string) => string }) {
     d.upper !== null ? `${count(d.n_upper)} at the highest (${fn(d.upper, 3)})` : null].filter(Boolean).join(" and ");
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {pick}
       <div className="cj-table-wrap">
         <table className="cj-table">
@@ -1214,6 +1229,7 @@ export function HuberPart(props: { e: Entry; label: (key: string) => string }) {
     {busy ? "Fitting…" : "Robust (Huber) regression, less moved by unusual units"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Huber</th><th scope="col">p</th></tr></thead>
@@ -1253,6 +1269,7 @@ export function GammaPart(props: { e: Entry; label: (key: string) => string }) {
     {busy ? "Fitting…" : "Gamma model (a positive outcome whose spread grows with its mean)"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Gamma (log)</th><th scope="col">p</th>
@@ -1297,6 +1314,7 @@ export function PpmlPart(props: { e: Entry; label: (key: string) => string }) {
     : ", and the OLS column is on the test’s transformed outcome, so neither b nor the average slope is in its units";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">OLS (the test’s)</th><th scope="col">PPML</th><th scope="col">p</th>
@@ -1340,6 +1358,7 @@ export function WeightedPart(props: { e: Entry; vars: Variables; label: (key: st
   };
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         <span>Weight each unit by</span>
         <select className="cj-tf" value={by} aria-label="Weight each unit by" disabled={busy}
@@ -1408,6 +1427,7 @@ export function LogitPart(props: { e: Entry; label: (key: string) => string }) {
   const cond = d.link === "clogit";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {multi ? <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">OLS</th><th scope="col">Value (against {d.base})</th><th scope="col">Multinomial logit</th>
@@ -1533,6 +1553,7 @@ export function DiagnosticsPart(props: { e: Entry; label: (key: string) => strin
   if (d.reset) rows.push(["RESET (ŷ², ŷ³, ŷ⁴), functional form", fn(d.reset.stat, 3), `F(${d.reset.df[0]}, ${d.reset.df[1]})`, d.reset.p]);
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Variable</th><th scope="col">Role</th><th scope="col">VIF</th></tr></thead>
@@ -1592,6 +1613,7 @@ export function PredictivePart(props: { e: Entry; groups: { key: string; plural:
   const xs = props.e.spec.x.length > 1 ? "the explanatory variables" : "the explanatory variable";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         {props.groups.length > 0 && (
           <select className="cj-tf" value={g} aria-label="Hold out each" disabled={busy}
@@ -1649,6 +1671,7 @@ export function DfbetaPart(props: { e: Entry; label: (key: string) => string; un
   const name = d ? termName(props.label(d.key), d.tf) : "";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         {s.x.length > 1 && (
           <select className="cj-tf" value={x} aria-label="Coefficient" disabled={busy}
@@ -1714,6 +1737,7 @@ export function AvPlotPart(props: { e: Entry; label: (key: string) => string }) 
   const xName = termName(props.label(d.key), d.tf);
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {pick && <div className="cj-actions">{pick}</div>}
       <AvScatter d={d} xName={xName} yName={props.e.spec.y ? termName(props.label(props.e.spec.y.key), props.e.spec.y.tf) : "Outcome"} />
       <p className="note">Each dot is one of the {count(d.n)} units: the outcome and {xName}, each with the other regressors
@@ -1781,6 +1805,7 @@ export function WildBootPart(props: { e: Entry; label: (key: string) => string }
   const first = d[0];
   return (
     <>
+      <PRuleNote d={d[0]} />
       <div className="cj-table-wrap">
         <table className="cj-table">
           <thead><tr><th scope="col">Explanatory variable</th><th scope="col">Clustered t</th><th scope="col">Bootstrap p</th><th scope="col">95% interval</th></tr></thead>
@@ -1833,6 +1858,7 @@ export function PermutationPart(props: { e: Entry; label: (key: string) => strin
   const se = first?.vc === "cluster" ? "clustered" : first?.vc === "hc1" ? "robust (HC1)" : "classical";
   return (
     <>
+      <PRuleNote d={d[0]} />
       {pick}
       <div className="cj-table-wrap">
         <table className="cj-table">
@@ -1873,7 +1899,9 @@ export function BoxCoxPart(props: { e: Entry }) {
     {busy ? "Computing…" : "Which power of the outcome fits best (Box-Cox)?"}</button></div>;
   const named: Record<string, string> = { "-1": "the reciprocal, 1/y", "0": "the log", "1": "y as it is" };
   return (
-    <div className="cj-table-wrap">
+    <>
+      <PRuleNote d={d} onShow={setD} />
+      <div className="cj-table-wrap">
       <table className="cj-table">
         <caption className="note">Box-Cox, as Stata’s boxcox with model(lhsonly): the outcome as recorded{d.tf === "none" ? "" : " (the test’s own transformation undone)"},
           raised to the power θ that fits the test’s variables{d.fe ? " and fixed effects" : ""} best under normal errors. θ = {fn(d.theta, 3)}
@@ -1884,7 +1912,8 @@ export function BoxCoxPart(props: { e: Entry }) {
         <tbody>{d.tests.map((t) => <tr key={t.theta}><th scope="row">{fn(t.theta, 0)}: {named[String(t.theta)]}</th>
           <td className="num">{fn(t.chi2, 2)}</td><td className="num">{fp(t.p)}</td></tr>)}</tbody>
       </table>
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -1908,6 +1937,7 @@ export function SensitivityPart(props: { e: Entry; label: (key: string) => strin
     {busy ? "Computing…" : "How strong would an omitted variable have to be?"}</button></div>;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {d.rows.map((r) => {
         const name = termName(props.label(r.key), r.tf);
         return (
@@ -2048,6 +2078,7 @@ export function QuantilePart(props: { e: Entry; label: (key: string) => string }
   const at = (v: number) => (v === 0.5 ? "median" : `${Math.round(100 * v)}th percentile`);
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         <label>At the <select className="cj-tf" value={q} onChange={(ev) => { setQ(Number(ev.target.value)); setD(null); }}>
           {[0.1, 0.25, 0.5, 0.75, 0.9].map((v) => <option key={v} value={v}>{at(v)}</option>)}</select></label>
@@ -2113,6 +2144,7 @@ export function ComparePart(props: { e: Entry; others: Entry[]; label: (key: str
   const name = d ? termName(props.label(d.key), d.tf) : "";
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         <span>Compare</span>
         {s.x.length > 1 && (
@@ -2173,6 +2205,7 @@ export function SplinePart(props: { e: Entry; label: (key: string) => string }) 
     : `${pois ? "χ²" : "F"}(${w.df.join(", ")}) = ${fn(w.stat, 3)}, p ${fp(w.p)}`;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         {s.x.length > 1 && (
           <select className="cj-tf" value={x} aria-label="Variable" disabled={busy} onChange={(ev) => { setX(Number(ev.target.value)); reset(); }}>
@@ -2223,6 +2256,7 @@ export function EquivalencePart(props: { e: Entry; label: (key: string) => strin
   const inside = d?.p != null && d.p < 0.05;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         <span>Is</span>
         <select className="cj-tf" value={x} aria-label="Coefficient" disabled={busy} onChange={(ev) => { setX(Number(ev.target.value)); reset(); }}>
@@ -2281,6 +2315,7 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
   const what = `${nameOf(first)} ${minus ? "−" : "+"} ${nameOf(second)}`;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         {pick(a, setA, "First coefficient")}
         <select className="cj-tf" value={sign} aria-label="Difference or sum" onChange={(ev) => { setSign(Number(ev.target.value) as 1 | -1); setD(null); }}>
@@ -2331,6 +2366,7 @@ export function IvPart(props: { e: Entry; vars: Variables; label: (key: string) 
   const weak = d !== null && d.first.F < 10;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         <span>Instrument</span>
         <select className="cj-tf" value={x} aria-label="Instrumented variable" disabled={busy} onChange={(ev) => { setX(Number(ev.target.value)); reset(); }}>
@@ -2397,6 +2433,7 @@ export function InteractionPart(props: { e: Entry; label: (key: string) => strin
   const stat = (t: Interaction["product"]) => (d?.model === "poisson" ? "z" : `t(${d?.df})`) + ` = ${fn(t.stat, 2)}`;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions">
         <span>Slope of</span>{pick(x, setX, "Slope of", props.e.spec.x.length)}<span>across</span>{pick(m, setM, "Across")}
         <button type="button" className="btn btn-small" disabled={busy} onClick={load}>{busy ? "Computing…" : "Fit with their product"}</button>
@@ -2448,6 +2485,7 @@ export function JointPart(props: { e: Entry; label: (key: string) => string }) {
   };
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       <div className="cj-actions" role="group" aria-label="Coefficients to test jointly">
         {terms.map((t, i) => (
           <label className="choice" key={`${t.key}-${t.tf}-${i}`}><input type="checkbox" checked={on[i] ?? false}
@@ -2496,6 +2534,7 @@ export function PredictionsPart(props: { e: Entry; label: (key: string) => strin
   const yName = d.model === "poisson" ? `Predicted ${props.label(d.y.key)}` : `Predicted ${termName(props.label(d.y.key), d.y.tf)}`;
   return (
     <>
+      <PRuleNote d={d} onShow={setD} />
       {pick && <div className="cj-actions">{pick}</div>}
       <PredictionPlot d={d} xName={xName} yName={yName} />
       <p className="note">The average over the test's {count(d.n)} units of the {d.model === "poisson" ? "predicted count" : "fitted outcome"} when

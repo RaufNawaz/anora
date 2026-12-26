@@ -131,7 +131,9 @@
                                          result is {ran, ids, refused, message}
     GET  /api/analyses/{id}/data.csv     every value at the test's unit, with ids, names and centroids
 
-A test that did not run, or whose data changed since, is refused with 409 by every per-test endpoint.
+A test that did not run, or whose data changed since, is refused with 409 by every per-test endpoint. A check on a
+test whose fit has fewer than 10 residual degrees of freedom (n - k, or G - 1 when clustered) answers with its
+p-values null and p_rule {df, min_df, withheld, text, values} (decision 2; anora.analysis.more.withhold_p).
 Jobs run one at a time on their own queue; GET /api/jobs/{id} reports them.
 """
 from __future__ import annotations
@@ -202,9 +204,11 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     # Per-test routes call current(), then refit() with a more.<name>_of from anora.analysis.more.
     def refit(id_: str, e: dict, ctx, f, *args):
-        """f(ctx, e, *args) as JSON, its ValueError a 409 naming the test (the shared tail of the routes below)."""
+        """f(ctx, e, *args) as JSON, its ValueError a 409 naming the test (the shared tail of the routes below); its
+        p-values withheld when the fit has too few residual df (more.withhold_p; compare's other test counts too)."""
         try:
-            return _json(f(ctx, e, *args))
+            fits = [e, *[a for a in args if isinstance(a, dict) and "spec" in a]]
+            return _json(more.withhold_p(ctx, f(ctx, e, *args), f.__name__, *fits))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
 

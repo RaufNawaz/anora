@@ -1749,3 +1749,54 @@ def test_logit_leaves_out_groups_whose_outcome_never_varies(built):
     m = sm.Logit(y[keep], Xk).fit(disp=0, cov_type="HC0")
     assert r["dropped"] == int((~keep).sum()) and r["n"] == int(keep.sum())
     assert r["terms"][0]["b"] == pytest.approx(m.params[1], rel=1e-7)
+
+
+# ---- the p rule for on-demand checks (decision 2) ----------------------------------------------------
+
+def _ps(v, inside=False):
+    """Every value under a p key of a check's answer, in order."""
+    if isinstance(v, dict):
+        return [x for k, y in v.items() if k != "p_rule" for x in _ps(y, inside or more.is_p_key(k))]
+    if isinstance(v, list):
+        return [x for y in v for x in _ps(y, inside)]
+    return [v] if inside and (v is None or isinstance(v, (int, float))) else []
+
+
+def test_the_p_rule_rests_on_the_fit_not_on_the_checks_own_df():
+    ctx = type("C", (), {"min_df": 10})()
+    out = {"id": 1, "n": 36, "bp": {"stat": 2.0, "df": 1, "p": 0.157}, "jb": {"stat": 1.0, "df": 2, "p": 0.6},
+           "terms": [{"b": 1.0, "p": 0.02, "p_lr": 0.3, "pK": [0.1, None]}], "p_note": "text", "pseudo_r2": 0.2}
+    plain = {"n": 36, "k": 2, "G": None}
+    assert more.withhold_p(ctx, out, "diagnostics_of", plain) is out       # 34 residual df: a χ²(1) keeps its p
+    few = more.withhold_p(ctx, out, "diagnostics_of", {"n": 36, "k": 2, "G": 3})
+    assert _ps(few) == [None] * 6 and few["pseudo_r2"] == 0.2 and few["p_note"] == "text" and few["bp"]["stat"] == 2.0
+    r = few["p_rule"]
+    assert (r["df"], r["min_df"], r["withheld"]) == (2, 10, True) and "3 clusters" in r["text"]
+    assert out["bp"]["p"] == 0.157                                       # the check's own answer is not changed
+    assert r["values"] == [[["bp", "p"], 0.157], [["jb", "p"], 0.6], [["terms", 0, "p"], 0.02],
+                           [["terms", 0, "p_lr"], 0.3], [["terms", 0, "pK", 0], 0.1]]
+    assert more.withhold_p(ctx, out, "diagnostics_of", {"n": 8, "k": 2, "G": None})["p_rule"]["df"] == 6
+    # Two fits (compare): the fewer df decide.
+    assert more.withhold_p(ctx, out, "compare_of", plain, {"n": 9, "k": 2, "G": None})["p_rule"]["df"] == 7
+    # A p that is a rank among permutations or sign patterns has no t, F or χ² reference: shown, with why.
+    wb = more.withhold_p(ctx, {"p": 0.25, "G": 3}, "wildboot_of", {"n": 36, "k": 2, "G": 3})
+    assert wb["p"] == 0.25 and wb["p_rule"]["withheld"] is False and "rank" in wb["p_rule"]["text"]
+    assert more.withhold_p(ctx, {"p": None}, "diagnostics_of", {"n": 5, "k": 2, "G": None}) == {"p": None}
+
+
+def test_checks_withhold_p_below_10_residual_df_of_the_fit_and_log_nothing(client):
+    root, c = client
+    plain = run(c)
+    d = c.get(f"/api/analyses/{plain}/diagnostics").json()
+    assert "p_rule" not in d and d["bp"]["p"] is not None                 # 34 residual df
+    i = run(c, se=f"cl_{sp.TOP_KEY}")                                     # 3 provinces: G - 1 = 2
+    lines = len(read_log(root))
+    d = c.get(f"/api/analyses/{i}/diagnostics").json()
+    assert d["p_rule"]["withheld"] and d["p_rule"]["df"] == 2 and d["bp"]["p"] is None and d["jb"]["p"] is None
+    assert all(p is None for p in _ps(d))
+    assert {tuple(p): v for p, v in d["p_rule"]["values"]}[("bp", "p")] == pytest.approx(
+        c.get(f"/api/analyses/{plain}/diagnostics").json()["bp"]["p"])   # the same units and fit: shown anyway, the same p
+    assert d["bp"]["stat"] is not None and d["terms"][0]["vif"] is not None    # only p is withheld
+    wb = c.get(f"/api/analyses/{i}/wildboot").json()
+    assert wb["p"] is not None and wb["p_rule"]["withheld"] is False
+    assert len(read_log(root)) == lines                                   # nothing logged
