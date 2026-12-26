@@ -8,7 +8,7 @@ from anora.analysis import flags as fl
 
 
 def f(key, severity="warning", term="a"):
-    return {"key": key, "severity": severity, "term": term, "text": key}
+    return {"key": key, "severity": severity, "term": term, "text": f"{key} on {term}"}
 
 
 # flags() as it gives them for one term: its own order, which the page used to show warnings first.
@@ -59,10 +59,41 @@ def entry(**kw):
 
 
 def test_units_left_out_for_a_missing_value_are_a_caveat():
+    """Every unit the fit left out counts (nMiss, nBad and a Poisson FE fit's separated groups, nZeroFe), as the
+    paper's N note counts them, and n is said as the units used, not as the rest of those named."""
     assert fl.flags(entry()) == []
-    got = fl.flags(entry(nMiss=6, nBad=2))
-    assert got == [{"key": "dropped", "severity": "note", "term": "a",
-                    "text": "6 district missing a value are left out, so the estimate rests on the other 30."}]
+    text = [x["text"] for x in fl.flags(entry(nMiss=6, nBad=2))]
+    assert text == ["8 district are left out for a missing or undefined value; the estimate rests on the 30 used."]
+    assert [x["key"] for x in fl.flags(entry(nMiss=6, nBad=2))] == ["dropped"]
+    assert [x["term"] for x in fl.flags(entry(nMiss=6, nBad=2))] == ["a"]
     one = fl.flags(entry(nMiss=1))
-    assert [x["text"] for x in one] == ["1 district missing a value is left out, so the estimate rests on the other 30."]
+    assert [x["text"] for x in one] == [("1 district is left out for a missing or undefined value; the estimate rests "
+                                         "on the 30 used.")]
+    bad = fl.flags(entry(nBad=5))        # left out only for an undefined value: still a caveat
+    assert [x["text"] for x in bad] == [("5 district are left out for a missing or undefined value; the estimate "
+                                         "rests on the 30 used.")]
+    both = fl.flags(entry(nMiss=3, nZeroFe=4))
+    assert [x["text"] for x in both] == [("7 district are left out, 3 for a missing or undefined value and 4 in a "
+                                          "fixed-effect group whose count is zero in every unit; the estimate rests "
+                                          "on the 30 used.")]
+    sep = fl.flags(entry(nZeroFe=2))
+    assert [x["text"] for x in sep] == [("2 district are left out in a fixed-effect group whose count is zero in "
+                                         "every unit; the estimate rests on the 30 used.")]
     assert fl.flags(entry(nMiss=4, error="x")) == []
+
+
+def test_a_caveat_of_the_whole_fit_shows_once():
+    """few_clusters, no_p and moran are of the whole fit, so flags() repeats them on each variable; the page shows
+    the first three, so care_order folds those repeats into the first, and the three hold three different caveats."""
+    three = [{"role": "x", "key": k, "b": 0.5, "pR": 0.2, "pH": 0.2, "pK": [0.2]} for k in "abc"]
+    e = entry(spec={"model": "ols", "se": "cl_province"}, G=4, terms=[{"role": "const", "key": "const"}] + three,
+              moran={"I": 0.4, "EI": -0.03, "p": 0.001}, nMiss=2)
+    raw = fl.flags(e)
+    assert [x["key"] for x in raw].count("few_clusters") == 3 and [x["key"] for x in raw].count("moran") == 3
+    got = fl.care_order(raw)
+    assert [(x["key"], x["term"]) for x in got] == [("few_clusters", "a"), ("moran", "a"), ("dropped", "a")]
+    few = fl.care_order(fl.flags(entry(few=True, k=25)))
+    assert [(x["key"], x["term"]) for x in few] == [("no_p", "a")]
+    # A caveat of one variable is not folded, though its words are the same on each.
+    ind = [f("independent_only", term="a"), f("independent_only", term="b")]
+    assert fl.care_order(ind) == ind

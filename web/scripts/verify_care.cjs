@@ -63,6 +63,9 @@ async function card(page, tag, e, exploratory) {
   const sorted = r.every((x, i) => i === 0 || r[i - 1][0] < x[0] || (r[i - 1][0] === x[0] && r[i - 1][1] <= x[1]));
   if (!sorted) fail(ctx, `the server's order is not decision 20's: ${e.flags.map((f) => `${f.key}/${f.severity}`).join(", ")}`);
   else ok("the server's warnings are in decision 20's order");
+  const twice = e.flags.filter((f, i) => ["few_clusters", "no_p", "moran"].includes(f.key) && e.flags.findIndex((g) => g.key === f.key && g.text === f.text) < i);
+  if (twice.length) fail(ctx, `a whole-fit warning repeated: ${twice.map((f) => f.key).join(", ")}`);
+  else ok("each whole-fit warning once");
   if (e.spec.se.startsWith("cl_") && e.flags[0]?.key !== "few_clusters") fail(ctx, `a clustered test on ${e.G} clusters starts with ${e.flags[0]?.key}`);
   await page.locator("[data-host=cj] .cj-view", { hasText: /^Log/ }).click();
   await page.locator("[data-host=cj] .cj-log-table tr", { hasText: e.statement }).locator("button.link", { hasText: "Open" }).click();
