@@ -74,7 +74,7 @@ recent.json are unchanged.
   Settings, the reader's choices in the browser, are kept per origin: under the launcher every project shares the
   launcher port's, where `anora open` kept one set per port.
 
-Call (Rauf to confirm), the redirect of a pre-launcher address "to the one project it names" (decision 12's ruling):
+Rauf, 26 December 2026: confirmed as written. The redirect of a pre-launcher address "to the one project it names" (decision 12's ruling):
 an address made by `anora open` (`http://127.0.0.1:<port>/#level=...`) names no project, only a port and a view, and
 the port of a project server was the first free one, so no rule can tell which project it meant. So: (1) `anora open`
 is unchanged and still serves one project at the root of its port, so its addresses open the same view while it
@@ -86,7 +86,7 @@ project opened" was rejected: it could show one project's view on another withou
 
 ## Left
 
-- Rauf to confirm the Call above on pre-launcher addresses. An address under `/p/<id>/` after the launcher restarted
+- An address under `/p/<id>/` after the launcher restarted
   says the project is not open, where it could offer to open the recent project whose id it is (a GET that mounts a
   project was not added: any page could make the launcher swap projects).
 - `NOT_BUILT_PAGE` (`server/app.py`) links to `/api/project` at the root, which under the mount is the launcher's; it
