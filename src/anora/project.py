@@ -11,7 +11,8 @@
       matches/<key>.tsv   each dataset's source keys and how each was matched (tracked)
       matches/<key>.parents.json  a person's parent mappings for that dataset, when made (tracked)
       .gitignore          "build/"
-      .gitattributes      "* text=auto eol=lf": LF in every checkout, Windows too
+      .gitattributes      "* text=auto eol=lf": LF in every checkout, Windows too; the log's merge driver
+                          ("analyses/log.jsonl merge=anora", `anora log merge-driver --install`)
       build/sources/      the downloads themselves, and datasets/<key>/ and uploads/ (not tracked)
       build/layers/       one Parquet table per dataset: unit_id and its value columns (not tracked)
       build/frame/        units, grid, crosswalk, neighbours, frame.json, study_area.json (not tracked)
@@ -55,14 +56,15 @@ from anora.frame.grid import DEFAULT_CELL_CAP, default_resolution
 from anora.frame.model import BoundarySet, SourceFile
 from anora.frame.projection import laea_for, repaired
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2       # the newest format this build reads: 2 is a project whose log holds a merge line
+NEW_FORMAT = 1           # what a new project is saved as; the first merge raises it to 2 (PLAN_1_0 MERGE, decision 6)
 TOML_NAME = "anora.toml"
 SOURCES_NAME = "sources.tsv"
 CHECKS_REL = Path("checks") / "frame.csv"
 GITIGNORE_TEXT = "build/\n"
 # The project's text files keep LF in every checkout, so co-authors on Windows and macOS hold the same bytes (the
 # log's hash chain, the manifests and the data ids are computed on them).
-GITATTRIBUTES_TEXT = "* text=auto eol=lf\n"
+GITATTRIBUTES_TEXT = "* text=auto eol=lf\n" + "analyses/log.jsonl merge=anora\n"
 SOURCE_COLUMNS = ["key", "url", "path", "sha256", "fetched", "publisher", "licence", "licence_url", "note"]
 CACHE_ENV = "ANORA_CACHE_DIR"
 # sources.tsv rows for datasets (anora.ingest) carry this prefix; every other row is a boundary file.
@@ -219,7 +221,7 @@ class Project:
     # "" until chosen, the first time the Code view opens.
     code_language: str = ""
     # The format anora.toml says the project was saved in; above FORMAT_VERSION the project is read-only (PLAN_1_0 A15).
-    format_version: int = FORMAT_VERSION
+    format_version: int = NEW_FORMAT
 
     @property
     def read_only(self) -> str | None:
@@ -291,7 +293,7 @@ class Project:
         """The project as the dict anora.toml is written from; [study_area] and [local] only when set."""
         levels = sorted(self.level_names)
         data: dict = {
-            "project": {"format_version": FORMAT_VERSION, "country": self.country,
+            "project": {"format_version": self.format_version, "country": self.country,
                         "country_name": self.country_name, "created": self.created},
             "boundaries": {"provider": self.provider, "version": self.provider_version,
                            "licence": self.licence, "redistributable": self.redistributable,
@@ -399,9 +401,16 @@ def load(folder) -> Project:
         created=str(p.get("created", "")),
         local=data.get("local"),
         code_language=str((data.get("code") or {}).get("language", "")),
-        format_version=version,
+        format_version=max(version, 2) if _merged(folder) else version,
         **_study_area_fields(data.get("study_area"), w),
     )
+
+
+def _merged(folder: Path) -> bool:
+    """The analysis log holds a merge line (anora.analysis.merge), so the project is format 2 even where the merge
+    driver's change to anora.toml was not committed."""
+    log = folder / "analyses" / "log.jsonl"
+    return log.is_file() and b'"event":"merge"' in log.read_bytes()
 
 
 def _study_area_fields(sa: dict | None, where: str) -> dict:

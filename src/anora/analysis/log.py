@@ -19,6 +19,10 @@ that author's tests, so co-authors never collide; logged ids never change, and t
 log stay as they were. read_log folds the events into each test's view
 ("cleared": true while hidden, as the viewer named it). A v1 log (one entry per line, hiding written
 into the entry) is still read; any write upgrades it first, keeping it as analyses/log.v1.jsonl.
+
+A merged log (anora.analysis.merge; PLAN_1_0 MERGE) holds both branches' lines unchanged and a merge line,
+{"type":"event","event":"merge","parents":[...],"base":...,"aliases":{<line hash>: <id>},...}; read_lines reads a
+test a merge gave an alias under that id (its logged id as "aliasOf"); verify_log v3 checks the two parents.
 """
 from __future__ import annotations
 
@@ -348,18 +352,37 @@ def read_log(project_dir) -> list[dict]:
 
 def read_log_file(path) -> list[dict]:
     """read_log of a log file anywhere (a replication package's results/log.jsonl)."""
-    raw = _raw(Path(path))
+    return read_lines(_raw(Path(path)))
+
+
+def aliases(raw: list[dict]) -> dict[str, str]:
+    """{line hash: the id that line's test (or its event's "of") is read as}: the aliases merge lines record when
+    two branches logged the same id (anora.analysis.merge); a later merge line's alias wins. {} for a log never
+    merged."""
+    out: dict[str, str] = {}
+    for o in raw:
+        if o.get("type") == "event" and o.get("event") == "merge":
+            out.update(o.get("aliases") or {})
+    return out
+
+
+def read_lines(raw: list[dict]) -> list[dict]:
+    """read_log of a log's lines as stored (_raw's list), each test under its alias when a merge gave it one
+    (its logged id kept as "aliasOf")."""
     if not _is_v2(raw):
         return [_decode(e) for e in raw]
     views: list[dict] = []
     by_id: dict = {}
+    alias = aliases(raw)
     for o in raw[1:]:  # raw[0] is the header
         if o.get("type") == "test":
             v = _decode({k: x for k, x in o.items() if k not in _LINE_ONLY})
+            if o.get("hash") in alias:
+                v = {**v, "id": alias[o["hash"]], "aliasOf": v.get("id")}
             views.append(v)
             by_id[json.dumps(v.get("id"))] = v          # 1 and "1" are different ids
         elif o.get("type") == "event" and o.get("event") == "hide":
-            hit = by_id.get(json.dumps(o.get("of")))
+            hit = by_id.get(json.dumps(alias.get(o.get("hash"), o.get("of"))))
             if hit is not None and o.get("hidden"):
                 hit["cleared"] = True
             elif hit is not None:

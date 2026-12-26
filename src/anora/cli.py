@@ -1115,6 +1115,18 @@ def cmd_log_upgrade(args) -> int:
     return EXIT_OK
 
 
+def cmd_log_merge_driver(args) -> int:
+    """`anora log merge-driver %O %A %B %P` (git runs it) or `--install` (anora.analysis.merge)."""
+    from anora.analysis import merge
+    if args.install:
+        done = merge.install(_project(args).folder)
+        say("\n".join(done) or "The merge driver was already set up; nothing written.")
+        return EXIT_OK
+    if len(args.files) not in (3, 4):
+        raise UsageError("give the three files git passes (%O %A %B, and %P), or --install")
+    return merge.driver(*args.files, say=say)
+
+
 def cmd_paper(args) -> int:
     """`anora paper ...`: one paper output, to stdout or --out."""
     from anora import paper
@@ -1603,6 +1615,10 @@ def build_parser() -> argparse.ArgumentParser:
     la = with_project(lsub.add_parser("adjust", help="Holm, Bonferroni or Benjamini-Yekutieli beside BH, per test"))
     la.add_argument("--method", choices=("holm", "bonferroni", "by"), default="holm")
     la.set_defaults(func=cmd_log_adjust)
+    lm = with_project(lsub.add_parser("merge-driver", help="merge two analysis logs (git runs it), or --install it"))
+    lm.add_argument("files", nargs="*", help="%%O %%A %%B [%%P]: the base, ours (written over), theirs, the path")
+    lm.add_argument("--install", action="store_true", help="add the .gitattributes line and this repository's config")
+    lm.set_defaults(func=cmd_log_merge_driver)
     pa = sub.add_parser("paper", help="a regression table, the what-was-tried appendix, a methods paragraph, "
                                       "numbers.tex")
     psub = pa.add_subparsers(dest="paper_command", required=True, metavar="action")
