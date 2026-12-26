@@ -13,6 +13,7 @@ import { plural } from "./format";
 import { api, type User } from "./api";
 import { InitialsField } from "./Initials";
 import { NetworkGroup } from "./Network";
+import { AboutGroup } from "./Report";
 import "./settings.css";
 
 /** The CSS box: Monaco, loaded with the Code view's module the first time this section opens. */
@@ -260,6 +261,8 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
         {importError && <p className="settings-warn" role="alert">{importError}</p>}
         <p className="note">Export makes one file of every setting and your CSS, to import on another computer.</p>
       </section>
+
+      <AboutGroup theme={props.theme} announce={props.announce} />
     </Sheet>
   );
 }

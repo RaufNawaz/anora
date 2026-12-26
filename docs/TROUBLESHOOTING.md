@@ -1,4 +1,4 @@
-# Troubleshooting: backups, a broken chain, merging and the data bundle
+# Troubleshooting: backups, a broken chain, merging, the data bundle and reporting a problem
 
 What to do when the analysis log (`analyses/log.jsonl`) will not verify, a merge is refused, or a co-author's data
 will not go in. Nothing in Anora rewrites a line of the log that carries a hash: every case below either moves an
@@ -111,3 +111,25 @@ nothing unless every file passes. It refuses, naming each file:
 
 Restricted data travel only under your own data agreement: `anora bundle` prints each file's licence as
 `sources.tsv` records it.
+
+## Reporting a problem
+
+When something goes wrong and you want help, make a problem report and attach it to an issue:
+
+    anora report                    prints it; run it in the project folder, or give --project
+    anora report --out report.txt   writes it to a file
+
+or, in the app, Settings > About > "Save a problem report", which shows the whole text in a box first; Save downloads
+it as `anora-problem-report.txt`, Copy puts it on the clipboard. Anora sends it nowhere: you read it and attach it
+yourself.
+
+It says which Anora, Python and system you run, the extras and key packages installed, the page's renderer and
+settings (theme, basemap, hexagons; never the AI key or your CSS), the project's `format_version` and counts
+(datasets, levels, units, log lines, tests, whether the chain verifies), whether Stata and R were found, the hosts in
+the network ledger with a count of lines each, and the last lines of Anora's own log (`logs/anora.log` in the
+settings folder). No name of the project is in it: the home folder is written as `~`, the project folder as
+`<project>`, and every dataset, variable, unit name and id, file name, label and test id as a numbered placeholder
+(`<dataset 1>`, `<variable 3>`; one placeholder stands for one name throughout). The names are read from the project
+itself (`src/anora/report.py` lists where); if a source of names cannot be read, the report says so at its top, so
+look for names before you send it. A folder outside your home and the project (another drive, say) is written as it
+is: read the paths too.

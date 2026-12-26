@@ -1131,6 +1131,12 @@ def cmd_bundle(args) -> int:
     return bundle.cli(_project(args), args.items, say)
 
 
+def cmd_report(args) -> int:
+    """`anora report [--out FILE]`: a problem report, names redacted, printed or written; nothing sent (anora.report)."""
+    from anora import report
+    return report.cli(args.project, args.out, say)
+
+
 def cmd_paper(args) -> int:
     """`anora paper ...`: one paper output, to stdout or --out."""
     from anora import paper
@@ -1612,6 +1618,9 @@ def build_parser() -> argparse.ArgumentParser:
     bd = with_project(sub.add_parser("bundle", help="the datasets in a zip for a co-author, checked against sources.tsv"))
     bd.add_argument("items", nargs="*", metavar="[add] ZIP", help="OUT.zip to write, or: add BUNDLE.zip to take in")
     bd.set_defaults(func=cmd_bundle)
+    rpt = with_project(sub.add_parser("report", help="a problem report to attach to an issue, names redacted (nothing is sent)"))
+    rpt.add_argument("--out", default=None, help="write the report to this file (default: print it)")
+    rpt.set_defaults(func=cmd_report)
     lg = sub.add_parser("log", help="check or upgrade the analysis log's hash chain")
     lsub = lg.add_subparsers(dest="log_command", required=True, metavar="action")
     lv = with_project(lsub.add_parser("verify", help="recompute the hash chain; report the first broken line"))

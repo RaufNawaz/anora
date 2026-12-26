@@ -329,6 +329,7 @@ export const api = {
   // The person's initials for new test ids (src/anora/server/user_routes.py): asked once, set in Settings.
   user: () => get<User>("/api/user"),
   setUser: (initials: string) => send<User>("PUT", "/api/user", { initials }),
+  report: (page: Record<string, string | boolean>) => send<{ text: string }>("POST", "/api/report", page),
   runCode: (id: TestId, lang: Lang) => send<{ job: string }>("POST", `/api/analyses/${id}/run/${lang}`),
   // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
   residuals: (id: TestId) => get<Residuals>(`/api/analyses/${id}/units`),

@@ -270,6 +270,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
   file checked against the receiving project's sources.tsv SHA-256, all or nothing; `_boundary`: the project's
   boundary files, a file with their SHA-256, a GADM file and a dataset's own polygons never enter); `anora bundle`,
   `anora bundle add`; `tests/unit/test_bundle.py`.
+- The problem report (PLAN_1_0 0.5, "Save a problem report"): `src/anora/report.py` (`build`, `Redactor`: the home
+  folder `~`, the project folder `<project>`, each name the project holds a typed placeholder), `anora report`,
+  `POST /api/report` in `src/anora/server/report_routes.py` (a read-only project's write guard passes it,
+  `READ_POSTS`), Settings > About in `web/src/Report.tsx`; `tests/unit/test_report.py` and `verify_report.cjs`. Open: the
+  same 0.5 row's nightly matrix and manual v1 are not built.
 - A broken chain (PLAN_1_0 LOG-REPAIR): `repair` in `src/anora/analysis/log.py` (`anora log repair`: a torn last line
   moved to `analyses/log.torn-<date>.jsonl`, the lines before it kept byte for byte; `RepairRefused` otherwise);
   `docs/TROUBLESHOOTING.md`, the page for each case (torn, edited, conflict markers, merge refusals, the bundle's);
