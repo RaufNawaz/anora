@@ -19,12 +19,16 @@ prefix), when either side's chain is broken, and when both sides sealed or amend
 
 When both sides logged the same test id (the same initials on two machines: "rn-3" twice), theirs' test keeps its
 line and its hash; the merge line records an alias, {<that line's hash>: "rn-5"}, a fresh id read in its place
-(anora.analysis.log.read_lines), and the same for theirs' events about it. A hashed line is never renamed.
+(anora.analysis.log.read_lines), and the same for theirs' events about it. A hashed line is never renamed. git still
+stops on that test's own files (analyses/units/<id>.json on both branches: an add/add conflict), which a person
+resolves (docs/TROUBLESHOOTING.md).
 
 git runs the merge as a merge driver (`anora log merge-driver %O %A %B %P`), which `anora log merge-driver
---install` sets up when asked, never by itself: the project's .gitattributes line "analyses/log.jsonl merge=anora"
-(new projects carry it) and the `merge.anora` entries in the repository's .git/config. The first merge raises the
-project's format_version from 1 to 2 in anora.toml, so a build that reads only format 1 opens it read-only.
+--install` sets up when asked, never by itself: the project's .gitattributes line
+"analyses/log.jsonl merge=anora-log" (new projects carry it) and the `merge.anora-log` entries in the repository's
+.git/config. The first merge makes the project format 2, so a build that reads only format 1 opens it read-only.
+git's merge commit cannot carry a change the driver makes to anora.toml, so the driver says to run `--install`
+once the merge is done: it writes format_version = 2 into anora.toml, to be committed.
 """
 from __future__ import annotations
 
@@ -40,10 +44,11 @@ from anora.analysis.log import LOG, _now, _plain, aliases, build, read_lines
 from anora.analysis.verify_log import ZERO, check, seal
 from anora.stats.run import bh
 
-DRIVER = "anora"
+DRIVER = "anora-log"
 ATTRIBUTE = f"{LOG.as_posix()} merge={DRIVER}"
 FORMAT = 2              # a project whose log holds a merge line
 _SEALS = ("plan-sealed", "plan-amended")
+_ONE = re.compile(r"(?m)^format_version = 1$")
 
 
 class MergeRefused(proj.ProjectError):
@@ -107,8 +112,12 @@ def merge_texts(base: str, ours: str, theirs: str, by: str) -> tuple[str, dict |
         if not ok:
             raise MergeRefused(f"the analysis log on {name} does not verify ({msg[0]}); restore it from its last "
                                "commit (`git checkout <commit> -- analyses/log.jsonl`) and merge again")
+    # A criss-cross history: git merges the two merge bases into a virtual one with this driver, whose merge line
+    # neither side holds. A merge line missing from both sides is that artefact, not a rewrite.
+    either = {_hash(x) for x in a} | {_hash(x) for x in b}
+    made = {_hash(x) for x in o if _hash(x) not in either and '"event":"merge"' in x}
     for name, side in (("ours", a), ("theirs", b)):
-        held = {_hash(x) for x in side}
+        held = {_hash(x) for x in side} | made
         lost = next((i for i, x in enumerate(o, start=1) if _hash(x) not in held), None)
         if lost is not None:
             raise MergeRefused(f"the analysis log on {name} rewrote or removed line {lost}, which both sides held at "
@@ -128,6 +137,7 @@ def merge_texts(base: str, ours: str, theirs: str, by: str) -> tuple[str, dict |
         raise MergeRefused(f"both sides sealed or amended the plan (line {seal_a} of ours, line {seal_b} of theirs), "
                            "and a log holds one sealed plan: agree the plan on one branch, then merge")
     alias = _aliases(ao, bo, no)
+    o = [x for x in o if _hash(x) not in made]
     if o:
         base_hash = _hash(o[-1])
     else:
@@ -143,6 +153,12 @@ def merge_texts(base: str, ours: str, theirs: str, by: str) -> tuple[str, dict |
     return text, json.loads(text.rsplit("\n", 2)[-2])
 
 
+def _format_1(project_dir) -> bool:
+    """The project's anora.toml says format_version = 1."""
+    path = Path(project_dir) / proj.TOML_NAME
+    return path.is_file() and _ONE.search(path.read_text(encoding="utf-8")) is not None
+
+
 def raise_format(project_dir) -> bool:
     """Write format_version = 2 into the project's anora.toml when it says 1 (changing that line only). True when
     it was changed."""
@@ -150,7 +166,7 @@ def raise_format(project_dir) -> bool:
     if not path.is_file():
         return False
     text = path.read_text(encoding="utf-8")
-    new, n = re.subn(r"(?m)^format_version = 1$", f"format_version = {FORMAT}", text, count=1)
+    new, n = _ONE.subn(f"format_version = {FORMAT}", text, count=1)
     if n:
         path.write_text(new, encoding="utf-8", newline="\n")
     return bool(n)
@@ -183,8 +199,12 @@ def driver(base: str, ours: str, theirs: str, path: str | None = None, say=print
         say(f"anora: analysis log merged: {line['lines']['theirs']} line(s) of theirs after {line['lines']['ours']} "
             f"of ours, joined by a merge line; BH family {line['bh']['ours']} and {line['bh']['theirs']} before, "
             f"{line['bh']['merged']} after" + (f"; {n} id alias(es) recorded" if n else ""))
-        if project is not None and raise_format(project):
-            say(f"anora: {proj.TOML_NAME} now says format_version = {FORMAT} (a merged log): commit it with the merge")
+        # git's merge commit would leave out a change to anora.toml made here (and git overwrites it when theirs
+        # changed anora.toml), so the raise to format 2 is a step after the merge, said plainly.
+        if project is not None and _format_1(project):
+            say(f"anora: a merged log makes this project format {FORMAT}, and git's merge commit cannot carry that "
+                f"change to {proj.TOML_NAME}: once the merge is done, run `anora log merge-driver --install`, which "
+                f"writes format_version = {FORMAT}, and commit {proj.TOML_NAME}")
     return 0
 
 
@@ -207,9 +227,10 @@ def command() -> str:
 
 def install(project_dir) -> list[str]:
     """Set up the merge driver for the project's git repository, when asked (`anora log merge-driver --install`):
-    the .gitattributes line in the project folder, and merge.anora.name and merge.anora.driver in the repository's
-    own .git/config (never the global one). Returns what was written, one sentence each. ProjectError when the
-    project is not in a git repository."""
+    the .gitattributes line in the project folder, and merge.anora-log.name and merge.anora-log.driver in the
+    repository's own .git/config (never the global one); after a merge, format_version = 2 in anora.toml. Returns
+    what was written (or is still to commit), one sentence each. ProjectError when the project is not in a git
+    repository."""
     folder = Path(project_dir)
     _git(folder, "rev-parse", "--show-toplevel")
     done = []
@@ -225,4 +246,18 @@ def install(project_dir) -> list[str]:
         if have != value:
             _git(folder, "config", "--local", f"merge.{DRIVER}.{key}", value)
             done.append(f"git config --local merge.{DRIVER}.{key} {value}")
+    # After a merge: the log holds a merge line, so the project is format 2 (git's merge commit cannot carry it).
+    log = folder / LOG
+    if log.is_file() and b'"event":"merge"' in log.read_bytes():
+        if raise_format(folder):
+            done.append(f"{proj.TOML_NAME}: format_version = {FORMAT}, as the analysis log holds a merge line "
+                        f"(commit it)")
+        else:
+            try:
+                committed = _git(folder, "show", f"HEAD:./{proj.TOML_NAME}")
+            except proj.ProjectError:
+                committed = ""
+            if _ONE.search(committed):
+                done.append(f"{proj.TOML_NAME} says format_version = {FORMAT}, which the last commit does not: "
+                            f"commit it")
     return done

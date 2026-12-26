@@ -366,6 +366,29 @@ def aliases(raw: list[dict]) -> dict[str, str]:
     return out
 
 
+def along(raw: list[dict], step, start=None) -> list:
+    """step folded over a log's lines as stored, each line's state carried along its own ancestry (its prev, a
+    merge line's two parents) rather than line order: in a merged log a line of theirs does not see what only ours
+    logged before it (a plan seal, an open round). The state after each line, step(the state before it, the line);
+    before a merge line, its first parent's state, or its second's when the first's is still the base's. A log
+    never merged is folded in line order."""
+    after: dict = {}
+    out, state = [], start
+    for o in raw:
+        if o.get("type") == "event" and o.get("event") == "merge":
+            a, b = (after.get(h, start) for h in [*(o.get("parents") or []), None, None][:2])
+            state = b if a == after.get(o.get("base"), start) else a
+        elif o.get("prev") in after:
+            state = after[o["prev"]]
+        elif o.get("prev") == ZERO:                     # a header: nothing before it
+            state = start
+        state = step(state, o)
+        if o.get("hash"):
+            after[o["hash"]] = state
+        out.append(state)
+    return out
+
+
 def read_lines(raw: list[dict]) -> list[dict]:
     """read_log of a log's lines as stored (_raw's list), each test under its alias when a merge gave it one
     (its logged id kept as "aliasOf")."""

@@ -176,3 +176,37 @@ def test_a_log_begun_since_is_one_header_and_its_tests(built, tmp_path):
     assert [t["id"] for t in out["tests"]] == [e["id"]] and out["people"][e["by"]]["tests"] == 1
     md = rv.to_md(out)
     assert "| log begun | anora-log v2 |" in md and "test #None" not in md
+
+
+def test_after_a_fast_forward_to_a_merge_someone_else_made_nothing_reads_as_rewritten(tmp_path):
+    """sk logs on a branch; rn merges it into main through the driver; sk fast-forwards to rn's merge. sk's old log
+    is no longer a prefix (rn's lines come first), yet every line of it is held: the review lists rn's test and the
+    merge line as added, not a rewrite."""
+    from test_log_merge import add, text
+    from test_log_merge import git as lab_git
+
+    from anora.analysis import merge as mg
+    root = tmp_path / "repo"
+    root.mkdir()
+    lab_git(root, "init", "-q", "-b", "main")
+    add(root, "sample", 2)
+    mg.install(root)
+    lab_git(root, "add", "-A")
+    lab_git(root, "commit", "-q", "-m", "base")
+    lab_git(root, "checkout", "-q", "-b", "sk")
+    add(root, "sk")
+    lab_git(root, "commit", "-q", "-am", "sk")
+    seen = lab_git(root, "rev-parse", "HEAD").stdout.strip()
+    lab_git(root, "checkout", "-q", "main")
+    add(root, "rn")
+    lab_git(root, "commit", "-q", "-am", "rn")
+    assert lab_git(root, "merge", "--no-edit", "sk", check=False).returncode == 0
+    lab_git(root, "checkout", "-q", "sk")
+    lab_git(root, "merge", "-q", "--ff-only", "main")
+    assert not text(root).startswith(lab_git(root, "show", f"{seen}:analyses/log.jsonl").stdout)
+    r = rv.review(root, ref=seen)
+    assert r["chain"][0] and r["diverged"] is None
+    assert [o.get("id") or o.get("event") for o in r["added"]] == ["rn-1", "merge"]
+    assert [t["id"] for t in r["tests"]] == ["rn-1"] and r["people"]["rn"]["tests"] == 1
+    md = rv.to_md(r)
+    assert "The analysis log was rewritten" not in md and "- test #rn-1, by rn" in md

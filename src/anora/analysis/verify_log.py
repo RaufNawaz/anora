@@ -61,14 +61,15 @@ def _is_merge(obj) -> bool:
     return isinstance(obj, dict) and obj.get("type") == "event" and obj.get("event") == "merge"
 
 
-def _merge_fault(obj: dict, prev: str, up: dict[str, list[str]]) -> str | None:
+def _merge_fault(obj: dict, prev: str, up: dict[str, list[str]], joined: set[str]) -> str | None:
     """Why a merge line does not join two earlier lines of this log, or None when it does. up: each earlier
-    line's hash -> the hashes it follows from."""
+    line's hash -> the hashes it follows from; joined: the heads later merge lines join."""
     parents = obj.get("parents")
     if not (isinstance(parents, list) and len(parents) == 2 and parents[0] != parents[1]
             and all(isinstance(x, str) and x in up for x in parents)):
         return "the merge line's parents are not two earlier lines"
-    if prev not in parents:
+    # A merge line begins a merged branch when the other side merged too (a criss-cross: both its parents earlier).
+    if prev not in parents and prev not in joined:
         return "the merge line does not name the line before it as a parent"
 
     def above(h: str) -> set[str]:
@@ -123,7 +124,7 @@ def check(lines: list[str], anchor: str | None = None) -> tuple[bool, list[str]]
             elif n == 0 and (obj.get("format") != "anora-log" or obj.get("v") != 2):
                 why = "the first line is not the header of an anora-log v2"
             elif _is_merge(obj):
-                why = _merge_fault(obj, prev, up)
+                why = _merge_fault(obj, prev, up, joined)
         if why is not None:
             # A first line that is JSON with no hash and no header: a v1 log, not a damaged v2 one.
             if n == 0 and m is None and '"anora-log"' not in line and line.lstrip().startswith("{"):

@@ -166,6 +166,82 @@ def test_a_third_branch_merged_on_both_sides_is_not_repeated(three, tmp_path):
     assert ids == ["sample-1", "sample-2", "rn-1", "ab-1", "sk-1"]
 
 
+SPEC = {"y": {"key": "welfare"}, "x": [{"key": "population"}]}
+
+
+def test_a_test_merged_from_a_branch_that_never_held_the_seal_stays_pre_seal(three):
+    """Only ours sealed: theirs' test, logged on a branch without the seal (weeks before it), is labelled, placed and
+    counted by the seal on its own ancestry, not by its line coming after ours' seal."""
+    from anora.analysis import nextchecks, prereg, rounds
+    base, ours, theirs = three
+    with fixed("sk"):
+        lg.append(theirs, {"id": "sk-1", "ts": "2026-12-01T00:00:00.000Z", "terms": [], "spec": SPEC})
+    with fixed("rn"):
+        lg.append_event(ours, {"event": "plan-sealed", "plan": {"tests": [{"id": "p1", "spec": SPEC}]}})
+        rounds.open_round(ours, "Referee 1")
+    assert prereg.labels(theirs)['"sk-1"']["status"] == "pre-seal"
+    (ours / lg.LOG).write_text(merged(base, ours, theirs)[0], encoding="utf-8")
+    with fixed("rn"):
+        lg.append(ours, {"id": "rn-1", "ts": TS, "terms": [], "spec": SPEC})     # after the merge: under the seal
+    labs = prereg.labels(ours)
+    assert labs['"sk-1"']["status"] == "pre-seal" and labs['"rn-1"']["status"] == "planned"
+    assert nextchecks.place(ours, "sk-1")["seal"] is None
+    assert nextchecks.place(ours, "rn-1")["seal"]["event"] == "plan-sealed"
+    st = rounds.state(ours)
+    assert st["open"] == "R1" and st["rounds"][0]["tests"] == ["rn-1"]           # sk-1 joined no round of ours'
+
+
+def test_every_reader_keyed_by_id_reads_an_aliased_test_under_its_alias(three):
+    from anora.analysis import nextchecks, prereg
+    base, ours, theirs = three
+    add(ours, "rn")
+    add(theirs, "rn")
+    t, line = merged(base, ours, theirs)
+    (ours / lg.LOG).write_text(t, encoding="utf-8")
+    (theirs_hash,) = line["aliases"]
+    assert line["aliases"][theirs_hash] == "rn-2"
+    ours_hash = next(o["hash"] for o in lg._raw(ours / lg.LOG) if o.get("id") == "rn-1")
+    assert set(prereg.labels(ours)) == {'"sample-1"', '"sample-2"', '"rn-1"', '"rn-2"'}
+    assert nextchecks.place(ours, "rn-1")["hash"] == ours_hash
+    assert nextchecks.place(ours, "rn-2")["hash"] == theirs_hash
+
+
+def test_a_criss_cross_history_merges_through_the_virtual_base(tmp_path):
+    """Both co-authors merge each other's branch, log again, and merge again: git builds a virtual merge base by
+    running the driver on the two merge bases, whose merge line neither side holds. That is no rewrite."""
+    d = tmp_path / "repo"
+    d.mkdir()
+    git(d, "init", "-q", "-b", "main")
+    add(d, "sample")
+    mg.install(d)
+    git(d, "add", "-A")
+    git(d, "commit", "-q", "-m", "base")
+    git(d, "checkout", "-q", "-b", "sk")
+    add(d, "sk")
+    git(d, "commit", "-q", "-am", "sk-1")
+    git(d, "checkout", "-q", "main")
+    add(d, "rn")
+    git(d, "commit", "-q", "-am", "rn-1")
+    rn1 = git(d, "rev-parse", "HEAD").stdout.strip()
+    assert git(d, "merge", "--no-edit", "sk", check=False).returncode == 0          # rn merges sk
+    git(d, "checkout", "-q", "sk")
+    assert git(d, "merge", "--no-edit", rn1, check=False).returncode == 0           # sk merges rn's at the same time
+    add(d, "sk")
+    git(d, "commit", "-q", "-am", "sk-2")
+    sk = text(d)
+    git(d, "checkout", "-q", "main")
+    add(d, "rn")
+    git(d, "commit", "-q", "-am", "rn-2")
+    rn = text(d)
+    r = git(d, "merge", "--no-edit", "sk", check=False)
+    assert r.returncode == 0, r.stdout + r.stderr
+    t = text(d)
+    assert check(t.split("\n"))[0], check(t.split("\n"))
+    assert set(hashes(rn)) | set(hashes(sk)) <= set(hashes(t))
+    ids = [e["id"] for e in lg.read_lines([json.loads(x) for x in t.split("\n") if x])]
+    assert ids == ["sample-1", "rn-1", "sk-1", "rn-2", "sk-2"]
+
+
 def test_the_v3_checker_finds_a_line_added_beside_the_chain_and_a_removed_merge_line(three):
     base, ours, theirs = three
     add(ours, "rn")
@@ -227,8 +303,8 @@ def test_install_writes_the_attribute_and_the_local_config_once(sample_folder, t
     assert mg.ATTRIBUTE in (root / ".gitattributes").read_text(encoding="utf-8")   # new projects carry the line
     assert cli.main(["log", "merge-driver", "--install", "--project", str(root)]) == 0
     out = capsys.readouterr().out
-    assert "merge.anora.driver" in out and ".gitattributes" not in out
-    assert git(root, "config", "--local", "merge.anora.driver").stdout.strip() == mg.command()
+    assert "merge.anora-log.driver" in out and ".gitattributes" not in out
+    assert git(root, "config", "--local", "merge.anora-log.driver").stdout.strip() == mg.command()
     assert cli.main(["log", "merge-driver", "--install", "--project", str(root)]) == 0
     assert "already set up" in capsys.readouterr().out
 
@@ -285,7 +361,14 @@ def test_the_04_gate_two_branches_of_the_sample_merge_with_every_old_hash_verify
     union = bh(log)
     assert line["bh"]["merged"] == union["m"] == line["bh"]["ours"] + 2   # sk's two hypotheses joined the family
     assert line["bh"]["theirs"] == line["bh"]["ours"] + 1                 # one of rn's, two of sk's, before
-    assert "format_version = 2" in (root / proj.TOML_NAME).read_text(encoding="utf-8")
+    # git's merge commit cannot carry a change to anora.toml, so the driver says what to run once it is done.
+    assert "format_version = 1" in git(root, "show", f"HEAD:{proj.TOML_NAME}").stdout
+    assert "run `anora log merge-driver --install`" in r.stdout + r.stderr
+    capsys.readouterr()
+    assert cli.main(["log", "merge-driver", "--install", "--project", str(root)]) == 0
+    assert "format_version = 2" in capsys.readouterr().out
+    git(root, "commit", "-q", "-am", "format 2")
+    assert "format_version = 2" in git(root, "show", f"HEAD:{proj.TOML_NAME}").stdout
     p = proj.load(root)
     assert p.format_version == 2 and p.read_only is None
     monkeypatch.setattr(proj, "FORMAT_VERSION", 1)                        # a build that reads only format 1
@@ -296,3 +379,71 @@ def test_the_04_gate_two_branches_of_the_sample_merge_with_every_old_hash_verify
     r = subprocess.run([sys.executable, str(tmp_path / "pkg" / "results" / "verify_log.py")], capture_output=True,
                        encoding="utf-8", check=False)
     assert r.returncode == 0 and "1 merge line" in r.stdout, r.stdout + r.stderr
+
+
+def _repo(sample_folder, tmp_path):
+    root = tmp_path / "p"
+    shutil.copytree(sample_folder, root)
+    git(root, "init", "-q", "-b", "main")
+    assert cli.main(["log", "merge-driver", "--install", "--project", str(root)]) == 0
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "the sample")
+    return root
+
+
+def test_format_2_reaches_the_commit_when_theirs_changed_anora_toml_too(sample_folder, tmp_path, capsys):
+    """git writes theirs' anora.toml over anything the driver could write there: the step after the merge still
+    raises it, keeping theirs' change."""
+    root = _repo(sample_folder, tmp_path)
+    git(root, "checkout", "-q", "-b", "sk")
+    toml = root / proj.TOML_NAME
+    toml.write_text(toml.read_text(encoding="utf-8") + '\n[code]\nlanguage = "r"\n', encoding="utf-8")
+    _branch(root, "sk", SK[:1])
+    git(root, "checkout", "-q", "main")
+    _branch(root, "rn", RN)
+    r = git(root, "merge", "--no-edit", "sk", check=False)
+    assert r.returncode == 0 and "--install" in r.stdout + r.stderr, r.stdout + r.stderr
+    assert git(root, "status", "--porcelain").stdout == ""
+    capsys.readouterr()
+    assert cli.main(["log", "merge-driver", "--install", "--project", str(root)]) == 0
+    assert "format_version = 2" in capsys.readouterr().out
+    git(root, "commit", "-q", "-am", "format 2")
+    head = git(root, "show", f"HEAD:{proj.TOML_NAME}").stdout
+    assert "format_version = 2" in head and 'language = "r"' in head
+    assert cli.main(["log", "merge-driver", "--install", "--project", str(root)]) == 0
+    assert "already set up" in capsys.readouterr().out
+
+
+def test_the_same_id_on_two_branches_stops_on_its_unit_file_and_the_documented_steps_resolve_it(sample_folder,
+                                                                                                tmp_path):
+    """Two branches each log a real test as rn: the log merges with an alias, but git stops on the add/add of
+    analyses/units/rn-1.json. docs/TROUBLESHOOTING.md's steps (ours keeps rn-1's file, theirs' is saved under the
+    alias) leave each test with its own per-unit values, its own line's hash in the paper and its place."""
+    from anora.analysis import nextchecks
+    from anora.paper import common
+    root = _repo(sample_folder, tmp_path)
+    git(root, "checkout", "-q", "-b", "other")
+    _branch(root, "rn", SK[:1])
+    theirs_units = (root / "analyses" / "units" / "rn-1.json").read_text(encoding="utf-8")
+    git(root, "checkout", "-q", "main")
+    _branch(root, "rn", RN)
+    ours_units = (root / "analyses" / "units" / "rn-1.json").read_text(encoding="utf-8")
+    r = git(root, "merge", "--no-edit", "other", check=False)
+    assert r.returncode != 0 and "1 id alias(es) recorded" in r.stdout + r.stderr
+    assert "AA analyses/units/rn-1.json" in git(root, "status", "--porcelain").stdout
+    # The steps docs/TROUBLESHOOTING.md gives.
+    git(root, "checkout", "--ours", "analyses/units/rn-1.json")
+    (root / "analyses" / "units" / "rn-2.json").write_text(
+        git(root, "show", "MERGE_HEAD:analyses/units/rn-1.json").stdout, encoding="utf-8")
+    git(root, "add", "analyses/units/rn-1.json", "analyses/units/rn-2.json")
+    git(root, "commit", "-q", "--no-edit")
+    assert (root / "analyses" / "units" / "rn-1.json").read_text(encoding="utf-8") == ours_units
+    assert (root / "analyses" / "units" / "rn-2.json").read_text(encoding="utf-8") == theirs_units
+    raw = lg._raw(root / lg.LOG)
+    ours_h, theirs_h = (o["hash"] for o in raw if o.get("type") == "test" and o.get("id") == "rn-1")
+    pp = common.load(root)
+    assert pp.hashes['"rn-1"'] == ours_h and pp.hashes['"rn-2"'] == theirs_h
+    from anora.paper import numbers
+    got = {(x["test"], x["log_hash"]) for x in numbers.rows(pp, ["rn-1", "rn-2"])}
+    assert got == {("rn-1", ours_h), ("rn-2", theirs_h)}                        # numbers.tex's log_hash
+    assert nextchecks.place(root, "rn-2")["hash"] == theirs_h

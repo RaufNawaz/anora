@@ -13,7 +13,7 @@ from pathlib import Path
 from anora import project as proj
 from anora.analysis import jobs as jb
 from anora.analysis.flags import fn, fp, se_label
-from anora.analysis.log import LOG, _raw, read_log
+from anora.analysis.log import LOG, _raw, aliases, read_log
 from anora.stats.design import term_name
 from anora.stats.run import bh, hyp_key
 
@@ -51,7 +51,9 @@ def load(project_dir, ctx=None, codebook=None) -> Paper:
             ctx, codebook = jb.ContextCache(p.folder).get()
         except (ValueError, OSError) as e:
             raise PaperError(f"the project's data could not be read: {e}") from e
-    hashes = {json.dumps(o.get("id")): o.get("hash") for o in _raw(p.folder / LOG) if o.get("type") == "test"}
+    raw = _raw(p.folder / LOG)
+    alias = aliases(raw)                # a test a merge gave an alias is read under it (anora.analysis.merge)
+    hashes = {json.dumps(alias.get(o.get("hash"), o.get("id"))): o.get("hash") for o in raw if o.get("type") == "test"}
     return Paper(p, p.folder, log, bh(log), ctx, codebook or {}, hashes)
 
 

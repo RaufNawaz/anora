@@ -38,7 +38,7 @@ import tomllib
 from pathlib import Path
 
 from anora import project as proj
-from anora.analysis.log import LOG, _is_v2, _raw, append_event, read_log, run_and_log
+from anora.analysis.log import LOG, _is_v2, _raw, aliases, along, append_event, read_log, run_and_log
 from anora.stats.run import bh, valid_spec
 
 PLAN = Path("analyses") / "plan.toml"
@@ -450,12 +450,12 @@ def _key(id_) -> str:
 def labels(project_dir) -> dict[str, dict]:
     """Every logged test's label, keyed by json.dumps(id), against the plan in force when it was logged."""
     raw = _raw(Path(project_dir) / LOG)
-    out, current = {}, None
-    for o in raw[1:] if _is_v2(raw) else raw:
-        if o.get("type") == "event" and o.get("event") in SEALS:
-            current = o["plan"]
-        elif o.get("type", "test") == "test":  # a v1 line has no type and is a test
-            out[_key(o.get("id"))] = classify(o, current)
+    raw, alias, out = raw[1:] if _is_v2(raw) else raw, aliases(raw), {}
+    # The plan in force along each line's own ancestry: a merged branch's test never sees the other side's seal.
+    plans = along(raw, lambda plan, o: o["plan"] if o.get("type") == "event" and o.get("event") in SEALS else plan)
+    for o, current in zip(raw, plans, strict=True):
+        if o.get("type", "test") == "test" and "format" not in o:  # a v1 line has no type and is a test
+            out[_key(alias.get(o.get("hash"), o.get("id")))] = classify(o, current)
     return out
 
 

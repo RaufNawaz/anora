@@ -27,7 +27,7 @@ import math
 from pathlib import Path
 
 from anora.analysis.flags import fn, peq
-from anora.analysis.log import LOG, _raw, units_path
+from anora.analysis.log import LOG, _raw, aliases, along, units_path
 from anora.analysis.more import WILD_B
 from anora.stats.wildboot import MAX_ENUM
 
@@ -140,15 +140,18 @@ def place(project_dir, id_) -> dict | None:
     was logged ({line, hash, event, ts}, None before any); reruns its rerun events ({lang, version, ok, worst,
     line}). None when the log has no such test."""
     raw = _raw(Path(project_dir) / LOG)
-    key = json.dumps(id_)
-    seal = got = None
+    key, alias = json.dumps(id_), aliases(raw)
+    got = None
     reruns = []
-    for i, o in enumerate(raw, 1):
-        if o.get("type") == "event" and o.get("event") in SEALS:
-            seal = {"line": i, "hash": o.get("hash"), "event": o["event"], "ts": o.get("ts")}
-        elif o.get("type", "test") == "test" and json.dumps(o.get("id")) == key and got is None:
-            got = {"line": i, "hash": o.get("hash"), "seal": seal}
-        elif o.get("type") == "event" and o.get("event") == "rerun" and json.dumps(o.get("of")) == key:
+    # The seal in force along each line's own ancestry (a merged branch's test never sees the other side's seal).
+    seals = along(raw, lambda s, o: o if o.get("type") == "event" and o.get("event") in SEALS else s)
+    at = {o.get("hash"): i for i, o in enumerate(raw, 1)}
+    for i, (o, s) in enumerate(zip(raw, seals, strict=True), 1):
+        if o.get("type", "test") == "test" and json.dumps(alias.get(o.get("hash"), o.get("id"))) == key and got is None:
+            got = {"line": i, "hash": o.get("hash"), "seal": s and {"line": at[s.get("hash")], "hash": s.get("hash"),
+                                                                   "event": s["event"], "ts": s.get("ts")}}
+        elif (o.get("type") == "event" and o.get("event") == "rerun"
+              and json.dumps(alias.get(o.get("hash"), o.get("of"))) == key):
             reruns.append({"lang": o.get("lang"), "version": o.get("version"), "ok": o.get("ok"),
                            "worst": o.get("worst"), "line": i})
     if got is None:

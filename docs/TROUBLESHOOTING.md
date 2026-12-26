@@ -54,8 +54,8 @@ and adds one merge line naming both branches' last lines (decision 6). Every has
 
     anora log merge-driver --install
 
-adds `analyses/log.jsonl merge=anora` to the project's `.gitattributes` (new projects already have it; commit it)
-and two `merge.anora` entries to this repository's own `.git/config` (never your global git config). Each co-author
+adds `analyses/log.jsonl merge=anora-log` to the project's `.gitattributes` (new projects already have it; commit it)
+and two `merge.anora-log` entries to this repository's own `.git/config` (never your global git config). Each co-author
 runs it in their own clone. Without it, git merges the log as text and leaves conflict markers.
 
 **What a merge prints:** "analysis log merged: N line(s) of theirs after M of ours, joined by a merge line; BH family
@@ -72,14 +72,28 @@ person, hidden tests struck through, and every adjusted p the merge moved.
 
 In each case `git merge --abort` puts both branches back as they were.
 
-**The same test id on both branches** (the same initials on two machines: "rn-3" twice) is not a conflict: the
-merge line records an alias, and the other branch's test is read as a fresh id ("rn-5"), its logged id kept beside
-it. No line is renamed.
+**The same test id on both branches** (the same initials on two machines: "rn-3" twice) is no conflict in the
+log: the merge line records an alias, and the other branch's test is read as a fresh id ("rn-5"), its logged id kept
+beside it; the driver prints "1 id alias(es) recorded". No line is renamed. But each test also wrote
+`analyses/units/<id>.json`, so git stops the merge on that file ("CONFLICT (add/add): Merge conflict in
+analyses/units/rn-3.json"). `anora review --git ORIG_HEAD` names the alias ("test #rn-5 (logged as rn-3)"). Keep
+your own test's file under its id and save the other branch's under the alias:
 
-**format_version 2.** The first merge raises `format_version` in `anora.toml` from 1 to 2 and says so; commit
-`anora.toml` with the merge (git's own merge commit does not include it). An Anora that reads only format 1 opens a
-merged project read-only and names the version it needs; this Anora reads a project whose log holds a merge line as
-format 2 even where that change was not committed.
+    git checkout --ours analyses/units/rn-3.json
+    git show MERGE_HEAD:analyses/units/rn-3.json > analyses/units/rn-5.json
+    git add analyses/units/rn-3.json analyses/units/rn-5.json
+    git commit --no-edit
+
+A project with a code language does the same for `code/conjectures/rn-3.*` when git names it.
+
+**format_version 2.** A merged log makes the project format 2, but git's merge commit cannot carry a change to
+`anora.toml` made during the merge, so the driver says to run, once the merge is done,
+
+    anora log merge-driver --install
+
+which writes `format_version = 2` into `anora.toml` (keeping any change the other branch made to it); then commit
+`anora.toml`. An Anora that reads only format 1 opens a merged project read-only and names the version it needs once
+that commit is pulled; this Anora reads a project whose log holds a merge line as format 2 even before it.
 
 ## The data bundle
 

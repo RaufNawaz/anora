@@ -12,7 +12,7 @@
       matches/<key>.parents.json  a person's parent mappings for that dataset, when made (tracked)
       .gitignore          "build/"
       .gitattributes      "* text=auto eol=lf": LF in every checkout, Windows too; the log's merge driver
-                          ("analyses/log.jsonl merge=anora", `anora log merge-driver --install`)
+                          ("analyses/log.jsonl merge=anora-log", `anora log merge-driver --install`)
       build/sources/      the downloads themselves, and datasets/<key>/ and uploads/ (not tracked)
       build/layers/       one Parquet table per dataset: unit_id and its value columns (not tracked)
       build/frame/        units, grid, crosswalk, neighbours, frame.json, study_area.json (not tracked)
@@ -64,7 +64,7 @@ CHECKS_REL = Path("checks") / "frame.csv"
 GITIGNORE_TEXT = "build/\n"
 # The project's text files keep LF in every checkout, so co-authors on Windows and macOS hold the same bytes (the
 # log's hash chain, the manifests and the data ids are computed on them).
-GITATTRIBUTES_TEXT = "* text=auto eol=lf\n" + "analyses/log.jsonl merge=anora\n"
+GITATTRIBUTES_TEXT = "* text=auto eol=lf\n" + "analyses/log.jsonl merge=anora-log\n"
 SOURCE_COLUMNS = ["key", "url", "path", "sha256", "fetched", "publisher", "licence", "licence_url", "note"]
 CACHE_ENV = "ANORA_CACHE_DIR"
 # sources.tsv rows for datasets (anora.ingest) carry this prefix; every other row is a boundary file.

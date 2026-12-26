@@ -215,11 +215,18 @@ licences for replication; bundling boundary files whose licence forbids redistri
   with the choice).
 - Merging logs (PLAN_1_0 MERGE, decision 6): `src/anora/analysis/merge.py` (`merge_texts`: ours, then theirs' new
   lines unchanged, then one merge line with two parents, BH family sizes and id aliases; the refusals; `driver`, run by
-  git as `anora log merge-driver %O %A %B %P`; `install`, the .gitattributes line and `merge.anora` in .git/config,
+  git as `anora log merge-driver %O %A %B %P`; `install`, the .gitattributes line and `merge.anora-log` in .git/config,
   only when asked: `anora log merge-driver --install`); aliases read by `read_lines` in `analysis/log.py`; the v3
   checker in `analysis/verify_log.py` (packages carry it); `format_version` 2 (`project.FORMAT_VERSION`, new projects
-  `NEW_FORMAT` 1, raised by the driver and read from a merged log by `project._merged`); `tests/unit/test_log_merge.py`
-  holds the 0.4 gate (two git branches of the sample merged).
+  `NEW_FORMAT` 1, written by `install` once a merge is done, as git's merge commit cannot carry the driver's change,
+  and read from a merged log by `project._merged`); `along` in `analysis/log.py` carries a state along each line's
+  own ancestry, so `prereg.labels`, `nextchecks.place` and `rounds.state` never put a merged branch's test under the
+  other side's seal or round; `tests/unit/test_log_merge.py` holds the 0.4 gate (two git branches of the sample
+  merged). Open: a test id logged on both branches still stops git on `analyses/units/<id>.json` (add/add), resolved
+  by hand as `docs/TROUBLESHOOTING.md` says.
+- Review after a pull (PLAN_1_0 REVIEW-AFTER-PULL): `after_pull` and `moved_p` in `src/anora/analysis/review.py`
+  (per person, new and hidden tests, each adjusted p moved; a merged log compared by line hash). Open: "R first for
+  an R-using co-author" (the code views' language order) is not built.
 - The data bundle (PLAN_1_0 BUNDLE, decision 19): `src/anora/bundle.py` (`make`: the dataset files sources.tsv
   records under build/sources/datasets/ in a zip with `anora-bundle.json`, written outside the repository; `add`: each
   file checked against the receiving project's sources.tsv SHA-256, all or nothing; `_boundary`: the project's
@@ -228,7 +235,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - A broken chain (PLAN_1_0 LOG-REPAIR): `repair` in `src/anora/analysis/log.py` (`anora log repair`: a torn last line
   moved to `analyses/log.torn-<date>.jsonl`, the lines before it kept byte for byte; `RepairRefused` otherwise);
   `docs/TROUBLESHOOTING.md`, the page for each case (torn, edited, conflict markers, merge refusals, the bundle's);
-  `tests/unit/test_log_repair.py`.
+  `tests/unit/test_log_repair.py`. Open: the Study home's backup line waits for the Study home (no such view yet);
+  the backup advice is on the troubleshooting page only.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

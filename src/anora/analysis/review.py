@@ -10,10 +10,11 @@ If it is not, the review says where the two part, because a line was rewritten o
 it. Then it lists, by author, every line added since: tests (with their estimates), hidden or shown tests, plan
 and round events; and every match verdict added or changed (matches/<key>.tsv), with who decided it and when.
 
-After a pull (PLAN_1_0 REVIEW-AFTER-PULL; a merged log, anora.analysis.merge, is the old one with lines appended) it
-also says, per person, how many tests, hides and verdicts they added; lists each new test, struck through when it is
-hidden now, and each earlier test hidden since; and gives every Benjamini-Hochberg adjusted p the new lines moved
-("sample-3: 0.118 before, 0.141 after"), with the family's size before and after and whose tests joined it.
+After a pull (PLAN_1_0 REVIEW-AFTER-PULL; a merged log, anora.analysis.merge, is compared by line hash, as the other
+side's lines can come before the old ones) it also says, per person, how many tests, hides and verdicts they added;
+lists each new test, struck through when it is hidden now, and each earlier test hidden since; and gives every
+Benjamini-Hochberg adjusted p the new lines moved ("sample-3: 0.118 before, 0.141 after"), with the family's size
+before and after and whose tests joined it.
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ import subprocess
 from pathlib import Path
 
 from anora import project as proj
-from anora.analysis.log import LOG, _decode, aliases, read_lines
+from anora.analysis.log import LOG, _decode, _is_v2, aliases, read_lines
 from anora.analysis.verify_log import verify as verify_chain
 from anora.stats.run import _truthy, bh, head_p, hyp_key
 
@@ -108,11 +109,18 @@ def review(project_dir, *, ref: str | None = None, since: str | None = None) -> 
         old = old_from_hash(root, since)
     path = root / LOG
     new = _lines(path.read_text(encoding="utf-8")) if path.is_file() else []
-    diverged = next((i + 1 for i, (a, b) in enumerate(zip(old, new, strict=False)) if a != b), None)
-    if diverged is None and len(old) > len(new):  # lines removed from the end
-        diverged = len(new) + 1
-    # After a rewrite, "added since" has no meaning, so nothing is listed.
-    added = [json.loads(x) for x in new[len(old):]] if diverged is None else []
+    if any('"event":"merge"' in x for x in new):
+        # A merged log (anora.analysis.merge) holds the old lines, but not always as a prefix: after a pull of a merge
+        # someone else made, the other side's lines come first. Nothing was rewritten while every old hash is held.
+        now, then = {x[-66:-2] for x in new}, {x[-66:-2] for x in old}
+        diverged = next((i for i, x in enumerate(old, 1) if x[-66:-2] not in now), None)
+        added = [json.loads(x) for x in new if x[-66:-2] not in then] if diverged is None else []
+    else:
+        diverged = next((i + 1 for i, (a, b) in enumerate(zip(old, new, strict=False)) if a != b), None)
+        if diverged is None and len(old) > len(new):  # lines removed from the end
+            diverged = len(new) + 1
+        # After a rewrite, "added since" has no meaning, so nothing is listed.
+        added = [json.loads(x) for x in new[len(old):]] if diverged is None else []
     verdicts = []
     if olds is not None:
         md = root / "matches"
@@ -179,7 +187,11 @@ def moved_p(old: list[dict], new: list[dict]) -> dict:
     moved = [{"id": i, "term": term, "before": a["adjusted"][k], "after": b["adjusted"].get(k)}
              for k, (i, term) in first.items() if b["adjusted"].get(k) != a["adjusted"][k]]
     joined: dict[str, int] = {}
-    for e in now[len(then):]:
+    # The tests new since then: by line hash, as a merged log need not hold the old lines as a prefix.
+    held = {o.get("hash") for o in old if o.get("hash")}
+    fresh = ([v for o, v in zip([o for o in new if o.get("type") == "test"], now, strict=True)
+              if o.get("hash") not in held] if _is_v2(new) else now[len(then):])
+    for e in fresh:
         if not _truthy(e.get("error")) and any(t["role"] == "x" and head_p(t) is not None
                                                and hyp_key(e, t) not in a["adjusted"] for t in e.get("terms", [])):
             joined[e.get("by") or "not recorded"] = joined.get(e.get("by") or "not recorded", 0) + 1
