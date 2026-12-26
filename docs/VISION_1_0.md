@@ -727,6 +727,7 @@ Each goes to him as two or three options with a recommendation, as he has decide
    **Rauf (26 December 2026): discard an unused import with Undo; retire, never delete, a dataset a test used.**
 6. **Merging logs** (open since 2 December). Call: a merge line with two parents; the driver refuses rewritten
    prefixes and double seals. Built in P3, so the alpha gate is one branch.
+   **Rauf (26 December 2026): as called: a merge line with two parents; the driver refuses a rewritten prefix or two plan seals and records aliases; `format_version` 1 to 2 at the first merge, a build that knows only 1 opening read-only.**
 7. **Whether opening a check is recorded.** A `check-viewed` event (name, test, parameters, the result's SHA-256; no
    statistic, no BH change), counted under "Checks", not "Tries". Call: yes, in P5, during the beta. It changes what
    researchers feel watched doing; decide it knowingly.
@@ -778,6 +779,7 @@ Each goes to him as two or three options with a recommendation, as he has decide
 19. **How data travels to a co-author.** PLAN_PHASE_2_3 decision 7 keeps datasets out of git. Call: a
     hand-carried bundle checked against sources.tsv SHA-256s, before Move 7. Committing data whose licence allows
     would change PLAN_PHASE_2_3 decision 7.
+    **Rauf (26 December 2026): as called: `anora bundle`, checked against sources.tsv SHA-256s; boundary files never enter.**
 20. **The order of "Read with care"** (PLAN.md principle 5). Call: few df or few clusters; one unit decides the
     sign; residual spatial autocorrelation; units dropped by unmatched keys or missing values; modelled data;
     then today's order. Three show, "and N more" opens the rest; "Exploratory" always shows.
