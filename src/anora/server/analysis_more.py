@@ -1,5 +1,8 @@
 """The rest of the conjecture endpoints (a project only; anora.analysis.more):
 
+    GET  /api/analyses/checks            {questions, applies, checks: [{key, name, group, applies, words, help, method,
+                                         cli, params}]}: the check registry (anora.analysis.registry), from which
+                                         every check's route below is made, as the card and the palette read it
     GET  /api/analyses/{id}/plate        {id, line, lines, hash, last, seal, reruns, outcome, outcome_why, rules,
                                          next, stale}: the result plate's receipt facts (its log line, the log's
                                          last hash, the plan seal in force, its rerun events) and its Next checks by
@@ -144,8 +147,8 @@ Jobs run one at a time on their own queue; GET /api/jobs/{id} reports them.
 """
 from __future__ import annotations
 
+import inspect
 import json
-import math
 from collections.abc import Callable
 from functools import partial
 from typing import Annotated, Any
@@ -156,7 +159,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from anora.analysis import jobs as jb
-from anora.analysis import more, nextchecks, unit_names
+from anora.analysis import more, nextchecks, registry, unit_names
 from anora.analysis.log import parse_id, read_log
 from anora.stats.curve import curve_specs
 from anora.stats.run import valid_spec
@@ -186,6 +189,38 @@ def cached_context(cache: jb.ContextCache | None):
         raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
 
 
+def check_route(c: registry.Check, current, refit):
+    """The route of check c (GET /api/analyses/{id}/<c.key>): its declared route arguments as query parameters (int
+    and float as such, the rest as text; a list comma-joined), c.pre's checks of them, the test read by current() (and
+    compare's other test, which must be current too), c.post's checks, then refit with more.<c.fn>. A BadArg is a
+    422; FastAPI reads the arguments from the function's __signature__."""
+    ps = [p for p in c.params if p.route]
+    sig = [inspect.Parameter("id_", inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=str)]
+    for p in ps:
+        t = {"int": int, "float": float}.get(p.kind, str)
+        t = t | None if p.default is None else t
+        sig.append(inspect.Parameter(p.name, inspect.Parameter.KEYWORD_ONLY, annotation=Annotated[t, Query(alias=p.alias)]
+                                     if p.alias else t, default=inspect.Parameter.empty if p.default is registry.REQUIRED
+                                     else p.default))
+
+    def route(id_: str, **kw):
+        try:
+            if c.pre:
+                c.pre(kw)
+            e, ctx = current(id_)
+            if c.other:
+                kw[c.other.name], _ = current(kw[c.other.name])
+            if c.post:
+                c.post(id_, e, kw)
+        except registry.BadArg as err:
+            raise HTTPException(422, detail=str(err)) from None
+        return refit(id_, e, ctx, getattr(more, c.fn), *(kw[p.name] for p in ps), name=c.fn)
+
+    route.__signature__ = inspect.Signature(sig)
+    route.__name__, route.__doc__ = c.key.replace("-", "_"), c.help
+    return route
+
+
 def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
     """The endpoints above. project_dir: the project's folder, or None when serving a bare frame.
     Returns what stops their job queue."""
@@ -208,15 +243,21 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(409, detail=f"the data changed since test #{id_} was run; run it again first")
         return e, ctx
 
-    # Per-test routes call current(), then refit() with a more.<name>_of from anora.analysis.more.
-    def refit(id_: str, e: dict, ctx, f, *args):
+    # Per-test routes call current(), then refit() with a more.<name>_of from anora.analysis.more (check_route).
+    def refit(id_: str, e: dict, ctx, f, *args, name: str | None = None):
         """f(ctx, e, *args) as JSON, its ValueError a 409 naming the test (the shared tail of the routes below); its
-        p-values withheld when the fit has too few residual df (more.withhold_p; compare's other test counts too)."""
+        p-values withheld when the fit has too few residual df (more.withhold_p, by the check's name, f's own by
+        default; compare's other test counts too)."""
         try:
             fits = [e, *[a for a in args if isinstance(a, dict) and "spec" in a]]
-            return _json(more.withhold_p(ctx, f(ctx, e, *args), f.__name__, *fits))
+            return _json(more.withhold_p(ctx, f(ctx, e, *args), name or f.__name__, *fits))
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
+
+    @app.get("/api/analyses/checks")
+    def checks():
+        """The check registry as the card's "All checks" and the palette read it (anora.analysis.registry)."""
+        return registry.as_json()
 
     @app.get("/api/analyses/adjust")
     def adjust(method: str = "holm"):
@@ -282,165 +323,10 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         return _json({**out, "level": (ctx.level_of or {}).get(out["unit"]), "n": len(out["ids"]),
                       "std": more.std_resid(out["resid"])})
 
-    @app.get("/api/analyses/{id_}/lm")
-    def lm(id_: str):
-        """LM tests for a spatial lag or error process in the residuals."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.lm_of)
-
-    @app.get("/api/analyses/{id_}/diagnostics")
-    def diagnostics(id_: str):
-        """VIF, Breusch-Pagan, Jarque-Bera, RESET and the Q-Q points of an OLS test."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.diagnostics_of)
-
-    @app.get("/api/analyses/{id_}/correlogram")
-    def correlogram(id_: str, perms: int = 999):
-        """Moran's I of the residuals by distance band."""
-        if not 99 <= perms <= 9999:
-            raise HTTPException(422, detail="perms: a whole number from 99 to 9999")
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.correlogram_of, perms)
-
-    @app.get("/api/analyses/{id_}/residual-lisa")
-    def residual_lisa(id_: str, perms: int = 999):
-        """Local Moran clusters of the residuals under the test's own neighbours."""
-        if not 99 <= perms <= 9999:
-            raise HTTPException(422, detail="perms: a whole number from 99 to 9999")
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.residual_lisa_of, perms)
-
-    @app.get("/api/analyses/{id_}/dominance")
-    def dominance(id_: str):
-        """Each variable's Shapley share of an OLS test's R2."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.dominance_of)
-
-    @app.get("/api/analyses/{id_}/regimes")
-    def regimes(id_: str, group: str, vc: str = "classical"):
-        """The OLS test with coefficients free across groups, and Chow's tests."""
-        if vc not in ("classical", "white"):
-            raise HTTPException(422, detail="vc: classical or white")
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.regimes_of, group, vc)
-
-    @app.get("/api/analyses/{id_}/mixed")
-    def mixed(id_: str, group: str, method: str | None = None, vc: str = "model", x: int | None = None):
-        """The test with a random intercept by group (OLS: method reml, ml or logit; Poisson: aghq, laplace or nb)."""
-        if method not in (None, "reml", "ml", "logit", "aghq", "laplace", "nb") or vc not in ("model", "robust"):
-            raise HTTPException(422, detail="method: reml, ml or logit (OLS), aghq, laplace or nb (Poisson); vc: model or robust")
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.mixed_of, group, method, vc, x)
-
-    @app.get("/api/analyses/{id_}/dispersion")
-    def dispersion(id_: str):
-        """Overdispersion checks of a Poisson test."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.dispersion_of)
-
-    @app.get("/api/analyses/{id_}/boxcox")
-    def boxcox(id_: str):
-        """The Box-Cox power of an OLS test's outcome."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.boxcox_of)
-
-    @app.get("/api/analyses/{id_}/sensitivity")
-    def sensitivity(id_: str):
-        """Omitted-variable sensitivity of an OLS test (Cinelli and Hazlett 2020)."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.sensitivity_of)
-
-    @app.get("/api/analyses/{id_}/avplot")
-    def avplot(id_: str, x: int = 0):
-        """The added-variable plot of the x-th explanatory variable."""
-        e, ctx = current(id_)
-        if not 0 <= x < len(e["spec"]["x"]):
-            raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
-        return refit(id_, e, ctx, more.avplot_of, x)
-
-    @app.get("/api/analyses/{id_}/predictive")
-    def predictive(id_: str, group: str | None = None):
-        """Out-of-sample fit with and without the explanatory variables."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.predictive_of, group or None)  # ?group= (empty) means no group
-
-    @app.get("/api/analyses/{id_}/dfbeta")
-    def dfbeta(id_: str, x: int = 0):
-        """DFBETAS of the x-th explanatory variable."""
-        e, ctx = current(id_)
-        if not 0 <= x < len(e["spec"]["x"]):
-            raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
-        return refit(id_, e, ctx, more.dfbeta_of, x)
-
-    @app.get("/api/analyses/{id_}/wildboot")
-    def wildboot(id_: str, x: int = 0):
-        """Wild cluster bootstrap p of a clustered OLS test."""
-        e, ctx = current(id_)
-        if not 0 <= x < len(e["spec"]["x"]):
-            raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
-        return refit(id_, e, ctx, more.wildboot_of, x)
-
-    @app.get("/api/analyses/{id_}/permutation")
-    def permutation(id_: str, x: int = 0, B: int = more.PERM_B, seed: int = 1, within: str | None = None):
-        """Freedman-Lane permutation p of an OLS coefficient."""
-        e, ctx = current(id_)
-        if not 0 <= x < len(e["spec"]["x"]):
-            raise HTTPException(422, detail=f"test #{id_}: x must name one of its explanatory variables, from 0")
-        if not 99 <= B <= 99999:
-            raise HTTPException(422, detail="B: a whole number from 99 to 99999")
-        return refit(id_, e, ctx, more.permutation_of, x, B, seed, within)
-
-    @app.get("/api/analyses/{id_}/predictions")
-    def predictions(id_: str, x: int = 0, points: int = more.PRED_POINTS):
-        """The average prediction over the x-th variable's range, with a 95% band."""
-        e, ctx = current(id_)
-        if not 0 <= x < len(e["spec"]["x"]) or not 2 <= points <= 200:
-            raise HTTPException(422, detail=f"test #{id_}: x must name one of its {len(e['spec']['x'])} explanatory "
-                                "variable(s), counting from 0, and points must be between 2 and 200")
-        return refit(id_, e, ctx, more.predictions_of, x, points)
-
-    @app.get("/api/analyses/{id_}/gwr")
-    def gwr(id_: str):
-        """An OLS test as a geographically weighted regression."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.gwr_of)
-
-    @app.get("/api/analyses/{id_}/quantile")
-    def quantile(id_: str, q: float = 0.5):
-        """An OLS test as a quantile regression at q."""
-        if not 0.05 <= q <= 0.95:
-            raise HTTPException(422, detail="q: a quantile from 0.05 to 0.95")
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.quantile_of, q)
-
-    @app.get("/api/analyses/{id_}/lincom")
-    def lincom(id_: str, w: str):
-        """A weighted sum of the coefficients under the test's own covariance."""
-        e, ctx = current(id_)
-        try:
-            ws = [float(a) for a in w.split(",")]
-        except ValueError:
-            raise HTTPException(422, detail="w: numbers separated by commas") from None
-        k = len(e["spec"]["x"]) + len(e["spec"]["c"])        # explanatory variables first, then controls
-        if len(ws) != k or not all(math.isfinite(a) for a in ws) or not any(ws):
-            raise HTTPException(422, detail=f"w: {k} numbers, not all 0, one per explanatory variable and control")
-        return refit(id_, e, ctx, more.lincom_of, ws)
-
-    @app.get("/api/analyses/{id_}/logit")
-    def logit(id_: str, link: str = "logit"):
-        """An OLS test of a 0/1 outcome refitted as a logit or probit, or of 3 to 10 ordered values as an ordered one."""
-        e, ctx = current(id_)
-        if link not in ("logit", "probit", "ologit", "oprobit", "firth", "mlogit", "clogit", "beta", "cloglog"):
-            raise HTTPException(422, detail="link: logit, probit, ologit, oprobit, firth, mlogit, clogit, beta or cloglog")
-        return refit(id_, e, ctx, more.logit_of, link)
-
-    @app.get("/api/analyses/{id_}/lag")
-    def lag(id_: str, method: str = "gm"):
-        """An OLS test refitted as spatial lag and error models (GMM or ML)."""
-        if method not in ("gm", "ml"):
-            raise HTTPException(422, detail="method: gm (GMM, spreg's GM_*) or ml (maximum likelihood, ML_*)")
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.lag_of, method)
+    # Every on-demand check's route, from its declaration (anora.analysis.registry): its arguments as query
+    # parameters, the declaration's own checks of them (422), the test (and compare's other test) read by current().
+    for c in registry.CHECKS:
+        app.get(f"/api/analyses/{{id_}}/{c.key}", name=c.key)(check_route(c, current, refit))
 
     @app.get("/api/analyses/{id_}/lag-code")
     def lag_code(id_: str, method: str = "gm", download: bool = False):
@@ -455,126 +341,6 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
             raise HTTPException(409, detail=f"test #{id_}: {err}") from None
         headers = {"Content-Disposition": f'attachment; filename="anora_spatial_{e["id"]}_{method}.py"'} if download else {}
         return Response(text, media_type="text/plain; charset=utf-8", headers=headers)
-
-    @app.get("/api/analyses/{id_}/tobit")
-    def tobit(id_: str, limits: str = "lower"):
-        """An OLS test refitted as Tobit, censored at the outcome's lowest and/or highest value."""
-        if limits not in ("lower", "upper", "both"):
-            raise HTTPException(422, detail="limits: lower (censored at the lowest value), upper (at the highest) or both")
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.tobit_of, limits)
-
-    @app.get("/api/analyses/{id_}/jackknife")
-    def jackknife_se(id_: str):
-        """Jackknife standard errors (CV3 over clusters, else HC3)."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.jackknife_of)
-
-    @app.get("/api/analyses/{id_}/weighted")
-    def weighted(id_: str, by: str):
-        """An OLS test refitted by weighted least squares, weighted by variable `by`."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.weighted_of, by)
-
-    @app.get("/api/analyses/{id_}/gamma")
-    def gamma(id_: str):
-        """An OLS test of an outcome above 0 refitted as a gamma GLM with a log link."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.gamma_of)
-
-    @app.get("/api/analyses/{id_}/ppml")
-    def ppml(id_: str):
-        """An OLS test refitted by Poisson pseudo-maximum likelihood."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.ppml_of)
-
-    @app.get("/api/analyses/{id_}/huber")
-    def huber(id_: str):
-        """An OLS test refitted by Huber's M-estimator."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.huber_of)
-
-    @app.get("/api/analyses/{id_}/hurdle")
-    def hurdle(id_: str, dist: str = "poisson"):
-        """A Poisson test refitted as a hurdle model (dist negbin: its count part negative binomial)."""
-        if dist not in ("poisson", "negbin"):
-            raise HTTPException(422, detail="dist: poisson or negbin")
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.hurdle_of, dist)
-
-    @app.get("/api/analyses/{id_}/zip")
-    def zip_refit(id_: str, inflate: str = "cons", dist: str = "poisson"):
-        """A Poisson test refitted as zero-inflated Poisson or negative binomial."""
-        if inflate not in ("cons", "vars") or dist not in ("poisson", "negbin"):
-            raise HTTPException(422, detail="inflate: cons (a constant) or vars (the test's variables); dist: poisson or negbin")
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.zip_of, inflate, dist)
-
-    @app.get("/api/analyses/{id_}/negbin")
-    def negbin(id_: str):
-        """A Poisson test refitted as negative binomial (NB2)."""
-        e, ctx = current(id_)
-        return refit(id_, e, ctx, more.negbin_of)
-
-    @app.get("/api/analyses/{id_}/interaction")
-    def interaction(id_: str, x: int, m: int):
-        """The test refitted with the product of terms x and m."""
-        e, ctx = current(id_)
-        k = len(e["spec"]["x"]) + len(e["spec"]["c"])
-        if not (0 <= x < k and 0 <= m < k) or x == m:
-            raise HTTPException(422, detail=f"x, m: two different terms, numbered 0 to {k - 1}")
-        return refit(id_, e, ctx, more.interaction_of, x, m)
-
-    @app.get("/api/analyses/{id_}/iv")
-    def iv(id_: str, x: int, z: str):
-        """An OLS test by 2SLS, the x-th explanatory variable instrumented by the keys in z."""
-        e, ctx = current(id_)
-        zs = [k for k in z.split(",") if k]
-        if not 0 <= x < len(e["spec"]["x"]):
-            raise HTTPException(422, detail=f"x: one of the test's explanatory variables, numbered 0 to {len(e['spec']['x']) - 1}")
-        if not 1 <= len(zs) <= more.IV_MAX:
-            raise HTTPException(422, detail=f"z: 1 to {more.IV_MAX} instruments, their keys joined by commas")
-        return refit(id_, e, ctx, more.iv_of, x, zs)
-
-    @app.get("/api/analyses/{id_}/spline")
-    def spline(id_: str, x: int = 0, knots: int = 4):
-        """The x-th explanatory variable as a restricted cubic spline."""
-        e, ctx = current(id_)
-        if not 0 <= x < len(e["spec"]["x"]) or knots not in (3, 4, 5):
-            raise HTTPException(422, detail="x: one of the test's explanatory variables, from 0; knots: 3, 4 or 5")
-        return refit(id_, e, ctx, more.spline_of, x, knots)
-
-    @app.get("/api/analyses/{id_}/compare")
-    def compare(id_: str, with_: Annotated[str, Query(alias="with")], x: int = 0, std: float = 0.1):
-        """The difference of x's coefficient between this test and test `with`, and its TOST."""
-        e, ctx = current(id_)
-        o, _ = current(with_)  # the other test must be current too
-        if not 0 <= x < len(e["spec"]["x"]) or not (math.isfinite(std) and std > 0):
-            raise HTTPException(422, detail="x: one of the test's explanatory variables, from 0; std: a positive number")
-        return refit(id_, e, ctx, more.compare_of, o, x, std)
-
-    @app.get("/api/analyses/{id_}/equivalence")
-    def equivalence(id_: str, x: int = 0, std: float = 0.1, bound: float | None = None):
-        """TOST that x's coefficient lies inside ±bound (coefficient units), else ±std (standardised)."""
-        e, ctx = current(id_)
-        if not 0 <= x < len(e["spec"]["x"]):
-            raise HTTPException(422, detail=f"x: one of the test's explanatory variables, numbered 0 to {len(e['spec']['x']) - 1}")
-        if not (math.isfinite(std) and std > 0) or (bound is not None and not (math.isfinite(bound) and bound > 0)):
-            raise HTTPException(422, detail="std, bound: positive numbers")
-        return refit(id_, e, ctx, more.equivalence_of, x, std, bound)
-
-    @app.get("/api/analyses/{id_}/joint")
-    def joint(id_: str, pick: str):
-        """A joint Wald test that the picked terms' coefficients are all 0."""
-        e, ctx = current(id_)
-        k = len(e["spec"]["x"]) + len(e["spec"]["c"])
-        try:
-            ps = [int(a) for a in pick.split(",")]
-        except ValueError:
-            raise HTTPException(422, detail="pick: whole numbers separated by commas") from None
-        if len(ps) < 2 or len(set(ps)) != len(ps) or not all(0 <= i < k for i in ps):
-            raise HTTPException(422, detail=f"pick: two or more different terms, numbered 0 to {k - 1}")
-        return refit(id_, e, ctx, more.joint_of, ps)
 
     @app.post("/api/analyses/{id_}/every-unit")
     def every_unit(id_: str):

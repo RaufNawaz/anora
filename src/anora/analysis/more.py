@@ -9,17 +9,11 @@ any project; anora.server.analysis_more serves it.
     rerun(project_dir, ctx, obj)         a spec, a list of specs or an export run and logged again (6766)
     unit_csv(ctx, u)                     every value at one unit, with its ids and centroid (unitCSV 6800)
 """
-# How one on-demand check (the *_of(ctx, e, ...) functions below, e.g. huber_of) is wired end to end; a new one
-# needs every step, or it is missing from a surface or leaks blinded data:
-#   1. here: name_of(ctx, e, ...) -> dict, refitting test e from its spec; ValueError for anything it refuses
-#   2. server/analysis_more.py: GET /api/analyses/{id}/<name> -> refit(id_, e, ctx, more.name_of, ...) (409 on ValueError;
-#      refit applies withhold_p, the p rule for checks; a check whose p is a rank, not read from t, F or chi2, goes in RANK_P)
-#   3. server/plan_routes.py: <name> in the per-test route list, so a sealed plan's blinded variables stay unseen
-#   4. api.py: Project.<name>(id_) -> self._check(id_, "name_of", ...) (blinding and data checks, Refused on ValueError)
-#   5. cli.py: CHECKS["<name>"], the help line `anora check` lists
-#   6. web/src/api.ts: api.<name>(id) and its response type
-#   7. web/src/ResultExtras.tsx: the Part that fetches and draws it on a result card
-#   8. docs/API.md: the `.<name>(id)` row
+# Each on-demand check (the *_of(ctx, e, ...) functions below, e.g. huber_of) is declared once in
+# anora/analysis/registry.py, which gives it its route, blinding entry, Python API method, `anora check` entry, card row
+# and palette words; tests/unit/test_registry.py fails for a *_of that is not declared there. A check is
+# name_of(ctx, e, ...) -> dict, refitting test e from its spec, with ValueError for anything it refuses (a 409 on the
+# route, Refused in the API); its Part in web/src/ResultExtras.tsx and its row in docs/API.md are written by hand.
 # The design X from cj_data (via _data / _refit) is a list of columns [const, x terms, c terms, FE dummies], so the
 # j-th explanatory variable is column 1 + j, the terms are 1..nt, and columns from extra(d) come after the dummies.
 from __future__ import annotations
@@ -34,6 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from anora import __version__
+from anora.analysis import registry
 from anora.analysis.flags import fn
 from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_units
 from anora.codegen.jsnum import js_str, to_fixed
@@ -110,8 +105,7 @@ CURVE_P_NOTE = (
 # anora.api applies withhold_p to each Project check (`anora check` goes through it), with show_p=True as "Show
 # anyway". The specification curve (a queued job, not refit): each specification is its own fit, whose p quick_fit
 # withholds on its own n - k as the headline does; curve() withholds a clustered one's p below ctx.min_df on G - 1.
-RANK_P = {"wildboot_of": "the bootstrap's sign patterns", "permutation_of": "permutations",
-          "correlogram_of": "permutations", "residual_lisa_of": "permutations"}
+RANK_P = {c.fn: c.rank_p for c in registry.CHECKS if c.rank_p}     # the declarations' rank_p
 
 
 def is_p_key(key: str) -> bool:

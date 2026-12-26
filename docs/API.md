@@ -127,6 +127,8 @@ Every per-test check above (`curve`, `every_unit`, `lm`, `diagnostics`, `predict
 `layer`, `test`, `code` and `run_local` refuse a blinded variable too (a composite while anything is blinded), so a script and `anora run` are refused as the page is.
 Every per-test check from `lm` to `joint` (and so `anora check`) withholds its p-values (None, with `p_rule` saying why and holding them) when the test's fit has fewer than 10 residual degrees of freedom, n - k or G - 1 when clustered, as the page's do (decision 2); `curve` withholds a clustered specification's p when its G - 1 is below 10. `show_p=True` (`anora check --show-p`) shows them anyway; the saved curve keeps them withheld.
 
+The per-test checks from `lm` to `joint` are made from their declarations in `anora.analysis.registry`, one each, which also give each its route, its `anora check` name and its row in [CHECKS.md](CHECKS.md), the methods reference by question (PLAN_1_0 0.2).
+
 `test` with keywords fills in the page's blank form (OLS, HC1, contiguity weights, 2,000
 permutations, 999 for Moran's I, seed 20261030, the finest unit that is not hexagons). Each variable
 is a key or `(key, transform)`; `signs` gives one of `+`, `-`, `0` per explanatory variable.

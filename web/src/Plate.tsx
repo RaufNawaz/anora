@@ -290,24 +290,14 @@ function Ladder(props: { t: Entry["terms"][number]; first: string; cls: boolean;
 /** One check in "All checks": its name, its question, and either its Part or why it cannot apply. */
 export interface CheckRow { id: string; name: string; group: number; why: string | null; part: ReactNode }
 
-/** The seven questions "All checks" is grouped by, as on-screen copy. */
-export const QUESTIONS = [
-  "Does one place decide it?",
-  "Is space doing the work?",
-  "Is the inference right?",
-  "Is the outcome's form right?",
-  "Is the line the right shape?",
-  "What if something was left out?",
-  "Do the coefficients hold under other tests?",
-];
-
-/** Layer 3: every check, collapsed, grouped by question; one that cannot apply is disabled with its reason. */
-export function AllChecks(props: { rows: CheckRow[]; open: boolean; onToggle: (open: boolean) => void }) {
+/** Layer 3: every check, collapsed, grouped by question (the registry's seven, as on-screen copy; checks.tsx); one that
+ * cannot apply is disabled with its reason. */
+export function AllChecks(props: { rows: CheckRow[]; questions: string[]; open: boolean; onToggle: (open: boolean) => void }) {
   const apply = props.rows.filter((r) => r.why === null).length;
   return (
     <details className="plate-all" open={props.open} onToggle={(ev) => props.onToggle((ev.currentTarget as HTMLDetailsElement).open)}>
       <summary><span className="plate-all-title">All checks</span> <span className="muted">({count(apply)} apply of {count(props.rows.length)})</span></summary>
-      {QUESTIONS.map((q, g) => {
+      {props.questions.map((q, g) => {
         const rows = props.rows.filter((r) => r.group === g).sort((a, b) => Number(a.why !== null) - Number(b.why !== null));   // those that apply first
         if (!rows.length) return null;
         return (

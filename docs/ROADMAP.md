@@ -122,10 +122,14 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `verify_hosts.cjs` lists every host the page and the server reach (the server through `tools/ci/record_proxy.py`,
   which records and refuses; a canary, an AI at hosts-canary.invalid asked for its models, must reach it) and fails on
   any but 127.0.0.1; it is also the ledger's privacy test (below).
-- `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
-  `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding; the map's copy of its layer rule is
-  `blindedColumn` in `web/src/Data.tsx`, used by `useDataLayer` and `useMulti`), `api.py` (Project method), `cli.py`
-  (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
+- `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is declared once in
+  `src/anora/analysis/registry.py` (PLAN_1_0 0.2), which makes its route (`check_route` in `server/analysis_more.py`),
+  blinding entry (`PER_TEST` in `server/plan_routes.py`; the map's copy of its layer rule is `blindedColumn` in
+  `web/src/Data.tsx`, used by `useDataLayer` and `useMulti`), Project method (`_check_method` at the end of `api.py`),
+  `anora check` entry (`cli.py` `CHECKS`), "All checks" row and palette command (`GET /api/analyses/checks`, read by
+  `web/src/checks.tsx`) and its row in the generated `docs/CHECKS.md`; its fetch in `web/src/api.ts`, its Part in
+  `web/src/ResultExtras.tsx` (keyed in `ResultCard.tsx`'s `parts`) and its `docs/API.md` row stay by hand;
+  `tests/unit/test_registry.py` fails until each is there.
 - "Read with care"'s order (PLAN_1_0 decision 20): `care_order` in `src/anora/analysis/flags.py` (`CARE_ORDER`), applied
   at display in `analysis/jobs.py` `entry_view` (the page, the package's `results/log.json`) and `api.py` `flags`;
   `flags()` and the log are unchanged; `ReadWithCare` in `web/src/ResultExtras.tsx` shows three, "and N more" and
