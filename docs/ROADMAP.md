@@ -75,7 +75,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - CI: `.github/workflows/ci.yml` (python, web and browser jobs; docs/PLAN_1_0.md "Quality gates");
   `tools/ci/make_ci_project.py` builds the browser job's project offline; `tools/browser/` holds its Playwright.
   `tools/ci/audit_compare.cjs` holds `npm audit` to the triage in docs/findings/npm_audit_2027-01.md (lower its
-  `audit-baseline` line when a finding is fixed).
+  `audit-baseline` line when a finding is fixed). `.github/workflows/nightly.yml`, nightly on `main` only: F2's
+  python job on the whole suite but Stata, R and network, its web job, and every browser check script that runs on
+  the CI project (its `SCRIPTS`: `verify.cjs` until F5).
 - The version: `__version__` in `src/anora/__init__.py` (the wheel takes it; `web/package.json` repeats it;
   CHANGELOG.md heads with it); `src/anora/buildinfo.py` adds the commit and lock from the release job's `_build.py`.
 - `src/anora/server/port.py`: the server's port (`bind_port`: 127.0.0.1, the asked port or the next free one up to
@@ -94,7 +96,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `web/dist`; `tools/check_wheel.sh` (run by `.github/workflows/wheel.yml`) builds the wheel, installs it with the
   constraints file, runs `anora demo` and `anora open` and fetches the page. Monaco's TypeScript service is aliased to
   `web/src/monacoNoTs.ts` in `web/vite.config.ts`, so its 6.96 MB worker is not built.
-- A release: `.github/workflows/release.yml` (by hand; a `v*` tag trigger waits for approval) builds the wheel, the
+- A release: `.github/workflows/release.yml` (on a pushed `v*` tag, or by hand) builds the wheel, the
   constraints file from `uv.lock` and `SHA256SUMS`, checks them with `tools/check_wheel.sh` and, run on a tag,
   attaches them to a draft release; `docs/INSTALL.md` is the one page a person follows with those three files. Both
   are A3's first draft, not A3 done: its check G2 has not been run and A2, A4b, A4c, A8 and A13 are outstanding.
@@ -108,8 +110,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   specification curve (a job, its clustered specifications' p on t(G − 1) shown) or the Python API and CLI.
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
-- `PARITY.md`: every change to a golden or a tolerance, with its ruling (committed, or moved into G1's receipt: for
-  Rauf); `tools/goldens/k1_leverage1.cjs` re-records the leverage-1 rows (decision 17).
+- `PARITY.md`: every change to a golden or a tolerance, with its ruling (committed; each release's parity receipt,
+  G1, adds a row); `tools/goldens/k1_leverage1.cjs` re-records the leverage-1 rows (decision 17).
 - `src/anora/analysis/unit_names.py`: units named by id where the boundaries may not be redistributed (decision 16):
   `run_and_log` runs such a test on `ids_context`, the Log view (`GET /api/analyses`) names them again (`on_screen`).
 

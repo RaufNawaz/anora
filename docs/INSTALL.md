@@ -1,5 +1,6 @@
 <!-- PLAN_1_0 A3, first draft: check G2 (the collaborator installs alone from this page) not run; A2, A4b, A4c,
-A8 and A13 outstanding. -->
+A8 and A13 outstanding. The three files come from the release that .github/workflows/release.yml drafts when a v*
+tag is pushed (a draft only, by Rauf's ruling of 26 December 2026; it is published by hand). -->
 # Installing Anora
 
 *For the alpha (0.1): Rauf and one collaborator, macOS or Windows, no administrator rights needed. The commands

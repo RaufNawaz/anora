@@ -1,10 +1,12 @@
-# The release (docs/PLAN_1_0.md A3; docs/INSTALL.md is what a person does with its files), run by hand only: build
-# the map, the wheel with the map inside, the constraints file from uv.lock and SHA256SUMS; check that the wheel
-# installs and serves the sample (tools/check_wheel.sh); keep the three files as the run's artifact, and when run on a
-# v* tag (Run workflow, "Use workflow from" the tag) attach them to a draft release in this repository. Plan A3's
-# trigger on pushing a v* tag waits for Rauf's approval: CI was approved for pull requests, main and manual runs only.
+# The release (docs/PLAN_1_0.md A3; docs/INSTALL.md is what a person does with its files), on pushing a v* tag or by
+# hand: build the map, the wheel with the map inside, the constraints file from uv.lock and SHA256SUMS; check that the
+# wheel installs and serves the sample (tools/check_wheel.sh); keep the three files as the run's artifact, and on a v*
+# tag (pushed, or Run workflow from the tag) attach them to a DRAFT release in this repository, never a published one
+# (Rauf's ruling of 26 December 2026; it is published by hand). A tag other than "v" + __version__ fails at once.
 name: release
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -26,17 +28,18 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Version, and the tag agrees with it
         run: |
-          v=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then
-            echo "the tag is $GITHUB_REF_NAME but pyproject.toml says version $v" >&2; exit 1
+          v=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/anora/__init__.py)   # pyproject's version is dynamic (A2)
+          if [ -z "$v" ] || { [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; }; then
+            echo "the tag is $GITHUB_REF_NAME but src/anora/__init__.py says version '$v'" >&2; exit 1
           fi
           [ -f uv.lock ] || { echo "the release's constraints come from uv.lock, which is missing (PLAN_1_0 F1)" >&2; exit 1; }
-          echo "VERSION=$v" >> "$GITHUB_ENV"
       # A2: the step that writes src/anora/_build.py (version, commit, uv.lock's hash) goes here, before the build.
       - name: Wheel, constraints, SHA256SUMS
         run: |
           mkdir -p release
           uv build --wheel -o release
+          VERSION=$(cd release && ls anora-*-py3-none-any.whl | sed 's/^anora-\(.*\)-py3-none-any\.whl$/\1/')
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"   # the wheel's PEP 440 form: 0.1.0-dev is built as 0.1.0.dev0
           uv export --locked --format requirements-txt --no-hashes --extra geo --extra server --no-emit-project \
             -o "release/anora-$VERSION-constraints.txt"
           cd release && sha256sum "anora-$VERSION-py3-none-any.whl" "anora-$VERSION-constraints.txt" > SHA256SUMS
