@@ -946,10 +946,10 @@ class Project:
 
     def flags(self, id_: int | str) -> list[dict]:
         """The warnings on each explanatory variable of a logged test (anora.analysis.flags), as the page
-        shows them under the result."""
-        from anora.analysis.flags import flags
+        shows them under the result (in "Read with care"'s order, decision 20)."""
+        from anora.analysis.flags import care_order, flags
         ctx, codebook = self._cache().get()
-        return flags(self._entry(id_), ctx, codebook)
+        return care_order(flags(self._entry(id_), ctx, codebook))
 
     def code(self, id_: int | str, lang: str) -> str:
         """The test's generated code in "stata", "r" or "python" (GET /api/analyses/{id}/code/{lang})."""

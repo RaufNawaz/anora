@@ -102,6 +102,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
+- "Read with care"'s order (PLAN_1_0 decision 20): `care_order` in `src/anora/analysis/flags.py` (`CARE_ORDER`), applied
+  at display in `analysis/jobs.py` `entry_view` (the page, the package's `results/log.json`) and `api.py` `flags`;
+  `flags()` and the log are unchanged; `ReadWithCare` in `web/src/ResultExtras.tsx` shows three, "and N more" and
+  "Exploratory"; `web/scripts/verify_care.cjs`.
 - The sample (`anora demo FOLDER`): `src/anora/sample/country.py` draws the made-up country (4 provinces, 48
   districts, seed `SEED`) and its three datasets into the project's `made_up/`; `src/anora/sample/__init__.py` builds the
   project from them through the local provider and imports the datasets under `anora.author.fixed("sample")`; the

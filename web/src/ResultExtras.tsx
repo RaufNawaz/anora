@@ -108,30 +108,39 @@ export function useWidth(ref: RefObject<HTMLElement | null>): number {
 
 // --- read with care, and the correlations -------------------------------------------------------
 
-/** The server's warnings on the test, warnings before notes, each with the term it concerns. */
+/** The server's warnings on the test, each with the term it concerns, in the server's order (decision 20,
+ * anora.analysis.flags.care_order): the first three, "and N more" for the rest; "Exploratory" always, uncounted. */
 export function ReadWithCare(props: { e: Entry }) {
   const { e } = props;
+  const [open, setOpen] = useState<TestId | null>(null);   // the test whose rest is open (the card outlives a test)
   if (!e.flags) return null;
   const nameOf = (key: string) => {
     const j = e.terms.findIndex((t) => t.role === "x" && t.key === key);
     return j >= 0 ? e.names?.[j] ?? key : key;
   };
-  const flags = [...e.flags.filter((f) => f.severity === "warning"), ...e.flags.filter((f) => f.severity !== "warning")];
+  const more = e.flags.length - 3, flags = open === e.id ? e.flags : e.flags.slice(0, 3);
+  const exploratory = e.plan_status === "exploratory" ? "logged after the plan was sealed, and not in it."
+    : e.spec.x.length > 0 && e.spec.x.every((x) => x.sign === "0") ? "no sign was predicted." : null;
   return (
     <div className="cj-care" role="group" aria-labelledby="cj-care-title">
       <h4 id="cj-care-title">Read with care</h4>
-      {flags.length ? (
-        <ul className="cj-flags">
+      {flags.length || exploratory ? (
+        <ul className="cj-flags" id={`cj-flags-${e.id}`}>
           {flags.map((f, i) => (
-            <li key={`${f.term}-${f.key}-${i}`} className={`cj-flag cj-flag-${f.severity}`} style={{ "--i": i } as CSSProperties}>
+            <li key={`${f.term}-${f.key}-${i}`} data-key={f.key} className={`cj-flag cj-flag-${f.severity}`} style={{ "--i": i } as CSSProperties}>
               {f.severity === "warning"
                 ? <TriangleExclamationPoint size={15} aria-hidden="true" className="cj-flag-icon" />
                 : <Info size={15} aria-hidden="true" className="cj-flag-icon" />}
               <span><span className="cj-flag-kind">{f.severity === "warning" ? "Warning" : "Note"}, {nameOf(f.term)}:</span> {f.text}</span>
             </li>
           ))}
+          {exploratory && <li className="cj-flag cj-flag-note cj-flag-exploratory"><Info size={15} aria-hidden="true" className="cj-flag-icon" />
+            <span><span className="cj-flag-kind">Exploratory:</span> {exploratory}</span></li>}
         </ul>
-      ) : <p className="note">No warning on this test from the checks Anora makes; the caveats below still apply.</p>}
+      ) : null}
+      {!e.flags.length && <p className="note">No warning on this test from the checks Anora makes; the caveats below still apply.</p>}
+      {more > 0 && <button type="button" className="link cj-care-more" aria-expanded={open === e.id} aria-controls={`cj-flags-${e.id}`}
+        onClick={() => setOpen(open === e.id ? null : e.id)}>{open === e.id ? "Show the first three" : `and ${more} more`}</button>}
     </div>
   );
 }
