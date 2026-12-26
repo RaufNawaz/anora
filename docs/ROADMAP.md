@@ -76,6 +76,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `fixtures/pak-ocha.json` by default, `fixtures/testland.json` for the offline project `fixtures/make_testland.py` builds).
   `verify_workbench.cjs` opens the Code view, the formula box, a note, Browse, Settings and the AI panel, the AI against
   `tools/ci/fake_ai.py` (a stub on 127.0.0.1 in the OpenAI format, reached through the AI's address setting).
+  `verify_a11y.cjs` runs axe-core (a devDependency of web/) on each rail section and fails above
+  `fixtures/axe_baseline.json` (serious plus critical, per page).
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
