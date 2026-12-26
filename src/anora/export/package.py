@@ -24,6 +24,8 @@
                                       paragraph (.md, .tex), numbers.tex and numbers.csv (anora.paper),
                                       and plan_report.md/.tex when the project has a plan
       paper/rounds_report.md|.tex     the response table of the referee rounds, when there are any
+      paper/labels.toml               the project's paper/labels.toml byte for byte (the table composer's row
+                                      labels, term order and rows left out), when it has one
       results/plan.toml               analyses/plan.toml byte for byte, and results/plan_report.md, the
                                       deviations report (anora.analysis.prereg), when there is a plan
 
@@ -65,7 +67,7 @@ from anora.codegen.stata import stata_code
 from anora.export import verify
 from anora.export import verify_package as vp
 from anora.external import find_rscript, find_stata, run_stata
-from anora.paper import rounds_report
+from anora.paper import labels, rounds_report
 from anora.stats.run import bh
 from anora.workbench.table import csv_rel
 
@@ -239,6 +241,9 @@ def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
         if (p.folder / prereg.PLAN).is_file():
             for name, what in paper.PLAN_FILES.items():
                 add(f"paper/{name}", what)
+        if (p.folder / labels.PATH).is_file():
+            add("paper/labels.toml", "the table composer's row labels, term order and rows left out, as the project "
+                                     "keeps it, byte for byte (anora.paper.labels)")
     if "results" in pl.include and rounds.state(p.folder)["rounds"]:
         add("paper/rounds_report.md", "the referee rounds: each request, the tests that answer it, BH within the round "
                                       "and across all tests (anora.analysis.rounds)")
@@ -798,6 +803,8 @@ def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False
     if "results" in pl.include and pl.log:
         _write_results(pl, out, b, views)
         paper.write_all(paper.load(pl.p.folder, pl.ctx, pl.codebook), out / "paper")
+        if (pl.p.folder / labels.PATH).is_file():
+            shutil.copyfile(pl.p.folder / labels.PATH, out / "paper" / "labels.toml")
     if "results" in pl.include and (pl.p.folder / prereg.PLAN).is_file():
         (out / "results").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(pl.p.folder / prereg.PLAN, out / "results" / "plan.toml")

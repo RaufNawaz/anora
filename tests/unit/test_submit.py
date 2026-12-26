@@ -14,6 +14,7 @@ from test_export import make
 
 from anora import sample
 from anora.export import submit as sb
+from anora.paper import labels
 from anora.server.app import create_app
 
 BASE = "http://127.0.0.1:8750"
@@ -34,6 +35,7 @@ def test_ready_to_submit_on_the_sample(built, tmp_path):
     pytest.importorskip("statsmodels")
     root = tmp_path / "sample"
     shutil.copytree(built, root)
+    labels.write(root, {"labels": {"constant": "Intercept"}, "order": [], "omit": []})   # the composer's file goes too
     with TestClient(create_app(root, web_dist=tmp_path), base_url=BASE) as c:
         assert c.post("/api/export/submit").status_code == 403          # the write guard, as every write
         r = c.post("/api/export/submit", headers={"X-Anora": "1"})
@@ -57,7 +59,8 @@ def test_ready_to_submit_on_the_sample(built, tmp_path):
         assert str(root) not in report and body["name"] not in report
         z = c.get(body["download"])
         assert z.status_code == 200
-        assert f"{body['name']}/verify_package.py" in zipfile.ZipFile(io.BytesIO(z.content)).namelist()
+        names = zipfile.ZipFile(io.BytesIO(z.content)).namelist()
+        assert f"{body['name']}/verify_package.py" in names and f"{body['name']}/paper/labels.toml" in names
         got = c.get(body["report_download"])
         assert got.status_code == 200 and got.text == report
         assert c.get("/api/export/..%2Fx.referee.md").status_code == 404

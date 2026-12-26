@@ -101,6 +101,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `web/scripts/verify_paper.cjs` checks them in `tools/ci/browser_checks.sh`. pdflatex compiles the composed table
   in CI (`test_the_composed_table_compiles`); the row's check stays open until a composed table goes into Overleaf
   by hand. `web/src/order.ts` merges a table's row order into the project-wide one (`npm run check:order`).
+  The replication package carries the file byte for byte as `paper/labels.toml` (`export/package.py`, its manifest).
 - The paper anchors its log (PLAN_1_0 0.4): `src/anora/analysis/anchor.py` ("Commit and record": a git commit of
   `analyses/log.jsonl` alone, refused in one sentence outside git; the mailto: link; each an appended `anchored`
   event, which `nextchecks.place` gives the plate's Anchor line), served by `GET`/`POST /api/paper/anchor` in

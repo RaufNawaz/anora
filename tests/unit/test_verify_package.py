@@ -220,3 +220,29 @@ def test_it_compares_as_runlocal_does_and_reads_as_old_python():
     assert vp.REL == rl.REL
     assert vp._PY_N.pattern == rl._PY_N.pattern and vp._PY_TERM.pattern == rl._PY_TERM.pattern
     ast.parse(Path(vp.__file__).read_text(encoding="utf-8"), feature_version=(3, 7))
+
+
+def test_the_composers_labels_go_in_and_are_checked_like_every_file(built, tmp_path):
+    """paper/labels.toml (anora.paper.labels) is copied byte for byte, listed in the manifest, and a changed byte in it
+    FAILs verify_package.py's manifest check as any other file's does."""
+    from anora.export import package as pk
+    from anora.paper import labels as lb
+    root = tmp_path / "sample"
+    shutil.copytree(built, root)
+    shutil.rmtree(root / sample.study.PACKAGE)
+    lb.write(root, {"labels": {"constant": "Intercept"}, "order": [], "omit": []})
+    man = pk.manifest(root)
+    assert [x for x in man["included"] if x["path"] == "paper/labels.toml"]
+    out = pk.build_package(root, tmp_path / "package")
+    assert (out / "paper" / "labels.toml").read_bytes() == (root / lb.PATH).read_bytes()
+    assert " paper/labels.toml" in (out / "MANIFEST.sha256").read_text(encoding="utf-8")
+    assert run(out).returncode == 0
+    f = out / "paper" / "labels.toml"
+    f.write_text(f.read_text(encoding="utf-8").replace("Intercept", "Constant"), encoding="utf-8", newline="")
+    p = run(out)
+    assert p.returncode == 1
+    (fail,) = lines(p, "FAIL  manifest")
+    assert "paper/labels.toml: changed" in fail
+    # without the file nothing is listed or written
+    (root / lb.PATH).unlink()
+    assert not [x for x in pk.manifest(root)["included"] if x["path"] == "paper/labels.toml"]
