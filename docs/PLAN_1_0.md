@@ -624,7 +624,10 @@ Numbered as in the vision's "Decisions for Rauf"; rows marked — are this plan'
 Rulings of 26 December 2026 that fall outside the numbered decisions (Rauf, in the chat): the one golden change
 before 1.0 also fixes `frag.lev`'s tie at leverage 1 (K1b); PARITY.md is a committed file, the running record of
 every parity change, to which each release receipt adds a row; the release job also runs on v* tags and makes a
-draft; CI gains a nightly run on main.
+draft; CI gains a nightly run on main. Later the same day: the 0.4 settings row is built as written, all three parts (settings in a file,
+a per-launch token, the AI key in the OS keychain), replacing SPEC_SETTINGS Call 1 and SPEC_WORKBENCH Call 10; the
+course tab and the forking-paths lab are the next lane (decision 1 as ruled); `CITATION.cff` stays with Rauf as
+its one author and no licence line until decision 9.
 
 ## 0.2 to 0.5, in outline (March – September 2027)
 
