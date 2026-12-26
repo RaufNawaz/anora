@@ -5,9 +5,16 @@ Every change to a recorded reference output (`tests/parity/pakistan/golden/`, gu
 each with the ruling that allowed it. Parity with Stata and R is never loosened; a tolerance has never changed.
 The vision allows one golden change before 1.0, this first entry (docs/VISION_1_0.md, "Freeze until 1.0").
 
-Open for Rauf: docs/PLAN_1_0.md G1 makes `PARITY.md` the release's receipt, attached to each tag and not committed;
-this committed file of golden changes was written for K1 before that was settled. Either this entry moves into
-G1's receipt, or G1 and the vision say the file is committed and the receipt adds to it.
+This file is committed: it is the running record of every parity change, and each release's parity receipt
+(docs/PLAN_1_0.md, G1) adds a row to the table below; the receipt itself is attached to the release (Rauf's ruling
+of 26 December 2026, which settled the question this file left open for him).
+
+## Release receipts
+
+| Tag | Date | SHA-256 of `GOLDEN.sha256` | SHA-256 of `TOLERANCES.json` | Parity files | Stata, R | Receipt |
+|---|---|---|---|---|---|---|
+
+No release has been receipted yet; `v0.1.0`'s receipt (G1) is the first row.
 
 ## 26 December 2026: fragility gives no Cook's D at leverage 1, and breaks a tie at leverage 1 by unit id (decision 17)
 

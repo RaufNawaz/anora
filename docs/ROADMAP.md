@@ -96,8 +96,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   are A3's first draft, not A3 done: its check G2 has not been run and A2, A4b, A4c, A8 and A13 are outstanding.
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
-- `PARITY.md`: every change to a golden or a tolerance, with its ruling (committed, or moved into G1's receipt: for
-  Rauf); `tools/goldens/k1_leverage1.cjs` re-records the leverage-1 rows (decision 17).
+- `PARITY.md`: every change to a golden or a tolerance, with its ruling (committed; each release's parity receipt,
+  G1, adds a row); `tools/goldens/k1_leverage1.cjs` re-records the leverage-1 rows (decision 17).
 - `src/anora/analysis/unit_names.py`: units named by id where the boundaries may not be redistributed (decision 16):
   `run_and_log` runs such a test on `ids_context`, the Log view (`GET /api/analyses`) names them again (`on_screen`).
 

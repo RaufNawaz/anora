@@ -386,14 +386,14 @@ one branch only; the work is listed under 0.4.
 
 ### G. The gate
 
-**G1. Parity receipt for 0.1.** S. R. Files: `tools/release/parity_receipt.py` (new), `PARITY.md` (new, attached to
-the release, not committed). Delivers: on the laptop, `uv run pytest -q tests/parity tests/unit` on the lock, slow
+**G1. Parity receipt for 0.1.** S. R. Files: `tools/release/parity_receipt.py` (new), `PARITY.md` (committed; the
+receipt adds a row). Delivers: on the laptop, `uv run pytest -q tests/parity tests/unit` on the lock, slow
 tests included, with Stata and R present, then a receipt: the SHA-256 of `GOLDEN.sha256` and `TOLERANCES.json`, each
 parity file's result, numpy and scipy versions and their BLAS (`numpy.show_config()`), the Stata and R versions, and
 for each row whether a stranger can reproduce it (synthetic goldens yes, if A14 recorded them; `tests/unit`
 fixtures where licences allow, unmeasured; Pakistan goldens no). The "largest difference this build produced" column
 waits for 1.0 (it needs a recording hook in `tests/goldens.py`, which must leave the guarded tolerance literals
-untouched). Check: the receipt exists for `v0.1.0`.
+untouched). Check: the receipt and its PARITY.md row exist for `v0.1.0`.
 
 **G2. The install session.** S. C alone, R absent. Files: `docs/findings/alpha_install_2027-02.md` (new). The
 collaborator installs from `docs/INSTALL.md` on their own machine, opens the sample, reads its result card, runs a
