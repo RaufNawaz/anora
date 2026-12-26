@@ -183,9 +183,10 @@ def test_every_served_page_carries_the_policy_and_no_host_without_a_grant(client
 
 
 def test_the_policy_follows_the_openfreemap_choice_on_and_off(client):
-    assert client.get("/api/network").json() == {"grants": {"openfreemap": False}}
+    assert client.get("/api/network").json() == {"grants": {"openfreemap": False}, "hosts": []}
     r = client.put("/api/network", json={"openfreemap": True}, headers=W)
     assert r.status_code == 200 and r.json()["grants"] == {"openfreemap": True}
+    assert client.get("/api/network").json()["hosts"] == ["tiles.openfreemap.org"]
     p = policy(client.get("/"))
     assert p["connect-src"] == ["'self'", "https://tiles.openfreemap.org"]
     assert p["img-src"] == ["'self'", "data:", "blob:", "https://tiles.openfreemap.org"]
@@ -297,3 +298,102 @@ def test_a_rerun_in_r_is_a_may_use_the_network_line(fake_r, tmp_path, monkeypatc
     (line,) = [x for x in lines() if x["kind"] == "may"]
     assert line["action"] == "R: a rerun of a logged test" and "host" not in line
     assert "rn-3" not in json.dumps(line)
+
+
+# ---- review findings: hosts the regex refused, a race, a broken download, a read-only project, a timeout ----------
+
+def test_a_host_name_the_request_used_is_never_an_error():
+    for url, host in (("http://ollama_box:11434/v1/models", "ollama_box"), ("https://bücher.example/x", "xn--bcher-kva.example"),
+                      ("https://example.org./x", "example.org"), ("http://[::1]:8080/x", "::1")):
+        line = ledger.request("GET", url, "a test", status=200)
+        assert line is not None and line["host"] == host, url
+    # A page's report is still held to a plain host name.
+    assert not ledger.is_host("https://example.org/a") and not ledger.is_host("a b")
+
+
+def test_an_ai_connector_at_a_compose_service_name_lists_its_models():
+    def handle(req):
+        return httpx.Response(200, json={"data": [{"id": "m1"}]})
+    cfg = {"provider": "openai", "model": "m", "base_url": "http://ollama_box:11434/v1", "key": None}
+    assert pv.make(cfg, transport=httpx.MockTransport(handle)).models() == ["m1"]
+    (line,) = lines()
+    assert line["host"] == "ollama_box" and line["status"] == 200
+
+
+def test_grants_from_many_threads_never_fail_and_leave_a_whole_file():
+    import threading
+    errors = []
+
+    def flip(on):
+        try:
+            for _ in range(40):
+                ledger.grant("openfreemap", on, "t")
+        except Exception as e:  # noqa: BLE001 - any error is the failure
+            errors.append(e)
+    threads = [threading.Thread(target=flip, args=(i % 2 == 0,)) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert json.loads((folder() / "network.json").read_text()) in ({"openfreemap": True}, {"openfreemap": False})
+    assert not list(folder().glob("*.tmp"))
+
+
+def test_a_download_that_breaks_off_is_a_line_with_its_error(tmp_path, calls):  # noqa: F811
+    import requests
+
+    class Broken(FakeResponse):
+        def iter_content(self, chunk_size=1024):
+            yield BODY[:10]
+            raise requests.exceptions.ChunkedEncodingError("connection reset")
+    calls.respond = lambda method, url: Broken(200, BODY)
+    with pytest.raises(fetch.FetchError):
+        fetch.download(URL, tmp_path / "thing.gpkg")
+    (line,) = lines()
+    assert line["status"] == 200 and line["error"] == "ChunkedEncodingError" and line["received"] == 10
+
+
+def test_a_read_only_project_still_takes_the_settings_folders_writes():
+    from anora.server.app import WriteGuard
+    guard = WriteGuard(None, read_only="saved by a newer Anora: opened read-only")
+
+    def scope(path):
+        return {"path": path, "headers": [(b"x-anora", b"1"), (b"content-length", b"2")], "server": ("127.0.0.1", 8750)}
+    assert guard.refusal(scope("/api/ledger")) is None
+    assert guard.refusal(scope("/api/network")) is None
+    assert guard.refusal(scope("/api/datasets/pop/retire"))[0] == 409
+
+
+SLOW = """#!{python}
+import sys, time
+print("ANORA_REPOS https://cran.example.org", flush=True)
+time.sleep(30)
+"""
+
+
+def test_an_install_that_runs_out_of_time_is_still_a_ledger_line(tmp_path):
+    if sys.platform == "win32":
+        pytest.skip("the fake Rscript is a POSIX script")
+    import subprocess
+    exe = tmp_path / "Rscript"
+    exe.write_text(SLOW.format(python=sys.executable))
+    exe.chmod(0o755)
+    with pytest.raises(subprocess.TimeoutExpired):
+        runlocal.r_install(str(exe), ["sandwich"], timeout=1.5)
+    (line,) = [x for x in lines() if x["kind"] == "install"]
+    assert line["host"] == "cran.example.org"
+
+
+def test_scripts_run_from_the_code_view_and_by_anora_verify_may_use_the_network(fake_r, tmp_path):
+    from anora.export import verify
+    from anora.workbench import run as wr
+    exe, _ = fake_r
+    (tmp_path / "installed").write_text("1")
+    wr._execute(tmp_path, "r", "code/clean.R", "x <- 1\n")
+    script = tmp_path / "anora_test_1.R"
+    script.write_text("library(sandwich)\nx <- 1\n")
+    verify.run_script(script, {"id": "rn-1", "spec": {"se": "hc1"}, "terms": [], "n": 1}, "r", exe, 60)
+    got = [x for x in lines() if x["kind"] == "may"]
+    assert [x["action"] for x in got] == ["R: a script run from the Code view", "R: a script run by anora verify"]
+    assert "clean" not in json.dumps(got) and "rn-1" not in json.dumps(got)

@@ -18,7 +18,7 @@ A line ("kind" says what it is; a field that does not apply is left out):
     {"t": "2027-03-01T10:00:00Z", "kind": "request", "host": "tiles.example.org", "method": "GET", "status": 200,
      "sent": 0, "received": 5120, "action": "anora new: boundaries from GADM"}
         request   a request Anora's own process made (anora.fetch, the AI connector); "error" instead of "status"
-                  when no answer came; sent and received are body bytes
+                  when no answer came, both when an answer broke off; sent and received are body bytes
         page      requests the page made to a host it was permitted (the basemap's tiles), counted by the page and
                   reported to the server ("n" requests; "received" when the browser could measure it)
         blocked   a request the page tried and its Content-Security-Policy refused
@@ -37,6 +37,7 @@ import json
 import logging
 import os
 import re
+import tempfile
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -55,9 +56,11 @@ OPT_INS = {
     "openfreemap": {"hosts": ("tiles.openfreemap.org",), "label": "OpenFreeMap basemap",
                     "why": "Tile requests show the area on screen to the tile host."},
 }
-_HOST = re.compile(r"^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)*$|^\[?[0-9a-f:.]+\]?$")
+# A label may hold "_" (a Docker or compose service name such as ollama_box); an IDN host is written in its ASCII form.
+_HOST = re.compile(r"^[a-z0-9_]([a-z0-9_-]{0,62}[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]{0,62}[a-z0-9_])?)*$|^\[?[0-9a-f:.]+\]?$")
 
 _lock = threading.Lock()
+_grant_lock = threading.Lock()      # network.json is read, changed and replaced by one thread at a time
 _action: contextvars.ContextVar[str | None] = contextvars.ContextVar("anora_ledger_action", default=None)
 log = logging.getLogger(__name__)
 
@@ -74,12 +77,16 @@ def path() -> Path:
 
 
 def host_of(url: str) -> str:
-    """The host of a URL, lower case, and nothing else of it: the path and query may name a project's things."""
+    """The host of a URL, lower case, and nothing else of it: the path and query may name a project's things. A
+    trailing dot is dropped and an IDN host is written in its ASCII (xn--) form."""
     try:
-        h = urlparse(url).hostname
+        h = (urlparse(url).hostname or "").lower().rstrip(".")
     except ValueError:
-        h = None
-    return (h or "").lower()
+        return ""
+    try:
+        return h.encode("idna").decode("ascii")
+    except UnicodeError:
+        return h
 
 
 def is_host(text) -> bool:
@@ -134,8 +141,13 @@ def record(kind: str, action: str, **fields) -> dict | None:
 
 def request(method: str, url: str, action: str, *, status: int | None = None, error: str | None = None,
             sent: int | None = None, received: int | None = None) -> dict | None:
-    """A request Anora's process made to url (only its host is written)."""
-    return record("request", action, host=host_of(url), method=method.upper(), status=status, error=error,
+    """A request Anora's process made to url (only its host is written). It never raises for the host: one the
+    request used but this module cannot write as a host name is left out of the line (a warning in the app log)."""
+    host = host_of(url)
+    if host and not is_host(host):
+        log.warning("the network ledger cannot write a request's host as a host name; the line leaves it out")
+        host = None
+    return record("request", action, host=host, method=method.upper(), status=status, error=error,
                   sent=sent, received=received)
 
 
@@ -173,20 +185,28 @@ def grants() -> dict[str, bool]:
 
 
 def grant(name: str, on: bool, action: str) -> dict[str, bool]:
-    """Permit (on) or withdraw an opt-in, written whole to network.json, and a grant line per host when it changed."""
+    """Permit (on) or withdraw an opt-in, written whole to network.json, and a grant line per host when it changed.
+    One thread at a time, each through a temporary file of its own; OSError when the file cannot be written."""
     if name not in OPT_INS:
         raise ValueError(f"unknown opt-in {name!r}; one of {', '.join(OPT_INS)}")
-    now = grants()
-    if now[name] == bool(on):
-        return now
-    now[name] = bool(on)
-    p = folder() / GRANTS
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(now, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
-    os.replace(tmp, p)
-    for h in OPT_INS[name]["hosts"]:
-        record("grant", action, host=h, on=bool(on))
+    with _grant_lock:
+        now = grants()
+        if now[name] == bool(on):
+            return now
+        now[name] = bool(on)
+        p = folder() / GRANTS
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=GRANTS + ".", suffix=".tmp", dir=p.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps(now, indent=1, sort_keys=True) + "\n")
+            os.replace(tmp, p)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
+        for h in OPT_INS[name]["hosts"]:
+            record("grant", action, host=h, on=bool(on))
     return now
 
 

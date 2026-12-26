@@ -6,7 +6,12 @@
 // section of the rail and every level, running a test and exporting a package may reach no host but 127.0.0.1
 // (localhost). The served page's policy names no other host in connect-src or img-src, and a fetch to another host
 // from the page (https://example.org) is refused by it: the fetch rejects, the page sees a securitypolicyviolation
-// for connect-src, and the ledger (GET /api/ledger) gains a "blocked" line for the host.
+// for connect-src, and the ledger (GET /api/ledger) gains a "blocked" line for the host. With R's packages absent,
+// installed after a yes and present (VERIFY_FAKE_R=1 and the server's ANORA_RSCRIPT at tools/ci/fake_rscript.py, which
+// browser_checks.sh sets; skipped, saying so, without it): the test's R rerun is refused with the ask and nothing is
+// installed until the yes (POST /api/tools/r/install), which is an "install" line naming R's repository; then the
+// rerun runs and is a "may use the network" line; and none of it reaches a host but 127.0.0.1. The stand-in R contacts
+// no host, so this checks Anora's side of R, not R's own requests.
 //
 //   python tools/ci/record_proxy.py 8790 /tmp/ci/hosts.txt &
 //   P=http://127.0.0.1:8790; HTTP_PROXY=$P HTTPS_PROXY=$P http_proxy=$P https_proxy=$P \
@@ -49,6 +54,41 @@ async function api(method, p, body) {
   const text = await r.text();
   if (r.status >= 400) throw new Error(`${method} ${p}: ${r.status} ${text}`);
   return text ? JSON.parse(text) : null;
+}
+
+/** A test's rerun in R, waited for: the job's state and result. */
+async function rerunR(id) {
+  const { job } = await api("POST", `/api/analyses/${id}/run/r`);
+  for (let i = 0; i < 240; i++) {
+    const j = await api("GET", `/api/jobs/${job}`);
+    if (j.state === "done" || j.state === "failed") return j;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error("the R rerun did not finish in 120 s");
+}
+
+/** R's packages absent, installed after a yes, then present (the header): Anora asks first and installs after a yes. */
+async function rSteps(ctx, id) {
+  const kinds = async (kind) => (await api("GET", "/api/ledger")).lines.filter((l) => l.kind === kind);
+  const tools = await api("GET", "/api/tools");
+  if (!tools.r.found || JSON.stringify(tools.r.missing) !== JSON.stringify(["sandwich", "lmtest"])) {
+    fail(ctx, `R's packages absent: /api/tools says ${JSON.stringify(tools.r)}`);
+    return;
+  }
+  const absent = await rerunR(id);
+  const asked = `${absent.error ?? ""} ${absent.result?.error ?? ""}`;
+  if (!/R is missing sandwich, lmtest/.test(asked)) fail(ctx, `R's packages absent: the rerun did not ask first (${asked.trim()})`);
+  else if ((await kinds("install")).length || (await kinds("may")).length) fail(ctx, "R's packages absent: an install or a run before any yes");
+  else ok("R's packages absent: the rerun asks first, and nothing is installed or run");
+  const got = await api("POST", "/api/tools/r/install", { packages: ["sandwich", "lmtest"] });
+  const installs = await kinds("install");
+  if (got.missing.length || installs.length !== 1) fail(ctx, `after a yes: ${JSON.stringify(got)}, install lines ${JSON.stringify(installs)}`);
+  else ok(`after a yes: sandwich and lmtest installed, one ledger line (${installs[0].host}: ${installs[0].action})`);
+  const present = await rerunR(id);
+  const ran = `${present.error ?? ""} ${present.result?.error ?? ""}`;
+  const may = (await kinds("may")).filter((l) => l.action === "R: a rerun of a logged test");
+  if (/is missing/.test(ran) || may.length !== 1) fail(ctx, `R's packages present: the rerun (${ran.trim()}), may lines ${JSON.stringify(may)}`);
+  else ok("R's packages present: the rerun ran, one \"may use the network\" line naming no test");
 }
 
 /** Open a section from the rail unless it is open already. */
@@ -153,6 +193,8 @@ async function idle(page) {
     await page.locator("[data-host=cj] .cj-view", { hasText: /^Log/ }).click();
     await page.locator("[data-host=cj]", { hasText: "Hosts check" }).first().waitFor({ timeout: 60000 })
       .then(() => ok(`test #${id} run and listed in the log`), () => fail(ctx, `test #${id} is not in the log`));
+    if (process.env.VERIFY_FAKE_R) await rSteps(ctx, id);
+    else ok("R's steps skipped: VERIFY_FAKE_R is not set (browser_checks.sh sets it, with its stand-in R)");
     const ex = await api("POST", "/api/export");
     const zip = await page.evaluate(async (d) => (await fetch(d)).ok, ex.download);
     if (!zip) fail(ctx, `the package's zip ${ex.download} did not download`);

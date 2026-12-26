@@ -151,10 +151,11 @@ def _http_request(method: str, url: str, *, stream: bool = False,
 
 def _note(method: str, url: str, action: str, resp=None, error: Exception | None = None,
           received: int | None = None) -> None:
-    """The ledger's line for one request (anora.ledger): the status, or the error's type when no answer came."""
+    """The ledger's line for one request (anora.ledger): the status, or the error's type when no answer came, or both
+    when the answer broke off."""
     ledger.request(method, url, action, status=getattr(resp, "status_code", None),
                    error=type(error).__name__ if error is not None else None,
-                   sent=0 if error is None else None, received=received)
+                   sent=0 if error is None or resp is not None else None, received=received)
 
 
 def _body_size(resp) -> int | None:
@@ -276,7 +277,7 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None) -> Dow
                     h.update(block)
                     size += len(block)
             except requests.exceptions.RequestException as e:
-                _note("GET", url, action, resp, received=size)
+                _note("GET", url, action, resp, error=e, received=size)
                 raise FetchError(f"The download from {host} broke off after {size:,} bytes ({e}). "
                                  f"{_by_hand(url, dest)}", host=host, dest=dest) from e
             finally:

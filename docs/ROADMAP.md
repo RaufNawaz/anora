@@ -166,12 +166,16 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - The network ledger and the Content-Security-Policy (PLAN_1_0 0.3, decision 11): `src/anora/ledger.py` (the lines,
   in `logs/ledger.jsonl` of the settings folder, outside every project; the opt-ins in `network.json` there; `csp()`),
   written by `fetch.py`, `ai/providers.py` (no prompt), `codegen/runlocal.py` (Stata and R reruns as "may use the
-  network"; `r_install`, only sandwich and lmtest, after a yes in `web/src/ResultCard.tsx`); the policy middleware and
-  `/api/ledger`, `/api/network`, `/api/tools/r/install` in `src/anora/server/ledger_routes.py`; the page's side
-  (the basemap choice told to the server, one reload when it widens; hosts counted; refusals reported) in
+  network"; `r_install`, only sandwich and lmtest, after a yes in `web/src/ResultCard.tsx`), `workbench/run.py` and
+  `export/verify.py` (their Stata and R runs, "may" too); the policy middleware and
+  `/api/ledger`, `/api/network`, `/api/tools/r/install` in `src/anora/server/ledger_routes.py` (the first two pass a
+  read-only project's write guard, `SETTINGS_WRITES` in `server/app.py`); the page's side
+  (the basemap choice told to the server when the person changes it, one reload when it widens, a loading page
+  following the server's grant; hosts its policy allows counted; refusals reported) in
   `web/src/ledger.ts`; Settings' Network group in `web/src/Network.tsx`. Checked by `tests/unit/test_ledger.py`,
-  `verify_hosts.cjs` (127.0.0.1 only; a fetch to example.org refused) and `verify_maps.cjs ... offline` (the policy
-  on and off with the choice).
+  `verify_hosts.cjs` (127.0.0.1 only; a fetch to example.org refused; R's packages absent, installed after a yes and
+  present, with CI's stand-in R `tools/ci/fake_rscript.py`) and `verify_maps.cjs ... offline` (the policy on and off
+  with the choice).
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

@@ -61,13 +61,13 @@ const styleRequests: Partial<Record<Theme, Promise<StyleSpecification | null>>> 
 export function loadBasemap(theme: Theme): Promise<StyleSpecification | null> {
   const asked = styleRequests[theme];
   if (asked) return asked;
-  // This page's Content-Security-Policy does not allow the host: a failure, as if it could not be reached, without
-  // asking (ledger.ts reloads the page once the server permits it).
-  if (!pagePermitsOpenFreeMap()) {
-    styleCache[theme] = "failed";
-    return Promise.resolve(null);
-  }
   const req = (async () => {
+    // Until the page knows its Content-Security-Policy allows the host, nothing is asked; when it does not, a failure,
+    // as if it could not be reached, without asking (ledger.ts reloads the page once the server permits it).
+    if (!(await pagePermitsOpenFreeMap())) {
+      styleCache[theme] = "failed";
+      return null;
+    }
     const ctl = new AbortController();
     const timer = window.setTimeout(() => ctl.abort(), STYLE_TIMEOUT_MS);
     try {

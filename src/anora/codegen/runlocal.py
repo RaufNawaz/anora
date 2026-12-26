@@ -248,23 +248,35 @@ install.packages(pk, lib = lib, repos = r)
 def r_install(rscript: str, packages, timeout: float = INSTALL_TIMEOUT) -> dict:
     """Install R packages the person said yes to, only those of R_INSTALLABLE (ValueError otherwise), and ask R again
     which are missing: {"installed": [...], "missing": [...], "log_tail"}. An "install" line in the ledger for each
-    repository host."""
+    repository host, also when R runs out of time (subprocess.TimeoutExpired, raised after the lines are written): R
+    has asked the repository by then."""
     names = list(dict.fromkeys(packages))
     bad = [p for p in names if p not in R_INSTALLABLE]
     if not names or bad:
         raise ValueError(f"Anora installs only {', '.join(R_INSTALLABLE)} (what the generated R loads); "
                          f"asked for {', '.join(map(str, bad or names)) or 'none'}")
     expr = R_INSTALL.format(pk=", ".join(json.dumps(p) for p in names))
-    proc = subprocess.run([rscript, "-e", expr], capture_output=True, timeout=timeout, encoding="utf-8",
-                          errors="replace", check=False)
+    try:
+        proc = subprocess.run([rscript, "-e", expr], capture_output=True, timeout=timeout, encoding="utf-8",
+                              errors="replace", check=False)
+    except subprocess.TimeoutExpired as e:
+        text = "".join(x.decode("utf-8", "replace") if isinstance(x, bytes) else x or "" for x in (e.stdout, e.stderr))
+        _install_lines(names, text)
+        r_missing.cache_clear()
+        raise
     out = proc.stdout + proc.stderr
-    repos = [w for line in out.splitlines() if line.startswith("ANORA_REPOS") for w in line.split()[1:]]
-    hosts = list(dict.fromkeys(h for h in (ledger.host_of(u) for u in repos) if h)) or ["cloud.r-project.org"]
-    for h in hosts:
-        ledger.record("install", f"R: install.packages for {', '.join(names)}, after a yes", host=h)
+    _install_lines(names, out)
     r_missing.cache_clear()
     missing = list(r_missing(rscript, tuple(names)))
     return {"installed": [p for p in names if p not in missing], "missing": missing, "log_tail": _tail(out)}
+
+
+def _install_lines(names: list[str], out: str) -> None:
+    """The ledger's "install" line for each repository host R printed (ANORA_REPOS), else CRAN's cloud mirror."""
+    repos = [w for line in out.splitlines() if line.startswith("ANORA_REPOS") for w in line.split()[1:]]
+    hosts = list(dict.fromkeys(h for h in (ledger.host_of(u) for u in repos) if ledger.is_host(h)))
+    for h in hosts or ["cloud.r-project.org"]:
+        ledger.record("install", f"R: install.packages for {', '.join(names)}, after a yes", host=h)
 
 
 @cache  # one Rscript start per R per process

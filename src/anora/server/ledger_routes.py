@@ -3,11 +3,13 @@
     GET  /api/ledger            {"lines": the last 500, newest first; "grants": {"openfreemap": bool}; "opt_ins":
                                 {name: {hosts, label, why, on}}; "may": Stata and R, found or not, which may use the
                                 network when Anora reruns a test in them; "path": the ledger's file, the home folder as ~}
-    GET  /api/network           {"grants": {"openfreemap": bool}}: what the policy permits now
+    GET  /api/network           {"grants": {"openfreemap": bool}, "hosts": [the hosts those permit]}: what the
+                                policy of a page served now permits
     PUT  /api/network           {"openfreemap": true | false}: the person's choice in Settings > Basemap, kept in the
                                 settings folder (network.json) so the policy below follows it; a grant line when it
-                                changes. The page sends it when the choice changes and when it loads (a choice made on
-                                another port's page, or before this server, is the page's to tell)
+                                changes. The page sends it only when the person changes the choice; a page that loads
+                                with another choice than the server's follows the server's (one file for every port's
+                                page, where the browser keeps a choice per port)
     POST /api/ledger            {"kind": "page", "host", "n", "received"}: requests the page made to a permitted host
                                 (the basemap's tiles, which the browser fetches, not the server), counted by the page;
                                 {"kind": "blocked", "host", "directive"}: a request its policy refused. No words of the
@@ -115,7 +117,7 @@ def add_ledger_routes(app: FastAPI) -> None:
     @app.get("/api/network")
     def get_network():
         """The opt-ins permitted now (what the policy of a page served now allows)."""
-        return {"grants": ledger.grants()}
+        return {"grants": ledger.grants(), "hosts": ledger.permitted_hosts()}
 
     @app.put("/api/network")
     def put_network(body: Annotated[Any, Body()] = None):
@@ -123,8 +125,12 @@ def add_ledger_routes(app: FastAPI) -> None:
         if (not isinstance(body, dict) or not body or set(body) - set(ledger.OPT_INS)
                 or not all(isinstance(v, bool) for v in body.values())):
             raise HTTPException(422, detail=f"the body is {{name: true or false}}, a name one of {', '.join(ledger.OPT_INS)}")
-        for name, on in body.items():
-            ledger.grant(name, on, f"Settings: Basemap, {'OpenFreeMap' if name == 'openfreemap' else name}")
+        try:
+            for name, on in body.items():
+                ledger.grant(name, on, f"Settings: Basemap, {'OpenFreeMap' if name == 'openfreemap' else name}")
+        except OSError as e:
+            raise HTTPException(500, detail=f"could not write {ledger.GRANTS} in the settings folder: "
+                                            f"{type(e).__name__}") from None
         return {"grants": ledger.grants()}
 
     @app.post("/api/ledger")

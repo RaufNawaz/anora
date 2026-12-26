@@ -18,7 +18,7 @@ function bytes(l: LedgerLine): string {
   if (l.received !== undefined) parts.push(`${l.received.toLocaleString()} B received`);
   else if (l.kind === "page") parts.push("size not shown to the page");
   if (l.status !== undefined) parts.push(`HTTP ${l.status}`);
-  if (l.error) parts.push(`no answer (${l.error})`);
+  if (l.error) parts.push(l.status !== undefined ? `broke off (${l.error})` : `no answer (${l.error})`);
   return parts.join(", ");
 }
 
