@@ -1,6 +1,7 @@
 // Browser check of the co-author review sheet in the Log view (web/src/Log.tsx, ReviewSince) against a running
-// Anora server serving a THROWAWAY COPY of a Pakistan (OCHA) project that is a git repository with one commit and the
-// two made-up datasets imported (test_value, test_outcome at districts). Not part of the build.
+// Anora server serving a THROWAWAY COPY of a project that is a git repository with one commit and the two made-up datasets
+// imported (test_value, test_outcome at districts). VERIFY_FIXTURE names its fixture (web/scripts/fixture.cjs; by default
+// a copy of Pakistan (OCHA), fixtures/pak-ocha.json); `node web/scripts/fixture.cjs <server url>` imports its datasets. Not part of the build.
 //
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_review.cjs <server url> <screenshot folder>
 //
@@ -24,6 +25,8 @@ if (!url || !outDir) {
   process.exit(2);
 }
 fs.mkdirSync(outDir, { recursive: true });
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
 const BASEMAP_HOST = "tiles.openfreemap.org";
 const failures = [];
 const fail = (ctx, msg) => { failures.push(`${ctx}: ${msg}`); console.log(`  FAIL ${msg}`); };
@@ -41,7 +44,7 @@ async function must(method, p, body) {
 
 async function runTest() {
   const spec = {
-    statement: "Review check", unit: "district", y: { key: "test_outcome", tf: "none" },
+    statement: "Review check", unit: FX.unit, y: { key: "test_outcome", tf: "none" },
     x: [{ key: "test_value", tf: "none", sign: "+" }], c: [], model: "ols", se: "classical", fe: null, exposure: null,
     weights: "contig", k: 6, perms: 199, mperms: 199, seed: 3, places: null, composite: null,
   };

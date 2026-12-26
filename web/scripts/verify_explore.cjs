@@ -1,6 +1,7 @@
 // Browser check of the exploration view (web/src/Explore.tsx) against a running Anora server serving a
-// THROWAWAY COPY of a Pakistan (OCHA) project that has the two made-up datasets imported (test_value,
-// test_outcome at districts) and no plan yet. Not part of the build.
+// THROWAWAY COPY of a project that has the two made-up datasets imported (test_value, test_outcome at districts) and no
+// plan yet. VERIFY_FIXTURE names its fixture (web/scripts/fixture.cjs; by default a copy of Pakistan (OCHA),
+// fixtures/pak-ocha.json); `node web/scripts/fixture.cjs <server url>` imports the fixture's datasets into a copy. Not part of the build.
 //
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_explore.cjs <server url> <screenshot folder>
 //
@@ -26,6 +27,8 @@ if (!url || !outDir) {
   process.exit(2);
 }
 fs.mkdirSync(outDir, { recursive: true });
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
 const BASEMAP_HOST = "tiles.openfreemap.org";
 const failures = [];
 const fail = (ctx, msg) => { failures.push(`${ctx}: ${msg}`); console.log(`  FAIL ${msg}`); };
@@ -77,7 +80,7 @@ async function shot(page, name) {
 
 async function pick(page, x, y) {
   const ex = page.locator("[data-host=cj] .ex");
-  await ex.locator("#ex-unit").selectOption("district");
+  await ex.locator("#ex-unit").selectOption(FX.unit);
   await ex.locator("#ex-x").selectOption(x);
   await ex.locator("#ex-y").selectOption(y);
 }
@@ -106,7 +109,7 @@ async function flow(browser) {
   await shot(page, `${ctx}-histogram`);
   await ex.locator("#ex-y").selectOption("test_outcome");
   await ex.locator(".ex-dots circle").first().waitFor({ timeout: 30000 });
-  const want = (await must("GET", "/api/explore?unit=district&x=test_value&y=test_outcome")).n_pairs;
+  const want = (await must("GET", `/api/explore?unit=${FX.unit}&x=test_value&y=test_outcome`)).n_pairs;
   const dots = await ex.locator(".ex-dots circle").count();
   if (dots !== want) fail(ctx, `${dots} dots, the server has ${want} pairs`);
   else ok(`scatter: ${dots} dots, one per pair`);
@@ -128,7 +131,7 @@ async function flow(browser) {
 
   const v = await must("GET", "/api/variables");
   const spec = {
-    statement: "Blinded", unit: "district", y: { key: "test_outcome", tf: "none" }, x: [{ key: "test_value", tf: "none", sign: "+" }],
+    statement: "Blinded", unit: FX.unit, y: { key: "test_outcome", tf: "none" }, x: [{ key: "test_value", tf: "none", sign: "+" }],
     c: [], model: "ols", se: "hc1", fe: null, exposure: null, weights: "contig", k: 6, perms: 199, mperms: 199, seed: 1,
     places: null, composite: null,
   };
@@ -139,7 +142,7 @@ async function flow(browser) {
   await page.reload({ waitUntil: "domcontentloaded" });
   await go();
   errors.length = 0;
-  await ex.locator("#ex-unit").selectOption("district");
+  await ex.locator("#ex-unit").selectOption(FX.unit);
   const opt = ex.locator('#ex-y option[value="test_outcome"]');
   await opt.waitFor({ state: "attached", timeout: 30000 });
   await page.waitForFunction(() => document.querySelector('#ex-y option[value="test_outcome"]')?.disabled === true, null, { timeout: 15000 })
@@ -153,7 +156,7 @@ async function look(browser, size, theme) {
   const ctx = `${size.width}-${theme}`;
   console.log(`\n${ctx}`);
   const { context, page, errors } = await openExplore(browser, size, theme);
-  await pick(page, "test_value", "literacy_0");
+  await pick(page, "test_value", FX.explore_x2);
   await page.locator("[data-host=cj] .ex-dots circle").first().waitFor({ timeout: 30000 });
   ok(`scatter: ${await page.locator("[data-host=cj] .ex-dots circle").count()} dots`);
   await sideways(page, ctx);

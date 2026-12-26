@@ -1,6 +1,7 @@
 // Browser check of "Test a conjecture", against a running Anora server serving a THROWAWAY COPY of a
-// Pakistan (OCHA) project: it imports two made-up datasets, runs tests (the log grows) and runs their
-// code in R. Never point it at projects/pak-ocha itself. Not part of the build.
+// project: it imports two made-up datasets, runs tests (the log grows) and runs their code in R. VERIFY_FIXTURE names
+// the project's fixture (web/scripts/fixture.cjs; by default a copy of Pakistan (OCHA), fixtures/pak-ocha.json).
+// Never point it at projects/pak-ocha itself. Not part of the build.
 //
 //   node web/scripts/verify_conjecture.cjs <server url> <screenshot folder> [label]
 //
@@ -8,9 +9,9 @@
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_conjecture.cjs http://127.0.0.1:8801/ /tmp/shots
 // The browser uses the real GPU (tools/perf/gpu_args.cjs), as verify.cjs does.
 //
-// Setup, through the API (as a program on this machine): imports fixtures/pak_districts_test_values.csv
-// (made-up test values for Pakistan districts; the misspelt name confirmed, the unknown one left out)
-// and fixtures/test_conjecture_values.csv (a made-up outcome for the same districts), unless the copy
+// Setup, through the API (as a program on this machine): imports the fixture's values CSV
+// (made-up test values for its districts; the misspelt name confirmed, the unknown one left out)
+// and its outcome CSV (a made-up outcome for the same districts), unless the copy
 // has them already. Then at 1400x900 and 390x844 (a touch screen), light and dark: opens
 // Test from the rail, fills the form by keyboard (the statement, the outcome, the
 // explanatory variable and its expected sign), sees the server's refusal while the sign is missing,
@@ -38,9 +39,11 @@ if (!url || !outDir) {
 }
 fs.mkdirSync(outDir, { recursive: true });
 
-const FIX1 = path.join(__dirname, "fixtures", "pak_districts_test_values.csv");
-const FIX2 = path.join(__dirname, "fixtures", "test_conjecture_values.csv");
-const LEVEL = 2;
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
+const FIX1 = FX.values.file;
+const FIX2 = FX.outcome.file;
+const LEVEL = FX.level;
 const Y = "test_outcome";
 const X = "test_value";
 const BASEMAP_HOST = "tiles.openfreemap.org";
@@ -86,7 +89,7 @@ async function importFixture(file, key, verdicts) {
   const have = await api("GET", "/api/datasets");
   if (have.some((d) => d.key === key && d.layer)) return ok(`${key}: already imported`);
   const pre = await api("POST", `/api/datasets?filename=${encodeURIComponent(path.basename(file))}`, undefined, fs.readFileSync(file));
-  await api("POST", `/api/datasets/${key}/match`, { sha256: pre.sha256, filename: pre.filename, level: LEVEL, key_column: "district", by: "name" });
+  await api("POST", `/api/datasets/${key}/match`, { sha256: pre.sha256, filename: pre.filename, level: LEVEL, key_column: FX.key_column, by: "name" });
   if (verdicts.length) await api("PUT", `/api/datasets/${key}/verdicts`, { verdicts });
   const t = await api("POST", `/api/datasets/${key}/import`);
   if (!t.layer || t.failed) throw new Error(`${key}: not imported: ${JSON.stringify(t.checks)}`);
@@ -94,11 +97,8 @@ async function importFixture(file, key, verdicts) {
 }
 
 async function setup() {
-  await importFixture(FIX1, "pak_districts_test_values", [
-    { source_key: "Muzafarabad", source_parent: "", unit_id: "PK107" },
-    { source_key: "Nowhere Test Place", source_parent: "", unit_id: null },
-  ]);
-  await importFixture(FIX2, "test_conjecture_values", []);
+  await importFixture(FIX1, FX.values.key, FX.verdicts);
+  await importFixture(FIX2, FX.outcome.key, []);
   const v = await api("GET", "/api/variables");
   for (const k of [X, Y]) if (!v.variables.some((x) => x.key === k)) throw new Error(`variable ${k} not in /api/variables`);
 }
@@ -161,7 +161,7 @@ async function runOne(browser, size, theme, n) {
     else ok("Conjectures open; focus on its title");
     await page.locator("#cj-statement").focus();
     await page.keyboard.type(statement);
-    await typeSelect(page, "#cj-unit", "District");
+    await typeSelect(page, "#cj-unit", FX.unit_label);
     await typeSelect(page, "#cj-y", Y);
     if ((await page.locator("[data-host=cj] .cj-row .cj-lab", { hasText: Y }).count()) !== 1) fail(ctx, "the outcome was not chosen by keyboard");
     await typeSelect(page, "#cj-add-x", X);

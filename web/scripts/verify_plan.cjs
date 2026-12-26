@@ -1,5 +1,6 @@
 // Browser check of the pre-registration view (web/src/Plan.tsx) against a running Anora server serving a
-// FRESH THROWAWAY COPY of a Pakistan (OCHA) project with no plan: sealing cannot be undone, so never point
+// FRESH THROWAWAY COPY of a project with no plan (VERIFY_FIXTURE names its fixture, web/scripts/fixture.cjs; by default
+// a copy of Pakistan (OCHA), fixtures/pak-ocha.json): sealing cannot be undone, so never point
 // it at projects/pak-ocha itself or at a copy used before. Not part of the build.
 //
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_plan.cjs <server url> <screenshot folder>
@@ -28,9 +29,10 @@ if (!url || !outDir) {
   process.exit(2);
 }
 fs.mkdirSync(outDir, { recursive: true });
-const FIXES = [["pak_districts_test_values", [{ source_key: "Muzafarabad", source_parent: "", unit_id: "PK107" },
-  { source_key: "Nowhere Test Place", source_parent: "", unit_id: null }]], ["test_conjecture_values", []]];
-const LEVEL = 2;
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
+const FIXES = [[FX.values.key, FX.verdicts, FX.values.file], [FX.outcome.key, [], FX.outcome.file]];
+const LEVEL = FX.level;
 const BASEMAP_HOST = "tiles.openfreemap.org";
 const failures = [];
 
@@ -56,10 +58,10 @@ async function setup() {
   const plan = await must("GET", "/api/plan");
   if (plan.plan) throw new Error("this project already has a plan: give the check a fresh copy");
   const have = await must("GET", "/api/datasets");
-  for (const [key, verdicts] of FIXES) {
+  for (const [key, verdicts, file] of FIXES) {
     if (have.some((d) => d.key === key && d.layer)) continue;
-    const pre = await must("POST", `/api/datasets?filename=${key}.csv`, undefined, fs.readFileSync(path.join(__dirname, "fixtures", `${key}.csv`)));
-    await must("POST", `/api/datasets/${key}/match`, { sha256: pre.sha256, filename: pre.filename, level: LEVEL, key_column: "district", by: "name" });
+    const pre = await must("POST", `/api/datasets?filename=${encodeURIComponent(path.basename(file))}`, undefined, fs.readFileSync(file));
+    await must("POST", `/api/datasets/${key}/match`, { sha256: pre.sha256, filename: pre.filename, level: LEVEL, key_column: FX.key_column, by: "name" });
     if (verdicts.length) await must("PUT", `/api/datasets/${key}/verdicts`, { verdicts });
     const t = await must("POST", `/api/datasets/${key}/import`);
     if (!t.layer || t.failed) throw new Error(`${key} not imported: ${JSON.stringify(t.checks)}`);

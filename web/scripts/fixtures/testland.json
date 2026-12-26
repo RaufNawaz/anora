@@ -1,0 +1,31 @@
+{
+  "about": "Testland, built offline by fixtures/make_testland.py: 36 made-up districts in 3 provinces. Its CSVs (testland/) hold the Pakistan fixtures' values row for row under Testland's names.",
+  "level": 2,
+  "unit": "district",
+  "unit_label": "District",
+  "fe": "province",
+  "fe_label": "Province",
+  "key_column": "district",
+  "values": { "key": "testland_test_values", "file": "testland/test_values.csv" },
+  "outcome": { "key": "testland_test_outcome", "file": "testland/test_outcome.csv" },
+  "extra": [{ "key": "testland_literacy", "file": "testland/literacy.csv" }],
+  "map_values": "testland/test_map_values.csv",
+  "misspelt": "Elsbrige",
+  "meant": { "id": "D05", "name": "Elsbridge", "value": 17, "parent": "Highmoor", "ratio": "0.94" },
+  "unknown": "Nowhere Test Place",
+  "no_value": "Ashgrove",
+  "figure_min": 36,
+  "map_unit": "Corvan",
+  "explore_x2": "literacy",
+  "lines": "testland/test_lines.geojson",
+  "old": {
+    "values": "testland/test_old_values.csv",
+    "keep": "^D[01]",
+    "merge": ["D00", "D01"],
+    "code": "OLD-AF",
+    "name": "Alder-Fallow",
+    "misspelt": "Garrow Valey",
+    "meant": "Garrow Valley",
+    "units": 5
+  }
+}

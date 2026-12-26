@@ -1,5 +1,7 @@
 // Browser check of the referee rounds view (web/src/Rounds.tsx) against a running Anora server serving a
-// THROWAWAY COPY of a Pakistan (OCHA) project that has the two made-up datasets imported (verify_plan.cjs leaves
+// THROWAWAY COPY of a project (VERIFY_FIXTURE names its fixture, web/scripts/fixture.cjs; by default a copy of Pakistan
+// (OCHA), fixtures/pak-ocha.json; `node web/scripts/fixture.cjs <server url>` imports its datasets) that has the two
+// made-up datasets imported (verify_plan.cjs leaves
 // one so) and no round yet. Not part of the build.
 //
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_rounds.cjs <server url> <screenshot folder>
@@ -25,7 +27,9 @@ if (!url || !outDir) {
   process.exit(2);
 }
 fs.mkdirSync(outDir, { recursive: true });
-const LEVEL = 2;
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
+const LEVEL = FX.level;
 const BASEMAP_HOST = "tiles.openfreemap.org";
 const failures = [];
 

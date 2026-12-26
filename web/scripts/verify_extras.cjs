@@ -1,7 +1,8 @@
 // Browser check of the conjecture extras (ResultExtras.tsx, Curve.tsx, Log.tsx's exports, Export.tsx),
-// against a running Anora server serving a THROWAWAY COPY of a Pakistan (OCHA) project: it imports two
-// made-up datasets, runs tests (the log grows), and writes replication packages into the copy's
-// build/exports/. Never point it at projects/pak-ocha itself. Not part of the build.
+// against a running Anora server serving a THROWAWAY COPY of a project: it imports two made-up datasets, runs tests
+// (the log grows), and writes replication packages into the copy's build/exports/. VERIFY_FIXTURE names the project's
+// fixture (web/scripts/fixture.cjs; by default a copy of Pakistan (OCHA), fixtures/pak-ocha.json). Never point it at
+// projects/pak-ocha itself. Not part of the build.
 //
 //   node web/scripts/verify_extras.cjs <server url> <screenshot folder> [label]
 //
@@ -9,8 +10,8 @@
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_extras.cjs http://127.0.0.1:8801/ /tmp/shots
 // The browser uses the real GPU (tools/perf/gpu_args.cjs), as verify.cjs does.
 //
-// Setup, through the API, as verify_conjecture.cjs: imports fixtures/pak_districts_test_values.csv and
-// fixtures/test_conjecture_values.csv unless the copy has them. Then at 1400x900 and 390x844 (a touch
+// Setup, through the API, as verify_conjecture.cjs: imports the fixture's values and
+// outcome CSVs unless the copy has them. Then at 1400x900 and 390x844 (a touch
 // screen), light and dark: draws a dataset column on the map, runs a test with province fixed effects
 // by keyboard (too few degrees of freedom left, so the server warns, and notes a leverage), and on its card sees "Read with care" under
 // the results table with the server's warnings exactly as worded, warnings before notes, and the
@@ -44,9 +45,11 @@ if (!url || !outDir) {
 fs.mkdirSync(outDir, { recursive: true });
 const downloads = fs.mkdtempSync(path.join(os.tmpdir(), "anora-extras-"));
 
-const FIX1 = path.join(__dirname, "fixtures", "pak_districts_test_values.csv");
-const FIX2 = path.join(__dirname, "fixtures", "test_conjecture_values.csv");
-const LEVEL = 2;
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
+const FIX1 = FX.values.file;
+const FIX2 = FX.outcome.file;
+const LEVEL = FX.level;
 const Y = "test_outcome";
 const X = "test_value";
 const BASEMAP_HOST = "tiles.openfreemap.org";
@@ -98,7 +101,7 @@ async function importFixture(file, key, verdicts) {
   const have = await api("GET", "/api/datasets");
   if (have.some((d) => d.key === key && d.layer)) return ok(`${key}: already imported`);
   const pre = await api("POST", `/api/datasets?filename=${encodeURIComponent(path.basename(file))}`, undefined, fs.readFileSync(file));
-  await api("POST", `/api/datasets/${key}/match`, { sha256: pre.sha256, filename: pre.filename, level: LEVEL, key_column: "district", by: "name" });
+  await api("POST", `/api/datasets/${key}/match`, { sha256: pre.sha256, filename: pre.filename, level: LEVEL, key_column: FX.key_column, by: "name" });
   if (verdicts.length) await api("PUT", `/api/datasets/${key}/verdicts`, { verdicts });
   const t = await api("POST", `/api/datasets/${key}/import`);
   if (!t.layer || t.failed) throw new Error(`${key}: not imported: ${JSON.stringify(t.checks)}`);
@@ -107,14 +110,11 @@ async function importFixture(file, key, verdicts) {
 
 let column = null;
 async function setup() {
-  await importFixture(FIX1, "pak_districts_test_values", [
-    { source_key: "Muzafarabad", source_parent: "", unit_id: "PK107" },
-    { source_key: "Nowhere Test Place", source_parent: "", unit_id: null },
-  ]);
-  await importFixture(FIX2, "test_conjecture_values", []);
+  await importFixture(FIX1, FX.values.key, FX.verdicts);
+  await importFixture(FIX2, FX.outcome.key, []);
   const v = await api("GET", "/api/variables");
   for (const k of [X, Y]) if (!v.variables.some((x) => x.key === k)) throw new Error(`variable ${k} not in /api/variables`);
-  const d = (await api("GET", "/api/datasets")).find((x) => x.key === "pak_districts_test_values");
+  const d = (await api("GET", "/api/datasets")).find((x) => x.key === FX.values.key);
   column = { key: d.key, name: d.columns[0].name };
 }
 
@@ -201,7 +201,7 @@ async function runOne(browser, size, theme, n) {
     // --- a dataset column on the map first: the residual map must give it back -------------------
     await page.waitForSelector(".data-pick select", { timeout: 60000 });
     await page.locator(".data-pick select").selectOption(`${column.key}\u0000${column.name}`);
-    await page.waitForFunction(() => window.__anoraMapDebug?.state().choropleth?.level === 2, null, { timeout: 60000 });
+    await page.waitForFunction((l) => window.__anoraMapDebug?.state().choropleth?.level === l, LEVEL, { timeout: 60000 });
     await idle(page, ctx);
     const before = await choropleth();
     if (before?.palette !== "data") fail(ctx, `the dataset column: ${JSON.stringify(before)}`);
@@ -212,15 +212,15 @@ async function runOne(browser, size, theme, n) {
     await page.waitForSelector("[data-host=cj] .cj-form", { timeout: 60000 });
     await page.locator("#cj-statement").focus();
     await page.keyboard.type(statement);
-    await typeSelect(page, "#cj-unit", "District");
+    await typeSelect(page, "#cj-unit", FX.unit_label);
     await typeSelect(page, "#cj-y", Y);
     await typeSelect(page, "#cj-add-x", X);
     await page.locator("#cj-x-sign-0").focus();
     await page.keyboard.press("ArrowDown");
     await typeSelect(page, "#cj-x-tf-0", "log");
-    await typeSelect(page, "#cj-fe", "Province");
+    await typeSelect(page, "#cj-fe", FX.fe_label);
     const fe = await page.locator("#cj-fe").inputValue();
-    if (fe !== "province_or_territory") fail(ctx, `fixed effects ${fe}, want province_or_territory`);
+    if (fe !== FX.fe) fail(ctx, `fixed effects ${fe}, want ${FX.fe}`);
     await page.waitForFunction(() => !document.querySelector(".cj-form button[type=submit]")?.disabled, null, { timeout: 15000 })
       .catch(() => fail(ctx, `Record and test still disabled: ${lastStep}`));
     await page.locator(".cj-form button[type=submit]").focus();

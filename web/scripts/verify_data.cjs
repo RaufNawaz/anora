@@ -1,6 +1,7 @@
 // Browser check of adding a dataset and drawing it, against a running Anora server serving a
-// THROWAWAY COPY of a Pakistan (OCHA) project: it writes recipes, matches and layers into it.
-// Never point it at projects/pak-ocha itself. Not part of the build.
+// THROWAWAY COPY of a project: it writes recipes, matches and layers into it. VERIFY_FIXTURE names the project's
+// fixture (web/scripts/fixture.cjs; by default a copy of Pakistan (OCHA), fixtures/pak-ocha.json). Never point it at
+// projects/pak-ocha itself. Not part of the build.
 //
 //   node web/scripts/verify_data.cjs <server url> <screenshot folder> [label]
 //
@@ -9,7 +10,7 @@
 // The browser uses the real GPU (tools/perf/gpu_args.cjs), as verify.cjs does.
 //
 // At 1400x900 and 390x844 (a touch screen), light and dark, each under its own dataset name:
-// opens the data sheet from the rail (Data, then its Add data tab), uploads fixtures/pak_districts_test_values.csv (Pakistan
+// opens the data sheet from the rail (Data, then its Add data tab), uploads the fixture's values CSV (e.g. fixtures/pak_districts_test_values.csv:
 // district names, made-up test values: one name misspelt, one that matches nothing), matches it by
 // name at the district level, finds the misspelling under "To confirm" and the other under
 // "Unmatched" with Import disabled, confirms the misspelling's first suggestion with Enter on its
@@ -38,13 +39,16 @@ if (!url || !outDir) {
 }
 fs.mkdirSync(outDir, { recursive: true });
 
-const FIXTURE = path.join(__dirname, "fixtures", "pak_districts_test_values.csv");
-const MISSPELT = "Muzafarabad";
-const MEANT = { id: "PK107", name: "Muzaffarabad", value: 17 };
-const NOWHERE = "Nowhere Test Place";
-const NO_VALUE = "Lahore";
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
+const FIXTURE = FX.values.file;
+const MISSPELT = FX.misspelt;
+const MEANT = FX.meant;
+const NOWHERE = FX.unknown;
+const NO_VALUE = FX.no_value;
 const COLUMN = "test_value";
-const LEVEL = 2;
+const LEVEL = FX.level;
+const ROWS = FX.rows(FIXTURE);
 const BASEMAP_HOST = "tiles.openfreemap.org";
 const SIZES = [{ name: "desktop", width: 1400, height: 900 }, { name: "phone", width: 390, height: 844 }];
 const THEMES = ["light", "dark"];
@@ -147,12 +151,12 @@ async function runOne(browser, size, theme) {
     await page.waitForSelector("#data-key", { timeout: 30000 });
     const facts = (await page.locator("[data-host=data] .data-form .facts").innerText()).replace(/\s+/g, " ");
     const head = await page.locator("[data-host=data] .preview thead").innerText();
-    if (!/Rows 13\b/.test(facts) || !/Columns 2\b/.test(facts) || !/district/.test(head) || !/test_value/.test(head)) fail(ctx, `preview: "${facts}" / "${head}"`);
+    if (!new RegExp(`Rows ${ROWS}\\b`).test(facts) || !/Columns 2\b/.test(facts) || !head.includes(FX.key_column) || !/test_value/.test(head)) fail(ctx, `preview: "${facts}" / "${head}"`);
     else ok(`preview: ${facts}; columns ${head.replace(/\s+/g, ", ")}`);
     if (!(await page.locator("[data-host=data] button[type=submit]").isDisabled())) fail(ctx, "Match is enabled before the level, key column and code-or-name are chosen");
     await page.locator("#data-key").fill(key);
     await page.locator("#data-level").selectOption(String(LEVEL));
-    await page.locator("#data-keycol").selectOption("district");
+    await page.locator("#data-keycol").selectOption(FX.key_column);
     await act(page.locator("[data-host=data] input[name=data-by][value=name]"));
     await act(page.locator("[data-host=data] .choice", { hasText: COLUMN }).locator("input"));
     await act(page.locator("[data-host=data] button[type=submit]"));
@@ -164,11 +168,11 @@ async function runOne(browser, size, theme) {
       [...g.querySelectorAll(".match-row .match-key bdi:first-child")].map((b) => b.textContent),
     ])));
     const exactN = await page.locator("[data-host=data] details.match-group tbody tr").count();
-    if (JSON.stringify(groups["To confirm"]) !== JSON.stringify([MISSPELT]) || JSON.stringify(groups.Unmatched) !== JSON.stringify([NOWHERE]) || exactN !== 11) {
-      fail(ctx, `match groups ${JSON.stringify(groups)}, ${exactN} exact; want ${MISSPELT} to confirm, ${NOWHERE} unmatched, 11 exact`);
-    } else ok(`match screen: 11 exact, "${MISSPELT}" to confirm, "${NOWHERE}" unmatched`);
+    if (JSON.stringify(groups["To confirm"]) !== JSON.stringify([MISSPELT]) || JSON.stringify(groups.Unmatched) !== JSON.stringify([NOWHERE]) || exactN !== ROWS - 2) {
+      fail(ctx, `match groups ${JSON.stringify(groups)}, ${exactN} exact; want ${MISSPELT} to confirm, ${NOWHERE} unmatched, ${ROWS - 2} exact`);
+    } else ok(`match screen: ${exactN} exact, "${MISSPELT}" to confirm, "${NOWHERE}" unmatched`);
     const first = (await page.locator(`[data-host=data] .match-row[data-id^="${MISSPELT}"] .suggestion`).first().innerText()).replace(/\s+/g, " ");
-    if (!first.includes(MEANT.name) || !first.includes("Azad Kashmir") || !/0\.96/.test(first)) fail(ctx, `first suggestion "${first}"`);
+    if (!first.includes(MEANT.name) || !first.includes(MEANT.parent) || !first.includes(MEANT.ratio)) fail(ctx, `first suggestion "${first}"`);
     else ok(`first suggestion "${first}" (name, parent, ratio)`);
     const importBtn = page.locator("[data-host=data] .match .btn-primary", { hasText: "Import" });
     if (!(await importBtn.isDisabled())) fail(ctx, "Import is enabled with two keys undecided");
@@ -246,7 +250,7 @@ async function runOne(browser, size, theme) {
       const k = want.breaks.findLastIndex((b) => MEANT.value >= b);
       if (cls !== k) fail(ctx, `${when}: ${MEANT.name} drawn in class ${cls}; its value ${MEANT.value} is in class ${k}`);
       const legend = (await page.locator(".legend").innerText()).replace(/\s+/g, " ");
-      const missing = [COLUMN, "Quantiles", "No data", `${want.noData}`, "pak_districts_test_values.csv", ...want.text].filter((t) => !legend.includes(t));
+      const missing = [COLUMN, "Quantiles", "No data", `${want.noData}`, path.basename(FIXTURE), ...want.text].filter((t) => !legend.includes(t));
       if (missing.length) fail(ctx, `${when}: legend "${legend}" lacks ${JSON.stringify(missing)}`);
       else ok(`${when}: legend "${legend}"`);
       // The legend is set in the app's own face (the modern design: one family throughout).
@@ -268,7 +272,7 @@ async function runOne(browser, size, theme) {
       await page.waitForSelector(".dock-right .data-value", { timeout: 10000 });
       const card = (await page.locator(".dock-right .data-value").innerText()).replace(/\s+/g, " ");
       const value = (await page.locator(".dock-right .data-value dd").first().innerText()).trim();
-      if (value !== wantValue || !card.includes(`Source pak_districts_test_values.csv, column ${COLUMN}`) || !card.includes("The codebook records no caveat")) {
+      if (value !== wantValue || !card.includes(`Source ${path.basename(FIXTURE)}, column ${COLUMN}`) || !card.includes("The codebook records no caveat")) {
         fail(ctx, `card of ${name}: "${card}"`);
       } else ok(`card of ${name}: "${card}"`);
     }

@@ -1,6 +1,6 @@
 // Browser check of maps for papers, against a running Anora server serving a THROWAWAY COPY of a
-// Pakistan (OCHA) project: it imports a dataset into it. Never point it at projects/pak-ocha itself.
-// Not part of the build.
+// project: it imports a dataset into it. VERIFY_FIXTURE names the project's fixture (web/scripts/fixture.cjs; by default
+// a copy of Pakistan (OCHA), fixtures/pak-ocha.json). Never point it at projects/pak-ocha itself. Not part of the build.
 //
 //   node web/scripts/verify_maps.cjs <server url> <screenshot folder> [label]
 //
@@ -8,7 +8,7 @@
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_maps.cjs http://127.0.0.1:8791/ /tmp/shots
 // The browser uses the real GPU (tools/perf/gpu_args.cjs), as verify.cjs does.
 //
-// Imports fixtures/test_map_values.csv once through the server's API (made-up values: test_a with
+// Imports the fixture's map values (fixtures/test_map_values.csv for Pakistan) once through the server's API (made-up values: test_a with
 // the codebook direction "higher is better", test_b "lower is better", test_c none) at the district
 // level. Then at 1400x900 and 390x844 (a touch screen), light and dark: draws compare two from the
 // data picker and checks its 9 classes against tertiles computed here from /api/layers (counts,
@@ -31,12 +31,14 @@ if (!url || !outDir) {
 }
 fs.mkdirSync(outDir, { recursive: true });
 
-const FIXTURE = path.join(__dirname, "fixtures", "test_map_values.csv");
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
+const FIXTURE = FX.map_values;
 const KEY = "t_maps";
-const LEVEL = 2;
+const LEVEL = FX.level;
 const A = "test_a", B = "test_b", C = "test_c";
 const GOOD = { [A]: true, [B]: false };
-const UNIT = { name: "Kotli" };
+const UNIT = { name: FX.map_unit };
 const BASEMAP_HOST = "tiles.openfreemap.org";
 const SIZES = [{ name: "desktop", width: 1400, height: 900 }, { name: "phone", width: 390, height: 844 }];
 const THEMES = ["light", "dark"];
@@ -144,10 +146,10 @@ async function ensureDataset() {
   {
     const have = await (await fetch(at("/api/datasets"))).json();
     if (have.some((d) => d.key === key && d.layer)) return "already imported";
-    const up = await (await fetch(at("/api/datasets?filename=test_map_values.csv"), { method: "POST", headers: H, body: text })).json();
+    const up = await (await fetch(at(`/api/datasets?filename=${encodeURIComponent(path.basename(FIXTURE))}`), { method: "POST", headers: H, body: text })).json();
     const match = await fetch(at(`/api/datasets/${key}/match`), {
       method: "POST", headers: { ...H, "Content-Type": "application/json" },
-      body: JSON.stringify({ sha256: up.sha256, filename: up.filename, level, key_column: "district", by: "name",
+      body: JSON.stringify({ sha256: up.sha256, filename: up.filename, level, key_column: FX.key_column, by: "name",
         columns: [{ name: "test_a", direction: "higher is better" }, { name: "test_b", direction: "lower is better" }, { name: "test_c" }] }),
     }).then((r) => r.json());
     if (match.unresolved) return `match left ${match.unresolved} keys unresolved`;
@@ -299,7 +301,7 @@ async function runOne(browser, size, theme) {
     await page.waitForFunction((n) => document.querySelector(".dock-right .card h2")?.textContent === n, UNIT.name, { timeout: 30000 });
     await page.waitForSelector(".dock-right .data-value", { timeout: 10000 });
     const card = (await page.locator(".dock-right .data-value").innerText()).replace(/\s+/g, " ");
-    const id = await page.evaluate((n) => fetch("/api/levels/2/units").then((r) => r.json()).then((rs) => rs.find((r) => r.name === n)?.unit_id), UNIT.name);
+    const id = await page.evaluate(([n, l]) => fetch(`/api/levels/${l}/units`).then((r) => r.json()).then((rs) => rs.find((r) => r.name === n)?.unit_id), [UNIT.name, LEVEL]);
     const [ta, tb] = want.cls[id] ?? [];
     const words = ["low", "middle", "high"];
     const wantCard = [`${A} ${fmt(va[id])}, ${words[ta]} third`, `${B} ${fmt(vb[id])}, ${words[tb]} third`];
@@ -436,14 +438,14 @@ async function runOne(browser, size, theme) {
     if (!phone && theme === "light") {
       const svg = fs.readFileSync(await save("svg"), "utf8");
       const paths = (svg.match(/<path /g) ?? []).length;
-      const need = ["Web Mercator", "Boundaries:", "test_map_values.csv", A, B, "Tertiles"];
-      if (!svg.startsWith("<?xml") || paths < 100 || need.some((t) => !svg.includes(t))) fail(ctx, `SVG: ${paths} paths; lacks ${JSON.stringify(need.filter((t) => !svg.includes(t)))}`);
+      const need = ["Web Mercator", "Boundaries:", path.basename(FIXTURE), A, B, "Tertiles"];
+      if (!svg.startsWith("<?xml") || paths < FX.figure_min || need.some((t) => !svg.includes(t))) fail(ctx, `SVG: ${paths} paths; lacks ${JSON.stringify(need.filter((t) => !svg.includes(t)))}`);
       else ok(`SVG: ${paths} paths, the key, the projection and the source line`);
       const pdf = fs.readFileSync(await save("pdf")).toString("latin1");
-      const pneed = ["%PDF-1.4", "/Helvetica", "Web Mercator", "Boundaries:", "test_map_values.csv", "%%EOF"];
+      const pneed = ["%PDF-1.4", "/Helvetica", "Web Mercator", "Boundaries:", path.basename(FIXTURE), "%%EOF"];
       // Closed rings (" h"): the units' outlines and fills, the key's swatches.
       const rings = (pdf.match(/ h\n/g) ?? []).length;
-      if (pneed.some((t) => !pdf.includes(t)) || rings < 100) fail(ctx, `PDF: ${rings} closed rings; lacks ${JSON.stringify(pneed.filter((t) => !pdf.includes(t)))}`);
+      if (pneed.some((t) => !pdf.includes(t)) || rings < FX.figure_min) fail(ctx, `PDF: ${rings} closed rings; lacks ${JSON.stringify(pneed.filter((t) => !pdf.includes(t)))}`);
       else ok(`PDF: ${(pdf.length / 1024).toFixed(0)} KB, ${rings} closed rings, the key, the projection and the source line`);
     }
   } finally {

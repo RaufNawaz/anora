@@ -1,5 +1,6 @@
 // Browser check of the paper outputs, lines and boundary years, against a running Anora server
-// serving a THROWAWAY COPY of a Pakistan (OCHA) project: it imports made-up datasets, runs tests,
+// serving a THROWAWAY COPY of a project (VERIFY_FIXTURE names its fixture, web/scripts/fixture.cjs; by default a copy
+// of Pakistan (OCHA), fixtures/pak-ocha.json): it imports made-up datasets, runs tests,
 // builds a crosswalk and bridges a table. Never point it at projects/pak-ocha itself. Not part of the build.
 //
 //   node web/scripts/verify_paper_lines_crosswalk.cjs <server url> <screenshot folder> [label]
@@ -9,19 +10,19 @@
 //
 // Setup, through the API (as verify_conjecture.cjs): imports its two made-up fixtures, runs two tests
 // and hides the second. Writes "old districts" derived at run time from /api/levels/2/geometry (the
-// districts of Azad Kashmir, Bagh and Haveli merged into one). Then at 1400x900 and 390x844 (a touch
+// fixture's: for Pakistan the districts of Azad Kashmir, Bagh and Haveli merged into one). Then at 1400x900 and 390x844 (a touch
 // screen), light and dark:
 //   Paper: opens Paper from the rail (Paper outputs); the tests listed with the hidden one marked; stars off and
 //     said so; previews the table as LaTeX (\toprule) and Markdown (rendered, the test id in it);
 //     downloads it as LaTeX, Markdown and Word (a zip holding word/document.xml); the appendix has
 //     the disclosure sentence; the methods paragraph names the boundary source and lists where each
 //     sentence comes from; numbers.tex and .csv download.
-//   Lines: adds fixtures/test_lines.geojson (three made-up lines across Pakistani districts) with
+//   Lines: adds the fixture's test_lines.geojson (three made-up lines across its districts) with
 //     density, distance and a 2 km buffer; every check passes (conservation, length scale, outside);
 //     its column is in the Data picker and is drawn on the map.
 //   Boundary years (from the command palette on a desktop, the data sheet's Boundary years tab on a phone): builds the
 //     crosswalk, sees the counts by kind as the server's, the changed units, the checks, the kinds on
-//     the map with their legend; bridges fixtures/test_old_values.csv (by name, one misspelt key
+//     the map with their legend; bridges the fixture's test_old_values.csv (by name, one misspelt key
 //     confirmed one by one), imports it, sees the landed share, and draws a bridged column.
 // No console error, no sideways scroll. Exits 1 on any failure.
 const launch = require("./launch.cjs");
@@ -42,12 +43,14 @@ if (!url || !outDir) {
 }
 fs.mkdirSync(outDir, { recursive: true });
 
-const FIX1 = path.join(__dirname, "fixtures", "pak_districts_test_values.csv");
-const FIX2 = path.join(__dirname, "fixtures", "test_conjecture_values.csv");
-const LINES = path.join(__dirname, "fixtures", "test_lines.geojson");
-const OLD_VALUES = path.join(__dirname, "fixtures", "test_old_values.csv");
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
+const FIX1 = FX.values.file;
+const FIX2 = FX.outcome.file;
+const LINES = FX.lines;
+const OLD_VALUES = FX.old.values;
 const OLD = path.join(outDir, "old_districts.geojson");
-const LEVEL = 2;
+const LEVEL = FX.level;
 const BASEMAP_HOST = "tiles.openfreemap.org";
 const SIZES = [{ name: "desktop", width: 1400, height: 900 }, { name: "phone", width: 390, height: 844 }];
 const THEMES = ["light", "dark"];
@@ -88,7 +91,7 @@ async function importFixture(file, key, verdicts) {
   const have = await api("GET", "/api/datasets");
   if (have.some((d) => d.key === key && d.layer)) return ok(`${key}: already imported`);
   const pre = await api("POST", `/api/datasets?filename=${encodeURIComponent(path.basename(file))}`, undefined, fs.readFileSync(file));
-  await api("POST", `/api/datasets/${key}/match`, { sha256: pre.sha256, filename: pre.filename, level: LEVEL, key_column: "district", by: "name" });
+  await api("POST", `/api/datasets/${key}/match`, { sha256: pre.sha256, filename: pre.filename, level: LEVEL, key_column: FX.key_column, by: "name" });
   if (verdicts.length) await api("PUT", `/api/datasets/${key}/verdicts`, { verdicts });
   const t = await api("POST", `/api/datasets/${key}/import`);
   if (!t.layer || t.failed) throw new Error(`${key}: not imported: ${JSON.stringify(t.checks)}`);
@@ -111,11 +114,8 @@ async function runTest(unit, statement, tf) {
 
 let tests = [];
 async function setup() {
-  await importFixture(FIX1, "pak_districts_test_values", [
-    { source_key: "Muzafarabad", source_parent: "", unit_id: "PK107" },
-    { source_key: "Nowhere Test Place", source_parent: "", unit_id: null },
-  ]);
-  await importFixture(FIX2, "test_conjecture_values", []);
+  await importFixture(FIX1, FX.values.key, FX.verdicts);
+  await importFixture(FIX2, FX.outcome.key, []);
   const v = await api("GET", "/api/variables");
   const unit = v.units.find((u) => u.level === LEVEL)?.key;
   if (!unit) throw new Error(`no unit of analysis at level ${LEVEL}`);
@@ -124,14 +124,15 @@ async function setup() {
   await api("POST", `/api/analyses/${b}/hide`, { hidden: true });
   tests = [String(a), String(b)];
   ok(`tests #${a} and #${b} run; #${b} hidden`);
-  // The old districts: Azad Kashmir's, Bagh and Haveli merged, the others as they are.
+  // The old districts: the fixture's (Pakistan: Azad Kashmir's), two of them merged (Bagh and Haveli), the others as
+  // they are.
   const fc = await api("GET", `/api/levels/${LEVEL}/geometry`);
-  const keep = fc.features.filter((f) => f.properties.unit_id.startsWith("PK1"));
+  const keep = fc.features.filter((f) => new RegExp(FX.old.keep).test(f.properties.unit_id));
   const polys = (g) => (g.type === "Polygon" ? [g.coordinates] : g.coordinates);
-  const merged = keep.filter((f) => ["PK101", "PK104"].includes(f.properties.unit_id));
-  if (merged.length !== 2) throw new Error("no districts PK101 and PK104 in the frame");
+  const merged = keep.filter((f) => FX.old.merge.includes(f.properties.unit_id));
+  if (merged.length !== 2) throw new Error(`no districts ${FX.old.merge.join(" and ")} in the frame`);
   const features = [
-    { type: "Feature", properties: { old_code: "OLD-BH", old_name: "Bagh-Haveli" }, geometry: { type: "MultiPolygon", coordinates: merged.flatMap((f) => polys(f.geometry)) } },
+    { type: "Feature", properties: { old_code: FX.old.code, old_name: FX.old.name }, geometry: { type: "MultiPolygon", coordinates: merged.flatMap((f) => polys(f.geometry)) } },
     ...keep.filter((f) => !merged.includes(f)).map((f) => ({ type: "Feature", properties: { old_code: `OLD-${f.properties.unit_id}`, old_name: f.properties.name }, geometry: f.geometry })),
   ];
   fs.writeFileSync(OLD, JSON.stringify({ type: "FeatureCollection", features }));
@@ -371,8 +372,8 @@ async function runOne(browser, size, theme, n) {
     if (await page.locator("[data-host=data]").getByText(/accept all|confirm all/i).count()) fail(ctx, "a bulk accept is offered");
     const importBtn = page.locator("[data-host=data] .match .btn-primary", { hasText: "Import" });
     if (!(await importBtn.isDisabled())) fail(ctx, "Import enabled with a key undecided");
-    const pending = page.locator("[data-host=data] .match-row.is-pending", { hasText: "Jhelum Valey" });
-    await act(pending.locator(".suggestion", { hasText: "Jhelum Valley" }));
+    const pending = page.locator("[data-host=data] .match-row.is-pending", { hasText: FX.old.misspelt });
+    await act(pending.locator(".suggestion", { hasText: FX.old.meant }));
     await page.waitForFunction(() => !document.querySelector("[data-host=data] .match .btn-primary")?.disabled, null, { timeout: 15000 })
       .then(() => ok("the misspelt old unit confirmed, one by one; Import enabled"), () => fail(ctx, "Import still disabled after the confirmation"));
     await shot(page, ctx, "bridge-match");
@@ -386,7 +387,7 @@ async function runOne(browser, size, theme, n) {
     await act(page.locator("[data-host=data] .imported .btn-primary", { hasText: `people_${n}` }));
     await page.waitForFunction(() => window.__anoraMapDebug?.state().choropleth?.palette === "data", null, { timeout: 30000 }).catch(() => {});
     const bch = await choropleth(page);
-    if (!bch || bch.level !== LEVEL || bch.counts.reduce((a, b) => a + b, 0) !== 5) fail(ctx, `the bridged column on the map: ${JSON.stringify(bch)}`);
+    if (!bch || bch.level !== LEVEL || bch.counts.reduce((a, b) => a + b, 0) !== FX.old.units) fail(ctx, `the bridged column on the map: ${JSON.stringify(bch)}`);
     else ok(`the bridged column drawn at level ${LEVEL}: ${JSON.stringify(bch.counts)}`);
     await noSideways(page, ctx, "after bridging");
   } finally {
