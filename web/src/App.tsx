@@ -637,6 +637,9 @@ export default function App() {
       const left = s.querySelector(".dock-left");
       if (right) pad.right = Math.round(r.right - right.getBoundingClientRect().left) + 24;
       if (left) pad.left = Math.round(left.getBoundingClientRect().right - r.left) + 24;
+      // Panels floating over the map (Settings, Layout): the open section's card covers its left side.
+      const card = document.querySelector("#section-panel:not([hidden])")?.getBoundingClientRect();
+      if (card && card.right > r.left && card.left < r.left + r.width / 2) pad.left = Math.max(pad.left, Math.round(card.right - r.left) + 24);
     }
     // MapLibre refuses a fit whose padding leaves no room; keep at least 40 px of map.
     if (pad.top + pad.bottom > r.height - 40) pad.bottom = Math.max(0, r.height - 40 - pad.top);
@@ -1348,11 +1351,24 @@ export default function App() {
   // and another section open leaves the map as it is.
   const asked = section === "explore" ? followAsk.explore : section === "test" && tabOf("test") === "result" ? followAsk.result : null;
   useEffect(() => {
+    if (handUnpin.current) {
+      handUnpin.current = false;
+      return;
+    }
     if (pinned || !asked || blinded === null || !data.datasets || (followKey(asked) === followKey(following) && followShown)) return;
     setFollowing(asked);
     drawFollow(asked);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [followKey(asked), pinned, blinded === null, !data.datasets]);
+  // A column drawn by hand while pinned ends the pin with the line (whose pin it hides): the map follows the open
+  // column's next change, as it does when nothing was pinned (`handUnpin` keeps the unpinning itself from redrawing).
+  const handUnpin = useRef(false);
+  useEffect(() => {
+    if (pinned && !followShown) {
+      handUnpin.current = true;
+      setPinned(false);
+    }
+  }, [pinned, followShown]);
   /** A result's residuals in place of its outcome, or the outcome again (GET /api/analyses/{id}/units). */
   function toggleResiduals(id: NonNullable<Follow["id"]>) {
     if (residual?.id === id) return mapResidual(null);

@@ -46,14 +46,18 @@ export function stillShown(f: Follow, blinded: string[] | null, m: { kinds: bool
   return !m.multi && m.drawn?.key === a!.key && m.drawn.column === a!.column;
 }
 
-/** Call `refit` each time the stage's size changes after its first (a section opened, closed or snapped). */
+/** Call `refit` each time the stage's size or the open section's panel's changes after the first (a section opened,
+ * closed or snapped; a panel floating over the map leaves the stage's size as it was). */
 export function useRefit(stage: RefObject<HTMLElement | null>, ready: boolean, refit: () => void) {
   const [size, setSize] = useState("");
   useEffect(() => {
     const s = stage.current;
     if (!s) return;
-    const ro = new ResizeObserver(([e]) => setSize(`${Math.round(e!.contentRect.width)}x${Math.round(e!.contentRect.height)}`));
+    const panel = document.getElementById("section-panel");
+    const box = (e: HTMLElement | null) => (e ? `${e.offsetWidth}x${e.offsetHeight}` : "");
+    const ro = new ResizeObserver(() => setSize(`${box(s)} ${box(panel)}`));
     ro.observe(s);
+    if (panel) ro.observe(panel);
     return () => ro.disconnect();
   }, [stage, ready]);
   const last = useRef("");

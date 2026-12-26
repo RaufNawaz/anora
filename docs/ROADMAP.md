@@ -75,7 +75,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   applied by `App.tsx`; the refit to the space left is `MapHandle.refit` in `MapView.tsx`; `web/scripts/verify_follow.cjs`.
 - Software WebGL (PLAN_1_0 0.3): `hexagonsOff` and the `.software-line` in `App.tsx` (the hexagons off, its Browse and
   "Turn hexagons on"), `MapView`'s `outlines`, Settings' Hexagons (`hexagons` in `settingsStore.ts`); the entry in
-  docs/INSTALL.md; `web/scripts/verify_software_gl.cjs`.
+  docs/INSTALL.md; `web/scripts/verify_software_gl.cjs`. Half its check is open: the frame times on Rauf's laptop under
+  SwiftShader with the fallback (`tools/perf/measure.cjs`, `VERIFY_SOFTWARE_GL=1`), for PLAN_1_0's budget row, are not measured.
 - Settings (docs/SPEC_SETTINGS.md): `web/src/settingsStore.ts` keeps them in the browser (`anora.settings`, versioned)
   and applies them as data- attributes and `--accent` on the root plus the user's CSS in `<style id="anora-user-css">`;
   `settings.css` turns the attributes into tokens; `Settings.tsx` is the rail's Settings section; the script in

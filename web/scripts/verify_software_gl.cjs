@@ -10,7 +10,8 @@
 // at a unit level; the line's Browse opens Data; its "Turn hexagons on" saves Settings' "Hexagons: Always on" (kept in
 // the browser's settings), after which the line goes, the Hexagons button is back, the plain fill is back and the
 // hexagons draw, with the old notice that they are slow; Settings' Hexagons back to "Off when the map is drawn in
-// software" leaves the hexagons and brings the line back; the line's hide button hides it for the page; on a phone
+// software" leaves the hexagons and brings the line back; the line's hide button hides it for the page; under ?safe the
+// line shows and its "Turn hexagons on" turns them on for that page (the line gone, the Hexagons button back); on a phone
 // (390 x 844) the line is within the screen, without Browse. On a hardware renderer: no line, the Hexagons button, the plain fill. No
 // console error, no sideways scroll. Exits 1 on any failure.
 const launch = require("./launch.cjs");
@@ -126,6 +127,17 @@ async function waitFor(page, what, fn, arg, ms = 15000) {
       await line(page).getByRole("button", { name: "Hide this line" }).click();
       if (await line(page).count()) fail("the hide button left the line");
       else ok("the line's hide button hides it");
+
+      // Safe mode (?safe) keeps the default, until "Turn hexagons on" is chosen on that page (as the theme).
+      const safePage = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+      await safePage.goto(new URL("?safe", url).href, { waitUntil: "domcontentloaded" });
+      await safePage.waitForSelector(".software-line", { timeout: 60000 }).catch(() => {});
+      const safeBefore = { line: await line(safePage).count(), hex: await hexButton(safePage).count() };
+      if (safeBefore.line) await line(safePage).getByRole("button", { name: "Turn hexagons on" }).click();
+      await safePage.waitForFunction(() => !document.querySelector(".software-line"), null, { timeout: 15000 }).catch(() => {});
+      const safeAfter = { line: await line(safePage).count(), hex: await hexButton(safePage).count() };
+      if (safeBefore.line !== 1 || safeBefore.hex || safeAfter.line || safeAfter.hex !== 1) fail(`safe mode: before ${JSON.stringify(safeBefore)}, after "Turn hexagons on" ${JSON.stringify(safeAfter)}`);
+      else ok("safe mode: the line, and \"Turn hexagons on\" turns them on for the page (the line gone, the Hexagons button back)");
 
       // A phone: the line within the screen, without Browse (the phone's bar has no Data), no sideways scroll.
       const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();

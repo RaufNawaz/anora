@@ -82,13 +82,15 @@ function read(): Settings {
 }
 
 let saved = read();
-/** In safe mode the theme stays the system's until it is changed on that page (the palette's command, or Settings). */
+/** In safe mode the theme stays the system's until it is changed on that page (the palette's command, or Settings);
+ * so do the hexagons stay at the default (the software line's "Turn hexagons on", the palette's, or Settings). */
 let themeTouched = false;
+let hexagonsTouched = false;
 const listeners = new Set<() => void>();
 
 /** What the page shows: the saved settings, or in safe mode the app's own. */
 export function shown(): Settings {
-  return safe ? { ...DEFAULTS, theme: themeTouched ? saved.theme : "system" } : saved;
+  return safe ? { ...DEFAULTS, theme: themeTouched ? saved.theme : "system", hexagons: hexagonsTouched ? saved.hexagons : "auto" } : saved;
 }
 
 /** Call l after each change of the settings (a module's subscription; components use useSettings). */
@@ -109,6 +111,7 @@ export function setSettings(patch: Partial<Settings>) {
   // Read again first: another tab of Anora may have saved since this one read them.
   saved = { ...read(), ...patch };
   if ("theme" in patch) themeTouched = true;
+  if ("hexagons" in patch) hexagonsTouched = true;
   try {
     window.localStorage.setItem(KEY, JSON.stringify({ v: VERSION, ...saved }));
   } catch {

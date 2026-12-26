@@ -121,6 +121,12 @@ async function idle(page) {
     if (net.grants.openfreemap) throw new Error("OpenFreeMap is permitted: the check is of the bundled basemap with no grant");
     ok("OpenFreeMap not permitted (the bundled basemap)");
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    // The hexagons on, as Settings' "Hexagons: Always on" keeps them (PLAN_1_0 0.3): on software WebGL, as here, they
+    // start off, and their requests are this check's too.
+    await context.addInitScript(() => {
+      const o = JSON.parse(localStorage.getItem("anora.settings") || "{}");
+      if (o.hexagons !== "on") localStorage.setItem("anora.settings", JSON.stringify({ v: 1, ...o, hexagons: "on" }));
+    });
     const page = await context.newPage();
     let probing = false;              // the refused fetch below is the policy's test, counted apart
     page.on("request", (r) => {
@@ -149,7 +155,8 @@ async function idle(page) {
       await b.click();
       await idle(page);
     }
-    ok(`every level and the hexagons drawn (${await page.locator(".level-btn").count()} buttons)`);
+    if (!(await page.locator(".level-btn", { hasText: "Hexagons" }).count())) fail(ctx, "no Hexagons button: the hexagons were not drawn");
+    else ok(`every level and the hexagons drawn (${await page.locator(".level-btn").count()} buttons)`);
     for (const id of SECTIONS) await openSection(page, id).catch((e) => fail(ctx, `section ${id}: ${e.message.split("\n")[0]}`));
     ok(`every section of the rail opened (${SECTIONS.join(", ")})`);
     if (violations.length) fail(ctx, `the policy refused the app's own requests: ${JSON.stringify(violations.slice(0, 5))}`);
