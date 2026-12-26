@@ -107,9 +107,11 @@ def test_counts_fire_when_the_variance_is_above_twice_the_mean():
     c = {"n": 40, "mean": 4.0, "var": 8.5, "binary": False, "count": True}
     rows = nc.evaluate(entry(), c, R)
     r = next(r for r in rows if r["rule"] == "counts")
-    assert r["fired"] and r["check"] == "ppml" and r["why"] == "variance 8.50, 2.1 times the mean 4.00"
+    # the table's check, dispersion then negative binomial; on OLS the plate says they need a Poisson test
+    assert r["fired"] and r["check"] == "dispersion" and r["label"] == "Dispersion test, then negative binomial"
+    assert r["why"] == "variance 8.50, 2.1 times the mean 4.00; the dispersion test and negative binomial need a Poisson test"
     p = next(r for r in nc.evaluate(entry(model="poisson"), c, R) if r["rule"] == "counts")
-    assert p["fired"] and p["check"] == "dispersion" and "negative binomial" in p["label"]
+    assert p["fired"] and p["check"] == "dispersion" and p["why"] == "variance 8.50, 2.1 times the mean 4.00"
     assert "counts" not in fired(entry(), {**c, "var": 8.0})            # exactly twice: not above
     assert "counts" not in fired(entry(), {**c, "count": False})        # not a count
     assert "counts" not in fired(entry(), None)
@@ -118,9 +120,20 @@ def test_counts_fire_when_the_variance_is_above_twice_the_mean():
 def test_rerun_fires_without_a_logged_stata_or_r_rerun():
     assert "rerun" in fired(entry(), OUT, [])
     assert "rerun" in fired(entry(), OUT, [{"lang": "python", "version": "3.12", "ok": True, "line": 5}])
-    assert "rerun" not in fired(entry(), OUT, [{"lang": "stata", "version": "19", "ok": False, "line": 5}])
+    # compared and differed: a rerun that finished
+    assert "rerun" not in fired(entry(), OUT, [{"lang": "stata", "version": "19", "ok": False, "worst": 0.2, "line": 5}])
     r = next(r for r in nc.evaluate(entry(), OUT, []) if r["rule"] == "rerun")
     assert r["check"] == "rerun" and r["why"] == "no rerun in Stata or R in the log"
+
+
+def test_a_rerun_that_did_not_finish_leaves_the_rule():
+    """Run for Stata without Stata logs a rerun event (ok false, no version, nothing compared): no rerun happened."""
+    missing = [{"lang": "stata", "version": None, "ok": False, "worst": None, "line": 4}]
+    stopped = [{"lang": "r", "version": "4.5.1", "ok": False, "worst": None, "line": 6}]
+    for reruns in (missing, stopped, missing + stopped):
+        r = next(r for r in nc.evaluate(entry(), OUT, reruns) if r["rule"] == "rerun")
+        assert r["fired"] and r["why"] == "no rerun in Stata or R in the log finished"
+    assert "rerun" not in fired(entry(), OUT, missing + R)
 
 
 def test_next_is_the_first_three_that_fire_in_table_order():
@@ -139,11 +152,18 @@ def test_a_test_that_did_not_run_or_whose_data_changed_has_no_next_check():
 def test_outcome_summary():
     assert nc.outcome_summary([0, 1, 1, 0], True) == {"n": 4, "mean": 0.5, "var": pytest.approx(1 / 3), "binary": True,
                                                       "count": True}
-    s = nc.outcome_summary([0, 3, 9, 1], False)
+    s = nc.outcome_summary([0, 3, 9, 1], True)
     assert s["count"] and not s["binary"] and s["var"] == pytest.approx(np.var([0, 3, 9, 1], ddof=1))
-    assert not nc.outcome_summary([0.5, 3, 9], False)["count"]
+    assert not nc.outcome_summary([0.5, 3, 9], True)["count"]         # a count is whole
     assert not nc.outcome_summary([-1, 3, 9], True)["count"]          # a count is not below 0
     assert nc.outcome_summary([], False) is None
+
+
+def test_whole_numbers_the_codebook_does_not_call_a_count_are_not_one():
+    """An income, a population or one marked count = false: whole and none below 0, yet no count, so no Poisson."""
+    s = nc.outcome_summary([1200, 30000, 5400, 800, 15000], False)
+    assert not s["count"]
+    assert "counts" not in fired(entry(), s, [])
 
 
 def test_no_causal_word():
@@ -186,6 +206,7 @@ def test_the_plate_route(client):
     assert (root / LOG).read_text(encoding="utf-8") == before            # asking logs nothing
     assert p["id"] == i and p["lines"] == len(lines) and json.loads(lines[p["line"] - 1])["id"] == i
     assert p["hash"] == json.loads(lines[p["line"] - 1])["hash"] and p["seal"] is None and p["reruns"] == []
+    assert p["last"] == json.loads(lines[-1])["hash"]                   # the hash to anchor
     assert [r["rule"] for r in p["rules"]] == [r[0] for r in nc.RULES]
     rule = {r["rule"]: r for r in p["rules"]}
     assert rule["few_clusters"]["fired"] and rule["few_clusters"]["why"] == "3 clusters: p in steps of 0.25"
@@ -199,7 +220,7 @@ def test_the_plate_route(client):
     # a logged rerun in R: the rule is gone, and the receipt has it with its line
     append_event(root, {"event": "rerun", "of": i, "lang": "r", "version": "4.5.1", "ok": True, "worst": 1e-9})
     p2 = c.get(f"/api/analyses/{i}/plate").json()
-    assert p2["reruns"] == [{"lang": "r", "version": "4.5.1", "ok": True, "line": len(lines) + 1}]
+    assert p2["reruns"] == [{"lang": "r", "version": "4.5.1", "ok": True, "worst": 1e-9, "line": len(lines) + 1}]
     assert not next(r for r in p2["rules"] if r["rule"] == "rerun")["fired"] and p2["lines"] == len(lines) + 1
     # without its per-unit values the outcome rules cannot be read, and say so
     units_path(root, j).unlink()
@@ -231,3 +252,22 @@ def test_a_blinded_outcome_shows_no_summary(client):
     p = p.json()
     assert p["outcome"] is None and p["outcome_why"] == "welfare is blinded until the plan is sealed"
     assert not any(r["fired"] for r in p["rules"] if r["rule"] in ("binary", "counts"))
+
+
+def test_a_composite_holding_a_blinded_outcome_shows_no_summary(client):
+    """The plate reads the per-unit values GET /units serves, so it withholds them as the Blind middleware does:
+    for every variable the test reads, a composite's parts among them."""
+    root, c = client
+    r = root / "recipes" / "welfare.toml"
+    r.write_text(r.read_text(encoding="utf-8").replace('label = "Night lights"', 'label = "Night lights"\ndirection = "higher is better"'),
+                 encoding="utf-8")
+    i = posted(c, {**sp.spec(), "y": {"key": "composite", "tf": "none"}, "composite": ["welfare", "lights"],
+                   "x": [{"key": "n_shrines", "tf": "none", "sign": "+"}], "c": []})
+    assert c.get(f"/api/analyses/{i}/plate").json()["outcome"] is not None
+    body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+    assert c.put("/api/plan", headers=W, json=body).status_code == 200    # welfare now blinded until the seal
+    assert c.get(f"/api/analyses/{i}/units").status_code == 403
+    p = c.get(f"/api/analyses/{i}/plate")
+    assert p.status_code == 200, p.text
+    p = p.json()
+    assert p["outcome"] is None and p["outcome_why"] == "welfare is blinded until the plan is sealed"

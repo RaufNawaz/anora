@@ -12,9 +12,13 @@ a next check; the page shows it apart, under "New test". Re-running across H3 re
     few_clusters  clustered, fewer than 30 clusters                         wild cluster bootstrap, its resolution (OLS)
     moran         residual Moran's I, p < 0.05                              LM tests for lag and error (OLS)
     binary        the outcome is 0 or 1 in every unit                       logit refit (OLS)
-    counts        a count outcome whose variance is above twice its mean   Poisson refit (OLS); dispersion, then
-                                                                            negative binomial (Poisson)
-    rerun         no rerun in Stata or R in the log                         rerun the generated code in Stata or R
+    counts        a count outcome whose variance is above twice its mean   dispersion test, then negative binomial
+                                                                            (both need a Poisson test: on OLS, said so)
+    rerun         no rerun in Stata or R in the log that finished           rerun the generated code in Stata or R
+
+A count is what the codebook calls one (Variable.is_count: its flag, else the n_ prefix, as flags.py reads it),
+whole and none below 0; a rerun finished when it agreed or was compared and differed (one whose program was not
+found, or that stopped, is logged too, with ok false and nothing compared).
 """
 from __future__ import annotations
 
@@ -38,7 +42,8 @@ RULES = (
     ("few_clusters", f"Clustered, fewer than {CLUSTERS} clusters", "wildboot", "Wild cluster bootstrap"),
     ("moran", f"Residual Moran's I, p < {MORAN_P}", "lm", "LM tests for lag and error"),
     ("binary", "Outcome 0 or 1 in every unit", "logit", "Logit refit"),
-    ("counts", f"Counts with variance above {DISPERSION} times the mean", "ppml", "Poisson refit (PPML)"),
+    ("counts", f"Counts with variance above {DISPERSION} times the mean", "dispersion",
+     "Dispersion test, then negative binomial"),
     ("rerun", "No logged rerun in Stata or R", "rerun", "Rerun in Stata or R"),
 )
 
@@ -56,9 +61,9 @@ def resolution(G: int) -> str:
     return f"{G} clusters: {WILD_B:,} random sign patterns"
 
 
-def outcome_summary(y, count_flag: bool) -> dict | None:
+def outcome_summary(y, is_count: bool) -> dict | None:
     """The fitted outcome's n, mean and variance (n - 1), whether it is 0 or 1 everywhere, and whether it is a count
-    (whole numbers, none below 0, or marked a count in the codebook, none below 0); None for no values."""
+    (is_count, the variable's Variable.is_count(), and its values whole and none below 0); None for no values."""
     ys = [float(v) for v in y if _num(v) is not None]
     if not ys:
         return None
@@ -68,7 +73,7 @@ def outcome_summary(y, count_flag: bool) -> dict | None:
     nonneg = min(ys) >= 0
     whole = all(v == int(v) for v in ys)
     return {"n": n, "mean": mean, "var": var, "binary": all(v in (0.0, 1.0) for v in ys),
-            "count": nonneg and (whole or bool(count_flag))}
+            "count": bool(is_count) and nonneg and whole}
 
 
 def evaluate(e: dict, outcome: dict | None, reruns: list[dict], *, unit_plural: str = "units",
@@ -108,13 +113,20 @@ def evaluate(e: dict, outcome: dict | None, reruns: list[dict], *, unit_plural: 
             var, mean = (_num(outcome.get("var")), _num(outcome.get("mean"))) if outcome else (None, None)
             if outcome and raw_y and outcome["count"] and var is not None and mean and var > DISPERSION * mean:
                 hit, why = True, f"variance {fn(var, 2)}, {var / mean:.1f} times the mean {fn(mean, 2)}"
-                if not ols:
-                    check, label = "dispersion", "Dispersion test, then negative binomial"
-        elif rule == "rerun" and not any(r.get("lang") in ("stata", "r") for r in reruns):
-            hit, why = True, "no rerun in Stata or R in the log"
+                if ols:
+                    why += "; the dispersion test and negative binomial need a Poisson test"
+        elif rule == "rerun" and not any(r.get("lang") in ("stata", "r") and finished(r) for r in reruns):
+            tried = any(r.get("lang") in ("stata", "r") for r in reruns)
+            hit, why = True, "no rerun in Stata or R in the log finished" if tried else "no rerun in Stata or R in the log"
         out.append({"rule": rule, "when": when, "check": check, "label": label, "fired": bool(hit and alive),
                     "why": why})
     return out
+
+
+def finished(r: dict) -> bool:
+    """A logged rerun that ran to the end: it agreed, or it was compared and differed (its worst difference is
+    logged). One whose program was not found, or that stopped, is logged with ok false and no worst."""
+    return r.get("ok") is True or _num(r.get("worst")) is not None
 
 
 def first(rows: list[dict], n: int = 3) -> list[dict]:
@@ -123,9 +135,10 @@ def first(rows: list[dict], n: int = 3) -> list[dict]:
 
 
 def place(project_dir, id_) -> dict | None:
-    """Where test id_ sits in analyses/log.jsonl: {line, lines, hash, seal, reruns}, lines counted from 1 (the
-    header is line 1); seal the plan seal or amendment in force when it was logged ({line, hash, event, ts}, None
-    before any); reruns its rerun events ({lang, version, ok, line}). None when the log has no such test."""
+    """Where test id_ sits in analyses/log.jsonl: {line, lines, hash, last, seal, reruns}, lines counted from 1 (the
+    header is line 1); last the log's last hash, the one to anchor; seal the plan seal or amendment in force when it
+    was logged ({line, hash, event, ts}, None before any); reruns its rerun events ({lang, version, ok, worst,
+    line}). None when the log has no such test."""
     raw = _raw(Path(project_dir) / LOG)
     key = json.dumps(id_)
     seal = got = None
@@ -136,31 +149,36 @@ def place(project_dir, id_) -> dict | None:
         elif o.get("type", "test") == "test" and json.dumps(o.get("id")) == key and got is None:
             got = {"line": i, "hash": o.get("hash"), "seal": seal}
         elif o.get("type") == "event" and o.get("event") == "rerun" and json.dumps(o.get("of")) == key:
-            reruns.append({"lang": o.get("lang"), "version": o.get("version"), "ok": o.get("ok"), "line": i})
+            reruns.append({"lang": o.get("lang"), "version": o.get("version"), "ok": o.get("ok"),
+                           "worst": o.get("worst"), "line": i})
     if got is None:
         return None
-    return {**got, "lines": len(raw), "reruns": reruns}
+    return {**got, "lines": len(raw), "last": raw[-1].get("hash"), "reruns": reruns}
 
 
-def plate(project_dir, ctx, codebook: dict, e: dict, *, stale: bool, blinded: set) -> dict:
+def plate(project_dir, ctx, e: dict, *, stale: bool, blinded: set) -> dict:
     """What the plate shows beyond the log's entry: its place in the log (place()), the outcome's summary from the
-    run's per-unit values (or why there is none), every rule of the table and the Next checks."""
-    at = place(project_dir, e["id"]) or {"line": None, "lines": None, "hash": None, "seal": None, "reruns": []}
+    run's per-unit values (or why there is none), every rule of the table and the Next checks. blinded: the blinded
+    variables the test reads, a composite's parts among them (none of its per-unit values is then summed up)."""
+    at = place(project_dir, e["id"]) or {"line": None, "lines": None, "hash": None, "last": None, "seal": None,
+                                         "reruns": []}
     s = e["spec"]
     ykey = s["y"]["key"]
     outcome, why = None, None
     path = units_path(project_dir, e["id"])
     if e.get("error"):
         why = "the test did not run"
-    elif ykey in blinded:
-        why = f"{ykey} is blinded until the plan is sealed"
+    elif blinded:
+        names = sorted(blinded)
+        why = f"{' and '.join(names)} {'is' if len(names) == 1 else 'are'} blinded until the plan is sealed"
     elif s["y"].get("tf", "none") != "none":
         why = f"the outcome is transformed ({s['y']['tf']}), so it is neither a count nor 0 or 1"
     elif not path.is_file():
         why = "the run's per-unit values are not in analyses/units/ on this computer"
     else:
         y = json.loads(path.read_text(encoding="utf-8")).get("y") or []
-        outcome = outcome_summary(y, bool((codebook.get(ykey) or {}).get("count")))
+        v = ctx.variables.get(ykey)
+        outcome = outcome_summary(y, v is not None and v.is_count())
     rows = evaluate(e, outcome, at["reruns"], unit_plural=ctx.unitn.get(e["unit"], e["unit"]),
                     y_label=ctx.label(ykey), stale=stale)
     return {"id": e["id"], **at, "outcome": outcome, "outcome_why": why, "rules": rows, "next": first(rows),

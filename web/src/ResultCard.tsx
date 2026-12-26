@@ -128,7 +128,11 @@ export default function ResultCard(props: {
       const body = el.closest<HTMLElement>(".sheet-body");
       if (body) body.scrollTo({ top: body.scrollTop + el.getBoundingClientRect().top - body.getBoundingClientRect().top - 8, behavior: "smooth" });
       else el.scrollIntoView({ block: "start", behavior: "smooth" });
-      const b = el.querySelector<HTMLButtonElement>("button:not([disabled])");
+      // Ask only a check not asked yet: its Part is then its run row alone. Once it has answered, the first button may
+      // be the p rule's "Show anyway" (or a retry), which is the reader's to press, never the Next check's.
+      const part = el.querySelector<HTMLElement>(".plate-check-part");
+      const fresh = part?.childElementCount === 1 && part.firstElementChild?.matches(".cj-actions") ? part.firstElementChild : null;
+      const b = (ask ? fresh : el)?.querySelector<HTMLButtonElement>("button:not([disabled])");
       b?.focus({ preventScroll: true });
       if (ask) b?.click();
     });

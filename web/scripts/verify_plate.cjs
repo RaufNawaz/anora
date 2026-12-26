@@ -1,27 +1,32 @@
 // Browser check of the result plate (PLAN_1_0 0.3; Plate.tsx; decisions 2, 3 and 20, Rauf, 26 December 2026), against
 // a running Anora server serving a THROWAWAY COPY of a project: it imports the fixture's datasets (web/scripts/
 // fixture.cjs; VERIFY_FIXTURE, e.g. fixtures/testland.json) and one made-up dataset of its own (plate_values, every unit
-// of the fixture's level, written into the screenshot folder), logs seven tests through the API and runs one in Python
-// and, where Rscript is found, one in R (the log grows). Not part of the build.
+// of the fixture's level, written into the screenshot folder), logs eight tests through the API and runs one in Python,
+// one in Stata where Stata is not found (a rerun that did not finish) and, where Rscript is found, one in R (the log
+// grows). Not part of the build.
 //
 //   VERIFY_FIXTURE=web/scripts/fixtures/testland.json node web/scripts/verify_plate.cjs <server url> <screenshot folder>
 //
 // The tests: A the fixture's values clustered by the coarser level (few clusters; its fit has under 10 residual df,
 // so a check's p is withheld), B a spatially smooth outcome (residual Moran's I), C a count whose variance is well
 // above twice its mean, D a count whose variance is below it, E a 0-or-1 outcome, F an outcome one unit's leaving out
-// turns over, G C's count as a Poisson test. At 1440 x 900, light: on each card, parts A to E (hypothesis, estimate,
+// turns over, G C's count as a Poisson test, H B's outcome clustered (few clusters, residual Moran's I, its LM tests'
+// p withheld). At 1440 x 900, light: on each card, parts A to E (hypothesis, estimate,
 // ladder and BH line, "Read with care", Next checks) lie inside the first 900 px; the Next checks are exactly the first
 // three rules of the fixed table whose condition holds, as this script reads each condition from the logged entry, its
-// per-unit values (GET /api/analyses/{id}/units) and its saved reruns, in table order, and every rule whose condition
-// does not hold is absent; across the seven each rule is shown at least once and absent at least once (the rerun
-// rule's absent case needs a logged Stata or R rerun: a named skip where neither is found; a Python rerun leaves the
-// rule shown); the ladder's first cell is named by the logged SE ("clustered", "robust") and line A says "clustered
+// per-unit values (GET /api/analyses/{id}/units), the codebook's count flag and its saved reruns that finished, in
+// table order, and every rule whose condition does not hold is absent; across the eight each rule is shown at least
+// once and absent at least once (the rerun rule's absent case needs a finished Stata or R rerun: a named skip where
+// neither is found; a Python rerun, or a Stata one whose program is missing, leaves the rule shown); the ladder's
+// first cell is named by the logged SE ("clustered", "robust") and line A says "clustered
 // by <level> (G)"; the BH-adjusted p is the server's; the receipt's head carries the id on .seal and the recorded
 // time, its log line is the server's, and it has the six lines Stated, Plan, Family, Rerun, Anchor, Data and "Not
-// shown"; the new test sits apart under "New test", "a new test: counts in BH", outside the Next checks. On A: the
+// shown", the Rerun line saying each language's latest logged rerun event, the Anchor line "not yet" with the log's
+// last hash and `anora log verify --anchor`; the new test sits apart under "New test", "a new test: counts in BH", outside the Next checks. On A: the
 // wild bootstrap's Next check opens "All checks" and runs it; a check that cannot apply (negative binomial on an OLS
 // test) is disabled with its reason, and "N apply of M" counts the enabled; the p rule withholds the diagnostics' p
-// with "Show anyway", which puts the server's values back. Screenshots of the plate light and dark. No causal word, no
+// with "Show anyway", which puts the server's values back. On H: pressing the Moran Next check twice leaves the LM
+// tests' p withheld (the Next check asks a check once and never presses "Show anyway"). Screenshots of the plate light and dark. No causal word, no
 // console error, no sideways scroll. Exits 1 on any failure.
 const launch = require("./launch.cjs");
 const fs = require("fs");
@@ -131,8 +136,9 @@ async function expected(e, vars) {
     few_clusters: ols && e.spec.se.startsWith("cl_") && e.G !== null && e.G < 30,
     moran: ols && typeof e.moran?.p === "number" && e.moran.p < 0.05,
     binary: ols && raw && y.every((v) => v === 0 || v === 1),
-    counts: raw && Math.min(...y) >= 0 && (y.every((v) => Number.isInteger(v)) || !!countFlag) && variance > 2 * mean,
-    rerun: !e.runs.stata && !e.runs.r,
+    counts: raw && !!countFlag && Math.min(...y) >= 0 && y.every((v) => Number.isInteger(v)) && variance > 2 * mean,
+    // a saved run that finished: one whose program was missing or that stopped carries its error
+    rerun: !["stata", "r"].some((l) => e.runs[l] && !e.runs[l].error),
   };
   return { hold, first: TABLE.filter((k) => hold[k]).slice(0, 3), mean, variance };
 }
@@ -208,6 +214,19 @@ async function card(page, tag, e, vars, extra) {
   else if (!rc.head.includes(`log line ${facts.line} of ${facts.lines}`)) fail(ctx, `the receipt's head "${rc.head}" lacks log line ${facts.line} of ${facts.lines}`);
   else if (!rc.not.startsWith("Not shown:")) fail(ctx, `no "Not shown" line: ${rc.not}`);
   else ok(`receipt: ${rc.head}; ${rc.dts.slice(1).join(", ")}; Not shown`);
+  // the Rerun line says the log's rerun events (the rule's source), the Anchor line is "not yet" with its action
+  const line = (dt) => page.locator("[data-host=cj] .plate-receipt dl > div", { has: page.locator(`dt:text-is("${dt}")`) }).locator("dd").innerText().then((t) => t.replace(/\s+/g, " "));
+  const rerunLine = await line("Rerun");
+  const said = [["stata", "Stata"], ["r", "R"], ["python", "Python"]].map(([l, name]) => {
+    const r = facts.reruns.filter((x) => x.lang === l).at(-1);
+    const prog = [name, r?.version].filter(Boolean).join(" ");
+    return !r ? `${name} not rerun` : typeof r.worst !== "number" ? `${prog} ${r.ok ? "agrees" : "did not finish"} (line ${r.line})`
+      : `${prog} ${r.ok ? "agrees" : "differs"}, largest relative difference ${r.worst.toExponential(0)} (line ${r.line})`;
+  });
+  if (!e.error && !e.stale && said.some((w) => !rerunLine.includes(w))) fail(ctx, `the Rerun line "${rerunLine}" does not say the log's reruns: ${JSON.stringify(said)}`);
+  else if (!e.error && !e.stale) ok(`Rerun: "${rerunLine}"`);
+  const anchor = await line("Anchor");
+  if (!anchor.startsWith("not yet anchored") || !anchor.includes(facts.last) || !anchor.includes("anora log verify --anchor")) fail(ctx, `the Anchor line "${anchor}"`);
   // the new test, apart
   const nt = await page.evaluate(() => {
     const n = document.querySelector("[data-host=cj] .plate-new");
@@ -239,9 +258,12 @@ async function card(page, tag, e, vars, extra) {
   T.E = await logTest(spec("E", "plate_binary", "plate_x"));
   T.F = await logTest(spec("F", "plate_flip", "plate_xf"));
   T.G = await logTest(spec("G", "n_plate", "plate_x", { model: "poisson", se: "robust" }));
-  // a Python rerun of D leaves the rule shown; an R rerun of B, where Rscript is found, takes it away
+  T.H = await logTest(spec("H", "plate_smooth", "plate_x", { se: cl }));
+  // a Python rerun of D leaves the rule shown; so does a Stata rerun of E where Stata is missing (logged, not
+  // finished); an R rerun of B, where Rscript is found, takes it away
   await job((await api("POST", `/api/analyses/${T.D.id}/run/python`)).job, "the Python rerun");
   const tools = await api("GET", "/api/tools");
+  if (!tools.stata?.found) await job((await api("POST", `/api/analyses/${T.E.id}/run/stata`)).job, "the Stata rerun");
   if (tools.r.found && !tools.r.missing?.length) await job((await api("POST", `/api/analyses/${T.B.id}/run/r`)).job, "the R rerun");
   else skips.push("the rerun rule's absent case: no Rscript (with sandwich and lmtest) here, so no Stata or R rerun can be logged");
   const entries = (await api("GET", "/api/analyses")).entries;
@@ -299,6 +321,22 @@ async function card(page, tag, e, vars, extra) {
       else ok(`Show anyway: Breusch–Pagan p — then ${after}, as the server computed it`);
     });
     for (const k of ["B", "C", "D", "E", "F", "G"]) await card(page, k, T[k], vars);
+    await card(page, "H", T.H, vars, async (ctx) => {
+      // the Moran Next check twice: the LM tests are asked once, and their withheld p stays withheld
+      const nc = page.locator("[data-host=cj] .plate-nc[data-rule=moran]");
+      if (!(await nc.count())) return fail(ctx, "no Moran Next check to press twice");
+      const lm = page.locator("[data-host=cj] [data-check=lm]");
+      const first = async () => lm.locator("table.cj-table tbody tr").first().locator("td").last().innerText().catch(() => "?");
+      await nc.click();
+      await lm.locator(".p-rule.is-withheld").waitFor({ timeout: 60000 }).catch(() => {});
+      const once = await first();
+      await nc.click();
+      await page.waitForTimeout(800);
+      const twice = await first();
+      const shownAnyway = await lm.locator(".p-rule:not(.is-withheld)").count();
+      if (once !== "—" || twice !== "—" || shownAnyway) fail(ctx, `the LM tests' p after one press "${once}", after two "${twice}"${shownAnyway ? ", shown anyway" : ""}`);
+      else ok("the Moran Next check pressed twice: the LM tests' p still withheld");
+    });
     console.log("");
     for (const k of TABLE) {
       if (!seen[k].shown) fail("coverage", `the rule ${k} was never shown`);

@@ -19,13 +19,15 @@ import "./plate.css";
 export interface NextRule { rule: string; when: string; check: string; label: string; fired: boolean; why: string | null }
 /** GET /api/analyses/{id}/plate: where the test sits in the log, its rerun events, and its Next checks. */
 export interface PlateFacts {
-  id: TestId; line: number | null; lines: number | null; hash: string | null; stale: boolean;
+  id: TestId; line: number | null; lines: number | null; hash: string | null; last: string | null; stale: boolean;
   seal: { line: number; hash: string; event: string; ts: string } | null;
-  reruns: { lang: string; version: string | null; ok: boolean; line: number }[];
+  reruns: Rerun[];
   outcome: { n: number; mean: number; var: number | null; binary: boolean; count: boolean } | null;
   outcome_why: string | null; rules: NextRule[]; next: NextRule[];
 }
 
+/** A rerun event of the test in the log (jobs.run_local logs one per run, finished or not). */
+export interface Rerun { lang: string; version: string | null; ok: boolean; worst: number | null; line: number }
 const LANG_NAMES: [string, string][] = [["stata", "Stata"], ["r", "R"], ["python", "Python"]];
 const short = (h: string | null | undefined, n = 8) => (h ? h.slice(0, n) : "—");
 const signWord = (s: string | undefined) => (s === "+" ? "+ (positive)" : s === "-" ? "− (negative)" : "none (exploratory)");
@@ -164,9 +166,10 @@ export function Plate(props: {
               : `one of ${plural(props.m, "distinct hypothesis", "distinct hypotheses")}; BH-adjusted p ${xs.map(({ j }) => fp(e.bh?.[j])).join(", ")}`}
             {` · ${plural(tried, "test")} tried, ${count(hidden)} hidden, ${count(noP)} without a\u00a0p`}</dd></div>
           <div><dt>Rerun</dt><dd>{e.error ? "nothing to rerun" : e.stale ? "the data changed since the run, so its code would differ"
-            : <>{LANG_NAMES.map(([lang, name]) => runText(e, lang, name)).join(" · ")}{" "}
+            : <>{f ? LANG_NAMES.map(([lang, name]) => rerunText(f.reruns, lang, name)).join(" · ") : "reading the log…"}{" "}
               <button type="button" className="link" onClick={props.onRuns}>Run</button></>}</dd></div>
-          <div><dt>Anchor</dt><dd>not anchored: this version of Anora cannot record the log in a commit</dd></div>
+          <div><dt>Anchor</dt><dd>not yet anchored: record the log&rsquo;s last hash{f?.last ? <> <code>{f.last}</code></> : null} outside
+            this machine (a commit, an e-mail, a registry), then check it with <code>anora log verify --anchor HASH</code></dd></div>
           <div><dt>Data</dt><dd>data id <code className="seal-soft">{short(e.dataId, 8)}</code>; {e.stale ? "changed since the run" : "as at the run"}
             {dataKeys(e, v, datasets)}</dd></div>
         </dl>
@@ -177,12 +180,14 @@ export function Plate(props: {
   );
 }
 
-/** A language's rerun, as its saved run says it (analyses/runs/<id>_<lang>.json), else "not run here". */
-function runText(e: Entry, lang: string, name: string): string {
-  const r = e.runs[lang as keyof Entry["runs"]];
-  if (!r) return `${name} not run here`;
-  const prog = typeof r.program === "object" && r.program ? [r.program.name, r.program.version].filter(Boolean).join(" ") : name;
-  return r.error ? `${prog} did not finish` : r.ok ? `${prog} agrees to ${r.tolerance.toExponential(0)}` : `${prog} differs`;
+/** A language's latest rerun as the log chains it (the same events the Next checks' rerun rule reads): agreed or
+ * differed, with its largest relative difference, or did not finish (nothing compared); else none in the log. */
+function rerunText(reruns: Rerun[], lang: string, name: string): string {
+  const r = reruns.filter((x) => x.lang === lang).at(-1);
+  if (!r) return `${name} not rerun`;
+  const prog = [name, r.version].filter(Boolean).join(" ");
+  if (typeof r.worst !== "number") return r.ok ? `${prog} agrees (line ${r.line})` : `${prog} did not finish (line ${r.line})`;
+  return `${prog} ${r.ok ? "agrees" : "differs"}, largest relative difference ${r.worst.toExponential(0)} (line ${r.line})`;
 }
 
 /** The keys behind the test's variables, as the datasets' match tables hold them now. */
