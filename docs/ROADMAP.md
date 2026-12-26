@@ -134,8 +134,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - Initials in new ids (decision 4): `src/anora/userconf.py` keeps them in user.json in the settings folder;
   `anora.author.prefix` picks a new id's prefix (`analysis/log.py` `_next_id`); `anora config initials`,
   `server/user_routes.py` (GET/PUT /api/user), `web/src/Initials.tsx` (Settings, and the form's prompt) write them.
-  `web/scripts/verify_initials.cjs` checks the prompt on the sample; A9's named check (`verify_conjecture.cjs` with
-  the prompt) is still owed: it waits on F5, so A9 stays open.
+  `web/scripts/verify_initials.cjs` checks the prompt on the sample (`anora demo`); A9's named check,
+  `verify_conjecture.cjs` with the prompt (VERIFY_INITIALS), passes on Testland now that F5 is done: both run in
+  `tools/ci/browser_checks.sh`, each with a throwaway settings folder (PLAN_1_0 LEFT-5).
 - The wheel (door A): `hatch_build.py` puts the built `web/dist` into a release wheel as `anora/web` (an editable
   install goes without it); `src/anora/server/app.py` serves `anora/web` first (`PACKAGE_WEB_DIST`), then a checkout's
   `web/dist`; `tools/check_wheel.sh` (run by `.github/workflows/wheel.yml`) builds the wheel, installs it with the
