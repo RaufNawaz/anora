@@ -10,6 +10,7 @@ import { MapDrop } from "./DropZone";
 import { ExportSheet } from "./Export";
 import { AiPanel } from "./Ai";
 import { over, type VectorLevel } from "./figure";
+import ChainBadge from "./ChainBadge";
 import { FigureSheet, type FigureSource } from "./FigureSheet";
 import { defaultKey, multiFigureKey, multiHover, MultiLegend, MultiValue, singleFigureKey, useMulti, type FigureKey } from "./Maps";
 import { CLASS_TEXT, ResidualLegend, residualChoropleth, type ResidualMap } from "./ResultExtras";
@@ -1391,6 +1392,7 @@ export default function App() {
     map: mapHandle,
     boundaries: boundaryCredit(project, provider),
     name: `anora-${(project.country || "map").toLowerCase()}`,
+    logId: () => (!kinds && residual && residualMap ? String(residual.id) : null),
     figureKey: (): FigureKey | null => {
       const colour = (v: string) => cssVar(v);
       if (kinds) return kindsFigureKey(kinds, colour);
@@ -1603,6 +1605,7 @@ export default function App() {
               </span>
             ) : <span>{summary.worst === null ? (checksError ? "Checks unavailable" : "Checks: running") : summary.text}</span>}
           </button>
+          <ChainBadge rev={nTests} announce={announce} />
           <div className="map-tools" role="group" aria-label="This map">
             <button type="button" className="btn map-tool" onClick={() => void copyLink()} aria-live="polite"
               title="Copy a link that reopens this map">

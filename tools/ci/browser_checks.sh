@@ -10,10 +10,11 @@
 # naming every script that failed (or whose server did not start), else 0.
 #
 # How each copy is prepared, from the scripts' headers:
-#   bare (nothing imported): the ten that import their own datasets: verify_care, verify_conjecture (with a
+#   bare (nothing imported): the eleven that import their own datasets: verify_care, verify_conjecture (with a
 #     throwaway settings folder, so it meets the initials prompt and answers VERIFY_INITIALS, default zq), verify_data,
-#     verify_extras, verify_maps, verify_paper_lines_crosswalk, verify_plan, verify_plate, verify_p_rule (the
-#     fixture's few units) and verify_parent_map (the fixture's parents file);
+#     verify_extras, verify_maps, verify_paper (whose copy is also a git repository with one commit and its own
+#     committer, for "Commit and record"), verify_paper_lines_crosswalk, verify_plan, verify_plate, verify_p_rule
+#     (the fixture's few units) and verify_parent_map (the fixture's parents file);
 #   the fixture's datasets imported first (`node web/scripts/fixture.cjs <url>`): verify.cjs and verify_a11y (so the
 #     toolbar's Data picker and the datasets' pages are on what they measure and scan; axe_baseline.json was recorded
 #     on a project with datasets), verify_explore, verify_rounds, verify_review (whose copy is also a git
@@ -34,7 +35,7 @@ set -u
 
 CHECKS="verify.cjs verify_a11y.cjs verify_hosts.cjs verify_workbench.cjs verify_explore.cjs verify_review.cjs
 verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify_maps.cjs
-verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
+verify_paper.cjs verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
 verify_parent_map.cjs verify_remove.cjs verify_initials.cjs"
 
 if [ $# -lt 2 ]; then
@@ -103,6 +104,9 @@ for s in $SCRIPTS; do
     verify_review.cjs)
       git -C "$copy" init -q && git -C "$copy" add -A &&
         git -C "$copy" -c user.name=ci -c user.email=ci@invalid commit -qm "the CI project" ;;
+    verify_paper.cjs)
+      git -C "$copy" init -q && git -C "$copy" config user.name ci && git -C "$copy" config user.email ci@invalid &&
+        git -C "$copy" add -A && git -C "$copy" commit -qm "the CI project" ;;
     verify_workbench.cjs)
       mkdir -p "$dir/settings"
       "$PYTHON" tools/ci/fake_ai.py "$AUX_PORT" > "$dir/fake_ai.log" 2>&1 &

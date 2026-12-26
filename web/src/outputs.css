@@ -163,3 +163,57 @@
 .ex-lisa-counts .swatch { width: 12px; height: 12px; border-radius: 2px; flex: none; }
 .ex-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .ex-actions .btn { display: inline-flex; gap: 6px; align-items: center; }
+
+/* --- the table composer (Composer.tsx) and one Export, one Copy per output ---------------------- */
+.composer { margin-top: 8px; }
+.composer-rows { margin: 6px 0 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius); }
+.composer-row { display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
+.composer-row + .composer-row { border-top: 1px solid var(--border); }
+.composer-label {
+  flex: 1 1 auto; min-width: 0; min-height: var(--control-h); padding: 0.25em 8px; border: 1px solid var(--border-control);
+  border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-sm);
+}
+.composer-label::placeholder { color: var(--text-muted); }
+.composer-move { flex: none; padding-inline: 6px; }
+.composer-shown { flex: none; display: flex; align-items: center; gap: 4px; font-size: var(--fs-xs); white-space: nowrap; }
+.composer-shown input { margin: 0; accent-color: var(--accent); }
+.paper-export { position: relative; display: inline-block; }
+.paper-export > summary { list-style: none; cursor: pointer; }
+.paper-export > summary::-webkit-details-marker { display: none; }
+.paper-export-menu {
+  position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 14em; margin: 0; padding: 4px; list-style: none;
+  border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow);
+}
+.paper-export-menu a { display: block; padding: 4px 8px; border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.paper-export-menu a:hover, .paper-export-menu a:focus-visible { background: var(--surface-hover); }
+.paper-more { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.paper-more > summary { cursor: pointer; }
+.paper-more ul { margin: 6px 0 0; padding-left: 1.2em; }
+.composer code { white-space: nowrap; }
+
+/* --- the chain badge in the header's .actions (ChainBadge.tsx) ---------------------------------- */
+.chain-badge { position: relative; flex: none; }
+.chain-summary { list-style: none; gap: 6px; white-space: nowrap; }
+.chain-summary::-webkit-details-marker { display: none; }
+.chain-anchored { border-color: var(--seal-text); }
+.chain-panel {
+  position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: 360px; padding: 12px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow);
+  color: var(--text); font-size: var(--fs-sm); white-space: normal;
+}
+.chain-panel p { margin: 0 0 8px; }
+.chain-hash { overflow-wrap: anywhere; font-size: var(--fs-xs); }
+.chain-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chain-mail { text-decoration: none; }
+.chain-said { margin: 8px 0 0; }
+.chain-refused { color: var(--text); font-weight: 550; }
+/* Below 1600 px the badge keeps its icon and the line count, its words in its name and the panel. */
+@media (max-width: 1599px) {
+  .chain-text { font-size: var(--fs-xs); }
+}
+@media (max-width: 1279px) {
+  .chain-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .chain-summary { width: var(--control-h); padding: 0; justify-content: center; }
+}
+/* A phone is a reader (decision 12): the badge is on a larger screen. */
+@media (max-width: 719px) { .chain-badge { display: none; } }

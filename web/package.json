@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "check:classes": "node scripts/classes.check.ts",
     "check:sheet": "node scripts/sheet.check.ts",
+    "check:order": "node scripts/order.check.ts",
     "preview": "vite preview"
   },
   "dependencies": {

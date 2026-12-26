@@ -85,6 +85,21 @@ licences for replication; bundling boundary files whose licence forbids redistri
   standard font, so a PDF needs no embedded face) and in the methods paragraph (previewed as its Markdown or TeX
   source); the 32 px headline number (no view shows one yet); the log's hash sealed once anchored; `.tag-accent`'s
   status tags still in the blue.
+- The table composer (PLAN_1_0 0.4): `src/anora/paper/labels.py` reads and writes each project's `paper/labels.toml`
+  (row labels, term order, control and constant rows left out; read by `paper/tables.py` only), served by
+  `GET`/`PUT /api/paper/labels` in `server/paper_routes.py`; `web/src/Composer.tsx` (with `paperApi.ts`) is its view
+  in `Paper.tsx`, where each output has one Export menu and one Copy and the outputs the ticked tests do not allow
+  are listed under "Not offered"; figures name the log in their metadata (`figure.ts`'s `withText`, SVG `<metadata>`,
+  PDF Subject; `coefplot.py`'s `<metadata>`), and `FigureSheet.tsx` previews a figure at its true size;
+  `web/scripts/verify_paper.cjs` checks them in `tools/ci/browser_checks.sh`. pdflatex compiles the composed table
+  in CI (`test_the_composed_table_compiles`); the row's check stays open until a composed table goes into Overleaf
+  by hand. `web/src/order.ts` merges a table's row order into the project-wide one (`npm run check:order`).
+- The paper anchors its log (PLAN_1_0 0.4): `src/anora/analysis/anchor.py` ("Commit and record": a git commit of
+  `analyses/log.jsonl` alone, refused in one sentence outside git; the mailto: link; each an appended `anchored`
+  event, which `nextchecks.place` gives the plate's Anchor line), served by `GET`/`POST /api/paper/anchor` in
+  `server/paper_routes.py`; `web/src/ChainBadge.tsx` is the chain badge in the header's `.actions`; the methods
+  paragraph's last sentence (`paper/methods.py`'s `anchor_sentence`) and numbers.tex's `\anoraLogHash`,
+  `\anoraLogLines` and `\anoraVersion` (`paper/numbers.py`'s `log_macros`) name the log; `CITATION.cff` cites Anora.
 - `uv.lock`: every Python package's version, for macOS, Windows and Linux (`uv sync --locked` installs it; after a
   change to `pyproject.toml`, `uv lock` and commit both; docs/SETUP.md step 2).
 - CI: `.github/workflows/ci.yml` (python, web and browser jobs; docs/PLAN_1_0.md "Quality gates");

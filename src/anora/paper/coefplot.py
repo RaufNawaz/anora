@@ -1,12 +1,14 @@
 """A coefficient plot of chosen tests: each explanatory variable's estimate with its 95% confidence interval
 under the test's own standard errors, one row per test and variable, as an SVG figure or the same numbers as
 CSV. Every number is the logged one. Rows from different outcomes or models are on different scales (a
-Poisson coefficient is a log rate ratio); the figure's note says so rather than rescaling anything.
+Poisson coefficient is a log rate ratio); the figure's note says so rather than rescaling anything. The SVG is drawn
+at its true size (1 px = 1/96 in) and its <metadata> names each test's log id and log line SHA-256.
 """
 from __future__ import annotations
 
 import csv
 import io
+import json
 import math
 from xml.sax.saxutils import escape
 
@@ -49,8 +51,9 @@ def _ticks(lo: float, hi: float, n: int = 6) -> list[float]:
     return out
 
 
-def to_svg(R: list[dict]) -> str:
-    """The rows as an SVG figure: a dot per estimate, a line per interval, a reference line at 0."""
+def to_svg(R: list[dict], meta: str | None = None) -> str:
+    """The rows as an SVG figure: a dot per estimate, a line per interval, a reference line at 0; meta, when given,
+    as its <metadata> (the tests' log ids and hashes)."""
     # 0 is always in range so the reference line is drawn.
     vals = [v for r in R for v in (r["b"], r["lo"], r["hi"]) if _ok(v)] + [0.0]
     lo, hi = min(vals), max(vals)
@@ -64,6 +67,7 @@ def to_svg(R: list[dict]) -> str:
     L = [(f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{H}" viewBox="0 0 {WIDTH} {H}" '
           'font-family="Helvetica, Arial, sans-serif" font-size="12">'),
          "<title>Coefficients with 95% confidence intervals, each test's own standard errors</title>",
+         *([f'<metadata id="anora-log">{escape(meta)}</metadata>'] if meta else []),
          '<rect width="100%" height="100%" fill="#ffffff"/>']
     for t in _ticks(lo, hi):
         x = sx(t)
@@ -97,4 +101,9 @@ def to_csv(R: list[dict]) -> str:
 def render(pp: c.Paper, ids, fmt: str) -> str:
     """The plot of tests `ids` as "svg", else CSV."""
     R = rows(pp, ids)
-    return to_svg(R) if fmt == "svg" else to_csv(R)
+    if fmt != "svg":
+        return to_csv(R)
+    tests = dict.fromkeys(r["test"] for r in R)
+    hashes = {str(e["id"]): pp.hashes.get(json.dumps(e["id"])) for e in c.chosen(pp, ids)}
+    return to_svg(R, "Anora analysis log (analyses/log.jsonl): " + "; ".join(
+        f"test {t}, log line SHA-256 {hashes.get(t) or c.NR}" for t in tests))

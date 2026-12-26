@@ -173,8 +173,8 @@ def test_the_latex_compiles(project, pp, tmp_path):
             "methods": methods.render(pp, "tex", standalone=True)}
     (tmp_path / "numbers.tex").write_text(numbers.render(pp, "tex"), encoding="utf-8", newline="\n")
     first = numbers.rows(pp)[0]["macro"]
-    docs["numbers"] = ("\\documentclass{article}\n\\input{numbers.tex}\n\\begin{document}\nn is \\" + first
-                       + ".\n\\end{document}\n")
+    docs["uses_numbers"] = ("\\documentclass{article}\n\\input{numbers.tex}\n\\begin{document}\nn is \\" + first
+                            + ".\n\\end{document}\n")
     for name, text in docs.items():
         (tmp_path / f"{name}.tex").write_text(text, encoding="utf-8", newline="\n")
         r = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", f"{name}.tex"], check=False,

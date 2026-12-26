@@ -227,7 +227,15 @@ async function runOne(browser, size, theme, n) {
     else ok("stars off, and said so");
 
     const part = (what) => page.locator(`[data-host=cj] .paper-${what}`);
-    await act(part("table").locator(".paper-preview", { hasText: "LaTeX" }));
+    // One Export per output, a menu of its formats (PLAN_1_0 0.4): open it, then take the format.
+    const exportAs = async (what, f) => {
+      const menu = part(what).locator("details.paper-export");
+      if (!(await menu.evaluate((d) => d.open))) await act(menu.locator("summary"));
+      await act(part(what).locator(`.paper-download[data-format=${f}]`));
+    };
+    // The table's LaTeX preview opens with it (the composer's live preview); press it only when it is closed.
+    const texButton = part("table").locator(".paper-preview", { hasText: "LaTeX" });
+    if ((await texButton.getAttribute("aria-pressed")) !== "true") await act(texButton);
     await part("table").locator("pre").waitFor({ timeout: 30000 });
     const tex = await part("table").locator("pre").innerText();
     if (!tex.includes("\\toprule")) fail(ctx, `table LaTeX preview: ${tex.slice(0, 200)}`);
@@ -238,7 +246,7 @@ async function runOne(browser, size, theme, n) {
     if (!md.includes(shown)) fail(ctx, `table Markdown preview lacks #${shown}: ${md.slice(0, 300)}`);
     else ok("table previewed as Markdown, rendered as a table, with the test id");
     const files = {};
-    for (const f of ["tex", "md", "docx"]) files[f] = await download(page, () => act(part("table").locator(`.paper-download[data-format=${f}]`)));
+    for (const f of ["tex", "md", "docx"]) files[f] = await download(page, () => exportAs("table", f));
     const docx = files.docx.bytes;
     if (docx.subarray(0, 2).toString() !== "PK" || !docx.includes(Buffer.from("word/document.xml"))) fail(ctx, `${files.docx.name} is not a Word file`);
     else if (!files.tex.bytes.toString("utf8").includes("\\toprule")) fail(ctx, `${files.tex.name} has no \\toprule`);
@@ -250,7 +258,7 @@ async function runOne(browser, size, theme, n) {
     const app = await part("appendix").locator(".md").innerText();
     if (!/We ran \d+ tests? of \d+ distinct/.test(app) || !app.includes(hidden)) fail(ctx, `appendix: ${app.slice(0, 300)}`);
     else ok("appendix: the disclosure sentence, the hidden test listed");
-    const appx = await download(page, () => act(part("appendix").locator(".paper-download[data-format=docx]")));
+    const appx = await download(page, () => exportAs("appendix", "docx"));
     if (appx.bytes.subarray(0, 2).toString() !== "PK") fail(ctx, "the appendix .docx is not a zip");
 
     await act(part("methods").locator(".paper-preview", { hasText: "Markdown" }));
@@ -261,7 +269,7 @@ async function runOne(browser, size, theme, n) {
     else ok(`methods: the boundary source, and where each of ${sources.length} sentences comes from`);
     if (!(await part("methods").locator(".paper-copy").count())) fail(ctx, "no copy button for the methods");
     for (const f of ["tex", "csv"]) {
-      const d = await download(page, () => act(part("numbers").locator(`.paper-download[data-format=${f}]`)));
+      const d = await download(page, () => exportAs("numbers", f));
       if (!d.bytes.length || (f === "csv" && !d.bytes.toString("utf8").startsWith("macro,test"))) fail(ctx, `${d.name}: ${d.bytes.toString("utf8").slice(0, 100)}`);
       else ok(`${d.name} downloaded (${d.bytes.length} bytes)`);
     }

@@ -11,6 +11,7 @@ Format v2 (3 December 2026) is a hash chain, appended to and never rewritten:
     {"format":"anora-log","v":2,"created":...,"by":...,"prev":"000…0","hash":...}     the header
     {"type":"test","id":"rauf-1","by":"rauf","dataId":<14 hex>,"dataIdFull":<64 hex>,...,"prev":...,"hash":...}
     {"type":"event","event":"hide","of":"rauf-1","hidden":true,"ts":...,"by":...,"prev":...,"hash":...}
+    {"type":"event","event":"anchored","anchor":<hash>,"lines":15,"how":"git","commit":...,...}  anora.analysis.anchor
 
 Each line is canonical JSON (sorted keys, compact) with its SHA-256 appended last as "hash"; "prev" is
 the previous line's hash (anora.analysis.verify_log checks the chain). A new test's id is

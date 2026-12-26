@@ -309,8 +309,9 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const f2 = (v: number) => String(Math.round(v * 100) / 100);
 const ringsD = (rings: [number, number][][]) => rings.map((r) => `M${r.map(([x, y]) => `${f2(x)} ${f2(y)}`).join("L")}Z`).join("");
 
-/** The primitives as an SVG document, `wIn` inches wide at print, laid out in a W x H viewBox. */
-export function toSvg(prims: Prim[], W: number, H: number, wIn: number, title: string): string {
+/** The primitives as an SVG document, `wIn` inches wide at print, laid out in a W x H viewBox; `meta` (the log's
+ * place) as its metadata. */
+export function toSvg(prims: Prim[], W: number, H: number, wIn: number, title: string, meta?: string): string {
   const out: string[] = [];
   let clips = 0;
   for (const p of prims) {
@@ -332,7 +333,7 @@ export function toSvg(prims: Prim[], W: number, H: number, wIn: number, title: s
     }
     if (p.stroke) out.push(`<path d="${d}" fill="none" stroke="${p.stroke}" stroke-width="${p.sw ?? 1}" stroke-linejoin="round"/>`);
   }
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${f2(wIn)}in" height="${f2((wIn * H) / W)}in" viewBox="0 0 ${W} ${H}" font-family="${FONT}">\n<title>${esc(title)}</title>\n${out.join("\n")}\n</svg>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${f2(wIn)}in" height="${f2((wIn * H) / W)}in" viewBox="0 0 ${W} ${H}" font-family="${FONT}">\n<title>${esc(title)}</title>\n${meta ? `<metadata id="anora-log">${esc(meta)}</metadata>\n` : ""}${out.join("\n")}\n</svg>\n`;
 }
 
 /** Windows-1252 bytes for the standard fonts' WinAnsiEncoding; a character outside it becomes "?". */
@@ -349,8 +350,9 @@ function pdfString(s: string): string {
 
 const pdfRgb = (hex: string, op: string) => `${rgbOf(hex).map((v) => f2(v / 255)).join(" ")} ${op}`;
 
-/** One page, W x H CSS pixels at 0.75 pt each, flipped so y runs down as in the other writers. */
-export function toPdf(prims: Prim[], W: number, H: number, title: string): Uint8Array {
+/** One page, W x H CSS pixels at 0.75 pt each, flipped so y runs down as in the other writers; `meta` (the log's
+ * place) as the document information's Subject. */
+export function toPdf(prims: Prim[], W: number, H: number, title: string, meta?: string): Uint8Array {
   const c: string[] = [`0.75 0 0 -0.75 0 ${f2(H * 0.75)} cm`, "1 J 1 j"];
   const path = (p: Prim) => {
     if (p.k === "rect") c.push(`${f2(p.x)} ${f2(p.y)} ${f2(p.w)} ${f2(p.h)} re`);
@@ -384,7 +386,7 @@ export function toPdf(prims: Prim[], W: number, H: number, title: string): Uint8
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-    `<< /Title ${pdfString(title)} /Producer (Anora) >>`,
+    `<< /Title ${pdfString(title)}${meta ? ` /Subject ${pdfString(meta)}` : ""} /Producer (Anora) >>`,
   ];
   let pdf = "%PDF-1.4\n%âãÏÓ\n";
   const at: number[] = [];
@@ -421,6 +423,24 @@ export function withDpi(png: Uint8Array, dpi: number): Uint8Array {
   v.setUint32(12, ppm);
   chunk[16] = 1;
   v.setUint32(17, crc32(chunk.subarray(4, 17)));
+  const head = 8 + 25;
+  const out = new Uint8Array(png.length + chunk.length);
+  out.set(png.subarray(0, head));
+  out.set(chunk, head);
+  out.set(png.subarray(head), head + chunk.length);
+  return out;
+}
+
+/** The PNG with a tEXt chunk (keyword, Latin-1 text) after its header, as `withDpi` adds pHYs: the log's place in
+ * the file's metadata. A character outside Latin-1 becomes "?". */
+export function withText(png: Uint8Array, keyword: string, text: string): Uint8Array {
+  const body = Uint8Array.from(`${keyword}\0${text}`, (ch) => (ch.charCodeAt(0) > 0xff ? 0x3f : ch.charCodeAt(0)));
+  const chunk = new Uint8Array(12 + body.length);
+  const v = new DataView(chunk.buffer);
+  v.setUint32(0, body.length);
+  chunk.set([0x74, 0x45, 0x58, 0x74], 4);
+  chunk.set(body, 8);
+  v.setUint32(8 + body.length, crc32(chunk.subarray(4, 8 + body.length)));
   const head = 8 + 25;
   const out = new Uint8Array(png.length + chunk.length);
   out.set(png.subarray(0, head));
