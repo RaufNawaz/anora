@@ -197,14 +197,37 @@ def _sealed(objs: list[dict], prev: str) -> str:
     return "".join(out)
 
 
+def build() -> dict:
+    """This build of Anora: {"version", "commit", "lock"}; commit and lock (the first 12 hex of uv.lock's SHA-256)
+    come from anora/_build.py, which the release job writes, and are None from a checkout."""
+    from anora import __version__
+    try:
+        from anora import _build  # type: ignore[attr-defined]
+    except ImportError:
+        _build = None
+    return {"version": __version__, "commit": getattr(_build, "COMMIT", None), "lock": getattr(_build, "LOCK", None)}
+
+
+def _opened_by(raw: list[dict], project_dir) -> list[dict]:
+    """[an "opened-by" event] when the log's last one names another build than this (or there is none), else []:
+    the first line a build appends says which build wrote from there on (PLAN_1_0 A12). Opening, reading or
+    verifying a project writes nothing."""
+    me = build()
+    last = next((o for o in reversed(raw) if o.get("type") == "event" and o.get("event") == "opened-by"), None)
+    if last is not None and all(last.get(k) == v for k, v in me.items()):
+        return []
+    return [{"type": "event", "event": "opened-by", **me, "ts": _now(), "by": author(project_dir)}]
+
+
 def _append_lines(project_dir, objs: list[dict]) -> Path:
-    """Chain objs onto the end of the log (a v2 log, or none yet: then the header first). The caller
-    holds writing(project_dir)."""
+    """Chain objs onto the end of the log (a v2 log, or none yet: then the header first), after an "opened-by"
+    event when this build has not written to it before. The caller holds writing(project_dir)."""
     path = Path(project_dir) / LOG
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = _raw(path)
     if raw and not _is_v2(raw):
         raise ValueError(f"{path} is a v1 log; upgrade it first")
+    objs = [*_opened_by(raw, project_dir), *objs]
     if not raw:
         objs = [_header(project_dir), *objs]
     prev = str(raw[-1].get("hash") or "") if raw else ZERO
