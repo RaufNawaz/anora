@@ -12,6 +12,7 @@ A failed run raises RunError carrying the end of the program's output.
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -208,6 +209,17 @@ def r_missing(rscript: str, packages: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(x.strip() for x in p.stdout.splitlines() if x.strip())
 
 
+def r_refusal(missing) -> str:
+    """The refusal when R lacks packages the code loads (PLAN_1_0 A13): what is missing, that Anora installs nothing,
+    and the line that installs them, for the person to run in R."""
+    names = list(missing)
+    them = "them" if len(names) > 1 else "it"
+    quoted = [json.dumps(p) for p in names]
+    call = f"c({', '.join(quoted)})" if len(quoted) > 1 else quoted[0]
+    return (f"R is missing {', '.join(names)}. Anora installs nothing. To install {them} yourself, run in R: "
+            f"install.packages({call})")
+
+
 @cache  # one Rscript start per R per process
 def r_version(rscript: str) -> str | None:
     """R's version as `Rscript --version` prints it ("Rscript (R) version 4.4.1 (2024-06-14)"), or None."""
@@ -296,7 +308,7 @@ def run_r(entry: dict, ctx: Context, workdir, timeout: float = TIMEOUT, rscript:
     code = r_code(ctx, entry)
     missing = r_missing(str(exe), tuple(r_packages(code)))
     if missing:
-        raise RunError(f"R package(s) missing: {', '.join(missing)} (not installed for {exe})")
+        raise RunError(r_refusal(missing))
     script = _write(Path(workdir) / "replicate.R", code + "\n" + R_TAIL)
     t0 = time.perf_counter()
     out = _run([str(exe), script.name], script.parent, timeout, "R")

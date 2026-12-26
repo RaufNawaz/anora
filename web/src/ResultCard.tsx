@@ -503,7 +503,10 @@ function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => v
     if (!tools) return null;
     if (lang === "stata" && !tools.stata.found) return `Stata not found: Anora looked for ${tools.stata.looked.join(", ")}.`;
     if (lang === "r" && !tools.r.found) return `Rscript not found: Anora looked for ${tools.r.looked.join(", ")}.`;
-    if (lang === "r" && tools.r.missing?.length) return `R package(s) missing: ${tools.r.missing.join(", ")} (not installed for ${tools.r.path}).`;
+    if (lang === "r" && tools.r.missing?.length) {   // as runlocal.r_refusal says it (PLAN_1_0 A13)
+      const m = tools.r.missing, q = m.map((p) => JSON.stringify(p));
+      return `R is missing ${m.join(", ")}. Anora installs nothing. To install ${m.length > 1 ? "them" : "it"} yourself, run in R: install.packages(${m.length > 1 ? `c(${q.join(", ")})` : q[0]})`;
+    }
     if (lang === "python" && tools.python.missing.length) return `Python module(s) missing: ${tools.python.missing.join(", ")} (for ${tools.python.path}).`;
     return null;
   };
