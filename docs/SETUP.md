@@ -8,7 +8,7 @@ recorded with exact commands and output in `docs/findings/windows_first_run.md`.
 
 | In the repository | Not in the repository: rebuilt or reinstalled per machine |
 |---|---|
-| All code, tests, docs, the recorded Pakistan goldens | `.venv/` (Python packages) |
+| All code, tests, docs, the recorded Pakistan goldens, `uv.lock` (every Python package's version) | `.venv/` (Python packages, made by `uv sync` from `uv.lock`) |
 | `web/` sources | `web/node_modules/`, `web/dist/` (the built front end) |
 | `tools/goldens/` scripts | `tools/goldens/node_modules/` and its Chromium |
 | | `projects/` (built country projects) and `build/cache/` (downloads) |
@@ -22,6 +22,7 @@ Mac. GADM's geometry may not be redistributed, so it is downloaded on each machi
 |---|---|---|
 | Git | any recent | |
 | Python | 3.12 (3.12.13) | the engine. `requires-python >= 3.12` |
+| uv | 0.11 or newer | the Python environment from `uv.lock` (step 2); it can fetch Python 3.12 itself |
 | Node.js | 26.4.0 | building the front end; the browser checks. **22 or newer**: a dependency of the map (`@mapbox/jsonlint-lines-primitives`) declares `node >= 22`. On the Windows laptop 20.20.2 built the map with an `EBADENGINE` warning |
 | Stata | optional | running generated `.do` files in tests |
 | R with `lmtest`, `sandwich` | optional | running generated R in tests. `lmtest` is missing on the Mac, so 15 R tests skip there |
@@ -33,10 +34,11 @@ Mac. GADM's geometry may not be redistributed, so it is downloaded on each machi
 git clone https://github.com/RaufNawaz/anora.git
 cd anora
 
-# 2. Python: a virtual environment with every extra
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install --upgrade pip
-.venv\Scripts\python -m pip install -e ".[geo,server,dev]"
+# 2. Python: uv (https://docs.astral.sh/uv/), then the locked environment with every extra.
+#    uv.lock pins every package for macOS, Windows and Linux; --locked refuses a lock that no
+#    longer matches pyproject.toml. After changing pyproject.toml: uv lock, and commit uv.lock.
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+uv sync --locked --python 3.12 --extra geo --extra server --extra dev
 
 # 3. The front end
 cd web
@@ -45,8 +47,8 @@ npm run build
 cd ..
 
 # 4. The tests (no network needed)
-.venv\Scripts\python -m pytest -q
-.venv\Scripts\ruff check src tests
+uv run pytest -q
+uv run ruff check src tests
 
 # 5. Two real projects (downloads: Pakistan from OCHA/HDX, India from GADM, about 60 MB)
 .venv\Scripts\anora new projects/pak-ocha --country PAK
@@ -58,7 +60,8 @@ cd ..
 .venv\Scripts\anora open --project projects/ind-gadm
 ```
 
-On macOS: `python3.12 -m venv .venv`, and `.venv/bin/…` in place of `.venv\Scripts\…`.
+On macOS: uv installs with `curl -LsSf https://astral.sh/uv/install.sh | sh`, and `.venv/bin/…` replaces
+`.venv\Scripts\…` (or put `uv run` before the command, on either system). `uv sync` makes `.venv/` itself.
 
 Expected from step 4 on the Mac, 1 December 2026: the unit tests give 226 passed, 4 skipped; the
 parity tests gave 723 passed, 15 skipped (R without `lmtest`) when last run in full. Expected
