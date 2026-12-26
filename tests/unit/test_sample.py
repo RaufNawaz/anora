@@ -356,6 +356,18 @@ def test_python_reran_the_planned_tests_and_the_missing_languages_read_not_run_h
         assert not (folder / "analyses" / "runs" / f"sample-1_{lang}.json").exists()
 
 
+def test_the_package_says_each_datasets_licence_as_sources_tsv_records_it(built):
+    """The sample's sources.tsv gives every dataset CC0-1.0: the package's "Left out" lines and its README say so
+    (anora.export.package), not that the licence is not recorded."""
+    folder, _, _ = built
+    readme = (folder / "package" / "README.md").read_text(encoding="utf-8")
+    assert "licence is not recorded" not in readme and "does not record a licence for the datasets" not in readme
+    left = [x for x in readme.splitlines() if x.startswith("- source file dataset:")]
+    assert len(left) == 4 and all("its licence, CC0-1.0, is in sources.tsv" in x for x in left), left
+    kept = [x for x in readme.splitlines() if x.startswith("The original file is **not included**")]
+    assert len(kept) == 4 and all("(its licence: CC0-1.0)" in x for x in kept), kept
+
+
 def test_the_package_verifies_with_python(built):
     from anora.export.verify import verify
     folder, _, _ = built

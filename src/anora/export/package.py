@@ -159,9 +159,11 @@ def _source_reason(pl: Plan, s) -> str:
     """Why a sources.tsv file is not copied into the package, as the manifest words it."""
     if proj.is_dataset_source(s):
         key = s.key[len(proj.DATASET_SOURCE_PREFIX):]
-        return (f"its licence is not recorded, so it is not redistributed; the values matched to units are in "
-                f"data/layers/{key}.csv and the README gives the file's SHA-256") if key in pl.layers else \
-            "its licence is not recorded, and the dataset has no layer"
+        # The licence as sources.tsv records it; a raw file is never copied, whatever its licence says.
+        why = (f"Anora does not copy a dataset's raw file (its licence, {s.licence}, is in sources.tsv)" if s.licence
+               else "its licence is not recorded, so it is not redistributed")
+        return (f"{why}; the values matched to units are in data/layers/{key}.csv and the README gives the file's "
+                "SHA-256") if key in pl.layers else f"{why}, and the dataset has no layer"
     if not pl.p.redistributable:
         return "the licence does not allow redistribution; the README says how to fetch it and gives its SHA-256"
     return "raw downloads are not copied; the unit tables and geometry built from it are in data/, the README " \
@@ -570,9 +572,9 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
          "data used in this manuscript."),
          ("- [ ] I certify that the author(s) of the manuscript have documented permission to redistribute/publish "
          "the data contained within this replication package."), "",
-         ("Anora records the boundaries' licence; it does not record a licence for the datasets a user adds. Each "
-         "generated script carries the values of the columns its test reads, so sharing a script shares those "
-         "values."), "",
+         ("Anora records the boundaries' licence, and a dataset's when sources.tsv holds one (it is shown below; "
+         "where none is held it is \"not recorded\"). Each generated script carries the values of the columns its "
+         "test reads, so sharing a script shares those values."), "",
          "### Summary of availability", ""]
     pre = proj.DATASET_SOURCE_PREFIX
     bounds = [s for s in pl.sources or [] if not proj.is_dataset_source(s)]
@@ -638,7 +640,8 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
             ("licence URL", s and s.licence_url), ("note", s and s.note), ("level", lv),
             ("level name", p.level_names.get(lv) if isinstance(lv, int) else None), ("matched by", mt.get("by")),
             ("key column", mt.get("key_column"))])
-        parts = [f"The original file is **not included** (its licence is {NR})."]
+        parts = [f"The original file is **not included**: Anora does not copy a dataset's raw file (its licence: "
+                 f"{s.licence})." if s and s.licence else f"The original file is **not included** (its licence is {NR})."]
         if k in pl.layers and has_data:
             parts.append(f"The values matched to units are in `data/layers/{k}.csv`"
                          + (f", the verdicts in `data/matches/{k}.tsv`." if (p.matches_dir / f"{k}.tsv").is_file()
