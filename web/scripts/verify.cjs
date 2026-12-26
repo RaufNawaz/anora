@@ -1112,14 +1112,22 @@ async function runOne(browser, size, theme) {
     // can fall within a pixel or two of an edge, where the hexagon drawn (straight edges between
     // its corners) and the cell containing the point (H3's curved edges) can differ, and where
     // zooming in (a phone's taps) can tip it to the neighbour. On software WebGL the hover
-    // catches up slowly, so it is given up to 8 s.
+    // catches up slowly, so the check waits for the hexagons' hover event at that point (the
+    // __anoraMapDebug.hexHovers counter), up to the idle limit, and then for the tooltip it drew.
     const [lat, lng] = h3.cellToLatLng(hex[0].title);
     const [[cx, cy]] = await pagePoints(page, [[lng, lat]]);
+    const box = await page.locator(".maplibregl-canvas").boundingBox();
+    const before = await page.evaluate(() => window.__anoraMapDebug.hexHovers().count);
     await page.mouse.move(cx, cy);
-    const named = await page.waitForFunction((t) => document.querySelector(".tooltip .tt-title")?.textContent === t, hex[0].title, { timeout: 8000 })
+    const event = await page.waitForFunction(([n, x, y]) => {
+      const h = window.__anoraMapDebug.hexHovers();
+      return h.count > n && Math.abs(h.x - x) <= 1 && Math.abs(h.y - y) <= 1 && h;
+    }, [before, cx - box.x, cy - box.y], { timeout: IDLE_LIMIT_MS }).then((h) => h.jsonValue(), () => null);
+    const named = event?.title === hex[0].title && await page.waitForFunction((t) => document.querySelector(".tooltip .tt-title")?.textContent === t, hex[0].title, { timeout: 5000 })
       .then(() => true, () => false);
     const now = await page.evaluate(() => document.querySelector(".tooltip .tt-title")?.textContent ?? null);
-    if (!named) fail(ctx, `the hover at the middle of hexagon ${hex[0].title} names ${now}`);
+    if (!event) fail(ctx, `no hover event at the middle of hexagon ${hex[0].title} within ${IDLE_LIMIT_MS / 1000} s`);
+    else if (!named) fail(ctx, `the hover at the middle of hexagon ${hex[0].title} names ${event.title}; the tooltip ${now}`);
     else ok(`the hover at the middle of hexagon ${hex[0].title} names it`);
     Object.assign(hex[0], { x: cx, y: cy });
   }

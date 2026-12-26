@@ -18,6 +18,9 @@ interface TestHooks {
     unitAt(point: [number, number]): string | null;
     /** MapLibre frames rendered since the map was made. */
     renderCount(): number;
+    /** The hexagons layer's hover events since the map was made; the last one's point (CSS pixels in the map's canvas)
+     * and the hexagon it named (null: none). */
+    hexHovers(): { count: number; x: number; y: number; title: string | null };
     /** Which level's units are shown (fill layers visible) and whether the hexagons are. */
     visibleLevel(): { units: number[]; cells: boolean };
     inside(points: [number, number][]): boolean[];
@@ -47,6 +50,7 @@ export interface DebugSource {
   ringShown(): boolean;
   basemap(): BasemapParts | null;
   renders(): number;
+  hexHovers(): { count: number; x: number; y: number; title: string | null };
   fillOf(n: number): string;
   lineOf(n: number): string;
   cellWidthPx(res: number, zoom: number, lat: number): number;
@@ -195,6 +199,9 @@ export function installMapDebug(src: DebugSource): () => void {
     },
     renderCount() {
       return src.renders();
+    },
+    hexHovers() {
+      return { ...src.hexHovers() };
     },
     visibleLevel() {
       return { units: shownUnits(), cells: src.cellsShown() };
