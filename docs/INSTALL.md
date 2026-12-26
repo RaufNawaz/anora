@@ -1,0 +1,91 @@
+# Installing Anora
+
+*For the alpha (0.1): Rauf and one collaborator, macOS or Windows, no administrator rights needed. The commands
+name version 0.1.0; use the version of the files you were given. Behind a proxy that inspects TLS, read step 2's
+note first.*
+
+## 1. Install uv (once)
+
+uv installs Python and Anora's packages into your own user folder.
+
+- macOS, in Terminal: `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- Windows, in PowerShell: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+
+Close the window and open a new one, so `uv` is found.
+
+## 2. Install Anora
+
+Put the three files from the release in one folder: `anora-0.1.0-py3-none-any.whl`,
+`anora-0.1.0-constraints.txt` and `SHA256SUMS`. In that folder, check that they arrived whole:
+
+- macOS: `shasum -a 256 -c SHA256SUMS` (every line ends in `OK`)
+- Windows: `Get-FileHash anora-0.1.0-py3-none-any.whl` and `Get-FileHash anora-0.1.0-constraints.txt`; each hash
+  must equal its line in `SHA256SUMS` (letter case aside)
+
+Then install it (one line):
+
+```
+uv tool install --python 3.12 "anora[geo,server] @ ./anora-0.1.0-py3-none-any.whl" --constraints anora-0.1.0-constraints.txt
+```
+
+The constraints file pins every package to the versions the release was tested with, so two machines compute
+with the same numpy and scipy. uv downloads Python 3.12 if the machine has none; it needs to reach PyPI and
+GitHub once. About 700 MB are installed.
+
+Behind a proxy that inspects TLS (an institution's own certificate authority), add `--system-certs` to the
+same line, so uv trusts the certificates your system trusts. This was not tried behind such a proxy; if it
+fails, send the error. Anora's own downloads (OCHA, GADM) do not yet use the system's proxy settings or
+certificates (planned for 0.3).
+
+## 3. Open the sample
+
+```
+anora demo ~/anora-sample
+anora open --project ~/anora-sample
+```
+
+On Windows write `$HOME\anora-sample` for `~/anora-sample`. `anora demo` writes the sample, a made-up country of
+4 provinces and 48 districts with three datasets, without the network, in a few seconds. Every name and number
+in it is made up and says so. `anora open` starts Anora on your own computer (nothing is served to the network)
+and opens it in your browser at http://127.0.0.1:8750/; Ctrl+C in the window stops it. If another program holds
+port 8750, add `--port 8751`.
+
+The sample's survey file has two district names that do not match the map exactly: Data shows them, and they wait
+for you to confirm or leave out, as every inexact match does in Anora.
+
+To start a study of a real country: `anora new ~/my-study --country PAK` (any ISO code), then
+`anora frame build --project ~/my-study` and `anora open --project ~/my-study`. These download boundaries, so they
+need the network once.
+
+## Stata and R (optional)
+
+Anora writes every test's code in Stata, R and Python, and can run it on this computer to check that the numbers
+agree. It finds the programs itself:
+
+- Stata: `/Applications/StataNow/StataMP.app` on macOS, `C:\Program Files\StataNow19\StataMP-64.exe` on Windows,
+  else `stata-mp` or `StataMP-64` on the PATH. Other versions and editions are not looked for yet: if yours is
+  elsewhere, set `ANORA_STATA` to the program's full path (then only that path is looked at).
+- R: `Rscript` on the PATH, else the newest `C:\Program Files\R\R-*\bin\Rscript.exe` on Windows or R's framework on
+  macOS. If yours is elsewhere, set `ANORA_RSCRIPT` to Rscript's full path.
+
+When a program is not found, the result says so and where Anora looked, and nothing else changes. Anora's R
+code needs the packages sandwich and lmtest. When Anora runs R itself it installs nothing: if R lacks them, it
+says which are missing and does not run the code. To install them yourself, run in R:
+`install.packages(c("sandwich", "lmtest"))`. (The R script Anora writes for you to run yourself installs them
+when they are missing.)
+
+## If something goes wrong
+
+Copy the whole window's text, from the command you typed to the end, and send it with the version
+(`uv tool list` shows it). Your settings (theme, AI keys) are kept outside your projects, in
+`~/Library/Application Support/anora` on macOS and `%APPDATA%\anora` on Windows.
+<!-- A8: the log file, <settings folder>/logs/anora.log, is named here once it exists. -->
+
+## Updating and removing
+
+To move to a new release, remove the old one and install the new files as in step 2. Your projects are folders
+of files and are not touched.
+
+```
+uv tool uninstall anora
+```

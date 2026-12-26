@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Door A's check (docs/PLAN_1_0.md A1): build the wheel with the map inside, install it as a uv tool into a fresh
 # folder with the constraints file, write the sample (`anora demo`), serve it (`anora open`) and fetch the page.
-# Usage: tools/check_wheel.sh [WORK_DIR]; ANORA_CHECK_PORT picks the port (default 8750). Needs uv, curl and a built
+# Usage: tools/check_wheel.sh [WORK_DIR]; ANORA_CHECK_PORT picks the port (default 8750); ANORA_WHEEL and
+# ANORA_CONSTRAINTS check files already built (the release's) instead of building them. Needs uv, curl and a built
 # web/dist. Leaves the checkout unchanged: without uv.lock, a copy of pyproject.toml is locked in WORK_DIR.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -10,16 +11,24 @@ mkdir -p "$work" && work=$(cd "$work" && pwd)
 port=${ANORA_CHECK_PORT:-8750}
 cd "$root"
 [ -f web/dist/index.html ] || { echo "web/dist is not built: run npm ci and npm run build in web/" >&2; exit 1; }
-uv build --wheel -o "$work/dist"
-whl=$(ls "$work"/dist/anora-*-py3-none-any.whl)
-lockdir="$root"
-if [ ! -f uv.lock ]; then
-  lockdir="$work/lock" && mkdir -p "$lockdir" && cp pyproject.toml "$lockdir/" && (cd "$lockdir" && uv lock --python 3.12)
+if [ -n "${ANORA_WHEEL:-}" ]; then
+  whl=$(cd "$(dirname "$ANORA_WHEEL")" && pwd)/$(basename "$ANORA_WHEEL")
+else
+  uv build --wheel -o "$work/dist"
+  whl=$(ls "$work"/dist/anora-*-py3-none-any.whl)
 fi
-(cd "$lockdir" && uv export --format requirements-txt --no-hashes --extra geo --extra server --no-emit-project \
-  -o "$work/dist/constraints.txt")
+constraints=${ANORA_CONSTRAINTS:-$work/dist/constraints.txt}
+if [ -z "${ANORA_CONSTRAINTS:-}" ]; then
+  lockdir="$root"
+  if [ ! -f uv.lock ]; then
+    lockdir="$work/lock" && mkdir -p "$lockdir" && cp pyproject.toml "$lockdir/" && (cd "$lockdir" && uv lock --python 3.12)
+  fi
+  mkdir -p "$work/dist"
+  (cd "$lockdir" && uv export --format requirements-txt --no-hashes --extra geo --extra server --no-emit-project \
+    -o "$constraints")
+fi
 export UV_TOOL_DIR="$work/tools" UV_TOOL_BIN_DIR="$work/bin"
-uv tool install --python 3.12 "anora[geo,server] @ $whl" --constraints "$work/dist/constraints.txt"
+uv tool install --python 3.12 "anora[geo,server] @ $whl" --constraints "$constraints"
 cd "$work"
 "$work/bin/anora" demo "$work/sample"
 "$work/bin/anora" open --project "$work/sample" --port "$port" --no-browser > "$work/open.log" 2>&1 &
