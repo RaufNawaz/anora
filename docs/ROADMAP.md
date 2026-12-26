@@ -72,6 +72,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `web/index.html` applies the same before the first paint; `?safe` in the address applies neither.
 - `uv.lock`: every Python package's version, for macOS, Windows and Linux (`uv sync --locked` installs it; after a
   change to `pyproject.toml`, `uv lock` and commit both; docs/SETUP.md step 2).
+- CI: `.github/workflows/ci.yml` (python, web and browser jobs; docs/PLAN_1_0.md "Quality gates");
+  `tools/ci/make_ci_project.py` builds the browser job's project offline; `tools/browser/` holds its Playwright.
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.

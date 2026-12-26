@@ -1,0 +1,9 @@
+{
+  "name": "anora-browser-checks",
+  "private": true,
+  "description": "Playwright and axe for web/scripts/verify*.cjs in CI (NODE_PATH=tools/browser/node_modules). Playwright matches tools/goldens/package.json.",
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "playwright": "1.61.1"
+  }
+}
