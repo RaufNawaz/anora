@@ -437,7 +437,7 @@ readable and verifiable by older builds.
 | `anchored` event | log | P3 | ignores it | v2 verifies |
 | merge line with two parents; id aliases | log | P3 | opens read-only | v3 only (`verify_log.py` line 62 takes only a v2 header, and `prev` must be linear) |
 | separator and encoding choices in `[source]` | `recipes/<key>.toml` | P2 | drops the fields (`read_recipe` keeps only the keys it knows), so its rebuild reads comma and UTF-8 and refuses the file or lists decimal-comma cells as non-numbers | — |
-| a retired dataset's flag | `recipes/<key>.toml` | P2 | drops it: the dataset shows in pickers again | — |
+| a retired dataset's flag | `recipes/retired.tsv` (Rauf, 26 December 2026: a separate list, so the recipe's bytes, the data id, do not change) | P2 | ignores it: the dataset shows in pickers again | — |
 | a kept variable's formula in its codebook | `[[columns]]` of `recipes/<key>.toml` | P2 | drops it (`codebook_entry` keeps only known fields); the values are unchanged | — |
 | `paper/labels.toml` | project | P3 | ignores it | — |
 | `catalog/*.toml` | project | P5 | ignores it | — |
