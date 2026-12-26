@@ -81,7 +81,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.hide(id, hidden=True)` | hide a test or show it again (an appended event; still counted) | analyses/log.jsonl |
 | `.log()`, `.bh()`, `.flags(id)` (an id is "author-n", "initials-n" once `anora config initials` is set, or a number in a log from before v2) | the log, Benjamini-Hochberg over it, a test's warnings | nothing |
 | `.code(id, lang)`, `.run_local(id, lang)` | the generated Stata, R or Python; `anora run` | analyses/runs/ (run_local) |
-| `.curve(id, x=0, c=, u=, tf=, fe=)` | the specification curve | analyses/curves/ |
+| `.curve(id, x=0, c=, u=, tf=, fe=, show_p=False)` | the specification curve | analyses/curves/ |
 | `.every_unit(id)` | the test at every unit, each logged as a re-run | analyses/log.jsonl |
 | `.lm(id)` | LM tests for a spatial lag or error after an OLS test, Koley and Bera's LM tests for the neighbours' averages of its variables (WX, robust WX, robust lag given WX, the joint Spatial Durbin and SLX-error tests, as spreg's LMtests), and Moran's I of its residuals with the exact p (as spdep's lm.morantest.exact; up to 3,000 units) | nothing |
 | `.diagnostics(id)` | VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET of an OLS test, and the normal Q-Q points of its standardised residuals | nothing |
@@ -125,6 +125,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 
 Every per-test check above (`curve`, `every_unit`, `lm`, `diagnostics`, `predictions`, `compare` and the rest) is refused while the plan blinds a variable of the test, as the page's are; `compare` also when it blinds one of the other test's, and `iv` one of the instruments named.
 `layer`, `test`, `code` and `run_local` refuse a blinded variable too (a composite while anything is blinded), so a script and `anora run` are refused as the page is.
+Every per-test check from `lm` to `joint` (and so `anora check`) withholds its p-values (None, with `p_rule` saying why and holding them) when the test's fit has fewer than 10 residual degrees of freedom, n - k or G - 1 when clustered, as the page's do (decision 2); `curve` withholds a clustered specification's p when its G - 1 is below 10. `show_p=True` (`anora check --show-p`) shows them anyway.
 
 `test` with keywords fills in the page's blank form (OLS, HC1, contiguity weights, 2,000
 permutations, 999 for Moran's I, seed 20261030, the finest unit that is not hexagons). Each variable

@@ -106,10 +106,10 @@ CURVE_P_NOTE = (
 # the fit, so a chi-square of 1 df on a fit with 34 keeps its p. The headline's own rule (stats/run.py, n - k) is
 # not changed, and nothing is logged: server/analysis_more.py applies withhold_p to every check's answer from refit,
 # paper/checks.py to its table, and the page's "Show anyway" puts the values back from p_rule. A p that is a rank
-# among permutations or sign patterns has no t, F or chi-square reference: it is shown, and p_rule says why. Not
-# yet the specification curve (a queued job, not refit): each specification is its own fit, whose p quick_fit
-# withholds on its own n - k as the headline does, but a clustered one's p on t(G - 1) is shown; left for the
-# check registry (PLAN_1_0 0.3).
+# among permutations or sign patterns has no t, F or chi-square reference: it is shown, and p_rule says why.
+# anora.api applies withhold_p to each Project check (`anora check` goes through it), with show_p=True as "Show
+# anyway". The specification curve (a queued job, not refit): each specification is its own fit, whose p quick_fit
+# withholds on its own n - k as the headline does; curve() withholds a clustered one's p below ctx.min_df on G - 1.
 RANK_P = {"wildboot_of": "the bootstrap's sign patterns", "permutation_of": "permutations",
           "correlogram_of": "permutations", "residual_lisa_of": "permutations"}
 
@@ -2134,10 +2134,25 @@ def default_dims(e: dict) -> dict:
     return {"c": bool(s["c"]), "u": True, "tf": s["model"] == "ols", "fe": False}
 
 
-def curve(ctx: Context, e: dict, dims: dict, xi: int = 0) -> dict:
+def _few_clusters(ctx: Context, specs: list[dict], res: list[dict]) -> dict:
+    """{index: (G, p)} of each clustered specification whose fit has a p and fewer than ctx.min_df + 1 clusters, G
+    counted on the units it used (cj_data's cluster labels, as fit_ols and fit_poisson count them)."""
+    out = {}
+    for i, (sp, r) in enumerate(zip(specs, res)):
+        if r.get("p") is None or not cluster_of(sp["se"]):
+            continue
+        cl = cj_data(ctx, sp, sp["unit"]).get("cl")
+        if cl is not None and len(set(cl)) - 1 < ctx.min_df:
+            out[i] = (len(set(cl)), r["p"])
+    return out
+
+
+def curve(ctx: Context, e: dict, dims: dict, xi: int = 0, show_p: bool = False) -> dict:
     """Every specification of test e's curve fitted for the coefficient of its explanatory variable
     xi, sorted by the standardised coefficient as the viewer sorts them. ValueError for more than
-    SC_MAX specifications."""
+    SC_MAX specifications. The p rule (decision 2): a clustered specification's p is withheld when its own fit has
+    fewer than ctx.min_df clusters less one (quick_fit withholds on n - k itself), and p_rule says which, with the
+    values for "Show anyway" (withhold_p's form); show_p=True shows them. A withheld p is no p < 0.05 in the summary."""
     s = e["spec"]
     valid_spec(ctx, s)                      # registers a composite's parts
     specs = curve_specs(ctx, e, dims)
@@ -2152,6 +2167,8 @@ def curve(ctx: Context, e: dict, dims: dict, xi: int = 0) -> dict:
             r = {"error": str(err) or type(err).__name__}
         res.append(r)
     secs = time.perf_counter() - t0
+    few_g = {} if show_p else _few_clusters(ctx, specs, res)        # {spec index: (G, its p)}
+    res = [{**r, "p": None} if i in few_g else r for i, r in enumerate(res)]
     items = [(i, sp, r) for i, (sp, r) in enumerate(zip(specs, res))
              if "error" not in r and isinstance(r["std"], float) and math.isfinite(r["std"])]
     items.sort(key=lambda x: x[2]["std"])
@@ -2186,9 +2203,17 @@ def curve(ctx: Context, e: dict, dims: dict, xi: int = 0) -> dict:
     text = (f"{n} specifications estimated"
             + (f", {bad} could not be (a variable missing at that unit, a transform undefined, collinear)" if bad else "")
             + f", in {took}. Median standardised coefficient {fn(med, 3)}. {signs}")
+    rule = {}
+    if few_g:
+        gs = sorted({g for g, _ in few_g.values()})
+        rule = {"p_rule": {"min_df": ctx.min_df, "withheld": True, "clusters": gs,
+                           "values": [[["items", k, "p"], few_g[i][1]] for k, (i, _, _) in enumerate(items) if i in few_g],
+                           "text": f"p withheld on {len(few_g)} clustered specifications: each rests on "
+                                   f"{' or '.join(map(str, gs))} clusters, so G \u2212 1, its residual degrees of freedom, is "
+                                   f"below {ctx.min_df}. The coefficients and intervals are shown."}}
     return {
         "id": e["id"], "x": xi, "term": {"key": v["key"], "tf": v["tf"], "sign": v.get("sign")}, "dims": dims,
-        "n_specs": len(specs), "exploratory": True, "logged": False, "note": CURVE_NOTE, "p_note": CURVE_P_NOTE,
+        "n_specs": len(specs), "exploratory": True, "logged": False, "note": CURVE_NOTE, "p_note": CURVE_P_NOTE, **rule,
         "items": [{"rank": k + 1, "i": i, "as_tested": k == as_tested, "spec": sp, **r}
                   for k, (i, sp, r) in enumerate(items)],
         "failed": [{"i": i, "spec": sp, "error": r["error"]} for i, (sp, r) in enumerate(zip(specs, res)) if "error" in r],

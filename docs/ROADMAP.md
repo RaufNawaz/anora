@@ -150,8 +150,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `server/ingest_routes.py`, `web/src/ParentMap.tsx` in the match review; `web/scripts/verify_parent_map.cjs`.
 - The p rule for checks (decision 2): `withhold_p` in `src/anora/analysis/more.py` (with `RANK_P`, the checks whose p is
   a rank), applied once in `server/analysis_more.py`'s `refit` and in `paper/checks.py`'s table; `web/src/PRule.tsx`
-  (the note, "Show anyway", `heldAt`) in each Part of `ResultExtras.tsx`; `web/scripts/verify_p_rule.cjs`. Not yet the
-  specification curve (a job, its clustered specifications' p on t(G − 1) shown) or the Python API and CLI.
+  (the note, "Show anyway", `heldAt`) in each Part of `ResultExtras.tsx`; `web/scripts/verify_p_rule.cjs`. The Python
+  API wraps each check with it at the end of `src/anora/api.py` (`P_RULE`, `show_p=True`; `anora check --show-p`), and
+  `more.curve` withholds a clustered specification's p below 10 on G − 1 (`_few_clusters`, `show_p`); the page's curve
+  has no note or "Show anyway" for it yet.
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
 - `PARITY.md`: every change to a golden or a tolerance, with its ruling (committed; each release's parity receipt,
