@@ -20,7 +20,14 @@
 // no-data units hatched), the legend's text, a unit's value, source and caveat on its card; then
 // reloads and finds the layer still drawn; on the desktop, switches the theme (the classes take the
 // other theme's tokens) and loses and restores the WebGL context (the choropleth and its hatch come
-// back). No console error, no sideways scroll. Exits 1 on any failure.
+// back). No console error, no sideways scroll.
+// Then the one drop zone (docs/PLAN_1_0.md 0.2), once, at 1400x900 light, when the fixture names its files (`drops`
+// in testland.json): a file of a kind Anora does not read, dropped on the map, opens Add data and is refused with the
+// formats it reads; the fixture's Excel workbook, dropped on the map, opens Add data on its preview (Excel, its
+// sheets offered, another sheet read when chosen), is matched by name (every key exact) and imported; its GeoTIFF,
+// dropped in Data, shows the raster's facts and is imported as a zonal mean, every check passing, and drawn on the
+// map; its points CSV, as points with the DHS displacement, imports with its count recorded as modelled.
+// Exits 1 on any failure.
 const launch = require("./launch.cjs");
 const fs = require("fs");
 const path = require("path");
@@ -333,10 +340,153 @@ async function runOne(browser, size, theme) {
   }
 }
 
+/** Drop `file` on the element `selector` as a person dragging it from their desktop would (dragenter, dragover, then
+ * drop, each carrying it); the drop overlay must show between the two. */
+async function dropFile(page, ctx, file, selector) {
+  const args = [selector, path.basename(file), fs.readFileSync(file).toString("base64")];
+  await page.evaluate(([sel, name, b64]) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name));
+    window.__verifyDrop = dt;
+    const el = document.querySelector(sel);
+    for (const type of ["dragenter", "dragover"]) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }, args);
+  if (selector === ".stage") {
+    const shown = await page.waitForSelector(".map-drop.is-over", { timeout: 5000 }).then(() => true, () => false);
+    if (!shown) fail(ctx, `dragging ${args[1]} over the map shows no drop zone`);
+    else ok(`dragging ${args[1]} over the map shows the drop zone: "${(await page.locator(".map-drop").innerText()).replace(/\s+/g, " ")}"`);
+    await shot(page, ctx, `over-the-map-${args[1].replace(/\W+/g, "-")}`);
+  }
+  await page.evaluate((sel) => {
+    const el = document.querySelector(sel === ".stage" ? ".map-drop" : sel) ?? document.querySelector(sel);
+    el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: window.__verifyDrop }));
+  }, selector);
+}
+
+/** The imported step's checks: none FAILs, and how many there are. */
+async function importedChecks(page, ctx, what) {
+  await page.waitForSelector("[data-host=data] .imported", { timeout: 120000 });
+  const checks = await page.evaluate(() => [...document.querySelectorAll("[data-host=data] .check")].map((c) => ({
+    name: c.querySelector("h3")?.textContent, result: c.querySelector(".status span:last-child")?.textContent,
+  })));
+  const bad = checks.filter((c) => c.result === "FAIL" || c.result === "fail");
+  if (!checks.length || bad.length) fail(ctx, `${what}: checks ${JSON.stringify(checks)}`);
+  else ok(`${what}: ${checks.length} checks, none FAILs`);
+  return checks;
+}
+
+async function runDrops(browser) {
+  const ctx = "drop-zone";
+  console.log(`\n${ctx}`);
+  const D = Object.fromEntries(Object.entries(FX.drops).map(([k, v]) => [k, typeof v === "string" ? path.resolve(path.dirname(FX.path), v) : v]));
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: "light", deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error" && !m.text().includes(BASEMAP_HOST) && !(m.location()?.url ?? "").includes(BASEMAP_HOST)) errors.push(m.text()); });
+  const dataset = async (k) => page.evaluate(async (key) => (await (await fetch("/api/datasets")).json()).find((d) => d.key === key), k);
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await idle(page, ctx);
+
+    // --- a kind Anora does not read, refused with what it reads ---------------------------------
+    const txt = path.join(outDir, "notes.txt");
+    fs.writeFileSync(txt, "not a table\n");
+    await dropFile(page, ctx, txt, ".stage");
+    await page.waitForSelector("[data-host=data] .data-sheet", { timeout: 10000 });
+    const refused = await page.locator("[data-host=data] .failure, [data-host=data] [role=alert]").first().innerText({ timeout: 10000 }).catch(() => "");
+    if (!/notes\.txt/.test(refused) || !/\.xlsx/.test(refused) || !/\.tif/.test(refused)) fail(ctx, `a .txt dropped on the map: "${refused}"`);
+    else ok(`a .txt dropped on the map is refused: "${refused.replace(/\s+/g, " ")}"`);
+    await page.locator("[data-host=data] .sheet-head button[aria-label='Close the data sheet']").click();
+
+    // --- Excel, dropped on the map ------------------------------------------------------------
+    await dropFile(page, ctx, D.xlsx, ".stage");
+    await page.waitForSelector("#data-key", { timeout: 30000 });
+    const tab = await page.locator("[data-host=data] .cj-view[aria-pressed=true]").innerText();
+    const facts = (await page.locator("[data-host=data] .data-form .facts").innerText()).replace(/\s+/g, " ");
+    const sheets = await page.locator("#data-sheet option").allInnerTexts();
+    if (tab !== "Add data" || !/Format Excel/.test(facts) || !new RegExp(`Rows ${D.xlsx_rows}\\b`).test(facts) || JSON.stringify(sheets) !== '["values","about"]') {
+      fail(ctx, `the workbook dropped on the map: tab "${tab}", facts "${facts}", sheets ${JSON.stringify(sheets)}`);
+    } else ok(`the workbook dropped on the map opens Add data on its preview: "${facts}"; sheets ${sheets.join(", ")}`);
+    await page.locator("#data-sheet").selectOption("about");
+    await page.waitForFunction(() => /Rows 0\b/.test(document.querySelector("[data-host=data] .data-form .facts")?.innerText?.replace(/\s+/g, " ") ?? ""), null, { timeout: 30000 })
+      .then(() => ok("choosing the sheet \"about\" reads that sheet"), () => fail(ctx, "choosing another sheet did not read it"));
+    await page.locator("#data-sheet").selectOption("values");
+    await page.waitForFunction((n) => new RegExp(`Rows ${n}\\b`).test(document.querySelector("[data-host=data] .data-form .facts")?.innerText?.replace(/\s+/g, " ") ?? ""), D.xlsx_rows, { timeout: 30000 });
+    await page.locator("#data-key").fill("t_xlsx");
+    await page.locator("#data-level").selectOption(String(LEVEL));
+    await page.locator("#data-keycol").selectOption(FX.key_column);
+    await page.locator("[data-host=data] input[name=data-by][value=name]").click();
+    await page.locator("[data-host=data] button[type=submit]").click();
+    await page.waitForSelector("[data-host=data] .match", { timeout: 60000 });
+    const importBtn = page.locator("[data-host=data] .match .btn-primary", { hasText: "Import" });
+    if (await importBtn.isDisabled()) fail(ctx, "the workbook's keys are not all exact: Import is disabled");
+    else {
+      await importBtn.click();
+      await importedChecks(page, ctx, "the workbook imported");
+      const d = await dataset("t_xlsx");
+      if (d?.format !== "xlsx" || d.sheet !== "values" || !d.layer) fail(ctx, `the workbook's recipe: ${JSON.stringify(d && { format: d.format, sheet: d.sheet, layer: d.layer })}`);
+      else ok(`recipe: format ${d.format}, sheet ${d.sheet}, layer written`);
+    }
+
+    // --- a GeoTIFF, dropped in Data -----------------------------------------------------------
+    await page.locator("[data-host=data] .cj-view", { hasText: "Add data" }).click();
+    await dropFile(page, ctx, D.raster, "[data-host=data] .drop");
+    await page.waitForSelector("#raster-key", { timeout: 30000 });
+    const rfacts = (await page.locator("[data-host=data] .data-form .facts").innerText()).replace(/\s+/g, " ");
+    if (!/14 x 14/.test(rfacts) || !/EPSG:4326/.test(rfacts) || !/Bands 1\b/.test(rfacts)) fail(ctx, `the raster's facts: "${rfacts}"`);
+    else ok(`the raster dropped in Data: "${rfacts}"`);
+    await page.locator("#raster-key").fill("t_grid");
+    await page.locator("[data-host=data] input[name=raster-stat][value=mean]").check();
+    await page.locator("[data-host=data] button[type=submit]").click();
+    const rchecks = await importedChecks(page, ctx, "the raster imported");
+    if (rchecks.some((c) => c.result !== "pass")) fail(ctx, `a raster check is not a pass: ${JSON.stringify(rchecks)}`);
+    const g = await dataset("t_grid");
+    if (g?.kind !== "raster" || g.format !== "geotiff" || !g.layer || g.columns[0]?.name !== "t_grid_mean") fail(ctx, `the raster's recipe: ${JSON.stringify(g)}`);
+    else ok(`recipe: kind ${g.kind}, format ${g.format}, column ${g.columns[0].name}`);
+    await page.locator("[data-host=data] .imported .btn-primary", { hasText: "t_grid_mean" }).click();
+    await page.locator("[data-host=data] .sheet-head button[aria-label='Close the data sheet']").click();
+    await idle(page, ctx);
+    const st = await page.evaluate(() => window.__anoraMapDebug.state().choropleth);
+    const legend = await page.locator(".legend").innerText().catch(() => "");
+    if (!st || st.noData !== 0 || !/t_grid_mean/.test(legend)) fail(ctx, `the raster on the map: ${JSON.stringify(st)}, legend "${legend}"`);
+    else ok(`the raster's mean drawn: classes ${JSON.stringify(st.counts)}, none without data`);
+    await shot(page, ctx, "raster");
+
+    // --- points with the DHS displacement -------------------------------------------------------
+    await openSection(page, (l) => l.click(), "data");
+    await page.locator("[data-host=data] .cj-view", { hasText: "Add data" }).click();
+    await page.locator("[data-host=data] input[type=file]").setInputFiles(D.points);
+    await page.waitForSelector("#data-key", { timeout: 30000 });
+    await page.locator("[data-host=data] input[name=data-rows][value=points]").check();
+    await page.locator("#data-key").fill("t_points");
+    await page.locator("#pts-lat").selectOption("lat");
+    await page.locator("#pts-lon").selectOption("lon");
+    await page.locator("[data-host=data] input[name=pts-displacement][value=dhs]").check();
+    await page.locator("#pts-urban").selectOption("urban");
+    await page.locator("[data-host=data] button[type=submit]").click();
+    await importedChecks(page, ctx, "the DHS points imported");
+    const pts = await dataset("t_points");
+    const n = pts?.columns.find((c) => c.name === "n_t_points");
+    if (pts?.kind !== "points" || pts.options?.displacement !== "dhs" || pts.options?.urban_column !== "urban" || n?.modelled !== true || !pts.layer) {
+      fail(ctx, `the points' recipe: ${JSON.stringify(pts && { kind: pts.kind, options: pts.options, n })}`);
+    } else ok(`recipe: points, displacement ${pts.options.displacement} on ${pts.options.urban_column}; n_t_points modelled`);
+    await shot(page, ctx, "points");
+  } finally {
+    // As in runOne: the column test_value imported under several keys (the profiles', the workbook's) makes the tests
+    // list refuse, which is this check's own doing.
+    const own = (e) => /\/api\/analyses$|is in two layers|status of 400/.test(e);
+    const real = errors.some((e) => e.includes("is in two layers")) ? errors.filter((e) => !own(e)) : errors;
+    if (real.length) fail(ctx, `console errors: ${JSON.stringify(real.slice(0, 10))}`);
+    else ok("no console errors");
+    await context.close();
+  }
+}
+
 (async () => {
   const browser = await launch({ gpu: true });
   try {
-    contexts: for (const size of SIZES) {
+    if (process.env.VERIFY_DROPS_ONLY !== "1") contexts: for (const size of SIZES) {
       for (const theme of THEMES) {
         const ctx = `${size.name}-${theme}`;
         try {
@@ -347,6 +497,9 @@ async function runOne(browser, size, theme) {
         }
       }
     }
+    if (FX.drops) {
+      await within(runDrops(browser), CONTEXT_LIMIT_MS, () => `drop-zone, last step: ${lastStep}`).catch((e) => fail("drop-zone", e.message.split("\n")[0]));
+    } else console.log("\ndrop-zone: skipped, the fixture names no drops (testland.json does)");
   } finally {
     await within(browser.close(), 15000, "closing the browser").catch((e) => console.log(`  ${e.message}`));
   }

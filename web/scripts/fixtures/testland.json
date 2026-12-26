@@ -19,6 +19,7 @@
   "map_unit": "Corvan",
   "explore_x2": "literacy",
   "lines": "testland/test_lines.geojson",
+  "drops": { "xlsx": "testland/test_values.xlsx", "xlsx_rows": 11, "raster": "testland/test_grid.tif", "points": "testland/test_points.csv", "points_rows": 7 },
   "old": {
     "values": "testland/test_old_values.csv",
     "keep": "^D[01]",

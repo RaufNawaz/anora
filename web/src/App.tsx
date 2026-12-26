@@ -6,6 +6,7 @@ import { aiApi } from "./aiApi";
 import { ConjectureSheet, type CjStart, type View } from "./Conjecture";
 import { kindsFigureKey, KindsLegend, type KindsMap } from "./Crosswalk";
 import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer, type DataStart, type DataTab } from "./Data";
+import { MapDrop } from "./DropZone";
 import { ExportSheet } from "./Export";
 import { AiPanel } from "./Ai";
 import { over, type VectorLevel } from "./figure";
@@ -1677,6 +1678,7 @@ export default function App() {
           )}
 
           <Tooltip handle={tooltip} stage={stage} />
+          <MapDrop onFile={(file) => { setDataStart({ step: "add", n: Date.now(), file }); openSection("data"); }} />
 
           <div className="status-line">
             {waiting && pillShown && <span className="pill pill-loading">Loading</span>}

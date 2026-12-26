@@ -19,6 +19,8 @@
 //   lines: three made-up lines across the districts; old: the boundary-years check's old units, the ids it keeps (a
 //     regular expression), the two it merges and the merged unit's code and name, the old-values CSV with its
 //     misspelt key and the name it means, and how many units the bridged column lands on.
+//   drops (optional): the files verify_data.cjs drops in the one drop zone ({ xlsx, xlsx_rows, raster, points,
+//     points_rows }, paths relative to the JSON); without it that step is skipped.
 //
 // As a program it prepares a copy for the scripts that expect the two made-up datasets already imported
 // (verify_explore.cjs, verify_review.cjs, verify_rounds.cjs), with the fixture's verdicts, and the fixture's extra ones:

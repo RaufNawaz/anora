@@ -148,6 +148,12 @@ licences for replication; bundling boundary files whose licence forbids redistri
   each mapping one verdict with `by` and its rows in `matches/<key>.parents.json`, replayed by `_import`), the
   `mapped` argument of `match.py`'s `match_one`, the `/api/datasets/{key}/parents` routes in
   `server/ingest_routes.py`, `web/src/ParentMap.tsx` in the match review; `web/scripts/verify_parent_map.cjs`.
+- The one drop zone (PLAN_1_0 0.2): `web/src/DropZone.tsx` (`FileDrop` in Data's Add data, `MapDrop` mounted in the
+  map's stage by App, the extensions read and the refusal of others); the data sheet sends each upload to its step:
+  a table to matching or, as points, `PointsFields`, a raster to `RasterStep`, polygons to `PolygonsStep` (or Boundary
+  years) in `web/src/AddSteps.tsx`, lines to `Lines.tsx`; all through `POST /api/datasets/{key}/add`
+  (`server/ingest_routes.py`). `verify_data.cjs` drops `web/scripts/fixtures/testland/`'s workbook, GeoTIFF and points
+  (`make_dropzone.py` writes the first two).
 - The p rule for checks (decision 2): `withhold_p` in `src/anora/analysis/more.py` (with `RANK_P`, the checks whose p is
   a rank), applied once in `server/analysis_more.py`'s `refit` and in `paper/checks.py`'s table; `web/src/PRule.tsx`
   (the note, "Show anyway", `heldAt`) in each Part of `ResultExtras.tsx`; `web/scripts/verify_p_rule.cjs`. Not yet the

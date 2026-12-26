@@ -8,9 +8,12 @@
 // always shown and can be left out on purpose or confirmed to a chosen unit; a dataset with
 // unresolved keys writes no layer; nothing here says what the values mean. A parent value the file
 // spells differently is mapped with one keystroke per value, its rows listed first (ParentMap.tsx,
-// decision 18).
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
-import { Download, Sigma, Upload } from "lucide-react";
+// decision 18). Every kind of file comes in through one drop zone (DropZone.tsx: here and on the map) and goes
+// to its importer: a table to matching or to points, a raster, polygons and lines to their steps (AddSteps.tsx,
+// Lines.tsx).
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type Ref } from "react";
+import { Download, Sigma } from "lucide-react";
+import { NO_POINTS, PointsFields, pointsBody, pointsMissing, PolygonsStep, RasterStep, type PointsChoice } from "./AddSteps";
 import { BrowseTable } from "./Browse";
 import { codeApi, type CodeState } from "./codeApi";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
@@ -21,6 +24,7 @@ import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, t
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
+import { FileDrop, formatName, refusal, type FilePreview } from "./DropZone";
 import { toast } from "./Toasts";
 import { classify, classNote, CLASS_METHODS, placeName, type ClassMethod, type Classes } from "./classes";
 import "./data.css";
@@ -304,7 +308,10 @@ export function DataValue(props: { dataset: Dataset; column: string; value: numb
 
 type Step =
   | { kind: "start" }
-  | { kind: "preview"; preview: Preview }
+  /** file: kept to read another of its sheets. */
+  | { kind: "preview"; preview: FilePreview; file: File }
+  | { kind: "raster"; preview: FilePreview }
+  | { kind: "polygons"; preview: FilePreview }
   | { kind: "lines"; preview: Preview }
   | { kind: "boundary"; preview: Preview | null }
   /** units: the old units of a crosswalk, for a bridged table (else the level's units). */
@@ -318,8 +325,9 @@ type Step =
 /** The data sheet's tabs: the datasets (and Browse), adding a file, boundary years; also their address (`view=`). */
 export type DataTab = "datasets" | "add" | "boundary";
 
-/** What the rail, the palette or an address asks of the data sheet: a tab; `n` makes each new. */
-export interface DataStart { step: DataTab; n: number }
+/** What the rail, the palette, an address or the map's drop zone asks of the data sheet: a tab, and a file to add
+ * (dropped on the map); `n` makes each new. */
+export interface DataStart { step: DataTab; n: number; file?: File }
 
 const DATA_TABS: { tab: DataTab; text: string }[] = [
   { tab: "datasets", text: "Datasets" }, { tab: "add", text: "Add data" }, { tab: "boundary", text: "Boundary years" },
@@ -447,6 +455,7 @@ export function DataSheet(props: {
   const [step, setStep] = useState<Step>(stepOf(props.start?.step));
   useEffect(() => {
     if (props.start) setStep(stepOf(props.start.step));
+    if (props.start?.file) void upload(props.start.file);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.start?.n]);
   const tab: DataTab = step.kind === "start" || step.kind === "browse" ? "datasets" : step.kind === "boundary" ? "boundary" : "add";
@@ -454,9 +463,7 @@ export function DataSheet(props: {
   useEffect(() => onTab?.(tab), [tab, onTab]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
   const [formula, setFormula] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
 
   const levelText = (n: number, many = false) => {
@@ -478,20 +485,29 @@ export function DataSheet(props: {
     }
   }
 
-  async function upload(file: File) {
-    if (!/\.(csv|dta|geojson|gpkg|zip)$/i.test(file.name)) {
-      setError(`${file.name} is not a CSV, a Stata (.dta) file or a line file (GeoJSON, GeoPackage, zipped shapefile); those are the formats this sheet reads for now.`);
+  /** Send a file (chosen, or dropped here or on the map) to the server and go to its kind's step; `sheet`: an Excel
+   * sheet to read in place of the first. */
+  async function upload(file: File, sheet?: string) {
+    const refused = refusal(file.name);
+    if (refused) {
+      setStep({ kind: "add" });
+      setError(refused);
+      props.announce(`Not added: ${refused}`);
       return;
     }
-    const preview = await run("Reading the file", () => api.upload(file));
-    if (preview?.kind === "lines" || preview?.kind === "polygons") {
-      // Polygons here are old boundaries: values on other polygons are added with `anora data add`.
-      setStep(preview.kind === "lines" ? { kind: "lines", preview } : { kind: "boundary", preview });
+    const preview: FilePreview | null = await run("Reading the file", () => api.upload(file, sheet));
+    if (!preview) {
+      setStep((s) => (s.kind === "preview" ? s : { kind: "add" }));
+      return;
+    }
+    if (preview.kind === "lines" || preview.kind === "polygons") {
+      setStep(preview.kind === "lines" ? { kind: "lines", preview } : { kind: "polygons", preview });
       props.announce(`${preview.filename} read: ${plural(preview.n_rows, preview.kind === "lines" ? "line" : "polygon")}.`);
-    } else if (preview?.kind === "raster") {
-      setError(`${preview.filename} is a raster; rasters are added with anora data add for now.`);
-    } else if (preview) {
-      setStep({ kind: "preview", preview });
+    } else if (preview.kind === "raster") {
+      setStep({ kind: "raster", preview });
+      props.announce(`${preview.filename} read: a raster${preview.raster ? ` of ${count(preview.raster.width)} by ${count(preview.raster.height)} cells` : ""}.`);
+    } else {
+      setStep({ kind: "preview", preview, file });
       props.announce(`${preview.filename} read: ${plural(preview.n_rows, "row")}, ${plural(preview.columns.length, "column")}.`);
     }
   }
@@ -506,12 +522,12 @@ export function DataSheet(props: {
   }
 
   async function doImport(key: string, add?: () => Promise<AddResult>) {
-    const table = await run(add ? "Measuring the lines on every unit" : "Importing", add ?? (() => api.import(key)));
+    const table = await run(add ? "Placing it on every unit" : "Importing", add ?? (() => api.import(key)));
     if (!table) return;
     props.onDatasets();
     setStep({ kind: "imported", key, table });
     props.announce(table.failed ? "Not imported: a check failed." : "Imported. The checks are listed.");
-    toast(table.failed ? `${key}: not imported, a check failed` : `${key} imported: ${add ? "measured on every unit" : plural(table.rows.length, "key")}`, !table.failed);
+    toast(table.failed ? `${key}: not imported, a check failed` : `${key} imported: ${add ? "placed on every unit" : plural(table.rows.length, "key")}`, !table.failed);
   }
 
   /** Review a dataset already in the project: match its own pinned file again (saved verdicts
@@ -540,6 +556,9 @@ export function DataSheet(props: {
   } else if (step.kind === "lines") {
     title = step.preview.filename;
     kicker = "Add data: lines";
+  } else if (step.kind === "raster" || step.kind === "polygons") {
+    title = step.preview.filename;
+    kicker = `Add data: ${step.kind === "raster" ? "a raster" : "polygons"}`;
   } else if (step.kind === "boundary") {
     title = "Boundary years";
     kicker = "Add data: old boundaries";
@@ -575,32 +594,11 @@ export function DataSheet(props: {
 
         {step.kind === "add" && (
           <>
-            <div className={`drop${dragging ? " drop-over" : ""}`}
-              onDragOver={(e: DragEvent) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e: DragEvent) => {
-                e.preventDefault();
-                setDragging(false);
-                const f = e.dataTransfer.files[0];
-                if (f) void upload(f);
-              }}>
-              <button type="button" className="btn" disabled={!!busy} onClick={() => fileInput.current?.click()}>
-                <Upload size={16} aria-hidden="true" /> Choose a file
-              </button>
-              <span className="drop-text">or drop a CSV or Stata (.dta) file, or lines (GeoJSON, GeoPackage, zipped shapefile), here</span>
-              <input ref={fileInput} type="file" accept=".csv,.dta,.geojson,.gpkg,.zip" hidden aria-label="A CSV or Stata (.dta) file, or a line file"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (f) void upload(f);
-                }} />
-            </div>
+            <FileDrop busy={!!busy} onFile={(f) => void upload(f)} />
             <p className="note">The file is copied into this project (build/sources/, which is not tracked) and
-              pinned by its SHA-256; it is never changed. Its keys are matched to one level's units: exact
-              matches are taken, every other key is shown for you to confirm or leave out, one by one.</p>
+              pinned by its SHA-256; it is never changed. A table's keys are matched to one level's units: exact
+              matches are taken, every other key is shown for you to confirm or leave out, one by one. Points, a
+              raster, polygons and lines are placed on every unit of every level and on every hexagon.</p>
           </>
         )}
 
@@ -619,13 +617,34 @@ export function DataSheet(props: {
         )}
 
         {step.kind === "preview" && (
-          <PreviewStep preview={step.preview} levels={props.levels} levelText={levelText}
+          <PreviewStep key={`${step.preview.sha256}:${step.preview.sheet ?? ""}`} preview={step.preview} levels={props.levels} levelText={levelText}
             existing={props.datasets?.map((d) => d.key) ?? []} busy={!!busy}
+            onSheet={(sheet) => void upload(step.file, sheet)}
             onBack={() => {
               setError(null);
               setStep({ kind: "add" });
             }}
-            onMatch={(key, req) => void match(key, req)} />
+            onMatch={(key, req) => void match(key, req)}
+            onPoints={(key, body) => void doImport(key, () => api.add(key, body))} />
+        )}
+
+        {step.kind === "raster" && (
+          <RasterStep preview={step.preview} existing={props.datasets?.map((d) => d.key) ?? []} busy={!!busy}
+            onBack={() => {
+              setError(null);
+              setStep({ kind: "add" });
+            }}
+            onImport={(key, body) => void doImport(key, () => api.add(key, body))} />
+        )}
+
+        {step.kind === "polygons" && (
+          <PolygonsStep preview={step.preview} existing={props.datasets?.map((d) => d.key) ?? []} busy={!!busy}
+            onBoundary={() => setStep({ kind: "boundary", preview: step.preview })}
+            onBack={() => {
+              setError(null);
+              setStep({ kind: "add" });
+            }}
+            onImport={(key, body) => void doImport(key, () => api.add(key, body))} />
         )}
 
         {step.kind === "lines" && (
@@ -766,15 +785,21 @@ function looksNumeric(rows: Preview["rows"], i: number): boolean {
 }
 
 function PreviewStep(props: {
-  preview: Preview;
+  preview: FilePreview;
   levels: LevelInfo[];
   levelText: (n: number, many?: boolean) => string;
   existing: string[];
   busy: boolean;
+  /** Read another of an Excel workbook's sheets. */
+  onSheet: (sheet: string) => void;
   onBack: () => void;
   onMatch: (key: string, req: MatchRequest) => void;
+  /** Import the rows as points (POST /api/datasets/{key}/add). */
+  onPoints: (key: string, body: Record<string, unknown>) => void;
 }) {
   const p = props.preview;
+  const [rowsAre, setRowsAre] = useState<"units" | "points">("units");
+  const [pts, setPts] = useState<PointsChoice>(NO_POINTS);
   const [key, setKey] = useState(p.key);
   const [level, setLevel] = useState("");
   const [keyColumn, setKeyColumn] = useState("");
@@ -783,17 +808,23 @@ function PreviewStep(props: {
   const [columns, setColumns] = useState<string[]>([]);
   /** Ticked value columns the person marks as a rate or share (the codebook's `rate`). */
   const [rates, setRates] = useState<string[]>([]);
-  const missing = [!key.trim() && "a name", !level && "a level", !keyColumn && "the key column", !by && "code or name"].filter(Boolean) as string[];
+  const missing = rowsAre === "points" ? [!key.trim() && "a name", ...pointsMissing(pts)].filter(Boolean) as string[]
+    : [!key.trim() && "a name", !level && "a level", !keyColumn && "the key column", !by && "code or name"].filter(Boolean) as string[];
   const values = p.columns.filter((c) => c !== keyColumn && c !== parent);
 
   function submit(e: FormEvent) {
     e.preventDefault();
     if (missing.length) return;
+    if (rowsAre === "points") {
+      props.onPoints(key.trim(), { ...pointsBody(pts), sha256: p.sha256, filename: p.filename, ...(p.sheet ? { sheet: p.sheet } : {}) });
+      return;
+    }
     const picked = columns.filter((c) => values.includes(c));
     props.onMatch(key.trim(), {
       sha256: p.sha256, filename: p.filename, level: Number(level), key_column: keyColumn, by: by as "code" | "name",
       ...(by === "name" && parent ? { parent_column: parent } : {}),
       ...(picked.length ? { columns: picked.map((c) => (rates.includes(c) ? { name: c, rate: true } : c)) } : {}),
+      ...(p.sheet ? { sheet: p.sheet } : {}),
     });
   }
 
@@ -802,9 +833,18 @@ function PreviewStep(props: {
       <dl className="facts">
         <div><dt>Rows</dt><dd className="num">{count(p.n_rows)}</dd></div>
         <div><dt>Columns</dt><dd className="num">{count(p.columns.length)}</dd></div>
-        <div><dt>Format</dt><dd>{p.format === "dta" ? "Stata .dta" : "CSV"}</dd></div>
+        <div><dt>Format</dt><dd>{formatName(p.format)}</dd></div>
         <div><dt>Size</dt><dd className="num">{count(p.size)} bytes</dd></div>
       </dl>
+      {p.sheets && p.sheets.length > 0 && (
+        <div className="field">
+          <label htmlFor="data-sheet">Sheet</label>
+          <select id="data-sheet" value={p.sheet ?? p.sheets[0]} disabled={props.busy} onChange={(e) => props.onSheet(e.target.value)}>
+            {p.sheets.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+          <p className="note">The sheet's first row is its header.</p>
+        </div>
+      )}
       <div className="preview-wrap" tabIndex={0} role="region" aria-label={`The first ${Math.min(PREVIEW_ROWS, p.rows.length)} rows`}>
         <table className="preview">
           <caption className="visually-hidden">The first rows of {p.filename}</caption>
@@ -818,12 +858,20 @@ function PreviewStep(props: {
       </div>
       <p className="note">The first {Math.min(PREVIEW_ROWS, p.rows.length)} of {plural(p.n_rows, "row")}, as read.</p>
 
+      <fieldset className="field">
+        <legend>Each row is</legend>
+        <label className="choice"><input type="radio" name="data-rows" value="units" checked={rowsAre === "units"} onChange={() => setRowsAre("units")} /> a
+          unit, named or coded in a key column</label>
+        <label className="choice"><input type="radio" name="data-rows" value="points" checked={rowsAre === "points"} onChange={() => setRowsAre("points")} /> a
+          point, at a latitude and longitude</label>
+      </fieldset>
       <div className="field">
         <label htmlFor="data-key">Name in this project</label>
         <input id="data-key" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off" />
         {props.existing.includes(key.trim()) && <p className="note">A dataset of this name exists: its recipe is replaced,
           and its saved verdicts are replayed for the keys they cover.</p>}
       </div>
+      {rowsAre === "points" ? <PointsFields columns={p.columns} value={pts} onChange={setPts} /> : <>
       <div className="field">
         <label htmlFor="data-level">The units its rows describe</label>
         <select id="data-level" value={level} onChange={(e) => setLevel(e.target.value)}>
@@ -876,9 +924,10 @@ function PreviewStep(props: {
           person) and the fragility check that drops the unit holding most of its total is skipped, with that
           reason.</p>
       </fieldset>
+      </>}
       <div className="data-actions">
         <button type="submit" className="btn btn-primary" disabled={props.busy || missing.length > 0}
-          aria-describedby={missing.length ? "data-missing" : undefined}>Match</button>
+          aria-describedby={missing.length ? "data-missing" : undefined}>{rowsAre === "points" ? "Import" : "Match"}</button>
         <button type="button" className="btn" onClick={props.onBack}>Choose another file</button>
       </div>
       {missing.length > 0 && <p id="data-missing" className="note">Still to choose: {missing.join(", ")}.</p>}

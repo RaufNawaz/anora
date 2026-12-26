@@ -58,6 +58,30 @@
 }
 .drop-over { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
 
+/* The map's drop zone (DropZone.tsx): shown over the stage only while files are dragged over it; it never takes the
+   map's pointer events (the stage listens). */
+.map-drop {
+  position: absolute;
+  inset: 12px;
+  z-index: 4;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  border: 2px dashed var(--accent);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-align: center;
+  pointer-events: none;
+}
+.map-drop.is-over { display: flex; }
+.map-drop p { max-width: 46ch; margin: 0; padding: 14px 18px; background: var(--surface); box-shadow: var(--shadow); }
+.map-drop b { font-size: var(--fs-md); }
+.poly-role { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.poly-role select { max-width: 100%; }
+
 .datasets { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 .datasets > h3 { display: block; margin-bottom: 8px; }
 .dataset { padding: 11px 12px 12px; border: 1px solid var(--border); border-top: 0; background: var(--surface); }
