@@ -720,6 +720,7 @@ Each goes to him as two or three options with a recommendation, as he has decide
 4. **Initials in new ids.** Call: yes, asked once, before the first test is logged; logged ids never change.
    **Rauf (26 December 2026): initials, asked once; logged ids never change.**
 5. **Removing data.** Call: discard an unused import, with Undo; retire, never delete, a dataset a test used.
+   **Rauf (26 December 2026): discard an unused import with Undo; retire, never delete, a dataset a test used.**
 6. **Merging logs** (open since 2 December). Call: a merge line with two parents; the driver refuses rewritten
    prefixes and double seals. Built in P3, so the alpha gate is one branch.
 7. **Whether opening a check is recorded.** A `check-viewed` event (name, test, parameters, the result's SHA-256; no
@@ -736,6 +737,7 @@ Each goes to him as two or three options with a recommendation, as he has decide
     COD-AB, both built in ... A project uses one, never a mix"); Call: a provider a project is built on, never a
     catalog layer in another provider's project.
 11. **Basemap default.** Call: bundled Natural Earth; OpenFreeMap opt-in, in the ledger and the CSP.
+   **Rauf (26 December 2026): a bundled offline basemap by default; OpenFreeMap opt-in, in the ledger.**
 12. **Identity and layout.** Call: Sheet and the seven-cell mark, chosen from three screenshots of one result
     (Modern, Sheet, survey sheet as drafted); and Source Serif 4 as a new dependency for text that is read and
     cited. Four Calls change SPEC_NAVIGATION, which he approved on 11 December: its header and PLAN_NAVIGATION's
@@ -773,6 +775,7 @@ Each goes to him as two or three options with a recommendation, as he has decide
 20. **The order of "Read with care"** (PLAN.md principle 5). Call: few df or few clusters; one unit decides the
     sign; residual spatial autocorrelation; units dropped by unmatched keys or missing values; modelled data;
     then today's order. Three show, "and N more" opens the rest; "Exploratory" always shows.
+   **Rauf (26 December 2026): severity order as above; three show, "and N more"; "Exploratory" always shows.**
 21. **What the sample may hold that no person saw.** SPEC_WORKBENCH's anti-goal: "Anything entering the project
     silently: a variable, a test, a file edit or a match verdict that no person saw and accepted"; PLAN.md: every
     fuzzy match is confirmed by a person. Call: the sample's match verdicts ship undecided, so its first act is
