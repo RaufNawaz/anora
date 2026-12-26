@@ -78,6 +78,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `tools/ci/fake_ai.py` (a stub on 127.0.0.1 in the OpenAI format, reached through the AI's address setting).
   `verify_a11y.cjs` runs axe-core (a devDependency of web/) on each rail section and fails above
   `fixtures/axe_baseline.json` (serious plus critical, per page).
+  `verify_hosts.cjs` lists every host the page and the server reach (the server through `tools/ci/record_proxy.py`,
+  which records and refuses) and fails on any but 127.0.0.1 and tiles.openfreemap.org.
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
