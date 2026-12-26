@@ -1115,6 +1115,19 @@ def cmd_log_upgrade(args) -> int:
     return EXIT_OK
 
 
+def cmd_log_repair(args) -> int:
+    """`anora log repair`: a torn last line moved to analyses/log.torn-<date>.jsonl, nothing chained rewritten."""
+    from anora.analysis.log import RepairRefused, repair
+    p = _project(args)
+    try:
+        r = repair(p.folder)
+    except RepairRefused as e:
+        raise UsageError(str(e)) from None
+    say(f"Moved the torn last line ({r['torn']} bytes) to {p.relative(r['moved'])}; the {r['lines']} lines before it "
+        "are as they were." if r["moved"] else f"The analysis log is intact ({r['lines']} lines); nothing to repair.")
+    return EXIT_OK
+
+
 def cmd_log_merge_driver(args) -> int:
     """`anora log merge-driver %O %A %B %P` (git runs it) or `--install` (anora.analysis.merge)."""
     from anora.analysis import merge
@@ -1624,6 +1637,8 @@ def build_parser() -> argparse.ArgumentParser:
     la = with_project(lsub.add_parser("adjust", help="Holm, Bonferroni or Benjamini-Yekutieli beside BH, per test"))
     la.add_argument("--method", choices=("holm", "bonferroni", "by"), default="holm")
     la.set_defaults(func=cmd_log_adjust)
+    with_project(lsub.add_parser("repair", help="move a torn last line aside (analyses/log.torn-<date>.jsonl)")
+                 ).set_defaults(func=cmd_log_repair)
     lm = with_project(lsub.add_parser("merge-driver", help="merge two analysis logs (git runs it), or --install it"))
     lm.add_argument("files", nargs="*", help="%%O %%A %%B [%%P]: the base, ours (written over), theirs, the path")
     lm.add_argument("--install", action="store_true", help="add the .gitattributes line and this repository's config")

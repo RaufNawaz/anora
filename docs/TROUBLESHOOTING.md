@@ -1,0 +1,99 @@
+# Troubleshooting: backups, a broken chain, merging and the data bundle
+
+What to do when the analysis log (`analyses/log.jsonl`) will not verify, a merge is refused, or a co-author's data
+will not go in. Nothing in Anora rewrites a line of the log that carries a hash: every case below either moves an
+unfinished line aside or restores the log from git.
+
+## Back up the project folder, `build/sources/` included
+
+Git holds the recipes, the match verdicts, the log, the plan and the paper, not the data: `build/` is in the
+project's `.gitignore`, and the datasets live in `build/sources/datasets/`. Back up the whole project folder with
+your usual backup, `build/sources/` included. A co-author gets the data by a bundle (below), not by git.
+
+## `anora log verify` says the chain is broken
+
+`anora log verify` names the first line that does not verify and why. Which case it is:
+
+| What it says | What happened | What to do |
+|---|---|---|
+| broken at the **last** line: "it does not end with its hash" or "it is not a JSON object" | Anora (or the machine) stopped while writing that line: a torn last line. It was never chained, so nothing in the chain is lost. | `anora log repair` |
+| broken at a line: "its content does not match its hash (the line was edited)" | a line was changed by hand, an editor, or a tool | restore the log from the last commit (below) |
+| broken at a line: "its prev is not the previous line's hash" | a line was removed, added or reordered, or the log was merged by hand or by git without the driver | restore the log from the last commit, then merge again with the driver |
+| broken at line 1 or a line holding `<<<<<<<`, `=======` or `>>>>>>>` | git's conflict markers: a merge without the driver | `git merge --abort`, or restore the log from the last commit; install the driver and merge again |
+| "this is not a v2 log" | a log from before 3 December 2026 | `anora log upgrade` |
+
+### `anora log repair`: a torn last line
+
+    anora log repair
+
+moves only the torn last line to `analyses/log.torn-<date>.jsonl` (`-2`, `-3`, ... if that file exists) and cuts it
+from the log; every line before it stays byte for byte, so every anchor you recorded still verifies. The test or
+event that line was writing did not finish: run it again. `anora log repair` refuses, and moves nothing, when a line
+before the last does not verify or when the last line is whole but does not verify (it was edited, not torn): restore
+those from git. On an intact log it says so and does nothing.
+
+### Restore the log from the last commit
+
+    git checkout -- analyses/log.jsonl            the log as last committed
+    git checkout <commit> -- analyses/log.jsonl   the log as at an earlier commit
+
+Tests logged after that commit are lost from the log (their per-unit files in `analyses/units/` stay); run them
+again. Then `anora log verify`.
+
+### Line endings
+
+New projects carry `.gitattributes` with `* text=auto eol=lf`, so git does not turn LF into CRLF on Windows. The
+checker ignores a CR at the end of a line anyway, so a CRLF checkout still verifies.
+
+## Merging two branches' logs
+
+Two co-authors who each log tests on their own branch can merge: the merge keeps every line both wrote, unchanged,
+and adds one merge line naming both branches' last lines (decision 6). Every hash either branch wrote still verifies.
+
+**Set it up once per clone, when you choose to:**
+
+    anora log merge-driver --install
+
+adds `analyses/log.jsonl merge=anora` to the project's `.gitattributes` (new projects already have it; commit it)
+and two `merge.anora` entries to this repository's own `.git/config` (never your global git config). Each co-author
+runs it in their own clone. Without it, git merges the log as text and leaves conflict markers.
+
+**What a merge prints:** "analysis log merged: N line(s) of theirs after M of ours, joined by a merge line; BH family
+a and b before, c after". `anora review --git ORIG_HEAD` then lists what the pull brought: tests and verdicts by
+person, hidden tests struck through, and every adjusted p the merge moved.
+
+**When git says the log has a conflict**, the driver refused, with one of these sentences:
+
+| Refusal | What to do |
+|---|---|
+| "the analysis log on ours (or theirs) does not verify" | that side's log was damaged: on that branch, `anora log verify`, then repair or restore it as above, commit, and merge again |
+| "... rewrote or removed line N, which both sides held at the merge base" | a line both branches had was changed on one: restore that branch's log from a commit that held it, commit, merge again |
+| "both sides sealed or amended the plan" | a log holds one sealed plan: agree the plan on one branch (merge the other's tests without its seal: redo them on top of the sealed plan) and merge again |
+
+In each case `git merge --abort` puts both branches back as they were.
+
+**The same test id on both branches** (the same initials on two machines: "rn-3" twice) is not a conflict: the
+merge line records an alias, and the other branch's test is read as a fresh id ("rn-5"), its logged id kept beside
+it. No line is renamed.
+
+**format_version 2.** The first merge raises `format_version` in `anora.toml` from 1 to 2 and says so; commit
+`anora.toml` with the merge (git's own merge commit does not include it). An Anora that reads only format 1 opens a
+merged project read-only and names the version it needs; this Anora reads a project whose log holds a merge line as
+format 2 even where that change was not committed.
+
+## The data bundle
+
+    anora bundle [OUT.zip]          on the machine that has the data
+    anora bundle add BUNDLE.zip     on the co-author's, after pulling the recipes
+
+`anora bundle add` checks every file against the SHA-256 that the co-author's own `sources.tsv` records, and writes
+nothing unless every file passes. It refuses, naming each file:
+
+| Refusal | Why, and what to do |
+|---|---|
+| "its SHA-256 is ..., not the ... sources.tsv records" | a byte changed on the way, or the file is another version: make the bundle again from the commit you both have |
+| "sources.tsv does not record it" | the recipes that name it have not been pulled yet: `git pull`, then add again |
+| "it is one of the project's boundary files", "a GADM file", "the polygons of dataset ..." | boundary files never travel in a bundle; each co-author fetches the boundaries (`anora frame build`), and GADM's licence forbids passing its files on |
+
+Restricted data travel only under your own data agreement: `anora bundle` prints each file's licence as
+`sources.tsv` records it.

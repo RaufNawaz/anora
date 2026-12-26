@@ -36,7 +36,8 @@ To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teachi
 | `anora paper table / coefplot / sumstats / quantiles / spatial / checks / appendix / methods / numbers` | tables (`--eform`: Poisson columns as rate ratios), a coefficient plot (SVG), a test's summary statistics or correlations (`--corr`), an OLS test as quantile regressions (q = 0.1 to 0.9, beside its OLS), an OLS test beside its spatial lag, error, SLX and Spatial Durbin refits, OLS tests' specification checks, the "what was tried" appendix, a methods paragraph, `numbers.tex` |
 | `anora round open / request / answer / close / report` | referee rounds and the response table |
 | `anora review --git REF` | what co-authors added since a commit, and whether the log was rewritten |
-| `anora log verify [--anchor HASH]` | the analysis log's hash chain |
+| `anora log verify [--anchor HASH]` | the analysis log's hash chain (`anora log repair` moves a torn last line aside; docs/TROUBLESHOOTING.md) |
+| `anora log merge-driver --install` | lets git merge two branches' analysis logs, every line kept and a merge line added (docs/TROUBLESHOOTING.md) |
 | `anora bundle [OUT.zip]`, `anora bundle add ZIP` | the datasets in a zip carried to a co-author, each file checked against sources.tsv's SHA-256 on arrival; boundary files never enter |
 | `anora export FOLDER [--zip]` | the replication package (AEA/REStud README, data, code, results) |
 | `anora verify PACKAGE` | referee mode: check a package without its project, re-running every script |

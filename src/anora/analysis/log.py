@@ -510,3 +510,52 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, m
     from anora.workbench.conjecture import logged
     logged(project_dir, ctx, e)         # code/conjectures/<id>, once the project has a code language
     return e
+
+
+class RepairRefused(ValueError):
+    """`anora log repair` found damage it does not mend: an edited line, or one before the last."""
+
+
+def repair(project_dir) -> dict:
+    """Move a torn last line (a crash mid-write: no hash, often no closing brace) to analyses/log.torn-<date>.jsonl
+    (log.torn-<date>-2.jsonl, ... when that exists) and cut it from the log, every line before it kept byte for byte
+    (PLAN_1_0 LOG-REPAIR). {moved: the file or None when the chain is intact, lines: the lines kept, torn: bytes
+    moved}. RepairRefused, nothing moved, when a line before the last does not verify or the last is whole but does
+    not verify (edited, not torn): those are restored from the last commit."""
+    from anora.analysis.verify_log import _SEALED, check
+    path = Path(project_dir) / LOG
+    with writing(project_dir):
+        data = path.read_bytes() if path.is_file() else b""
+        rows = data.split(b"\n")
+        last = max((i for i, r in enumerate(rows) if r.strip()), default=None)
+        if last is None:
+            return {"moved": None, "lines": 0, "torn": 0}
+        head = [r.decode("utf-8") for r in rows[:last]]
+        tail = rows[last].rstrip(b"\r").decode("utf-8", errors="replace")
+        n = sum(1 for r in head if r.strip())
+        fix = ("anora log repair moves only a torn last line: restore the log from the last commit (`git checkout -- "
+               f"{LOG.as_posix()}`), then merge again with the driver")
+        if n:
+            ok, out = check(head)
+            if not ok:
+                raise RepairRefused(f"the log is {out[0]}, before its last line; {fix}")
+        whole = _SEALED.fullmatch(tail) is not None
+        if whole:
+            ok, out = check([*head, tail])
+            if ok:
+                return {"moved": None, "lines": n + 1, "torn": 0}
+            raise RepairRefused(f"line {last + 1}, the last, is a whole line that does not verify "
+                                f"({out[0].split(': ', 1)[-1]}): it was edited, not torn; {fix}")
+        day = datetime.now(UTC).strftime("%Y-%m-%d")
+        dest, k = path.with_name(f"log.torn-{day}.jsonl"), 1
+        while dest.exists():
+            k += 1
+            dest = path.with_name(f"log.torn-{day}-{k}.jsonl")
+        with dest.open("xb") as f:          # the torn bytes kept first, then cut from the log
+            f.write(rows[last].rstrip(b"\r") + b"\n")
+            f.flush()
+            os.fsync(f.fileno())
+        keep = sum(len(r) + 1 for r in rows[:last])
+        with path.open("r+b") as f:
+            f.truncate(keep)
+    return {"moved": dest, "lines": n, "torn": len(rows[last].rstrip(b"\r"))}

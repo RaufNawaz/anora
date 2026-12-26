@@ -225,6 +225,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   file checked against the receiving project's sources.tsv SHA-256, all or nothing; `_boundary`: the project's
   boundary files, a file with their SHA-256, a GADM file and a dataset's own polygons never enter); `anora bundle`,
   `anora bundle add`; `tests/unit/test_bundle.py`.
+- A broken chain (PLAN_1_0 LOG-REPAIR): `repair` in `src/anora/analysis/log.py` (`anora log repair`: a torn last line
+  moved to `analyses/log.torn-<date>.jsonl`, the lines before it kept byte for byte; `RepairRefused` otherwise);
+  `docs/TROUBLESHOOTING.md`, the page for each case (torn, edited, conflict markers, merge refusals, the bundle's);
+  `tests/unit/test_log_repair.py`.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 
