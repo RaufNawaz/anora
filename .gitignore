@@ -20,3 +20,4 @@ build/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+design/concept-1.0/fonts/
