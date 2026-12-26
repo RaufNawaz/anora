@@ -35,8 +35,10 @@ class AnchorError(proj.ProjectError):
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
-    """git in the project folder, its output as text; never raises for git's own exit code."""
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=60, check=False)
+    """git in the project folder, its output as UTF-8 text (the log is raw UTF-8, whatever the locale); never raises
+    for git's own exit code."""
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=60, check=False)
 
 
 def in_git(root) -> bool:
@@ -92,6 +94,14 @@ def commit(root) -> dict:
     if not in_git(root):
         raise AnchorError(NOT_GIT)
     rel = LOG.as_posix()
+    try:
+        return _commit(root, rel)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise AnchorError(f"git did not finish ({type(e).__name__}), so nothing is recorded.") from None
+
+
+def _commit(root: Path, rel: str) -> dict:
+    """commit()'s work, git's own failures (not finishing, not starting) left to it."""
     with writing(root):                       # no line is appended between reading the hash and committing it
         lines, last = _tail(root)
         add = _git(root, "add", "--", rel)

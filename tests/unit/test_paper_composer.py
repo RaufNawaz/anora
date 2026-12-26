@@ -6,6 +6,7 @@ balanced, every tabular row as wide as its column spec, booktabs declared, no si
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -116,9 +117,48 @@ def test_an_explanatory_variable_is_never_left_out(project, tmp_path):
         lb.read(root)
 
 
+def test_rows_that_are_not_a_table_refuse_only_the_table(project, tmp_path):
+    root = fresh(project, tmp_path)
+    (root / lb.PATH).parent.mkdir(parents=True, exist_ok=True)
+    for bad in ('rows = "constant"\n', "rows = 3\n"):
+        (root / lb.PATH).write_text(bad, encoding="utf-8")                    # written by hand
+        with pytest.raises(c.PaperError, match=r"paper/labels.toml's \[rows\] must be a table"):
+            lb.read(root)
+        pp = paper.load(root)
+        assert "labels.toml" in pp.labels["error"]
+        assert paper.methods.render(pp, "md")                                 # the other outputs still render
+        with pytest.raises(c.PaperError, match="labels.toml"):
+            tables.build(pp, project[1])
+    with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        assert cl.get(f"/api/paper/methods?ids={project[1][0]}").status_code == 200
+        r = cl.get(f"/api/paper/table?ids={project[1][0]}")
+        assert r.status_code == 400 and "labels.toml" in r.json()["detail"]
+        assert cl.get("/api/paper/labels").status_code == 400
+
+
+def test_an_order_from_one_table_leaves_unnamed_terms_in_their_place():
+    x1, x2, c1, const = ("x", "x1", "none"), ("x", "x2", "none"), ("c", "c1", "none"), ("const", None, "none")
+    # A test logged after the order was saved: its explanatory variable stays with the others, above the controls.
+    assert lb.ordered({"order": ["x1", "c1", "constant"]}, [x1, x2, c1, const]) == [x1, x2, c1, const]
+    # Another table's order ([x2, constant]) does not lift the constant above this table's control.
+    assert lb.ordered({"order": ["x2", "constant"]}, [x1, c1, const]) == [x1, c1, const]
+    # The terms it names keep its order among themselves, in the places they take by default.
+    assert lb.ordered({"order": ["c1", "x1"]}, [x1, x2, c1, const]) == [c1, x2, x1, const]
+    assert lb.ordered({"order": []}, [x1, c1, const]) == [x1, c1, const]
+
+
+def test_two_tests_sharing_the_constant_keep_their_own_order(project, tmp_path):
+    root = fresh(project, tmp_path)
+    ids = project[1]
+    plain = names(tables.build(paper.load(root), [ids[0]]))
+    # The composer for test 2 (no controls) saves its rows' order: the shared constant is among them.
+    lb.write(root, {"labels": {}, "order": [x["term"] for x in lb.terms(paper.load(root), [ids[1]])], "omit": []})
+    assert names(tables.build(paper.load(root), [ids[0]])) == plain
+
+
 def test_terms_lists_each_row_for_the_composer(project, tmp_path):
     root = fresh(project, tmp_path)
-    lb.write(root, {"labels": {"lights": "Lights"}, "order": ["lights"], "omit": ["constant"]})
+    lb.write(root, {"labels": {"lights": "Lights"}, "order": ["lights", SHRINES], "omit": ["constant"]})
     pp = paper.load(root)
     T = lb.terms(pp, project[1])
     assert [x["term"] for x in T] == ["lights", SHRINES, "constant"]
@@ -192,7 +232,8 @@ def test_the_table_goes_into_overleaf_without_a_hand_edit(project, tmp_path):
     structure(tables.render(paper.load(project[0]), project[1], "tex"), False)       # no labels file
 
 
-@pytest.mark.skipif(shutil.which("pdflatex") is None, reason="pdflatex is not on PATH, so the table is not compiled")
+@pytest.mark.skipif(shutil.which("pdflatex") is None and not os.environ.get("CI"),
+                    reason="pdflatex is not on PATH, so the table is not compiled (CI installs it, and runs this)")
 def test_the_composed_table_compiles(project, tmp_path):
     pp, ids = composed(project, tmp_path), project[1]
     (tmp_path / "t.tex").write_text(tables.render(pp, ids, "tex", standalone=True), encoding="utf-8", newline="\n")

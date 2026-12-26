@@ -91,7 +91,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   in `Paper.tsx`, where each output has one Export menu and one Copy and the outputs the ticked tests do not allow
   are listed under "Not offered"; figures name the log in their metadata (`figure.ts`'s `withText`, SVG `<metadata>`,
   PDF Subject; `coefplot.py`'s `<metadata>`), and `FigureSheet.tsx` previews a figure at its true size;
-  `web/scripts/verify_paper.cjs` checks them in `tools/ci/browser_checks.sh`.
+  `web/scripts/verify_paper.cjs` checks them in `tools/ci/browser_checks.sh`. pdflatex compiles the composed table
+  in CI (`test_the_composed_table_compiles`); the row's check stays open until a composed table goes into Overleaf
+  by hand. `web/src/order.ts` merges a table's row order into the project-wide one (`npm run check:order`).
 - The paper anchors its log (PLAN_1_0 0.4): `src/anora/analysis/anchor.py` ("Commit and record": a git commit of
   `analyses/log.jsonl` alone, refused in one sentence outside git; the mailto: link; each an appended `anchored`
   event, which `nextchecks.place` gives the plate's Anchor line), served by `GET`/`POST /api/paper/anchor` in

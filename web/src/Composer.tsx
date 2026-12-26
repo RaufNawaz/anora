@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { capitalise } from "./format";
+import { mergeOrder } from "./order";
 import { Failure, Skeleton } from "./Panels";
 import { paperApi, type Labels, type LabelsBody, type LabelTerm } from "./paperApi";
 
@@ -59,7 +60,7 @@ export default function Composer(props: { ids: string; onSaved: () => void; anno
     const terms = [...data!.terms];
     const [t] = terms.splice(i, 1);
     terms.splice(i + by, 0, t!);
-    void save({ ...body(), order: terms.map((x) => x.term) }, terms, `${t!.label ?? t!.name} moved ${by < 0 ? "up" : "down"}.`);
+    void save({ ...body(), order: mergeOrder(data!.order, terms.map((x) => x.term)) }, terms, `${t!.label ?? t!.name} moved ${by < 0 ? "up" : "down"}.`);
   }
 
   function show(term: string, name: string, on: boolean) {

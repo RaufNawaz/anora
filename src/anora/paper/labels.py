@@ -12,6 +12,8 @@ in the project (and in git with it), and may be edited by hand:
     omit = ["constant"]
 
 A term is named as numbers.csv names it: the variable's key, transform(key) for a transformed one, "constant".
+The order puts the terms it names in that order among the places they take; a term it does not name keeps its place
+(explanatory variables first, then controls, then the constant).
 Labels change only the words of the regression table (anora.paper.tables); every number stays the logged one, and
 methods, numbers.tex and the appendix keep the codebook's names. An explanatory variable is a hypothesis: its row is
 never left out. Without the file every table is what it was before the composer.
@@ -63,7 +65,9 @@ def read(root) -> dict:
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
         raise c.PaperError(f"paper/labels.toml is not valid TOML: {e}") from None
-    rows = raw.get("rows") or {}
+    rows = {} if raw.get("rows") is None else raw["rows"]
+    if not isinstance(rows, dict):
+        raise c.PaperError("paper/labels.toml's [rows] must be a table")
     return _clean({"labels": raw.get("labels"), "order": rows.get("order"), "omit": rows.get("omit")})
 
 
@@ -85,9 +89,13 @@ def write(root, d: dict, log: list[dict] | None = None) -> Path:
 
 
 def ordered(L: dict, terms: list[tuple]) -> list[tuple]:
-    """terms [(role, key, tf)] with those named in L's order first, in that order; the rest keep theirs."""
+    """terms [(role, key, tf)], in their default order, with those named in L's order put in that order among the
+    places they take: a term it does not name (a test logged later, a term of another table) keeps its own place, so
+    one project-wide order never lifts another table's constant or control above an explanatory variable."""
     rank = {t: i for i, t in enumerate(L["order"])}
-    return sorted(terms, key=lambda r: rank.get(term_of(r[1], r[2]), len(rank)))
+    named = sorted((r for r in terms if term_of(r[1], r[2]) in rank), key=lambda r: rank[term_of(r[1], r[2])])
+    it = iter(named)
+    return [next(it) if term_of(r[1], r[2]) in rank else r for r in terms]
 
 
 def terms(pp: c.Paper, ids) -> list[dict]:

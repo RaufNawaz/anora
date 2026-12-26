@@ -18,7 +18,8 @@
 //   can tell: \documentclass, booktabs declared, environments balanced, every tabular row as wide as its column spec;
 //   the coefficient plot's SVG names both tests' log ids in its <metadata>;
 //   the map's figure sheet previews the figure at its true size and its PNG carries the log's last hash in a tEXt
-//   chunk, its SVG in <metadata>.
+//   chunk, its SVG in <metadata>; with a test's residuals on the map, the PNG names that test's log id as well;
+//   a row moved in the composer with B alone ticked leaves A's table in the order saved for it.
 //   the chain badge in the header says the log's lines and "not anchored" (or "anchored" after the first pass);
 //   "Commit and record" commits the log (the copy is a git repository: browser_checks.sh makes it one) and the
 //   badge then reads "anchored", the anchored event's commit the repository's HEAD; the e-mail link is a mailto: to
@@ -223,6 +224,19 @@ async function runOne(browser, theme) {
     tex = await pre.innerText();
     const at = (s) => tex.split("\n").findIndex((l) => l.startsWith(s));
     if (!((await rows())[0] === control && at(control) > 0 && at(control) < at("Test value"))) fail(ctx, `the control moved up: ${JSON.stringify(await rows())}; ${tex.slice(0, 600)}`);
+    // One paper/labels.toml serves every table: a row moved with B alone ticked keeps A's order.
+    await tick(A, false);
+    await page.waitForFunction(() => document.querySelectorAll("[data-host=cj] .composer-row").length === 2, null, { timeout: 15000 }).catch(() => {});
+    await part("table").locator(`.composer-row[data-term=constant] button[aria-label^="Move"][aria-label$="up"]`).click();
+    for (let k = 0; k < 30 && (await rows())[0] !== "constant"; k++) await page.waitForTimeout(200);
+    await page.waitForTimeout(500);
+    const amd = String(await api("GET", `/api/paper/table?ids=${A}&format=md`)).split("\n");
+    const line = (s) => amd.findIndex((l) => l.startsWith(`| ${s}`));
+    if ((await rows())[0] !== "constant") fail(ctx, `B's constant moved up: ${JSON.stringify(await rows())}`);
+    else if (!(line(control) > 0 && line(control) < line("Test value") && line("Test value") < line("Constant"))) fail(ctx, `A's table after B's row moved: ${amd.join(" / ").slice(0, 600)}`);
+    else ok("a row moved with B alone ticked leaves A's table in the order saved for it");
+    await tick(A, true);
+    await page.waitForFunction((n) => document.querySelectorAll("[data-host=cj] .composer-row").length === n, 4, { timeout: 15000 }).catch(() => {});
     await part("table").locator(".composer-row[data-term=constant] input[type=checkbox]").uncheck();
     tex = await preview("Rows left out of this table: Constant");
     if (tex.split("\n").some((l) => l.startsWith("Constant &"))) fail(ctx, "the constant is still in the preview");
@@ -303,6 +317,21 @@ async function runOne(browser, theme) {
       if (!fsvg.includes(`<metadata id="anora-log">`) || !fsvg.includes(last)) fail(ctx, `the map's SVG metadata: ${fsvg.slice(0, 300)}`);
       else ok("the map's SVG names the log's last hash in its metadata");
     } else ok("the map shows hexagons: its SVG is not offered (PNG only)");
+    // With a test's residuals on the map, its figure names that test's log id too.
+    await page.locator(".figure-sheet button[aria-label='Close the figure sheet']").click();
+    await page.keyboard.press("Control+k");
+    await page.waitForSelector("dialog.palette[open]");
+    await page.keyboard.type("Residual map");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => window.__anoraMapDebug?.state().choropleth?.palette === "div", null, { timeout: 30000 })
+      .catch(() => fail(ctx, "the residual map never reached the map"));
+    await page.locator("[data-host=cj] .sheet-head button[aria-label='Close this section']").click().catch(() => {});
+    await page.locator(".map-tool", { hasText: "Figure" }).click();
+    await page.waitForSelector(".figure-sheet");
+    await page.locator(".figure-sheet input[name=fig-format][value=png]").check().catch(() => {});
+    const rtext = pngText((await download(page, () => page.locator(".figure-sheet .figure-go").click())).bytes).Comment ?? "";
+    if (!rtext.includes(`test ${B}; `) && !rtext.includes(`test ${A}; `)) fail(ctx, `the residual map's PNG tEXt: ${rtext}`);
+    else ok(`the residual map's figure names its test's log id: ${rtext}`);
   } finally {
     if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);
     else ok("no console errors");

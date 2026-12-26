@@ -1390,6 +1390,7 @@ export default function App() {
     map: mapHandle,
     boundaries: boundaryCredit(project, provider),
     name: `anora-${(project.country || "map").toLowerCase()}`,
+    logId: () => (!kinds && residual && residualMap ? String(residual.id) : null),
     figureKey: (): FigureKey | null => {
       const colour = (v: string) => cssVar(v);
       if (kinds) return kindsFigureKey(kinds, colour);
