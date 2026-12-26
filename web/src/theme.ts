@@ -1,5 +1,5 @@
 // Light and dark: the Theme setting (settingsStore.ts), light, dark or the system's (followed live); the
-// header's button changes the same setting.
+// palette's "Use the dark theme" changes the same setting (decision 12: no header button).
 //
 // The resolved theme is always written to the root element as data-theme="light" or "dark", and
 // tokens.css keys the dark colours on that attribute alone. index.html sets it before the first

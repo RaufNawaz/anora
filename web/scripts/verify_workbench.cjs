@@ -19,9 +19,11 @@
 // at once; with ?safe neither does and the safe-mode notice shows; without it both apply again. AI: connects to the stub
 // (no key), reads the notice, sends a message; the stub's call of the variables tool is asked for and allowed once; the
 // stub's reply names the characters sent back; disconnects. Then a blinded plan is saved through the API and Browse
-// withholds test_outcome (no values, no sort). At 390x844 (touch), dark: the Code view and the AI panel open without
-// sideways scroll. No console error. Exits 1 on any failure.
+// withholds test_outcome (no values, no sort). At 390x844 (touch), dark: a link to the Code view and one to the AI panel
+// each say they open on a larger screen (decision 12: the phone is a reader; reader.cjs), without sideways scroll. No
+// console error. Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -327,20 +329,7 @@ async function desktop(browser) {
 }
 
 async function phone(browser) {
-  const ctx = "390-dark";
-  console.log(`\n${ctx}`);
-  const { context, page, errors, act } = await newContext(browser, { width: 390, height: 844 }, "dark");
-  await page.goto(url, { waitUntil: "domcontentloaded" });
-  for (const [id, sel] of [["code", ".code-sheet .code-body"], ["ai", ".ai-sheet .ai-body"]]) {
-    await openSection(page, act, id);
-    await page.waitForSelector(sel, { timeout: 30000 })
-      .then(() => ok(`${id === "ai" ? "the AI panel" : "the Code view"} opens on a phone`), () => fail(ctx, `${id} did not open`));
-    await sideways(page, ctx, id);
-    await shot(page, `${ctx}-${id}`);
-  }
-  if (errors.length) fail(ctx, `console errors: ${errors.join(" | ")}`);
-  else ok("no console errors");
-  await context.close();
+  await phoneReader(browser, url, { width: 390, height: 844 }, "dark", ["code", "ai"], { ok, fail, outDir });
 }
 
 (async () => {

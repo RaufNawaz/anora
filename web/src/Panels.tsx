@@ -500,9 +500,8 @@ function Detail(props: { text: string }) {
   );
 }
 
-/** The facts the header's second line gives (provider and version, H3 resolution, study area),
- * at the top of the checks panel on screens where that line is hidden (app.css: a phone, or a
- * short window on a touch screen). Hidden everywhere else. */
+/** The facts the rail's head gives under the study's title (provider and version, H3 resolution, study area), in full
+ * at the top of the checks panel: the head cuts them at its width, and hides them on a phone or a short touch screen. */
 function AboutFrame(props: { facts: string[] }) {
   if (!props.facts.length) return null;
   return (
@@ -574,7 +573,7 @@ export function ChecksPanel(props: {
   error: string | null;
   studyArea: StudyArea | null;
   level0Name: string;
-  /** The header's facts, shown here where the header hides them. */
+  /** The facts under the study's title, in full here (the rail's head cuts them, and hides them on a phone). */
   facts: string[];
   boundaries: Boundaries | null;
   titleRef: Ref<HTMLHeadingElement>;

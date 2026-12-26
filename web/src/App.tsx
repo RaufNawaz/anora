@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Blend, Bot, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, Search, Settings, Sigma, Sun, TableProperties } from "lucide-react";
+import { Blend, Bot, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, ScrollText, Search, Settings, Sigma, Sun, TableProperties, Users } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type Analyses, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { aiApi } from "./aiApi";
@@ -15,10 +15,9 @@ import { CLASS_TEXT, ResidualLegend, residualChoropleth, type ResidualMap } from
 import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, plural, withArticle } from "./format";
 import { readHash, sameMap, writeHash, type Col, type LevelKey, type MapKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
-import { Mark } from "./Mark";
 import { CellCardView, ChecksPanel, Skeleton, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
 import Palette, { MAC, type PaletteItem } from "./Palette";
-import { Rail, type RailMark, type RailSection } from "./Rail";
+import { Rail, RailHead, type RailMark, type RailReaderItem, type RailSection } from "./Rail";
 import { safe } from "./settingsStore";
 import { SettingsSheet } from "./Settings";
 import { SNAPS, snapHeights, type Snap } from "./sheet";
@@ -160,7 +159,15 @@ const SECTIONS: Omit<RailSection, "panel" | "mark">[] = [
     ],
   },
   { id: "ai", label: "AI", icon: Bot, width: "720px", foot: true, hint: "connect an AI: optional, with your own key" },
-  { id: "settings", label: "Settings", icon: Settings, width: "560px", foot: true, hint: "theme, text size, layout, your own CSS" },
+  { id: "settings", label: "Settings", icon: Settings, width: "420px", foot: true, hint: "theme, text size, layout, your own CSS" },
+];
+/** The phone is a reader (decision 12): its bar's items; any other view opens on a larger screen (Rail.tsx). */
+const READER: RailReaderItem[] = [
+  { id: "result", label: "Result", icon: Sigma, view: "result" },
+  { id: "log", label: "Log", icon: ScrollText, view: "log" },
+  { id: "map", label: "Map", icon: MapIcon, view: null },
+  { id: "review", label: "Review", icon: Users, view: "log" },
+  { id: "settings", label: "Settings", icon: Settings, view: "settings", foot: true },
 ];
 
 /** The section a tab (or a section's own id) belongs to. */
@@ -339,7 +346,7 @@ export default function App() {
   useEffect(() => {
     if (openedOnData.current || !data.datasets) return;
     openedOnData.current = true;
-    if (!data.datasets.length && !initial.view && !initial.unit && !initial.cell) openView("add");
+    if (!data.datasets.length && !initial.view && !initial.unit && !initial.cell && !isNarrow()) openView("add");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.datasets]);
   /** What the map draws, for the address: undefined until the datasets are known. */
@@ -1507,41 +1514,8 @@ export default function App() {
           <button type="button" className="link" onClick={() => openSection("settings")}>Settings</button></p>
       )}
       <header className="top">
-        <div className="ident">
-          <div className="title-row">
-            <Mark />
-            <h1>{label || project.country_name || project.country}</h1>
-            {label && <span className="own-label" title="Your label for the study area, from anora.toml; the boundary file does not use it">your label</span>}
-          </div>
-          <p className="meta">
-            {facts.map((f) => <span key={f}>{f}</span>)}
-          </p>
-        </div>
-        <div className="actions">
-          <button ref={checksButton} type="button" className={`chip chip-${summary.worst?.toLowerCase() ?? "none"}`}
-            aria-expanded={checksOpen} aria-controls="checks-panel" onClick={toggleChecks}
-            title={summary.worst && summary.worst !== "pass" ? `${summary.text} (${summary.tally})` : undefined}>
-            {summary.worst && summary.worst !== "pass" ? <StatusIcon result={summary.worst} /> : null}
-            {summary.name ? (
-              <span className="chip-text">
-                <span className="chip-name">{summary.name}</span><span className="chip-verdict">{summary.text.slice(summary.name.length)}</span>
-              </span>
-            ) : <span>{summary.worst === null ? (checksError ? "Checks unavailable" : "Checks: running") : summary.text}</span>}
-          </button>
-          <button type="button" className="palette-open" onClick={() => setPaletteOpen(true)}
-            aria-keyshortcuts={MAC ? "Meta+K" : "Control+K"} aria-label={`Go to a level, a place, a column or an action (${MAC ? "Cmd" : "Ctrl"}+K)`}
-            title={`Go to anything (${MAC ? "⌘K" : "Ctrl+K"})`}>
-            <Search size={15} aria-hidden="true" /><kbd>{MAC ? "⌘K" : "Ctrl K"}</kbd>
-          </button>
-          <button type="button" className="icon-btn" onClick={toggleTheme}
-            aria-label={theme === "dark" ? "Use the light theme" : "Use the dark theme"}
-            title={theme === "dark" ? "Use the light theme" : "Use the dark theme"}>
-            {theme === "dark" ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
-          </button>
-        </div>
-      </header>
-
-      <div className="toolbar">
+        <RailHead title={label || project.country_name || project.country} label={!!label} facts={facts} />
+        <div className="toolbar">
         <div className="levels" role="group" aria-label="Show the map at" ref={levelsEl}>
           {project.levels.map((l) => {
             const n = l.level === 0
@@ -1613,21 +1587,40 @@ export default function App() {
         </form>
         <DataPicker datasets={data.datasets} shown={data.drawn?.shown ?? null} onShow={showLayer}
           mode={multiKey && multiKey.mode !== "one" ? multiKey.mode : null} modes={modeWhy} onMode={(m) => showMode(m)} />
-        <div className="map-tools" role="group" aria-label="This map">
-          <button type="button" className="btn map-tool" onClick={() => void copyLink()} aria-live="polite"
-            title="Copy a link that reopens this map">
-            {copied ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />}
-            <span className="map-tool-text">{copied ? "Copied" : "Copy link"}</span>
+        </div>
+        <div className="actions">
+          <button ref={checksButton} type="button" className={`chip chip-${summary.worst?.toLowerCase() ?? "none"}`}
+            aria-expanded={checksOpen} aria-controls="checks-panel" onClick={toggleChecks}
+            title={summary.worst && summary.worst !== "pass" ? `${summary.text} (${summary.tally})` : undefined}>
+            {summary.worst && summary.worst !== "pass" ? <StatusIcon result={summary.worst} /> : null}
+            {summary.name ? (
+              <span className="chip-text">
+                <span className="chip-name">{summary.name}</span><span className="chip-verdict">{summary.text.slice(summary.name.length)}</span>
+              </span>
+            ) : <span>{summary.worst === null ? (checksError ? "Checks unavailable" : "Checks: running") : summary.text}</span>}
           </button>
-          <button ref={figureButton} type="button" className="btn map-tool" aria-expanded={figureOpen} aria-controls="figure-panel"
-            onClick={() => (figureOpen ? closeFigure() : openFigure())} title="Export the map as a figure (PNG, SVG or PDF)">
-            <ImageDown size={15} aria-hidden="true" /><span className="map-tool-text">Figure</span>
+          <div className="map-tools" role="group" aria-label="This map">
+            <button type="button" className="btn map-tool" onClick={() => void copyLink()} aria-live="polite"
+              title="Copy a link that reopens this map">
+              {copied ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />}
+              <span className="map-tool-text">{copied ? "Copied" : "Copy link"}</span>
+            </button>
+            <button ref={figureButton} type="button" className="btn map-tool" aria-expanded={figureOpen} aria-controls="figure-panel"
+              onClick={() => (figureOpen ? closeFigure() : openFigure())} title="Export the map as a figure (PNG, SVG or PDF)">
+              <ImageDown size={15} aria-hidden="true" /><span className="map-tool-text">Figure</span>
+            </button>
+          </div>
+          <button type="button" className="palette-open" onClick={() => setPaletteOpen(true)}
+            aria-keyshortcuts={MAC ? "Meta+K" : "Control+K"} aria-label={`Go to a level, a place, a column or an action (${MAC ? "Cmd" : "Ctrl"}+K)`}
+            title={`Go to anything (${MAC ? "⌘K" : "Ctrl+K"})`}>
+            <Search size={15} aria-hidden="true" /><kbd>{MAC ? "⌘K" : "Ctrl K"}</kbd>
           </button>
         </div>
-      </div>
+      </header>
 
       <div className="workspace" data-whole={section === "code" && codeWhole ? "" : undefined}>
-        <Rail sections={sections} open={section} onToggle={toggleSection} snap={snap} />
+        <Rail sections={sections} open={section} onToggle={toggleSection} snap={snap} view={viewText} reader={{ items: READER, onCopyLink: () => void copyLink(),
+          onPick: (it) => (it.id === "review" ? openCj({ view: "log", action: "review" }) : it.view ? openView(it.view) : closeSection()) }} />
         <main className="stage" ref={stage} data-waiting={waiting ? "true" : undefined}>
           <MapView
             handle={mapHandle}

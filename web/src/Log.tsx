@@ -25,6 +25,8 @@ export default function Log(props: {
   onExport: () => void;
   /** A palette request to choose a JSON file to re-run. */
   rerun?: number;
+  /** The phone's Review (decision 12): open the review sheet and bring it into view. */
+  review?: number;
 }) {
   const { log } = props;
   const [showHidden, setShowHidden] = useState(false);
@@ -200,15 +202,21 @@ export default function Log(props: {
           </table>
         </div>
       )}
-      <ReviewSince />
+      <ReviewSince ask={props.review} />
     </section>
   );
 }
 
 /** The co-author review sheet (anora.analysis.review): what was added to the log and the match verdicts since a
  * git commit, ORIG_HEAD after a pull. */
-function ReviewSince() {
+function ReviewSince(props: { ask?: number }) {
   const [ref, setRef] = useState("ORIG_HEAD");
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!props.ask || !box.current) return;
+    box.current.open = true;
+    box.current.scrollIntoView({ block: "start" });
+  }, [props.ask]);
   const [md, setMd] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -225,7 +233,7 @@ function ReviewSince() {
     }
   }
   return (
-    <details className="cj-more cj-review">
+    <details ref={box} className="cj-more cj-review">
       <summary>What co-authors added since a commit</summary>
       <form className="cj-form cj-review-form" onSubmit={(e) => { e.preventDefault(); if (!busy && ref.trim()) void show(); }}>
         <div className="field">

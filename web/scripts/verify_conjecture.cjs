@@ -12,7 +12,7 @@
 // Setup, through the API (as a program on this machine): imports the fixture's values CSV
 // (made-up test values for its districts; the misspelt name confirmed, the unknown one left out)
 // and its outcome CSV (a made-up outcome for the same districts), unless the copy
-// has them already. Then at 1400x900 and 390x844 (a touch screen), light and dark: opens
+// has them already. Then at 1400x900, light and dark: opens
 // Test from the rail, fills the form by keyboard (the statement, the outcome, the
 // explanatory variable and its expected sign), sees the server's refusal while the sign is missing,
 // runs the test (answering the initials prompt first when this server's person was
@@ -22,9 +22,12 @@
 // starts "Test #<id> from Anora"); runs the test in R and sees "R agrees to 1e-6" (a skip, named in the last line, where
 // /api/tools finds no Rscript; a failure where R is found but cannot run it); opens the log and
 // finds every visible test with its BH-adjusted p equal to the server's. No console error, no
-// sideways scroll. Then (desktop, light) a test on the fixture's few units, too few for a p, run through the API: its card says that a test without a p joins no Benjamini-Hochberg family, and the log, beside its count of
+// sideways scroll. At 390x844 (a touch screen), light and dark, the phone is a reader (decision 12): a link to New test
+// says it opens on a larger screen (reader.cjs), and Result on its bar shows the latest test's card, the hypothesis
+// before the numbers, no causal word, no sideways scroll. Then (desktop, light) a test on the fixture's few units, too few for a p, run through the API: its card says that a test without a p joins no Benjamini-Hochberg family, and the log, beside its count of
 // distinct hypotheses, how many tests join none. Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -348,6 +351,33 @@ async function runOne(browser, size, theme, n) {
 
 /** A test on a few units, too few for a p (PLAN_1_0 A10): its card and the log say that a test without a p joins no
  * Benjamini-Hochberg family, beside the count of distinct hypotheses. Desktop, light. */
+/** The phone as a reader (decision 12): New test opens on a larger screen; Result on the bar shows the latest card. */
+async function phoneLook(browser, size, theme) {
+  const ctx = `${size.name}-${theme}`;
+  await phoneReader(browser, url, size, theme, ["test"], { ok, fail, outDir });
+  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: theme, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await page.locator(".rail-item[data-section=result]").tap();
+    await page.waitForSelector("[data-host=cj] .offprint", { timeout: 60000 });
+    const card = await page.evaluate(() => {
+      const art = document.querySelector("[data-host=cj] .offprint");
+      const hyp = art.querySelector(".cj-hypothesis"), table = art.querySelector(".cj-table");
+      const clone = art.cloneNode(true);
+      clone.querySelectorAll("pre").forEach((p) => p.remove());
+      return { before: !!(hyp && table && hyp.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING), text: clone.innerText };
+    });
+    if (!card.before) fail(ctx, "Result on the phone: the hypothesis is not above the results table");
+    else if (CAUSAL.test(card.text)) fail(ctx, `Result on the phone: a causal word: ${card.text.match(CAUSAL)[0]}`);
+    else ok("Result on the phone's bar shows the latest card, its hypothesis before the numbers");
+    await noSideways(page, ctx, "the result");
+    await shot(page, ctx, "result");
+  } finally {
+    await context.close();
+  }
+}
+
 async function withoutP(browser) {
   const ctx = "no-p";
   console.log(`\n${ctx}`);
@@ -413,7 +443,7 @@ async function withoutP(browser) {
       for (const theme of THEMES) {
         const ctx = `${size.name}-${theme}`;
         try {
-          await within(runOne(browser, size, theme, n++), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
+          await within(size.name === "phone" ? phoneLook(browser, size, theme) : runOne(browser, size, theme, n++), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
         } catch (e) {
           fail(ctx, e.message.split("\n")[0]);
           if (e.message.startsWith("timed out")) break contexts;

@@ -40,10 +40,14 @@ const failures = [];
 const fail = (ctx, msg) => { failures.push(`${ctx}: ${msg}`); console.log(`  FAIL ${msg}`); };
 const ok = (msg) => console.log(`  ok   ${msg}`);
 
-/** Open a section from the rail unless it is open already. */
-async function openSection(page, act, id) {
-  await page.waitForSelector(`.rail-item[data-section=${id}]`, { timeout: 60000 });
-  if (!(await page.locator(`#section-panel[data-section=${id}]:not([hidden])`).count())) await act(page.locator(`.rail-item[data-section=${id}]`));
+/** Open a section from the rail unless it is open already. A phone is a reader (decision 12), whose bar has no item for
+ * most sections: there a section is opened as a link opens it, and shows what a phone shows for it. */
+async function openSection(page, act, id, phone) {
+  if (phone) await page.evaluate((v) => { location.hash = `view=${v}`; }, id);
+  else {
+    await page.waitForSelector(`.rail-item[data-section=${id}]`, { timeout: 60000 });
+    if (!(await page.locator(`#section-panel[data-section=${id}]:not([hidden])`).count())) await act(page.locator(`.rail-item[data-section=${id}]`));
+  }
   await page.waitForSelector(`#section-panel[data-section=${id}]:not([hidden])`, { timeout: 30000 });
 }
 
@@ -104,7 +108,7 @@ function worse(counts, was) {
               const close = page.locator("#section-panel:not([hidden]) .sheet-head button[aria-label^='Close']");
               if (await close.count()) await act(close.first());
             } else {
-              await openSection(page, act, section);
+              await openSection(page, act, section, phone);
             }
             await page.waitForFunction(() => !document.querySelector("[aria-busy=true] .skeleton, .skeleton"), null, { timeout: 15000 }).catch(() => {});
             await page.waitForTimeout(500);

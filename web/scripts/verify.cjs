@@ -70,6 +70,15 @@
 // 12345 and the server's own separators), "IDs and geometry", the checks announcement worded
 // with one sentence break; and a network failure reads "the Anora server did not answer" with no
 // request path.
+//
+// Decision 12 (Rauf, 26 December 2026), layout: on the desktop the header is one 44 px line (the
+// rail's head with the mark over the rail, the levels, find, the data, the chip, copy link, figure
+// and the palette; no theme button: the theme is switched from the palette, and About this frame
+// heads the checks panel at every size); Data snaps to 420 or 720 px by its edge (pressed, an
+// arrow key, a drag) and Code opens at 60% of the window with no edge; on the phone the bar is
+// the reader's (result, log, map, Review, Settings), a link to Data, Explore, Plan or Code says
+// it opens on a larger screen with Copy link and keeps its address, and Review opens the log's
+// review sheet.
 const launch = require("./launch.cjs");
 // From web/node_modules (this script sits in web/scripts): the hexagon under a tapped point.
 const h3 = require("h3-js");
@@ -87,6 +96,15 @@ async function closeOpenedSection(p, loading) {
   if (!(await datasets)) return;
   const opened = await p.waitForFunction(() => document.querySelector("#section-panel")?.hidden === false, null, { timeout: 2000 }).then(() => true, () => false);
   if (opened) await p.locator('#section-panel .section-host:not([hidden]) .sheet-head button[aria-label^="Close"]').click();
+}
+
+/** Switch the theme as a reader does now the header has no button for it (decision 12): the palette's command. */
+async function flipTheme(p) {
+  const other = (await p.evaluate(() => document.documentElement.dataset.theme)) === "dark" ? "light" : "dark";
+  await p.keyboard.press("Control+k");
+  await p.locator(".palette-search input").fill(`Use the ${other} theme`);
+  await p.locator(".palette-item", { hasText: `Use the ${other} theme` }).first().waitFor({ timeout: 5000 });
+  await p.keyboard.press("Enter");
 }
 
 const [url, outDir, label = "run", mode = ""] = process.argv.slice(2);
@@ -636,6 +654,19 @@ async function runOne(browser, size, theme) {
   else if (/level-0/i.test(header) || /level-0/i.test(tab0)) fail(ctx, `"level-0" shown: ${header} / ${tab0}`);
   else if (phone ? codes > 1 : codes !== 1) fail(ctx, `country code ${project.country} shown ${codes} times in the header`);
   else ok(`header title and level-0 tab read "${title}" / "${tab0}"; country code ${codes} time(s)`);
+  // Decision 12: one 44 px line, every part inside it and the window, the mark over the rail, no theme button.
+  if (!phone) {
+    const line = await page.evaluate(() => {
+      const top = document.querySelector(".top").getBoundingClientRect();
+      const r = (s) => document.querySelector(s)?.getBoundingClientRect();
+      const out = [".rail-head", ".levels", ".find", ".data-pick", ".chip", ".map-tools", ".palette-open"]
+        .filter((s) => !r(s) || r(s).top < top.top - 0.5 || r(s).bottom > top.bottom + 0.5 || r(s).right > innerWidth + 0.5);
+      const mark = r(".rail-head-mark"), rail = r(".rail");
+      return { h: Math.round(top.height), out, mark: !!mark && Math.round(mark.width) === Math.round(rail.width), theme: !!document.querySelector(".top .icon-btn") };
+    });
+    if (line.h !== 44 || line.out.length || !line.mark || line.theme) fail(ctx, `the header is not one 44 px line with the mark over the rail and no theme button: ${JSON.stringify(line)}`);
+    else ok("the header is one 44 px line: the rail's head, levels, find, data, chip, copy link, figure, palette");
+  }
 
   // Council 2, item 7: once the first level is drawn, the other levels' geometry and the grid are
   // fetched in idle time, one at a time, and the Loading pill never shows for them.
@@ -661,7 +692,7 @@ async function runOne(browser, size, theme) {
     if (phone ? hint !== "none" : hint === "none") fail(ctx, `the "/" hint is ${hint} on the ${size.name}`);
     else ok(`the "/" hint: ${hint} on the ${size.name}`);
     const want = await tokenColour(page, "--border-control");
-    const edges = await page.evaluate(() => [".find input", ".chip", ".icon-btn"].map((sel) => [sel, getComputedStyle(document.querySelector(sel)).borderTopColor]));
+    const edges = await page.evaluate(() => [".find input", ".chip", ".map-tool"].map((sel) => [sel, getComputedStyle(document.querySelector(sel)).borderTopColor]));
     const off = edges.filter(([, c]) => c !== want);
     if (off.length) fail(ctx, `controls without the control edge ${want}: ${JSON.stringify(off)}`);
     else ok(`controls take the control edge (${want}): ${edges.map(([s]) => s).join(", ")}`);
@@ -1300,7 +1331,7 @@ async function runOne(browser, size, theme) {
   } else {
     ok("no study area recorded; none shown");
   }
-  // Council 2, item 14: on a phone the header's facts open the checks panel; not on the desktop.
+  // Council 2, item 14: the header's facts head the checks panel (on the desktop too since decision 12: the rail's head cuts them).
   {
     const about = await page.evaluate(() => {
       const el = document.querySelector(".about-frame");
@@ -1309,13 +1340,10 @@ async function runOne(browser, size, theme) {
       const first = document.querySelector("#checks-panel .sheet-body")?.firstElementChild;
       return { shown: r.height > 0, text: el.innerText.replace(/\s+/g, " "), first: first === el };
     });
-    if (phone) {
-      const want = ["About this frame", "Boundaries: ", "H3 resolution ", project.country];
-      const miss = want.filter((w) => !(about?.text ?? "").includes(w));
-      if (!about?.shown || !about.first || miss.length) fail(ctx, `About this frame on the phone: ${JSON.stringify(about)}; missing ${JSON.stringify(miss)}`);
-      else ok(`About this frame at the top of the checks panel: "${about.text}"`);
-    } else if (about?.shown) fail(ctx, "About this frame is shown on the desktop");
-    else ok("About this frame hidden on the desktop (the header has the facts)");
+    const want = ["About this frame", "Boundaries: ", "H3 resolution ", project.country];
+    const miss = want.filter((w) => !(about?.text ?? "").includes(w));
+    if (!about?.shown || !about.first || miss.length) fail(ctx, `About this frame on the ${size.name}: ${JSON.stringify(about)}; missing ${JSON.stringify(miss)}`);
+    else ok(`About this frame at the top of the checks panel: "${about.text}"`);
   }
   shots.push(await shot(page, ctx, "checks"));
   await noSideScroll(page, ctx);
@@ -1349,7 +1377,8 @@ async function runOne(browser, size, theme) {
     const s = getComputedStyle(a);
     return { tag: a.tagName, cls: String(a.className), style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
   });
-  const item = page.locator('.rail-item[data-section="data"]');
+  const opener = phone ? "log" : "data";   // the phone's bar is the reader's (decision 12)
+  const item = page.locator(`.rail-item[data-section="${opener}"]`);
   await act(item);
   const mouseHead = await page.waitForFunction(() => document.activeElement?.matches(".sheet-title h2"), null, { timeout: 3000 }).then(headRing, () => null);
   if (!mouseHead || mouseHead.style !== "none") fail(ctx, `a ${phone ? "tap" : "click"} on a section rings its heading: ${JSON.stringify(mouseHead)}`);
@@ -1359,7 +1388,7 @@ async function runOne(browser, size, theme) {
   if (!tabbed || tabbed.style === "none" || tabbed.width < 2) fail(ctx, `no ring after Tab from the heading: ${JSON.stringify(tabbed)}`);
   else ok(`Tab from the heading rings the next control: ${JSON.stringify(tabbed)}`);
   await page.keyboard.press("Escape");
-  const toItem = await page.waitForFunction(() => document.activeElement?.matches('.rail-item[data-section="data"]'), null, { timeout: 3000 }).then(() => true, () => false);
+  const toItem = await page.waitForFunction((f) => document.activeElement?.matches(`.rail-item[data-section="${f}"]`), opener, { timeout: 3000 }).then(() => true, () => false);
   if (!toItem) await item.focus();
   await page.keyboard.press("Enter");
   const keyHead = await page.waitForFunction(() => document.activeElement?.matches(".sheet-title h2"), null, { timeout: 3000 }).then(headRing, () => null);
@@ -1367,6 +1396,30 @@ async function runOne(browser, size, theme) {
   else ok(`ring on the heading after Enter: ${JSON.stringify(keyHead)}`);
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.querySelector("#section-panel")?.hidden !== false, null, { timeout: 3000 }).catch(() => fail(ctx, "Esc did not close the section"));
+
+  // Decision 12: the phone is a reader. Its bar is the result, the log, the map and Review, and Settings; a link to an
+  // editing view says it opens on a larger screen, with Copy link, keeping its address; Review opens the review sheet.
+  if (phone) {
+    const bar = (await page.locator(".rail-item").evaluateAll((els) => els.map((e) => e.dataset.section))).join(",");
+    if (bar !== "result,log,map,review,settings") fail(ctx, `the phone's bar holds ${bar}`);
+    else ok(`the phone's bar: ${bar}`);
+    for (const view of ["datasets", "explore", "plan", "code"]) {
+      await page.evaluate((v) => { location.hash = `level=1&view=${v}`; }, view);
+      const got = await page.waitForSelector(".rail-elsewhere", { timeout: 10000 }).then(() => page.evaluate(() => ({
+        h: document.querySelector(".rail-elsewhere h2")?.textContent, copy: !!document.querySelector(".rail-elsewhere-copy"),
+        hosts: [...document.querySelectorAll("#section-panel .section-host:not([hidden])")].map((e) => e.dataset.host).join(),
+        hash: location.hash })), () => null);
+      if (!got || !/opens on a larger screen$/.test(got.h ?? "") || !got.copy || got.hosts !== "elsewhere" || !got.hash.includes(`view=${view}`)) fail(ctx, `a link to ${view} on the phone: ${JSON.stringify(got)}`);
+      else ok(`a link to ${view} on the phone: "${got.h}" with Copy link, the address kept`);
+    }
+    shots.push(await shot(page, ctx, "reader-elsewhere"));
+    await act(page.locator('.rail-item[data-section="review"]'));
+    const review = await page.waitForSelector(".cj-review[open]", { timeout: 10000 }).then(() => true, () => false);
+    if (!review) fail(ctx, "Review on the phone's bar did not open the review sheet");
+    else ok("Review on the phone's bar opens the log's review sheet");
+    await act(page.locator('.rail-item[data-section="map"]'));
+    await page.waitForFunction(() => document.querySelector("#section-panel")?.hidden !== false, null, { timeout: 3000 }).catch(() => fail(ctx, "Map on the phone's bar did not close the section"));
+  }
 
   if (size.width < 720) {
     const small = await page.evaluate(() => [...document.querySelectorAll(".level-btn, .icon-btn, .chip, .btn, .find-match, .maplibregl-ctrl-group button, .find input")]
@@ -1389,7 +1442,7 @@ async function runOne(browser, size, theme) {
       .map(([x, y]) => [x - box.x, y - box.y]);
     for (const step of ["there", "back"]) {
       await page.evaluate((q) => window.__anoraMapDebug.probeStart(q), pts);
-      await page.locator(".actions .icon-btn").click();
+      await flipTheme(page);
       await page.waitForTimeout(800);
       await idle(page, ctx);
       const frames = await page.evaluate(() => window.__anoraMapDebug.probeStop());
@@ -1411,7 +1464,7 @@ async function runOne(browser, size, theme) {
   // The theme toggle: flips the theme and is remembered across a reload.
   if (size.name === "desktop") {
     const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    await page.locator(".actions .icon-btn").click();
+    await flipTheme(page);
     await page.waitForTimeout(300);
     const flipped = await page.evaluate(() => ({ t: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor }));
     if (basemap === "loaded") {
@@ -1539,6 +1592,38 @@ async function extraDesktop(context, ctx, project) {
     if (bad.length) fail(ctx, `made-up checks: ${bad.join("; ")}: ${got.text.slice(0, 400)}`);
     else ok(`made-up checks: chip "${chip}", order ${got.order}, PROJ string in code`);
     await page.keyboard.press("Escape");
+
+    // Decision 12: Data snaps to 420 or 720 px (its edge pressed, ArrowLeft, a drag of 90 px that snaps back, one of
+    // 210 px that snaps on); Code opens at 60% of the window, with its whole-width button and no edge.
+    {
+      const w = () => page.evaluate(() => Math.round(document.querySelector("#section-panel").getBoundingClientRect().width));
+      const drag = async (dx) => {
+        const b = await page.locator(".section-resize").boundingBox();
+        await page.mouse.move(b.x + b.width / 2, b.y + 300);
+        await page.mouse.down();
+        await page.mouse.move(b.x + b.width / 2 + dx, b.y + 300, { steps: 6 });
+        await page.mouse.up();
+      };
+      await page.locator('.rail-item[data-section="data"]').click();
+      await page.waitForSelector('#section-panel[data-section="data"]:not([hidden]) .section-resize');
+      const seen = [await w()];
+      await page.locator(".section-resize").click();
+      seen.push(await w());
+      await page.locator(".section-resize").press("ArrowLeft");
+      seen.push(await w());
+      await drag(90);
+      seen.push(await w());
+      await drag(210);
+      seen.push(await w());
+      await page.locator('.rail-item[data-section="code"]').click();
+      await page.waitForSelector('#section-panel[data-section="code"]:not([hidden]) .section-whole', { timeout: 30000 });
+      const code = await page.evaluate(() => ({ w: Math.round(document.querySelector("#section-panel").getBoundingClientRect().width),
+        edge: !!document.querySelector("#section-panel .section-resize"), win: innerWidth }));
+      if (seen.join() !== "420,720,420,420,720" || code.edge || Math.abs(code.w - 0.6 * code.win) > 2) fail(ctx, `the column snap: Data ${seen.join(" -> ")} px; Code ${JSON.stringify(code)}`);
+      else ok(`Data snaps ${seen.join(" -> ")} px; Code opens at ${code.w} of ${code.win} px with no edge`);
+      await page.locator('.rail-item[data-section="code"]').click();
+      await page.evaluate(() => { try { localStorage.clear(); } catch { /* */ } });
+    }
 
     // Council 2, item 13: below 1024 px one sheet at a time (at 760 px, opening the checks closes
     // the card); from 1024 px a card and the checks panel sit side by side without overlapping.

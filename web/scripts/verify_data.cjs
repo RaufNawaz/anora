@@ -9,7 +9,7 @@
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_data.cjs http://127.0.0.1:8791/ /tmp/shots
 // The browser uses the real GPU (tools/perf/gpu_args.cjs), as verify.cjs does.
 //
-// At 1400x900 and 390x844 (a touch screen), light and dark, each under its own dataset name:
+// At 1400x900, light and dark, each under its own dataset name:
 // opens the data sheet from the rail (Data, then its Add data tab), uploads the fixture's values CSV (e.g. fixtures/pak_districts_test_values.csv:
 // district names, made-up test values: one name misspelt, one that matches nothing), matches it by
 // name at the district level, finds the misspelling under "To confirm" and the other under
@@ -20,8 +20,10 @@
 // no-data units hatched), the legend's text, a unit's value, source and caveat on its card; then
 // reloads and finds the layer still drawn; on the desktop, switches the theme (the classes take the
 // other theme's tokens) and loses and restores the WebGL context (the choropleth and its hatch come
-// back). No console error, no sideways scroll. Exits 1 on any failure.
+// back). No console error, no sideways scroll. At 390x844 (a touch screen), light and dark, the phone is a reader
+// (decision 12): a link to each of Data's tabs says it opens on a larger screen (reader.cjs). Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -111,6 +113,13 @@ async function shot(page, ctx, name) {
   await page.screenshot({ path: file });
   console.log(`  shot ${file}`);
   return file;
+}
+
+/** Each profile imports the same column under its own key, so from the second on the tests list (asked for by the rail's
+ * count) is refused: this check's own doing, and with the browser's two lines about that request left out. */
+function realErrors(errors) {
+  const own = (e) => /\/api\/analyses$|is in two layers|status of 400/.test(e);
+  return errors.some((e) => e.includes("is in two layers")) ? errors.filter((e) => !own(e)) : errors;
 }
 
 async function runOne(browser, size, theme) {
@@ -292,10 +301,17 @@ async function runOne(browser, size, theme) {
 
     if (!phone) {
       // A theme switch repaints the classes and the hatch in the other theme's tokens, and back.
-      await page.locator(".actions .icon-btn").click();
+      // (From the palette: the header has no theme button since decision 12.)
+      const flip = async (to) => {
+        await page.keyboard.press("Control+k");
+        await page.locator(".palette-search input").fill(`Use the ${to} theme`);
+        await page.locator(".palette-item", { hasText: `Use the ${to} theme` }).first().waitFor({ timeout: 5000 });
+        await page.keyboard.press("Enter");
+      };
+      await flip(theme === "dark" ? "light" : "dark");
       await idle(page, ctx);
       await checkMap("after a theme switch");
-      await page.locator(".actions .icon-btn").click();
+      await flip(theme);
       await idle(page, ctx);
       // A lost WebGL context: MapLibre rebuilds its style; the choropleth and the hatch come back.
       const lost = await page.evaluate(async () => {
@@ -323,10 +339,7 @@ async function runOne(browser, size, theme) {
       else ok("Esc closes the data sheet and returns focus to Data on the rail");
     }
   } finally {
-    // Each profile imports the same column under its own key, so from the second on the tests list (asked for by
-    // the rail's count) is refused: this check's own doing, and with the browser's two lines about that request left out.
-    const own = (e) => /\/api\/analyses$|is in two layers|status of 400/.test(e);
-    const real = errors.some((e) => e.includes("is in two layers")) ? errors.filter((e) => !own(e)) : errors;
+    const real = realErrors(errors);
     if (real.length) fail(ctx, `console errors: ${JSON.stringify(real.slice(0, 10))}`);
     else ok("no console errors");
     await context.close();
@@ -340,7 +353,8 @@ async function runOne(browser, size, theme) {
       for (const theme of THEMES) {
         const ctx = `${size.name}-${theme}`;
         try {
-          await within(runOne(browser, size, theme), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
+          await within(size.name === "phone" ? phoneReader(browser, url, size, theme, ["datasets", "add", "boundary"], { ok, fail, outDir, real: realErrors })
+            : runOne(browser, size, theme), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
         } catch (e) {
           fail(ctx, e.message.split("\n")[0]);
           if (e.message.startsWith("timed out")) break contexts;

@@ -81,7 +81,7 @@ function read(): Settings {
 }
 
 let saved = read();
-/** In safe mode the theme stays the system's until it is changed on that page (the header's button). */
+/** In safe mode the theme stays the system's until it is changed on that page (the palette's command, or Settings). */
 let themeTouched = false;
 const listeners = new Set<() => void>();
 

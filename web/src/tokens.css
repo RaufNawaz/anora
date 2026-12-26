@@ -196,7 +196,7 @@
   --radius-pill: 999px; /* the checks chip, status badges */
   --gap: 12px;
   --control-h: 32px;
-  --header-h: 52px;
+  --header-h: 44px;     /* the one-line header (decision 12) */
   --inset: 16px;        /* panels floating over the map, from its edge */
 
   /* the rail of sections and the docked section panel (rail.css; the colours follow the theme) */
