@@ -121,11 +121,11 @@ export default function PlanView(props: { log: Analyses; vars: Variables | null;
         After the seal every test is labelled planned, deviation or exploratory, and the plan changes only with a reason.</p>
 
       <section className="paper-part" aria-labelledby="plan-state">
-        <h3 id="plan-state">{st.sealed ? <><Lock size={14} aria-hidden="true" /> Sealed</> : "Draft, not sealed"}</h3>
+        <h3 id="plan-state">{st.sealed ? <span className="plan-seal seal"><Lock size={13} aria-hidden="true" /> Sealed</span> : "Draft, not sealed"}</h3>
         {st.sealed ? (
           <>
             <p className="note">Sealed {st.sealed_at} by {st.sealed_by}{st.amendments ? `; amended ${plural(st.amendments, "time")}` : ""}.
-              Plan SHA-256 <code className="num">{st.sealed_sha256}</code>.</p>
+              Plan SHA-256 <code className="num seal-soft">{st.sealed_sha256}</code>.</p>
             <p className="note">Record this log line outside this machine (a commit, an e-mail, the registry): until then nothing
               shows the log was not rewritten. <Anchor hash={st.seal_hash ?? ""} announce={props.announce} /></p>
           </>
@@ -253,7 +253,7 @@ function Anchor(props: { hash: string; announce: (t: string) => void }) {
         window.setTimeout(() => setCopied(false), 2000);
         props.announce("The seal's log line hash is copied.");
       }, () => props.announce("The browser did not allow copying."));
-    }}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} <code className="num">{props.hash.slice(0, 16)}…</code></button>
+    }}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} <code className="num seal-soft">{props.hash.slice(0, 16)}…</code></button>
   );
 }
 

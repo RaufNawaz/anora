@@ -9,6 +9,7 @@
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "check:classes": "node scripts/classes.check.ts",
+    "check:sheet": "node scripts/sheet.check.ts",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -17,6 +18,8 @@
     "@deck.gl/layers": "^9.4.2",
     "@deck.gl/mapbox": "^9.4.2",
     "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "6.0.0",
+    "@fontsource-variable/source-serif-4": "6.0.0",
     "h3-js": "^4.5.0",
     "katex": "^0.19.1",
     "lucide-react": "^1.81.0",

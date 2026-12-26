@@ -148,7 +148,7 @@ export function ParentMap(props: {
           <li key={`${m.source_parent}-${m.decided}`} className="match-row parent-row is-decided" data-parent={m.source_parent}>
             <div className="match-head">
               <span className="match-key">“<bdi>{m.source_parent}</bdi>” → <b><bdi>{props.parentName(m.unit_id)}</bdi></b> <span className="muted">({m.unit_id})</span></span>
-              <span className="match-state is-decided">Mapped by {m.by || "a person"}{m.decided ? ` on ${m.decided.slice(0, 10)}` : ""}</span>
+              <span className="match-state is-decided">Mapped by <span className="match-by seal-soft">{m.by || "a person"}{m.decided ? ` on ${m.decided.slice(0, 10)}` : ""}</span></span>
             </div>
             <p className="match-note">Decided: {m.rows.join(", ")}</p>
             <div className="unit-pick">

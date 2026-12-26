@@ -6,6 +6,8 @@
 .paper-part { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 .paper-part:first-of-type { margin-top: 4px; padding-top: 0; border-top: 0; }
 .paper-part > h3 { display: block; margin-bottom: 6px; }
+/* The sealed plan's mark: ochre, as everything recorded (app.css .seal). */
+.plan-seal { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 6px; border-radius: var(--radius-sm); }
 .paper-part > .note { margin-bottom: 4px; }
 .paper-part .cj-actions { margin-top: 8px; }
 .paper-tests {

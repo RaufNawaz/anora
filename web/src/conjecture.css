@@ -101,7 +101,7 @@
 }
 .offprint .cj-hypothesis .facts { margin-bottom: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .cj-hypothesis .facts dd { overflow-wrap: break-word; }
-.cj-statement { margin-bottom: 12px; font-style: italic; font-size: 1.0625rem; line-height: 1.45; }
+.cj-statement { margin-bottom: 12px; font-family: var(--font-serif); font-style: italic; font-size: 1.1875rem; font-variation-settings: "opsz" 24; line-height: 1.4; }
 .cj-verdicts { margin: 0 0 12px; padding-left: 1.1em; }
 .cj-verdicts li { margin-bottom: 6px; }
 .cj-verdicts li::marker { color: var(--text-muted); }

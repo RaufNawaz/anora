@@ -115,8 +115,8 @@ export default function ResultCard(props: {
   return (
     <article className={`offprint${props.fresh ? " cj-fresh" : ""}`} aria-labelledby="cj-result-title">
       <p className="kicker">
-        <span className="tag">Test #{e.id}</span><span className="tag">{capitalise(unit?.plural ?? e.unit)}</span>
-        <span className="tag">{pois ? "Poisson" : "OLS"}</span><span className="tag">recorded {when} UTC</span>
+        <span className="tag seal">Test #{e.id}</span><span className="tag">{capitalise(unit?.plural ?? e.unit)}</span>
+        <span className="tag">{pois ? "Poisson" : "OLS"}</span><span className="tag seal-soft">recorded {when} UTC</span>
       </p>
       {e.cleared && <p className="note cj-hidden-note">Hidden in the log; still counted in the Benjamini–Hochberg family.</p>}
 
