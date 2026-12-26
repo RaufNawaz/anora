@@ -528,7 +528,7 @@ function SourcesSection(props: { boundaries: Boundaries }) {
           <div><dt>Publisher</dt><dd>{s.publisher}</dd></div>
           <div><dt>File</dt><dd><a className="link" href={s.url} target="_blank" rel="noreferrer">{s.url.split("/").pop() || s.url}</a></dd></div>
           <div><dt>Downloaded</dt><dd>{s.fetched.slice(0, 10)}</dd></div>
-          <div><dt>SHA-256</dt><dd className="ident"><code>{s.sha256}</code></dd></div>
+          <div><dt>SHA-256</dt><dd className="ident"><code className="seal-soft">{s.sha256}</code></dd></div>
           <div><dt>Licence</dt><dd>{s.licence_url
             ? <a className="link" href={s.licence_url} target="_blank" rel="noreferrer">{s.licence}</a>
             : s.licence}</dd></div>

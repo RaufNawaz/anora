@@ -15,6 +15,7 @@ import { CLASS_TEXT, ResidualLegend, residualChoropleth, type ResidualMap } from
 import { altNames, areaName, capitalise, count, folded, level0Rows, levelLabel, plural, withArticle } from "./format";
 import { readHash, sameMap, writeHash, type Col, type LevelKey, type MapKey } from "./hash";
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
+import { Mark } from "./Mark";
 import { CellCardView, ChecksPanel, Skeleton, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
 import Palette, { MAC, type PaletteItem } from "./Palette";
 import { Rail, type RailMark, type RailSection } from "./Rail";
@@ -1508,6 +1509,7 @@ export default function App() {
       <header className="top">
         <div className="ident">
           <div className="title-row">
+            <Mark />
             <h1>{label || project.country_name || project.country}</h1>
             {label && <span className="own-label" title="Your label for the study area, from anora.toml; the boundary file does not use it">your label</span>}
           </div>
