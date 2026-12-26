@@ -80,3 +80,16 @@ def test_preview_refused_while_blinded(client):
     assert r.status_code == 403 and "welfare" in r.json()["detail"]
     assert client.post("/api/formula/preview", headers=W, json={"text": "y = lights", "unit": U}).status_code == 200
     assert client.post("/api/formula/check", headers=W, json={"text": "gap = welfare", "unit": U}).json()["ok"]
+
+
+def test_a_retired_dataset_is_not_offered_to_a_new_formula(client, tmp_path):
+    # Decision 5: a retired dataset is hidden from the pickers; the formula box, which has none, says it at the name.
+    root = tmp_path / "p"
+    (root / "recipes" / "retired.tsv").write_text("key\tretired\tby\nwelfare\t2026-12-26T11:00:00+00:00\tsomeone\n",
+                                                  encoding="utf-8", newline="\n")
+    j = client.post("/api/formula/check", headers=W, json={"text": "g = n_shrines + lights", "unit": U}).json()
+    assert not j["ok"] and j["error"]["at"] == 16, j
+    assert j["error"]["message"] == "lights is in dataset welfare, which is retired: un-retire it in Data to use it"
+    assert client.post("/api/formula/check", headers=W, json={"text": "g = n_shrines", "unit": U}).json()["ok"]
+    v = {x["key"]: x for x in client.get("/api/variables").json()["variables"]}
+    assert v["lights"]["retired"] and v["welfare"]["retired"] and not v["n_shrines"]["retired"]

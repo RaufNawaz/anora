@@ -262,7 +262,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
   const unitOf = (k: string) => v.units.find((u) => u.key === k);
   const label = (k: string) => byKey.get(k)?.label ?? k;
   const used = [spec.y, ...spec.x, ...spec.c].filter(Boolean).map((x) => x!.key);
-  const here = v.variables.filter((x) => x.units.includes(spec.unit));
+  const here = v.variables.filter((x) => x.units.includes(spec.unit) && (!x.retired || used.includes(x.key)));
   const unit = unitOf(spec.unit);
   const yVar = spec.y ? byKey.get(spec.y.key) : undefined;
   const canPoisson = !!yVar?.count;

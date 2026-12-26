@@ -1342,7 +1342,7 @@ export function WeightedPart(props: { e: Entry; vars: Variables; label: (key: st
   const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const s = props.e.spec;
   const used = new Set([s.y?.key, ...s.x.map((v) => v.key), ...s.c.map((v) => v.key)]);
-  const pool = props.vars.variables.filter((v) => v.units.includes(s.unit) && !used.has(v.key) && v.key !== "composite");
+  const pool = props.vars.variables.filter((v) => v.units.includes(s.unit) && !used.has(v.key) && v.key !== "composite" && !v.retired);
   const [by, setBy] = useState("");
   const [d, setD] = useState<Weighted | null>(null);
   const [busy, setBusy] = useState(false);
@@ -2342,7 +2342,7 @@ export function IvPart(props: { e: Entry; vars: Variables; label: (key: string) 
   const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
   const s = props.e.spec;
   const used = new Set([s.y?.key, ...s.x.map((v) => v.key), ...s.c.map((v) => v.key)]);
-  const pool = props.vars.variables.filter((v) => v.units.includes(s.unit) && !used.has(v.key) && v.key !== "composite");
+  const pool = props.vars.variables.filter((v) => v.units.includes(s.unit) && !used.has(v.key) && v.key !== "composite" && !v.retired);
   const [x, setX] = useState(0);
   const [z1, setZ1] = useState("");
   const [z2, setZ2] = useState("");

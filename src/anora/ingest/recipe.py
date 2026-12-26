@@ -648,8 +648,10 @@ def unmap_parent(project: proj.Project, key: str, source_parent: str) -> list[di
 
 
 def describe(project: proj.Project, key: str) -> dict:
-    """A recipe, its match counts, its checks (None before the first import) and whether its layer
-    exists: what `anora data list` and GET /api/datasets show."""
+    """A recipe, its match counts, its checks (None before the first import), whether its layer
+    exists and its row of recipes/retired.tsv (anora.ingest.remove; None): what `anora data list` and GET
+    /api/datasets show."""
+    from anora.ingest.remove import retired
     r = read_recipe(project, key)
     saved = read_matches(project, key)
     cp = checks_path(project, key)
@@ -660,4 +662,4 @@ def describe(project: proj.Project, key: str) -> dict:
             "matches": dict(Counter(v["how"] for v in saved.values())),
             "unresolved": sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous")),
             "checks": checks, "failed": any_failed(checks) if checks else None,
-            "layer": layer_path(project, key).is_file()}
+            "layer": layer_path(project, key).is_file(), "retired": retired(project).get(key)}

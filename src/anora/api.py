@@ -204,6 +204,22 @@ class Project:
         """`anora data reject`: leave one source key out, explicitly, in matches/<key>.tsv (then as confirm)."""
         return self._verdict(key, source_key, None, parent)
 
+    def discard(self, key: str) -> dict:
+        """`anora data discard`: an import no logged test used moved to build/discarded/<date>/<key>/; InUse (a
+        ProjectError) names what holds it (anora.ingest.remove). The manifest; restore(key) puts it all back."""
+        from anora.ingest import remove as rm
+        return rm.discard(self.p, key)
+
+    def retire(self, key: str) -> dict:
+        """`anora data retire`: a dataset a logged test used hidden from the pickers, every file kept; its row."""
+        from anora.ingest import remove as rm
+        return rm.retire(self.p, key)
+
+    def restore(self, key: str) -> dict:
+        """`anora data restore`: un-retire the dataset, else put its last discard back byte-identical."""
+        from anora.ingest import remove as rm
+        return rm.restore(self.p, key)
+
     def add_points(self, path, *, lat: str, lon: str, urban_col: str | None = None, displacement: str = "none",
                    max_outside: int = 0, value: str | None = None, stat: str = "sum", name: str | None = None,
                    sheet: str | None = None) -> rc.ImportResult:

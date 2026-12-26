@@ -46,7 +46,7 @@ export default function ExploreView(props: {
 }) {
   const v = props.vars;
   const [unit, setUnit] = useState(() => (v.units.find((u) => u.key !== "hex") ?? v.units[0])?.key ?? "");
-  const here = v.variables.filter((z) => z.units.includes(unit));
+  const here = v.variables.filter((z) => z.units.includes(unit) && !z.retired);
   // the groupings (provinces, districts) a unit level can be split by, with their plural names
   const groupsAt = (u: string) => Object.entries(v.groups).filter(([, us]) => us.includes(u)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }));
   const [x, setX] = useState<Pick>(() => ({ key: here[0]?.key ?? "", tf: "none" }));

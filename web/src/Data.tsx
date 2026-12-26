@@ -16,6 +16,7 @@ import { codeApi, type CodeState } from "./codeApi";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
 import { LinesStep } from "./Lines";
 import { ParentMap } from "./ParentMap";
+import { Discarded, Removal, useUsage } from "./Remove";
 import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
@@ -183,7 +184,7 @@ export function DataPicker(props: {
   modes?: { compare: string | null; composite: string | null };
   onMode?: (m: "compare" | "composite") => void;
 }) {
-  const sets = props.datasets?.filter((d) => d.layer) ?? [];
+  const sets = props.datasets?.filter((d) => d.layer && !d.retired) ?? [];
   if (!sets.length) return null;
   return (
     <label className="data-pick">
@@ -596,6 +597,7 @@ export function DataSheet(props: {
             {formula && props.onFormula && <DataFormula onInsert={props.onFormula} onClose={() => setFormula(false)} />}
             <DatasetList datasets={props.datasets} error={props.datasetsError} shown={props.shown}
               levelText={levelText} onShow={props.onShow} onReview={review} onRetry={props.onDatasets}
+              busy={!!busy} run={run} onChanged={(said) => { props.onDatasets(); props.announce(said); toast(said); }}
               onBrowse={(d) => setStep({ kind: "browse", dataset: d?.key ?? null, level: d?.level ?? null })} />
           </>
         )}
@@ -680,10 +682,16 @@ function DatasetList(props: {
   onRetry: () => void;
   /** Open Browse on one dataset, or (null) on every variable. */
   onBrowse: (d: Dataset | null) => void;
+  /** Discard, retire, Undo (Remove.tsx): run through the sheet's busy line and error, then told what changed. */
+  busy: boolean;
+  run: (what: string, fn: () => Promise<unknown>) => Promise<unknown>;
+  onChanged: (said: string) => void;
 }) {
+  const use = useUsage(props.datasets);
+  const discarded = <Discarded list={use?.discarded} busy={props.busy} run={props.run} onChanged={props.onChanged} />;
   if (props.error) return <Failure text={`The datasets could not be listed: ${props.error}`} onRetry={props.onRetry} />;
   if (!props.datasets) return <><p className="visually-hidden">Listing the datasets.</p><Skeleton rows={2} /></>;
-  if (!props.datasets.length) return <p className="note">No dataset has been added to this project yet.</p>;
+  if (!props.datasets.length) return <><p className="note">No dataset has been added to this project yet.</p>{discarded}</>;
   return (
     <section className="datasets" aria-labelledby="datasets-title">
       <h3 id="datasets-title">In this project <span className="count num">{count(props.datasets.length)}</span></h3>
@@ -700,7 +708,7 @@ function DatasetList(props: {
             <h4>{d.key} <span className="muted">{d.file}</span></h4>
             {how ? <p className="note">{how}; {state}.</p> : <p className="note">{capitalise(props.levelText(d.level, true))} by {d.by} ({d.key_column}); {plural(d.rows, "row")};
               {" "}{count(exact)} exact, {count(d.matches.confirmed ?? 0)} confirmed, {count(d.matches.rejected ?? 0)} left out; {state}.</p>}
-            {d.layer ? (
+            {d.layer && !d.retired ? (
               <ul className="plain-list column-list" aria-label={`Columns of ${d.key}`}>
                 {d.columns.map((c) => {
                   const on = props.shown?.key === d.key && props.shown.column === c.name;
@@ -717,9 +725,11 @@ function DatasetList(props: {
             ) : null}
             {d.layer && <button type="button" className="link browse-one" onClick={() => props.onBrowse(d)}>Browse</button>}
             {isTable(d) && <button type="button" className="link" onClick={() => props.onReview(d)}>Review the matches</button>}
+            <Removal dataset={d} use={use?.datasets[d.key]} busy={props.busy} run={props.run} onChanged={props.onChanged} />
           </article>
         );
       })}
+      {discarded}
     </section>
   );
 }
