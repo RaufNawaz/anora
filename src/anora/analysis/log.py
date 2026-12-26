@@ -20,6 +20,10 @@ that author's tests, so co-authors never collide; logged ids never change, and t
 log stay as they were. read_log folds the events into each test's view
 ("cleared": true while hidden, as the viewer named it). A v1 log (one entry per line, hiding written
 into the entry) is still read; any write upgrades it first, keeping it as analyses/log.v1.jsonl.
+
+A merged log (anora.analysis.merge; PLAN_1_0 MERGE) holds both branches' lines unchanged and a merge line,
+{"type":"event","event":"merge","parents":[...],"base":...,"aliases":{<line hash>: <id>},...}; read_lines reads a
+test a merge gave an alias under that id (its logged id as "aliasOf"); verify_log v3 checks the two parents.
 """
 from __future__ import annotations
 
@@ -349,18 +353,60 @@ def read_log(project_dir) -> list[dict]:
 
 def read_log_file(path) -> list[dict]:
     """read_log of a log file anywhere (a replication package's results/log.jsonl)."""
-    raw = _raw(Path(path))
+    return read_lines(_raw(Path(path)))
+
+
+def aliases(raw: list[dict]) -> dict[str, str]:
+    """{line hash: the id that line's test (or its event's "of") is read as}: the aliases merge lines record when
+    two branches logged the same id (anora.analysis.merge); a later merge line's alias wins. {} for a log never
+    merged."""
+    out: dict[str, str] = {}
+    for o in raw:
+        if o.get("type") == "event" and o.get("event") == "merge":
+            out.update(o.get("aliases") or {})
+    return out
+
+
+def along(raw: list[dict], step, start=None) -> list:
+    """step folded over a log's lines as stored, each line's state carried along its own ancestry (its prev, a
+    merge line's two parents) rather than line order: in a merged log a line of theirs does not see what only ours
+    logged before it (a plan seal, an open round). The state after each line, step(the state before it, the line);
+    before a merge line, its first parent's state, or its second's when the first's is still the base's. A log
+    never merged is folded in line order."""
+    after: dict = {}
+    out, state = [], start
+    for o in raw:
+        if o.get("type") == "event" and o.get("event") == "merge":
+            a, b = (after.get(h, start) for h in [*(o.get("parents") or []), None, None][:2])
+            state = b if a == after.get(o.get("base"), start) else a
+        elif o.get("prev") in after:
+            state = after[o["prev"]]
+        elif o.get("prev") == ZERO:                     # a header: nothing before it
+            state = start
+        state = step(state, o)
+        if o.get("hash"):
+            after[o["hash"]] = state
+        out.append(state)
+    return out
+
+
+def read_lines(raw: list[dict]) -> list[dict]:
+    """read_log of a log's lines as stored (_raw's list), each test under its alias when a merge gave it one
+    (its logged id kept as "aliasOf")."""
     if not _is_v2(raw):
         return [_decode(e) for e in raw]
     views: list[dict] = []
     by_id: dict = {}
+    alias = aliases(raw)
     for o in raw[1:]:  # raw[0] is the header
         if o.get("type") == "test":
             v = _decode({k: x for k, x in o.items() if k not in _LINE_ONLY})
+            if o.get("hash") in alias:
+                v = {**v, "id": alias[o["hash"]], "aliasOf": v.get("id")}
             views.append(v)
             by_id[json.dumps(v.get("id"))] = v          # 1 and "1" are different ids
         elif o.get("type") == "event" and o.get("event") == "hide":
-            hit = by_id.get(json.dumps(o.get("of")))
+            hit = by_id.get(json.dumps(alias.get(o.get("hash"), o.get("of"))))
             if hit is not None and o.get("hidden"):
                 hit["cleared"] = True
             elif hit is not None:
@@ -488,3 +534,52 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, m
     from anora.workbench.conjecture import logged
     logged(project_dir, ctx, e)         # code/conjectures/<id>, once the project has a code language
     return e
+
+
+class RepairRefused(ValueError):
+    """`anora log repair` found damage it does not mend: an edited line, or one before the last."""
+
+
+def repair(project_dir) -> dict:
+    """Move a torn last line (a crash mid-write: no hash, often no closing brace) to analyses/log.torn-<date>.jsonl
+    (log.torn-<date>-2.jsonl, ... when that exists) and cut it from the log, every line before it kept byte for byte
+    (PLAN_1_0 LOG-REPAIR). {moved: the file or None when the chain is intact, lines: the lines kept, torn: bytes
+    moved}. RepairRefused, nothing moved, when a line before the last does not verify or the last is whole but does
+    not verify (edited, not torn): those are restored from the last commit."""
+    from anora.analysis.verify_log import _SEALED, check
+    path = Path(project_dir) / LOG
+    with writing(project_dir):
+        data = path.read_bytes() if path.is_file() else b""
+        rows = data.split(b"\n")
+        last = max((i for i, r in enumerate(rows) if r.strip()), default=None)
+        if last is None:
+            return {"moved": None, "lines": 0, "torn": 0}
+        head = [r.decode("utf-8") for r in rows[:last]]
+        tail = rows[last].rstrip(b"\r").decode("utf-8", errors="replace")
+        n = sum(1 for r in head if r.strip())
+        fix = ("anora log repair moves only a torn last line: restore the log from the last commit (`git checkout -- "
+               f"{LOG.as_posix()}`), then merge again with the driver")
+        if n:
+            ok, out = check(head)
+            if not ok:
+                raise RepairRefused(f"the log is {out[0]}, before its last line; {fix}")
+        whole = _SEALED.fullmatch(tail) is not None
+        if whole:
+            ok, out = check([*head, tail])
+            if ok:
+                return {"moved": None, "lines": n + 1, "torn": 0}
+            raise RepairRefused(f"line {last + 1}, the last, is a whole line that does not verify "
+                                f"({out[0].split(': ', 1)[-1]}): it was edited, not torn; {fix}")
+        day = datetime.now(UTC).strftime("%Y-%m-%d")
+        dest, k = path.with_name(f"log.torn-{day}.jsonl"), 1
+        while dest.exists():
+            k += 1
+            dest = path.with_name(f"log.torn-{day}-{k}.jsonl")
+        with dest.open("xb") as f:          # the torn bytes kept first, then cut from the log
+            f.write(rows[last].rstrip(b"\r") + b"\n")
+            f.flush()
+            os.fsync(f.fileno())
+        keep = sum(len(r) + 1 for r in rows[:last])
+        with path.open("r+b") as f:
+            f.truncate(keep)
+    return {"moved": dest, "lines": n, "torn": len(rows[last].rstrip(b"\r"))}

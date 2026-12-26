@@ -7,7 +7,7 @@
 //
 // A test is run through the API; then, at 1400x900 light and 390x844 dark: Test on the rail, Log, "What co-authors added
 // since a commit" (on the phone, a reader since decision 12: Review on its bar, which opens it), HEAD, Show: the sheet
-// lists that test. A bad ref shows the server's message. On the phone, the sheet closed by hand stays closed when the
+// lists that test and says it joined the BH family (PLAN_1_0 REVIEW-AFTER-PULL). A bad ref shows the server's message. On the phone, the sheet closed by hand stays closed when the
 // log comes back by the sheet's own tab. No console error, no sideways scroll.
 const launch = require("./launch.cjs");
 const fs = require("fs");
@@ -88,6 +88,8 @@ async function look(browser, size, theme, id) {
   const text = await box.locator(".cj-review-out").innerText();
   if (!text.includes(`test #${id}`) || !text.includes("Review since git HEAD")) fail(ctx, `sheet: ${text.slice(0, 300)}`);
   else ok(`the sheet lists test #${id}`);
+  if (!/1 test by \S+ joined the family/.test(text)) fail(ctx, "the sheet does not say whose test joined the BH family");
+  else ok("the sheet says whose test joined the BH family");
   const s = await page.evaluate(() => ({ sw: document.scrollingElement.scrollWidth, cw: document.scrollingElement.clientWidth }));
   if (s.sw > s.cw) fail(ctx, `the page scrolls sideways (${s.sw} > ${s.cw})`);
   await box.locator(".cj-review-out").scrollIntoViewIfNeeded();

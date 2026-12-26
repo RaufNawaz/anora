@@ -264,7 +264,7 @@ def test_a_read_only_project_discards_and_retires_nothing(frame_dir, tmp_path):
     p = make_project(tmp_path / "p", frame_dir)
     with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
         _imported(p, c)
-    p.toml_path.write_text(p.toml_path.read_text(encoding="utf-8").replace("format_version = 1", "format_version = 2"),
+    p.toml_path.write_text(p.toml_path.read_text(encoding="utf-8").replace("format_version = 1", "format_version = 3"),
                            encoding="utf-8", newline="\n")
     with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
         for r in (c.delete("/api/datasets/pop", headers=W), c.post("/api/datasets/pop/retire", headers=W),

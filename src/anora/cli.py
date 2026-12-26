@@ -1100,6 +1100,37 @@ def cmd_log_upgrade(args) -> int:
     return EXIT_OK
 
 
+def cmd_log_repair(args) -> int:
+    """`anora log repair`: a torn last line moved to analyses/log.torn-<date>.jsonl, nothing chained rewritten."""
+    from anora.analysis.log import RepairRefused, repair
+    p = _project(args)
+    try:
+        r = repair(p.folder)
+    except RepairRefused as e:
+        raise UsageError(str(e)) from None
+    say(f"Moved the torn last line ({r['torn']} bytes) to {p.relative(r['moved'])}; the {r['lines']} lines before it "
+        "are as they were." if r["moved"] else f"The analysis log is intact ({r['lines']} lines); nothing to repair.")
+    return EXIT_OK
+
+
+def cmd_log_merge_driver(args) -> int:
+    """`anora log merge-driver %O %A %B %P` (git runs it) or `--install` (anora.analysis.merge)."""
+    from anora.analysis import merge
+    if args.install:
+        done = merge.install(_project(args).folder)
+        say("\n".join(done) or "The merge driver was already set up; nothing written.")
+        return EXIT_OK
+    if len(args.files) not in (3, 4):
+        raise UsageError("give the three files git passes (%O %A %B, and %P), or --install")
+    return merge.driver(*args.files, say=say)
+
+
+def cmd_bundle(args) -> int:
+    """`anora bundle [OUT]` and `anora bundle add BUNDLE`: datasets carried to a co-author (anora.bundle)."""
+    from anora import bundle
+    return bundle.cli(_project(args), args.items, say)
+
+
 def cmd_paper(args) -> int:
     """`anora paper ...`: one paper output, to stdout or --out."""
     from anora import paper
@@ -1578,6 +1609,9 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("out_dir", help="the folder to write (new or empty)")
     x.add_argument("--zip", action="store_true", help="also write OUT_DIR.zip holding the folder")
     x.set_defaults(func=cmd_export)
+    bd = with_project(sub.add_parser("bundle", help="the datasets in a zip for a co-author, checked against sources.tsv"))
+    bd.add_argument("items", nargs="*", metavar="[add] ZIP", help="OUT.zip to write, or: add BUNDLE.zip to take in")
+    bd.set_defaults(func=cmd_bundle)
     lg = sub.add_parser("log", help="check or upgrade the analysis log's hash chain")
     lsub = lg.add_subparsers(dest="log_command", required=True, metavar="action")
     lv = with_project(lsub.add_parser("verify", help="recompute the hash chain; report the first broken line"))
@@ -1588,6 +1622,12 @@ def build_parser() -> argparse.ArgumentParser:
     la = with_project(lsub.add_parser("adjust", help="Holm, Bonferroni or Benjamini-Yekutieli beside BH, per test"))
     la.add_argument("--method", choices=("holm", "bonferroni", "by"), default="holm")
     la.set_defaults(func=cmd_log_adjust)
+    with_project(lsub.add_parser("repair", help="move a torn last line aside (analyses/log.torn-<date>.jsonl)")
+                 ).set_defaults(func=cmd_log_repair)
+    lm = with_project(lsub.add_parser("merge-driver", help="merge two analysis logs (git runs it), or --install it"))
+    lm.add_argument("files", nargs="*", help="%%O %%A %%B [%%P]: the base, ours (written over), theirs, the path")
+    lm.add_argument("--install", action="store_true", help="add the .gitattributes line and this repository's config")
+    lm.set_defaults(func=cmd_log_merge_driver)
     pa = sub.add_parser("paper", help="a regression table, the what-was-tried appendix, a methods paragraph, "
                                       "numbers.tex")
     psub = pa.add_subparsers(dest="paper_command", required=True, metavar="action")

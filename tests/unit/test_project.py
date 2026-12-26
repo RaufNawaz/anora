@@ -139,7 +139,7 @@ def test_create_writes_the_layout(tmp_path):
     p = proj.create(tmp_path / "p", bset(), cap=100)
     f = tmp_path / "p"
     assert (f / ".gitignore").read_bytes() == b"build/\n"
-    assert (f / ".gitattributes").read_bytes() == b"* text=auto eol=lf\n"
+    assert (f / ".gitattributes").read_bytes() == b"* text=auto eol=lf\nanalyses/log.jsonl merge=anora-log\n"
     for d in ("build/sources", "build/frame", "checks"):
         assert (f / d).is_dir()
     assert p.crs == "+proj=laea +lat_0=1 +lon_0=11 +datum=WGS84 +units=m +no_defs"
@@ -369,13 +369,13 @@ def test_a_newer_format_opens_read_only(tmp_path, capsys):
     root = tmp_path / "p"
     shutil.copytree(make(tmp_path / "built"), root)
     toml = root / proj.TOML_NAME
-    toml.write_text(toml.read_text(encoding="utf-8").replace("format_version = 1", "format_version = 2"),
+    toml.write_text(toml.read_text(encoding="utf-8").replace("format_version = 1", "format_version = 3"),
                     encoding="utf-8", newline="\n")
-    want = (f"This project was saved by a newer Anora (format 2); this Anora reads format {proj.FORMAT_VERSION}, "
-            "so it opens the project read-only. To change it, use an Anora that reads format 2.")
+    want = (f"This project was saved by a newer Anora (format 3); this Anora reads format {proj.FORMAT_VERSION}, "
+            "so it opens the project read-only. To change it, use an Anora that reads format 3.")
     before = _snapshot(root)
     p = proj.load(root)
-    assert p.read_only == want and p.format_version == 2
+    assert p.read_only == want and p.format_version == 3
     with pytest.raises(proj.ProjectError) as e:
         p.save()
     assert str(e.value) == want
@@ -395,9 +395,9 @@ def test_a_newer_format_opens_read_only(tmp_path, capsys):
     assert "no line of the analysis log has the hash" in capsys.readouterr().err
     assert _snapshot(root) == before
     for bad in ("0", "-1", "1.5", '"2"', "true"):
-        toml.write_text(toml.read_text(encoding="utf-8").replace("format_version = 2", f"format_version = {bad}"),
+        toml.write_text(toml.read_text(encoding="utf-8").replace("format_version = 3", f"format_version = {bad}"),
                         encoding="utf-8", newline="\n")
         with pytest.raises(proj.ProjectError, match="format_version"):
             proj.load(root)
-        toml.write_text(toml.read_text(encoding="utf-8").replace(f"format_version = {bad}", "format_version = 2"),
+        toml.write_text(toml.read_text(encoding="utf-8").replace(f"format_version = {bad}", "format_version = 3"),
                         encoding="utf-8", newline="\n")

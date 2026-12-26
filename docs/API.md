@@ -79,7 +79,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.correlogram(x, unit=, perms=, seed=)` | Moran's I of one variable in each distance band up to each Conley cutoff, with a permutation p, and each band's semivariance (gstat's variogram) beside the variance; shows how far the dependence reaches; refused for a blinded variable | nothing |
 | `.lisa(x, y=None, unit=, stat="moran", "gi", "g", "geary", "join", "match" or "losh", weights=, k=, perms=, seed=, alpha=, adjust=)` | local Moran's I clusters (conditional-permutation pseudo p), Getis-Ord Gi* hot spots (with the global General G; "g": Gi, the unit itself left out, as GeoDa's Local G; both as spdep's localG) local Geary c (Anselin 2019) local spatial heteroskedasticity (Ord and Getis 2012, as esda's LOSH with chi-square p), local neighbour match of one or two variables (Anselin and Li 2020; k nearest on the map against k nearest in value, GeoDa's probability and the exact tail p) or local join counts of a 0/1 variable (Anselin and Li 2019; exact hypergeometric p, the limit of esda's permutation p), adjusted across units (BH by default); with y the bivariate local Moran's I (x at a unit against y among its neighbours, as GeoDa and esda's Moran_Local_BV) or, with stat="geary", the multivariate local Geary c of the two (esda's Geary_Local_MV); with per= a population, a count's Empirical Bayes standardised rate (GeoDa's EB Moran); descriptive | nothing |
 | `.hide(id, hidden=True)` | hide a test or show it again (an appended event; still counted) | analyses/log.jsonl |
-| `.log()`, `.bh()`, `.flags(id)` (an id is "author-n", "initials-n" once `anora config initials` is set, or a number in a log from before v2) | the log, Benjamini-Hochberg over it, a test's warnings | nothing |
+| `.log()`, `.bh()`, `.flags(id)` (an id is "author-n", "initials-n" once `anora config initials` is set, or a number in a log from before v2; a test a merge gave a fresh id carries its logged id as `aliasOf`) | the log, Benjamini-Hochberg over it, a test's warnings | nothing |
 | `.code(id, lang)`, `.run_local(id, lang)` | the generated Stata, R or Python; `anora run` | analyses/runs/ (run_local) |
 | `.curve(id, x=0, c=, u=, tf=, fe=, show_p=False)` | the specification curve | analyses/curves/ |
 | `.every_unit(id)` | the test at every unit, each logged as a re-run | analyses/log.jsonl |
@@ -147,8 +147,8 @@ is refused where a script is. A test it runs is `.test(..., via="ai:<provider>/<
 as `via`; each tool call it asks for is a line of analyses/ai.jsonl. It has no tool for `confirm`, `reject`, `hide` or
 `export`.
 
-Not in the API yet: re-running an exported log; plans, rounds, the review sheet and courses (use
-`anora plan`, `anora round`, `anora review`, `anora course`).
+Not in the API yet: re-running an exported log; plans, rounds, the review sheet, courses, merging logs and the data
+bundle (use `anora plan`, `anora round`, `anora review`, `anora course`, `anora log merge-driver`, `anora bundle`).
 
 The code workbench is `anora.workbench` (docs/SPEC_WORKBENCH.md; the app's Code view, `/api/code`):
 `set_language(path, "stata" | "r" | "python")`; `files.tree`, `read`, `write(path, rel, text, base_sha256=None)`,
