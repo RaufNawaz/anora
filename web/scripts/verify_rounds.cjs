@@ -1,5 +1,7 @@
 // Browser check of the referee rounds view (web/src/Rounds.tsx) against a running Anora server serving a
-// THROWAWAY COPY of a Pakistan (OCHA) project that has the two made-up datasets imported (verify_plan.cjs leaves
+// THROWAWAY COPY of a project (VERIFY_FIXTURE names its fixture, web/scripts/fixture.cjs; by default a copy of Pakistan
+// (OCHA), fixtures/pak-ocha.json; `node web/scripts/fixture.cjs <server url>` imports its datasets) that has the two
+// made-up datasets imported (verify_plan.cjs leaves
 // one so) and no round yet. Not part of the build.
 //
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_rounds.cjs <server url> <screenshot folder>
@@ -8,7 +10,7 @@
 // the API while the round is open; after a reload the request is answered with that test and a note; the log tags
 // the test "round R1"; the response table previews with the request and the note; the round is closed. Then at
 // 390x844 (touch), dark: the closed round renders. No console error, no sideways scroll.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -25,7 +27,9 @@ if (!url || !outDir) {
   process.exit(2);
 }
 fs.mkdirSync(outDir, { recursive: true });
-const LEVEL = 2;
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
+const LEVEL = FX.level;
 const BASEMAP_HOST = "tiles.openfreemap.org";
 const failures = [];
 
@@ -154,7 +158,7 @@ async function look(browser, size, theme) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   try {
     await flow(browser);
     await look(browser, { width: 390, height: 844 }, "dark");

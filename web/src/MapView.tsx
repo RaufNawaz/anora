@@ -429,6 +429,8 @@ export default function MapView(p: Props) {
   const cancelLater = useRef<(() => void) | null>(null);
   /** MapLibre frames rendered, for the test hook. */
   const renders = useRef(0);
+  /** The hexagons' hover events, for the test hook (mapDebug.ts): a check waits for the event, not for time. */
+  const hexHovers = useRef<{ count: number; x: number; y: number; title: string | null }>({ count: 0, x: -1, y: -1, title: null });
   /** The choropleth's share of its opacity (0 to 1): a column just drawn fades in. */
   const dataFade = useRef(1);
   const fadeFrame = useRef(0);
@@ -1152,6 +1154,7 @@ export default function MapView(p: Props) {
         ringShown: () => ringShown.current,
         basemap: () => applied.current,
         renders: () => renders.current,
+        hexHovers: () => hexHovers.current,
         fillOf, lineOf, cellWidthPx,
         underFinger: tapUnit,
         choropleth: () => latest.current.choropleth ?? null,
@@ -1332,6 +1335,7 @@ export default function MapView(p: Props) {
         onHover: (info: PickingInfo<number>) => {
           const cur = latest.current;
           if (cur.level !== "hexagons") return;
+          hexHovers.current = { count: hexHovers.current.count + 1, x: info.x, y: info.y, title: info.index >= 0 ? grid.cells[info.index] ?? null : null };
           if (info.index >= 0) {
             cur.onHover({ x: info.x, y: info.y, title: grid.cells[info.index] ?? "", subtitle: cur.cellLabel(info.index) });
           } else {

@@ -84,6 +84,21 @@ licences for replication; bundling boundary files whose licence forbids redistri
   8799, listening before `serve` prints its ready line).
 - `src/anora/applog.py`: Anora's own log file, `<settings folder>/logs/anora.log` (five of 1 MB; the versions at
   start, warnings, and each failing route's type and frames, never its message), started by `serve`.
+- The browser checks: `web/scripts/verify*.cjs`, each started through `web/scripts/launch.cjs` (`VERIFY_ENGINE=chromium|webkit`,
+  default chromium; the GPU flags of `tools/perf/gpu_args.cjs` on Chromium only; engine and renderer printed first).
+  The write-type scripts read the project's names from `VERIFY_FIXTURE` (`web/scripts/fixture.cjs`: Pakistan's
+  `fixtures/pak-ocha.json` by default, `fixtures/testland.json` for the offline project `fixtures/make_testland.py` builds).
+  Testland has the CI project's districts, provinces and level names (`tools/ci/make_ci_project.py`, F2) but named
+  districts and none of its four datasets, so the write-type checks do not yet run on CI's project; F5's
+  `fixtures/sample.json` waits on A4's sample, and one builder for both is to be agreed with the CI lane.
+  `verify_workbench.cjs` opens the Code view, the formula box, a note, Browse, Settings and the AI panel, the AI against
+  `tools/ci/fake_ai.py` (a stub on 127.0.0.1 in the OpenAI format, reached through the AI's address setting).
+  `verify_a11y.cjs` runs axe-core (from `tools/browser`, F2, through `NODE_PATH`) on each rail section and fails on a
+  serious or critical rule a page's `fixtures/axe_baseline.json` lacks, or one naming more elements (recorded on the
+  project `tools/ci/make_ci_project.py` builds).
+  `verify_hosts.cjs` lists every host the page and the server reach (the server through `tools/ci/record_proxy.py`,
+  which records and refuses; a canary, an AI at hosts-canary.invalid asked for its models, must reach it) and fails on
+  any but 127.0.0.1 and tiles.openfreemap.org.
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
@@ -125,8 +140,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
 4. Gi*: a unit with no neighbour is left out; spdep gives Gi* of it alone.
 5. Box and percentile map ties: mapclassify's rule (now) or GeoDa's.
 
-Known limits: the Explore charts added on 2-3 December (rates, map classes, clusters' profile) were checked by `tsc`
-and the build, not yet in a browser; the full test suite was last run before them (only the touched test files since).
+Known limits: the Explore charts added on 2-3 December (rates, map classes, clusters' profile) are read in a browser by
+`verify_explore.cjs` (PLAN_1_0 F7) on Testland only; the full test suite was last run before them (only the touched
+test files since). The browser checks of PLAN_1_0 F4, F5, F7, F8, F14, F15 and A10 have run on Chromium on Testland
+in the sandbox only: their named runs in CI, on WebKit and on the Pakistan copy are still to be made, so those tasks
+stay open until they are.
 The Browse table (11 December 2026) was checked by `tsc` and its own tests only; it has not been opened in a browser.
 The workbench (11 December 2026: the Browse table, the Code view, the formula box and notes preview, the AI panel) was
 merged from five parallel builds and checked by `tsc`, the build and the touched test files only: none of it has been

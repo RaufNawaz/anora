@@ -7,7 +7,8 @@
 // Start the server first (it serves web/dist, so run `npm run build` in web/ before):
 //   .venv/bin/anora open --project projects/<name> --port 8750 --no-browser
 // The browser uses the real GPU (tools/perf/gpu_args.cjs); VERIFY_SOFTWARE_GL=1 runs it on
-// SwiftShader instead. The renderer is printed first.
+// SwiftShader instead. VERIFY_ENGINE=webkit runs WebKit (web/scripts/launch.cjs; default chromium).
+// The engine and the renderer are printed first.
 // Each screen size and theme must finish within VERIFY_CONTEXT_LIMIT_MS (default 6 minutes) and
 // each wait for the map to go idle within 60 s; either limit fails the run, naming the step.
 //
@@ -67,7 +68,7 @@
 // 12345 and the server's own separators), "IDs and geometry", the checks announcement worded
 // with one sentence break; and a network failure reads "the Anora server did not answer" with no
 // request path.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
 // From web/node_modules (this script sits in web/scripts): the hexagon under a tapped point.
 const h3 = require("h3-js");
 const fs = require("fs");
@@ -1111,14 +1112,22 @@ async function runOne(browser, size, theme) {
     // can fall within a pixel or two of an edge, where the hexagon drawn (straight edges between
     // its corners) and the cell containing the point (H3's curved edges) can differ, and where
     // zooming in (a phone's taps) can tip it to the neighbour. On software WebGL the hover
-    // catches up slowly, so it is given up to 8 s.
+    // catches up slowly, so the check waits for the hexagons' hover event at that point (the
+    // __anoraMapDebug.hexHovers counter), up to the idle limit, and then for the tooltip it drew.
     const [lat, lng] = h3.cellToLatLng(hex[0].title);
     const [[cx, cy]] = await pagePoints(page, [[lng, lat]]);
+    const box = await page.locator(".maplibregl-canvas").boundingBox();
+    const before = await page.evaluate(() => window.__anoraMapDebug.hexHovers().count);
     await page.mouse.move(cx, cy);
-    const named = await page.waitForFunction((t) => document.querySelector(".tooltip .tt-title")?.textContent === t, hex[0].title, { timeout: 8000 })
+    const event = await page.waitForFunction(([n, x, y]) => {
+      const h = window.__anoraMapDebug.hexHovers();
+      return h.count > n && Math.abs(h.x - x) <= 1 && Math.abs(h.y - y) <= 1 && h;
+    }, [before, cx - box.x, cy - box.y], { timeout: IDLE_LIMIT_MS }).then((h) => h.jsonValue(), () => null);
+    const named = event?.title === hex[0].title && await page.waitForFunction((t) => document.querySelector(".tooltip .tt-title")?.textContent === t, hex[0].title, { timeout: 5000 })
       .then(() => true, () => false);
     const now = await page.evaluate(() => document.querySelector(".tooltip .tt-title")?.textContent ?? null);
-    if (!named) fail(ctx, `the hover at the middle of hexagon ${hex[0].title} names ${now}`);
+    if (!event) fail(ctx, `no hover event at the middle of hexagon ${hex[0].title} within ${IDLE_LIMIT_MS / 1000} s`);
+    else if (!named) fail(ctx, `the hover at the middle of hexagon ${hex[0].title} names ${event.title}; the tooltip ${now}`);
     else ok(`the hover at the middle of hexagon ${hex[0].title} names it`);
     Object.assign(hex[0], { x: cx, y: cy });
   }
@@ -1277,6 +1286,40 @@ async function runOne(browser, size, theme) {
   });
   if (!ring || ring.outline.startsWith("none")) fail(ctx, `no focus ring on the first control: ${JSON.stringify(ring)}`);
   else ok(`focus ring on first Tab: ${JSON.stringify(ring)}`);
+
+  // PLAN_1_0 A11: rings for the keyboard only. A section opened with the mouse (or a tap) focuses
+  // its heading without a ring; Tab from there rings the next control; the same section opened
+  // with Enter rings its heading.
+  const headRing = () => page.evaluate(() => {
+    const a = document.activeElement;
+    if (!a?.matches(".sheet-title h2")) return null;
+    const s = getComputedStyle(a);
+    return { style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
+  });
+  const focusRing = () => page.evaluate(() => {
+    const a = document.activeElement;
+    if (!a || a === document.body) return null;
+    const s = getComputedStyle(a);
+    return { tag: a.tagName, cls: String(a.className), style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
+  });
+  const item = page.locator('.rail-item[data-section="data"]');
+  await act(item);
+  const mouseHead = await page.waitForFunction(() => document.activeElement?.matches(".sheet-title h2"), null, { timeout: 3000 }).then(headRing, () => null);
+  if (!mouseHead || mouseHead.style !== "none") fail(ctx, `a ${phone ? "tap" : "click"} on a section rings its heading: ${JSON.stringify(mouseHead)}`);
+  else ok(`no ring on the heading after a ${phone ? "tap" : "click"}`);
+  await page.keyboard.press("Tab");
+  const tabbed = await focusRing();
+  if (!tabbed || tabbed.style === "none" || tabbed.width < 2) fail(ctx, `no ring after Tab from the heading: ${JSON.stringify(tabbed)}`);
+  else ok(`Tab from the heading rings the next control: ${JSON.stringify(tabbed)}`);
+  await page.keyboard.press("Escape");
+  const toItem = await page.waitForFunction(() => document.activeElement?.matches('.rail-item[data-section="data"]'), null, { timeout: 3000 }).then(() => true, () => false);
+  if (!toItem) await item.focus();
+  await page.keyboard.press("Enter");
+  const keyHead = await page.waitForFunction(() => document.activeElement?.matches(".sheet-title h2"), null, { timeout: 3000 }).then(headRing, () => null);
+  if (!keyHead || keyHead.style === "none" || keyHead.width < 2) fail(ctx, `Enter on a section leaves its heading without a ring: ${JSON.stringify(keyHead)}`);
+  else ok(`ring on the heading after Enter: ${JSON.stringify(keyHead)}`);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("#section-panel")?.hidden !== false, null, { timeout: 3000 }).catch(() => fail(ctx, "Esc did not close the section"));
 
   if (size.width < 720) {
     const small = await page.evaluate(() => [...document.querySelectorAll(".level-btn, .icon-btn, .chip, .btn, .find-match, .maplibregl-ctrl-group button, .find input")]
@@ -1548,17 +1591,9 @@ const SOFTWARE_RE = /swiftshader|llvmpipe|softpipe|basic render/i;
   // fallback (a notice instead), so software is not a path a reader is meant to take.
   // VERIFY_SOFTWARE_GL=1 runs on SwiftShader, where the hexagons take seconds per frame.
   const software = process.env.VERIFY_SOFTWARE_GL === "1";
-  const browser = await chromium.launch({ args: software ? [] : require("../../tools/perf/gpu_args.cjs") });
-  {
-    const p = await browser.newPage();
-    RENDERER = await p.evaluate(() => {
-      const gl = document.createElement("canvas").getContext("webgl2");
-      const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
-      return gl ? String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : "no WebGL2";
-    });
-    await p.close();
-    console.log(`renderer: ${RENDERER}`);
-  }
+  // The engine is VERIFY_ENGINE's (launch.cjs, which prints it and the renderer first); the GPU flags are Chromium's.
+  const browser = await launch({ gpu: !software });
+  RENDERER = launch.renderer;
   try {
     contexts: for (const size of SIZES) {
       for (const theme of THEMES) {
