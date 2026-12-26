@@ -87,7 +87,9 @@ for s in $SCRIPTS; do
   copy="$dir/project"
   cp -r "$BASE" "$copy"
   echo "::group::$s"
-  env=()
+  # Every server a throwaway settings folder: the page writes there (the basemap's grant, the network ledger).
+  mkdir -p "$dir/settings"
+  env=(ANORA_SETTINGS_DIR="$dir/settings")
   args=("$URL" "$dir/shots")
   case $s in
     verify_review.cjs)

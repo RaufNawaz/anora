@@ -15,6 +15,9 @@ The rules (docs/BUILD_GUIDE.md, "Two machines"; docs/BUILD_GUIDE_PHASE_1.md, P1)
   happened and names the host, whose next says the file may be placed at `dest` by hand, and whose
   `details` keep the library's own text (printed by `anora new --verbose`). A connection error or timeout is retried at most twice, each
   retry logged; a certificate failure or an HTTP error status is not retried.
+- Every request, an attempt that got no answer too, is a line of the network ledger (anora.ledger): its method, host,
+  status or error, body bytes and the action that caused it (the caller's `ledger.because` block, else what the call
+  is); never its path or query. A file reused from disk asks no host and writes no line.
 """
 from __future__ import annotations
 
@@ -29,6 +32,7 @@ from urllib.parse import urlparse
 
 import requests
 
+from anora import ledger
 from anora.frame.model import SourceFile
 
 log = logging.getLogger(__name__)
@@ -145,10 +149,28 @@ def _http_request(method: str, url: str, *, stream: bool = False,
                             timeout=(CONNECT_TIMEOUT_S, READ_TIMEOUT_S))
 
 
+def _note(method: str, url: str, action: str, resp=None, error: Exception | None = None,
+          received: int | None = None) -> None:
+    """The ledger's line for one request (anora.ledger): the status, or the error's type when no answer came."""
+    ledger.request(method, url, action, status=getattr(resp, "status_code", None),
+                   error=type(error).__name__ if error is not None else None,
+                   sent=0 if error is None else None, received=received)
+
+
+def _body_size(resp) -> int | None:
+    """The bytes of a response's body that was read whole, or its Content-Length; None when neither is known."""
+    try:
+        return len(resp.content)
+    except (AttributeError, TypeError, requests.exceptions.RequestException):
+        size = resp.headers.get("Content-Length")
+        return int(size) if size and size.isdigit() else None
+
+
 def _request_with_retries(method: str, url: str, dest: Path | None, *, stream: bool = False,
-                          params: dict | None = None) -> requests.Response:
+                          params: dict | None = None, action: str = "") -> requests.Response:
     """The response to one HTTP request, retried on connection errors and timeouts; FetchError on a firewall
-    answer, a bad certificate, another request error or when every retry fails."""
+    answer, a bad certificate, another request error or when every retry fails. Each attempt that got no answer, and
+    a firewall's answer, is written to the ledger here; the caller writes an answered one once its body is read."""
     host = _host(url)
     hint = _by_hand(url, dest) if dest is not None else f"The address was {url}"
     last: Exception | None = None
@@ -157,6 +179,7 @@ def _request_with_retries(method: str, url: str, dest: Path | None, *, stream: b
             resp = _http_request(method, url, stream=stream, params=params)
             waf = resp.headers.get("x-amzn-waf-action")
             if waf:
+                _note(method, url, action, resp, received=0)
                 resp.close()
                 raise FetchError(f"{host} answered with a firewall {waf} (HTTP {resp.status_code}, "
                                  f"x-amzn-waf-action: {waf}) instead of data; a browser may get through "
@@ -164,14 +187,17 @@ def _request_with_retries(method: str, url: str, dest: Path | None, *, stream: b
                                  status=resp.status_code)
             return resp
         except requests.exceptions.SSLError as e:
+            _note(method, url, action, error=e)
             raise FetchError(f"Anora could not check the certificate of {host}: a proxy or security program may be "
                              f"in the way.\n{hint}", host=host, dest=dest, details=str(e)) from e
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
             last = e
+            _note(method, url, action, error=e)
             if attempt < MAX_RETRIES:
                 log.warning("could not reach %s; retry %d of %d", host, attempt + 1, MAX_RETRIES)
                 log.debug("could not reach %s: %s", host, e)
         except requests.exceptions.RequestException as e:
+            _note(method, url, action, error=e)
             raise FetchError(f"The request to {host} failed.\n{hint}", host=host, dest=dest, details=str(e)) from e
     raise FetchError(f"Anora could not reach {host}: no network, or a proxy blocks it.\n{hint}",
                      host=host, dest=dest, details=str(last)) from last
@@ -181,7 +207,9 @@ def get_json(url: str, params: dict | None = None) -> dict:
     """GET a JSON document (an API answer). The JSON is returned whatever the HTTP status, because
     an API such as CKAN reports "not found" in a JSON body with status 404; a body that is not
     JSON raises FetchError naming the host and status."""
-    resp = _request_with_retries("GET", url, None, params=params)
+    action = ledger.cause("an API lookup (anora.fetch)")
+    resp = _request_with_retries("GET", url, None, params=params, action=action)
+    _note("GET", url, action, resp, received=_body_size(resp))
     try:
         return resp.json()
     except ValueError as e:
@@ -191,7 +219,9 @@ def get_json(url: str, params: dict | None = None) -> dict:
 
 def head(url: str) -> tuple[int, int | None]:
     """HTTP HEAD: (status, Content-Length or None). Network failures raise FetchError."""
-    resp = _request_with_retries("HEAD", url, None)
+    action = ledger.cause("a size check (anora.fetch)")
+    resp = _request_with_retries("HEAD", url, None, action=action)
+    _note("HEAD", url, action, resp, received=0)
     size = resp.headers.get("Content-Length")
     return resp.status_code, int(size) if size and size.isdigit() else None
 
@@ -227,8 +257,10 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None) -> Dow
         return Download(url, dest, digest, _now(), dest.stat().st_size, reused=True)
 
     host = _host(url)
-    resp = _request_with_retries("GET", url, dest, stream=True)
+    action = ledger.cause("a download of a source file (anora.fetch)")
+    resp = _request_with_retries("GET", url, dest, stream=True, action=action)
     if resp.status_code != 200:
+        _note("GET", url, action, resp, received=0)
         resp.close()
         raise FetchError(f"{host} answered HTTP {resp.status_code} for {url}. {_by_hand(url, dest)}",
                          host=host, dest=dest, status=resp.status_code)
@@ -244,10 +276,12 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None) -> Dow
                     h.update(block)
                     size += len(block)
             except requests.exceptions.RequestException as e:
+                _note("GET", url, action, resp, received=size)
                 raise FetchError(f"The download from {host} broke off after {size:,} bytes ({e}). "
                                  f"{_by_hand(url, dest)}", host=host, dest=dest) from e
             finally:
                 resp.close()
+        _note("GET", url, action, resp, received=size)
         digest = h.hexdigest()
         _check_expected(digest, expected_sha256, "The file downloaded to", dest)
         os.chmod(tmp, FILE_MODE)

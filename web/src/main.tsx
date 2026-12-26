@@ -9,6 +9,8 @@ import "./fonts.css";
 import "./tokens.css";
 import "./app.css";
 import App from "./App";
+// The page's side of the network ledger and its policy: the basemap choice told to the server, hosts counted.
+import "./ledger";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html has no #root element");

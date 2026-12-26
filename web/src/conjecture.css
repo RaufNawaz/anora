@@ -109,6 +109,9 @@
 .cj-bh { font-variant-numeric: tabular-nums; }
 .cj-text { margin-bottom: 4px; }
 .cj-table-note { margin-top: 6px; }
+/* Asked before R installs a package (ResultCard's Runs; PLAN_1_0 0.3). */
+.cj-ask { margin: 6px 0; padding: 8px 10px; border: 1px solid var(--warn); border-radius: var(--radius); background: var(--warn-bg); font-size: var(--fs-sm); }
+.cj-ask p { margin: 0 0 6px; }
 .cj-sample { margin-top: 12px; }
 .cj-hidden-note { margin: 6px 0 0; }
 .cj-caveats li { font-size: var(--fs-sm); margin-bottom: 6px; }

@@ -116,7 +116,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
   project `tools/ci/make_ci_project.py` builds).
   `verify_hosts.cjs` lists every host the page and the server reach (the server through `tools/ci/record_proxy.py`,
   which records and refuses; a canary, an AI at hosts-canary.invalid asked for its models, must reach it) and fails on
-  any but 127.0.0.1 and tiles.openfreemap.org.
+  any but 127.0.0.1; it is also the ledger's privacy test (below).
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding; the map's copy of its layer rule is
   `blindedColumn` in `web/src/Data.tsx`, used by `useDataLayer` and `useMulti`), `api.py` (Project method), `cli.py`
@@ -163,6 +163,15 @@ licences for replication; bundling boundary files whose licence forbids redistri
   OpenFreeMap only when chosen in Settings (`basemapSource`); `verify.cjs` fails on any request to a host but 127.0.0.1.
   The plain map ("None", or the bundled files missing) is `plainParts`; its "Basemap: none" goes in the attribution strip
   (`basemapLine` in `web/src/MapView.tsx`), checked by `verify_maps.cjs ... offline`.
+- The network ledger and the Content-Security-Policy (PLAN_1_0 0.3, decision 11): `src/anora/ledger.py` (the lines,
+  in `logs/ledger.jsonl` of the settings folder, outside every project; the opt-ins in `network.json` there; `csp()`),
+  written by `fetch.py`, `ai/providers.py` (no prompt), `codegen/runlocal.py` (Stata and R reruns as "may use the
+  network"; `r_install`, only sandwich and lmtest, after a yes in `web/src/ResultCard.tsx`); the policy middleware and
+  `/api/ledger`, `/api/network`, `/api/tools/r/install` in `src/anora/server/ledger_routes.py`; the page's side
+  (the basemap choice told to the server, one reload when it widens; hosts counted; refusals reported) in
+  `web/src/ledger.ts`; Settings' Network group in `web/src/Network.tsx`. Checked by `tests/unit/test_ledger.py`,
+  `verify_hosts.cjs` (127.0.0.1 only; a fetch to example.org refused) and `verify_maps.cjs ... offline` (the policy
+  on and off with the choice).
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

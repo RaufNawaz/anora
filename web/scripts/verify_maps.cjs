@@ -28,7 +28,10 @@ const launch = require("./launch.cjs");
 // asks no other host; "None" in Settings draws the plain map (a faint graticule, the coast in heavier
 // ink, "Basemap: none" in the footer); OpenFreeMap chosen but unreachable keeps the bundled basemap
 // and says so in the footer; once its host answers (a stand-in style), choosing it again fetches it;
-// with the bundled files missing the map is the plain one, "Basemap: none". Never a basemap pill.
+// with the bundled files missing the map is the plain one, "Basemap: none". Never a basemap pill. The page's
+// Content-Security-Policy follows the choice (PLAN_1_0 0.3 LEDGER): no host but 127.0.0.1 in connect-src until
+// OpenFreeMap is chosen, which reloads the page once with tiles.openfreemap.org allowed; Natural Earth chosen again
+// takes it out of the next page's policy.
 const fs = require("fs");
 const path = require("path");
 
@@ -579,7 +582,17 @@ async function offlineOne(browser, theme) {
     if (elsewhere.length) fail(ctx, `before OpenFreeMap was chosen the page asked other hosts: ${JSON.stringify(elsewhere.slice(0, 5))}`);
     else ok("before OpenFreeMap was chosen the page asked no host but 127.0.0.1");
 
+    const policy = async () => (await page.request.get(url)).headers()["content-security-policy"] ?? "";
+    const allows = (p) => / connect-src [^;]*https:\/\/tiles\.openfreemap\.org/.test(` ${p}`) && /img-src [^;]*https:\/\/tiles\.openfreemap\.org/.test(p);
+    if (!(await policy()).includes("connect-src 'self';") || allows(await policy())) fail(ctx, `before OpenFreeMap was chosen the policy allows another host: ${await policy()}`);
+    else ok("before OpenFreeMap was chosen the policy's connect-src is 'self' alone");
+    const reloaded = page.waitForEvent("load", { timeout: 15000 }).then(() => true, () => false);
     await choose(/^OpenFreeMap/);
+    if (!(await reloaded)) fail(ctx, "choosing OpenFreeMap did not reload the page, so its policy cannot allow the host");
+    else ok("choosing OpenFreeMap reloaded the page once");
+    await idle(page, ctx);
+    if (!allows(await policy())) fail(ctx, `OpenFreeMap chosen, but the policy does not allow its host: ${await policy()}`);
+    else ok("OpenFreeMap chosen: the policy allows tiles.openfreemap.org in connect-src and img-src");
     await expect("OpenFreeMap chosen, its host refused", "bundled", "fallback", "OpenFreeMap could not be reached");
     const other = elsewhere.filter((u) => new URL(u).hostname !== BASEMAP_HOST);
     if (other.length) fail(ctx, `hosts other than the chosen ${BASEMAP_HOST}: ${JSON.stringify(other.slice(0, 5))}`);
@@ -599,8 +612,11 @@ async function offlineOne(browser, theme) {
     hostAnswers = false;
     missingFiles = true;
     await choose(/^Natural Earth/);
+    await page.waitForTimeout(500);              // the choice reaches the server before the page is asked again
     await page.reload({ waitUntil: "domcontentloaded" });
     await idle(page, ctx);
+    if (allows(await policy()) || !(await policy()).includes("connect-src 'self';")) fail(ctx, `Natural Earth chosen again, but the policy still allows another host: ${await policy()}`);
+    else ok("Natural Earth chosen again: the next page's policy allows no host but 127.0.0.1");
     plainDesigned("the bundled files missing", await expect("the bundled files missing", "plain", "unavailable", "Basemap: none"));
   } finally {
     if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);
