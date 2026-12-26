@@ -4,7 +4,7 @@
 // it, naming those whose data changed since they ran (a codebook edit counts: the recipe is the record). Ids and
 // counts only, never a value.
 import { useCallback, useEffect, useState } from "react";
-import { get, type Dataset } from "./api";
+import { apiUrl, get, type Dataset } from "./api";
 import { count, plural } from "./format";
 
 /** One dataset's health; {key, error} when its recipe or checks cannot be read. */
@@ -25,7 +25,7 @@ export interface DatasetHealth {
 }
 export interface Health { datasets: DatasetHealth[]; stale_error: string | null }
 
-export const healthApi = { get: () => get<Health>("/api/datasets/health") };
+export const healthApi = { get: () => get<Health>(apiUrl("/api/datasets/health")) };
 
 /** The health, asked again whenever the datasets change (an import, a codebook edit, a discard). */
 export function useHealth(datasets: Dataset[] | null) {

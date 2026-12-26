@@ -1,9 +1,8 @@
 # The launcher, start screen and New study (PLAN_1_0 0.2, decision 1)
 
 Rauf, 26 December 2026: the launcher, start screen and New study start in 0.2 (decision 1); the `/p/<id>/` base
-path comes once the launcher exists (decision 12), but not in this change, because the header and rail are being
-restyled in the same weeks and the front end's absolute `/api/` strings and Vite's `base` stay as they are until a
-later lane moves them.
+path comes once the launcher exists (decision 12). The launcher came first, each project on a server of its own; the
+base path followed it (PLAN_1_0 0.2's second half): one launcher process, the project mounted under `/p/<id>/`.
 
 ## What it is
 
@@ -39,27 +38,59 @@ whose checks never ran is not read as built. A frame build is refused for a proj
 A15), as `anora frame build` refuses it. Stopping the launcher cancels its jobs. An error is one sentence (a
 `FetchError`'s first line).
 
-## Opening a project: its own server, for now
+## Opening a project: mounted under `/p/<id>/`
 
-Choice: the launcher starts the chosen project's own server, `anora open --project F --no-browser` as it is, in a
-child process on the first free port after the launcher's, reads its ready line, and the page goes to that address.
-One project at a time: opening another stops the first; the launcher's end stops it.
+The launcher mounts the chosen project's app, `create_app(folder)` (what `anora open` serves), under `/p/<id>/` in its
+own process (`ProjectMount` in `src/anora/server/launcher.py`, the `opener` of `create_launcher`), and the page goes
+to `/p/<id>/` on the launcher's own origin. One project at a time, as the vision's launcher "mounts one project app at
+a time" (a frame in memory can be large): opening another unmounts the first and ends its lifespan, which stops its
+job queues as the end of `anora open` does; the launcher's end does the same. Opening the project that is open keeps
+it (its frame is not read again). The start screen, its `/api/start` routes (at the launcher's root), the jobs and
+recent.json are unchanged.
 
-Why, and not the launcher switching project in its own process: the front end calls `/api/...` at the root of its
-origin, so a project must be served at the root of some origin until the base path comes. Serving it from the
-launcher's own origin would put the project and the start screen at the same `/`. A project server of its own needs
-no change to `server/app.py`, the route modules or the front end, and is exactly what `anora open` runs today.
-One at a time because the vision's launcher "mounts one project app at a time", and a frame in memory can be large.
+- `<id>`: the first 12 hexadecimal digits of the SHA-256 of the folder's resolved path, `os.path.normcase`'d (one
+  folder on Windows has one id whatever its letters' case), as UTF-8 (`launcher.project_id`). The same folder has the
+  same address whenever the launcher runs; another folder another. It says nothing of the folder but that hash.
+- The mounted app sees itself at the root, exactly as under `anora open`: the launcher takes `/p/<id>` off the path
+  (`root_path` empty), so no route module changes, and the project's own middleware applies to every answer under
+  the mount: the HostGuard, the WriteGuard (a change needs `X-Anora: 1` and the launcher's own Origin, which is the
+  page's), the Content-Security-Policy (`server/ledger_routes.py`, the served index.html's inline script by its hash),
+  the cache rules and the log of failing routes. `web/src/ledger.ts` works there unchanged: its calls go through
+  `apiUrl`.
+- `/p/<id>` goes to `/p/<id>/` (307, the query kept). `/p/<id>/...` when that project is not the one open (another
+  project open, none, or the launcher restarted) answers 404: under `api/` JSON whose detail is "This project is not
+  open here; the start screen opens one project at a time, so open it there again.", otherwise a page saying the
+  project is not open with a link to the start screen. Never another project's data: a page left open on a project
+  that was unmounted gets 404 from its own address, where a project server of its own let it talk to whatever served
+  that port next.
+- The front end: every address of the API goes through `apiUrl(path)` in `web/src/api.ts`, which resolves `/api/...`
+  against the page's base (`new URL("./", document.baseURI)`): `/` under `anora open` and on the start screen,
+  `/p/<id>/` here. `npm run check:api` (`web/scripts/api.check.ts`, in CI's web job) fails on any string or template
+  holding `/api/` that is not `apiUrl`'s argument. Vite builds with `base: "./"`, so the scripts, styles, fonts and
+  `web/public` files (the bundled basemap) load under a prefix; the basemap's files were already read against
+  `document.baseURI`.
+- The address (docs/SPEC_NAVIGATION.md, section 8): `web/src/hash.ts` writes only the query and the hash and keeps the
+  path, so `?safe`, `#level=...`, the section, the selected unit and the camera survive a reload under `/p/<id>/`.
+  Settings, the reader's choices in the browser, are kept per origin: under the launcher every project shares the
+  launcher port's, where `anora open` kept one set per port.
 
-What follows with the base path (decision 12): `create_launcher`'s `opener` is the one seam. It becomes "mount
-`create_app(folder)` under `/p/<id>/` in the launcher's process and answer `/p/<id>/`"; the start screen, its
-`/api/start` routes (which stay at the root), the jobs and recent.json do not change. Until then, as with `anora open`
-today, a page left open on a project whose server was stopped talks to whatever serves that port next; under
-`/p/<id>/` an old project's address no longer reaches another project.
+Call (Rauf to confirm), the redirect of a pre-launcher address "to the one project it names" (decision 12's ruling):
+an address made by `anora open` (`http://127.0.0.1:<port>/#level=...`) names no project, only a port and a view, and
+the port of a project server was the first free one, so no rule can tell which project it meant. So: (1) `anora open`
+is unchanged and still serves one project at the root of its port, so its addresses open the same view while it
+serves that port; (2) where the launcher holds that port, `/` is the start screen, and an address there that carries
+a view (a query other than `?safe`, or a hash) makes the start screen say "This address held a view of a project; the
+project you open here opens at that view.", and opening a project appends that query and hash to its `/p/<id>/`
+(`web/src/Start.tsx`). Nothing is guessed: the person picks the project. A redirect by the launcher itself to "the last
+project opened" was rejected: it could show one project's view on another without saying so.
 
 ## Left
 
-- The `/p/<id>/` base path (decision 12) and the redirect of a pre-launcher address to the one project it names.
+- Rauf to confirm the Call above on pre-launcher addresses. An address under `/p/<id>/` after the launcher restarted
+  says the project is not open, where it could offer to open the recent project whose id it is (a GET that mounts a
+  project was not added: any page could make the launcher swap projects).
+- `NOT_BUILT_PAGE` (`server/app.py`) links to `/api/project` at the root, which under the mount is the launcher's; it
+  is shown only when the front end is not built.
 - "Verify a package" and "Check for updates" on the start screen; first-run questions (theme, updates).
 - New study's steps 2 and 3 as the vision draws them (choosing level-0 parts and their label; the hexagon count
   and draw cost shown before choosing): today the study area is every level-0 row, and H3 is typed or left blank.

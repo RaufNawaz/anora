@@ -3,7 +3,7 @@
 // shows the referee's view the server writes by fixed rules (POST /api/export/submit, anora.export.submit).
 import { useState } from "react";
 import { Download, PackageCheck } from "lucide-react";
-import { request } from "./api";
+import { apiUrl, request } from "./api";
 import { Failure } from "./Panels";
 import { Markdown } from "./Paper";
 import "./submit.css";
@@ -31,7 +31,7 @@ export default function Submit(props: { announce: (t: string) => void }) {
     props.announce("Building the replication package and checking it in a clean folder.");
     try {
       // A write (the X-Anora guard); no time limit: a rerun in Stata or R takes as long as it takes.
-      const r = await request<Ready>("POST", "/api/export/submit", { headers: { "X-Anora": "1" } }, null);
+      const r = await request<Ready>("POST", apiUrl("/api/export/submit"), { headers: { "X-Anora": "1" } }, null);
       setRes(r);
       props.announce(r.ok ? "The package is built and every check passed." : "The package is built; a check failed.");
     } catch (e) {

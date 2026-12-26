@@ -6,6 +6,10 @@ import { fileURLToPath } from "node:url";
 // be running on 127.0.0.1:8750 (the server refuses any other Host header, hence changeOrigin).
 export default defineConfig({
   plugins: [react()],
+  // Relative addresses for the scripts, styles, fonts and web/public files, so one build is served at the root of an
+  // origin (`anora open`) and under the launcher's /p/<id>/ (docs/SPEC_LAUNCHER.md); src/api.ts's apiUrl does the same
+  // for the API.
+  base: "./",
   // Monaco's TypeScript service and its 6.96 MB worker are left out of the build (src/monacoNoTs.ts).
   resolve: {
     alias: [{ find: /^.*\/languages\/features\/typescript\/register\.js$/, replacement: fileURLToPath(new URL("./src/monacoNoTs.ts", import.meta.url)) }],

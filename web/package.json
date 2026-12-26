@@ -11,6 +11,7 @@
     "check:classes": "node scripts/classes.check.ts",
     "check:sheet": "node scripts/sheet.check.ts",
     "check:order": "node scripts/order.check.ts",
+    "check:api": "node scripts/api.check.ts",
     "preview": "vite preview"
   },
   "dependencies": {

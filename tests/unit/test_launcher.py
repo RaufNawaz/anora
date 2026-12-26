@@ -3,9 +3,9 @@ the sample as cancellable jobs, and a fetch cancelled mid-file leaving no folder
 boundary files, and the one download is anora.fetch's HTTP seam replaced."""
 from __future__ import annotations
 
-import json
 import threading
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import geopandas as gpd
@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from shapely.geometry import box
 
-from anora import fetch, userconf
+from anora import applog, fetch, userconf
 from anora.analysis import jobs as jb
 from anora.server import launcher
 
@@ -322,36 +322,92 @@ def test_the_sample_cancelled_at_once_writes_nothing(client, tmp_path, monkeypat
     assert client.get("/api/start/jobs/nope").status_code == 404
 
 
-def test_one_project_server_at_a_time_from_the_launchers_port(built, tmp_path):
+@pytest.fixture
+def mounted(tmp_path, monkeypatch):
+    """The launcher with its own opener: each project mounted under /p/<id>/ in its process. Each app it mounts is
+    recorded, with whether its lifespan (the job queues' stop) has ended."""
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<!doctype html><html><head><title>Anora</title><script>var x = 1;</script>"
+                                     "</head><body></body></html>", encoding="utf-8")
+    (dist / "assets" / "app.js").write_text("console.log(1);", encoding="utf-8")
+    apps = []
+    real = launcher.create_app
+
+    def create_app(folder, web_dist=None):
+        app = real(folder, web_dist)
+        inner, rec = app.router.lifespan_context, {"folder": Path(folder), "ended": False}
+
+        @asynccontextmanager
+        async def lifespan(a):
+            async with inner(a):
+                yield
+            rec["ended"] = True
+
+        app.router.lifespan_context = lifespan
+        apps.append(rec)
+        return app
+
+    monkeypatch.setattr(launcher, "create_app", create_app)
+    with TestClient(launcher.create_launcher(dist), base_url="http://127.0.0.1:8750") as c:
+        yield c, apps
+    applog.stop()                                      # ProjectMount.open starts the log file, as `anora open` does
+    assert all(rec["ended"] for rec in apps)          # the launcher's end unmounts the open project
+
+
+def test_a_project_is_mounted_under_p_id_in_the_launchers_process(mounted, built):
+    c, apps = mounted
+    pid = launcher.project_id(built)
+    assert len(pid) == 12 and pid == launcher.project_id(Path(str(built) + "/")) == launcher.project_id(built / ".")
+    r = c.post("/api/start/open", json={"path": str(built)}, headers=W)
+    assert r.status_code == 200 and r.json()["url"] == f"/p/{pid}/"
+    base = r.json()["url"]
+    assert c.get(base + "api/project").json()["country_name"] == "Testland"
+    page = c.get(base + "?level=2")
+    assert page.status_code == 200 and launcher.START_META not in page.text and "<title>Anora</title>" in page.text
+    # the project's own middleware: its policy (the page's inline script allowed by its hash) and its cache rules
+    assert "sha256-" in page.headers["content-security-policy"]
+    assert "default-src 'self'" in c.get(base + "api/project").headers["content-security-policy"]
+    assert "immutable" in c.get(base + "assets/app.js").headers["cache-control"]
+    assert "no-cache" in page.headers["cache-control"]
+    # the write guard: a change needs X-Anora and the launcher's own Origin
+    assert c.put(base + "api/user", json={"initials": "zq"}).status_code == 403
+    assert c.put(base + "api/user", json={"initials": "zq"},
+                 headers={**W, "Origin": "http://evil.example"}).status_code == 403
+    assert c.put(base + "api/user", json={"initials": "zq"},
+                 headers={**W, "Origin": "http://127.0.0.1:8750"}).json()["initials"] == "zq"
+    assert c.get(base + "api/project", headers={"Host": "evil.example"}).status_code == 400
+    # the address without its last slash goes to the one with it, its query kept
+    r = c.get(f"/p/{pid}?level=1", follow_redirects=False)
+    assert r.status_code in (307, 308) and r.headers["location"] == f"/p/{pid}/?level=1"
+    # opened again: the same app, not read again
+    assert c.post("/api/start/open", json={"path": str(built)}, headers=W).json()["url"] == base
+    assert len(apps) == 1 and not apps[0]["ended"]
+
+
+def test_opening_another_project_unmounts_the_first(mounted, built, tmp_path):
     import shutil
-    import urllib.error
-    import urllib.request
-
-    from anora.server.port import bind_port
-
-    def name(url):
-        with urllib.request.urlopen(url + "api/project", timeout=30) as r:
-            return json.load(r)["country_name"]
-
-    hold = bind_port(8760)                       # a port the launcher's children must step over
-    first = hold.getsockname()[1]
+    c, apps = mounted
     other = tmp_path / "other"
     shutil.copytree(built, other)
-    servers = launcher.ProjectServers(first)
-    try:
-        url = servers.open(built)
-        assert url.startswith("http://127.0.0.1:") and int(url.rsplit(":", 1)[1].strip("/")) > first
-        assert name(url) == "Testland" and servers.open(built) == url
-        proc = servers._running[1]
-        url2 = servers.open(other)                # another project: the first one's server is stopped
-        assert proc.poll() is not None and name(url2) == "Testland"
-    finally:
-        servers.stop_all()
-        hold.close()
-    with pytest.raises(urllib.error.URLError):
-        name(url2)
-    with pytest.raises(ValueError, match="anora.toml"):
-        launcher.start_server(built.parent / "data")
+    first = c.post("/api/start/open", json={"path": str(built)}, headers=W).json()["url"]
+    second = c.post("/api/start/open", json={"path": str(other)}, headers=W).json()["url"]
+    assert first != second and second == f"/p/{launcher.project_id(other)}/"
+    assert apps[0]["ended"] and not apps[1]["ended"]
+    assert c.get(second + "api/project").json()["country_name"] == "Testland"
+    # the first project's address no longer reaches any project's data: the API says so, the page links home
+    r = c.get(first + "api/project")
+    assert r.status_code == 404 and r.json() == {"detail": launcher.NOT_OPEN}
+    page = c.get(first + "?level=2")
+    assert page.status_code == 404 and launcher.NOT_OPEN in page.text and 'href="/"' in page.text
+    assert "Testland" not in page.text
+    assert c.post(first + "api/conjectures/check", json={}, headers=W).status_code == 404
+    assert c.get("/p/").status_code == 404 and c.get("/p/nothing/api/grid").status_code == 404
+
+
+def test_nothing_mounted_answers_not_open(client):
+    r = client.get("/p/0123456789ab/")
+    assert r.status_code == 404 and launcher.NOT_OPEN in r.text and 'href="/"' in r.text
 
 
 # ---- review findings -----------------------------------------------------------------------------------------------

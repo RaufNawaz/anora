@@ -4,7 +4,7 @@
 // makes. Exploratory: the server fits it (src/anora/analysis/more.py) and logs nothing.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Download } from "lucide-react";
-import { api, pollJob, type Curve, type CurveChoices, type CurveItem, type Entry, type Job, type TestId, type Variables } from "./api";
+import { apiUrl, api, pollJob, type Curve, type CurveChoices, type CurveItem, type Entry, type Job, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import { Failure } from "./Panels";
 import { fn, fp, num, termName } from "./ResultCard";
@@ -93,7 +93,7 @@ export function CurveView(props: { entry: Entry; vars: Variables; announce: (t: 
         <div className="cj-actions">
           <button type="submit" className="btn btn-primary sc-run" disabled={busy}>{busy ? "Fitting…" : "Draw the curve"}</button>
           {curve && !busy && (
-            <a className="btn btn-small sc-csv" href={`/api/analyses/${e.id}/curve.csv`} download>
+            <a className="btn btn-small sc-csv" href={apiUrl(`/api/analyses/${e.id}/curve.csv`)} download>
               <Download size={14} aria-hidden="true" /> Download CSV</a>
           )}
         </div>
