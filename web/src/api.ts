@@ -10,8 +10,9 @@ export interface LevelInfo {
   n_units: number;
 }
 
-/** GET /api/user: new test ids take the initials ("rn-4"); "asked" once the person has answered. */
-export interface User { initials: string | null; asked: boolean; author: string }
+/** GET /api/user: new test ids take the initials ("rn-4"); "asked" once the person has answered; langs: the code
+ *  views' order, R first when this person's own reruns are mostly in R (review.code_langs; absent from an older server). */
+export interface User { initials: string | null; asked: boolean; author: string; langs?: Lang[] }
 
 export interface Project {
   country: string;

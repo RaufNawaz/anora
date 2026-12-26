@@ -15,6 +15,13 @@ side's lines can come before the old ones) it also says, per person, how many te
 lists each new test, struck through when it is hidden now, and each earlier test hidden since; and gives every
 Benjamini-Hochberg adjusted p the new lines moved ("sample-3: 0.118 before, 0.141 after"), with the family's size
 before and after and whose tests joined it.
+
+R first for an R-using co-author (PLAN_1_0 0.4; docs/VISION_1_0.md "An R-using co-author sees R first in code
+views"): nothing records a person's language (user.json holds only their initials), so the log's own record decides
+it: the reader (the author slug `by` records on this computer) is R-using when more of their own reruns ("rerun"
+events, F10) and code runs ("code-run") are in R than in either other language. code_langs gives the order: R, Stata,
+Python for them, Stata, R, Python (the code views' own) for anyone else; each moved test's rerun is named in it, and
+GET /api/user gives it to the code views.
 """
 from __future__ import annotations
 
@@ -28,7 +35,23 @@ from pathlib import Path
 from anora import project as proj
 from anora.analysis.log import LOG, _decode, _is_v2, aliases, read_lines
 from anora.analysis.verify_log import verify as verify_chain
+from anora.author import author
 from anora.stats.run import _truthy, bh, head_p, hyp_key
+
+LANGS = ("stata", "r", "python")              # the code views' order (web/src/ResultCard.tsx)
+LANG_NAME = {"stata": "Stata", "r": "R", "python": "Python"}
+
+
+def code_langs(raw: list[dict], who: str) -> list[str]:
+    """The languages in the order who's code views show them: R first when more of who's own reruns and code runs in
+    the log (raw, as stored) are in R than in Stata and than in Python; LANGS otherwise (see the module's docstring)."""
+    n = dict.fromkeys(LANGS, 0)
+    for o in raw:
+        if o.get("type") == "event" and o.get("by") == who and o.get("event") in ("rerun", "code-run"):
+            lang = o.get("lang") if o.get("event") == "rerun" else o.get("language")
+            if lang in n:
+                n[lang] += 1
+    return ["r", "stata", "python"] if n["r"] > max(n["stata"], n["python"]) else list(LANGS)
 
 
 class ReviewError(proj.ProjectError):
@@ -135,8 +158,9 @@ def review(project_dir, *, ref: str | None = None, since: str | None = None) -> 
     ok, msg = verify_chain(path) if path.is_file() else (True, ["no analysis log"])
     authors = sorted({o.get("by") or "not recorded" for o in added}
                      | {(v["now"] or v["was"] or {}).get("by") or "not recorded" for v in verdicts})
+    langs = code_langs([json.loads(x) for x in new], author(root))
     return {"since": f"git {ref}" if ref else f"log line {since}", "chain": (ok, msg), "diverged": diverged,
-            "old_lines": len(old), "added": added, "verdicts": verdicts, "authors": authors,
+            "old_lines": len(old), "added": added, "verdicts": verdicts, "authors": authors, "langs": langs,
             **after_pull([json.loads(x) for x in old], [json.loads(x) for x in new], added, verdicts)}
 
 
@@ -271,6 +295,11 @@ def to_md(r: dict) -> str:
 def _after_pull_md(r: dict) -> list[str]:
     """The sheet's after-a-pull part: by person, the new and hidden tests, the adjusted p the new lines moved."""
     L = []
+    langs = r.get("langs") or list(LANGS)
+
+    def rerun(i) -> str:
+        """How to rerun test i, in the reader's first language and then the others."""
+        return f"; rerun it: `anora run {i} --lang {langs[0]}` ({LANG_NAME[langs[0]]}), or {', '.join(langs[1:])}"
     if r.get("people") and r["diverged"] is None:
         L += ["## By person", "", "| person | new tests | hid | showed | match verdicts | other lines |",
               "|---|---|---|---|---|---|"]
@@ -296,7 +325,7 @@ def _after_pull_md(r: dict) -> list[str]:
                 L.append(f"- {m['id']} ({m['term']}): {m['before']:.3g} before, no longer in the family")
                 continue
             x, y = _p_pair(m["before"], m["after"])
-            L.append(f"- {m['id']} ({m['term']}): {x} before, {y} after")
+            L.append(f"- {m['id']} ({m['term']}): {x} before, {y} after{rerun(m['id'])}")
         if not b["moved"]:
             L.append("No adjusted p of an earlier test moved.")
         L.append("")

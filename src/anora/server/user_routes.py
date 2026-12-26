@@ -1,6 +1,8 @@
 """The person's own settings (anora.userconf, user.json outside every project):
 
-    GET /api/user       {"initials": "rn" or null, "asked": bool, "author": the author slug `by` records}
+    GET /api/user       {"initials": "rn" or null, "asked": bool, "author": the author slug `by` records, "langs": the
+                        order the code views show Stata, R and Python in: R first when this person's own reruns in the
+                        served project's log are mostly in R (anora.analysis.review.code_langs)}
     PUT /api/user       {"initials": "RN"} ("" for none: the app then does not ask again); the same answer as GET.
                         422 for initials that are not 1 to 6 letters, or "sample" (the sample's ids name no person)
 
@@ -15,6 +17,8 @@ from typing import Annotated, Any
 from fastapi import Body, FastAPI, HTTPException
 
 from anora import userconf
+from anora.analysis.log import LOG, _raw
+from anora.analysis.review import code_langs
 from anora.author import author
 
 
@@ -23,7 +27,10 @@ def add_user_routes(app: FastAPI, path: Path) -> None:
 
     def state() -> dict:
         """What GET answers."""
-        return {"initials": userconf.initials(), "asked": userconf.asked(), "author": author(path)}
+        who = author(path)
+        log = Path(path) / LOG
+        return {"initials": userconf.initials(), "asked": userconf.asked(), "author": who,
+                "langs": code_langs(_raw(log) if log.is_file() else [], who)}
 
     @app.get("/api/user")
     def get_user():
