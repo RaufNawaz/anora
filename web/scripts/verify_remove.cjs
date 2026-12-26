@@ -9,8 +9,9 @@
 // test used it); district_values's offers "Retire district_values" and says Discard is not offered, naming
 // claude-1. Discards nt_survey: its card goes, the rail's dot clears, its files are in build/discarded/<date>/ and
 // "Discarded" lists it; Undo puts every file back byte-identical and the dot returns. Retires district_values: its
-// card says retired, its columns leave the map's Data picker, the Test form's outcome picker and Explore's, the
-// log's chain still verifies and claude-1's specification re-runs on it (POST /api/analyses/rerun); Un-retire
+// card says retired, its columns leave the map's Data picker, the Test form's outcome picker and Explore's (both
+// opened before the retire, so their sheet is mounted already and must ask for the variables again), the log's
+// chain still verifies and claude-1's specification re-runs on it (POST /api/analyses/rerun); Un-retire
 // offers it again. No console error but the blocked basemap. Exits 1 on any failure.
 const { chromium } = require("playwright");
 const crypto = require("crypto");
@@ -89,6 +90,15 @@ function files(root) {
   if (await page.locator("[data-host=data] .discarded").count()) fail("the Discarded list still shows after Undo");
 
   // --- retire, then un-retire ----------------------------------------------------------------------------
+  // Test and Explore first: the sheet they share stays mounted once opened, so the retire must reach it.
+  const RETIRED = ["welfare", "clinics", "lights", "population"];
+  await page.locator(".rail-item[data-section=test]").click();
+  await page.waitForSelector("#cj-y option[value=welfare]", { state: "attached", timeout: 60000 })
+    .then(() => ok("before the retire the outcome picker offers welfare"), () => fail("before the retire the outcome picker does not offer welfare"));
+  await page.locator(".rail-item[data-section=explore]").click();
+  await page.waitForSelector("#ex-x option[value=welfare]", { state: "attached", timeout: 60000 })
+    .then(() => ok("and Explore offers it"), () => fail("before the retire Explore does not offer welfare"));
+  await page.locator(".rail-item[data-section=data]").click();
   await card("district_values").getByRole("button", { name: "Retire district_values" }).click();
   await card("district_values").getByRole("button", { name: "Un-retire district_values" }).waitFor({ timeout: 30000 });
   const rt = await text(card("district_values").locator(".removal"));
@@ -101,15 +111,19 @@ function files(root) {
   if (!fs.readFileSync(path.join(folder, "recipes", "retired.tsv"), "utf8").startsWith("key\tretired\tby\ndistrict_values\t")) fail("recipes/retired.tsv");
   await page.screenshot({ path: path.join(outDir, "remove-retired.png") });
 
+  const gone = (sel) => page.waitForFunction(([s, keys]) => ![...document.querySelectorAll(`${s} option`)].some((o) => keys.includes(o.value)),
+    [sel, RETIRED], { timeout: 15000 }).catch(() => {});
   await page.locator(".rail-item[data-section=test]").click();
   await page.waitForSelector("#cj-y", { timeout: 60000 });
+  await gone("#cj-y");
   const outcomes = await page.locator("#cj-y option").evaluateAll((os) => os.map((o) => o.value));
-  if (outcomes.some((v) => ["welfare", "clinics", "lights", "population"].includes(v))) fail(`the outcome picker offers ${outcomes.join(", ")}`);
+  if (outcomes.some((v) => RETIRED.includes(v))) fail(`the outcome picker offers ${outcomes.join(", ")}`);
   else ok(`the outcome picker leaves out welfare, clinics, lights and population (${outcomes.filter(Boolean).length} offered)`);
   await page.locator(".rail-item[data-section=explore]").click();
   await page.waitForSelector("#ex-x", { timeout: 60000 });
+  await gone("#ex-x");
   const ex = await page.locator("#ex-x option").evaluateAll((os) => os.map((o) => o.value));
-  if (ex.some((v) => ["welfare", "clinics", "lights", "population"].includes(v))) fail(`Explore offers ${ex.join(", ")}`);
+  if (ex.some((v) => RETIRED.includes(v))) fail(`Explore offers ${ex.join(", ")}`);
   else ok("Explore leaves them out too");
 
   const a = await (await page.request.get(`${url}api/analyses`)).json();

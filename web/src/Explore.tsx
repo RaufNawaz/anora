@@ -69,13 +69,14 @@ export default function ExploreView(props: {
     if (!picked && blinded.includes(x.key)) setX({ key: firstOpen(), tf: "none" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blinded]);
-  // A unit without the chosen variables: the first open one that is there, and no second.
+  // A unit without the chosen variables (or a dataset retired since, the variables asked again): the first open one
+  // that is there, and no second.
   useEffect(() => {
     if (!here.some((z) => z.key === x.key)) setX({ key: firstOpen(), tf: "none" });
     if (y.key && !here.some((z) => z.key === y.key)) setY({ key: "", tf: "none" });
     if (ctl.key && !here.some((z) => z.key === ctl.key)) setCtl({ key: "", tf: "none" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unit]);
+  }, [unit, v]);
 
   async function load() {
     if (!x.key || !here.some((z) => z.key === x.key) || blinded.includes(x.key)) return;

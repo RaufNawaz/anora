@@ -144,7 +144,10 @@ def test_discard_restore_and_retire(folder, capsys, tmp_path):
     assert code == 0 and "dataset:pop" not in out
     code, out, _ = run(capsys, "data", "list", "--project", str(folder))
     assert "Discarded (`anora data restore KEY` puts one back): pop" in out
-    code, out, err = run(capsys, "data", "restore", "pop", "--project", str(folder))
+    kept = next((folder / "build" / "discarded").glob("*/pop/manifest.json")).parent.relative_to(folder).as_posix()
+    code, out, err = run(capsys, "data", "restore", "pop", "--folder", "build/discarded/x/pop", "--project", str(folder))
+    assert code == 2 and "no discarded dataset pop in build/discarded/x/pop" in err
+    code, out, err = run(capsys, "data", "restore", "pop", "--folder", kept, "--project", str(folder))
     assert code == 0 and "Put back pop: 5 files" in out, out + err
     assert _files(folder) == before
     code, _, err = run(capsys, "data", "retire", "pop", "--project", str(folder))

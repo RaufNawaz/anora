@@ -27,6 +27,7 @@ from anora.formula import FormulaError, emit, evaluate, parse, to_latex
 from anora.formula.emit import LANGUAGES
 from anora.formula.parse import walk
 from anora.ingest.remove import retired
+from anora.ingest.table import IngestError
 from anora.server.analysis_more import cached_context
 from anora.workbench.variables import name_problem
 
@@ -50,7 +51,10 @@ def add_formula_routes(app: FastAPI, project_dir) -> None:
             gone = next((n for n in walk(f.tree) if n.op == "var" and n.value not in table.columns), None)
             if gone is not None:
                 raise FormulaError(f"no variable {gone.value!r} at this level", gone.at)
-            off = set(retired(project_dir))     # hidden from every picker (decision 5); its old tests still re-run
+            try:
+                off = set(retired(project_dir))     # hidden from every picker (decision 5); its old tests still re-run
+            except IngestError as e:                # recipes/retired.tsv cannot be read: named, not a 500
+                raise HTTPException(400, detail=str(e)) from None
             old = next((n for n in walk(f.tree) if n.op == "var" and (v := ctx.variables.get(n.value)) is not None
                         and v.layer in off), None)
             if old is not None:

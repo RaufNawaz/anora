@@ -213,7 +213,7 @@ def test_discard_an_unused_import_and_undo_it(setup):
     before = _files(p.folder)
     u = c.get("/api/datasets/usage").json()
     assert u == {"datasets": {"pop": {"tests": [], "planned": [], "needed_by": [], "made_from": [], "retired": None,
-                                      "discard": None}}, "discarded": []}
+                                      "graph_error": None, "discard": None}}, "discarded": []}
     assert c.delete("/api/datasets/pop").status_code == 403                       # the write guard
     r = c.delete("/api/datasets/pop", headers=W)
     assert r.status_code == 200, r.text
@@ -268,3 +268,17 @@ def test_a_read_only_project_discards_and_retires_nothing(frame_dir, tmp_path):
             assert r.status_code == 409 and "newer Anora" in r.json()["detail"]
         assert c.get("/api/datasets/usage").status_code == 200
     assert rc.recipe_path(p, "pop").is_file()
+
+
+def test_undo_takes_the_discard_its_row_names(setup):
+    # Discarded twice under one key: each row's Undo sends its folder and puts back that discard.
+    p, c = setup
+    _imported(p, c)
+    first = c.delete("/api/datasets/pop", headers=W).json()["folder"]
+    _imported(p, c)
+    second = c.delete("/api/datasets/pop", headers=W).json()["folder"]
+    assert first != second
+    r = c.post("/api/datasets/pop/restore", params={"folder": first}, headers=W)
+    assert r.status_code == 200 and r.json()["folder"] == first, r.text
+    assert [d["folder"] for d in c.get("/api/datasets/usage").json()["discarded"]] == [second]
+    assert c.post("/api/datasets/pop/restore", params={"folder": "build/x"}, headers=W).status_code == 404

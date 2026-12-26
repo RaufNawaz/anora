@@ -31,6 +31,10 @@ def built(tmp_path_factory):
 def p(built, tmp_path):
     root = tmp_path / "p"
     shutil.copytree(built, root)
+    # census.toml, written by hand with no level (it spans two), is no recipe anora.ingest.recipe reads, so the build
+    # graph could not be read and every discard would be refused (as it must be); no test here reads census.
+    (root / "recipes" / "census.toml").unlink()
+    (root / "build" / "layers" / "census.parquet").unlink()
     p = proj.load(root)
     csv = tmp_path / "rain.csv"
     csv.write_text("code,rain\n" + "".join(f"D{c}{r},{10 * c + r + 0.5}\n" for c in range(6) for r in range(6)),
@@ -53,7 +57,8 @@ def rain_spec(**kw):
 def test_an_unused_import_is_discarded_and_undo_puts_every_file_back(p):
     root = p.folder
     before = snapshot(root)
-    assert rm.usage(p, "rain") == {"tests": [], "planned": [], "needed_by": [], "made_from": [], "retired": None}
+    assert rm.usage(p, "rain") == {"tests": [], "planned": [], "needed_by": [], "made_from": [], "retired": None,
+                                   "graph_error": None}
     m = rm.discard(p, "rain", now="2026-12-26T10:00:00+00:00")
     assert m["folder"] == "build/discarded/2026-12-26/rain"
     assert sorted(f["path"] for f in m["files"]) == [
@@ -180,3 +185,73 @@ def test_a_dataset_another_needs_to_build_is_not_discarded(p, monkeypatch):
     assert use["needed_by"] == ["roads"] and use["made_from"] == ["code-x"]
     with pytest.raises(rm.InUse, match="dataset roads needs it to build"):
         rm.discard(p, "rain")
+
+
+def test_a_discard_that_cannot_move_a_file_puts_back_what_it_moved(p, monkeypatch):
+    """A file held open elsewhere (checks/<key>.csv in Excel on Windows): nothing is discarded, nothing is lost."""
+    before = snapshot(p.folder)
+    real, calls = rm.shutil.move, []
+
+    def move(src, dst):
+        calls.append(src)
+        if len(calls) == 3:
+            raise PermissionError(13, "The process cannot access the file", src)
+        return real(src, dst)
+
+    monkeypatch.setattr(rm.shutil, "move", move)
+    with pytest.raises(rm.Refused, match="could not be moved.*nothing was discarded"):
+        rm.discard(p, "rain")
+    assert snapshot(p.folder) == before and rm.discarded(p) == []
+    assert not (p.folder / "build" / "discarded").exists() and "rain" in rc.list_keys(p)
+
+
+def test_discarding_a_retired_dataset_takes_it_off_the_list_and_undo_puts_it_back(p):
+    from anora.analysis import prereg as pr
+    root = p.folder
+    pr.draft(root, title="t")
+    t = pr.add_test(root, project_context_for(root), rain_spec())
+    row = rm.retire(p, "rain", now="2026-12-26T11:00:00+00:00")
+    pr.remove_test(root, t["id"])                                     # nothing holds it any more
+    before = snapshot(root)
+    m = rm.discard(p, "rain")
+    assert m["retired"] == row and rm.retired(p) == {}
+    assert rm.restore(p, "rain")["restored"] == "discarded"          # the discard, not an un-retire
+    assert snapshot(root) == before and rm.retired(p)["rain"] == row
+
+
+def test_undo_puts_back_the_discard_its_folder_names(p, tmp_path):
+    first = rm.discard(p, "rain", now="2026-12-20T10:00:00+00:00")
+    csv = tmp_path / "rain.csv"
+    rc.add_dataset(p, csv, key="rain", level=2, key_column="code", by="code")
+    second = rm.discard(p, "rain", now="2026-12-26T10:00:00+00:00")
+    assert [d["folder"] for d in rm.discarded(p)] == [second["folder"], first["folder"]]
+    with pytest.raises(IngestError, match="no discarded dataset rain in build/discarded/2026-12-21/rain"):
+        rm.restore(p, "rain", folder="build/discarded/2026-12-21/rain")
+    assert rm.restore(p, "rain", folder=first["folder"])["folder"] == first["folder"]
+    assert [d["folder"] for d in rm.discarded(p)] == [second["folder"]]
+
+
+def test_an_unreadable_build_graph_refuses_discard(p):
+    """Whether another dataset needs it is not known, so it is not discarded (retire is offered)."""
+    (p.folder / "recipes" / "zz.toml").write_text("this is [not toml\n", encoding="utf-8")
+    use = rm.usage(p, "rain")
+    assert use["needed_by"] == [] and "build graph cannot be read" in use["graph_error"]
+    assert "build graph cannot be read" in rm.refusal(use)
+    with pytest.raises(rm.InUse, match="build graph cannot be read"):
+        rm.discard(p, "rain")
+    assert rm.retire(p, "rain")["key"] == "rain"
+
+
+def test_a_retired_list_saved_with_a_bom_is_read(p):
+    (p.folder / "recipes" / "retired.tsv").write_bytes("\ufeffkey\tretired\tby\nrain\tx\ty\n".encode())
+    assert rm.retired(p) == {"rain": {"key": "rain", "retired": "x", "by": "y"}}
+
+
+def test_the_api_variables_mark_a_retired_dataset(p):
+    from anora import api
+    root = p.folder
+    run_and_log(root, project_context_for(root), rain_spec())
+    a = api.open_project(root)
+    a.retire("rain")
+    v = {x["key"]: x for x in a.variables()}
+    assert v["rain"]["retired"] and not v["welfare"]["retired"]

@@ -93,3 +93,10 @@ def test_a_retired_dataset_is_not_offered_to_a_new_formula(client, tmp_path):
     assert client.post("/api/formula/check", headers=W, json={"text": "g = n_shrines", "unit": U}).json()["ok"]
     v = {x["key"]: x for x in client.get("/api/variables").json()["variables"]}
     assert v["lights"]["retired"] and v["welfare"]["retired"] and not v["n_shrines"]["retired"]
+
+
+def test_a_retired_list_that_cannot_be_read_is_named_not_a_server_error(client, tmp_path):
+    (tmp_path / "p" / "recipes" / "retired.tsv").write_text("dataset\twhen\nwelfare\tx\n", encoding="utf-8")
+    for r in (client.get("/api/variables"),
+              client.post("/api/formula/check", headers=W, json={"text": "g = n_shrines", "unit": U})):
+        assert r.status_code == 400 and "recipes/retired.tsv: the header must be" in r.json()["detail"], r.text

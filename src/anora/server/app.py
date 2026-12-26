@@ -687,7 +687,10 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
     def variables(request: Request):
         """What the conjecture form offers: the unit levels, every variable, groups and transforms."""
         ctx, codebook = context()
-        gone = set(retired(proj))         # hidden from the pickers, still runnable (anora.ingest.remove)
+        try:
+            gone = set(retired(proj))     # hidden from the pickers, still runnable (anora.ingest.remove)
+        except anora_project.ProjectError as e:          # recipes/retired.tsv cannot be read: named, not a 500
+            raise HTTPException(400, detail=str(e)) from None
         keys = resolve_level_keys({lv: n for lv, n in index.frame.level_names.items()},
                                   jb.settings(proj.folder)["level_keys"])
         level_of = {k: lv for lv, k in keys.items()}     # a Context unit key -> its frame level

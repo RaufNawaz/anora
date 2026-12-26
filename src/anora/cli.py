@@ -48,7 +48,7 @@
     anora data reject KEY SOURCE_KEY [--parent TEXT]            one key left out, explicitly
     anora data list                       the datasets, their matches and checks
     anora data discard|retire|restore KEY an unused import moved to build/discarded/<date>/; one a logged test
-                                          used hidden from the pickers, kept; restore undoes either (decision 5)
+                                          used hidden from the pickers, kept; restore [--folder F] undoes either
     anora status      [--project DIR]     what exists: configuration, sources, frame, checks
     anora open        [--project DIR]     start the local server on the project (its built frame)
     anora run ID --lang stata|r|python [--project DIR]
@@ -767,7 +767,7 @@ def cmd_data_remove(args) -> int:
     """`anora data discard|retire|restore KEY` (decision 5; anora.ingest.remove)."""
     from anora.ingest import remove as rm
     p, key, what = _project(args), args.dataset, args.data_command
-    m = {"discard": rm.discard, "retire": rm.retire, "restore": rm.restore}[what](p, key)
+    m = rm.restore(p, key, args.folder) if what == "restore" else {"discard": rm.discard, "retire": rm.retire}[what](p, key)
     if what == "retire":
         say(f"Retired {key}: hidden from the pickers; every file kept, so the log verifies and its tests re-run "
             f"(`anora data restore {key}` un-retires it).")
@@ -1510,6 +1510,8 @@ def build_parser() -> argparse.ArgumentParser:
                        ("restore", "un-retire a dataset, or put its last discard back")):
         rm_ = with_project(dsub.add_parser(name, help=text))
         rm_.add_argument("dataset")
+        if name == "restore":
+            rm_.add_argument("--folder", default=None, help="the discard to put back (build/discarded/<date>/<key>)")
         rm_.set_defaults(func=cmd_data_remove)
     xc = sub.add_parser("crosswalk", help="compare an older or newer boundary set with the frame")
     xsub = xc.add_subparsers(dest="crosswalk_command", required=True, metavar="action")

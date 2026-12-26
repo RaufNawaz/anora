@@ -6,7 +6,8 @@ delete, a dataset a test used.
                                       checks/<key>.csv, build/layers/<key>.parquet,
                                       build/sources/datasets/<key>/), and manifest.json: each file's path and
                                       SHA-256, the sources.tsv lines taken out with their line numbers, and
-                                      the build/graph.json entry taken out
+                                      the build/graph.json entry taken out, the recipes/retired.tsv row
+                                      taken out
     recipes/retired.tsv               key, retired (UTC time), by: the retired datasets, hidden from the
                                       pickers; absent when none is
 
@@ -14,8 +15,10 @@ delete, a dataset a test used.
 each test's specification, and by its data id, dataIdFull or a v1 log's dataId, checked against the
 recipes), the tests in analyses/plan.toml that name it, and the datasets whose build needs it (a weighting
 population; a code-made variable at its level). `discard` is refused (InUse, 409 in the app) unless nothing
-holds it; `retire` is offered exactly when discard is refused. `restore` undoes the last discard of a key,
-putting every file back byte-identical, or takes a key off the retired list.
+holds it, and while the build graph cannot be read (whether a dataset needs it is then not known); `retire` is
+offered exactly when discard is refused. A discard moves every file or none: one that cannot be moved (open in
+another program) puts back what was moved. `restore` undoes a discard of a key (the folder named, else the
+latest), putting every file back byte-identical, or takes a key off the retired list.
 
 The retired list is its own file, not a field in the recipe, because the recipe's bytes are the dataset's
 data id (anora.analysis.log.data_id_full), a plan seal's record and its build step's key: a flag in it would
@@ -95,17 +98,17 @@ def _spec_keys(spec: dict) -> list[str]:
     return [str(k) for k in keys if k and k != "composite"]
 
 
-def _needed_by(project: proj.Project, key: str) -> tuple[list[str], list[str]]:
-    """(the datasets whose build step needs this one, those of them that are code-made); ([], []) when the build
-    graph cannot be read (a broken recipe is named by `anora rebuild`, not here)."""
+def _needed_by(project: proj.Project, key: str) -> tuple[list[str], list[str], str | None]:
+    """(the datasets whose build step needs this one, those of them that are code-made, None); ([], [], why) when
+    the build graph cannot be read: then nothing is known to need it or not, and discard is refused."""
     from anora import graph
     try:
         ns = graph.nodes(project)
-    except (proj.ProjectError, ValueError, KeyError, OSError):
-        return [], []
+    except (proj.ProjectError, ValueError, KeyError, OSError) as e:
+        return [], [], f"the build graph cannot be read ({e})"
     need = [n.split(":", 1)[1] for n, node in ns.items() if n.startswith("dataset:") and f"dataset:{key}" in node.needs]
     code = [k for k in need if _kind(project, k) == "code"]
-    return need, code
+    return need, code, None
 
 
 def _kind(project: proj.Project, key: str) -> str:
@@ -118,7 +121,7 @@ def _kind(project: proj.Project, key: str) -> str:
 
 def usage(project: proj.Project, key: str, log: list[dict] | None = None) -> dict:
     """What holds dataset `key`: {tests: [{id, hidden, via}], planned: [ids], needed_by: [keys], retired: row or
-    None, made_from: [keys]}. A test's via is the dataset it read that needs this one (None: it read this one);
+    None, made_from: [keys], graph_error: why the build graph cannot be read, or None}. A test's via is the dataset it read that needs this one (None: it read this one);
     needed_by leaves out the code-made variables at its level, made_from lists them (they are made again from what
     is there when their file runs). Ids and keys only, never a value, so it answers while the plan blinds an
     outcome."""
@@ -129,7 +132,7 @@ def usage(project: proj.Project, key: str, log: list[dict] | None = None) -> dic
     keys = rc.list_keys(project)
     cols = {k: _columns(project, k) for k in keys}
     layer_of = {c: k for k, cs in cols.items() for c in cs}
-    need, code = _needed_by(project, key)
+    need, code, graph_error = _needed_by(project, key)
     holders = {key: None, **{k: k for k in need}}       # a dataset whose variables count as this one's, and via whom
     tests, ids = [], {}           # ids: data ids by the set of recipes, as many tests share their variables
 
@@ -167,7 +170,7 @@ def usage(project: proj.Project, key: str, log: list[dict] | None = None) -> dic
         plan = None
     planned = [t["id"] for t in (plan or {}).get("tests", []) if cols.get(key, set()) & set(_spec_keys(t["spec"]))]
     return {"tests": tests, "planned": planned, "needed_by": [k for k in need if k not in code],
-            "made_from": code, "retired": retired(project).get(key)}
+            "made_from": code, "retired": retired(project).get(key), "graph_error": graph_error}
 
 
 def refusal(use: dict) -> str | None:
@@ -183,6 +186,9 @@ def refusal(use: dict) -> str | None:
     if use["needed_by"]:
         parts.append(f"dataset{'s' if len(use['needed_by']) > 1 else ''} {', '.join(use['needed_by'])} "
                      f"need{'' if len(use['needed_by']) > 1 else 's'} it to build")
+    if use.get("graph_error"):
+        parts.append(f"{use['graph_error']}, so whether another dataset needs it to build is not known (fix that "
+                     f"recipe; `anora rebuild` names it)")
     return "; ".join(parts) or None
 
 
@@ -233,26 +239,54 @@ def discard(project: proj.Project, key: str, now: str | None = None) -> dict:
         while dest.exists():
             n += 1
             dest = base / f"{key}-{n}"
-        moved = []
-        for src in _files(project, key):
-            rel = src.relative_to(project.folder).as_posix()
-            files = sorted(f for f in src.rglob("*") if f.is_file()) if src.is_dir() else [src]
-            moved += [{"path": f.relative_to(project.folder).as_posix(), "sha256": fetch.sha256_file(f)} for f in files]
-            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(src), str(dest / rel))
+        moved, done, undone = [], [], []        # done: (from, to) of each move; undone: how to put a rewrite back
         src_path = project.sources_path
-        lines = src_path.read_text(encoding="utf-8").splitlines(keepends=True) if src_path.is_file() else []
-        taken = [{"line": i, "text": t} for i, t in enumerate(lines) if _source_line(t, key)]
-        if taken:
-            proj.write_text(src_path, "".join(t for t in lines if not _source_line(t, key)))
-        rec = graph.read_record(project)
-        entry = rec.pop(f"dataset:{key}", None)
-        if entry is not None:
-            _write_graph(project, rec)
-        manifest = {"key": key, "discarded": ts, "by": author(project.folder),
-                    "folder": dest.relative_to(project.folder).as_posix(), "files": moved,
-                    "sources": taken, "graph": entry}
-        proj.write_text(dest / MANIFEST, json.dumps(manifest, indent=1, ensure_ascii=False) + "\n")
+        try:
+            for src in _files(project, key):
+                rel = src.relative_to(project.folder).as_posix()
+                files = sorted(f for f in src.rglob("*") if f.is_file()) if src.is_dir() else [src]
+                moved += [{"path": f.relative_to(project.folder).as_posix(), "sha256": fetch.sha256_file(f)}
+                          for f in files]
+                (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    shutil.move(str(src), str(dest / rel))
+                except OSError as e:
+                    raise Refused(f"dataset {key} was not discarded: {rel} could not be moved ({e.strerror or e}); "
+                                  f"close it if another program has it open and try again; nothing was "
+                                  f"discarded") from e
+                done.append((src, dest / rel))
+            text = src_path.read_text(encoding="utf-8") if src_path.is_file() else ""
+            lines = text.splitlines(keepends=True)
+            taken = [{"line": i, "text": t} for i, t in enumerate(lines) if _source_line(t, key)]
+            if taken:
+                proj.write_text(src_path, "".join(t for t in lines if not _source_line(t, key)))
+                undone.append(lambda: proj.write_text(src_path, text))
+            rec = graph.read_record(project)
+            entry = rec.pop(f"dataset:{key}", None)
+            if entry is not None:
+                _write_graph(project, rec)
+                undone.append(lambda: _write_graph(project, {**rec, f"dataset:{key}": entry}))
+            rows = retired(project)
+            row = rows.pop(key, None)                 # a retired one nothing holds now: Undo puts the row back
+            if row is not None:
+                _write_retired(project, rows)
+                undone.append(lambda: _write_retired(project, {**rows, key: row}))
+            manifest = {"key": key, "discarded": ts, "by": author(project.folder),
+                        "folder": dest.relative_to(project.folder).as_posix(), "files": moved,
+                        "sources": taken, "graph": entry, "retired": row}
+            proj.write_text(dest / MANIFEST, json.dumps(manifest, indent=1, ensure_ascii=False) + "\n")
+        except BaseException as e:
+            for put_back in reversed(undone):
+                put_back()
+            for src, to in reversed(done):
+                shutil.move(str(to), str(src))
+            shutil.rmtree(dest, ignore_errors=True)
+            for d in (base, base.parent):
+                if d.is_dir() and not any(d.iterdir()):
+                    d.rmdir()
+            if isinstance(e, OSError):
+                raise Refused(f"dataset {key} was not discarded: {e}; nothing was discarded") from e
+            raise
     return manifest
 
 
@@ -268,16 +302,17 @@ def discarded(project: proj.Project) -> list[dict]:
     return sorted(out, key=lambda d: (str(d.get("discarded", "")), str(d.get("folder", ""))), reverse=True)
 
 
-def undo(project: proj.Project, key: str) -> dict:
-    """Put the last discard of `key` back: every file to its path with its bytes, the sources.tsv lines at their
-    line numbers, the build/graph.json entry. IngestError when there is none, or when a dataset of that key was
-    added since (its files would be overwritten). Returns the manifest."""
+def undo(project: proj.Project, key: str, folder: str | None = None) -> dict:
+    """Put a discard of `key` back (the one in `folder`, as its manifest names it; else the latest): every file to
+    its path with its bytes, the sources.tsv lines at their line numbers, the build/graph.json entry, its
+    recipes/retired.tsv row. IngestError when there is none, or when a dataset of that key was added since (its
+    files would be overwritten). Returns the manifest."""
     from anora import graph
     _writable(project)
     check_key(key)
-    found = [d for d in discarded(project) if d.get("key") == key]
+    found = [d for d in discarded(project) if d.get("key") == key and folder in (None, d.get("folder"))]
     if not found:
-        raise IngestError(f"no discarded dataset {key} in {DISCARDED.as_posix()}/")
+        raise IngestError(f"no discarded dataset {key} in {folder or DISCARDED.as_posix() + '/'}")
     m = found[0]
     dest = project.folder / m["folder"]
     there = [f["path"] for f in m["files"] if (project.folder / f["path"]).exists()]
@@ -289,10 +324,18 @@ def undo(project: proj.Project, key: str) -> dict:
         if not stored.is_file() or fetch.sha256_file(stored) != f["sha256"]:
             raise IngestError(f"{m['folder']}/{f['path']} is missing or changed since it was discarded; nothing was "
                               f"put back")
+    back = []
     for f in m["files"]:
         target = project.folder / f["path"]
-        target.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(dest / f["path"], target)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(dest / f["path"], target)
+        except OSError as e:                         # every file back, or none
+            for t, stored in reversed(back):
+                os.replace(t, stored)
+            raise Refused(f"dataset {key} was not put back: {f['path']} could not be moved ({e.strerror or e}); "
+                          f"nothing was put back") from e
+        back.append((target, dest / f["path"]))
     if m["sources"]:
         src_path = project.sources_path
         lines = src_path.read_text(encoding="utf-8").splitlines(keepends=True) if src_path.is_file() else []
@@ -303,6 +346,8 @@ def undo(project: proj.Project, key: str) -> dict:
         rec = graph.read_record(project)
         rec[f"dataset:{key}"] = m["graph"]
         _write_graph(project, rec)
+    if m.get("retired"):
+        _write_retired(project, {**retired(project), key: m["retired"]})
     (dest / MANIFEST).unlink()
     for d in sorted((p for p in dest.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
         d.rmdir()                                    # the folders the files left, now empty
@@ -319,7 +364,7 @@ def retired(project: proj.Project) -> dict[str, dict]:
     path = Path(getattr(project, "folder", project)) / RETIRED
     if not path.is_file():
         return {}
-    with path.open("r", encoding="utf-8", newline="") as f:
+    with path.open("r", encoding="utf-8-sig", newline="") as f:     # a BOM from Excel or Notepad is not the header
         rows = list(csv.reader(f, delimiter="\t"))
     if not rows or rows[0] != RETIRED_COLUMNS:
         raise IngestError(f"{RETIRED.as_posix()}: the header must be {RETIRED_COLUMNS}; it is {rows[0] if rows else []}")
@@ -354,10 +399,12 @@ def retire(project: proj.Project, key: str, now: str | None = None) -> dict:
     return rows[key]
 
 
-def restore(project: proj.Project, key: str) -> dict:
-    """Undo for both: un-retire a retired dataset, else put its last discard back. {"restored": "retired" |
-    "discarded", ...}."""
+def restore(project: proj.Project, key: str, folder: str | None = None) -> dict:
+    """Undo for both: put back the discard in `folder` when it is named; else un-retire a retired dataset, else put
+    its last discard back. {"restored": "retired" | "discarded", ...}."""
     _writable(project)
+    if folder is not None:
+        return {"restored": "discarded", **undo(project, key, folder)}
     rows = retired(project)
     if check_key(key) in rows:
         row = rows.pop(key)

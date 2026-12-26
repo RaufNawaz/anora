@@ -59,9 +59,10 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
     POST /api/datasets/{key}/retire
             hides a dataset a test used from the pickers, every file kept (recipes/retired.tsv) -> its row; 409
             when nothing holds it (it is discarded instead) or it is retired already
-    POST /api/datasets/{key}/restore
-            un-retires it, else puts its last discard back byte-identical -> {restored: "retired" | "discarded",
-            ...}; 404 when there is nothing to put back, 409 when a dataset of that key was added since
+    POST /api/datasets/{key}/restore[?folder=build/discarded/<date>/<key>]
+            puts back the discard in folder (a row's Undo), else un-retires it, else puts its last discard back
+            byte-identical -> {restored: "retired" | "discarded", ...}; 404 when there is nothing to put back,
+            409 when a dataset of that key was added since or a file cannot be moved
 
 POST /api/datasets/{key}/import (app.py) replays any kind's recipe. Every write passes app.py's
 WriteGuard; errors in what was asked are 400 or 404 with the reason, never a traceback.
@@ -408,6 +409,6 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         return removal(rm.retire, key)
 
     @app.post("/api/datasets/{key}/restore")
-    def restore(key: str):
-        """Un-retire, or Undo the last discard."""
-        return removal(rm.restore, key)
+    def restore(key: str, folder: str | None = None):
+        """Undo the discard in folder; else un-retire, or Undo the last discard."""
+        return removal(lambda p, k: rm.restore(p, k, folder), key)

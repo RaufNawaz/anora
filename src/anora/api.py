@@ -215,10 +215,10 @@ class Project:
         from anora.ingest import remove as rm
         return rm.retire(self.p, key)
 
-    def restore(self, key: str) -> dict:
-        """`anora data restore`: un-retire the dataset, else put its last discard back byte-identical."""
+    def restore(self, key: str, folder: str | None = None) -> dict:
+        """`anora data restore`: un-retire the dataset, else put its last discard (or the one in folder) back."""
         from anora.ingest import remove as rm
-        return rm.restore(self.p, key)
+        return rm.restore(self.p, key, folder)
 
     def add_points(self, path, *, lat: str, lon: str, urban_col: str | None = None, displacement: str = "none",
                    max_outside: int = 0, value: str | None = None, stat: str = "sum", name: str | None = None,
@@ -312,12 +312,14 @@ class Project:
 
     def variables(self) -> list[dict]:
         """The variables a test can use, as GET /api/variables lists them: key, label, group, count, rate,
-        good, layer, units (where it has values), caveat."""
+        good, layer, units (where it has values), caveat, retired (its dataset is: anora.ingest.remove)."""
+        from anora.ingest.remove import retired
         ctx, codebook = self._cache().get()
+        gone = set(retired(self.p))
         vs = sorted(ctx.variables.values(), key=lambda v: (v.label.lower(), v.key))
         return [{"key": v.key, "label": v.label, "group": v.group, "count": v.is_count(), "rate": v.rate,
                  "good": v.good, "layer": v.layer, "units": v.units,
-                 "caveat": str((codebook.get(v.key) or {}).get("caveat") or "")} for v in vs]
+                 "caveat": str((codebook.get(v.key) or {}).get("caveat") or ""), "retired": v.layer in gone} for v in vs]
 
     def test(self, statement: str | dict, outcome=None, x=None, signs=None, *, controls=(), unit: str | None = None,
              model: str = "ols", se: str | None = None, fe: str | None = None, exposure: str | None = None,

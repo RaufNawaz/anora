@@ -14,6 +14,8 @@ export interface Retired { key: string; retired: string; by: string }
 export interface Use {
   tests: { id: string | number; hidden: boolean; via: string | null }[];
   planned: string[]; needed_by: string[]; made_from: string[]; retired: Retired | null;
+  /** Why the build graph cannot be read (then discard is refused); null when it can. */
+  graph_error: string | null;
   /** Why it cannot be discarded; null: it can. */
   discard: string | null;
 }
@@ -27,7 +29,9 @@ export const removeApi = {
   usage: () => get<Usage>("/api/datasets/usage"),
   discard: (key: string) => request<Discard>("DELETE", route(key), { headers: { "X-Anora": "1" } }, null),
   retire: (key: string) => send<Retired>("POST", `${route(key)}/retire`),
-  restore: (key: string) => send<{ restored: "retired" | "discarded" }>("POST", `${route(key)}/restore`),
+  /** Un-retire, or put a discard back: the one in `folder` (a row of the Discarded list), else the latest. */
+  restore: (key: string, folder?: string) =>
+    send<{ restored: "retired" | "discarded" }>("POST", `${route(key)}/restore${folder ? `?folder=${encodeURIComponent(folder)}` : ""}`),
 };
 
 /** The usage, asked again whenever the datasets change (a discard, a retire, an import). */
@@ -104,7 +108,7 @@ export function Discarded(props: {
           <li key={x.folder}>
             <span>{x.key}, {x.discarded.slice(0, 10)}: {plural(x.files.length, "file")} in <code>{x.folder}</code></span>{" "}
             <button type="button" className="btn btn-small" disabled={props.busy} aria-label={`Undo: put ${x.key} back`}
-              onClick={() => void props.run(`Putting ${x.key} back`, () => removeApi.restore(x.key)).then((r) => r && props.onChanged(`${x.key} put back as it was.`))}>
+              onClick={() => void props.run(`Putting ${x.key} back`, () => removeApi.restore(x.key, x.folder)).then((r) => r && props.onChanged(`${x.key} put back as it was.`))}>
               Undo</button>
           </li>
         ))}
