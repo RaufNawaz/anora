@@ -77,6 +77,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
   districts, seed `SEED`) and its three datasets into the project's `made_up/`; `src/anora/sample/__init__.py` builds the
   project from them through the local provider and imports the datasets under `anora.author.fixed("sample")`; the
   generated study (A4b) is to go in `src/anora/sample/study.py`.
+- The wheel (door A): `hatch_build.py` puts the built `web/dist` into a release wheel as `anora/web` (an editable
+  install goes without it); `src/anora/server/app.py` serves `anora/web` first (`PACKAGE_WEB_DIST`), then a checkout's
+  `web/dist`; `tools/check_wheel.sh` (run by `.github/workflows/wheel.yml`) builds the wheel, installs it with the
+  constraints file, runs `anora demo` and `anora open` and fetches the page. Monaco's TypeScript service is aliased to
+  `web/src/monacoNoTs.ts` in `web/vite.config.ts`, so its 6.96 MB worker is not built.
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
 

@@ -11,6 +11,8 @@ dependencies = [
   "numpy>=2.0",
   "scipy>=1.13",
   "h3>=4.1,<5",
+  "pandas>=2.2",
+  "statsmodels>=0.14",
 ]
 
 [project.scripts]
@@ -24,6 +26,8 @@ dev = ["pytest>=8", "ruff>=0.6", "statsmodels>=0.14", "pandas>=2.2"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/anora"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]   # hatch_build.py: web/dist as anora/web in a release wheel
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

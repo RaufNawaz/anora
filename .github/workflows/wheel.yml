@@ -1,0 +1,27 @@
+# Door A (docs/PLAN_1_0.md A1): the wheel carries the map; installed with the constraints file, `anora demo` and
+# `anora open` serve it. The wheel's size is printed in the job's last line.
+name: wheel
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wheel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - uses: astral-sh/setup-uv@v6
+      - run: tools/check_wheel.sh "$RUNNER_TEMP/wheel"

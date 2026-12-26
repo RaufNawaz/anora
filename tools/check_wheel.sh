@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Door A's check (docs/PLAN_1_0.md A1): build the wheel with the map inside, install it as a uv tool into a fresh
+# folder with the constraints file, write the sample (`anora demo`), serve it (`anora open`) and fetch the page.
+# Usage: tools/check_wheel.sh [WORK_DIR]; ANORA_CHECK_PORT picks the port (default 8750). Needs uv, curl and a built
+# web/dist. Leaves the checkout unchanged: without uv.lock, a copy of pyproject.toml is locked in WORK_DIR.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=${1:-$(mktemp -d)}
+mkdir -p "$work" && work=$(cd "$work" && pwd)
+port=${ANORA_CHECK_PORT:-8750}
+cd "$root"
+[ -f web/dist/index.html ] || { echo "web/dist is not built: run npm ci and npm run build in web/" >&2; exit 1; }
+uv build --wheel -o "$work/dist"
+whl=$(ls "$work"/dist/anora-*-py3-none-any.whl)
+lockdir="$root"
+if [ ! -f uv.lock ]; then
+  lockdir="$work/lock" && mkdir -p "$lockdir" && cp pyproject.toml "$lockdir/" && (cd "$lockdir" && uv lock --python 3.12)
+fi
+(cd "$lockdir" && uv export --format requirements-txt --no-hashes --extra geo --extra server --no-emit-project \
+  -o "$work/dist/constraints.txt")
+export UV_TOOL_DIR="$work/tools" UV_TOOL_BIN_DIR="$work/bin"
+uv tool install --python 3.12 "anora[geo,server] @ $whl" --constraints "$work/dist/constraints.txt"
+cd "$work"
+"$work/bin/anora" demo "$work/sample"
+"$work/bin/anora" open --project "$work/sample" --port "$port" --no-browser > "$work/open.log" 2>&1 &
+pid=$!
+trap 'kill $pid 2>/dev/null && wait $pid 2>/dev/null || true' EXIT
+for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$port/" -o "$work/index.html" && break; sleep 1; done
+if ! grep -q '<div id="root">' "$work/index.html" 2>/dev/null; then
+  echo "anora open did not serve the map:" >&2; cat "$work/open.log" >&2; exit 1
+fi
+echo "$(basename "$whl"): $(wc -c < "$whl") bytes, $(unzip -l "$whl" | grep -c ' anora/web/') files of the map inside;" \
+  "anora open served the map from the installed wheel"
