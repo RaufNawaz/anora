@@ -5,6 +5,10 @@ exactly the registered checks; the plate's Next checks name registered checks.""
 from __future__ import annotations
 
 import inspect
+import os
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -93,8 +97,32 @@ def test_next_checks_name_registered_checks():
 
 
 def test_the_methods_reference_is_generated_from_the_registry():
-    """docs/CHECKS.md is `python -m anora.analysis.registry`'s output; regenerate it when a declaration changes."""
+    """docs/CHECKS.md is `python -m anora.analysis.registry --write`'s output; regenerate it when a declaration
+    changes."""
     assert (ROOT / "docs" / "CHECKS.md").read_text(encoding="utf-8") == registry.reference_md()
+    head = registry.reference_md().split("\n## ")[0]
+    assert all(c.name in head for c in registry.CHECKS if c.rank_p)       # a rank's p is shown, not withheld
+
+
+def test_the_reference_is_written_as_utf8_with_lf_whatever_the_locale(tmp_path):
+    """--write writes the file itself (Windows' redirected stdout is cp1252, PowerShell 5.1's `>` UTF-16)."""
+    out = tmp_path / "CHECKS.md"
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONPATH": str(ROOT / "src")}
+    subprocess.run([sys.executable, "-m", "anora.analysis.registry", "--write", str(out)], check=True, env=env)
+    assert out.read_bytes() == registry.reference_md().encode("utf-8") and b"\r\n" not in out.read_bytes()
+
+
+def test_each_registered_check_has_its_part_and_its_fetch_on_the_page():
+    """The two surfaces still written by hand: a check with no Part shows on the card as one "this version of the
+    page cannot show it", and nothing else fails."""
+    card = (ROOT / "web" / "src" / "ResultCard.tsx").read_text(encoding="utf-8")
+    block = card[card.index("const parts: Record<string, ReactNode> = {"):]
+    block = block[:block.index("\n  };")]
+    parts = set(re.findall(r'^\s+"?([\w-]+)"?: <', block, re.MULTILINE))
+    fetches = set(re.findall(r"/api/analyses/\$\{id\}/([\w-]+)", (ROOT / "web" / "src" / "api.ts").read_text(encoding="utf-8")))
+    keys = {c.key for c in registry.CHECKS}
+    assert keys - parts == set() and parts - keys == set()
+    assert keys - fetches == set()
 
 
 def test_declared_defaults_and_constants_match_more():

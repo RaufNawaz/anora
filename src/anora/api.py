@@ -756,8 +756,9 @@ def _cast(kind: str, v):
     """A check's argument v as its declared kind (registry.Param); ValueError for one that is not."""
     if v is None or kind in ("test",):
         return v
-    if kind in ("ints", "floats", "keys"):
-        return [_cast(kind[:-1] if kind != "keys" else "str", x) for x in (v.split(",") if isinstance(v, str) else v)]
+    if kind in ("ints", "floats", "keys"):      # a list, a comma-joined string or one value; no empty key, as the route
+        vs = v.split(",") if isinstance(v, str) else v if isinstance(v, (list, tuple)) else [v]
+        return [_cast(kind[:-1] if kind != "keys" else "str", x) for x in vs if kind != "keys" or x != ""]
     if kind == "int" and isinstance(v, float) and not v.is_integer():
         raise ValueError(f"{v!r} is not a whole number")
     return {"int": int, "float": float, "str": str}[kind](v)

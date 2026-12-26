@@ -127,3 +127,21 @@ def test_a_curve_shown_anyway_is_not_saved_and_its_summary_says_what_was_withhel
         csv = t.get(f"/api/analyses/{few}/curve.csv").text
     rows = [r for r in csv_mod.DictReader(io.StringIO(csv.lstrip("\ufeff"))) if r["se"] == f"cl_{sp.TOP_KEY}"]
     assert len(rows) == k and all(r["p"] == "" for r in rows)                # their p cells empty
+
+
+def test_a_checks_arguments_are_cast_as_the_route_casts_them(logged):
+    """A single pick is a one-item list (refused by joint_of's own rule, not a TypeError), and a comma-joined z
+    drops its empty keys, as the route's (anora.analysis.registry._iv) and the methods before the registry did."""
+    root, plain, _ = logged
+    p = anora.open(root)
+    with pytest.raises(anora.api.Refused, match="two or more different terms"):
+        p.joint(plain, 3)
+    def why(z):
+        try:
+            p.iv(plain, 0, z)
+        except anora.api.Refused as err:
+            return str(err)
+        return None
+
+    assert why("population,") == why("population") and "unknown variable" not in str(why("population,"))
+    assert why(["population", ""]) == why("population")

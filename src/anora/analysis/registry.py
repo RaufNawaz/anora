@@ -13,12 +13,12 @@ arguments (Param) with the route's own checks of them, the query arguments that 
     the CLI entry          anora check ID <cli> k=v ...          anora.cli (CHECKS)
     the card row           its name, question and applies rule   web/src/checks.tsx, ResultCard.tsx (its Part by key)
     the palette words      name and words                        web/src/checks.tsx, App.tsx
-    the methods reference  docs/CHECKS.md                        `python -m anora.analysis.registry > docs/CHECKS.md`
+    the methods reference  docs/CHECKS.md                        `python -m anora.analysis.registry --write`
 
 A new check is its *_of in more.py, one Check below, its Part in web/src/ResultExtras.tsx (keyed in ResultCard.tsx's
-`parts`), its fetch in web/src/api.ts and its row in docs/API.md; tests/unit/test_registry.py fails until each is
-there. The freeze holds (docs/VISION_1_0.md): until 1.0 no check is added. Nothing here imports more.py, so the CLI
-starts without numpy; the functions are looked up by name when a check runs.
+`parts`), its fetch in web/src/api.ts and its row in docs/API.md, each by hand; tests/unit/test_registry.py fails
+until each is there. The freeze holds (docs/VISION_1_0.md): until 1.0 no check is added. Nothing here imports
+more.py, so the CLI starts without numpy; the functions are looked up by name when a check runs.
 """
 from __future__ import annotations
 
@@ -331,7 +331,7 @@ CHECKS: tuple[Check, ...] = (
           "quadrature points, or \"laplace\"; or negative binomial, \"nb\", as menbreg, with alpha): sd_u on the log "
           "scale and the LR test against the model without it. An OLS test of a 0/1 outcome with method "
           "\"logit\": Stata's melogit, sd_u on the log-odds scale, the latent ICC (GET /api/analyses/{id}/mixed).",
-          words="multilevel random effects ICC Hausman Mundlak",
+          words="multilevel random intercepts ICC Hausman Mundlak",
           params=(Param("group", "str"), Param("method", "str", None), Param("vc", "str", "model"),
                   Param("x", "int", None)), pre=_mixed),
     # Is the outcome's form right?
@@ -408,7 +408,7 @@ CHECKS: tuple[Check, ...] = (
           "predicted outcome across x (x=, points=)",
           "The average prediction as explanatory variable x (an index) runs over its range, with a 95% band "
           "(GET /api/analyses/{id}/predictions; Stata's margins, at()).",
-          words="margins predicted values marginal effects", params=(X0, Param("points", "int", 25)),
+          words="margins predicted values average slopes", params=(X0, Param("points", "int", 25)),
           post=_predictions),
     Check("spline", "spline_of", "Spline", 4, (),
           "is x's relation linear? a restricted cubic spline (x=, knots=4)",
@@ -518,12 +518,14 @@ def _sig(c: Check, *, route: bool) -> str:
 def reference_md() -> str:
     """docs/CHECKS.md: the methods reference, one row per check, generated from the declarations."""
     applies = {"ols": "OLS", "poisson": "Poisson", "ols_or_clustered": "OLS, or clustered", "clustered": "clustered"}
+    ranks = ", ".join(c.name for c in CHECKS if c.rank_p)
     out = ["# The on-demand checks (methods reference)", "",
-           ("Generated from `src/anora/analysis/registry.py` by `python -m anora.analysis.registry > docs/CHECKS.md`; "
-           "do not edit by hand (tests/unit/test_registry.py compares them). Every check refits a logged test and logs "
+           ("Generated from `src/anora/analysis/registry.py` by `python -m anora.analysis.registry --write`; do not "
+           "edit by hand (tests/unit/test_registry.py compares them). Every check refits a logged test and logs "
            "nothing; each withholds its p below 10 residual degrees of freedom of the fit it rests on (decision 2), "
-           "and each is refused while the plan blinds a variable it reads. The full description of each is its row "
-           "in docs/API.md."), ""]
+           f"except those whose p is a rank among permutations or sign patterns ({ranks}), which show it with a note "
+           "saying so; each is refused while the plan blinds a variable it reads. The full description of each is "
+           "its row in docs/API.md."), ""]
     for g, q in enumerate(QUESTIONS):
         out += [f"## {q}", "", "| Check | Applies to | Reports | Route | `anora check` | Python |", "|---|---|---|---|---|---|"]
         for c in (c for c in CHECKS if c.group == g):
@@ -535,5 +537,12 @@ def reference_md() -> str:
     return "\n".join(out)
 
 
-if __name__ == "__main__":
-    print(reference_md(), end="")
+if __name__ == "__main__":      # --write [PATH]: docs/CHECKS.md as UTF-8 with LF, whatever the console's encoding
+    import sys
+    from pathlib import Path
+    if sys.argv[1:2] == ["--write"]:
+        to = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parents[3] / "docs" / "CHECKS.md"
+        with open(to, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(reference_md())
+    else:
+        sys.stdout.buffer.write(reference_md().encode("utf-8"))

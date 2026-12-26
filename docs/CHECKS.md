@@ -1,6 +1,6 @@
 # The on-demand checks (methods reference)
 
-Generated from `src/anora/analysis/registry.py` by `python -m anora.analysis.registry > docs/CHECKS.md`; do not edit by hand (tests/unit/test_registry.py compares them). Every check refits a logged test and logs nothing; each withholds its p below 10 residual degrees of freedom of the fit it rests on (decision 2), and each is refused while the plan blinds a variable it reads. The full description of each is its row in docs/API.md.
+Generated from `src/anora/analysis/registry.py` by `python -m anora.analysis.registry --write`; do not edit by hand (tests/unit/test_registry.py compares them). Every check refits a logged test and logs nothing; each withholds its p below 10 residual degrees of freedom of the fit it rests on (decision 2), except those whose p is a rank among permutations or sign patterns (Where the residuals cluster (local Moran), Residual correlogram, Wild cluster bootstrap, Permutation p), which show it with a note saying so; each is refused while the plan blinds a variable it reads. The full description of each is its row in docs/API.md.
 
 ## Does one place decide it?
 
