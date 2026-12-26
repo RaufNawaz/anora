@@ -1,11 +1,10 @@
-# The release (docs/PLAN_1_0.md A3; docs/INSTALL.md is what a person does with its files): on a v* tag, build the
-# map, the wheel with the map inside, the constraints file from uv.lock and SHA256SUMS; check that the wheel installs
-# and serves the sample (tools/check_wheel.sh); attach the three files to a draft release in this repository. Run by
-# hand (workflow_dispatch), it builds and checks the same files and keeps them as the run's artifact, with no release.
+# The release (docs/PLAN_1_0.md A3; docs/INSTALL.md is what a person does with its files), run by hand only: build
+# the map, the wheel with the map inside, the constraints file from uv.lock and SHA256SUMS; check that the wheel
+# installs and serves the sample (tools/check_wheel.sh); keep the three files as the run's artifact, and when run on a
+# v* tag (Run workflow, "Use workflow from" the tag) attach them to a draft release in this repository. Plan A3's
+# trigger on pushing a v* tag waits for Rauf's approval: CI was approved for pull requests, main and manual runs only.
 name: release
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -38,7 +37,7 @@ jobs:
         run: |
           mkdir -p release
           uv build --wheel -o release
-          uv export --format requirements-txt --no-hashes --extra geo --extra server --no-emit-project \
+          uv export --locked --format requirements-txt --no-hashes --extra geo --extra server --no-emit-project \
             -o "release/anora-$VERSION-constraints.txt"
           cd release && sha256sum "anora-$VERSION-py3-none-any.whl" "anora-$VERSION-constraints.txt" > SHA256SUMS
           cat SHA256SUMS

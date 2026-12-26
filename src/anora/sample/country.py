@@ -195,7 +195,8 @@ def _geojson_polygon(g) -> dict:
 
 def _write_geojson(path: Path, features: list[dict]) -> None:
     doc = {"type": "FeatureCollection", "name": path.stem, "features": features}
-    path.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8",
+                    newline="\n")                       # LF everywhere: sources.tsv pins these bytes
 
 
 # --------------------------------------------------------------------------- the data
@@ -355,7 +356,7 @@ def write_files(folder: Path, seed: int = SEED) -> dict[str, Path]:
     _csv(paths["clinics"], ["clinic_id", "lat", "lon"],
          [[f"C{j + 1:04d}", round(float(lat), 6), round(float(lon), 6)]
           for j, (lon, lat) in enumerate(d.clinic_lonlat)])
-    paths["readme"].write_text(README, encoding="utf-8")
+    paths["readme"].write_text(README, encoding="utf-8", newline="\n")
     return paths
 
 

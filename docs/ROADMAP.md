@@ -82,9 +82,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `web/dist`; `tools/check_wheel.sh` (run by `.github/workflows/wheel.yml`) builds the wheel, installs it with the
   constraints file, runs `anora demo` and `anora open` and fetches the page. Monaco's TypeScript service is aliased to
   `web/src/monacoNoTs.ts` in `web/vite.config.ts`, so its 6.96 MB worker is not built.
-- A release: `.github/workflows/release.yml` (on a `v*` tag or by hand) builds the wheel, the constraints file from
-  `uv.lock` and `SHA256SUMS`, checks them with `tools/check_wheel.sh` and attaches them to a draft release;
-  `docs/INSTALL.md` is the one page a person follows with those three files.
+- A release: `.github/workflows/release.yml` (by hand; a `v*` tag trigger waits for approval) builds the wheel, the
+  constraints file from `uv.lock` and `SHA256SUMS`, checks them with `tools/check_wheel.sh` and, run on a tag,
+  attaches them to a draft release; `docs/INSTALL.md` is the one page a person follows with those three files. Both
+  are A3's first draft, not A3 done: its check G2 has not been run and A2, A4b, A4c, A8 and A13 are outstanding.
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
 

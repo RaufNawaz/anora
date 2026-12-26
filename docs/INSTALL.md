@@ -1,3 +1,5 @@
+<!-- PLAN_1_0 A3, first draft: check G2 (the collaborator installs alone from this page) not run; A2, A4b, A4c,
+A8 and A13 outstanding. -->
 # Installing Anora
 
 *For the alpha (0.1): Rauf and one collaborator, macOS or Windows, no administrator rights needed. The commands

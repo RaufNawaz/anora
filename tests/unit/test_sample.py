@@ -178,3 +178,44 @@ def test_a_fixed_author_holds_for_its_block_only(tmp_path):
     with fixed("sample"):
         assert author(tmp_path) == "sample"
     assert author(tmp_path) == before
+
+
+def test_the_boundaries_and_readme_are_written_with_lf_on_every_platform(built):
+    """sources.tsv pins the boundary files' bytes; git's `* text=auto eol=lf` would turn CRLF into LF on commit."""
+    folder, _, _ = built
+    for rel in ("boundaries/provinces.geojson", "boundaries/districts.geojson", "README.md"):
+        assert b"\r" not in (folder / "made_up" / rel).read_bytes(), rel
+
+
+def test_every_source_row_says_it_was_generated_and_carries_cc0(built):
+    from anora import project as proj
+    folder, _, _ = built
+    rows = proj.read_sources(sample.project(folder))
+    assert {r.key for r in rows if r.key.startswith(proj.DATASET_SOURCE_PREFIX)} == {
+        f"dataset:{k}" for k in (sample.TABLE_KEY, sample.CSV_KEY, sample.POINTS_KEY)}
+    for r in rows:
+        assert "supplied by the user" not in r.note, r.key
+        assert r.licence == "CC0-1.0" and r.publisher == sample.PUBLISHER, r.key
+    assert all(MADE_UP in r.note for r in rows if r.key.startswith(proj.DATASET_SOURCE_PREFIX))
+
+
+def test_the_folder_is_expanded_and_a_failed_build_leaves_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
+    seen = []
+
+    def country(folder, say):
+        seen.append(folder)
+        (folder / "made_up").mkdir(parents=True)
+        (folder / "made_up" / "README.md").write_text("partial")
+        raise RuntimeError("a step failed")
+    monkeypatch.setattr(sample, "_country", country)
+    with pytest.raises(RuntimeError):
+        sample.build("~/s", say=lambda m: None)
+    assert seen == [tmp_path / "home" / "s"] and not (tmp_path / "~").exists()
+    assert not (tmp_path / "home" / "s").exists()            # nothing left to block the next try
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(RuntimeError):
+        sample.build("empty", say=lambda m: None)
+    assert seen[-1] == tmp_path / "empty" and list((tmp_path / "empty").iterdir()) == []
