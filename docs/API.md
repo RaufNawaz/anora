@@ -147,6 +147,9 @@ is refused where a script is. A test it runs is `.test(..., via="ai:<provider>/<
 as `via`; each tool call it asks for is a line of analyses/ai.jsonl. It has no tool for `confirm`, `reject`, `hide` or
 `export`.
 
+A problem report to attach to an issue: `anora.report.build(path, page=None)` (`anora report`; the app's
+`POST /api/report`, Settings > About), plain text with no name of the project in it (docs/TROUBLESHOOTING.md).
+
 Not in the API yet: re-running an exported log; plans, rounds, the review sheet, courses, merging logs and the data
 bundle (use `anora plan`, `anora round`, `anora review`, `anora course`, `anora log merge-driver`, `anora bundle`).
 

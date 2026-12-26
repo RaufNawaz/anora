@@ -1,0 +1,15 @@
+/* Settings > About's problem report (Report.tsx): the whole text, read-only, in a box that scrolls on its own. */
+.settings-report {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 8px 0;
+  padding: 8px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text);
+  background: var(--surface-sunk);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  resize: vertical;
+}
