@@ -244,7 +244,16 @@ def _fields(text: str, delimiter: str) -> list[list[str]]:
 
 
 _COMMA_NUMBER = re.compile(r"^\s*[+-]?\d+,\d+\s*$")
+_GROUPED = re.compile(r"^[+-]?\d{1,3},\d{3}$")    # "1,234": a decimal comma, or a thousand and some
 _POINT_NUMBER = re.compile(r"^\s*[+-]?\d*\.\d+\s*$")
+
+
+def _filled(row: list[str]) -> int:
+    """The row's length without its empty trailing fields, which read_table drops (a separator ending the row)."""
+    n = len(row)
+    while n and not row[n - 1].strip():
+        n -= 1
+    return n
 
 
 def sniff(data: bytes, name: str) -> tuple[Dialect, str]:
@@ -254,8 +263,10 @@ def sniff(data: bytes, name: str) -> tuple[Dialect, str]:
     otherwise Windows-1252 when a byte 0x80-0x9F is one of its characters, else Latin-1 (the two read
     the file the same). IngestError, naming the byte, when none fits. Separator: of comma, semicolon
     and tab, the one that gives the header the most fields with every row (of the first SNIFF_LINES)
-    no longer than it; a comma when none gives two. Decimal mark: a comma when the separator is not
-    and the value cells hold numbers such as "3,5" and none such as "3.5"; otherwise a point."""
+    no longer than it (empty trailing fields not counted, as read_table drops them); a comma when none
+    gives two. Decimal mark: a comma when the separator is not and the value cells hold numbers such as
+    "3,5" and none such as "3.5", unless every one could be a thousands separator ("1,234", named);
+    otherwise a point."""
     if data[:2] in UTF16_BOMS:
         encoding, why = "utf-16", "a UTF-16 byte-order mark"
     else:
@@ -285,14 +296,17 @@ def sniff(data: bytes, name: str) -> tuple[Dialect, str]:
     best, most = ",", 1
     for d in DELIMITERS:
         rows = [r for r in _fields(text, d) if any(c.strip() for c in r)]
-        if rows and len(rows[0]) > most and all(len(r) <= len(rows[0]) for r in rows):
+        if rows and len(rows[0]) > most and all(_filled(r) <= len(rows[0]) for r in rows):
             best, most = d, len(rows[0])
     decimal, seen = ".", ""
     if best != ",":
         cells = [c for r in _fields(text, best)[1:] for c in r]
         comma = [c.strip() for c in cells if _COMMA_NUMBER.match(c)]
         point = [c for c in cells if _POINT_NUMBER.match(c)]
-        if comma and not point:
+        if comma and not point and all(_GROUPED.match(c) for c in comma):
+            seen = (f" ({_n(len(comma), 'cell')} such as {comma[0]!r} could be a decimal comma or a thousands "
+                    f"separator, so the decimal point is kept: choose the decimal comma if they are decimals)")
+        elif comma and not point:
             decimal, seen = ",", f" ({_n(len(comma), 'cell')} such as {comma[0]!r} in the first {SNIFF_LINES} lines)"
     d = Dialect(encoding, best, decimal)
     sep = f"separated by {DELIMITERS[best]}" + (f" ({most} columns in the header)" if most > 1 else "")

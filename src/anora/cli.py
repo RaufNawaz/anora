@@ -619,12 +619,13 @@ def _report_checks_and_layer(p: proj.Project, res) -> int:
 
 # Which kind of import each `data add` option belongs to (the file's extension and --lat or --polygons
 # decide the kind; an option of another kind is refused rather than ignored).
+READING = ("encoding", "delimiter", "decimal")      # a CSV's reading: only the kinds that read a table take it
 KIND_OPTIONS = {
-    "table": ("level", "key", "by", "parent_col", "columns"),
-    "points": ("lat", "lon", "urban_col", "displacement", "max_outside", "value", "stat"),
+    "table": ("level", "key", "by", "parent_col", "columns", *READING),
+    "points": ("lat", "lon", "urban_col", "displacement", "max_outside", "value", "stat", *READING),
     "raster": ("raster_stat", "weights", "band", "negatives_valid"),
-    "polygons": ("polygons", "id", "extensive", "intensive", "layer"),
-    "bridged": ("old_boundaries", "key", "by", "extensive", "intensive", "weights"),
+    "polygons": ("polygons", "id", "extensive", "intensive", "layer", *READING),
+    "bridged": ("old_boundaries", "key", "by", "extensive", "intensive", "weights", *READING),
     "lines": ("lines", "filter", "measures", "population", "layer"),
 }
 OPTION_DEFAULTS = {"by": "name", "displacement": "none", "max_outside": 0, "stat": "sum", "raster_stat": "mean",
@@ -688,14 +689,16 @@ def cmd_data_add(args) -> int:
     elif kind == "bridged":
         res = crosswalk.add_bridged(p, path, key=key, crosswalk=args.old_boundaries, key_column=args.key, by=args.by,
                                     extensive=_names(args.extensive), intensive=_names(args.intensive),
-                                    weights=args.weights or "area", sheet=args.sheet)
+                                    weights=args.weights or "area", sheet=args.sheet, encoding=args.encoding,
+                                    delimiter=args.delimiter, decimal=args.decimal)
     elif kind == "lines":
         res = lines.add_lines(p, path, key=key, measures=_names(args.measures) or None, filter=args.filter or "",
                               population=args.population or "", layer=args.layer)
     elif kind == "polygons":
         res = interpolate.add_polygons(p, path, key=key, id_column=args.id, extensive=_names(args.extensive),
                                        intensive=_names(args.intensive), polygons=args.polygons, layer=args.layer,
-                                       sheet=args.sheet)
+                                       sheet=args.sheet, encoding=args.encoding, delimiter=args.delimiter,
+                                       decimal=args.decimal)
     else:
         res = rc.add_dataset(p, path, key=key, level=args.level, key_column=args.key, by=args.by,
                              parent_column=args.parent_col or "", columns=_names(args.columns) or None, sheet=args.sheet,

@@ -188,3 +188,49 @@ def test_a_broken_recipe_is_named_not_a_500(setup):
     (p.folder / "recipes" / "bad.toml").write_text('[source]\nfile = "x.csv"\n\n[match]\nby = "code"\n', encoding="utf-8")
     r = c.get("/api/datasets")
     assert r.status_code == 400 and "bad.toml is not a valid recipe" in r.json()["detail"], r.text
+
+
+def test_add_and_the_codebook_take_the_dataset_routes_lock(setup):
+    """/add and the codebook rewrite the recipes and matches app.py's /verdicts and /import do: one lock for all."""
+    import threading
+    _, c = setup
+    sha = upload(c, "pop.csv", b"code,pop\nD00,1\nD55,2\n").json()["sha256"]
+    lock = c.app.state.dataset_write_lock
+    done = []
+    lock.acquire()
+    try:
+        t = threading.Thread(target=lambda: done.append(c.post("/api/datasets/pop/add", headers=W, json={
+            "kind": "table", "sha256": sha, "filename": "pop.csv", "level": 2, "key_column": "code", "by": "code"})))
+        t.start()
+        t.join(0.5)
+        assert t.is_alive() and not done                                  # waits for app.py's routes to finish
+    finally:
+        lock.release()
+    t.join(30)
+    assert done and done[0].status_code == 200, done
+    lock.acquire()
+    try:
+        t = threading.Thread(target=lambda: done.append(c.put("/api/datasets/pop/codebook", headers=W, json={
+            "column": "pop", "fields": {"label": "People"}})))
+        t.start()
+        t.join(0.5)
+        assert t.is_alive() and len(done) == 1
+    finally:
+        lock.release()
+    t.join(30)
+    assert done[1].status_code == 200, done[1].text
+
+
+def test_the_preview_of_a_chosen_layer(setup, tmp_path):
+    """A GeoPackage of two layers: the preview lists the attributes of the layer asked for (review finding)."""
+    _, c = setup
+    path = tmp_path / "two.gpkg"
+    gpd.GeoDataFrame({"zid": ["A"], "people": [1.0]}, geometry=[box(60, 40, 66, 46)], crs=4326).to_file(path, layer="a")
+    gpd.GeoDataFrame({"code": ["B"], "rate": [2.0], "pop": [3.0]}, geometry=[box(60, 40, 66, 46)],
+                     crs=4326).to_file(path, layer="b")
+    d = upload(c, "two.gpkg", path.read_bytes()).json()
+    assert d["layers"] == ["a", "b"] and d["layer"] == "a" and d["columns"] == ["zid", "people"]
+    d = upload(c, "two.gpkg", path.read_bytes(), layer="b").json()
+    assert d["layer"] == "b" and d["columns"] == ["code", "rate", "pop"]
+    r = upload(c, "two.gpkg", path.read_bytes(), layer="c")
+    assert r.status_code == 422 and "c" in r.json()["detail"]

@@ -56,6 +56,8 @@ export type FilePreview = Preview & {
   sheets?: string[] | null;
   sheet?: string | null;
   dialect?: (Reading & { found: string }) | null;
+  /** A polygon file's layer whose columns are listed (the one asked for, else the first). */
+  layer?: string | null;
   raster?: RasterFacts | null;
   crs?: string | null;
 };
@@ -163,5 +165,30 @@ export function MapDrop(props: { onFile: (f: File) => void }) {
     <div ref={ref} className={`map-drop${over ? " is-over" : ""}`} aria-hidden="true">
       <p><b>Drop to add it to this project's data</b><br />{KINDS_TEXT}</p>
     </div>
+  );
+}
+
+/** A CSV the reading Anora proposed does not fit (the reason is shown above it): the three choices, to read it again. */
+export function ReadAgain(props: { file: File; busy: boolean; onRead: (r: Reading) => void }) {
+  const [r, setR] = useState<Reading>({ encoding: "utf-8", delimiter: ",", decimal: "." });
+  return (
+    <form className="data-form" onSubmit={(e) => { e.preventDefault(); props.onRead(r); }}>
+      <fieldset className="field reading">
+        <legend>Read {props.file.name} as</legend>
+        <div className="reading-choices">
+          {READINGS.map((x) => (
+            <label key={x.key}>{x.label}{" "}
+              <select id={`again-${x.key}`} value={r[x.key]} disabled={props.busy} onChange={(e) => setR({ ...r, [x.key]: e.target.value })}>
+                {x.choices.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+        <p className="note">Choose how the file is read, then read it again: the preview shows its names and values in that reading.</p>
+      </fieldset>
+      <div className="data-actions">
+        <button type="submit" className="btn btn-primary" disabled={props.busy}>Read again</button>
+      </div>
+    </form>
   );
 }

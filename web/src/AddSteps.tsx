@@ -3,7 +3,7 @@
 // raster (src/anora/ingest/raster.py) and values on polygons (src/anora/ingest/interpolate.py). Each sends a person's
 // choices to POST /api/datasets/{key}/add; the server reads, places and checks, and the data sheet shows its checks.
 // Nothing is chosen for the person: every column and statistic starts unchosen or at the importer's own default.
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { count, plural } from "./format";
 import { formatName, type FilePreview } from "./DropZone";
 
@@ -171,13 +171,17 @@ export function PolygonsStep(props: {
   onImport: (key: string, body: Record<string, unknown>) => void;
   onBoundary: () => void;
   onBack: () => void;
+  /** Read the file's columns from another of its layers (the preview lists one layer's). */
+  onLayer?: (layer: string) => void;
 }) {
   const p = props.preview;
   const [use, setUse] = useState<"" | "values" | "boundary">("");
   const [key, setKey] = useState(p.key);
-  const [layer, setLayer] = useState(p.layers?.[0] ?? "");
+  const layer = p.layer ?? p.layers?.[0] ?? "";
   const [id, setId] = useState("");
   const [roles, setRoles] = useState<Record<string, Role>>({});
+  // Another layer read: its columns are others, so the id and value columns are chosen again.
+  useEffect(() => { setId(""); setRoles({}); }, [p.layer]);
   const values = p.columns.filter((c) => c !== id);
   const chosen = (r: Role) => values.filter((c) => roles[c] === r);
   const missing = [!key.trim() && "a name", !id && "the id column",
@@ -220,7 +224,7 @@ export function PolygonsStep(props: {
           {(p.layers?.length ?? 0) > 1 && (
             <div className="field">
               <label htmlFor="poly-layer">Layer</label>
-              <select id="poly-layer" value={layer} onChange={(e) => setLayer(e.target.value)}>
+              <select id="poly-layer" value={layer} disabled={props.busy || !props.onLayer} onChange={(e) => props.onLayer?.(e.target.value)}>
                 {p.layers!.map((l) => <option key={l} value={l}>{l}</option>)}
               </select>
             </div>

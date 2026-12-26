@@ -183,3 +183,16 @@ def test_the_routes(client):
         assert r.status_code == status, (body, r.text)
     assert c.put("/api/datasets/nope/codebook", headers=W, json={"column": "x", "fields": {}}).status_code == 404
     assert c.put("/api/datasets/rain/codebook", json={"column": "rain", "fields": {}}).status_code == 403
+
+
+def test_null_clears_a_text_field_and_a_text_field_takes_text_only(p):
+    """PUT .../codebook says null clears a field: a text field to "", never the text "None" (review finding)."""
+    before = rc.recipe_path(p, "rain").read_bytes()
+    assert rc.edit_codebook(p, "rain", "rain", {"label": "Rain", "method": "gauges"})[0]["label"] == "Rain"
+    entry, changed = rc.edit_codebook(p, "rain", "rain", {"label": None, "method": None})
+    assert changed and entry["label"] == "" and "method" not in entry
+    assert rc.recipe_path(p, "rain").read_bytes() == before
+    for fields in ({"label": 5}, {"year": 2020}, {"method": True}):
+        with pytest.raises(IngestError, match=f"{next(iter(fields))} must be text"):
+            rc.edit_codebook(p, "rain", "rain", fields)
+    assert rc.recipe_path(p, "rain").read_bytes() == before

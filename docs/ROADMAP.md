@@ -158,8 +158,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `src/anora/ingest/table.py` (UTF-8, UTF-16 with its mark, Windows-1252, Latin-1; commas, semicolons, tabs; a decimal
   point or comma, applied by `numeric_column(..., decimal)`); the recipe's `[source]` records `encoding`, `delimiter`
   and `decimal` only when not the default (`Recipe.dialect`, `recipe.reading`), so older recipes are unchanged; the
-  preview's `dialect` (`server/ingest_routes.py`) and its "Read as" choices in `web/src/Data.tsx`; `anora data add
-  --encoding --delimiter --decimal`.
+  preview's `dialect` (`server/ingest_routes.py`) and its "Read as" choices in `web/src/Data.tsx` (`ReadAgain` in
+  `DropZone.tsx` when the reading proposed does not fit); tables, points, bridged tables and `--polygons` values
+  tables take it, as `anora data add --encoding --delimiter --decimal` (refused for the other kinds).
 - The codebook edited in the app and dataset health (PLAN_1_0 0.3): `edit_codebook` in `src/anora/ingest/recipe.py`
   writes one column's fields to `recipes/<key>.toml`, the record (a logged test that read the dataset is then stale by
   its data id; the log is never rewritten); `src/anora/ingest/health.py` counts each dataset's keys, checks, modelled

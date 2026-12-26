@@ -413,8 +413,12 @@ def _has_number(series: pd.Series, decimal: str = ".") -> bool:
 
 def reading(project: proj.Project, key: str, path, fmt: str, encoding=None, delimiter=None, decimal=None) -> Dialect:
     """The dialect to read a CSV in: the one asked for; when none is asked and the file is the one dataset `key`'s
-    recipe pins (a review, a re-add), the recipe's; otherwise the default. Any other format: the default."""
+    recipe pins (a review, a re-add), the recipe's; otherwise the default. Any other format: the default, and
+    IngestError when a reading is asked for (it would be ignored)."""
     if fmt != "csv":
+        if any(v not in (None, "") for v in (encoding, delimiter, decimal)):
+            raise IngestError(f"{Path(path).name} is {fmt}, not a CSV: an encoding, separator or decimal mark is read "
+                              f"only for a CSV")
         return DEFAULT_DIALECT
     if encoding is None and delimiter is None and decimal is None and recipe_path(project, key).is_file():
         old = read_recipe(project, key)
@@ -707,10 +711,12 @@ def edit_codebook(project: proj.Project, key: str, column: str, changes: dict) -
             if v not in project.level_names:
                 raise IngestError(f"column {column!r}: no level {v} in this project; the levels are "
                                   + ", ".join(f"{n} ({name})" for n, name in sorted(project.level_names.items())))
+        if (k in TEXT_FIELDS or k == "method") and v is not None and not isinstance(v, str):
+            raise IngestError(f"column {column!r}: {k} must be text, not {v!r}")
         if v is None and k in OPTIONAL_FIELDS:
             given.pop(k, None)
         else:
-            given[k] = str(v).strip() if k in TEXT_FIELDS or k == "method" else v
+            given[k] = ("" if v is None else v.strip()) if k in TEXT_FIELDS or k == "method" else v
     if given.get("modelled") is True and not str(given.get("method") or "").strip():
         raise IngestError(f"column {column!r}: modelled = true must say how it was made: give the method")
     entry = codebook_entry(column, given)

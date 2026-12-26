@@ -316,3 +316,38 @@ def test_cli_states_the_reading(folder, capsys, tmp_path):  # noqa: F811
     assert r.dialect == Dialect("latin-1", ";", ",")
     code, _, err = run(capsys, *args, "--encoding", "ebcdic")
     assert code == 2 and "the encoding 'ebcdic' is not one Anora reads" in err
+
+
+# --------------------------------------------------------------------------- review findings on 0.2 SEPARATORS
+
+def test_sniff_reads_past_a_trailing_separator_as_read_table_does(tmp_path):
+    """Excel's exports end each row in a separator: read_table drops the empty field, so sniff must not count it."""
+    for data, d in ((b"code;val\nA;3,5;\nB;4,5;\n", Dialect(delimiter=";", decimal=",")),
+                    (b"code\tval\nA\t3,5\t\nB\t4,5\t\n", Dialect(delimiter="\t", decimal=","))):
+        assert sniff(data, "t.csv")[0] == d
+        df = read_table(write(tmp_path / "t.csv", data), dialect=d)
+        assert list(df.columns) == ["code", "val"] and list(df["val"]) == ["3,5", "4,5"]
+    assert sniff(b"code;val\nA;3;9\n", "t.csv")[0].delimiter == ","     # a value past the header still rules it out
+
+
+def test_sniff_keeps_the_point_when_a_comma_could_group_thousands():
+    """ "1,234" is a thousand and some under a point, 1.234 under a decimal comma: never proposed, the doubt named."""
+    d, found = sniff(b"code;val\nA;1,234\nB;2,500\n", "t.csv")
+    assert d == Dialect(delimiter=";") and "could be a decimal comma or a thousands separator" in found
+    assert "'1,234'" in found
+    d, found = sniff(b"code;val\nA;1,234\nB;2,5\n", "t.csv")                  # one cell reads only as a decimal comma
+    assert d == Dialect(delimiter=";", decimal=",") and "decimal comma (2 cells" in found
+
+
+def test_a_reading_is_refused_for_a_file_that_is_not_a_csv(folder, tmp_path):  # noqa: F811
+    p = proj.load(folder)
+    assert rc.reading(p, "x", tmp_path / "x.xlsx", "xlsx") == DEFAULT_DIALECT
+    with pytest.raises(IngestError, match=r"x\.xlsx is xlsx, not a CSV: an encoding, separator or decimal mark is "
+                                          r"read only for a CSV"):
+        rc.reading(p, "x", tmp_path / "x.xlsx", "xlsx", "latin-1", None, None)
+
+
+def test_cli_refuses_a_reading_for_a_kind_that_reads_none(folder, capsys, tmp_path):  # noqa: F811
+    tif = write(tmp_path / "grid.tif", b"not read")
+    code, _, err = run(capsys, "data", "add", str(tif), "--project", str(folder), "--delimiter", ";")
+    assert code == 2 and "grid.tif is read as raster; --delimiter belong to another kind of import" in err

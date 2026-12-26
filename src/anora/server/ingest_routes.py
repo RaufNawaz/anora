@@ -1,13 +1,14 @@
 """The dataset endpoints for every kind of file (anora.ingest): Excel sheets, points, rasters and
 values on other polygons, beside the table matching of app.py's add_dataset_routes.
 
-    POST /api/datasets?filename=NAME[&sheet=S][&encoding=E&delimiter=D&decimal=M]
+    POST /api/datasets?filename=NAME[&sheet=S][&encoding=E&delimiter=D&decimal=M][&layer=L]
             the raw file as the body (a shapefile as one .zip holding its .shp, .shx, .dbf, .prj):
             stored as build/sources/uploads/<sha256>.<ext>, and a preview:
             {filename, sha256, size, format, kind ("table" | "raster" | "polygons" | "lines"), key
              (proposed), columns, rows (first 20), n_rows, sheets and sheet (Excel), dialect (CSV:
              {encoding, delimiter, decimal, found}: the reading asked for, or else the one anora.ingest.table.sniff
-             proposes, and the sentence naming what it found), layers and crs (polygons and lines),
+             proposes, and the sentence naming what it found), layers, layer (the one whose columns are listed:
+             the one asked for, else the first) and crs (polygons and lines),
              raster ({width, height, bands, dtype, crs, cell, bounds, nodata, resolution})}. A .gpkg,
              .geojson or .zip is "lines" when every feature is a LineString or MultiLineString, otherwise
              "polygons". A CSV that fits no reading, or not the one asked for, is 422 with the reason.
@@ -27,9 +28,11 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
                          value_column, value_stat ("sum" | "mean"), encoding, delimiter, decimal
                raster    stat ("mean" | "sum"), band, negatives_valid, weights_sha256 + weights_filename
                polygons  id_column, extensive [..], intensive [..], layer,
-                         polygons_sha256 + polygons_filename (when the values are a separate table)
+                         polygons_sha256 + polygons_filename (when the values are a separate table),
+                         and that table's encoding, delimiter, decimal (a CSV)
                bridged   crosswalk (its key), key_column, by ("code" | "name"), extensive [..],
-                         intensive [..], weights ("area" | "population:COLUMN"); matched to the
+                         intensive [..], weights ("area" | "population:COLUMN"), encoding, delimiter,
+                         decimal (a CSV); matched to the
                          crosswalk's old units like a table (rows, unresolved; PUT .../verdicts)
                lines     measures ["density", "distance", "buffer:2", ...] (default density and
                          distance), filter ("highway=primary,trunk"), population ("DATASET.COLUMN",
@@ -134,8 +137,9 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
     # Imported here, not at the top: app.py imports this module, so a top-level import would be circular.
     from anora.server.app import _f, _json_bytes, etag_of, tagged_response
 
-    # One writer at a time among these routes (app.py's dataset routes hold a lock of their own).
-    write_lock = threading.Lock()
+    # One writer at a time: these routes and app.py's dataset routes (/match, /verdicts, /import) rewrite the same
+    # recipes and matches/<key>.tsv, so they share app.py's lock (it registers its routes first).
+    write_lock = getattr(app.state, "dataset_write_lock", None) or threading.Lock()
 
     need_project = partial(project_or_404, proj)
 
@@ -163,19 +167,24 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
             raise HTTPException(404, detail=f"no upload {sha} with the extension of {name!r}")
         return name, path
 
-    def describe_file(path: Path, name: str, sheet: str | None, asked: dict | None = None) -> dict:
+    def describe_file(path: Path, name: str, sheet: str | None, asked: dict | None = None,
+                      layer: str | None = None) -> dict:
         """The upload's preview: kind, format, and columns and first rows, sheets, a CSV's reading (`asked`, else the
-        one sniff proposes), layers or raster facts."""
+        one sniff proposes), layers (the columns of `layer`, else the first) or raster facts."""
         kind, fmt = detect_kind(name)
         out = {"format": fmt, "kind": kind, "columns": [], "rows": [], "n_rows": 0, "sheets": None, "sheet": None,
-               "layers": None, "crs": None, "raster": None, "dialect": None}
+               "layers": None, "layer": None, "crs": None, "raster": None, "dialect": None}
         if kind == "raster":
             out["raster"] = raster.describe_raster(path, name)
             return out
         if kind == "polygons":
-            gdf = interpolate.read_polygons(path, name)
+            layers = interpolate.layers_of(path)
+            if layer and layer not in (layers or []):
+                raise IngestError(f"{name} has no layer {layer!r}; its layers are {', '.join(map(repr, layers or []))}")
+            gdf = interpolate.read_polygons(path, name, layer or None)
             df = pd.DataFrame(gdf.drop(columns="geometry"))
-            out.update(layers=interpolate.layers_of(path), crs=gdf.crs.to_string() if gdf.crs is not None else None)
+            out.update(layers=layers, layer=layer or (layers[0] if layers else None),
+                       crs=gdf.crs.to_string() if gdf.crs is not None else None)
             # The extension cannot tell lines from polygons; only the geometries can.
             if len(gdf) and gdf.geom_type.isin(["LineString", "MultiLineString"]).all():
                 out["kind"] = "lines"
@@ -226,7 +235,8 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         try:
             # Reading a large table or raster blocks: off the event loop.
             body = await run_in_threadpool(describe_file, dest, name, request.query_params.get("sheet"),
-                                           {k: request.query_params.get(k) for k in ("encoding", "delimiter", "decimal")})
+                                           {k: request.query_params.get(k) for k in ("encoding", "delimiter", "decimal")},
+                                           request.query_params.get("layer"))
         except FormatError as e:
             raise HTTPException(400, detail=str(e)) from None
         except IngestError as e:
@@ -302,7 +312,8 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
                               key_column=str(body["key_column"]), by=str(body.get("by", "name")),
                               extensive=as_list(body.get("extensive"), "extensive"),
                               intensive=as_list(body.get("intensive"), "intensive"),
-                              weights=str(body.get("weights") or "area"), filename=name, sheet=sheet)
+                              weights=str(body.get("weights") or "area"), filename=name, sheet=sheet,
+                              **reading(body))
             elif kind == "lines":
                 res = guarded(lines.add_lines, p, path, key=key,
                               measures=as_list(body.get("measures"), "measures") or None,
@@ -313,7 +324,8 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
                 res = guarded(interpolate.add_polygons, p, path, key=key, id_column=str(body["id_column"]),
                               extensive=as_list(body.get("extensive"), "extensive"),
                               intensive=as_list(body.get("intensive"), "intensive"), polygons=ppath,
-                              polygons_filename=pname, layer=body.get("layer") or None, filename=name, sheet=sheet)
+                              polygons_filename=pname, layer=body.get("layer") or None, filename=name, sheet=sheet,
+                              **reading(body))
         except (KeyError, TypeError, ValueError) as e:  # a missing or malformed field: 400 naming it
             raise HTTPException(400, detail=f"a {kind} import needs {e}: see the request's fields") from None
         if res.layer is not None:
@@ -360,9 +372,8 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
             raise HTTPException(404, detail=str(e)) from None
         return p
 
-    # The parents routes rewrite matches/<key>.tsv, as app.py's verdicts route does: they take its lock, so neither
-    # writes over the other's rows (app.py registers its dataset routes first).
-    match_lock = getattr(app.state, "dataset_write_lock", write_lock)
+    # The parents routes rewrite matches/<key>.tsv, as app.py's verdicts route does: they take its lock (write_lock).
+    match_lock = write_lock
 
     def parents_after(p, key: str, rows: list[dict]) -> dict:
         """What a mapping or its undo returns: the rows it changed, the keys left, the values to map."""

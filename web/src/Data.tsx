@@ -26,7 +26,7 @@ import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, t
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
-import { FileDrop, formatName, READINGS, refusal, type FilePreview, type Reading } from "./DropZone";
+import { FileDrop, formatName, ReadAgain, READINGS, refusal, type FilePreview, type Reading } from "./DropZone";
 import { toast } from "./Toasts";
 import { classify, classNote, CLASS_METHODS, placeName, type ClassMethod, type Classes } from "./classes";
 import "./data.css";
@@ -318,7 +318,7 @@ type Step =
   /** file: kept to read another of its sheets. */
   | { kind: "preview"; preview: FilePreview; file: File }
   | { kind: "raster"; preview: FilePreview }
-  | { kind: "polygons"; preview: FilePreview }
+  | { kind: "polygons"; preview: FilePreview; file?: File }
   | { kind: "lines"; preview: Preview }
   | { kind: "boundary"; preview: Preview | null }
   /** units: the old units of a crosswalk, for a bridged table (else the level's units). */
@@ -326,8 +326,8 @@ type Step =
   | { kind: "imported"; key: string; table: MatchTable }
   /** dataset null: every variable at the level (Browse all variables). */
   | { kind: "browse"; dataset: string | null; level: number | null }
-  /** Choose a file to add (the drop). */
-  | { kind: "add" };
+  /** Choose a file to add (the drop); retry: a CSV whose preview failed, to read in a reading chosen. */
+  | { kind: "add"; retry?: File };
 
 /** The data sheet's tabs: the datasets (and Browse), adding a file, boundary years; also their address (`view=`). */
 export type DataTab = "datasets" | "add" | "boundary";
@@ -504,11 +504,11 @@ export function DataSheet(props: {
     }
     const preview: FilePreview | null = await run("Reading the file", () => api.upload(file, query));
     if (!preview) {
-      setStep((s) => (s.kind === "preview" ? s : { kind: "add" }));
+      setStep((s) => (s.kind === "preview" || s.kind === "polygons" ? s : { kind: "add", retry: /\.csv$/i.test(file.name) ? file : undefined }));
       return;
     }
     if (preview.kind === "lines" || preview.kind === "polygons") {
-      setStep(preview.kind === "lines" ? { kind: "lines", preview } : { kind: "polygons", preview });
+      setStep(preview.kind === "lines" ? { kind: "lines", preview } : { kind: "polygons", preview, file });
       props.announce(`${preview.filename} read: ${plural(preview.n_rows, preview.kind === "lines" ? "line" : "polygon")}.`);
     } else if (preview.kind === "raster") {
       setStep({ kind: "raster", preview });
@@ -603,6 +603,7 @@ export function DataSheet(props: {
         {step.kind === "add" && (
           <>
             <FileDrop busy={!!busy} onFile={(f) => void upload(f)} />
+            {step.retry && <ReadAgain file={step.retry} busy={!!busy} onRead={(r) => void upload(step.retry!, { ...r })} />}
             <p className="note">The file is copied into this project (build/sources/, which is not tracked) and
               pinned by its SHA-256; it is never changed. A table's keys are matched to one level's units: exact
               matches are taken, every other key is shown for you to confirm or leave out, one by one. Points, a
@@ -647,7 +648,8 @@ export function DataSheet(props: {
         )}
 
         {step.kind === "polygons" && (
-          <PolygonsStep preview={step.preview} existing={props.datasets?.map((d) => d.key) ?? []} busy={!!busy}
+          <PolygonsStep key={step.preview.sha256} preview={step.preview} existing={props.datasets?.map((d) => d.key) ?? []} busy={!!busy}
+            onLayer={step.file ? (layer) => void upload(step.file!, { layer }) : undefined}
             onBoundary={() => setStep({ kind: "boundary", preview: step.preview })}
             onBack={() => {
               setError(null);
