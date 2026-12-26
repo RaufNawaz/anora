@@ -130,3 +130,6 @@ error, Durbin, with impacts) is not built: it is a new model in the log, a decis
   file is byte for byte, its hash chain), `results/log.json`, and `paper/` ("leaving out Province 2"). The
   verdicts (`data/matches/*.tsv`) now leave `unit_name` blank. Either names in results are facts a paper
   states anyway, or the README says so, or results name units by id when the boundaries may not travel.
+  Ruled 26 December 2026 ("Ids where boundaries can't travel"): such a project's tests are run with units named
+  by id (`analysis/unit_names.py`), so the log, `results/` and `paper/` carry ids, the README says how to put the
+  names back, and the Log view still shows the names; OCHA projects unchanged; tests logged before keep their names.

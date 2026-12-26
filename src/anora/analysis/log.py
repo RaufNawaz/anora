@@ -370,8 +370,11 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, m
     msg = valid_spec(ctx, spec)
     if msg is not None:
         return {"refused": msg}
-    # A re-run at another unit skips the correlations and the fragility refits, as the viewer's record.
-    res = run_spec(ctx, spec, spec["unit"], maup_of is None)
+    # A re-run at another unit skips the correlations and the fragility refits, as the viewer's record. Where the
+    # boundaries may not travel the result names units by id (decision 16, anora.analysis.unit_names).
+    from anora.analysis import unit_names
+    run_ctx = ctx if unit_names.travel(project_dir) else unit_names.ids_context(ctx)
+    res = run_spec(run_ctx, spec, spec["unit"], maup_of is None)
     used = [v["key"] for v in [spec["y"], *spec["x"], *spec["c"]]] + list(spec.get("composite") or [])
     if spec.get("exposure"):
         used.append(spec["exposure"])
