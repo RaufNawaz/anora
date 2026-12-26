@@ -211,8 +211,11 @@ class ProjectMount:
                 return f"/p/{pid}/"
             self._close()
             start_log(folder)             # the log file's paths relative to this project, as `anora open` does
-            app = create_app(Path(folder).resolve(), self.web_dist)
-            self._open = (pid, app, _enter(app))
+            try:                          # any failure to read the project is the page's one sentence (a 422)
+                app = create_app(Path(folder).resolve(), self.web_dist)
+                self._open = (pid, app, _enter(app))
+            except Exception as e:  # a missing frame file, a bad table: each one sentence
+                raise ValueError(first_line(e) or type(e).__name__) from e
             return f"/p/{pid}/"
 
     def _close(self) -> None:

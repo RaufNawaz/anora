@@ -3,7 +3,7 @@
 // download. The server decides everything here; this sheet shows its manifest as written.
 import { useEffect, useRef, useState, type CSSProperties, type Ref } from "react";
 import { Download, Package } from "lucide-react";
-import { api, type Exported, type Manifest } from "./api";
+import { api, apiUrl, type Exported, type Manifest } from "./api";
 import { capitalise, count } from "./format";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import { toast } from "./Toasts";
@@ -60,7 +60,7 @@ export function ExportSheet(props: { titleRef: Ref<HTMLHeadingElement>; size?: S
               <button type="button" className="btn btn-primary export-build" disabled={building} onClick={() => void build()}>
                 <Package size={15} aria-hidden="true" /> {building ? "Building the package…" : built ? "Build it again" : "Build the package"}</button>
               {built && !building && (
-                <a className="btn export-download" href={built.download} download><Download size={15} aria-hidden="true" /> Download {built.name}.zip</a>
+                <a className="btn export-download" href={apiUrl(built.download)} download><Download size={15} aria-hidden="true" /> Download {built.name}.zip</a>
               )}
             </div>
             <div role="status" aria-live="polite">

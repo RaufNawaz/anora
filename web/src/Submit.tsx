@@ -53,8 +53,8 @@ export default function Submit(props: { announce: (t: string) => void }) {
       <div className="cj-actions" role="group" aria-label="Ready to submit">
         <button type="button" className="btn btn-small paper-submit-go" onClick={() => void go()} disabled={busy} aria-busy={busy}>
           <PackageCheck size={14} aria-hidden="true" /> {busy ? "Building and verifying…" : "Build and verify"}</button>
-        {res && <a className="btn btn-small" download href={res.download}><Download size={14} aria-hidden="true" /> Package (.zip)</a>}
-        {res && <a className="btn btn-small" download href={res.report_download}><Download size={14} aria-hidden="true" /> Referee’s view (.md)</a>}
+        {res && <a className="btn btn-small" download href={apiUrl(res.download)}><Download size={14} aria-hidden="true" /> Package (.zip)</a>}
+        {res && <a className="btn btn-small" download href={apiUrl(res.report_download)}><Download size={14} aria-hidden="true" /> Referee’s view (.md)</a>}
       </div>
       {error && <Failure text={error} onRetry={() => void go()} />}
       {res && (

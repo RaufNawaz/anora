@@ -405,6 +405,19 @@ def test_opening_another_project_unmounts_the_first(mounted, built, tmp_path):
     assert c.get("/p/").status_code == 404 and c.get("/p/nothing/api/grid").status_code == 404
 
 
+def test_a_project_that_cannot_be_opened_says_why_in_one_sentence(mounted, built, tmp_path):
+    import shutil
+    c, apps = mounted
+    broken = tmp_path / "broken"
+    shutil.copytree(built, broken)
+    (broken / "build" / "frame" / "grid.parquet").unlink()    # frame.json kept: the frame reads as built
+    first = c.post("/api/start/open", json={"path": str(built)}, headers=W).json()["url"]
+    r = c.post("/api/start/open", json={"path": str(broken)}, headers=W)
+    assert r.status_code == 422 and "grid.parquet" in r.json()["detail"] and "\n" not in r.json()["detail"]
+    assert c.get(first + "api/project").status_code == 404     # the first was unmounted before the second was read
+    assert len(apps) == 1 and apps[0]["ended"]
+
+
 def test_nothing_mounted_answers_not_open(client):
     r = client.get("/p/0123456789ab/")
     assert r.status_code == 404 and launcher.NOT_OPEN in r.text and 'href="/"' in r.text

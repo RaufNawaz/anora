@@ -10,7 +10,8 @@
 // Sees: the start screen (the mark, the serif wordmark, no recent project); a folder that holds no project refused in
 // one sentence; the sample cancelled while it is written leaving no folder; the sample written with its progress and
 // opened at <launcher origin>/p/<id>/ with its map drawn (the bundled basemap's files found under the prefix), Data
-// open, a test run from the page and counted on the rail, and the address (#level=...) kept through a reload; back
+// open, a test run from the page and counted on the rail, the address (#level=...) kept through a reload, and Export's
+// download link (an address the server sends) under the prefix and answering; back
 // on the start screen, the sample listed as a recent project with its outline, and its card opening the same address;
 // the start screen opened with a view in its address (one from before the launcher) saying so, and the sample opening
 // at that view; New study refused in one sentence for a folder that is not empty; New study on local files at H3 8
@@ -166,6 +167,17 @@ async function fillStudy(page, { h3, to }) {
       && await page.locator('.level-btn[aria-pressed="true"]').textContent() === pressed, `the address survives a reload (${kept.slice(sampleUrl.length - 1)}, ${pressed})`);
     const after = Number(await page.locator('.rail-item[data-section="test"] .rail-mark-count, .rail-item[data-section="log"] .rail-mark-count').first().textContent({ timeout: 10000 }).catch(() => "0")) || 0;
     ok(after === before + 1, `the rail counts the test (${before} then ${after})`);
+    // Export's download link, an address the server sends ("/api/export/<name>.zip"), reaches the project under the prefix.
+    await page.keyboard.press("Control+k");
+    await page.waitForSelector("dialog.palette[open]");
+    await page.keyboard.type("Export a replication");
+    await page.keyboard.press("Enter");
+    await page.locator("#export-panel .export-build").click({ timeout: 60000 });
+    const link = await page.locator("#export-panel .export-download").evaluate((a) => a.href, null, { timeout: 300000 });
+    const zip = await fetch(link);
+    ok(link.startsWith(`${sampleUrl}api/export/`) && zip.status === 200 && (await zip.arrayBuffer()).byteLength > 0,
+      `Export's download link is under the prefix and answers (${new URL(link).pathname}, ${zip.status})`);
+    await page.keyboard.press("Escape");
 
     // Back on the start screen: the sample is a recent project, its card draws the study area and opens it again.
     await page.goto(url, { waitUntil: "domcontentloaded" });
