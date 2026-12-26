@@ -101,7 +101,12 @@ const TAP_SURE_PX = 48;
 const TAP_ZOOM = 2;
 
 export interface MapHandle {
-  fitBounds(b: BBox, padding: { top: number; right: number; bottom: number; left: number }): void;
+  /** Fit a box inside the padding; `keep`: refit comes back to it (until the camera is moved another way). */
+  fitBounds(b: BBox, padding: { top: number; right: number; bottom: number; left: number }, keep?: boolean): void;
+  /** Fit the kept box again in the map as it is now (a section opened or closed): the frame at first, or the
+   * last box fitted with `keep`; false, and nothing moves, once the person, an address or another fit has
+   * moved the camera since. */
+  refit(padding: { top: number; right: number; bottom: number; left: number }): boolean;
   /** Put the camera where an address says (Back, Forward, a pasted link). */
   jumpTo(center: [number, number], zoom: number): void;
   /** Move the map by this many CSS pixels (to bring a clicked unit out from under its card). */
@@ -170,6 +175,8 @@ interface Props {
   choropleth?: Choropleth | null;
   /** A third line for a unit's tooltip (compare two, composite), or null. */
   hoverDetail?: (id: string, level: number) => string | null;
+  /** Software WebGL (PLAN_1_0 0.3): the units as outlines, their plain tint off but for the hover; a choropleth still fills. */
+  outlines?: boolean;
 }
 
 setWorkerUrl(maplibreWorkerUrl);
@@ -438,6 +445,8 @@ export default function MapView(p: Props) {
   const renders = useRef(0);
   /** The hexagons' hover events, for the test hook (mapDebug.ts): a check waits for the event, not for time. */
   const hexHovers = useRef<{ count: number; x: number; y: number; title: string | null }>({ count: 0, x: -1, y: -1, title: null });
+  /** The box refit comes back to (the frame, or the last fit kept), until the camera is moved another way. */
+  const kept = useRef<BBox | null>(null);
   /** The choropleth's share of its opacity (0 to 1): a column just drawn fades in. */
   const dataFade = useRef(1);
   const fadeFrame = useRef(0);
@@ -456,18 +465,31 @@ export default function MapView(p: Props) {
   const isHex = p.level === "hexagons";
 
   useImperativeHandle(p.handle, () => ({
-    fitBounds(b, padding) {
+    fitBounds(b, padding, keep = false) {
       const map = mapRef.current;
       if (!map) return;
       const [w, s, e, n] = b;
+      kept.current = keep ? b : null;
+      // The container may have just changed size (a section opened): measured now, not at the next frame.
+      map.resize();
       map.fitBounds([[w, s], [e, n]], {
         padding, maxZoom: 11, duration: prefersReducedMotion() ? 0 : 450,
       });
     },
+    refit(padding) {
+      const map = mapRef.current;
+      const b = kept.current;
+      if (!map || !b) return false;
+      map.resize();
+      map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding, maxZoom: 11, duration: prefersReducedMotion() ? 0 : 450 });
+      return true;
+    },
     jumpTo(center, zoom) {
+      kept.current = null;
       mapRef.current?.jumpTo({ center, zoom });
     },
     panBy(dx, dy) {
+      kept.current = null;
       mapRef.current?.panBy([dx, dy], { duration: prefersReducedMotion() ? 0 : 300 });
     },
     project(lngLat) {
@@ -579,8 +601,12 @@ export default function MapView(p: Props) {
       return;
     }
     map.setPaintProperty(fillOf(n), "fill-color", cssVar("--map-fill"));
-    map.setPaintProperty(fillOf(n), "fill-opacity",
-      ["case", HOVER, cssNum("--map-fill-hover-opacity", 0.2), cssNum("--map-fill-opacity", 0.07)]);
+    map.setPaintProperty(fillOf(n), "fill-opacity", plainOpacity());
+  }
+
+  /** The plain fill's opacity: the hover's, else the tint's, or none when the units are drawn as outlines. */
+  function plainOpacity(): ExpressionSpecification {
+    return ["case", HOVER, cssNum("--map-fill-hover-opacity", 0.2), latest.current.outlines ? 0 : cssNum("--map-fill-opacity", 0.07)];
   }
 
   /** The choropleth on its level's fill, every other level plain, and the hatch over the units
@@ -631,7 +657,7 @@ export default function MapView(p: Props) {
       id: fillOf(n), type: "fill", source: srcOf(n), layout: { visibility: "none" },
       paint: {
         "fill-color": cssVar("--map-fill"),
-        "fill-opacity": ["case", HOVER, cssNum("--map-fill-hover-opacity", 0.2), cssNum("--map-fill-opacity", 0.07)],
+        "fill-opacity": plainOpacity(),
       },
     }, M_FILLS_END);
     map.addLayer({
@@ -943,6 +969,12 @@ export default function MapView(p: Props) {
         latest.current.onFatal?.("This map needs WebGL, which this browser could not start. Turn on hardware acceleration in the browser's settings, or open the page in another browser.");
         return;
       }
+      // Opened on the frame (not on an address's view): a section opening refits it to the space left.
+      kept.current = !(initialView.center && initialView.zoom !== undefined) && b ? b : null;
+      // A pan or zoom by the person (an event behind it) leaves the map where they put it.
+      m.on("movestart", (e) => {
+        if ((e as { originalEvent?: unknown }).originalEvent) kept.current = null;
+      });
       m.touchZoomRotate.disableRotation();
       m.keyboard.disableRotation();
       m.getCanvas().setAttribute("aria-label", "Map. Arrow keys pan, plus and minus zoom, Enter or Space selects what is at the centre.");
@@ -1344,6 +1376,13 @@ export default function MapView(p: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.choropleth]);
+
+  // Outlines on or off (software WebGL, or hexagons turned on in Settings): the plain fills again.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map) syncChoropleth(map);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.outlines]);
 
   // The selected unit's outline, and the ring when it is small.
   useEffect(() => {

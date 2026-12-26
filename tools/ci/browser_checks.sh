@@ -14,7 +14,7 @@
 #     throwaway settings folder, so it meets the initials prompt and answers VERIFY_INITIALS, default zq), verify_data,
 #     verify_extras, verify_maps, verify_paper (whose copy is also a git repository with one commit and its own
 #     committer, for "Commit and record"), verify_paper_lines_crosswalk, verify_plan, verify_plate, verify_p_rule
-#     (the fixture's few units) and verify_parent_map (the fixture's parents file);
+#     (the fixture's few units), verify_parent_map (the fixture's parents file) and verify_follow;
 #   the fixture's datasets imported first (`node web/scripts/fixture.cjs <url>`): verify.cjs and verify_a11y (so the
 #     toolbar's Data picker and the datasets' pages are on what they measure and scan; axe_baseline.json was recorded
 #     on a project with datasets), verify_explore, verify_rounds, verify_review (whose copy is also a git
@@ -26,6 +26,7 @@
 #     folder and an empty work folder, where it writes the sample and two studies from the sample's own boundaries.
 # verify_initials.cjs runs on `anora demo`'s sample (written in place of the copy, offline) with a throwaway settings
 # folder whose user.json does not exist yet, as its header asks.
+# verify_software_gl.cjs runs on the bare copy and imports nothing: what it saves is a setting in the browser.
 #
 # Environment: VERIFY_FIXTURE (default web/scripts/fixtures/testland.json), ANORA and PYTHON (default .venv/bin/anora
 # and .venv/bin/python, which `uv sync --locked` makes), PORT and AUX_PORT (default 8850, above the ports `anora open`
@@ -36,7 +37,7 @@ set -u
 CHECKS="verify.cjs verify_a11y.cjs verify_hosts.cjs verify_workbench.cjs verify_explore.cjs verify_review.cjs
 verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify_maps.cjs
 verify_paper.cjs verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
-verify_parent_map.cjs verify_remove.cjs verify_initials.cjs"
+verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs verify_software_gl.cjs"
 
 if [ $# -lt 2 ]; then
   sed -n '4,6p' "$0" >&2

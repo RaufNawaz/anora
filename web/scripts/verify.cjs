@@ -545,6 +545,14 @@ async function runOne(browser, size, theme) {
     ...(phone ? { hasTouch: true, isMobile: true } : {}),
   });
   if (OFFLINE) await context.route((u) => u.hostname === BASEMAP_HOST, (route) => route.abort("internetdisconnected"));
+  // The hexagons on, as Settings' "Hexagons: Always on" keeps them (PLAN_1_0 0.3): on software WebGL, as in CI, they
+  // start off; this check walks them. Merged into the stored settings before each page's scripts, so it outlives a clear.
+  await context.addInitScript(() => {
+    try {
+      const o = JSON.parse(localStorage.getItem("anora.settings") || "{}");
+      if (o.hexagons !== "on") localStorage.setItem("anora.settings", JSON.stringify({ v: 1, ...o, hexagons: "on" }));
+    } catch { /* storage refused: the hexagons stay as the renderer decides */ }
+  });
   // When the Loading pill appears, and when the stage first stops waiting (the first level drawn).
   await context.addInitScript(() => {
     window.__pillLog = [];

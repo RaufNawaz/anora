@@ -25,6 +25,7 @@ export const CHOICES = {
   basemapSource: {
     bundled: "Natural Earth, inside Anora", openfreemap: "OpenFreeMap (contacts tiles.openfreemap.org)", none: "None: a plain map",
   },
+  hexagons: { auto: "Off when the map is drawn in software", on: "Always on" },
 } as const;
 type Choices = typeof CHOICES;
 export type ChoiceKey = keyof Choices;
@@ -37,7 +38,7 @@ export type Settings = { [K in ChoiceKey]: keyof Choices[K] } & {
 
 export const DEFAULTS: Settings = {
   theme: "system", text: "medium", density: "comfortable", corners: "rounded", font: "app", motion: "on",
-  panels: "docked", rail: "labels", basemapSource: "bundled", accent: { light: null, dark: null }, css: "",
+  panels: "docked", rail: "labels", basemapSource: "bundled", hexagons: "auto", accent: { light: null, dark: null }, css: "",
 };
 /** What each reset puts back. */
 export const APPEARANCE = ["theme", "accent", "text", "density", "corners", "font", "motion"] as const;
@@ -81,13 +82,15 @@ function read(): Settings {
 }
 
 let saved = read();
-/** In safe mode the theme stays the system's until it is changed on that page (the palette's command, or Settings). */
+/** In safe mode the theme stays the system's until it is changed on that page (the palette's command, or Settings);
+ * so do the hexagons stay at the default (the software line's "Turn hexagons on", the palette's, or Settings). */
 let themeTouched = false;
+let hexagonsTouched = false;
 const listeners = new Set<() => void>();
 
 /** What the page shows: the saved settings, or in safe mode the app's own. */
 export function shown(): Settings {
-  return safe ? { ...DEFAULTS, theme: themeTouched ? saved.theme : "system" } : saved;
+  return safe ? { ...DEFAULTS, theme: themeTouched ? saved.theme : "system", hexagons: hexagonsTouched ? saved.hexagons : "auto" } : saved;
 }
 
 /** Call l after each change of the settings (a module's subscription; components use useSettings). */
@@ -108,6 +111,7 @@ export function setSettings(patch: Partial<Settings>) {
   // Read again first: another tab of Anora may have saved since this one read them.
   saved = { ...read(), ...patch };
   if ("theme" in patch) themeTouched = true;
+  if ("hexagons" in patch) hexagonsTouched = true;
   try {
     window.localStorage.setItem(KEY, JSON.stringify({ v: VERSION, ...saved }));
   } catch {

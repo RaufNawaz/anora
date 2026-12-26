@@ -17,6 +17,7 @@ import PaperView from "./Paper";
 import PlanView, { addToPlan } from "./Plan";
 import RoundsView from "./Rounds";
 import ExploreView from "./Explore";
+import { followOfEntry, type Follow } from "./Follow";
 import type { Col, LevelKey } from "./hash";
 import type { ResidualMap } from "./ResultExtras";
 import type { KindsMap } from "./Crosswalk";
@@ -93,6 +94,8 @@ export function ConjectureSheet(props: {
   start?: CjStart | null;
   /** Draw the Explore view's variables on the map (App). */
   onExplored?: (cols: Col[], level: LevelKey) => void;
+  /** What Explore and the result shown ask the map to follow (App draws it while their view is open). */
+  onFollow?: (from: Follow["from"], f: Follow | null) => void;
   onKinds?: (k: KindsMap) => void;
   /** The log as read, each time (the rail's count of tests). */
   onLog?: (log: Analyses) => void;
@@ -164,6 +167,11 @@ export function ConjectureSheet(props: {
 
   const entry = log?.entries.find((e) => e.id === shown) ?? null;
   const ran = entry && !entry.error ? entry : null;
+  // The result shown: the map follows its test's outcome while the Result is open.
+  useEffect(() => {
+    if (entry && vars) props.onFollow?.("result", followOfEntry(entry, vars));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry?.id, !entry?.error, vars]);
   const title = view === "explore" ? "Explore the data" : view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : view === "curve" ? "Specification curve"
     : view === "paper" ? "Paper outputs" : view === "plan" ? "Pre-registration" : view === "rounds" ? "Referee rounds"
     : entry ? `Test #${entry.id}` : "Result";
@@ -194,7 +202,8 @@ export function ConjectureSheet(props: {
       )}
       {v === "explore" && !noData && (varsError
         ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
-        : !vars ? <Skeleton rows={5} /> : <ExploreView vars={vars} announce={props.announce} onMap={props.onExplored} onKinds={props.onKinds} />)}
+        : !vars ? <Skeleton rows={5} /> : <ExploreView vars={vars} announce={props.announce} onMap={props.onExplored} onKinds={props.onKinds}
+          onFollow={(f) => props.onFollow?.("explore", f)} />)}
       {v === "test" && !noData && (varsError
         ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
         : !vars ? <><p className="visually-hidden">Reading the project's variables.</p><Skeleton rows={5} /></>
