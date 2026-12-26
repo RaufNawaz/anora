@@ -6,6 +6,12 @@ copy of the course project, graded from the replication packages they hand in.
          --prompt TEXT [--points N] [--tol R]      outcome, the coefficient graded and its value
     anora course grade COURSE SUBMISSION ...       each submission a package (`anora export DIR --zip`), graded
          [--project DIR] [--out GRADES.csv]        against the course project DIR (default: the current folder)
+    anora course pack COURSE OUT [--project DIR]   a student's project made from the course project: the sheet
+                                                   (course_sheet.toml, README.md) without the answers, and none of
+                                                   the lecturer's tests, plan, paper or package
+    anora course handin [--project DIR]            in a student's project: the package and zip under build/handin/,
+                                                   verified first (its own verify_package.py: the manifest, the chain,
+                                                   the Python reruns); refused, with the reason, when it does not
 
 A submission is graded only when its files match its MANIFEST.sha256 and its log's hash chain is intact. A task is
 met by a visible test in its log at the task's unit, with its outcome (and transform), whose coefficient on the
@@ -14,12 +20,18 @@ the course project, gives that coefficient: a log's numbers are never taken on t
 submission is run. A task that names a sign needs the first test of that term (hidden ones included) to have
 stated it. A hand-made log with a valid chain still has to name a specification that reproduces on the course
 data. Nothing is uploaded; nothing is fetched.
+
+In the app (anora.server.course_routes): the lecturer's course folder is the project's course/ (Paper, Course); a
+student's project is one that holds course_sheet.toml (written by pack), and shows its tasks under Test and Hand in
+under Paper. The sheet says first, before the tasks, that the lecturer sees every try (SEES), as the log view does
+beside Hide.
 """
 from __future__ import annotations
 
 import csv
 import io
 import math
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -29,6 +41,11 @@ from anora.export import verify as vf
 
 COURSE = "course.toml"
 TOL = 1e-6
+SHEET = "course_sheet.toml"      # in a student's project (pack): the course's title and tasks, no answer
+FOLDER = "course"                # in the lecturer's project: the course folder the app makes and reads
+HANDIN = Path("build") / "handin"
+SEES = ("Your lecturer sees every test you run, hidden tests included: the package you hand in carries the whole "
+        "analysis log.")
 
 
 class CourseError(proj.ProjectError):
@@ -261,11 +278,12 @@ def gradebook(c: dict, results: list[dict]) -> str:
 def readme(c: dict) -> str:
     """The course README in Markdown: how to hand in and how grading works, then each task with its points."""
     title = c["course"]["title"]
-    L = [f"# {title}", "",
+    L = [f"# {title}", "", SEES, "",
          ("Each task is a conjecture to test in Anora, in your own copy of the course project. Write the statement "
           "and the sign you expect before you run it: a task that names a sign is met only if the first test you "
           "ran of that variable stated it."), "",
-         ("To hand in: `anora export SUBMISSION --zip`, and hand in the zip. It is graded by `anora course grade`: "
+         ("To hand in: Hand in, under Paper in the app (or `anora course handin`), builds the zip and checks it first; "
+          "hand in that zip. It is graded by `anora course grade`: "
           "every file must match the package's manifest and the analysis log's hash chain must be intact, and each "
           "test that answers a task is fitted again on the course data; a package that fails those checks is not "
           "graded. Every test you run stays in the log, hidden ones included; that is not penalised."), ""]
@@ -275,3 +293,171 @@ def readme(c: dict) -> str:
     if not c["task"]:
         L += ["No task yet (`anora course task`).", ""]
     return "\n".join(L)
+
+
+# ---- the course in the app: the students' sheet, a student's project, Hand in, a folder graded -------------------
+
+def sheet(c: dict) -> dict:
+    """The students' copy of a course: its title, SEES and each task's id, prompt and points; never the answer, its
+    tolerance or the test it was made from."""
+    return {"course": {"title": c["course"]["title"], "sees": SEES},
+            "task": [{"id": t["id"], "prompt": t["prompt"], "points": t.get("points", 1)} for t in c["task"]]}
+
+
+def student(project_dir) -> dict | None:
+    """The sheet of a student's project (its course_sheet.toml), or None for any other project."""
+    path = Path(project_dir) / SHEET
+    if not path.is_file():
+        return None
+    try:
+        s = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise CourseError(f"{path}: {e}") from None
+    s.setdefault("task", [])
+    s.setdefault("course", {}).setdefault("title", "")
+    return s
+
+
+def _redistributable(p) -> bool:
+    """Whether the project's boundary files may be passed on (anora.toml's [boundaries], from the source's licence)."""
+    return bool(p.redistributable)
+
+
+# What a pack leaves out of the course project, by path, and why (the students start with a log of their own).
+_LEFT_OUT = {
+    ".git": "the course project's git history",
+    "analyses": "the analysis log, its tests, plan and runs: the answers come from them",
+    "paper": "the paper written from the lecturer's tests",
+    "package": "a replication package of the lecturer's tests",
+    "README.md": "the project's README (the pack's README.md is the students' sheet)",
+    FOLDER: "the course folder, which holds the answers",
+    SHEET: "a students' sheet of an earlier pack",
+    "build/exports": "replication packages of the lecturer's tests",
+    "build/handin": "zips handed in",
+    "build/discarded": "discarded imports",
+    "build/log.lock": "a lock file",
+}
+
+
+def pack(course_dir, project_dir, out) -> dict:
+    """A student's project at out (a new or empty folder) made from the course project: every file but those in
+    _LEFT_OUT, then course_sheet.toml (sheet(c)) and README.md (the students' sheet). Where the boundary files may
+    not be passed on (GADM), build/ is left out too, frame and datasets with it: the students copy the datasets in
+    and run `anora rebuild`, which fetches the boundaries again. Returns {out, left_out: [{what, why}]}."""
+    c = load(course_dir)
+    p = proj.load(Path(project_dir))
+    dest = Path(out)
+    if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
+        raise CourseError(f"{dest} is not empty; a pack is written into a new or empty folder")
+    skip = dict(_LEFT_OUT)
+    if not _redistributable(p):
+        skip["build"] = ("the frame, its boundary files and the datasets: the boundaries' licence does not allow "
+                         "passing them on, so each student copies the datasets in and runs `anora rebuild`")
+    root, left = p.folder, []
+    for f in sorted(root.rglob("*")):
+        rel = f.relative_to(root).as_posix()
+        hit = next((k for k in skip if rel == k or rel.startswith(k + "/")), None)
+        if hit is not None:
+            if rel == hit and f.exists():
+                left.append({"what": hit + ("/" if f.is_dir() else ""), "why": skip[hit]})
+            continue
+        if f.is_file() and not f.is_symlink():
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, dest / rel)
+    dest.mkdir(parents=True, exist_ok=True)
+    proj.write_text(dest / SHEET, proj.toml_dumps(sheet(c)))
+    proj.write_text(dest / "README.md", readme(c))
+    return {"out": dest, "left_out": left}
+
+
+def _stamp() -> str:
+    from datetime import UTC, datetime
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+
+
+def hand_in(project_dir, name: str | None = None) -> dict:
+    """Hand in, in a student's project: the log's chain checked (anora.analysis.verify_log), the package and its zip
+    written under build/handin/<name>/ as `anora export` writes them, and the zip's own verify_package.py run in a
+    clean folder (anora.export.submit: the manifest, the chain, the Python scripts against the log). Any check that
+    fails refuses the hand-in with the reason (CourseError) and leaves no zip. Returns {ok, name, zip, checks}."""
+    from anora.analysis import verify_log
+    from anora.analysis.log import LOG
+    from anora.export import build_package
+    from anora.export import submit as sb
+    root = Path(project_dir)
+    if student(root) is None:
+        raise CourseError(f"{root} is not a student's project (no {SHEET}; `anora course pack` makes one), so there "
+                          "is nothing to hand in")
+    log = root / LOG
+    if not log.is_file():
+        raise CourseError("the analysis log holds no test yet: run the tasks first; nothing was handed in")
+    ok, said = verify_log.verify(log)
+    if not ok:
+        raise CourseError(f"the analysis log's hash chain does not verify ({said[0]}), so the zip was not handed in. "
+                          "A line was changed after Anora wrote it: restore analyses/log.jsonl from your last copy "
+                          "(docs/TROUBLESHOOTING.md)")
+    base = root / HANDIN
+    name = name or _stamp()
+    k = 1
+    while (base / name).exists() or (base / f"{name}.zip").exists():
+        k += 1
+        name = f"{_stamp()}-{k}"
+    out = base / name
+    try:
+        build_package(root, out, make_zip=True)
+    except BaseException:
+        shutil.rmtree(out, ignore_errors=True)
+        out.with_name(name + ".zip").unlink(missing_ok=True)
+        raise
+    zp = out.with_name(name + ".zip")
+    shutil.rmtree(out, ignore_errors=True)               # the zip is what is handed in
+    rows = sb.run_verify_package(zp)["rows"]
+    failed = [r for r in rows if r["result"] == "FAIL"]
+    if failed:
+        zp.unlink(missing_ok=True)
+        raise CourseError("the package does not verify, so it was not handed in: "
+                          + "; ".join(f"{r['check']}: {r['detail']}" for r in failed))
+    return {"ok": True, "name": name, "zip": zp, "checks": rows}
+
+
+# Why a package is not graded, by the check that failed, in the table's words.
+_WHY = {"files": "a file differs from its manifest: ", "chain": "the log's hash chain does not verify: ",
+        "open": "it could not be opened: "}
+
+
+def table(c: dict, results: list[dict]) -> dict:
+    """The gradebook as the app shows it: {columns, rows}, one row a submission: student (the file's name), verified
+    (yes or no), why not (each failed check), points, then each task's refit result against the answer."""
+    cols = ["student", "verified", "why not", "points", *[t["id"] for t in c["task"]]]
+    rows = []
+    for r in results:
+        name = r["submission"]
+        stem = name[:-4] if name.lower().endswith(".zip") else name
+        rows.append({"student": stem, "verified": "yes" if r["verified"] else "no",
+                     "why not": "; ".join(_WHY.get(f["check"], f"{f['check']}: ") + f["detail"] for f in r["failed"]),
+                     "points": f"{r['points']:g} of {r['max']:g}",
+                     **{t["task"]: f"{t['result']}: {t['detail']}" for t in r["tasks"]}})
+    return {"columns": cols, "rows": rows}
+
+
+def grade_folder(course_dir, folder, project_dir=None, ctx=None) -> dict:
+    """Every .zip (and package folder) in folder graded as `anora course grade` grades them, in name order, against
+    the course project: {results, shared, table, csv}. No submitted code is run."""
+    c = load(course_dir)
+    d = Path(folder)
+    if not d.is_dir():
+        raise CourseError(f"{d} is not a folder of submissions")
+    if ctx is None and project_dir is not None:
+        from anora.analysis.context import project_context_for
+        ctx = project_context_for(project_dir)
+    subs = sorted((x for x in d.iterdir() if x.suffix.lower() == ".zip" or (x.is_dir() and not x.name.startswith("."))),
+                  key=lambda x: x.name)
+    if not subs:
+        raise CourseError(f"{d} holds no .zip to grade")
+    results = []
+    for s in subs:
+        try:
+            results.append(grade(course_dir, s, ctx=ctx))
+        except proj.ProjectError as e:                   # one unreadable submission does not stop the rest
+            results.append(not_graded(c, s, str(e)))
+    return {"results": results, "shared": shared(results), "table": table(c, results), "csv": gradebook(c, results)}

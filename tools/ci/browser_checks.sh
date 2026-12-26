@@ -27,6 +27,8 @@
 # verify_initials.cjs runs on `anora demo`'s sample (written in place of the copy, offline) with a throwaway settings
 # folder whose user.json does not exist yet, as its header asks.
 # verify_software_gl.cjs runs on the bare copy and imports nothing: what it saves is a setting in the browser.
+# verify_course.cjs runs on a student's project in place of the copy: `anora demo`'s sample (offline), a course with
+# one task from sample-1 and `anora course pack` of it; it is given the project's folder, whose log it edits.
 #
 # Environment: VERIFY_FIXTURE (default web/scripts/fixtures/testland.json), ANORA and PYTHON (default .venv/bin/anora
 # and .venv/bin/python, which `uv sync --locked` makes), PORT and AUX_PORT (default 8850, above the ports `anora open`
@@ -37,7 +39,7 @@ set -u
 CHECKS="verify.cjs verify_a11y.cjs verify_hosts.cjs verify_workbench.cjs verify_explore.cjs verify_review.cjs
 verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify_maps.cjs
 verify_paper.cjs verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
-verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs verify_software_gl.cjs"
+verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs verify_software_gl.cjs verify_course.cjs"
 
 if [ $# -lt 2 ]; then
   sed -n '4,6p' "$0" >&2
@@ -137,6 +139,14 @@ for s in $SCRIPTS; do
       rm -rf "$copy"
       env=(ANORA_SETTINGS_DIR="$dir/settings")
       env "${env[@]}" "$ANORA" demo "$copy" > "$dir/demo.log" 2>&1 || echo "anora demo failed: see $dir/demo.log" >&2 ;;
+    verify_course.cjs)
+      rm -rf "$copy"
+      { "$ANORA" demo "$dir/sample" && "$ANORA" course new "$dir/course" --title "Week 3" &&
+        "$ANORA" course task "$dir/course" --from-test sample-1 --points 2 --project "$dir/sample" \
+          --prompt "Regress welfare on clinics per 10,000 people at the district level; state the sign first." &&
+        "$ANORA" course pack "$dir/course" "$copy" --project "$dir/sample"; } > "$dir/course.log" 2>&1 ||
+        echo "the student's project could not be made: see $dir/course.log" >&2
+      args+=("$copy") ;;
     verify_conjecture.cjs)
       mkdir -p "$dir/settings"
       env=(ANORA_SETTINGS_DIR="$dir/settings")

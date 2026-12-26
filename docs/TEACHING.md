@@ -3,6 +3,10 @@
 A course is a folder of tasks. Each task is a test the students run in their own copy of the
 course project. They hand in a replication package, and `anora course grade` grades it.
 
+Everything below can be done in the app as well as with `anora` (section 5). The students' sheet
+starts with one sentence, before any task: **your lecturer sees every test you run, hidden tests
+included**. The log you grade is the whole log, so the students are told so before they start.
+
 ## 1. Make the course project
 
 1. `anora new COURSE-PROJECT --country ISO3`, then add the datasets: `anora data add ...`.
@@ -26,10 +30,23 @@ and rebuilds the frame and every layer.
    - `--tol` is the relative tolerance (default 1e-6).
 4. `COURSE/README.md` is rewritten with every task. It is the students' sheet.
 
+### The students' project
+
+`anora course pack COURSE STUDENTS --project COURSE-PROJECT` writes a copy of the course project
+for the students into the new or empty folder STUDENTS: `course_sheet.toml` (the title and each
+task's prompt and points, never the answers) and `README.md` (the sheet). It leaves out your
+analysis log, plan, runs, paper, package and the course folder. Where the boundaries' licence does
+not allow passing them on (GADM), it leaves out `build/` too; each student then copies the dataset
+files in and runs `anora rebuild`. Give the students that folder, or commit it for them.
+
 ## 3. What the students do
 
 1. Run each task as a conjecture, writing the statement and the expected sign before running it.
-2. `anora export SUBMISSION --zip`.
+2. Hand in, under Paper in the app (or `anora course handin`). It builds the package and its zip
+   under `build/handin/`, then checks the zip first, in a clean folder, with the package's own
+   `verify_package.py`: every file against `MANIFEST.sha256`, the log's hash chain, and the Python
+   scripts against the log. A zip that does not verify is not handed in, and the reason is shown
+   (an edited log line names the line).
 3. Hand in the zip.
 
 Every test stays in their log, hidden ones included. That is not penalised.
@@ -75,6 +92,19 @@ a line printed by the command, name the submissions that share one.
 
 A submission that cannot be opened (not a zip, not a package, an unreadable log) gets a row with 0
 points and the reason. The other submissions are still graded.
+
+## 5. In the app
+
+The rail keeps its seven sections (docs/SPEC_NAVIGATION.md, section 9).
+
+- **In your project** (any project that is not a student's), Paper has a **Course** tab. It makes
+  the course folder (`course/` in the project), a task from any test of the log that ran, shows the
+  students' sheet, writes the students' project (as `anora course pack`), and grades a folder of
+  zips: a table with each student (the zip's name), verified or not and why, the points, and each
+  task's result against your answer, refitted on the project's data. Grades (.csv) downloads the
+  gradebook `anora course grade --out` writes.
+- **In a student's project** (it holds `course_sheet.toml`), Test has a **Tasks** tab (the sheet,
+  the sentence first) and Paper has **Hand in**. The Log says the same sentence beside Hide.
 
 ## Limits
 

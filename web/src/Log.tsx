@@ -8,6 +8,7 @@ import { api, logExportUrl, pollJob, type AdjustMethod, type Adjusted, type Anal
 import { capitalise, count, plural } from "./format";
 import { Failure } from "./Panels";
 import { Markdown } from "./Paper";
+import { CourseSees, useSeesTitle } from "./Course";
 import { fn, fp, signVerdict } from "./ResultCard";
 import { toast } from "./Toasts";
 
@@ -31,6 +32,7 @@ export default function Log(props: {
   review?: number;
 }) {
   const { log } = props;
+  const sees = useSeesTitle();
   const [showHidden, setShowHidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(null);
@@ -140,6 +142,7 @@ export default function Log(props: {
         <label className="choice cj-show-hidden"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> Show
           hidden tests</label>
       )}
+      <CourseSees />
       {!rows.length ? <p className="note">{log.n ? "Every test is hidden." : "No test has been run in this project yet."}</p> : (
         <div className="cj-table-wrap" tabIndex={0} role="region" aria-label="The analysis log">
           <table className="cj-table cj-log-table">
@@ -174,7 +177,7 @@ export default function Log(props: {
               const actions = (rowSpan?: number) => (
                 <td className="cj-log-actions" rowSpan={rowSpan}>
                   <button type="button" className="link" onClick={() => props.onOpen(e.id)}>Open<span className="visually-hidden"> test #{e.id}</span></button>
-                  <button type="button" className="link" onClick={() => void toggle(e.id, !e.cleared)}>
+                  <button type="button" className="link" title={sees} onClick={() => void toggle(e.id, !e.cleared)}>
                     {e.cleared ? "Show" : "Hide"}<span className="visually-hidden"> test #{e.id}</span></button>
                 </td>
               );

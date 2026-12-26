@@ -275,6 +275,13 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `docs/TROUBLESHOOTING.md`, the page for each case (torn, edited, conflict markers, merge refusals, the bundle's);
   `tests/unit/test_log_repair.py`. Open: the Study home's backup line waits for the Study home (no such view yet);
   the backup advice is on the troubleshooting page only.
+- The course in the rail (PLAN_1_0 0.4 COURSE-RAIL, decision 1): `src/anora/course.py` (`SEES`, the sentence the
+  sheet starts with; `sheet`, `student`, `pack`: a student's project with `course_sheet.toml`; `hand_in`: the zip under
+  `build/handin/`, verified first; `grade_folder` and `table`), `anora course pack` and `anora course handin`, the routes
+  in `src/anora/server/course_routes.py`, `web/src/Course.tsx` and `courseApi.ts` (Tasks under Test and Hand in under
+  Paper in a student's project, Course under Paper in any other; the sentence beside Hide in `Log.tsx`);
+  SPEC_NAVIGATION section 9. Checked by `tests/unit/test_course_rail.py`, `tests/unit/test_course_grade30.py` (30 zips
+  made from the sample, graded by refitting) and `web/scripts/verify_course.cjs`.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

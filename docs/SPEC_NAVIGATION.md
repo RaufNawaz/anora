@@ -178,3 +178,20 @@ pre-launcher address redirects to the one project it names. Not built: the front
 Checked by `web/scripts/verify.cjs` (the line's height and parts, and at 1024 and 760 px that no control's words are
 cut; the snap; the reader and where its focus goes) and `verify_a11y.cjs` (on a phone, the bar's views, Review with its
 sheet open, and one view that opens on a larger screen).
+
+## 9. The course in the rail (PLAN_1_0 0.4 COURSE; decision 1, Rauf, 26 December 2026)
+
+Rauf ruled decision 1 ("widen in stages: a lab and a course in the beta"), and the vision's Move 7 puts the course
+inside this rail: its seven sections always on screen and in their order, no course layout. The course adds tabs to two
+sections, never a section:
+
+- In a student's project (one `anora course pack` made: it holds `course_sheet.toml`), Test gains **Tasks** after
+  Analysis log (the course's sheet, its first sentence that the lecturer sees every try, hidden tests included), and
+  Paper gains **Hand in** (the zip, verified first). The Log shows the same sentence beside Hide.
+- Call: in every other project, the lecturer's **Course** is a tab of Paper, after Referee rounds: tasks from logged
+  tests, the students' sheet, the students' project and Grade. The course is written for others from the logged tests,
+  as the paper is, so it sits with the paper. A project shows the student's tabs or the lecturer's, never both.
+
+The tabs are addresses like every tab (`view=tasks`, `view=handin`, `view=course`); in a project they do not belong to,
+the view says so in one sentence. On a phone they open on a larger screen, as every editing view does (section 8).
+Checked by `web/scripts/verify_course.cjs`.

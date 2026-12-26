@@ -23,9 +23,10 @@ import type { ResidualMap } from "./ResultExtras";
 import type { KindsMap } from "./Crosswalk";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";
+import { CourseTasks, CourseView, HandIn } from "./Course";
 import "./conjecture.css";
 
-export type View = "explore" | "test" | "result" | "curve" | "log" | "paper" | "plan" | "rounds";
+export type View = "explore" | "test" | "result" | "curve" | "log" | "paper" | "plan" | "rounds" | "tasks" | "handin" | "course";
 
 /** What the command palette or an address asks of the sheet: a view, and an action there; `n` makes each new. */
 export interface CjStart { view: View; action?: "every" | "residual" | "rerun" | "review"; check?: string; n: number }
@@ -72,7 +73,8 @@ function specOf(s: Spec): Spec {
 }
 
 /** Each view's tab, where its section has more than one. */
-const TAB_TEXT: Partial<Record<View, string>> = { test: "New test", result: "Result", curve: "Curve", log: "Log", paper: "Paper outputs", rounds: "Referee rounds" };
+const TAB_TEXT: Partial<Record<View, string>> = { test: "New test", result: "Result", curve: "Curve", log: "Log", paper: "Paper outputs", rounds: "Referee rounds",
+  tasks: "Tasks", handin: "Hand in", course: "Course" };
 
 /** The conjectures sheet, shared by four of the rail's sections (Explore, Plan, Test, Paper): their views over GET
  * /api/variables, /api/analyses and /api/tools, read once. Which section and view are shown is App's; each section's
@@ -174,6 +176,7 @@ export function ConjectureSheet(props: {
   }, [entry?.id, !entry?.error, vars]);
   const title = view === "explore" ? "Explore the data" : view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : view === "curve" ? "Specification curve"
     : view === "paper" ? "Paper outputs" : view === "plan" ? "Pre-registration" : view === "rounds" ? "Referee rounds"
+    : view === "tasks" ? "Course tasks" : view === "handin" ? "Hand in" : view === "course" ? "Course"
     : entry ? `Test #${entry.id}` : "Result";
   const kicker = log ? `The analysis log: ${plural(log.n, "test")}` : "The analysis log";
 
@@ -234,6 +237,9 @@ export function ConjectureSheet(props: {
       {v === "rounds" && (logError
         ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
         : !log ? <Skeleton rows={4} /> : <RoundsView log={log} announce={props.announce} />)}
+      {v === "tasks" && <CourseTasks />}
+      {v === "handin" && <HandIn announce={props.announce} />}
+      {v === "course" && (log ? <CourseView log={log} announce={props.announce} /> : <Skeleton rows={4} />)}
     </div>
   );
 
