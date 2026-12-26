@@ -2,8 +2,7 @@
 
     GET /api/review?git=REF | ?since=HASH   what was added to the analysis log and the match verdicts since a git
                                             commit (ORIG_HEAD after a pull) or a line of the log: {md, diverged,
-                                            chain_ok, added, verdicts, moved (adjusted p the new lines moved), langs (the
-                                            reader's code languages, R first when R-using: review.code_langs)}. 422 when the point cannot be read (not a
+                                            chain_ok, added, verdicts, moved (adjusted p the new lines moved)}. 422 when the point cannot be read (not a
                                             git repository, an unknown commit, a hash not in the log).
 """
 from __future__ import annotations
@@ -28,4 +27,4 @@ def add_review_routes(app: FastAPI, project_dir) -> None:
             raise HTTPException(422, detail=str(e)) from None
         return JSONResponse(jsonable_encoder({"md": rv.to_md(r), "diverged": r["diverged"], "chain_ok": r["chain"][0],
                                               "added": len(r["added"]), "verdicts": len(r["verdicts"]),
-                                              "moved": len(r["bh"]["moved"]), "langs": r["langs"]}))
+                                              "moved": len(r["bh"]["moved"])}))

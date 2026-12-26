@@ -36,6 +36,7 @@ NOT_GIT = ("This project is not in a git repository, so there is no commit to re
 BACKUP = "Back up this folder, build/sources/ included: git holds the recipes, not the data."
 NOT_VERSIONED = ("This folder is not under version control: back it up whole with your usual backup; "
                  "docs/TROUBLESHOOTING.md says how, and what to do if the analysis log's chain breaks.")
+NO_GIT = "Anora could not run git, so it cannot say whether this folder is under version control."
 
 
 class AnchorError(proj.ProjectError):
@@ -143,10 +144,15 @@ def _first(r: subprocess.CompletedProcess) -> str:
 
 def backup(root) -> dict:
     """The Study home's backup line: {git, committed (git's ISO commit time of the last commit touching the folder, or
-    None), commit (its short hash), changed (files changed or not committed since; None outside git), text}. Read from
-    git only; nothing is written."""
+    None), commit (its short hash), changed (files changed or not committed since; None outside git), text}; git is
+    None when git could not run (not installed, not finishing), since then nothing says whether the folder is under
+    version control. Read from git only; nothing is written."""
     root = Path(root)
-    if not in_git(root):
+    try:
+        inside = _git(root, "rev-parse", "--is-inside-work-tree").stdout.strip() == "true"
+    except (OSError, subprocess.SubprocessError):
+        return {"git": None, "committed": None, "commit": None, "changed": None, "text": f"{BACKUP} {NO_GIT}"}
+    if not inside:
         return {"git": False, "committed": None, "commit": None, "changed": None, "text": f"{BACKUP} {NOT_VERSIONED}"}
     try:
         last = _git(root, "log", "-1", "--format=%cI%x09%h", "--", ".").stdout.strip()

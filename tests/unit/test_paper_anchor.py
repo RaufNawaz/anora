@@ -245,6 +245,24 @@ def test_the_study_homes_backup_line(project, tmp_path):
         assert cl.get("/api/backup").json() == anchor.backup(kept)
 
 
+def test_the_backup_line_when_git_cannot_run(project, tmp_path, monkeypatch):
+    """Without git on PATH (or git not finishing) Anora cannot tell whether the folder is under version control, so the
+    backup line says that, git None, rather than "not under version control" (nothing invented)."""
+    kept = fresh(project, tmp_path / "git")
+
+    def no_git(*a, **k):
+        raise FileNotFoundError("git")
+    monkeypatch.setattr(anchor.subprocess, "run", no_git)
+    b = anchor.backup(kept)
+    assert (b["git"], b["committed"], b["commit"], b["changed"]) == (None, None, None, None)
+    assert b["text"] == f"{anchor.BACKUP} {anchor.NO_GIT}" and anchor.NOT_VERSIONED not in b["text"]
+
+    def slow(*a, **k):
+        raise subprocess.TimeoutExpired("git", 60)
+    monkeypatch.setattr(anchor.subprocess, "run", slow)
+    assert anchor.backup(kept)["git"] is None
+
+
 def test_citation_cff_cites_anora():
     text = (Path(__file__).resolve().parents[2] / "CITATION.cff").read_text(encoding="utf-8")
     assert text.startswith("cff-version: 1.2.0\n")

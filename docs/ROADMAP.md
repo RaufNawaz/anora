@@ -267,8 +267,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - Review after a pull (PLAN_1_0 REVIEW-AFTER-PULL): `after_pull` and `moved_p` in `src/anora/analysis/review.py`
   (per person, new and hidden tests, each adjusted p moved; a merged log compared by line hash). R first for an
   R-using co-author: `code_langs` there (nothing records a language, so the reader's own reruns and code runs in the
-  log decide), each moved test's rerun named in that order, `GET /api/user`'s `langs` ordering `ResultCard.tsx`'s
-  code tabs and runs (`test_review.py`, `verify_conjecture.cjs`).
+  log decide), `GET /api/user`'s `langs` ordering `ResultCard.tsx`'s code tabs and runs (`test_review.py`,
+  `verify_conjecture.cjs`).
 - The data bundle (PLAN_1_0 BUNDLE, decision 19): `src/anora/bundle.py` (`make`: the dataset files sources.tsv
   records under build/sources/datasets/ in a zip with `anora-bundle.json`, written outside the repository; `add`: each
   file checked against the receiving project's sources.tsv SHA-256, all or nothing; `_boundary`: the project's

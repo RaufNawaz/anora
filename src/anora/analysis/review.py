@@ -20,8 +20,8 @@ R first for an R-using co-author (PLAN_1_0 0.4; docs/VISION_1_0.md "An R-using c
 views"): nothing records a person's language (user.json holds only their initials), so the log's own record decides
 it: the reader (the author slug `by` records on this computer) is R-using when more of their own reruns ("rerun"
 events, F10) and code runs ("code-run") are in R than in either other language. code_langs gives the order: R, Stata,
-Python for them, Stata, R, Python (the code views' own) for anyone else; each moved test's rerun is named in it, and
-GET /api/user gives it to the code views.
+Python for them, Stata, R, Python (the code views' own) for anyone else; GET /api/user gives it to the code views.
+The review names no rerun: an adjusted p moves with its BH family, and `anora run` compares the test's own estimates.
 """
 from __future__ import annotations
 
@@ -35,11 +35,9 @@ from pathlib import Path
 from anora import project as proj
 from anora.analysis.log import LOG, _decode, _is_v2, aliases, read_lines
 from anora.analysis.verify_log import verify as verify_chain
-from anora.author import author
 from anora.stats.run import _truthy, bh, head_p, hyp_key
 
 LANGS = ("stata", "r", "python")              # the code views' order (web/src/ResultCard.tsx)
-LANG_NAME = {"stata": "Stata", "r": "R", "python": "Python"}
 
 
 def code_langs(raw: list[dict], who: str) -> list[str]:
@@ -158,9 +156,8 @@ def review(project_dir, *, ref: str | None = None, since: str | None = None) -> 
     ok, msg = verify_chain(path) if path.is_file() else (True, ["no analysis log"])
     authors = sorted({o.get("by") or "not recorded" for o in added}
                      | {(v["now"] or v["was"] or {}).get("by") or "not recorded" for v in verdicts})
-    langs = code_langs([json.loads(x) for x in new], author(root))
     return {"since": f"git {ref}" if ref else f"log line {since}", "chain": (ok, msg), "diverged": diverged,
-            "old_lines": len(old), "added": added, "verdicts": verdicts, "authors": authors, "langs": langs,
+            "old_lines": len(old), "added": added, "verdicts": verdicts, "authors": authors,
             **after_pull([json.loads(x) for x in old], [json.loads(x) for x in new], added, verdicts)}
 
 
@@ -295,11 +292,6 @@ def to_md(r: dict) -> str:
 def _after_pull_md(r: dict) -> list[str]:
     """The sheet's after-a-pull part: by person, the new and hidden tests, the adjusted p the new lines moved."""
     L = []
-    langs = r.get("langs") or list(LANGS)
-
-    def rerun(i) -> str:
-        """How to rerun test i, in the reader's first language and then the others."""
-        return f"; rerun it: `anora run {i} --lang {langs[0]}` ({LANG_NAME[langs[0]]}), or {', '.join(langs[1:])}"
     if r.get("people") and r["diverged"] is None:
         L += ["## By person", "", "| person | new tests | hid | showed | match verdicts | other lines |",
               "|---|---|---|---|---|---|"]
@@ -325,7 +317,7 @@ def _after_pull_md(r: dict) -> list[str]:
                 L.append(f"- {m['id']} ({m['term']}): {m['before']:.3g} before, no longer in the family")
                 continue
             x, y = _p_pair(m["before"], m["after"])
-            L.append(f"- {m['id']} ({m['term']}): {x} before, {y} after{rerun(m['id'])}")
+            L.append(f"- {m['id']} ({m['term']}): {x} before, {y} after")
         if not b["moved"]:
             L.append("No adjusted p of an earlier test moved.")
         L.append("")
