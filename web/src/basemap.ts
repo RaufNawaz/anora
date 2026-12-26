@@ -23,6 +23,7 @@
 import type { LayerSpecification, Map as MlMap, SourceSpecification, StyleSpecification } from "maplibre-gl";
 import type { Theme } from "./theme";
 import { shown } from "./settingsStore";
+import { countRequest, pagePermitsOpenFreeMap } from "./ledger";
 
 /** Where the basemap comes from: bundled with Anora (the default), OpenFreeMap (an opt-in), or none (the plain map). */
 export type BasemapSource = "bundled" | "openfreemap" | "none";
@@ -61,10 +62,16 @@ export function loadBasemap(theme: Theme): Promise<StyleSpecification | null> {
   const asked = styleRequests[theme];
   if (asked) return asked;
   const req = (async () => {
+    // Until the page knows its Content-Security-Policy allows the host, nothing is asked; when it does not, a failure,
+    // as if it could not be reached, without asking (ledger.ts reloads the page once the server permits it).
+    if (!(await pagePermitsOpenFreeMap())) {
+      styleCache[theme] = "failed";
+      return null;
+    }
     const ctl = new AbortController();
     const timer = window.setTimeout(() => ctl.abort(), STYLE_TIMEOUT_MS);
     try {
-      const r = await fetch(BASEMAP_URLS[theme], { signal: ctl.signal });
+      const r = await fetch(countRequest(BASEMAP_URLS[theme]).url, { signal: ctl.signal });
       if (!r.ok) throw new Error(String(r.status));
       const style = (await r.json()) as StyleSpecification;
       styleCache[theme] = style;

@@ -12,7 +12,8 @@ comes back (said in "error"); a unit the script dropped gets no value. Each new 
 counts, or refused with why; the columns the generated code makes for itself (y, x1.., c1.., touse, g_<group>) are
 not listed. Every run appends a "code-run" event to analyses/log.jsonl: the file, its SHA-256, the language, whether
 it finished, the test it is the conjecture file of, `via` (who asked: "rebuild", an AI) and the run's id. Runs of
-edited code are outside Benjamini-Hochberg; the "what was tried" appendix counts them.
+edited code are outside Benjamini-Hochberg; the "what was tried" appendix counts them. A run in Stata or R is a "may"
+line of the network ledger (anora.ledger), naming no file: either may use the network on its own.
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ import time
 import uuid
 from pathlib import Path, PurePosixPath
 
+from anora import ledger
 from anora import project as proj
 from anora.workbench import EXT, WorkbenchError, files, need_language
 from anora.workbench import table as tb
@@ -94,6 +96,7 @@ def _execute(root: Path, lang: str, rel: str, script: str) -> str:
         if exe is None:
             raise RunError("Stata not found: looked for " + ", ".join(stata_places()))
         copy.write_bytes(f'cd "{root.as_posix()}"\n{script}'.encode())
+        ledger.record("may", "Stata: a script run from the Code view")      # the network ledger, naming no file
         try:
             log = run_stata(copy, TIMEOUT, exe, _child_env()).read_text(encoding="utf-8", errors="replace")
         except (TimeoutError, RuntimeError) as e:
@@ -106,6 +109,8 @@ def _execute(root: Path, lang: str, rel: str, script: str) -> str:
     if exe is None:
         raise RunError("Rscript not found: looked for " + ", ".join(rscript_places()))
     copy.write_bytes(script.encode())
+    if lang == "r":
+        ledger.record("may", "R: a script run from the Code view")
     return _run([str(exe), str(copy)], root, TIMEOUT, "python" if lang == "python" else "R")
 
 

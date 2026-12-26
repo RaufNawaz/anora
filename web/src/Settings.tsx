@@ -12,6 +12,7 @@ import {
 import { plural } from "./format";
 import { api, type User } from "./api";
 import { InitialsField } from "./Initials";
+import { NetworkGroup } from "./Network";
 import "./settings.css";
 
 /** The CSS box: Monaco, loaded with the Code view's module the first time this section opens. */
@@ -188,9 +189,11 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
         <Choice k="basemapSource" s={s} />
         <p className="note">Natural Earth's land, lakes and ice come with Anora, so drawing them asks no other computer.
           OpenFreeMap adds place names and finer coasts from tiles.openfreemap.org: tile requests show the area on screen
-          to the tile host. If it cannot be reached, the map keeps the basemap inside Anora and says so under the map. None
+          to the tile host. Choosing it reloads the page once, so the page's security policy lets it reach that host. If it cannot be reached, the map keeps the basemap inside Anora and says so under the map. None
           draws a faint graticule and the coast, with "Basemap: none" under the map.</p>
       </section>
+
+      <NetworkGroup />
 
       <section className="settings-group" aria-labelledby="settings-css-title">
         <h3 id="settings-css-title">Your CSS</h3>

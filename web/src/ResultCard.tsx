@@ -11,6 +11,7 @@ import type { KindsMap } from "./Crosswalk";
 import { Failure } from "./Panels";
 import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, GammaPart, PpmlPart, WeightedPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, MixedPart, BoxCoxPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, DfbetaPart, SplinePart, PredictivePart, ComparePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
 import { toast } from "./Toasts";
+import { ledgerApi } from "./ledger";
 
 const LANGS: { lang: Lang; name: string }[] = [
   { lang: "stata", name: "Stata" },
@@ -494,6 +495,9 @@ function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => v
   const { e, tools } = props;
   const [jobs, setJobs] = useState<Partial<Record<Lang, Job>>>({});
   const [errors, setErrors] = useState<Partial<Record<Lang, string>>>({});
+  // R's missing packages as asked again after an install (null: as /api/tools said), and the install's own state.
+  const [rMissing, setRMissing] = useState<string[] | null>(null);
+  const [install, setInstall] = useState<"ask" | "running" | null>(null);
   const alive = useRef(true);
   useEffect(() => () => {
     alive.current = false;
@@ -503,13 +507,29 @@ function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => v
     if (!tools) return null;
     if (lang === "stata" && !tools.stata.found) return `Stata not found: Anora looked for ${tools.stata.looked.join(", ")}.`;
     if (lang === "r" && !tools.r.found) return `Rscript not found: Anora looked for ${tools.r.looked.join(", ")}.`;
-    if (lang === "r" && tools.r.missing?.length) {   // as runlocal.r_refusal says it (PLAN_1_0 A13)
-      const m = tools.r.missing, q = m.map((p) => JSON.stringify(p));
+    if (lang === "r" && (rMissing ?? tools.r.missing)?.length) {   // as runlocal.r_refusal says it (PLAN_1_0 A13)
+      const m = (rMissing ?? tools.r.missing)!, q = m.map((p) => JSON.stringify(p));
       return `R is missing ${m.join(", ")}. Anora installs nothing. To install ${m.length > 1 ? "them" : "it"} yourself, run in R: install.packages(${m.length > 1 ? `c(${q.join(", ")})` : q[0]})`;
     }
     if (lang === "python" && tools.python.missing.length) return `Python module(s) missing: ${tools.python.missing.join(", ")} (for ${tools.python.path}).`;
     return null;
   };
+
+  /** After a yes: R installs the missing packages (only sandwich and lmtest), a line of the network ledger. */
+  async function installR() {
+    const m = rMissing ?? tools?.r.missing ?? [];
+    setInstall("running");
+    props.announce(`Installing ${m.join(", ")} in R.`);
+    try {
+      const got = await ledgerApi.installR(m);
+      setRMissing(got.missing);
+      props.announce(got.missing.length ? `R still lacks ${got.missing.join(", ")}.` : `R has ${m.join(", ")} now.`);
+      if (got.missing.length) setErrors((x) => ({ ...x, r: `R did not install ${got.missing.join(", ")}:\n${got.log_tail}` }));
+    } catch (err) {
+      setErrors((x) => ({ ...x, r: (err as Error).message }));
+    }
+    setInstall(null);
+  }
 
   async function run(lang: Lang, name: string) {
     setErrors((x) => ({ ...x, [lang]: undefined }));
@@ -550,6 +570,19 @@ function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => v
             </div>
             {busy && <div className="progress" aria-hidden="true" />}
             {why && <p className="note">{why}</p>}
+            {lang === "r" && why && (rMissing ?? tools?.r.missing)?.length ? (install === "ask" ? (
+              <div className="cj-ask" role="alert">
+                <p>R will download {(rMissing ?? tools!.r.missing)!.join(" and ")} from its package repository (CRAN, unless
+                  R is set to another) and install them for your user. The install is listed in Settings, Network.</p>
+                <div className="cj-actions">
+                  <button type="button" className="btn btn-small btn-primary" onClick={() => void installR()}>Yes, install them</button>
+                  <button type="button" className="btn btn-small" onClick={() => setInstall(null)}>No</button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className="btn btn-small" disabled={install === "running"} onClick={() => setInstall("ask")}>
+                {install === "running" ? "Installing in R…" : `Install ${(rMissing ?? tools!.r.missing)!.join(", ")} in R…`}</button>
+            )) : null}
             {errors[lang] && <Failure text={capitalise(errors[lang]!)} />}
             {res && !busy && <RunTable r={res} name={name} />}
           </div>

@@ -28,7 +28,7 @@ from pathlib import Path
 import geopandas as gpd
 import pyogrio
 
-from anora import fetch
+from anora import fetch, ledger
 from anora.frame.model import BoundaryLevel, BoundarySet, ProviderUnavailable
 from anora.frame.providers import (
     BoundaryValidationError,
@@ -177,7 +177,8 @@ class GadmProvider:
                         lname = level_name_from_types(types, n)[0]
                     levels.append({"level": n, "name": lname, "n_units": int(count)})
                 return {**base, "available": True, "levels": levels, "note": f"read from {path}"}
-        status, size = fetch.head(self.url(iso3))
+        with ledger.because("boundaries from GADM: is the country's file there"):
+            status, size = fetch.head(self.url(iso3))
         if status == 200:
             sz = f" ({size:,} bytes)" if size is not None else ""
             return {**base, "available": True, "levels": [],
@@ -194,7 +195,8 @@ class GadmProvider:
             raise ProviderUnavailable(f"{country!r} is not an ISO 3166-1 alpha-3 code")
         url = self.url(iso3)
         try:
-            dl = fetch.download(url, self.path_in(cache_dir, iso3))
+            with ledger.because("boundaries from GADM: the country's file"):
+                dl = fetch.download(url, self.path_in(cache_dir, iso3))
         except fetch.FetchError as e:
             if e.status == 404:
                 raise ProviderUnavailable(f"GADM has no file for {iso3}: {url} answered HTTP 404") from e

@@ -90,7 +90,8 @@ export function shown(): Settings {
   return safe ? { ...DEFAULTS, theme: themeTouched ? saved.theme : "system" } : saved;
 }
 
-const subscribe = (l: () => void) => {
+/** Call l after each change of the settings (a module's subscription; components use useSettings). */
+export const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => {
     listeners.delete(l);

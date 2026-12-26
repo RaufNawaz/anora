@@ -89,6 +89,13 @@
 
 .settings-group { margin-bottom: 20px; }
 .settings-group h3 { margin: 0 0 8px; font-size: var(--fs-md); font-weight: 650; }
+/* The Network group's ledger (Network.tsx): a table that scrolls sideways inside the group, never the sheet. */
+.settings-ledger-facts { margin: 0 0 8px; padding-left: 18px; font-size: var(--fs-sm); }
+.settings-ledger-wrap { overflow: auto; max-height: 320px; margin: 6px 0; border: 1px solid var(--border); border-radius: var(--radius); }
+.settings-ledger { border-collapse: collapse; font-size: var(--fs-xs); width: 100%; }
+.settings-ledger th, .settings-ledger td { padding: 4px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+.settings-ledger th { position: sticky; top: 0; background: var(--surface-sunk); font-weight: 550; color: var(--text-muted); }
+.settings-ledger td:first-child { white-space: nowrap; font-family: var(--font-mono); }
 /* A row: the name, then the control beside it, or under it where the panel is narrow. */
 .settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; }
 .settings-name { flex: 0 0 7.5em; font-size: var(--fs-sm); color: var(--text-muted); }

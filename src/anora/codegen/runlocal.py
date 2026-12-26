@@ -9,6 +9,12 @@ compare(entry, got) checks every named term (constant, x1.., c1..; not the fixed
 against the entry's b and seR (seC for classical SEs) to relative REL, and N exactly.
 
 A failed run raises RunError carrying the end of the program's output.
+
+Stata and R may use the network on their own (an ado or package update, a profile's code), which Anora cannot see,
+so each run of either is a "may" line of the network ledger (anora.ledger), naming no test. R's sandwich and lmtest,
+when missing, are never installed by a run: the run refuses (r_refusal), the app asks, and only after a yes does
+r_install run install.packages for those two, from the repository R is set to (CRAN's cloud mirror when it is set
+to none), written to the ledger as an "install" line.
 """
 from __future__ import annotations
 
@@ -20,6 +26,7 @@ import time
 from functools import cache
 from pathlib import Path
 
+from anora import ledger
 from anora.codegen.python import python_code
 from anora.codegen.r import r_code
 from anora.codegen.stata import stata_code
@@ -30,6 +37,8 @@ from anora.stats.context import Context
 REL = 1e-6  # relative tolerance: other packages' optimisers and summation orders differ in late digits
 TIMEOUT = 300.0  # seconds per run
 TAIL_LINES = 40  # output lines kept for a RunError or log_tail
+R_INSTALLABLE = ("sandwich", "lmtest")  # the only packages r_install installs: those r_code loads
+INSTALL_TIMEOUT = 900.0  # seconds: two small packages, compiled from source on Linux
 
 # Lines the appended Stata and R tails print: "ANORA_TERM <name> <b> <se>" and "ANORA_N <n>".
 TERM = re.compile(r"^ANORA_TERM\s+(\S+)\s+(\S+)\s+(\S+)\s*$")
@@ -220,6 +229,56 @@ def r_refusal(missing) -> str:
             f"install.packages({call})")
 
 
+# install.packages from the repository R is set to, or CRAN's cloud mirror when it is set to none ("@CRAN@"), into the
+# first library R can write to (the user's own, made if missing, when the first is the system's); it prints the
+# repositories first, "ANORA_REPOS <url> ...", so the ledger can name their hosts.
+R_INSTALL = """pk <- c({pk})
+r <- getOption("repos")
+if (is.null(r) || length(r) == 0 || any(r == "@CRAN@")) r <- c(CRAN = "https://cloud.r-project.org")
+cat("ANORA_REPOS", r, "\\n")
+lib <- .libPaths()[1]
+if (file.access(lib, 2) != 0) {{
+  lib <- Sys.getenv("R_LIBS_USER")
+  dir.create(lib, recursive = TRUE, showWarnings = FALSE)
+}}
+install.packages(pk, lib = lib, repos = r)
+"""
+
+
+def r_install(rscript: str, packages, timeout: float = INSTALL_TIMEOUT) -> dict:
+    """Install R packages the person said yes to, only those of R_INSTALLABLE (ValueError otherwise), and ask R again
+    which are missing: {"installed": [...], "missing": [...], "log_tail"}. An "install" line in the ledger for each
+    repository host, also when R runs out of time (subprocess.TimeoutExpired, raised after the lines are written): R
+    has asked the repository by then."""
+    names = list(dict.fromkeys(packages))
+    bad = [p for p in names if p not in R_INSTALLABLE]
+    if not names or bad:
+        raise ValueError(f"Anora installs only {', '.join(R_INSTALLABLE)} (what the generated R loads); "
+                         f"asked for {', '.join(map(str, bad or names)) or 'none'}")
+    expr = R_INSTALL.format(pk=", ".join(json.dumps(p) for p in names))
+    try:
+        proc = subprocess.run([rscript, "-e", expr], capture_output=True, timeout=timeout, encoding="utf-8",
+                              errors="replace", check=False)
+    except subprocess.TimeoutExpired as e:
+        text = "".join(x.decode("utf-8", "replace") if isinstance(x, bytes) else x or "" for x in (e.stdout, e.stderr))
+        _install_lines(names, text)
+        r_missing.cache_clear()
+        raise
+    out = proc.stdout + proc.stderr
+    _install_lines(names, out)
+    r_missing.cache_clear()
+    missing = list(r_missing(rscript, tuple(names)))
+    return {"installed": [p for p in names if p not in missing], "missing": missing, "log_tail": _tail(out)}
+
+
+def _install_lines(names: list[str], out: str) -> None:
+    """The ledger's "install" line for each repository host R printed (ANORA_REPOS), else CRAN's cloud mirror."""
+    repos = [w for line in out.splitlines() if line.startswith("ANORA_REPOS") for w in line.split()[1:]]
+    hosts = list(dict.fromkeys(h for h in (ledger.host_of(u) for u in repos) if ledger.is_host(h)))
+    for h in hosts or ["cloud.r-project.org"]:
+        ledger.record("install", f"R: install.packages for {', '.join(names)}, after a yes", host=h)
+
+
 @cache  # one Rscript start per R per process
 def r_version(rscript: str) -> str | None:
     """R's version as `Rscript --version` prints it ("Rscript (R) version 4.4.1 (2024-06-14)"), or None."""
@@ -289,6 +348,7 @@ def run_stata(entry: dict, ctx: Context, workdir, timeout: float = TIMEOUT, stat
     if exe is None:
         raise RunError("Stata not found: looked for " + ", ".join(stata_places()))
     do = _write(Path(workdir) / "replicate.do", stata_code(ctx, entry) + "\n" + stata_tail(entry))
+    ledger.record("may", "Stata: a rerun of a logged test")
     t0 = time.perf_counter()
     try:
         log = _stata_batch(do, timeout, exe)
@@ -310,6 +370,7 @@ def run_r(entry: dict, ctx: Context, workdir, timeout: float = TIMEOUT, rscript:
     if missing:
         raise RunError(r_refusal(missing))
     script = _write(Path(workdir) / "replicate.R", code + "\n" + R_TAIL)
+    ledger.record("may", "R: a rerun of a logged test")
     t0 = time.perf_counter()
     out = _run([str(exe), script.name], script.parent, timeout, "R")
     n, got = parse_r(out)

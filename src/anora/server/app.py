@@ -80,6 +80,9 @@ never grants); the body must state its length and be at most 200 MB. Browsers al
 with such requests, so an absent Origin is a program on this machine (curl, the tests), which could
 write to the project folder anyway.
 
+Every response carries a Content-Security-Policy that follows the basemap's opt-in, and the network ledger has its
+routes (/api/ledger, /api/network, /api/tools/r/install): anora.server.ledger_routes.
+
 Every cached value has its own lock, so a slow computation (the checks take over a minute on
 India) never holds up another request (a level's geometry, the grid).
 
@@ -139,6 +142,7 @@ from anora.server.explore_routes import add_explore_routes
 from anora.server.export_routes import add_export_routes
 from anora.server.formula_routes import add_formula_routes
 from anora.server.ingest_routes import add_ingest_routes, project_or_404
+from anora.server.ledger_routes import ContentSecurityPolicy, add_ledger_routes
 from anora.server.paper_routes import add_paper_routes
 from anora.server.plan_routes import add_plan_routes, spec_keys
 from anora.server.port import bind_port
@@ -413,6 +417,7 @@ class HostGuard:
 MAX_BODY_BYTES = 200 * 1024 * 1024
 READ_METHODS = ("GET", "HEAD")
 READ_POSTS = ("/api/conjectures/check", "/api/formula/check", "/api/formula/preview")   # compute, write nothing
+SETTINGS_WRITES = ("/api/ledger", "/api/network")   # write the settings folder, never the project (ledger_routes)
 
 
 class WriteGuard:
@@ -437,7 +442,7 @@ class WriteGuard:
         if h.get("x-anora") != "1":
             return 403, "refused: a change needs the header X-Anora: 1"
         length = h.get("content-length")
-        if self.read_only and scope.get("path") not in READ_POSTS:
+        if self.read_only and scope.get("path") not in READ_POSTS + SETTINGS_WRITES:
             return 409, self.read_only
         if length is None:       # chunked bodies are refused (no size to check); no body at all is fine
             return (411, "refused: a body must state its Content-Length") if "transfer-encoding" in h else None
@@ -984,9 +989,11 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     add_formula_routes(app, proj.folder if proj is not None else None)
     add_ai_routes(app, proj.folder if proj is not None else None)
     add_user_routes(app, path)
+    add_ledger_routes(app)
 
     dist = Path(web_dist) if web_dist is not None else next(
         (d for d in (PACKAGE_WEB_DIST, DEFAULT_WEB_DIST) if (d / "index.html").is_file()), DEFAULT_WEB_DIST)
+    app.add_middleware(ContentSecurityPolicy, index=dist / "index.html")   # every response (anora.server.ledger_routes)
     if (dist / "index.html").is_file():
         app.mount("/", StaticFiles(directory=dist, html=True), name="web")
     else:

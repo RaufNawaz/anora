@@ -18,6 +18,9 @@ servers with that format, a model on this machine): POST {base}/chat/completions
 without a key), tools as {"type": "function", "function": {name, description, parameters}}, results as "tool"
 messages. Read from each provider's documentation on 11 December 2026.
 
+Each request is a line of the network ledger (anora.ledger): host, method, status, body bytes and "AI: a model turn" or
+"AI: the list of models"; never the prompt, the reply, the path or the key.
+
 A turn cut off at the token limit or refused carries no calls (their arguments may be cut short), and its tool
 requests are left out of raw so the next request is not refused for a call without a result.
 """
@@ -27,6 +30,7 @@ import json
 
 import httpx
 
+from anora import ledger
 from anora.ai import settings
 
 ANTHROPIC_VERSION = "2026-10-21"
@@ -49,11 +53,14 @@ class Provider:
 
     def _call(self, method: str, url: str, body: dict | None = None) -> dict:
         """The JSON answer to one request; ProviderError for no answer, an error status or an answer not JSON."""
+        action = "AI: a model turn" if method == "POST" else "AI: the list of models"
         try:
             with httpx.Client(transport=self.transport, timeout=TIMEOUT) as client:
                 r = client.request(method, url, headers=self.headers(), json=body)
         except httpx.HTTPError as e:
+            ledger.request(method, url, action, error=type(e).__name__)
             raise ProviderError(f"could not reach {self.base}: {self._scrub(str(e))}") from None
+        ledger.request(method, url, action, status=r.status_code, sent=len(r.request.content), received=len(r.content))
         try:
             data = r.json()
         except ValueError:

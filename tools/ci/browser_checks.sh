@@ -16,7 +16,8 @@
 #     toolbar's Data picker and the datasets' pages are on what they measure and scan; axe_baseline.json was recorded
 #     on a project with datasets), verify_explore, verify_rounds, verify_review (whose copy is also a git
 #     repository with one commit), verify_workbench (with tools/ci/fake_ai.py on AUX_PORT and a throwaway settings
-#     folder) and verify_hosts (the server's four proxy variables pointing at tools/ci/record_proxy.py on AUX_PORT);
+#     folder) and verify_hosts (the server's four proxy variables pointing at tools/ci/record_proxy.py on AUX_PORT,
+#     and its R the stand-in tools/ci/fake_rscript.py, its packages absent until the check says yes);
 #   no project at all: verify_start, against `anora start` on PORT (its projects on PORT + 1) with a throwaway settings
 #     folder and an empty work folder, where it writes the sample and two studies from the sample's own boundaries.
 # Not here: verify_p_rule.cjs, verify_parent_map.cjs and verify_remove.cjs, which need the five-district demo project
@@ -89,7 +90,9 @@ for s in $SCRIPTS; do
   copy="$dir/project"
   cp -r "$BASE" "$copy"
   echo "::group::$s"
-  env=()
+  # Every server a throwaway settings folder: the page writes there (the basemap's grant, the network ledger).
+  mkdir -p "$dir/settings"
+  env=(ANORA_SETTINGS_DIR="$dir/settings")
   args=("$URL" "$dir/shots")
   serve=(open --project "$copy")
   probe=api/project
@@ -110,7 +113,9 @@ for s in $SCRIPTS; do
       for _ in $(seq 1 40); do [ -f "$dir/hosts.txt" ] && break; sleep 0.25; done
       P="http://127.0.0.1:$AUX_PORT"
       env=(HTTP_PROXY="$P" HTTPS_PROXY="$P" http_proxy="$P" https_proxy="$P" NO_PROXY=127.0.0.1,localhost
-        no_proxy=127.0.0.1,localhost ANORA_SETTINGS_DIR="$dir/settings")
+        no_proxy=127.0.0.1,localhost ANORA_SETTINGS_DIR="$dir/settings"
+        ANORA_RSCRIPT="$PWD/tools/ci/fake_rscript.py" FAKE_R_STATE="$dir/r-installed")
+      export VERIFY_FAKE_R=1
       args+=("$dir/hosts.txt") ;;
     verify_start.cjs)
       mkdir -p "$dir/settings"
@@ -137,7 +142,7 @@ for s in $SCRIPTS; do
     fi
   fi
   stop
-  unset VERIFY_FAKE_AI
+  unset VERIFY_FAKE_AI VERIFY_FAKE_R
   echo "::endgroup::"
   [ $ok = 1 ] || failed="$failed $s"
   summary="$summary$s: $line"$'\n'

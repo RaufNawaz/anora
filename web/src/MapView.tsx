@@ -50,6 +50,7 @@ import {
   applyBasemap, BASEMAP_SOURCE, bundledParts, chosenSource, cssVar, loadBasemap, M_BOTTOM, M_TOP, marker, MODULE_T0, plainParts,
   restrain, STYLE_WAIT_MS, styleCache, type BasemapParts, type BasemapSource,
 } from "./basemap";
+import { countRequest } from "./ledger";
 import { useSettings } from "./settingsStore";
 import { installMapDebug, installMapIdle } from "./mapDebug";
 
@@ -494,7 +495,7 @@ export default function MapView(p: Props) {
       // A second map on a copy of the style, so the one on screen never moves or blinks; only
       // this copy keeps its drawing buffer, so its frame can be read once it is drawn.
       const m = new MlMap({
-        container: box, style: map.getStyle(), interactive: false, attributionControl: false, fadeDuration: 0,
+        container: box, style: map.getStyle(), interactive: false, attributionControl: false, fadeDuration: 0, transformRequest: countRequest,
         pixelRatio: ratio, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
         bounds: [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]], fitBoundsOptions: { padding: 0 },
       });
@@ -925,6 +926,7 @@ export default function MapView(p: Props) {
           container: el,
           style: composeStyle(parts),
           attributionControl: false,
+          transformRequest: countRequest,     // the network ledger counts what the basemap asks of another host
           dragRotate: false,
           pitchWithRotate: false,
           touchPitch: false,
