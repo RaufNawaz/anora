@@ -73,8 +73,10 @@ def test_the_release_build_file_goes_into_the_wheel():
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not on PATH")
 def test_a_wheel_built_with_build_file_holds_it(tmp_path):
-    for name in ("pyproject.toml", ".gitignore"):
+    for name in ("pyproject.toml", ".gitignore", "hatch_build.py"):
         shutil.copy(REPO / name, tmp_path / name)
+    (tmp_path / "web" / "dist").mkdir(parents=True)          # the build hook refuses a release wheel with no map
+    (tmp_path / "web" / "dist" / "index.html").write_text("<!doctype html>", encoding="utf-8")
     shutil.copytree(REPO / "src" / "anora", tmp_path / "src" / "anora",
                     ignore=shutil.ignore_patterns("__pycache__", "_build.py"))
     (tmp_path / "src" / "anora" / "_build.py").write_text('COMMIT = "0" * 40\nLOCK = "a" * 64\n', encoding="utf-8")
@@ -82,4 +84,6 @@ def test_a_wheel_built_with_build_file_holds_it(tmp_path):
                        capture_output=True, text=True, check=False)
     assert r.returncode == 0, r.stderr
     (wheel,) = (tmp_path / "out").glob("anora-*.whl")
-    assert "anora/_build.py" in zipfile.ZipFile(wheel).namelist()
+    names = zipfile.ZipFile(wheel).namelist()
+    assert "anora/_build.py" in names
+    assert "anora/web/index.html" in names
