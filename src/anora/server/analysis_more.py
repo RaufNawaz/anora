@@ -597,9 +597,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         def work():
             """Fit every specification of the curve and save the result."""
             c, _ = cache.get()
-            res = more.curve(c, e, dims, xi, show_p)
-            more.save_curve(project_dir, res)
-            return res
+            return more.curve(c, e, dims, xi, show_p, save_to=project_dir)   # saved withheld, whatever show_p
 
         return {"job": queue.submit("curve", work), "n_specs": n}
 

@@ -125,7 +125,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 
 Every per-test check above (`curve`, `every_unit`, `lm`, `diagnostics`, `predictions`, `compare` and the rest) is refused while the plan blinds a variable of the test, as the page's are; `compare` also when it blinds one of the other test's, and `iv` one of the instruments named.
 `layer`, `test`, `code` and `run_local` refuse a blinded variable too (a composite while anything is blinded), so a script and `anora run` are refused as the page is.
-Every per-test check from `lm` to `joint` (and so `anora check`) withholds its p-values (None, with `p_rule` saying why and holding them) when the test's fit has fewer than 10 residual degrees of freedom, n - k or G - 1 when clustered, as the page's do (decision 2); `curve` withholds a clustered specification's p when its G - 1 is below 10. `show_p=True` (`anora check --show-p`) shows them anyway.
+Every per-test check from `lm` to `joint` (and so `anora check`) withholds its p-values (None, with `p_rule` saying why and holding them) when the test's fit has fewer than 10 residual degrees of freedom, n - k or G - 1 when clustered, as the page's do (decision 2); `curve` withholds a clustered specification's p when its G - 1 is below 10. `show_p=True` (`anora check --show-p`) shows them anyway; the saved curve keeps them withheld.
 
 `test` with keywords fills in the page's blank form (OLS, HC1, contiguity weights, 2,000
 permutations, 999 for Moran's I, seed 20261030, the finest unit that is not hexagons). Each variable

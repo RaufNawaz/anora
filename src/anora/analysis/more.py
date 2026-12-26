@@ -2147,12 +2147,14 @@ def _few_clusters(ctx: Context, specs: list[dict], res: list[dict]) -> dict:
     return out
 
 
-def curve(ctx: Context, e: dict, dims: dict, xi: int = 0, show_p: bool = False) -> dict:
+def curve(ctx: Context, e: dict, dims: dict, xi: int = 0, show_p: bool = False, save_to=None) -> dict:
     """Every specification of test e's curve fitted for the coefficient of its explanatory variable
     xi, sorted by the standardised coefficient as the viewer sorts them. ValueError for more than
     SC_MAX specifications. The p rule (decision 2): a clustered specification's p is withheld when its own fit has
     fewer than ctx.min_df clusters less one (quick_fit withholds on n - k itself), and p_rule says which, with the
-    values for "Show anyway" (withhold_p's form); show_p=True shows them. A withheld p is no p < 0.05 in the summary."""
+    values for "Show anyway" (withhold_p's form); show_p=True shows them. A withheld p is not counted as p < 0.05 in
+    the summary, whose sentence says so. save_to: a project folder, given the withheld curve (save_curve) whatever
+    show_p, so the appendix and curve.csv never read a p shown anyway."""
     s = e["spec"]
     valid_spec(ctx, s)                      # registers a composite's parts
     specs = curve_specs(ctx, e, dims)
@@ -2167,8 +2169,18 @@ def curve(ctx: Context, e: dict, dims: dict, xi: int = 0, show_p: bool = False) 
             r = {"error": str(err) or type(err).__name__}
         res.append(r)
     secs = time.perf_counter() - t0
-    few_g = {} if show_p else _few_clusters(ctx, specs, res)        # {spec index: (G, its p)}
-    res = [{**r, "p": None} if i in few_g else r for i, r in enumerate(res)]
+    few_g = _few_clusters(ctx, specs, res)        # {spec index: (G, its p)}
+    c = _curve_of(ctx, e, dims, xi, specs, [{**r, "p": None} if i in few_g else r for i, r in enumerate(res)],
+                  secs, few_g)
+    if save_to is not None:
+        save_curve(save_to, c)
+    return _curve_of(ctx, e, dims, xi, specs, res, secs, {}) if show_p and few_g else c
+
+
+def _curve_of(ctx: Context, e: dict, dims: dict, xi: int, specs: list[dict], res: list[dict], secs: float,
+              few_g: dict) -> dict:
+    """curve's answer from its fits res (a withheld p already None) and few_g, the specifications withheld."""
+    s = e["spec"]
     items = [(i, sp, r) for i, (sp, r) in enumerate(zip(specs, res))
              if "error" not in r and isinstance(r["std"], float) and math.isfinite(r["std"])]
     items.sort(key=lambda x: x[2]["std"])
@@ -2203,6 +2215,10 @@ def curve(ctx: Context, e: dict, dims: dict, xi: int = 0, show_p: bool = False) 
     text = (f"{n} specifications estimated"
             + (f", {bad} could not be (a variable missing at that unit, a transform undefined, collinear)" if bad else "")
             + f", in {took}. Median standardised coefficient {fn(med, 3)}. {signs}")
+    k_few = sum(1 for i, _, _ in items if i in few_g)
+    if k_few:
+        text += (f" p withheld on {k_few} of them (clustered, G \u2212 1 below {ctx.min_df}); they are not counted "
+                 "as p < 0.05 above.")
     rule = {}
     if few_g:
         gs = sorted({g for g, _ in few_g.values()})

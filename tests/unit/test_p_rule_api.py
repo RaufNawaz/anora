@@ -5,6 +5,8 @@ A test clustered on the 3 provinces of tests/synthetic_project.py has G - 1 = 2:
 headline p shown (n - k = 34)."""
 from __future__ import annotations
 
+import csv as csv_mod
+import io
 import json
 import shutil
 
@@ -102,3 +104,26 @@ def test_the_curve_withholds_a_clustered_specifications_p_below_10_clusters(logg
         j = wait(t, t.post(f"/api/analyses/{few}/curve", headers=W, json={"show_p": True}).json()["job"])
         assert "p_rule" not in j["result"]
         assert t.post(f"/api/analyses/{few}/curve", headers=W, json={"show_p": 1}).status_code == 422
+
+
+def test_a_curve_shown_anyway_is_not_saved_and_its_summary_says_what_was_withheld(logged):
+    """Review: "Show anyway" lasts only in the answer: analyses/curves/<id>.json, which the paper's appendix and
+    curve.csv read, keeps the withheld curve; and the summary sentence (the page's and the appendix's) says how many
+    p were withheld rather than counting them silently as not p < 0.05."""
+    root, _, few = logged
+    p = anora.open(root)
+    c = p.curve(few)
+    k = sum(1 for x in c["items"] if x["spec"]["se"] == f"cl_{sp.TOP_KEY}")
+    assert f"p withheld on {k} of them" in c["summary"]["text"] and "not counted" in c["summary"]["text"]
+    shown = p.curve(few, show_p=True)
+    assert "withheld" not in shown["summary"]["text"]
+    saved = more.read_curve(root, few)
+    assert saved["p_rule"] == json.loads(json.dumps(c["p_rule"])) and saved["summary"] == c["summary"]
+    assert all(x["p"] is None for x in saved["items"] if x["spec"]["se"] == f"cl_{sp.TOP_KEY}")
+    with TestClient(create_app(root), base_url=BASE) as t:                 # the page's route: the same
+        j = wait(t, t.post(f"/api/analyses/{few}/curve", headers=W, json={"show_p": True}).json()["job"])
+        assert j["state"] == "done" and "p_rule" not in j["result"]
+        assert more.read_curve(root, few)["p_rule"]["withheld"]
+        csv = t.get(f"/api/analyses/{few}/curve.csv").text
+    rows = [r for r in csv_mod.DictReader(io.StringIO(csv.lstrip("\ufeff"))) if r["se"] == f"cl_{sp.TOP_KEY}"]
+    assert len(rows) == k and all(r["p"] == "" for r in rows)                # their p cells empty

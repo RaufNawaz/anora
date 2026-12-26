@@ -1015,9 +1015,7 @@ class Project:
         # bool is an int to isinstance; True must not pass as x=1.
         if isinstance(x, bool) or not isinstance(x, int) or not 0 <= x < len(e["spec"]["x"]):
             raise ValueError(f"x must be the index of an explanatory variable, 0 to {len(e['spec']['x']) - 1}")
-        c = more.curve(ctx, e, dims, x, show_p)
-        more.save_curve(self.folder, c)
-        return c
+        return more.curve(ctx, e, dims, x, show_p, save_to=self.folder)   # saved withheld, whatever show_p
 
     # ---- the package -------------------------------------------------------------------------------
 
