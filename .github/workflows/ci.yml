@@ -1,8 +1,8 @@
 # The green floor's CI (docs/PLAN_1_0.md, F2; the commands under "Quality gates"). Linux only.
 # Four jobs: python (the lock, lint, the fast tests with the non-hexagon Pakistan goldens, the goldens
 # guard), web (typecheck, map classes, build), audit (npm audit against its record, F9) and browser
-# (verify.cjs on a synthetic project under SwiftShader). The full suite, the hexagon goldens, Stata and R
-# run on Rauf's machines (F6, G1).
+# (every browser check that runs on the CI project, Testland, under SwiftShader: tools/ci/browser_checks.sh). The
+# full suite, the hexagon goldens, Stata and R run on Rauf's machines (F6, G1).
 name: ci
 
 on:
@@ -77,7 +77,7 @@ jobs:
   browser:
     needs: web
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       PORT: "8750"
       PROJECT: /tmp/ci/sample
@@ -104,26 +104,18 @@ jobs:
           npx --prefix tools/browser playwright install --with-deps chromium
       - name: The CI project (until A4's anora demo)
         run: uv run --locked python tools/ci/make_ci_project.py "$PROJECT"
-      - name: Start Anora
-        run: |
-          nohup uv run --locked anora open --project "$PROJECT" --port "$PORT" --no-browser > /tmp/ci/server.log 2>&1 &
-          for i in $(seq 1 120); do
-            curl -sf --noproxy 127.0.0.1 "http://127.0.0.1:$PORT/api/project" > /dev/null && exit 0
-            sleep 0.5
-          done
-          cat /tmp/ci/server.log
-          exit 1
-      - name: verify.cjs under SwiftShader
+      - name: The browser checks under SwiftShader, each on a fresh copy with its own server
         env:
           NODE_PATH: tools/browser/node_modules
           VERIFY_SOFTWARE_GL: "1"
-        run: node web/scripts/verify.cjs "http://127.0.0.1:$PORT/" shots/chromium ci-chromium
-      - name: Keep the screenshots and the server log
+        run: tools/ci/browser_checks.sh "$PROJECT" shots
+      - name: Keep the screenshots and the logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: browser-shots
           path: |
-            shots
-            /tmp/ci/server.log
+            shots/*/shots
+            shots/*/*.log
+            shots/*/out.txt
           retention-days: 7

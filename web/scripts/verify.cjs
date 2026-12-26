@@ -271,7 +271,7 @@ async function scan(page, want, limit = 40, settleMs = 0) {
           t = again;
         }
       }
-      if (t && want(t[0], t[1]) && !seen.has(t[0])) {
+      if (t && !seen.has(t[0]) && await want(t[0], t[1])) {
         seen.add(t[0]);
         hits.push({ x, y, title: t[0], sub: t[1] });
         if (hits.length >= limit) return hits;
@@ -814,20 +814,32 @@ async function runOne(browser, size, theme) {
     else ok(msg);
     await stillness(page, ctx, `"${levelNames[n - 2]}" at the opening view`);
 
-    // A tap on a crowded place zooms in about it and selects nothing.
+    // A tap on a crowded place zooms in about it and selects nothing. At the opening view of a
+    // dense level (Pakistan's districts) there is one; where every unit is wide enough there to tap
+    // for sure (Testland's 36 districts, each over 48 px on a phone), the map is first zoomed out a
+    // step at a time, at most 3, until one is crowded: the tap is tested all the same.
     if (phone) {
-      const sb = await page.locator(".maplibregl-canvas").boundingBox();
-      let spot = null;
-      for (let j = 2; j < 10 && !spot; j++) {
-        for (let i = 2; i < 8 && !spot; i++) {
-          const pt = [(sb.width * i) / 10, (sb.height * j) / 12];
-          const u = await page.evaluate((q) => window.__anoraMapDebug.underFinger(q), pt);
-          if (u.units > 1 && u.zoom) spot = pt;
+      let sb = null, spot = null, out = 0;
+      for (; out <= 3 && !spot; out++) {
+        if (out) {
+          await page.evaluate(([l, x, y, z]) => { location.hash = `level=${l}&at=${x},${y}&z=${z}`; },
+            [levelOfTab(n - 2), first.lng.toFixed(5), first.lat.toFixed(5), (first.zoom - out).toFixed(3)]);
+          await idle(page, ctx);
+        }
+        sb = await page.locator(".maplibregl-canvas").boundingBox();
+        for (let j = 2; j < 10 && !spot; j++) {
+          for (let i = 2; i < 8 && !spot; i++) {
+            const pt = [(sb.width * i) / 10, (sb.height * j) / 12];
+            const u = await page.evaluate((q) => window.__anoraMapDebug.underFinger(q), pt);
+            if (u.units > 1 && u.zoom) spot = pt;
+          }
         }
       }
-      if (!spot) fail(ctx, "no crowded place found at the opening view to test a tap");
+      out--;
+      if (!spot) fail(ctx, `no crowded place found at the opening view, nor ${out} zoom steps out from it, to test a tap`);
       else {
-        const z0 = st.zoom;
+        const z0 = (await mapState(page)).zoom;
+        if (out) ok(`no crowded place at the opening view (zoom ${st.zoom.toFixed(2)}); one at zoom ${z0.toFixed(2)}, ${out} step(s) out`);
         await page.touchscreen.tap(sb.x + spot[0], sb.y + spot[1]);
         await page.waitForTimeout(600);
         await idle(page, ctx);
@@ -1106,7 +1118,16 @@ async function runOne(browser, size, theme) {
     if (notice !== want) fail(ctx, `software-WebGL notice shown ${notice} time(s) at the hexagons; want ${want} (renderer ${RENDERER})`);
     else ok(`software-WebGL notice at the hexagons: ${want ? "shown" : "not shown"} (renderer ${RENDERER})`);
   }
-  const hex = await scan(page, (t, s) => s.startsWith("Hexagon"), 1, 40);
+  // A hexagon whose middle is on the map, under no notice: where the hexagons are large on screen
+  // (Testland's 36 districts, fitted to one at a time by the find step, give 110 px hexagons), the
+  // first one met near the map's edge can have its middle off the map, or under the software-WebGL
+  // notice, where the pointer moved there would reach no hexagon at all.
+  const hex = await scan(page, async (t, s) => {
+    if (!s.startsWith("Hexagon")) return false;
+    const [lat, lng] = h3.cellToLatLng(t);
+    const [[x, y]] = await pagePoints(page, [[lng, lat]]);
+    return page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.classList.contains("maplibregl-canvas"), [x, y]);
+  }, 1, 40);
   if (hex.length) {
     // The hexagon is then pointed at in its middle, which the hover must name too: a grid point
     // can fall within a pixel or two of an edge, where the hexagon drawn (straight edges between

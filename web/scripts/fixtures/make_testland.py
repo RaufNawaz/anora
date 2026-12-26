@@ -44,17 +44,21 @@ def write_country(folder: Path) -> tuple[Path, Path]:
     return p, d
 
 
+def build(data: Path, proj: Path) -> int:
+    """The boundaries into data, the project into proj (also tools/ci/make_ci_project.py's, CI's project)."""
+    p, d = write_country(data)
+    code = cli.main(["new", str(proj), "--country", "XXX", "--provider", "local",
+                     "--level", f"{p}:code:label", "--level", f"{d}:code:label:prov",
+                     "--add-country-level", "--country-name", "Testland", "--level-names", "province,district", "--h3", "5"])
+    return code or cli.main(["frame", "build", "--project", str(proj)])
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 1:
         print(__doc__)
         return 2
     root = Path(argv[0])
-    p, d = write_country(root / "data")
-    proj = root / "proj"
-    code = cli.main(["new", str(proj), "--country", "XXX", "--provider", "local",
-                     "--level", f"{p}:code:label", "--level", f"{d}:code:label:prov",
-                     "--add-country-level", "--country-name", "Testland", "--level-names", "province,district", "--h3", "5"])
-    return code or cli.main(["frame", "build", "--project", str(proj)])
+    return build(root / "data", root / "proj")
 
 
 if __name__ == "__main__":

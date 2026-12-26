@@ -18,7 +18,8 @@
 // runs the test, and reads the card: the hypothesis and the expected sign shown before the numbers,
 // the booktabs table with its nine columns, the BH-adjusted p equal to the server's, the caveats
 // section, and no causal word anywhere but the code; opens the Stata, R and Python tabs (each
-// starts "Test #<id> from Anora"); runs the test in R and sees "R agrees to 1e-6"; opens the log and
+// starts "Test #<id> from Anora"); runs the test in R and sees "R agrees to 1e-6" (a skip, named in the last line, where
+// /api/tools finds no Rscript; a failure where R is found but cannot run it); opens the log and
 // finds every visible test with its BH-adjusted p equal to the server's. No console error, no
 // sideways scroll. Then (desktop, light) a test on the fixture's few units, too few for a p, run through the API: its card says that a test without a p joins no Benjamini-Hochberg family, and the log, beside its count of
 // distinct hypotheses, how many tests join none. Exits 1 on any failure.
@@ -64,6 +65,13 @@ function fail(ctx, msg) {
 function ok(msg) {
   console.log(`  ok   ${msg}`);
   lastStep = msg.slice(0, 200);
+}
+// A step left out, with its reason, only where this machine lacks what it needs (as the Python tests skip R): counted
+// and named in the last line, never an ok.
+const skipped = [];
+function skip(ctx, msg) {
+  skipped.push(`${ctx}: ${msg}`);
+  console.log(`  skip ${msg}`);
 }
 function within(promise, ms, what) {
   let timer;
@@ -241,7 +249,10 @@ async function runOne(browser, size, theme, n) {
 
     // --- run it in R -------------------------------------------------------------------------------
     const runR = page.locator("[data-host=cj] .cj-run .btn", { hasText: /^Run in R$/ });
-    if (await runR.isDisabled()) {
+    const r = (await api("GET", "/api/tools")).r;
+    if (!r.found) {
+      skip(ctx, `R: Rscript not found: looked for ${r.looked.join(", ")}`);
+    } else if (await runR.isDisabled()) {
       fail(ctx, `Run in R is disabled: ${await page.locator("[data-host=cj] .cj-run").nth(1).innerText()}`);
     } else {
       await act(runR);
@@ -382,7 +393,9 @@ async function withoutP(browser) {
   } finally {
     await within(browser.close(), 15000, "closing the browser").catch((e) => console.log(`  ${e.message}`));
   }
-  console.log(`\n${failures.length ? `${failures.length} FAILURE(S)` : "all passed"}; screenshots in ${outDir}`);
+  const left = skipped.length ? ` (${skipped.length} skipped)` : "";
+  console.log(`\n${failures.length ? `${failures.length} FAILURE(S)` : "all passed"}${left}; screenshots in ${outDir}`);
   for (const f of failures) console.log(`  ${f}`);
+  for (const f of skipped) console.log(`  skipped ${f}`);
   process.exit(failures.length ? 1 : 0);
 })();

@@ -6,7 +6,7 @@
 // Anora does not guess which way is better.
 import { useEffect, useMemo, useState } from "react";
 import { api, type Codebook, type Dataset } from "./api";
-import { classify, classText, columnTitle, CLASSES, figure, type Classes } from "./Data";
+import { blindedColumn, classify, classText, columnTitle, CLASSES, figure, type Classes } from "./Data";
 import { classKind } from "./classes";
 import type { Col, MapKey } from "./hash";
 import type { Choropleth } from "./MapView";
@@ -135,8 +135,9 @@ export function columnsAt(datasets: Dataset[] | null, level: number): Omit<Part,
   })));
 }
 
-/** The values of a compare or composite key's columns, fetched once each, and what they draw. */
-export function useMulti(datasets: Dataset[] | null, key: MapKey | null) {
+/** The values of a compare or composite key's columns, fetched once each, and what they draw. `blinded`: the variables
+ * the plan blinds (null until known); a column it blinds is not asked for, and there is nothing to try again. */
+export function useMulti(datasets: Dataset[] | null, key: MapKey | null, blinded: string[] | null = []) {
   const [cache, setCache] = useState<Record<string, Values>>({});
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -144,31 +145,33 @@ export function useMulti(datasets: Dataset[] | null, key: MapKey | null) {
   const parts = useMemo(() => (multi ? resolveCols(datasets, multi.cols) : null), [datasets, multi]);
   const missing = parts?.filter((p) => !cache[colId(p.col)]) ?? [];
   const want = missing.map((p) => colId(p.col)).join("\u0001");
+  const blind = blinded === null ? null : parts?.map((p) => blindedColumn(blinded, p.col)).find((w) => w) ?? null;
 
   useEffect(() => {
-    if (!parts || !want) return;
+    if (!parts || !want || blinded === null) return;
     let cancelled = false;
-    setError(null);
+    setError(blind);
+    if (blind) return;
     Promise.all(missing.map((p) => api.layer(p.col.key, p.col.column, p.dataset.level).then((v) => [colId(p.col), v] as const)))
       .then((got) => { if (!cancelled) setCache((c) => ({ ...c, ...Object.fromEntries(got) })); })
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); });
     return () => {
       cancelled = true;
     };
-    // `want` names the columns still to fetch.
+    // `want` names the columns still to fetch; `blind` says whether the plan withholds one of them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [want, attempt]);
+  }, [want, attempt, blind, blinded === null]);
 
   const drawn = useMemo((): Multi | null => {
-    if (!multi || !parts || parts.some((p) => !cache[colId(p.col)])) return null;
+    if (!multi || !parts || blind || parts.some((p) => !cache[colId(p.col)])) return null;
     const full: Part[] = parts.map((p) => ({ ...p, values: cache[colId(p.col)]! }));
     const level = full[0]!.dataset.level;
     if (multi.mode === "compare") return compare(level, full[0]!, full[1]!);
     if (full.some((p) => goodOf(p.codebook) === null)) return null;
     return composite(level, full);
-  }, [multi, parts, cache]);
+  }, [multi, parts, cache, blind]);
 
-  return { drawn, error: multi ? error : null, retry: () => setAttempt((n) => n + 1), valid: !multi || !!parts };
+  return { drawn, error: multi ? error : null, retry: blind ? null : () => setAttempt((n) => n + 1), valid: !multi || !!parts };
 }
 
 /** A sensible first choice for a mode, from the column on the map (else the first level that has
@@ -270,7 +273,7 @@ export function MultiLegend(props: {
   mapKey: MapKey;
   drawn: Multi | null;
   error: string | null;
-  onRetry: () => void;
+  onRetry: (() => void) | null;
   onKey: (k: MapKey) => void;
   onClear: () => void;
   elsewhere: { levelName: string; onShow: () => void } | null;
@@ -328,8 +331,9 @@ export function MultiLegend(props: {
           )}
         </fieldset>
       )}
-      {props.error ? <p className="legend-note">The values could not be read: {props.error}{" "}
-        <button type="button" className="link" onClick={props.onRetry}>Try again</button></p>
+      {props.error && !props.onRetry ? <p className="legend-note">{props.error}.</p>
+        : props.error ? <p className="legend-note">The values could not be read: {props.error}{" "}
+        <button type="button" className="link" onClick={props.onRetry ?? undefined}>Try again</button></p>
         : !m ? <p className="legend-note">Reading the values…</p>
           : m.mode === "compare" ? <BivKey m={m} /> : <CompositeKey m={m} />}
       {m && <p className="legend-source">Source: {[...new Set(m.parts.map((p) => p.dataset.file))].join(", ")}</p>}
