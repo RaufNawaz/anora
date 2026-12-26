@@ -100,3 +100,7 @@ merged from five parallel builds and checked by `tsc`, the build and the touched
 opened in a browser, and the full test suite has not been run since. Rauf postponed both until the laptop is on a
 charger. Not built: a variable kept from a file holding a formula-box line does not yet record the formula and its
 LaTeX in its codebook entry (spec 7 C); the inserted line would need to carry the formula, e.g. as a comment.
+On the CI project (`tools/ci/make_ci_project.py`, 26 December 2026), `verify.cjs` under SwiftShader gave 280 ok and
+13 FAIL (docs/findings/green_floor_2027-01.md): the hexagon hover (PLAN_1_0 F8), a phone tap that needs a crowded
+place (F5) and a page 358 px wide at 320 x 200. npm audit's 13 findings are recorded as unreachable
+(docs/findings/npm_audit_2027-01.md).

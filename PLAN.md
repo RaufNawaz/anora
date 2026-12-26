@@ -4,7 +4,13 @@ A standalone application that does for any country what `pipeline/gis/` and its 
 Pakistan in the Shrines repository: bring up the country's boundaries, load datasets onto them,
 analyse them on a map, and get the code for every step.
 
-Status: **planning only. Nothing is built.** The technical design for the first two phases is
+Status (26 December 2026): **built, pre-alpha, not released.** Phases 1 to 9 of `docs/VISION.md` are
+built (README.md lists what), with the workbench, the left rail and Settings added on 11 December. Not
+yet true: the last recorded full pass of the test suite predates 2 December; four views (the Code view,
+Browse, the formula box with its notes preview, the AI panel) are opened by no browser check; CI
+(`.github/workflows/ci.yml`) is written and has not run on GitHub. The plan from here to a usable 1.0 is
+`docs/VISION_1_0.md` and `docs/PLAN_1_0.md`; this document is the plan of 26 November, kept as the record
+of its decisions. The technical design for the first two phases is
 `docs/SPEC_PHASE_0_1.md`; where it and this plan differ (the project store, section 3), it is
 current. The eleven decisions at the end were answered by Rauf
 in the chat on 26 November 2026; where an answer changed the plan, the section says so.
