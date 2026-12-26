@@ -935,8 +935,8 @@ export default function App() {
   function closeExport() {
     setExportOpen(false);
     setSnap("half");
-    // Back to where it is opened from: the log, under Test.
-    document.querySelector<HTMLElement>('.rail-item[data-section="test"]')?.focus();
+    // Back to where it is opened from: the log, under Test (a phone's bar has the Log itself).
+    document.querySelector<HTMLElement>('.rail-item[data-section="test"], .rail-item[data-section="log"]')?.focus();
   }
 
   function openExport() {
@@ -1368,8 +1368,8 @@ export default function App() {
     : `Find ${withArticle(levelUnits?.name ?? "unit")}`;
   const sheetSize = { snap, onSnap: setSnap };
   const snapClass = ` dock-${snap}`;
-  // The header's second line; on a phone (or a short touch screen) it is hidden and the same
-  // facts open the checks panel instead. ("H3 resolution 7" is kept on one line.)
+  // The facts under the title at the rail's head, cut at its width; all of them in the checks panel's
+  // About this frame, at every size (a phone or a short touch screen hides the line). ("H3 resolution 7" is kept on one line.)
   const facts = [
     project.country,
     `Boundaries: ${provider} ${project.version}`,

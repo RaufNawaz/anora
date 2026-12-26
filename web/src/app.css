@@ -369,8 +369,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .find-match:hover { background: var(--surface-hover); }
 .find-matches .note { margin: 4px 8px; }
 
-/* The one line's widths: the chip keeps its words; the find box and the data picker narrow first,
-   then the levels, which scroll sideways inside themselves (as on a phone), never the page. */
+/* The one line's widths: the chip, the find box's words and the data picker's choice stay whole; the levels give
+   way last, scrolling sideways inside themselves (as on a phone), never the page. */
 @media (min-width: 720px) {
   .toolbar { flex: 1 1 auto; }
   .levels {
@@ -382,20 +382,31 @@ button, input, select, textarea { font: inherit; color: inherit; }
     scrollbar-width: none;
   }
   .level-btn { flex: none; }
-  /* (Shrink weighted 100 to the levels' 1: they narrow before the levels scroll.) */
-  .find { flex: 0 100 220px; min-width: 96px; }
-  .toolbar .data-pick { flex: 0 100 auto; min-width: 96px; }
+  /* (Shrink weighted far above the levels' 1: the title and facts, then the find box, narrow to their least widths
+     before the levels scroll.) */
+  .top .rail-head { flex-shrink: 10000; }
+  .find { flex: 0 100 220px; min-width: 180px; }
+  /* The picker as wide as the choice it shows (where field-sizing is had; else its widest, up to 260 px). */
+  .toolbar .data-pick { flex: none; }
+  .toolbar .data-pick select { field-sizing: content; }
   .actions { flex: none; }
 }
-/* Below 1280 px the chip's words end in an ellipsis past 8 em (all of them in its tooltip and the panel's kicker), the
-   palette's button keeps its icon (Ctrl+K and ⌘K still open it), the find box drops its "/" hint, and the title and
-   facts take less room, so that the levels stay whole at 1024 px. */
+/* Below 1280 px the find box is its magnifier until it is focused or holds words (its label stays for a screen
+   reader), the palette's button keeps its icon (Ctrl+K and ⌘K still open it), the name in the chip ends in an
+   ellipsis past 6 em while its verdict stays whole (all of it in its tooltip and the panel's kicker), and the gaps,
+   the title and the facts take less room, so that at 1024 px Testland's levels stay whole beside them. */
 @media (min-width: 720px) and (max-width: 1279px) {
-  .actions .chip { max-width: 8em; }
+  .top { gap: 8px; }
+  .toolbar, .top .actions { gap: 6px; }
   .top .rail-head { min-width: calc(var(--rail-w) + 80px); }
+  .find { flex: none; width: calc(var(--control-h) + 6px); min-width: 0; }
+  .find:focus-within, .find:has(input:not(:placeholder-shown)) { width: 220px; }
+  .find:not(:focus-within) input::placeholder { color: transparent; }
+  .find input { padding-right: 4px; }
+  .find-note { width: max-content; }
   .top .find-key { display: none; }
   .chip-text { display: flex; min-width: 0; }
-  .chip-name { min-width: 2ch; overflow: hidden; text-overflow: ellipsis; }
+  .chip-name { min-width: 2ch; max-width: 6em; overflow: hidden; text-overflow: ellipsis; }
   .chip-verdict { flex: none; }
   .palette-open kbd { display: none; }
 }
@@ -1095,8 +1106,7 @@ ul.measured li + li { margin-top: 2px; }
 }
 
 /* A short touch screen (a phone held sideways) is not a zoomed page: no page scroll, the map
-   fills what the header and toolbar leave, and the level tabs (scrolling sideways inside
-   themselves) and the find box share one row. */
+   fills what the header leaves, and the level tabs scroll sideways inside themselves. */
 @media (max-height: 500px) and (pointer: coarse) {
   body { overflow: hidden; }
   .app { height: 100%; overflow: hidden; }
@@ -1112,7 +1122,7 @@ ul.measured li + li { margin-top: 2px; }
     scrollbar-width: none;
   }
   .level-btn { flex: none; }
-  .find { flex: 0 1 240px; flex-basis: 240px; min-width: 140px; }
+  /* (The find box takes the one line's widths: its magnifier below 1280 px, as with a mouse.) */
 }
 
 /* The page zoomed to 200-400 % (a short window with a mouse): the sheets flow below the map and

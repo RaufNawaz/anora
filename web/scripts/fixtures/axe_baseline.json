@@ -628,14 +628,88 @@
     "by_rule": {}
    },
    "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "minor": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   }
+  },
+  "phone-light-result": {
+   "critical": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "serious": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "moderate": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "minor": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   }
+  },
+  "phone-light-log": {
+   "critical": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "serious": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "moderate": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "minor": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   }
+  },
+  "phone-light-review": {
+   "critical": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "serious": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "moderate": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
    },
    "minor": {
     "rules": 0,
@@ -658,194 +732,10 @@
     "by_rule": {}
    },
    "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
-   },
-   "minor": {
     "rules": 0,
     "nodes": 0,
     "ids": [],
     "by_rule": {}
-   }
-  },
-  "phone-light-explore": {
-   "critical": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "serious": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
-   },
-   "minor": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   }
-  },
-  "phone-light-plan": {
-   "critical": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "serious": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
-   },
-   "minor": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   }
-  },
-  "phone-light-test": {
-   "critical": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "serious": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
-   },
-   "minor": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   }
-  },
-  "phone-light-code": {
-   "critical": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "serious": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
-   },
-   "minor": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   }
-  },
-  "phone-light-paper": {
-   "critical": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "serious": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
-   },
-   "minor": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   }
-  },
-  "phone-light-ai": {
-   "critical": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "serious": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
    },
    "minor": {
     "rules": 0,
@@ -868,14 +758,10 @@
     "by_rule": {}
    },
    "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
    },
    "minor": {
     "rules": 0,
@@ -898,14 +784,92 @@
     "by_rule": {}
    },
    "moderate": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "minor": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   }
+  },
+  "phone-dark-result": {
+   "critical": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "serious": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "moderate": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "minor": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   }
+  },
+  "phone-dark-log": {
+   "critical": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "serious": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "moderate": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "minor": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   }
+  },
+  "phone-dark-review": {
+   "critical": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
+   },
+   "serious": {
     "rules": 1,
-    "nodes": 3,
+    "nodes": 1,
     "ids": [
-     "region"
+     "color-contrast"
     ],
     "by_rule": {
-     "region": 3
+     "color-contrast": 1
     }
+   },
+   "moderate": {
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
    },
    "minor": {
     "rules": 0,
@@ -928,194 +892,10 @@
     "by_rule": {}
    },
    "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
-   },
-   "minor": {
     "rules": 0,
     "nodes": 0,
     "ids": [],
     "by_rule": {}
-   }
-  },
-  "phone-dark-explore": {
-   "critical": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "serious": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
-   },
-   "minor": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   }
-  },
-  "phone-dark-plan": {
-   "critical": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "serious": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
-   },
-   "minor": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   }
-  },
-  "phone-dark-test": {
-   "critical": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "serious": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
-   },
-   "minor": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   }
-  },
-  "phone-dark-code": {
-   "critical": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "serious": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
-   },
-   "minor": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   }
-  },
-  "phone-dark-paper": {
-   "critical": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "serious": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
-   },
-   "minor": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   }
-  },
-  "phone-dark-ai": {
-   "critical": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "serious": {
-    "rules": 0,
-    "nodes": 0,
-    "ids": [],
-    "by_rule": {}
-   },
-   "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
    },
    "minor": {
     "rules": 0,
@@ -1138,14 +918,10 @@
     "by_rule": {}
    },
    "moderate": {
-    "rules": 1,
-    "nodes": 3,
-    "ids": [
-     "region"
-    ],
-    "by_rule": {
-     "region": 3
-    }
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
    },
    "minor": {
     "rules": 0,

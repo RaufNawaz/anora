@@ -145,13 +145,16 @@ Rauf approved this design on 11 December 2026. On 26 December he ruled on decisi
 **The one-line header.** The header and PLAN_NAVIGATION's toolbar are one 44 px line: the rail's head, then the
 levels, find, the data on the map (the "Following" slot of Move 5 when it exists), the checks chip, the chain badge
 (when the paper anchors its log, 0.4), copy link, figure and the palette. The rail's head is the mark over the rail and,
-beside it, the study's title with its facts on one quiet line under it, cut at the width the line leaves them (all of
-them in its tooltip and, at every size, at the top of the checks panel as "About this frame"). The theme button goes:
-the theme is in Settings and in the palette ("Use the dark theme"). Copy link and figure keep their words from 1600 px
-and are icons below (their names stay for a screen reader); below 1024 px the chip's words end in an ellipsis and the
-levels scroll sideways inside themselves when the line is full, never the page. On a phone the line is rows: the head
-and the chip, the levels, find, the data and the map's tools. Call: the facts' line, the tooltip and the checks panel
-in place of the header's second line.
+beside it, the study's title (the vision puts the title under the wordmark "Anora"; no wordmark is drawn yet, and until
+the identity work draws one the title sits beside the mark; a Call for Rauf) with its facts on one quiet line under it,
+cut at the width the line leaves them (all of them in its tooltip and, at every size, at the top of the checks panel as
+"About this frame"). The theme button goes: the theme is in Settings and in the palette ("Use the dark theme"). Copy
+link and figure keep their words from 1600 px and are icons below (their names stay for a screen reader). Below 1280 px
+the find box is its magnifier until it is focused or holds words (its name stays for a screen reader), the palette's
+button its icon, and the name in the chip ends in an ellipsis past 6 em while its verdict stays whole; the levels give
+way last, scrolling sideways inside themselves when the line is full, never the page; the find box's and the data
+picker's words are never cut. On a phone the line is rows: the head and the chip, the levels, find, the data and the
+map's tools. Call: the facts' line, the tooltip and the checks panel in place of the header's second line.
 
 **The column snap.** Data and the other sections snap to 420 or 720 px in place of the drag-resize. The panel's edge
 takes it to the other width when pressed (or with Enter or Space), to 420 px with the left arrow and 720 px with the
@@ -172,5 +175,6 @@ open it".
 pre-launcher address redirects to the one project it names. Not built: the front end's `/api/` strings and Vite's
 `base` are unchanged.
 
-Checked by `web/scripts/verify.cjs` (the line's height and parts, the snap, the reader) and `verify_a11y.cjs` (a phone
-opens each section as a link would).
+Checked by `web/scripts/verify.cjs` (the line's height and parts, and at 1024 and 760 px that no control's words are
+cut; the snap; the reader and where its focus goes) and `verify_a11y.cjs` (on a phone, the bar's views, Review with its
+sheet open, and one view that opens on a larger screen).

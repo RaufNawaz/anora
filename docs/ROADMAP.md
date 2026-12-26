@@ -67,8 +67,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   there and its sheet in `panels`); its sizes and colours are the `--rail-*` and `--panel-*` tokens, and its class
   names, kept stable for a user's CSS, are listed at the top of `rail.css`. The address's `view=` is the open tab.
   Since decision 12's layout (Rauf, 26 December 2026): the header is one 44 px line whose start is the rail's head
-  (`RailHead` in `Rail.tsx`: the mark over the rail, the study's title and facts); the theme is in Settings and the
-  palette; a panel snaps to 420 or 720 px (`SNAP_WIDTHS`, Code at 60vw with no edge); on a phone the bar is the reader's
+  (`RailHead` in `Rail.tsx`: the mark over the rail, the study's title and facts beside it, as the vision's wordmark
+  waits for the identity work); the theme is in Settings and the palette; a panel snaps to 420 or 720 px (`SNAP_WIDTHS`, Code at 60vw with no edge); on a phone the bar is the reader's
   (`READER` in `App.tsx`: result, log, map, Review, Settings) and any other view shows `.rail-elsewhere`'s sentence.
 - Settings (docs/SPEC_SETTINGS.md): `web/src/settingsStore.ts` keeps them in the browser (`anora.settings`, versioned)
   and applies them as data- attributes and `--accent` on the root plus the user's CSS in `<style id="anora-user-css">`;

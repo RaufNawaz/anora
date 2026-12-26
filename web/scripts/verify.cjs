@@ -666,6 +666,46 @@ async function runOne(browser, size, theme) {
     });
     if (line.h !== 44 || line.out.length || !line.mark || line.theme) fail(ctx, `the header is not one 44 px line with the mark over the rail and no theme button: ${JSON.stringify(line)}`);
     else ok("the header is one 44 px line: the rail's head, levels, find, data, chip, copy link, figure, palette");
+    // The same line at 1024 and 760 px (SPEC_NAVIGATION section 8): still one 44 px line inside the window, and no word
+    // of a control cut: the find box's placeholder whole or (below 1280 px) the box its magnifier, the data picker's
+    // choice whole, the chip's verdict whole; the levels may scroll inside themselves.
+    for (const width of [1024, 760]) {
+      await page.setViewportSize({ width, height: size.height });
+      await page.waitForTimeout(300);
+      const fit = await page.evaluate(() => {
+        const top = document.querySelector(".top").getBoundingClientRect();
+        const r = (s) => document.querySelector(s)?.getBoundingClientRect();
+        const out = [".rail-head", ".levels", ".find", ".data-pick", ".chip", ".map-tools", ".palette-open"]
+          .filter((s) => !r(s) || r(s).top < top.top - 0.5 || r(s).bottom > top.bottom + 0.5 || r(s).right > innerWidth + 0.5);
+        const cut = [];
+        const input = document.querySelector(".find input");
+        const findW = Math.round(r(".find").width);
+        if (findW > 60 || getComputedStyle(input, "::placeholder").color !== "rgba(0, 0, 0, 0)") {
+          const v = input.value;
+          input.value = input.placeholder;
+          if (input.scrollWidth > input.clientWidth + 1) cut.push(`find "${input.placeholder}"`);
+          input.value = v;
+        }
+        const sel = document.querySelector(".data-pick select");
+        if (sel) {
+          const cs = getComputedStyle(sel);
+          const span = document.createElement("span");
+          span.style.cssText = `position:absolute;white-space:pre;font:${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+          span.textContent = sel.options[sel.selectedIndex]?.text ?? "";
+          document.body.append(span);
+          const need = span.getBoundingClientRect().width;
+          span.remove();
+          if (need > sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) + 1) cut.push(`data picker "${span.textContent}"`);
+        }
+        const words = document.querySelector(".chip .chip-verdict") ?? document.querySelector(".chip > span:last-child");
+        if (words && words.scrollWidth > words.clientWidth + 1) cut.push(`chip "${words.textContent}"`);
+        return { h: Math.round(top.height), page: document.scrollingElement.scrollWidth, out, cut, findW };
+      });
+      if (fit.h !== 44 || fit.page > width || fit.out.length || fit.cut.length) fail(ctx, `the header at ${width} px: ${JSON.stringify(fit)}`);
+      else ok(`the header at ${width} px: one 44 px line, no control's words cut (find box ${fit.findW} px)`);
+    }
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.waitForTimeout(300);
   }
 
   // Council 2, item 7: once the first level is drawn, the other levels' geometry and the grid are
@@ -1389,7 +1429,10 @@ async function runOne(browser, size, theme) {
   else ok(`Tab from the heading rings the next control: ${JSON.stringify(tabbed)}`);
   await page.keyboard.press("Escape");
   const toItem = await page.waitForFunction((f) => document.activeElement?.matches(`.rail-item[data-section="${f}"]`), opener, { timeout: 3000 }).then(() => true, () => false);
-  if (!toItem) await item.focus();
+  if (!toItem) {
+    fail(ctx, `Esc left focus on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))}, not the ${opener} item`);
+    await item.focus();
+  } else ok(`Esc returns focus to the ${opener} item`);
   await page.keyboard.press("Enter");
   const keyHead = await page.waitForFunction(() => document.activeElement?.matches(".sheet-title h2"), null, { timeout: 3000 }).then(headRing, () => null);
   if (!keyHead || keyHead.style === "none" || keyHead.width < 2) fail(ctx, `Enter on a section leaves its heading without a ring: ${JSON.stringify(keyHead)}`);
@@ -1417,6 +1460,45 @@ async function runOne(browser, size, theme) {
     const review = await page.waitForSelector(".cj-review[open]", { timeout: 10000 }).then(() => true, () => false);
     if (!review) fail(ctx, "Review on the phone's bar did not open the review sheet");
     else ok("Review on the phone's bar opens the log's review sheet");
+    await act(page.locator('.rail-item[data-section="map"]'));
+    await page.waitForFunction(() => document.querySelector("#section-panel")?.hidden !== false, null, { timeout: 3000 }).catch(() => fail(ctx, "Map on the phone's bar did not close the section"));
+    // Focus on the phone's bar: Esc returns it to the item that opened the section (none of Result, Log and Review is
+    // named as its section is), and a view opened by its address makes its item the one Tab reaches.
+    const active = () => page.evaluate(() => document.activeElement?.dataset?.section ?? document.activeElement?.outerHTML.slice(0, 80));
+    for (const id of ["result", "log", "review", "settings"]) {
+      await page.locator(`.rail-item[data-section="${id}"]`).focus();
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.activeElement?.matches(".sheet-title h2"), null, { timeout: 5000 }).catch(() => {});
+      await page.keyboard.press("Escape");
+      const back = await page.waitForFunction((f) => document.activeElement?.matches(`.rail-item[data-section="${f}"]`), id, { timeout: 3000 }).then(() => true, () => false);
+      if (!back) fail(ctx, `Esc from ${id} on the phone left focus on ${await active()}`);
+      else ok(`Esc from ${id} on the phone returns focus to its item`);
+    }
+    for (const view of ["result", "log"]) {
+      const fresh = await page.context().newPage();
+      await fresh.goto(`${url}#view=${view}`, { waitUntil: "domcontentloaded" });
+      await fresh.waitForSelector(`.rail-item[data-section="${view}"][aria-current="true"]`, { timeout: 60000 }).catch(() => {});
+      const tabbable = await fresh.evaluate(() => [...document.querySelectorAll(".rail-item")].filter((e) => e.tabIndex === 0).map((e) => e.dataset.section).join());
+      await fresh.close();
+      if (tabbable !== view) fail(ctx, `#view=${view} on the phone: the bar's item Tab reaches is "${tabbable}"`);
+      else ok(`#view=${view} on the phone: Tab reaches the bar's ${view} item`);
+    }
+    // The log's own New test tab opens elsewhere: focus goes to that sheet's heading, not to the page.
+    await page.evaluate(() => { location.hash = "level=1&view=log"; });
+    const newTest = page.locator("[data-host=cj] .cj-view", { hasText: /^New test$/ });
+    await newTest.waitFor({ timeout: 10000 });
+    await newTest.focus();
+    await page.keyboard.press("Enter");
+    const toHead = await page.waitForFunction(() => document.activeElement?.matches(".rail-elsewhere h2"), null, { timeout: 3000 }).then(() => true, () => false);
+    if (!toHead) fail(ctx, `the log's New test tab on the phone left focus on ${await active()}`);
+    else ok("the log's New test tab on the phone takes focus to its sentence's heading");
+    // Export opened from the log: closing it returns focus to the bar's Log, which stands for Test on a phone.
+    await page.evaluate(() => { location.hash = "level=1&view=log"; });
+    await page.locator(".cj-export-open").click();
+    await page.locator('#export-panel button[aria-label^="Close"]').first().click();
+    const toLog = await page.waitForFunction(() => document.activeElement?.matches('.rail-item[data-section="log"]'), null, { timeout: 3000 }).then(() => true, () => false);
+    if (!toLog) fail(ctx, `closing the export sheet on the phone left focus on ${await active()}`);
+    else ok("closing the export sheet on the phone returns focus to the bar's Log");
     await act(page.locator('.rail-item[data-section="map"]'));
     await page.waitForFunction(() => document.querySelector("#section-panel")?.hidden !== false, null, { timeout: 3000 }).catch(() => fail(ctx, "Map on the phone's bar did not close the section"));
   }

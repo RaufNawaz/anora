@@ -1,5 +1,7 @@
-// An accessibility baseline (docs/PLAN_1_0.md, F14): axe-core on the page as it opens and on each section of the rail,
-// at 1440x900 and 390x844 (a touch screen), light and dark. Each page's violations are counted by impact (axe's rules
+// An accessibility baseline (docs/PLAN_1_0.md, F14): axe-core on the page as it opens and on each section of the rail
+// at 1440x900, and at 390x844 (a touch screen, a reader since decision 12) on the page, each of its bar's views (the
+// result, the log, Review with the review sheet open, Settings) and one view that opens on a larger screen (Data, as a
+// link opens it), light and dark. Each page's violations are counted by impact (axe's rules
 // that fail, and the elements each names, rule by rule) and compared with web/scripts/fixtures/axe_baseline.json: the
 // check fails when a page has a serious or critical rule its baseline does not, or a baseline's serious or critical
 // rule names more elements than it did, naming each; and when serious plus critical rules exceed the baseline's. With
@@ -33,6 +35,9 @@ try {
 const AXE_VERSION = require("axe-core/package.json").version;
 const BASELINE = path.join(__dirname, "fixtures", "axe_baseline.json");
 const SECTIONS = ["none", "data", "explore", "plan", "test", "code", "paper", "ai", "settings"];
+/** A phone's pages: the reader's bar's items (Review with its sheet open), and Data, which opens on a larger screen. */
+const PHONE_PAGES = ["none", "result", "log", "review", "data", "settings"];
+const PHONE_BAR = ["result", "log", "review", "settings"];
 const SIZES = [{ name: "desktop", width: 1440, height: 900 }, { name: "phone", width: 390, height: 844 }];
 const THEMES = ["light", "dark"];
 const IMPACTS = ["critical", "serious", "moderate", "minor"];
@@ -40,9 +45,18 @@ const failures = [];
 const fail = (ctx, msg) => { failures.push(`${ctx}: ${msg}`); console.log(`  FAIL ${msg}`); };
 const ok = (msg) => console.log(`  ok   ${msg}`);
 
-/** Open a section from the rail unless it is open already. A phone is a reader (decision 12), whose bar has no item for
- * most sections: there a section is opened as a link opens it, and shows what a phone shows for it. */
+/** Open a section from the rail unless it is open already. A phone is a reader (decision 12): its bar's items are its
+ * views (Review opens the log's review sheet), and any other section is opened as a link opens it, showing what a phone
+ * shows for it. */
 async function openSection(page, act, id, phone) {
+  if (phone && PHONE_BAR.includes(id)) {
+    const item = page.locator(`.rail-item[data-section=${id}]`);
+    await item.waitFor({ timeout: 60000 });
+    if ((await item.getAttribute("aria-current")) !== "true") await act(item);
+    await page.waitForSelector("#section-panel:not([hidden])", { timeout: 30000 });
+    if (id === "review") await page.waitForSelector("[data-host=cj] .cj-review[open]", { timeout: 30000 });
+    return;
+  }
   if (phone) await page.evaluate((v) => { location.hash = `view=${v}`; }, id);
   else {
     await page.waitForSelector(`.rail-item[data-section=${id}]`, { timeout: 60000 });
@@ -97,7 +111,7 @@ function worse(counts, was) {
           ...(phone ? { hasTouch: true, isMobile: true } : {}) });
         const page = await context.newPage();
         const act = (l) => (phone ? l.tap() : l.click());
-        for (const section of SECTIONS) {
+        for (const section of phone ? PHONE_PAGES : SECTIONS) {
           const ctx = `${size.name}-${theme}-${section}`;
           try {
             await page.goto(url, { waitUntil: "domcontentloaded" });

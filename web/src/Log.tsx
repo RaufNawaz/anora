@@ -14,6 +14,8 @@ import { toast } from "./Toasts";
 const FORMATS = [{ f: "csv", name: "CSV" }, { f: "md", name: "Markdown" }, { f: "json", name: "JSON" }] as const;
 /** The last palette request to re-run a file that was acted on. */
 let rerunActed = 0;
+/** The last phone's Review acted on: the log remounts as the reader moves between tabs, and must not open it again. */
+let reviewActed = 0;
 
 /** The log view: hide (POST /api/analyses/{id}/hide), adjusted p (GET /api/analyses/adjust), re-run a file (POST /api/analyses/rerun), review. */
 export default function Log(props: {
@@ -213,7 +215,8 @@ function ReviewSince(props: { ask?: number }) {
   const [ref, setRef] = useState("ORIG_HEAD");
   const box = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (!props.ask || !box.current) return;
+    if (!props.ask || props.ask <= reviewActed || !box.current) return;
+    reviewActed = props.ask;
     box.current.open = true;
     box.current.scrollIntoView({ block: "start" });
   }, [props.ask]);

@@ -162,26 +162,42 @@ export function Rail(props: {
   const [picked, setPicked] = useState<string | null>(null);
   const nav = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const before = useRef<string | null>(null);
+  const before = useRef<{ open: string | null; shown: string | null }>({ open: null, shown: null });
+  /** The item current while a section was last open (on a phone the reader's; it can change with the section open). */
+  const lastItem = useRef<string | null>(null);
 
   const px = open && snaps(open) ? widths[open.id] ?? nearest(parseFloat(open.width)) : null;
 
+  // The phone's current item: the map while no section is open; else the item on the open view (the one pressed, of two).
+  const onView = items.filter((it) => (open ? it.view !== null && it.view === props.view : it.view === null));
+  const current = onView.find((it) => it.id === picked) ?? onView[0] ?? null;
+  // The sheet shown in the panel: a section's host, or (a phone) the sentence that it opens elsewhere.
+  const shown = elsewhere ? "elsewhere" : host;
+
   // Focus follows the panel: to the opened section's heading, and back to its item when it closes
-  // (if focus was in the panel, which hiding it has just taken away). A sheet that loads later
-  // (the Code view) focuses its own heading when it arrives.
+  // (if focus was in the panel, which hiding it has just taken away); on a phone, to the item that was
+  // current while it was open (Log, Result, Review: none is named as the section is). A section that
+  // stays open but shows another sheet (a phone's Log turning to New test, which opens elsewhere)
+  // takes focus to that sheet's heading. A sheet that loads later (the Code view) focuses its own
+  // heading when it arrives.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the item and the screen are read as they are when the panel changes
   useEffect(() => {
     const was = before.current;
-    before.current = props.open;
-    if (props.open === was) return;
-    if (props.open) {
+    before.current = { open: props.open, shown };
+    if (props.open === was.open && shown === was.shown) return;
+    const a = document.activeElement;
+    const lost = !a || a === document.body || !!panel.current?.contains(a);
+    if (props.open && (props.open !== was.open || lost)) {
       panel.current?.querySelector<HTMLElement>(".section-host:not([hidden]) .sheet-title h2")?.focus();
-    } else if (was) {
-      const a = document.activeElement;
-      if (!a || a === document.body || panel.current?.contains(a)) {
-        nav.current?.querySelector<HTMLElement>(`.rail-item[data-section="${was}"], .rail-item[aria-current="true"]`)?.focus();
-      }
+    } else if (!props.open && was.open && lost) {
+      const q = (sel: string) => nav.current?.querySelector<HTMLElement>(sel) ?? null;
+      (q(`.rail-item[data-section="${lastItem.current ?? was.open}"]`) ?? q('.rail-item[aria-current="true"]'))?.focus();
     }
-  }, [props.open]);
+  }, [props.open, shown]);
+  // After the effect above, which reads the item of the render before the section closed.
+  useEffect(() => {
+    if (open) lastItem.current = narrow ? current?.id ?? null : open.id;
+  });
 
   /** Arrow keys move along the rail (either axis: it is a column, or a row on a phone); Home and End go to its ends. */
   function onKey(e: KeyboardEvent<HTMLElement>) {
@@ -240,10 +256,14 @@ export function Rail(props: {
     },
   };
 
+  // The item that takes Tab: the cursor while it is one of the items shown (a phone turned sideways shows others), else
+  // the current one (the open section; on a phone the reader's item on its view), else the first.
+  const ids = narrow ? items.map((it) => it.id) : props.sections.map((s) => s.id);
+  const tabbable = cursor && ids.includes(cursor) ? cursor : (narrow ? current?.id : props.open) ?? ids[0];
   const button = (id: string, label: string, Icon: LucideIcon, current: boolean, onClick: () => void, hint?: string, m?: RailMark | null) => (
     <button key={id} type="button" className="rail-item" data-section={id} title={hint ? `${label}: ${hint}` : label}
       aria-current={current ? "true" : undefined} aria-controls="section-panel"
-      tabIndex={id === (cursor ?? props.open ?? (narrow ? items[0]?.id : props.sections[0]?.id)) ? 0 : -1}
+      tabIndex={id === tabbable ? 0 : -1}
       onFocus={() => setCursor(id)} onClick={onClick}>
       <span className="rail-icon" aria-hidden="true">
         <Icon size={20} />
@@ -257,9 +277,6 @@ export function Rail(props: {
   );
   const item = (s: RailSection) => button(s.id, s.label, s.icon, s.id === props.open, () => props.onToggle(s.id), s.hint, s.mark);
 
-  // The phone's current item: the map while no section is open; else the item on the open view (the one pressed, of two).
-  const onView = items.filter((it) => (open ? it.view !== null && it.view === props.view : it.view === null));
-  const current = onView.find((it) => it.id === picked) ?? onView[0] ?? null;
   const readerItem = (it: RailReaderItem) => button(it.id, it.label, it.icon, it === current, () => {
     setPicked(it.id);
     // The current item pressed again closes its section, as a section's item does.

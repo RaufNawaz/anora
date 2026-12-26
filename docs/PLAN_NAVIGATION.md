@@ -14,7 +14,8 @@ div.workspace     nav.rail | div.section-panel (one open, resizable) | main.stag
 ```
 
 The toolbar stays full width above the rail: tried first inside the map's column, it wrapped to three
-rows at 1440 px with a panel open and took the map's height.
+rows at 1440 px with a panel open and took the map's height. (Changed by decision 12: the header and the toolbar are
+one 44 px line whose start is the rail's head, and the theme button is gone; SPEC_NAVIGATION section 8.)
 
 - Wide (720 px and up): three columns side by side. The map's container shrinks when the panel opens,
   closes or is dragged; MapLibre's own ResizeObserver (`trackResize`, on by default) resizes the map and
