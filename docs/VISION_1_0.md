@@ -750,6 +750,7 @@ Each goes to him as two or three options with a recommendation, as he has decide
     today's app no longer opens the same view. The last two go against its anti-goal "A link copied from today's
     app that no longer opens the same view".
    **Rauf (26 December 2026): choose from three screenshots of one result (Modern, Sheet, survey sheet) before any identity work.**
+   **Rauf (26 December 2026), from the three screenshots: Sheet, with the survey sheet's flat edges (hairlines in place of shadows, smaller radii); Source Serif 4 and Geist Mono as new dependencies; tokens `--font-serif`, `--pill`, `--seal`.**
 13. **Panels and the logged spec.** Call: 1.0 is cross-sectional, with the long-difference bridge documented;
     panels arrive after it as data layers, with two-way FE and event studies as on-demand checks. Whether the
     logged spec ever gains a period, a second FE or another model is his ruling against the rule that new
