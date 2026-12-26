@@ -179,7 +179,7 @@ function Part(props: {
   );
 }
 
-// --- a small Markdown reader: headings, paragraphs, lists and pipe tables, **bold**; React elements only ---
+// --- a small Markdown reader: headings, paragraphs, lists and pipe tables, **bold**, ~~struck~~; React elements only ---
 
 /** A line's cells: split on the pipes the server does not escape (it writes a cell's own | as \|). */
 function cells(line: string): string[] {
@@ -187,8 +187,10 @@ function cells(line: string): string[] {
 }
 
 function inline(s: string): ReactNode {
-  return s.split(/(\*\*[^*]+\*\*)/).map((part, i) => (part.startsWith("**") && part.endsWith("**") && part.length > 4
-    ? <b key={i}>{part.slice(2, -2)}</b> : <Fragment key={i}>{part}</Fragment>));
+  return s.split(/(\*\*[^*]+\*\*|~~[^~]+~~)/).map((part, i) => (part.startsWith("**") && part.endsWith("**") && part.length > 4
+    ? <b key={i}>{part.slice(2, -2)}</b>
+    : part.startsWith("~~") && part.endsWith("~~") && part.length > 4 ? <s key={i}>{part.slice(2, -2)}</s> // a hidden test (Review)
+      : <Fragment key={i}>{part}</Fragment>));
 }
 
 /** The server's small Markdown (headings, tables, lists, **bold**) as React elements: no HTML is injected. */

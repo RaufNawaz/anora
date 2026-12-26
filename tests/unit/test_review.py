@@ -99,5 +99,80 @@ def test_the_server_route(root, tmp_path):
     with TestClient(create_app(root, web_dist=tmp_path), base_url=BASE) as c:
         r = c.get("/api/review?git=HEAD").json()
         assert r["added"] == 1 and r["chain_ok"] and r["diverged"] is None and "# Review since git HEAD" in r["md"]
+        assert r["moved"] == 0 and "1 test by" in r["md"]          # the new test joined; the first p stays
         assert c.get("/api/review?git=--output=x").status_code == 422
         assert c.get("/api/review").status_code == 422
+
+
+AB = [("Districts with more people have lower welfare, classical SE.", "welfare", "population", "-",
+       {"se": "classical"})]
+
+
+def test_after_a_three_person_merge_on_the_sample_each_moved_p_is_listed(tmp_path):
+    """PLAN_1_0 REVIEW-AFTER-PULL: rn, sk and ab each log tests on a branch of the sample; rn merges sk's and ab's
+    through the driver. The review since rn's commit gives verdicts and tests by person, sk's hidden test struck
+    through, the sample test sk hid, and every adjusted p of rn's log the two merges moved, before and after."""
+    from test_log_merge import RN, SK, _branch
+    from test_log_merge import git as lab_git
+
+    from anora import sample
+    from anora.stats.run import bh
+    root = tmp_path / "p"
+    sample.build(root, say=lambda m: None)
+    lab_git(root, "init", "-q", "-b", "main")
+    assert cli.main(["log", "merge-driver", "--install", "--project", str(root)]) == 0
+    lab_git(root, "add", "-A")
+    lab_git(root, "commit", "-q", "-m", "the sample")
+    for who, tests, hide in (("sk", SK, "sample-1"), ("ab", AB, None)):
+        lab_git(root, "checkout", "-q", "-b", who, "main")
+        _branch(root, who, tests, hide=hide)
+        if who == "sk":
+            from anora.api import Project
+            from anora.author import fixed
+            with fixed("sk"):
+                Project(root).hide("sk-2")
+            tsv = root / "matches" / "district_survey.tsv"
+            rows = tsv.read_text(encoding="utf-8").split("\n")
+            rows[1] = "\t".join(rows[1].split("\t")[:2] + ["", "", "rejected", "2026-12-26T00:00:00+00:00", "sk"])
+            tsv.write_text("\n".join(rows), encoding="utf-8")        # sk leaves one district out
+            lab_git(root, "commit", "-q", "-am", "sk's verdict")
+    lab_git(root, "checkout", "-q", "main")
+    _branch(root, "rn", RN)
+    seen = lab_git(root, "rev-parse", "HEAD").stdout.strip()
+    then = lg.read_log(root)
+    for who in ("sk", "ab"):
+        r = lab_git(root, "merge", "--no-edit", who, check=False)
+        assert r.returncode == 0, r.stdout + r.stderr
+    r = rv.review(root, ref=seen)
+    assert r["chain"][0] and r["diverged"] is None
+    people = r["people"]
+    assert people["sk"] == {"tests": 2, "hidden": 2, "shown": 0, "verdicts": 1, "other": 0}
+    assert people["ab"]["tests"] == 1 and people["lab"] == {"tests": 0, "hidden": 0, "shown": 0, "verdicts": 0,
+                                                             "other": 2}            # the two merge lines, by git's user
+    assert [(t["id"], t["hidden"]) for t in r["tests"]] == [("sk-1", False), ("sk-2", True), ("ab-1", False)]
+    assert r["hidden_since"] == ["sample-1"]
+    a, b = bh(then), bh(lg.read_log(root))
+    assert (r["bh"]["before"], r["bh"]["after"]) == (a["m"], b["m"]) == (a["m"], a["m"] + 3)
+    assert r["bh"]["joined"] == {"sk": 2, "ab": 1}
+    moved = {k for k in a["adjusted"] if a["adjusted"][k] != b["adjusted"][k]}
+    assert len(r["bh"]["moved"]) == len(moved) > 0
+    md = rv.to_md(r)
+    assert "| sk | 2 | 2 | 0 | 1 | 0 |" in md and "~~test #sk-2~~ hidden, by sk" in md and "~~test #sample-1~~ hidden since" in md
+    assert "2 tests by sk joined the family" in md and "1 test by ab joined the family" in md
+    assert "| lab | merge | 4 line(s) of another branch joined; BH family" in md
+    for m in r["bh"]["moved"]:
+        x, y = rv._p_pair(m["before"], m["after"])
+        assert f"- {m['id']} ({m['term']}): {x} before, {y} after" in md
+
+
+def test_a_log_begun_since_is_one_header_and_its_tests(built, tmp_path):
+    r = tmp_path / "p"
+    shutil.copytree(built, r)
+    git(r, "init", "-q")
+    git(r, "add", "-A")
+    git(r, "commit", "-q", "-m", "no log yet")
+    e = lg.run_and_log(r, project_context_for(r), sp.spec())
+    out = rv.review(r, ref="HEAD")
+    assert [t["id"] for t in out["tests"]] == [e["id"]] and out["people"][e["by"]]["tests"] == 1
+    md = rv.to_md(out)
+    assert "| log begun | anora-log v2 |" in md and "test #None" not in md
