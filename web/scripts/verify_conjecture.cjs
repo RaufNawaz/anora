@@ -15,7 +15,8 @@
 // has them already. Then at 1400x900 and 390x844 (a touch screen), light and dark: opens
 // Test from the rail, fills the form by keyboard (the statement, the outcome, the
 // explanatory variable and its expected sign), sees the server's refusal while the sign is missing,
-// runs the test, and reads the card: the hypothesis and the expected sign shown before the numbers,
+// runs the test (answering the initials prompt first when this server's person was
+// never asked, PLAN_1_0 A9), and reads the card: the hypothesis and the expected sign shown before the numbers,
 // the booktabs table with its nine columns, the BH-adjusted p equal to the server's, the caveats
 // section, and no causal word anywhere but the code; opens the Stata, R and Python tabs (each
 // starts "Test #<id> from Anora"); runs the test in R and sees "R agrees to 1e-6"; opens the log and
@@ -118,6 +119,31 @@ async function noSideways(page, ctx, where) {
   if (s.sw > s.cw) fail(ctx, `${where}: the page scrolls sideways (${s.sw} > ${s.cw})`);
 }
 
+/** Rauf's decision 4 (PLAN_1_0 A9): a person never asked sees one field before the first test is logged, and nothing
+ * is logged until it is answered: with VERIFY_INITIALS typed and Enter when that is set (start the server with
+ * ANORA_SETTINGS_DIR on a throwaway folder, since the answer is written to user.json there), else "No initials",
+ * which keeps the ids as they were. A person already asked sees no prompt. */
+async function initials(page, ctx, user, logged) {
+  const prompt = page.locator(".initials-prompt");
+  if (user.asked) {
+    await page.waitForTimeout(500);
+    if (await prompt.count()) fail(ctx, "the initials prompt shown again, though the person was asked before");
+    return;
+  }
+  if (!(await prompt.waitFor({ timeout: 15000 }).then(() => true, () => false))) return fail(ctx, "no initials prompt before the first test");
+  ok("asked for initials before the first test is logged");
+  if ((await api("GET", "/api/analyses")).entries.length !== logged) fail(ctx, "a test was logged before the initials were answered");
+  const typed = process.env.VERIFY_INITIALS;
+  if (typed) {
+    await prompt.locator("input").fill(typed);
+    await prompt.locator("input").press("Enter");
+  } else await prompt.getByRole("button", { name: /No initials/ }).click();
+  await prompt.waitFor({ state: "detached", timeout: 15000 }).catch(() => fail(ctx, "the initials prompt stayed after the answer"));
+  const now = await api("GET", "/api/user");
+  if (!now.asked || (typed && now.initials !== typed.toLowerCase())) fail(ctx, `/api/user after the answer: ${JSON.stringify(now)}`);
+  else ok(`answered: ${now.initials ? `new ids take ${now.initials}` : "no initials"}`);
+}
+
 /** Choose an option of a focused <select> by keyboard: type the start of its text. */
 async function typeSelect(page, selector, text) {
   await page.locator(selector).focus();
@@ -185,11 +211,16 @@ async function runOne(browser, size, theme, n) {
     await shot(page, ctx, "form");
 
     // --- the run and the card ----------------------------------------------------------------------
+    const user = await api("GET", "/api/user");
+    const logged = (await api("GET", "/api/analyses")).entries.length;
     await submit.focus();
     await page.keyboard.press("Enter");
+    await initials(page, ctx, user, logged);
     await page.waitForSelector("[data-host=cj] .offprint", { timeout: 180000 });
     const id = await page.evaluate(() => /Test #([a-z0-9]+-\d+|\d+)/i.exec(document.querySelector("#cj-title")?.textContent ?? "")?.[1] ?? null);
     ok(`test #${id} run and shown`);
+    const who = await api("GET", "/api/user");
+    if (!String(id).startsWith(`${who.initials ?? who.author}`)) fail(ctx, `test #${id} does not take ${who.initials ?? who.author}`);
     const server = (await api("GET", "/api/analyses")).entries.find((e) => String(e.id) === String(id));
     if (!server || server.error) return fail(ctx, `test #${id} not in the log, or not estimated: ${server?.error}`);
     const card = await page.evaluate(() => {

@@ -66,7 +66,7 @@ def test_the_chain_is_intact_after_appends_and_hides(root):
     assert raw[1]["event"] == "opened-by" and raw[1]["version"] == lg.build()["version"]
     assert all(x["prev"] == y["hash"] for y, x in itertools.pairwise(raw))
     assert raw[-1]["event"] == "hide" and raw[-1]["of"] == e2["id"] and raw[-1]["hidden"] is True
-    assert all(x["by"] == sp.tid(root, 1).rsplit("-", 1)[0] for x in raw)
+    assert all(x["by"] == lg.author(root) for x in raw)
     t = raw[2]
     assert len(t["dataIdFull"]) == 64 and t["dataId"] == t["dataIdFull"][:14] == e1["dataId"]
     assert [e.get("cleared") for e in lg.read_log(root)] == [True, True]

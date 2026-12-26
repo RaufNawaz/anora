@@ -110,7 +110,13 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - The sample (`anora demo FOLDER`): `src/anora/sample/country.py` draws the made-up country (4 provinces, 48
   districts, seed `SEED`) and its three datasets into the project's `made_up/`; `src/anora/sample/__init__.py` builds the
   project from them through the local provider and imports the datasets under `anora.author.fixed("sample")`; the
-  generated study (A4b) is to go in `src/anora/sample/study.py`.
+  generated study is `src/anora/sample/study.py` (the log begun by `anora.analysis.log.begin` with its "note", the
+  sealed plan, six tests, `paper/table_1.*`, `package/`, the project's README.md).
+- Initials in new ids (decision 4): `src/anora/userconf.py` keeps them in user.json in the settings folder;
+  `anora.author.prefix` picks a new id's prefix (`analysis/log.py` `_next_id`); `anora config initials`,
+  `server/user_routes.py` (GET/PUT /api/user), `web/src/Initials.tsx` (Settings, and the form's prompt) write them.
+  `web/scripts/verify_initials.cjs` checks the prompt on the sample; A9's named check (`verify_conjecture.cjs` with
+  the prompt) is still owed: it waits on F5, so A9 stays open.
 - The wheel (door A): `hatch_build.py` puts the built `web/dist` into a release wheel as `anora/web` (an editable
   install goes without it); `src/anora/server/app.py` serves `anora/web` first (`PACKAGE_WEB_DIST`), then a checkout's
   `web/dist`; `tools/check_wheel.sh` (run by `.github/workflows/wheel.yml`) builds the wheel, installs it with the

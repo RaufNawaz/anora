@@ -89,6 +89,8 @@
                                           the co-author review sheet (anora.analysis.review): log lines and
                                           match verdicts added since a commit or a log line, by author; the log
                                           checked to still begin with what was seen then
+    anora config initials [XX]            the initials new test ids take ("rn-4"; anora.userconf, user.json in
+                                          the settings folder); logged ids never change
     anora verify PACKAGE [--lang stata|r|python ...] [--anchor HASH] [--timeout S] [--out REPORT.md]
                                           referee mode (anora.export.verify): a replication package folder or
                                           .zip checked without its project: files against MANIFEST.sha256, the
@@ -1382,6 +1384,22 @@ def cmd_open(args) -> int:
     return EXIT_OK
 
 
+def cmd_config_initials(args) -> int:
+    """`anora config initials [XX]`: set the initials new test ids take (anora.userconf), or show them; with none set
+    and a terminal, ask once."""
+    from anora import userconf
+    if args.initials is None and not userconf.asked() and sys.stdin.isatty():
+        args.initials = input("Your initials, for the ids of the tests you log (such as RN; Enter for none): ")
+    try:
+        got = userconf.initials() if args.initials is None else userconf.set_initials(args.initials) or None
+    except ValueError as e:
+        raise UsageError(str(e)) from None
+    say(f"New test ids take {got}-, numbered on from your earlier tests ({userconf.path()}); ids already logged do "
+        "not change." if got else
+        f"No initials: new test ids take your author name ({userconf.path()}).")
+    return EXIT_OK
+
+
 def cmd_demo(args) -> int:
     """`anora demo`: write the sample into a new or empty folder (anora.sample), with no network."""
     from anora import sample
@@ -1668,6 +1686,11 @@ def build_parser() -> argparse.ArgumentParser:
     vf_.add_argument("--timeout", type=float, default=300.0, help="seconds each script may run (default 300)")
     vf_.add_argument("--out", default=None, help="also write the report as Markdown to this file")
     vf_.set_defaults(func=cmd_verify)
+    cf = sub.add_parser("config", help="your own settings, outside every project")
+    cf = cf.add_subparsers(dest="config_command", required=True)
+    ci = cf.add_parser("initials", help="the initials new test ids take (rn-1, rn-2, ...)")
+    ci.add_argument("initials", nargs="?", default=None, help="1 to 6 letters; \"\" for none; omit to show them")
+    ci.set_defaults(func=cmd_config_initials)
     o = with_project(sub.add_parser("open", help="start the local server on the frame"))
     o.add_argument("--port", type=int, default=None)
     o.add_argument("--no-browser", action="store_true", help="do not open a browser")

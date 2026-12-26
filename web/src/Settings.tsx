@@ -10,6 +10,8 @@ import {
   type ChoiceKey, type Settings, type Theme,
 } from "./settingsStore";
 import { plural } from "./format";
+import { api, type User } from "./api";
+import { InitialsField } from "./Initials";
 import "./settings.css";
 
 /** The CSS box: Monaco, loaded with the Code view's module the first time this section opens. */
@@ -81,11 +83,13 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
   const insert = useRef<((text: string) => void) | null>(null);
   const timer = useRef(0);
   const file = useRef<HTMLInputElement>(null);
+  const [user, setUser] = useState<User | null | undefined>(undefined);     // null: a server without /api/user
 
   // After the page has taken a change (App applies a theme in its own layout effect, after this one's would run).
   useEffect(() => setLive(readLive()), [s, props.theme]);
   useEffect(() => {
     documentedNames().then(setClasses).catch(() => setClasses([]));
+    api.user().then(setUser, () => setUser(null));
   }, []);
 
   const t = props.theme;
@@ -169,6 +173,13 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
         <h3 id="settings-layout">Layout</h3>
         <Choice k="panels" s={s} />
         <Choice k="rail" s={s} />
+      </section>
+
+      <section className="settings-group" aria-labelledby="settings-ids">
+        <h3 id="settings-ids">Test ids</h3>
+        <p className="note">Kept on this computer, not in this browser: user.json in Anora's settings folder, outside every project.</p>
+        {user === undefined ? <Skeleton rows={1} /> : user === null ? <p className="note">This server does not keep initials.</p>
+          : <InitialsField key={user.initials ?? ""} user={user} onDone={setUser} announce={props.announce} />}
       </section>
 
       <section className="settings-group" aria-labelledby="settings-css-title">
