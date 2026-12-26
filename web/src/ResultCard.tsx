@@ -587,7 +587,8 @@ function RunTable(props: { r: RunResult; name: string }) {
           </tbody>
         </table>
       </div>
-      <p className="note">Run {r.ran.replace("T", " ").replace("Z", " UTC")} with {r.program ?? props.name}.</p>
+      <p className="note">Run {r.ran.replace("T", " ").replace("Z", " UTC")} with {typeof r.program === "string" || !r.program ? r.program ?? props.name
+        : [r.program.name, r.program.edition, r.program.version].filter(Boolean).join(" ")}.</p>
     </div>
   );
 }

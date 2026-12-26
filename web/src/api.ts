@@ -476,7 +476,7 @@ export interface Frag {
 }
 export interface Moran { I: Num; EI: Num; z: Num; p: Num; method: string; w: string; iso?: number }
 export interface RunResult {
-  id: TestId; lang: Lang; program: string | null; ran: string; tolerance: number; ok: boolean; error?: string;
+  id: TestId; lang: Lang; program: string | { name: string; version: string | null; edition: string | null } | null; ran: string; tolerance: number; ok: boolean; error?: string;
   log_tail?: string; worst?: Num; problems?: string[]; n?: number; want_n?: number; seconds?: number;
   terms?: { name: string; label: string; b: Num; se: Num; got_b: Num; got_se: Num; rel_b: Num; rel_se: Num }[];
 }

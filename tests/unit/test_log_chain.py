@@ -232,3 +232,18 @@ def test_log_adjust_prints_each_term(root, capsys):
     q = next(v for v in want["adjusted"][str(a["id"])] if v is not None)
     assert f"#{a['id']}  " in out and f"holm {q:.4f}" in out
     assert cli.main(["log", "adjust", "--method", "hochberg", "--project", str(root)]) != 0
+
+
+def test_a_rerun_is_chained_as_an_event(root):
+    """PLAN_1_0 F10: each local run of a test's code appends a "rerun" event; the chain verifies and the tests read
+    as before."""
+    from anora.analysis import jobs as jb
+    ctx = project_context_for(root)
+    e = lg.run_and_log(root, ctx, sp.spec())
+    view = lg.read_log(root)
+    res = jb.run_local(root, jb.ContextCache(root).get()[0], e, "python")
+    assert res["ok"] and lg.read_log(root) == view
+    [ev] = lg.events(root, "rerun")
+    assert {k: ev[k] for k in ("of", "lang", "version", "ok", "worst")} == {
+        "of": e["id"], "lang": "python", "version": res["program"]["version"], "ok": True, "worst": res["worst"]}
+    assert cli.main(["log", "verify", "--project", str(root)]) == 0

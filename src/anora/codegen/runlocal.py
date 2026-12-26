@@ -208,6 +208,36 @@ def r_missing(rscript: str, packages: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(x.strip() for x in p.stdout.splitlines() if x.strip())
 
 
+@cache  # one Rscript start per R per process
+def r_version(rscript: str) -> str | None:
+    """R's version as `Rscript --version` prints it ("Rscript (R) version 4.4.1 (2024-06-14)"), or None."""
+    try:
+        p = subprocess.run([rscript, "--version"], capture_output=True, timeout=60, encoding="utf-8",
+                           errors="replace", check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    m = re.search(r"version (\d+\.\d+(?:\.\d+)?)", p.stdout + p.stderr)
+    return m.group(1) if m else None
+
+
+# Stata's banner at the top of a batch log: "StataNow 19.5" or "Stata/MP 16.1", then "MP—Parallel Edition".
+_STATA_VERSION = re.compile(r"\bStata(?:Now)?(?:/(MP|SE|BE|IC))?\s+(\d+(?:\.\d+)?)\b")
+_STATA_EDITION = re.compile(r"\b(MP|SE|BE|IC)\W+\w*\s*Edition\b")
+
+
+def stata_banner(log: str) -> dict:
+    """{"version", "edition"} from the banner in a Stata log's first lines; a value not found is left out."""
+    head = "\n".join(log.splitlines()[:30])
+    out = {}
+    if m := _STATA_VERSION.search(head):
+        out["version"] = m.group(2)
+        if m.group(1):
+            out["edition"] = m.group(1)
+    if m := _STATA_EDITION.search(head):
+        out["edition"] = m.group(1)
+    return out
+
+
 # ---- running -------------------------------------------------------------------------------------
 
 def _run(args: list[str], cwd: Path, timeout: float, lang: str) -> str:
@@ -254,7 +284,8 @@ def run_stata(entry: dict, ctx: Context, workdir, timeout: float = TIMEOUT, stat
         raise RunError(f"stata: {e}") from None
     text = log.read_text(encoding="utf-8", errors="replace")
     n, got = parse_stata(text)
-    return {"n": n, "terms": got, "seconds": time.perf_counter() - t0, "log_tail": _tail(text)}
+    return {"n": n, "terms": got, "seconds": time.perf_counter() - t0, "log_tail": _tail(text),
+            "program": stata_banner(text)}
 
 
 def run_r(entry: dict, ctx: Context, workdir, timeout: float = TIMEOUT, rscript: Path | None = None) -> dict:

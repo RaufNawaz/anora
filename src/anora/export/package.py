@@ -451,8 +451,9 @@ def _write_results(pl: Plan, out: Path, b: dict, views: list[dict]) -> None:
     _text(res / "log.md", "\n".join(md))
     shutil.copyfile(pl.p.folder / LOG, res / "log.jsonl")         # verbatim: any change breaks the chain
     _text(res / "verify_log.py", Path(verify_log.__file__).read_text(encoding="utf-8"))
-    for f in _runs(pl.p):
-        _text(res / "runs" / f.name, f.read_text(encoding="utf-8").replace("\r\n", "\n"))
+    for f in _runs(pl.p):           # a run names its program's version, not its path (PLAN_1_0 F10)
+        run = jb.without_paths(json.loads(f.read_text(encoding="utf-8")))
+        _text(res / "runs" / f.name, json.dumps(run, ensure_ascii=False, indent=1))
 
 
 def _md(v) -> str:
