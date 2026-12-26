@@ -784,14 +784,10 @@
     "by_rule": {}
    },
    "serious": {
-    "rules": 1,
-    "nodes": 1,
-    "ids": [
-     "color-contrast"
-    ],
-    "by_rule": {
-     "color-contrast": 1
-    }
+    "rules": 0,
+    "nodes": 0,
+    "ids": [],
+    "by_rule": {}
    },
    "moderate": {
     "rules": 0,
