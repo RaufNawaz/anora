@@ -49,7 +49,9 @@ source = { editable = "." }
 dependencies = [
     { name = "h3" },
     { name = "numpy" },
+    { name = "pandas" },
     { name = "scipy" },
+    { name = "statsmodels" },
 ]
 
 [package.optional-dependencies]
@@ -82,6 +84,7 @@ requires-dist = [
     { name = "httpx", marker = "extra == 'server'", specifier = ">=0.27" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "openpyxl", marker = "extra == 'geo'", specifier = ">=3.1" },
+    { name = "pandas", specifier = ">=2.2" },
     { name = "pandas", marker = "extra == 'dev'", specifier = ">=2.2" },
     { name = "pyarrow", marker = "extra == 'geo'", specifier = ">=16" },
     { name = "pyproj", marker = "extra == 'geo'", specifier = ">=3.6" },
@@ -91,6 +94,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "shapely", marker = "extra == 'geo'", specifier = ">=2.0" },
+    { name = "statsmodels", specifier = ">=0.14" },
     { name = "statsmodels", marker = "extra == 'dev'", specifier = ">=0.14" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.30" },
 ]
