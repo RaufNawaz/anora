@@ -22,6 +22,7 @@ import hashlib
 import logging
 import os
 import tempfile
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +39,9 @@ READ_TIMEOUT_S = 120
 MAX_RETRIES = 2          # retries after the first attempt, for connection errors and timeouts only
 CHUNK = 1 << 20
 FILE_MODE = 0o644        # mkstemp creates 0600; a finished download gets ordinary permissions
+# Called as hook(file name, bytes written, Content-Length or None) after each chunk a download writes, when a job has
+# set it (anora.server.launcher): its progress, and a way to stop mid-file by raising (the .part file is removed).
+on_chunk: ContextVar = ContextVar("anora_fetch_on_chunk", default=None)
 
 
 class FetchError(Exception):
@@ -235,6 +239,8 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None) -> Dow
 
     h = hashlib.sha256()
     size = 0
+    hook, total = on_chunk.get(), resp.headers.get("Content-Length")
+    total = int(total) if total and total.isdigit() else None
     fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=dest.name + ".", suffix=".part")
     try:
         with os.fdopen(fd, "wb") as f:
@@ -243,6 +249,8 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None) -> Dow
                     f.write(block)
                     h.update(block)
                     size += len(block)
+                    if hook is not None:
+                        hook(dest.name, size, total)
             except requests.exceptions.RequestException as e:
                 raise FetchError(f"The download from {host} broke off after {size:,} bytes ({e}). "
                                  f"{_by_hand(url, dest)}", host=host, dest=dest) from e

@@ -7,6 +7,10 @@ every project, so nothing of it is committed or packaged.
 
 `anora config initials RN` (anora.cli), PUT /api/user (anora.server.user_routes) and the app's one-field prompt
 before the first test is logged write it; anora.author.prefix reads it. Logged ids never change.
+
+recent.json beside it lists the projects the start screen opened (anora.server.launcher), the latest first:
+
+    [{"path": "/home/rn/shrines", "opened": "2027-03-01T09:12:00Z"}, ...]     at most MAX_RECENT
 """
 from __future__ import annotations
 
@@ -16,6 +20,8 @@ import re
 from pathlib import Path
 
 FILE = "user.json"
+RECENT_FILE = "recent.json"
+MAX_RECENT = 12
 RESERVED = {"sample"}               # the sample's ids ("sample-3", decision 21) name no person
 _INITIALS = re.compile(r"[a-z]{1,6}")
 
@@ -69,3 +75,43 @@ def set_initials(text) -> str:
                    newline="\n")
     os.replace(tmp, p)              # whole or not at all
     return t
+
+
+def _write(p: Path, obj) -> None:
+    """obj as JSON at p, whole or not at all."""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(obj, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+    os.replace(tmp, p)
+
+
+def recent_path() -> Path:
+    """recent.json in the settings folder (not created here)."""
+    return path().with_name(RECENT_FILE)
+
+
+def recent() -> list[dict]:
+    """The projects the start screen opened, the latest first: [{"path", "opened"}]; [] when none or unreadable."""
+    try:
+        got = json.loads(recent_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [r for r in got if isinstance(r, dict) and isinstance(r.get("path"), str)] if isinstance(got, list) else []
+
+
+def add_recent(folder) -> list[dict]:
+    """Put the folder (resolved) first in recent.json, once, keeping MAX_RECENT; the list as written."""
+    from datetime import UTC, datetime
+    key = str(Path(folder).expanduser().resolve())
+    when = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+    rows = [{"path": key, "opened": when}, *[r for r in recent() if r["path"] != key]][:MAX_RECENT]
+    _write(recent_path(), rows)
+    return rows
+
+
+def forget_recent(folder) -> list[dict]:
+    """Take the folder off recent.json (the folder itself is not touched); the list as written."""
+    key = str(Path(folder).expanduser().resolve())
+    rows = [r for r in recent() if r["path"] not in (key, str(folder))]
+    _write(recent_path(), rows)
+    return rows

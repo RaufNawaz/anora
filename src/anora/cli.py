@@ -51,6 +51,8 @@
                                           used hidden from the pickers, kept; restore [--folder F] undoes either
     anora status      [--project DIR]     what exists: configuration, sources, frame, checks
     anora open        [--project DIR]     start the local server on the project (its built frame)
+    anora start       [--port N]          the start screen (anora.server.launcher): recent projects, open a
+                                          folder, the sample, New study; each project opens on its own server
     anora run ID --lang stata|r|python [--project DIR]
                                           run logged test ID's generated code on this machine (300 s
                                           limit) and compare it with the test's estimates to 1e-6; the
@@ -373,11 +375,12 @@ def cmd_new(args) -> int:
 
 # --------------------------------------------------------------------------- frame build / check
 
-def _run_checks_timed(frame) -> list[dict]:
+def _run_checks_timed(frame, step=None) -> list[dict]:
     """Every frame check in order, each printed with its time."""
     from anora.frame.checks import CHECKS
     rows = []
-    for c in CHECKS:
+    for i, c in enumerate(CHECKS):
+        step and step(f"Running check {i + 1} of {len(CHECKS)}")
         t = time.perf_counter()
         rows.append(c(frame))
         say(f"  {rows[-1]['check']}: {rows[-1]['result']} ({_secs(time.perf_counter() - t)})")
@@ -402,8 +405,9 @@ def _report_checks(p: proj.Project, rows: list[dict], frame_written: bool) -> in
     return EXIT_OK
 
 
-def build_project(p: proj.Project) -> int:
-    """Fetch what is missing, build and write the frame and display geometry, run the checks."""
+def build_project(p: proj.Project, step=None) -> int:
+    """Fetch what is missing, build and write the frame and display geometry, run the checks; step(text), when
+    given, is called before each step (the start screen's job shows it and may stop there, anora.server.launcher)."""
     from anora.frame.build import build_frame
     from anora.frame.io import FILES, META_FILE, write_frame
     say(f"Project {p.folder}: {p.country_name} ({p.country}), {_named(p.provider, p.provider_version)}, "
@@ -415,6 +419,7 @@ def build_project(p: proj.Project) -> int:
     if p.h3_parent_res != p.h3_res - 1:              # anora.toml is editable; the builder assumes one coarser
         raise proj.ProjectError(f"{p.toml_path}: h3_parent_res is {p.h3_parent_res}; the frame builder uses "
                                 f"one coarser than h3_res ({p.h3_res - 1})")
+    step and step(f"Building the frame at H3 resolution {p.h3_res}")
     t = time.perf_counter()
     frame = build_frame(bs, h3_res=p.h3_res, cap=p.cell_cap)
     say(f"  frame built in {_secs(time.perf_counter() - t)}: {len(frame.units):,} units, "
@@ -424,6 +429,7 @@ def build_project(p: proj.Project) -> int:
         raise proj.ProjectError(f"the projection derived from the boundaries is {frame.crs!r}, but "
                                 f"{proj.TOML_NAME} records {p.crs!r}; the boundaries are not the ones the "
                                 f"project was created from. Nothing was written.")
+    step and step("Writing the frame")
     t = time.perf_counter()
     write_frame(frame, p.frame_dir)
     say(f"  written to {p.frame_dir} in {_secs(time.perf_counter() - t)}:")
@@ -433,9 +439,10 @@ def build_project(p: proj.Project) -> int:
         f = p.frame_dir / name
         if f.is_file():
             say(f"    {name}: {_size(f.stat().st_size)}")
+    step and step("Writing the map's geometry")
     _write_display(frame, p)
     say("Running the checks:")
-    rows = _run_checks_timed(frame)
+    rows = _run_checks_timed(frame, step)
     return _report_checks(p, rows, frame_written=True)
 
 
@@ -1384,6 +1391,19 @@ def cmd_open(args) -> int:
     return EXIT_OK
 
 
+def cmd_start(args) -> int:
+    """`anora start`: serve the start screen on localhost until Ctrl+C (anora.server.launcher)."""
+    from anora.server.launcher import serve_launcher
+    from anora.server.port import PortsInUse
+    try:
+        serve_launcher(**({"port": args.port} if args.port is not None else {}), open_browser=not args.no_browser)
+    except KeyboardInterrupt:
+        say("Stopped.")
+    except PortsInUse as e:
+        raise UsageError(str(e)) from None
+    return EXIT_OK
+
+
 def cmd_config_initials(args) -> int:
     """`anora config initials [XX]`: set the initials new test ids take (anora.userconf), or show them; with none set
     and a terminal, ask once."""
@@ -1695,6 +1715,10 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--port", type=int, default=None)
     o.add_argument("--no-browser", action="store_true", help="do not open a browser")
     o.set_defaults(func=cmd_open)
+    st = sub.add_parser("start", help="the start screen: recent projects, open a folder, the sample, New study")
+    st.add_argument("--port", type=int, default=None)
+    st.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    st.set_defaults(func=cmd_start)
     return ap
 
 

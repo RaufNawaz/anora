@@ -16,7 +16,9 @@
 #     toolbar's Data picker and the datasets' pages are on what they measure and scan; axe_baseline.json was recorded
 #     on a project with datasets), verify_explore, verify_rounds, verify_review (whose copy is also a git
 #     repository with one commit), verify_workbench (with tools/ci/fake_ai.py on AUX_PORT and a throwaway settings
-#     folder) and verify_hosts (the server's four proxy variables pointing at tools/ci/record_proxy.py on AUX_PORT).
+#     folder) and verify_hosts (the server's four proxy variables pointing at tools/ci/record_proxy.py on AUX_PORT);
+#   no project at all: verify_start, against `anora start` on PORT (its projects on PORT + 1) with a throwaway settings
+#     folder and an empty work folder, where it writes the sample and two studies from the sample's own boundaries.
 # Not here: verify_p_rule.cjs, verify_parent_map.cjs and verify_remove.cjs, which need the five-district demo project
 # of the unit tests (its nt_survey dataset and its test claude-1), not Testland; they run on a copy of that project by
 # hand. verify_initials.cjs runs on `anora demo`'s sample with a throwaway settings folder, by hand.
@@ -29,7 +31,7 @@ set -u
 
 CHECKS="verify.cjs verify_a11y.cjs verify_hosts.cjs verify_workbench.cjs verify_explore.cjs verify_review.cjs
 verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify_maps.cjs
-verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs"
+verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs"
 
 if [ $# -lt 2 ]; then
   sed -n '4,6p' "$0" >&2
@@ -55,9 +57,9 @@ stop() {
 }
 trap stop EXIT
 
-# start COPY LOG [env ...]: anora open on COPY at PORT, its output to LOG; 0 once it answers within 60 s. A server
-# already on PORT (a person's own Anora) is refused, and the copy's must say it serves at PORT itself, so no check
-# ever writes to a project that is not the copy.
+# start COPY LOG [env ...]: anora open on COPY (or what serve names) at PORT, its output to LOG; 0 once it answers
+# within 60 s. A server already on PORT (a person's own Anora) is refused, and the copy's must say it serves at PORT
+# itself, so no check ever writes to a project that is not the copy.
 start() {
   local copy=$1 log=$2
   shift 2
@@ -65,11 +67,11 @@ start() {
     echo "port $PORT is in use: stop what serves it or set PORT" >&2
     return 1
   fi
-  env "$@" "$ANORA" open --project "$copy" --port "$PORT" --no-browser > "$log" 2>&1 &
+  env "$@" "$ANORA" "${serve[@]}" --port "$PORT" --no-browser > "$log" 2>&1 &
   server=$!
   for _ in $(seq 1 120); do
     kill -0 "$server" 2>/dev/null || break
-    grep -qF " at $URL (" "$log" && curl -sf --noproxy 127.0.0.1 "${URL}api/project" > /dev/null && return 0
+    grep -qF " at $URL (" "$log" && curl -sf --noproxy 127.0.0.1 "${URL}$probe" > /dev/null && return 0
     sleep 0.5
   done
   echo "the server for $copy did not start:" >&2
@@ -89,6 +91,8 @@ for s in $SCRIPTS; do
   echo "::group::$s"
   env=()
   args=("$URL" "$dir/shots")
+  serve=(open --project "$copy")
+  probe=api/project
   case $s in
     verify_review.cjs)
       git -C "$copy" init -q && git -C "$copy" add -A &&
@@ -108,6 +112,12 @@ for s in $SCRIPTS; do
       env=(HTTP_PROXY="$P" HTTPS_PROXY="$P" http_proxy="$P" https_proxy="$P" NO_PROXY=127.0.0.1,localhost
         no_proxy=127.0.0.1,localhost ANORA_SETTINGS_DIR="$dir/settings")
       args+=("$dir/hosts.txt") ;;
+    verify_start.cjs)
+      mkdir -p "$dir/settings"
+      env=(ANORA_SETTINGS_DIR="$dir/settings")
+      serve=(start)
+      probe=api/start
+      args=("$URL" "$dir/work" "$dir/shots") ;;
   esac
   ok=1
   if ! start "$copy" "$dir/server.log" "${env[@]}"; then

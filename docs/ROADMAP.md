@@ -130,6 +130,12 @@ licences for replication; bundling boundary files whose licence forbids redistri
   project from them through the local provider and imports the datasets under `anora.author.fixed("sample")`; the
   generated study is `src/anora/sample/study.py` (the log begun by `anora.analysis.log.begin` with its "note", the
   sealed plan, six tests, `paper/table_1.*`, `package/`, the project's README.md).
+- The launcher (`anora start`, PLAN_1_0 0.2, decision 1; docs/SPEC_LAUNCHER.md): `src/anora/server/launcher.py` (the
+  start screen's `/api/start` routes, the sample, New study and frame-build jobs, the chosen project's own `anora open`
+  server, one at a time), `web/src/Start.tsx` and `start.css` (drawn by `main.tsx` for the launcher's marked page);
+  recent projects in `recent.json` beside user.json (`anora.userconf`); cancellable jobs through `Jobs.submit(...,
+  handle=True)` in `analysis/jobs.py`, a download's progress and mid-file stop through `anora.fetch.on_chunk`, the
+  frame build's steps through `cli.build_project(p, step)`; `tests/unit/test_launcher.py`, `web/scripts/verify_start.cjs`.
 - Initials in new ids (decision 4): `src/anora/userconf.py` keeps them in user.json in the settings folder;
   `anora.author.prefix` picks a new id's prefix (`analysis/log.py` `_next_id`); `anora config initials`,
   `server/user_routes.py` (GET/PUT /api/user), `web/src/Initials.tsx` (Settings, and the form's prompt) write them.

@@ -9,11 +9,14 @@ import "./fonts.css";
 import "./tokens.css";
 import "./app.css";
 import App from "./App";
+import Start from "./Start";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html has no #root element");
+// `anora start` marks its page (src/anora/server/launcher.py): the start screen, with no project behind it.
+const start = document.querySelector('meta[name="anora-start"]') !== null;
 createRoot(root).render(
   <StrictMode>
-    <App />
+    {start ? <Start /> : <App />}
   </StrictMode>,
 );
