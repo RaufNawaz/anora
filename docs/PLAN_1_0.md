@@ -621,6 +621,11 @@ Numbered as in the vision's "Decisions for Rauf"; rows marked — are this plan'
 | 15 | Update checks | the updater | Mon 31 Jan 2028 | Never unasked; asked once, off by default | Manual "Check for updates" only |
 | 13, 14 | Panels and the logged spec; a third-party anchor host | nothing before 1.0 | — | Cross-sectional 1.0; no anchor host before 1.0 | — |
 
+Rulings of 26 December 2026 that fall outside the numbered decisions (Rauf, in the chat): the one golden change
+before 1.0 also fixes `frag.lev`'s tie at leverage 1 (K1b); PARITY.md is a committed file, the running record of
+every parity change, to which each release receipt adds a row; the release job also runs on v* tags and makes a
+draft; CI gains a nightly run on main.
+
 ## 0.2 to 0.5, in outline (March – September 2027)
 
 Each release keeps the alpha's gates and adds its own checks. The order follows the vision's build order P2–P4.
