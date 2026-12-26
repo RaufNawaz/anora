@@ -160,7 +160,8 @@ else {
   if ((mark.match(/\bM[\d.]+ [\d.]+(?: L[\d.]+ [\d.]+){5}Z/g) ?? []).length < 7) fail("Mark.tsx does not draw seven hexagonal cells");
   if (!/var\(--seal\)/.test(read("src/app.css"))) fail("app.css does not fill the mark's centre with --seal");
 }
-if (!/<Mark\b/.test(read("src/App.tsx"))) fail("the header does not draw <Mark />");
+// The header's mark is the rail's head (Rail.tsx's RailHead) since decision 12's one-line header.
+if (!/<Mark\b/.test(read("src/Rail.tsx")) || !/<RailHead\b/.test(read("src/App.tsx"))) fail("the header does not draw <Mark /> (RailHead)");
 if (/\.title-row::before/.test(app)) fail("app.css still draws the old hexagon (.title-row::before)");
 const icon = decodeURIComponent(/<link rel="icon" href="([^"]+)"/.exec(read("index.html"))?.[1] ?? "");
 const outer = /const OUTER = "([^"]+)"/.exec(existsSync(new URL("../src/Mark.tsx", import.meta.url)) ? read("src/Mark.tsx") : "")?.[1];

@@ -10,9 +10,11 @@
 // turns outcome blinding on, adds the logged test's specification, saves; the blinding notice shows and the
 // server refuses a test on the planned outcome (403); seals (two clicks); the seal's hash is shown; runs the
 // planned test; the log labels it "planned p1"; the report previews with p1; the OSF text downloads; a
-// changed title needs a reason and is recorded as an amendment. Then at 390x844 (touch) and in dark: the
-// sealed plan renders. No console error (403 from the blinding probe excepted), no sideways scroll.
+// changed title needs a reason and is recorded as an amendment. Then in dark the sealed plan renders, and at 390x844
+// (touch) a link to Plan says it opens on a larger screen (decision 12: the phone is a reader; reader.cjs). No console
+// error (403 from the blinding probe excepted), no sideways scroll.
 const launch = require("./launch.cjs");
+const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -197,9 +199,9 @@ async function look(browser, size, theme) {
   try {
     await setup();
     await flow(browser);
-    await look(browser, { width: 390, height: 844 }, "light");
+    await phoneReader(browser, url, { width: 390, height: 844 }, "light", ["plan"], { ok, fail, outDir });
     await look(browser, { width: 1400, height: 900 }, "dark");
-    await look(browser, { width: 390, height: 844 }, "dark");
+    await phoneReader(browser, url, { width: 390, height: 844 }, "dark", ["plan"], { ok, fail, outDir });
   } catch (e) {
     fail("run", e.stack ?? String(e));
   } finally {

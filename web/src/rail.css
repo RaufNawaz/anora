@@ -3,17 +3,22 @@
    restyle them there.
 
    Class names kept stable for a reader's own CSS:
-     .workspace          the row under the header and the toolbar: the rail, the panel, the map
+     .rail-head          the rail's head, at the start of the one-line header (decision 12): .rail-head-mark the mark
+                         over the rail, then the study's title and facts (app.css's .ident, .meta)
+     .workspace          the row under the header: the rail, the panel, the map
                          (.stage); [data-whole] while the Code view takes the whole width
      .rail               the rail (a nav landmark); .rail-main its stages, .rail-foot the items at its foot
      .rail-item          a section's button: [data-section="data|explore|plan|test|code|paper|ai|settings"],
-                         [aria-current="true"] on the open one
+                         [aria-current="true"] on the open one; on a phone the reader's items instead,
+                         [data-section="result|log|map|review|settings"]
      .rail-icon          the item's icon; .rail-label its word
      .rail-mark          a mark on the icon: .rail-mark-count, .rail-mark-lock, .rail-mark-dot
      .section-panel      the docked panel (#section-panel; [data-section] names the open section)
      .section-host       one section's sheet inside it ([data-host]), kept while hidden
-     .section-resize     the panel's resize handle; .section-panel-dragging while it is dragged
-     .section-whole      the Code view's "Whole width" / "Show the map" button */
+     .section-resize     the panel's edge, which snaps it to 420 or 720 px (pressed, dragged or by the arrow keys);
+                         .section-panel-dragging while it is dragged. Code has none
+     .section-whole      the Code view's "Whole width" / "Show the map" button
+     .rail-elsewhere     on a phone, the sheet of a view that opens on a larger screen; .rail-elsewhere-copy its Copy link */
 
 .workspace { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
 .workspace > .stage { min-width: 0; }
@@ -21,6 +26,20 @@
 @media (max-height: 560px) { .workspace { flex: 1 0 auto; min-height: 300px; } }
 /* A phone held sideways does not scroll the page (app.css): the row takes what is left, and the rail scrolls inside it. */
 @media (max-height: 500px) and (pointer: coarse) { .workspace { flex: 1 1 auto; min-height: 0; } }
+
+/* --- the rail's head: the mark over the rail, in the header's line ------------------------------- */
+
+.rail-head { display: flex; align-items: center; align-self: stretch; flex: 0 1 auto; min-width: min(100%, calc(var(--rail-w) + 120px)); gap: 12px; }
+.rail-head-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  flex: none;
+  width: var(--rail-w);
+  border-right: 1px solid var(--rail-border);
+}
+.rail-head .ident { max-width: 280px; }
 
 /* --- the rail -------------------------------------------------------------------------------- */
 
@@ -144,7 +163,7 @@
     right: calc(var(--panel-handle-w) / -2);
     display: block;
     width: var(--panel-handle-w);
-    cursor: col-resize;
+    cursor: ew-resize;
     touch-action: none;
   }
   .section-resize::after {
@@ -185,17 +204,25 @@
     overflow: visible;
   }
   .rail-main, .rail-foot { flex-direction: row; align-items: stretch; }
-  .rail-main { flex: 6 1 0; }
-  .rail-foot { flex: 2 1 0; padding: 0 0 0 var(--rail-item-gap); border-top: 0; border-left: 1px solid var(--rail-border); }
+  .rail-main { flex: 4 1 0; }
+  .rail-foot { flex: 1 1 0; padding: 0 0 0 var(--rail-item-gap); border-top: 0; border-left: 1px solid var(--rail-border); }
   .rail-item { flex: 1 1 0; min-width: 0; min-height: 0; padding-inline: 0; border-radius: 0; }
   .rail-item[aria-current="true"]::before { left: 25%; right: 25%; top: 0; bottom: auto; width: auto; height: var(--rail-current-w); border-radius: 0 0 var(--rail-current-w) var(--rail-current-w); }
-  /* Eight items share a phone's width: the word at 11 px whatever the text size, edge to edge, so
-     "Explore" and "Settings" fit at 390 px. */
+  /* The reader's five items share a phone's width: the word at 11 px whatever the text size, edge to
+     edge, so "Settings" fits at 320 px. */
   .rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: var(--rail-bar-label-fs); }
   /* The bottom sheet of today (app.css's .dock), standing on the bar. */
   .dock.section-panel { z-index: 8; bottom: calc(var(--rail-h) + env(safe-area-inset-bottom)); }
   .section-whole { display: none; }
+  /* The rail's head over no rail: the mark at the line's edge. */
+  .rail-head { gap: 8px; }
+  .rail-head-mark { width: auto; border-right: 0; }
 }
+
+/* A view that opens on a larger screen (a phone): its one sentence and Copy link. */
+.rail-elsewhere .sheet-body { display: grid; justify-items: start; gap: 12px; }
+.rail-elsewhere-text { display: flex; gap: 10px; align-items: flex-start; max-width: 56ch; }
+.rail-elsewhere-text svg { flex: none; margin-top: 2px; color: var(--text-muted); }
 
 @media (forced-colors: active) {
   .rail-item[aria-current="true"]::before, .rail-mark { forced-color-adjust: none; background: Highlight; color: HighlightText; }

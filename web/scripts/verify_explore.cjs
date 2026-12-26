@@ -10,8 +10,8 @@
 // CSV link; Compare the two on the map draws the compare-two map at districts. Then a plan is saved through the API
 // and its blinding turned on in the Plan view: the compare legend says test_outcome is blinded and draws nothing;
 // after a reload test_outcome is disabled in the lists.
-// Then at 390x844 (touch), dark: the scatter of test_value against literacy_0 renders. No console error, no
-// sideways scroll.
+// Then at 390x844 (touch), dark: a link to Explore says it opens on a larger screen (decision 12: the phone is a
+// reader; reader.cjs). No console error, no sideways scroll.
 // Before those, the Explore charts of 2-3 December (F7), at 1400x900, light: the map classes (test_value drawn from
 // Explore, its legend cut as standard deviations, a box map and percentiles: each class's words, and every unit of
 // the level in a class or in No data); the clusters' profile (Group alike units on test_value and the fixture's
@@ -19,6 +19,7 @@
 // count and population at the outcome's units, written beside the screenshots and imported as explore_rates:
 // the ten highest raw rates over as many units as the server smooths, the EB rate drawn on the map).
 const launch = require("./launch.cjs");
+const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -261,26 +262,12 @@ async function charts(browser) {
   await context.close();
 }
 
-async function look(browser, size, theme) {
-  const ctx = `${size.width}-${theme}`;
-  console.log(`\n${ctx}`);
-  const { context, page, errors } = await openExplore(browser, size, theme);
-  await pick(page, "test_value", FX.explore_x2);
-  await page.locator("[data-host=cj] .ex-dots circle").first().waitFor({ timeout: 30000 });
-  ok(`scatter: ${await page.locator("[data-host=cj] .ex-dots circle").count()} dots`);
-  await sideways(page, ctx);
-  await shot(page, ctx);
-  if (errors.length) fail(ctx, `console errors: ${errors.join(" | ")}`);
-  else ok("no console errors");
-  await context.close();
-}
-
 (async () => {
   const browser = await launch();
   try {
     await charts(browser).catch((e) => fail("charts", e.stack ?? String(e)));
     await flow(browser);
-    await look(browser, { width: 390, height: 844 }, "dark");
+    await phoneReader(browser, url, { width: 390, height: 844 }, "dark", ["explore"], { ok, fail, outDir });
   } catch (e) {
     fail("run", e.stack ?? String(e));
   } finally {

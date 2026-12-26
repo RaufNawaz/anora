@@ -9,8 +9,10 @@
 // At 1400x900, light: opens Paper from the rail, then Referee rounds; opens "Referee 1"; records a request; a test is run through
 // the API while the round is open; after a reload the request is answered with that test and a note; the log tags
 // the test "round R1"; the response table previews with the request and the note; the round is closed. Then at
-// 390x844 (touch), dark: the closed round renders. No console error, no sideways scroll.
+// 390x844 (touch), dark: a link to Referee rounds says it opens on a larger screen (decision 12: the phone is a reader;
+// reader.cjs). No console error, no sideways scroll.
 const launch = require("./launch.cjs");
+const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -144,24 +146,11 @@ async function flow(browser) {
   await context.close();
 }
 
-async function look(browser, size, theme) {
-  const ctx = `${size.width}-${theme}`;
-  console.log(`\n${ctx}`);
-  const { context, page, errors } = await openRounds(browser, size, theme);
-  if (!(await page.locator("[data-host=cj] .round", { hasText: "R1: Referee 1" }).count())) fail(ctx, "the closed round is not shown");
-  else ok("closed round shown");
-  await sideways(page, ctx);
-  await shot(page, ctx);
-  if (errors.length) fail(ctx, `console errors: ${errors.join(" | ")}`);
-  else ok("no console errors");
-  await context.close();
-}
-
 (async () => {
   const browser = await launch();
   try {
     await flow(browser);
-    await look(browser, { width: 390, height: 844 }, "dark");
+    await phoneReader(browser, url, { width: 390, height: 844 }, "dark", ["rounds"], { ok, fail, outDir });
   } catch (e) {
     fail("run", e.stack ?? String(e));
   } finally {

@@ -64,7 +64,8 @@ keep the floating cards as a choice for those who want the map behind.
 
 - Call: settings are kept in the browser's storage, as the theme and the last layer already are
   (`web/src/theme.ts`, `Data.tsx`); export and import carry them to another computer. The header's
-  theme button stays and changes the same setting.
+  theme button stays and changes the same setting. (Changed by decision 12: the theme is in Settings and the palette;
+  SPEC_NAVIGATION section 8.)
 - Call: a setting is applied by writing variables on the root element and one `data-` attribute per
   choice (`data-density="compact"`, `data-panels="floating"`), so a person's CSS can key on them.
 - Call: the person's CSS is one `<style>` element placed after the app's own styles, so it wins

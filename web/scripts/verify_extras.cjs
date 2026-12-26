@@ -11,8 +11,7 @@
 // The browser uses the real GPU (tools/perf/gpu_args.cjs), as verify.cjs does.
 //
 // Setup, through the API, as verify_conjecture.cjs: imports the fixture's values and
-// outcome CSVs unless the copy has them. Then at 1400x900 and 390x844 (a touch
-// screen), light and dark: draws a dataset column on the map, runs a test with province fixed effects
+// outcome CSVs unless the copy has them. Then at 1400x900, light and dark: draws a dataset column on the map, runs a test with province fixed effects
 // by keyboard (too few degrees of freedom left, so the server warns, and notes a leverage), and on its card sees "Read with care" in
 // the plate's part D, above the results table, with the server's first three warnings exactly as worded, in its order, and the
 // correlations table with the server's figures and note; downloads the data CSV; turns the residual
@@ -22,10 +21,12 @@
 // the test at every unit and sees the table with the test's own row marked; draws a small
 // specification curve (the plot, a point per specification, the one as tested marked, the summary as
 // the server's, nothing logged) and downloads its CSV; exports the log as CSV; re-runs the JSON export
-// (desktop, light); opens Export (from the command palette on a desktop, from the log on a phone),
-// sees the manifest as the server's, builds the package and downloads the zip, which holds a
-// README.md. No causal word, no console error, no sideways scroll. Exits 1 on any failure.
+// (desktop, light); opens Export (from the command palette), sees the manifest as the server's, builds the package and
+// downloads the zip, which holds a README.md. No causal word, no console error, no sideways scroll. At 390x844 (a touch
+// screen), light and dark, the phone is a reader (decision 12): a link to New test and one to the specification curve
+// each say they open on a larger screen (reader.cjs). Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -492,7 +493,8 @@ async function runOne(browser, size, theme, n) {
       for (const theme of THEMES) {
         const ctx = `${size.name}-${theme}`;
         try {
-          await within(runOne(browser, size, theme, n++), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
+          await within(size.name === "phone" ? phoneReader(browser, url, size, theme, ["test", "curve"], { ok, fail, outDir })
+            : runOne(browser, size, theme, n++), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
         } catch (e) {
           fail(ctx, e.message.split("\n")[0]);
           if (e.message.startsWith("timed out")) break contexts;

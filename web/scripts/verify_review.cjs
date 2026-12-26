@@ -6,8 +6,9 @@
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_review.cjs <server url> <screenshot folder>
 //
 // A test is run through the API; then, at 1400x900 light and 390x844 dark: Test on the rail, Log, "What co-authors added
-// since a commit", HEAD, Show: the sheet lists that test. A bad ref shows the server's message. No console error, no
-// sideways scroll.
+// since a commit" (on the phone, a reader since decision 12: Review on its bar, which opens it), HEAD, Show: the sheet
+// lists that test. A bad ref shows the server's message. On the phone, the sheet closed by hand stays closed when the
+// log comes back by the sheet's own tab. No console error, no sideways scroll.
 const launch = require("./launch.cjs");
 const fs = require("fs");
 const path = require("path");
@@ -69,10 +70,13 @@ async function look(browser, size, theme, id) {
   });
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(url, { waitUntil: "domcontentloaded" });
-  await openSection(page, (l) => l.click(), "test");
-  await page.locator("[data-host=cj] .cj-view", { hasText: /^Log/ }).click();
+  if (phone) await page.locator(".rail-item[data-section=review]").click();
+  else {
+    await openSection(page, (l) => l.click(), "test");
+    await page.locator("[data-host=cj] .cj-view", { hasText: /^Log/ }).click();
+  }
   const box = page.locator("[data-host=cj] .cj-review");
-  await box.locator("summary").click();
+  if (!phone) await box.locator("summary").click();
   await box.locator("#cj-review-ref").fill("--output=x");
   await box.locator(".cj-review-show").click();
   await box.locator(".failure, [role=alert]", { hasText: /not a commit name/ }).first().waitFor({ timeout: 15000 })
@@ -90,6 +94,17 @@ async function look(browser, size, theme, id) {
   const f = path.join(outDir, `review-${ctx}.png`);
   await page.screenshot({ path: f });
   console.log(`  shot ${f}`);
+  // Review opens the sheet once: closed by hand, it stays closed when the reader opens the test and comes back to the
+  // log by the sheet's own tab (the log remounts, and the request that opened it is still the sheet's).
+  if (phone) {
+    await box.locator("summary").click();
+    await page.locator("[data-host=cj] .cj-log-table button", { hasText: /^Open/ }).first().click();
+    await page.locator("[data-host=cj] .cj-view", { hasText: /^Log/ }).click();
+    await page.locator("[data-host=cj] .cj-review").waitFor({ timeout: 15000 });
+    await page.waitForTimeout(500);
+    if (await page.locator("[data-host=cj] .cj-review").evaluate((d) => d.open)) fail(ctx, "the review sheet, closed by hand, opened again on coming back to the log");
+    else ok("the review sheet, closed by hand, stays closed on coming back to the log");
+  }
   if (errors.length) fail(ctx, `console errors: ${errors.join(" | ")}`);
   else ok("no console errors");
   await context.close();

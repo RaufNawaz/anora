@@ -10,8 +10,8 @@
 //
 // Setup, through the API (as verify_conjecture.cjs): imports its two made-up fixtures, runs two tests
 // and hides the second. Writes "old districts" derived at run time from /api/levels/2/geometry (the
-// fixture's: for Pakistan the districts of Azad Kashmir, Bagh and Haveli merged into one). Then at 1400x900 and 390x844 (a touch
-// screen), light and dark:
+// fixture's: for Pakistan the districts of Azad Kashmir, Bagh and Haveli merged into one). Then at 1400x900, light and
+// dark:
 //   Paper: opens Paper from the rail (Paper outputs); the tests listed with the hidden one marked; stars off and
 //     said so; previews the table as LaTeX (\toprule) and Markdown (rendered, the test id in it);
 //     downloads it as LaTeX, Markdown and Word (a zip holding word/document.xml); the appendix has
@@ -20,12 +20,15 @@
 //   Lines: adds the fixture's test_lines.geojson (three made-up lines across its districts) with
 //     density, distance and a 2 km buffer; every check passes (conservation, length scale, outside);
 //     its column is in the Data picker and is drawn on the map.
-//   Boundary years (from the command palette on a desktop, the data sheet's Boundary years tab on a phone): builds the
+//   Boundary years (from the command palette): builds the
 //     crosswalk, sees the counts by kind as the server's, the changed units, the checks, the kinds on
 //     the map with their legend; bridges the fixture's test_old_values.csv (by name, one misspelt key
 //     confirmed one by one), imports it, sees the landed share, and draws a bridged column.
-// No console error, no sideways scroll. Exits 1 on any failure.
+// No console error, no sideways scroll. At 390x844 (a touch screen), light and dark, the phone is a reader (decision 12):
+// a link to Paper outputs, to Add data (where lines are added) and to Boundary years each say they open on a larger
+// screen (reader.cjs). Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -411,7 +414,8 @@ async function runOne(browser, size, theme, n) {
       for (const theme of THEMES) {
         const ctx = `${size.name}-${theme}`;
         try {
-          await within(runOne(browser, size, theme, n++), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
+          await within(size.name === "phone" ? phoneReader(browser, url, size, theme, ["paper", "add", "boundary"], { ok, fail, outDir })
+            : runOne(browser, size, theme, n++), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
         } catch (e) {
           fail(ctx, e.message.split("\n")[0]);
           if (e.message.startsWith("timed out")) break contexts;

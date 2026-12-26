@@ -27,7 +27,7 @@ import "./conjecture.css";
 export type View = "explore" | "test" | "result" | "curve" | "log" | "paper" | "plan" | "rounds";
 
 /** What the command palette or an address asks of the sheet: a view, and an action there; `n` makes each new. */
-export interface CjStart { view: View; action?: "every" | "residual" | "rerun"; n: number }
+export interface CjStart { view: View; action?: "every" | "residual" | "rerun" | "review"; n: number }
 
 const SIGNS: { value: Sign; text: string }[] = [
   { value: "+", text: "+ positive" },
@@ -214,7 +214,7 @@ export function ConjectureSheet(props: {
         ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
         : !log ? <><p className="visually-hidden">Reading the log.</p><Skeleton rows={4} /></>
           : <Log log={log} vars={vars} announce={props.announce} onOpen={(id) => { setFresh(null); open(id); }} onChanged={() => void loadLog()}
-            onExport={props.onExport} rerun={start?.action === "rerun" ? start.n : undefined} />)}
+            onExport={props.onExport} rerun={start?.action === "rerun" ? start.n : undefined} review={start?.action === "review" ? start.n : undefined} />)}
       {v === "paper" && (logError
         ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
         : !log ? <Skeleton rows={4} /> : <PaperView log={log} announce={props.announce} />)}
