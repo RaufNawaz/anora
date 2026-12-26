@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv as csv_mod
 import io
 import json
+import re
 import shutil
 
 import pytest
@@ -118,7 +119,10 @@ def test_a_curve_shown_anyway_is_not_saved_and_its_summary_says_what_was_withhel
     shown = p.curve(few, show_p=True)
     assert "withheld" not in shown["summary"]["text"]
     saved = more.read_curve(root, few)
-    assert saved["p_rule"] == json.loads(json.dumps(c["p_rule"])) and saved["summary"] == c["summary"]
+    # The shown-anyway call saves the withheld curve it computed: the same in all but its run time.
+    def timeless(sm):
+        return {**{k: v for k, v in sm.items() if k != "seconds"}, "text": re.sub(r" in [0-9.]+ (ms|s)\b", "", sm["text"])}
+    assert saved["p_rule"] == json.loads(json.dumps(c["p_rule"])) and timeless(saved["summary"]) == timeless(c["summary"])
     assert all(x["p"] is None for x in saved["items"] if x["spec"]["se"] == f"cl_{sp.TOP_KEY}")
     with TestClient(create_app(root), base_url=BASE) as t:                 # the page's route: the same
         j = wait(t, t.post(f"/api/analyses/{few}/curve", headers=W, json={"show_p": True}).json()["job"])
