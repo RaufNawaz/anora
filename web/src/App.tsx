@@ -8,6 +8,7 @@ import { kindsFigureKey, KindsLegend, type KindsMap } from "./Crosswalk";
 import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer, type DataStart, type DataTab } from "./Data";
 import { MapDrop } from "./DropZone";
 import { ExportSheet } from "./Export";
+import { FollowLine, followKey, notDrawn, stillShown, useRefit, type Follow } from "./Follow";
 import { AiPanel } from "./Ai";
 import { over, type VectorLevel } from "./figure";
 import { FigureSheet, type FigureSource } from "./FigureSheet";
@@ -252,6 +253,10 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   /** A test's residuals on the map, drawn in place of the dataset column until removed. */
   const [residual, setResidual] = useState<ResidualMap | null>(null);
+  /** What Explore and the result shown ask the map to follow, what it follows now, and the pin (Follow.tsx). */
+  const [followAsk, setFollowAsk] = useState<Record<Follow["from"], Follow | null>>({ explore: null, result: null });
+  const [following, setFollowing] = useState<Follow | null>(null);
+  const [pinned, setPinned] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** A line from the Data sheet's formula box, waiting in the Code view to be inserted. */
   const [codeLine, setCodeLine] = useState<{ line: string; unit: string } | null>(null);
@@ -383,6 +388,8 @@ export default function App() {
     readPlanMark();
   }, [readPlanMark]);
   const onDataTab = useCallback((tab: DataTab) => setTabs((t) => (t.data === tab ? t : { ...t, data: tab })), []);
+  const onFollow = useCallback((from: Follow["from"], f: Follow | null) =>
+    setFollowAsk((a) => (followKey(a[from]) === followKey(f) ? a : { ...a, [from]: f })), []);
 
   // Levels 0 and 1 are drawn as context over the hexagons and over any level finer than 1.
   const contextOf = useCallback((lv: LevelKey | null): number[] => {
@@ -632,8 +639,8 @@ export default function App() {
     return pad;
   }
 
-  function fit(b: BBox) {
-    mapHandle.current?.fitBounds(b, clearOfSheets());
+  function fit(b: BBox, keep = false) {
+    mapHandle.current?.fitBounds(b, clearOfSheets(), keep);
   }
 
   // After each render: once the selection's card is on screen, fit to it and move focus to its
@@ -1029,7 +1036,7 @@ export default function App() {
       } else (c as unknown[]).forEach(walk);
     };
     for (const f of fc.features) if (want.has(f.properties.unit_id)) walk(f.geometry.coordinates);
-    if (b[0] <= b[2]) window.setTimeout(() => fit(b), glideMs() + 20);
+    if (b[0] <= b[2]) window.setTimeout(() => fit(b, true), glideMs() + 20);
   }
 
   function download(href: string) {
@@ -1321,6 +1328,37 @@ export default function App() {
     else findUnit(find);
   }
 
+  // --- the map follows the open column, and refits to the space left (Follow.tsx) ------------
+  /** Draw what is followed: its level, and its columns unless the plan blinds one (then none). */
+  function drawFollow(f: Follow) {
+    setResidual(null);
+    setKinds(null);
+    setMultiKey(f.cols.length === 2 && !notDrawn(f, blinded) ? { mode: "compare", cols: [f.cols[0]!, f.cols[1]!] } : null);
+    if (notDrawn(f, blinded) || f.cols.length === 1) data.choose(notDrawn(f, blinded) ? null : f.cols[0]!.key, f.cols[0]?.column);
+    if (f.level !== level) switchLevel(f.level);
+  }
+  const followShown = following !== null && stillShown(following, blinded,
+    { kinds: !!kinds, residual: residual?.id ?? null, multi: multiKey, drawn: data.drawn?.shown ?? null });
+  // The open column's subject (Explore, or the Result), once the plan's blinded list is known; nothing while pinned,
+  // and another section open leaves the map as it is.
+  const asked = section === "explore" ? followAsk.explore : section === "test" && tabOf("test") === "result" ? followAsk.result : null;
+  useEffect(() => {
+    if (pinned || !asked || blinded === null || !data.datasets || (followKey(asked) === followKey(following) && followShown)) return;
+    setFollowing(asked);
+    drawFollow(asked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [followKey(asked), pinned, blinded === null, !data.datasets]);
+  /** A result's residuals in place of its outcome, or the outcome again (GET /api/analyses/{id}/units). */
+  function toggleResiduals(id: NonNullable<Follow["id"]>) {
+    if (residual?.id === id) return mapResidual(null);
+    api.residuals(id).then((r) => r.level !== null && mapResidual({ id, level: r.level, ids: r.ids, std: r.std }))
+      .catch((e) => toast(`The residuals could not be read: ${message(e)}`, false));
+  }
+  // A section opened, closed or snapped changes the map's room: the frame (or the box last kept) is fitted again in
+  // what is left, unless the map was moved since (MapView's refit) or a unit is selected; not on a phone, whose
+  // sheets cover the map.
+  useRefit(stage, shell, () => !isNarrow() && !selection && mapHandle.current?.refit(clearOfSheets()));
+
   // --- render -------------------------------------------------------------------------------
   if (projectError) {
     return (
@@ -1439,7 +1477,7 @@ export default function App() {
       <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce}
         section={cjSection} views={(SECTIONS.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
         viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")} datasets={data.datasets}
-        mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds} />
+        mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds} onFollow={onFollow} />
     ),
     code: (
       <Suspense fallback={<div className="sheet" aria-busy="true"><p className="visually-hidden">Loading the code view.</p><Skeleton rows={6} /></div>}>
@@ -1590,6 +1628,10 @@ export default function App() {
           mode={multiKey && multiKey.mode !== "one" ? multiKey.mode : null} modes={modeWhy} onMode={(m) => showMode(m)} />
         </div>
         <div className="actions">
+          {following && followShown && (
+            <FollowLine follow={following} pinned={pinned} onPin={() => setPinned((p) => !p)} notDrawn={notDrawn(following, blinded)}
+              residualsOn={residual?.id === following.id} onResiduals={() => toggleResiduals(following.id!)} />
+          )}
           <button ref={checksButton} type="button" className={`chip chip-${summary.worst?.toLowerCase() ?? "none"}`}
             aria-expanded={checksOpen} aria-controls="checks-panel" onClick={toggleChecks}
             title={summary.worst && summary.worst !== "pass" ? `${summary.text} (${summary.tally})` : undefined}>

@@ -3,7 +3,8 @@
    Class names kept stable for a reader's own CSS (the rail's and the panel's are in rail.css):
      .app                the page; .top its header, one 44 px line (decision 12): the rail's head (.rail-head, rail.css)
                          with the title and facts (.ident, .meta), then .toolbar (the levels, find, the data on the map),
-                         then .actions (the checks chip, .map-tools, the palette). Renamed: .toolbar was the row under the
+                         then .actions (.following, what the map follows, with its pin; the checks chip, .map-tools,
+                         the palette). Renamed: .toolbar was the row under the
                          header and holds the levels, find and data picker inside it now; .map-tools moved into .actions;
                          the theme button (.actions .icon-btn) is gone (the theme is in Settings and the palette)
      .stage              the map's column; .status-line its pills
@@ -156,6 +157,28 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .actions { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }
 .actions .chip { min-width: 0; }
 .actions .chip > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+/* "Following: <test> / <variable>" (Follow.tsx), its residuals toggle and its pin: its words, at most 22 em, end in an
+   ellipsis there (all of them in its tooltip), and below 1800 px are the crosshair's tooltip (below). */
+.actions:has(.following) { flex: 0 50 auto; min-width: min-content; }
+.actions:has(.following) > :not(.following) { flex: none; }
+.following { display: flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; }
+.following > button { flex: none; }
+.following-text { flex: 0 1 auto; max-width: 22em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-sm); }
+.following-head { color: var(--text-muted); }
+.following-icon { display: none; flex: none; color: var(--text-muted); }
+.following-resid { display: inline-flex; align-items: center; gap: 6px; }
+/* Below 1800 px (and above a phone) the words are the crosshair's tooltip and a screen reader's, and the residuals
+   toggle keeps its icon (as the map's tools below 1600 px), so the levels keep their room. */
+@media (min-width: 720px) and (max-width: 1799px) {
+  .following-icon { display: block; }
+  .following-text, .following-resid-text { position: absolute; width: 1px; min-width: 0; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .following-resid { width: var(--control-h); padding: 0; justify-content: center; }
+}
+/* Below 1024 px the pin alone (the words in its tooltip; the result's own Residual map stays), so the levels keep room. */
+@media (min-width: 720px) and (max-width: 1023px) {
+  .following-icon, .following-resid { display: none; }
+}
+.following-resid[aria-pressed="true"], .following-pin[aria-pressed="true"] { background: var(--accent-soft); }
 
 /* The levels, find and the data on the map: inside the line (their widths after .find's rules). */
 .toolbar {
@@ -997,6 +1020,8 @@ ul.measured li + li { margin-top: 2px; }
   .top .data-pick { grid-area: pick; }
   .top .chip { grid-area: chip; justify-self: end; }
   .top .map-tools { grid-area: tools; }
+  .top .following { grid-column: 1 / -1; }
+  .top .following .icon-btn { width: var(--control-h); height: var(--control-h); }
   .ident h1 { font-size: 1rem; }
   /* The chip gives way to the title: past 60 % of the row its text ends in an ellipsis (the full
      text is its title attribute, and the panel's kicker). */

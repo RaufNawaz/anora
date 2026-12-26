@@ -234,6 +234,8 @@
 .legend-clear { flex: none; font-family: var(--font); font-size: var(--fs-xs); }
 .legend-kind, .legend-source, .legend-note { color: var(--text-muted); font-family: var(--font); font-size: var(--fs-xs); }
 .legend-kind { margin-top: 2px; }
+/* The platform's dark select is grey under muted text (2.1:1); the field's own surface and ink instead. */
+.legend-kind select { background-color: var(--surface); color: var(--text); border: 1px solid var(--border-control); border-radius: var(--radius); }
 .legend-note .link { font-family: var(--font); }
 .legend-rows {
   list-style: none;

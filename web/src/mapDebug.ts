@@ -36,6 +36,9 @@ interface TestHooks {
     /** The class (0 = lowest) a unit is drawn in, "none" for a hatched unit, null when no
      * dataset is drawn or the unit is not in it. */
     choroplethClassOf(id: string): number | "none" | null;
+    /** The shown level's units' boxes on screen ([left, top, right, bottom], CSS pixels in the map), with the map's
+     * size: a refit leaves every one inside the map (verify_follow.cjs). */
+    unitBoxes(): { width: number; height: number; level: number | null; boxes: { id: string; box: [number, number, number, number] }[] };
   };
 }
 
@@ -44,7 +47,7 @@ export interface DebugSource {
   map: MlMap;
   overlay(): MapboxOverlay | null;
   current(): { level: LevelKey; context: ContextLevel[]; geometry: UnitFeatureCollection | null; grid: Grid | null; project: Project };
-  levels(): Map<number, { span: number }>;
+  levels(): Map<number, { span: number; boxes: Map<string, [number, number, number, number]> }>;
   shownLevel(): number | null;
   cellsShown(): boolean;
   ringShown(): boolean;
@@ -260,6 +263,16 @@ export function installMapDebug(src: DebugSource): () => void {
       if (!ch) return null;
       const k = ch.units.findIndex((u) => u.includes(id));
       return k >= 0 ? k : ch.noData.includes(id) ? "none" : null;
+    },
+    unitBoxes() {
+      const n = src.shownLevel();
+      const c = m.getCanvas();
+      const boxes = n === null ? [] : [...(src.levels().get(n)?.boxes ?? new Map())].map(([id, [w, s, e, nn]]) => {
+        const a = m.project([w, nn]);
+        const b = m.project([e, s]);
+        return { id, box: [a.x, a.y, b.x, b.y] as [number, number, number, number] };
+      });
+      return { width: c.clientWidth, height: c.clientHeight, level: n, boxes };
     },
     probeStop() {
       if (!probe) return [];

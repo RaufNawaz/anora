@@ -91,6 +91,19 @@ def test_units_are_kept_and_served(client):
     assert r.status_code == 409 and "data changed" in r.json()["detail"]
 
 
+def test_units_refitted_on_demand_leave_the_log_alone(client):
+    """The map's residuals toggle (PLAN_1_0 0.2) reads GET /units: from analyses/units/<id>.json, else refitted from the
+    logged spec, and never by changing the log."""
+    root, c = client
+    i = run(c)
+    log = root / "analyses" / "log.jsonl"
+    before = log.read_bytes()
+    (root / "analyses" / "units" / f"{i}.json").unlink()
+    u = c.get(f"/api/analyses/{i}/units").json()
+    assert u["n"] == len(u["std"]) == 36 and log.read_bytes() == before
+    assert c.get(f"/api/analyses/{i}/units").json()["std"] == u["std"] and log.read_bytes() == before
+
+
 def test_log_adjust_over_the_bh_family(client):
     from statsmodels.stats.multitest import multipletests
     root, c = client
