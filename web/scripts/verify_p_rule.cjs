@@ -9,7 +9,12 @@
 // coefficients), fewer than 10" and every p cell of the checks table a dash while the statistics are shown;
 // presses "Show anyway" and finds the p cells as the server computed them (p_rule.values of
 // GET /api/analyses/claude-1/diagnostics) and the note saying they are shown anyway; the log has as many
-// lines as before. No console error but the blocked basemap. Exits 1 on any failure.
+// lines as before. Then, on a second page, the joint test's sentence when its p is withheld on G - 1 while the
+// fit's n - k is enough (few false): the demo's 5 districts cannot give that case, so this page's answers are
+// MOCKED in the browser (a control added to claude-1's spec so the joint test is offered, and the review's
+// clustered answer, F(2, 2) = 2965.39 with p withheld, few false); the sentence must say "p withheld", never
+// "their covariance is singular", and Show anyway must put the p back. No console error but the blocked
+// basemap. Exits 1 on any failure.
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
@@ -69,6 +74,36 @@ const fp = (x) => (x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4));
   const linesAfter = (await (await page.request.get(`${url}api/analyses`)).text()).length;
   if (linesAfter !== linesBefore) fail("the log changed");
   else ok("nothing logged");
+
+  // The joint test, its p withheld on G - 1 with few false (mocked: see the header).
+  const mock = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  mock.on("pageerror", (e) => errors.push(String(e)));
+  await mock.route(/\/api\/analyses$/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    for (const e of body.entries) if (e.id === ID) e.spec = { ...e.spec, c: [...(e.spec.c || []), { key: e.spec.x[0].key, tf: "log" }] };
+    await route.fulfill({ response: res, json: body });
+  });
+  await mock.route(/\/api\/analyses\/[^/]+\/joint\?/, (route) => route.fulfill({ json: {
+    id: ID, unit: "district", n: 36, model: "ols", terms: [], pick: [0, 1], stat: 2965.39, df: [2, 2], p: null, few: false,
+    p_rule: { df: 2, min_df: 10, withheld: true, values: [[["p"], 0.0003]],
+      why: "the fit this check rests on has 2 residual degrees of freedom (3 clusters, G \u2212 1), fewer than 10",
+      text: "p withheld: the fit this check rests on has 2 residual degrees of freedom (3 clusters, G \u2212 1), fewer than 10. "
+        + "The test\u2019s own p is shown, flagged as resting on few clusters: read it with care. The statistics are shown." } } }));
+  await mock.goto(`${url}#view=result`);
+  const jointButton = mock.getByRole("button", { name: "Test them jointly" });
+  await jointButton.waitFor({ timeout: 60000 });
+  await jointButton.click();
+  const jointNote = mock.locator("p.note", { hasText: "joint Wald test" });
+  await jointNote.waitFor({ timeout: 20000 });
+  const jt = (await jointNote.innerText()).replace(/\s+/g, " ");
+  if (!/= 2,?965\.390, p withheld\./.test(jt) || /singular|too few/.test(jt)) fail(`joint sentence "${jt}"`);
+  else ok(`joint, p withheld on G \u2212 1: ${jt.slice(0, 90)}`);
+  await mock.locator(".p-rule.is-withheld").getByRole("button", { name: "Show anyway" }).click();
+  const jt2 = (await jointNote.innerText()).replace(/\s+/g, " ");
+  if (!/p 0\.0003\./.test(jt2)) fail(`joint after Show anyway "${jt2}"`);
+  else ok("joint, Show anyway: p 0.0003");
+  await mock.screenshot({ path: path.join(outDir, "p-rule-joint.png") });
 
   if (errors.length) fail(`console errors: ${errors.join(" | ")}`);
   await browser.close();

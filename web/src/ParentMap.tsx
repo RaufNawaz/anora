@@ -38,6 +38,8 @@ export function ParentMap(props: {
   /** Changes when the keys still to decide change (a verdict below), so the offers are asked again. */
   version: number;
   disabled: boolean;
+  /** Told when a mapping starts and ends being saved, so the rows below take no verdict meanwhile. */
+  onSaving?: (saving: boolean) => void;
   onRows: (rows: MatchRow[], unresolved: number) => void;
   onError: (e: string | null) => void;
   announce: (text: string) => void;
@@ -45,8 +47,9 @@ export function ParentMap(props: {
   const [parents, setParents] = useState<ParentValue[] | null>(null);
   const [maps, setMaps] = useState<ParentMapping[]>([]);
   const [passed, setPassed] = useState<Set<string>>(new Set());
-  const [saving, setSaving] = useState(false);
+  const [saving, setSavingHere] = useState(false);
   const { dataKey, version } = props;
+  const setSaving = (b: boolean) => { setSavingHere(b); props.onSaving?.(b); };
 
   useEffect(() => {
     let live = true;

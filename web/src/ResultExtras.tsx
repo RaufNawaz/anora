@@ -17,7 +17,7 @@ import type { KindsMap } from "./Crosswalk";
 import { LISA_ROWS, MoranPlot, lisaKinds } from "./Explore";
 import { Failure } from "./Panels";
 import { fn, fp, num, termName } from "./ResultCard";
-import { PRuleNote } from "./PRule";
+import { heldAt, PRuleNote } from "./PRule";
 import { toast } from "./Toasts";
 
 /** A request from elsewhere (the command palette) to act on the card shown; `n` makes each new. */
@@ -421,10 +421,10 @@ export function MixedPart(props: { e: Entry; label: (key: string) => string; gro
             <p className="note">Is a random intercept enough? It assumes the {d.plural}’ intercepts are unrelated to the variables;
               the within column does not. Hausman’s test (Stata’s hausman fe re) compares the within column with xtreg, re’s Swamy–Arora
               fit, which is close to, but not the same as, the random intercept column: χ²({d.tests.h_df}) = {fn(d.tests.h, 2)}
-              {d.tests.h < 0 ? ": negative, so its assumptions fail on these data; read Mundlak’s test" : d.tests.h_p === null ? "" : `, p ${fp(d.tests.h_p)}`}.
-              {d.tests.mundlak === null || d.tests.mundlak_p === null ? " Mundlak’s test has no group mean left to test: each is collinear with the variables." : <> Mundlak’s test adds
+              {d.tests.h < 0 ? ": negative, so its assumptions fail on these data; read Mundlak’s test" : heldAt(d, "tests", "h_p") ? ", p withheld" : d.tests.h_p === null ? "" : `, p ${fp(d.tests.h_p)}`}.
+              {d.tests.mundlak === null || (d.tests.mundlak_p === null && !heldAt(d, "tests", "mundlak_p")) ? " Mundlak’s test has no group mean left to test: each is collinear with the variables." : <> Mundlak’s test adds
               each variable’s mean within {d.plural} to the random-intercept model and tests that their coefficients are all 0, with standard
-              errors clustered by {d.plural}: χ²({d.tests.mundlak_df}) = {fn(d.tests.mundlak, 2)}, p {fp(d.tests.mundlak_p)}.</>} A small p: the
+              errors clustered by {d.plural}: χ²({d.tests.mundlak_df}) = {fn(d.tests.mundlak, 2)}, p {heldAt(d, "tests", "mundlak_p") ? "withheld" : fp(d.tests.mundlak_p)}.</>} A small p: the
               coefficients within {d.plural} and the random intercept’s differ by more than chance. Hausman’s assumes errors with one variance,
               independent within {d.plural}; Mundlak’s does not, so where they disagree, read Mundlak’s. Variables constant within {d.plural},
               and variables or means collinear with others there, are left out of both.</p>)}
@@ -2201,7 +2201,9 @@ export function SplinePart(props: { e: Entry; label: (key: string) => string }) 
   };
   const pois = s.model === "poisson";
   const name = d ? termName(props.label(d.key), d.tf) : "";
-  const stat = (w: Spline["nonlinear"]) => w.p == null ? "no p (too few degrees of freedom, or too few clusters for this many restrictions)"
+  const stat = (w: Spline["nonlinear"], at: "nonlinear" | "overall") => heldAt(d, at, "p")
+    ? `${pois ? "χ²" : "F"}(${w.df.join(", ")}) = ${fn(w.stat, 3)}, p withheld`
+    : w.p == null ? "no p (too few degrees of freedom, or too few clusters for this many restrictions)"
     : `${pois ? "χ²" : "F"}(${w.df.join(", ")}) = ${fn(w.stat, 3)}, p ${fp(w.p)}`;
   return (
     <>
@@ -2223,8 +2225,8 @@ export function SplinePart(props: { e: Entry; label: (key: string) => string }) 
           <PredictionPlot d={{ rows: d.rows }} ref_={d.rows.map((r) => r.linear)} xName={name}
             yName={pois ? "Ratio to the median" : "Difference from the median"} />
           <p className="note">{name} as a restricted cubic spline with {d.knots.length} knots (at {d.knots.map((v) => fn(v, 3)).join(", ")}; where rms’s rcs puts them: Harrell’s
-            recommended quantiles, the outer two 5 values in from each end in samples under 100, and a heavily tied end its own knot), every other term as in the test. That the relation is a straight line: {stat(d.nonlinear)};
-            {" "}that there is none: {stat(d.overall)}, under the test’s own standard errors. The solid curve is the spline
+            recommended quantiles, the outer two 5 values in from each end in samples under 100, and a heavily tied end its own knot), every other term as in the test. That the relation is a straight line: {stat(d.nonlinear, "nonlinear")};
+            {" "}that there is none: {stat(d.overall, "overall")}, under the test’s own standard errors. The solid curve is the spline
             {pois ? " (as a ratio of expected counts)" : ""} relative to the median, {fn(d.median, 3)}, with a 95% band; the dashed line is the test’s
             {" "}straight line. A small p for the first says the straight line misses a bend; a large one does not show the line is right. Not logged.</p>
         </>
@@ -2273,7 +2275,7 @@ export function EquivalencePart(props: { e: Entry; label: (key: string) => strin
         <p className="note">Two one-sided tests (Schuirmann 1987; Lakens 2017) that the coefficient of {name}, {fn(d.est, 3)} (se {fn(d.se, 3)}),
           lies between −{fn(d.bound, 3)} and {fn(d.bound, 3)}{d.std != null ? ` (±${d.std} ${pois ? "on the log of the expected count" : "SD of the outcome"} per SD of ${name})` : ""}, under
           the test’s own standard errors: p {fp(d.p_lower)} against its being at or below −{fn(d.bound, 3)}, p {fp(d.p_upper)} against its being at or above {fn(d.bound, 3)};
-          {d.p == null ? " no p: too few degrees of freedom." : ` the equivalence p is the larger, ${fp(d.p)}. 90% interval ${fn(d.lo, 3)} to ${fn(d.hi, 3)}${inside
+          {heldAt(d, "p") ? " the equivalence p is withheld." : d.p == null ? " no p: too few degrees of freedom." : ` the equivalence p is the larger, ${fp(d.p)}. 90% interval ${fn(d.lo, 3)} to ${fn(d.hi, 3)}${inside
             ? ", inside the bounds: an association this large or larger is rejected at 5%."
             : ", not inside the bounds: the data do not rule out an association this large."}`}
           {" "}The bounds are a choice, best made before seeing the result. Not logged.</p>
@@ -2326,7 +2328,8 @@ export function LincomPart(props: { e: Entry; label: (key: string) => string }) 
       {error && <Failure text={capitalise(error)} onRetry={load} />}
       {d && !error && (
         <p className="note">{what} = {fn(d.est, 3)} (SE {fn(d.se, 3)}{d.lo != null && d.hi != null ? `; 95% CI ${fn(d.lo, 3)} to ${fn(d.hi, 3)}` : ""}){d.p != null
-          ? `, ${d.model === "poisson" ? "z" : `t(${d.df})`} = ${fn(d.stat, 2)}, two-sided p ${fp(d.p)}` : d.few ? ": too few residual degrees of freedom for a p-value" : ""}.
+          ? `, ${d.model === "poisson" ? "z" : `t(${d.df})`} = ${fn(d.stat, 2)}, two-sided p ${fp(d.p)}` : heldAt(d, "p")
+          ? `, ${d.model === "poisson" ? "z" : `t(${d.df})`} = ${fn(d.stat, 2)}, p withheld` : d.few ? ": too few residual degrees of freedom for a p-value" : ""}.
           Under the test’s own standard errors (Stata’s lincom); a small p says the two coefficients {minus ? "differ" : "do not cancel out"} in this
           sample. It means something only when both are on the same scale. Not logged and not counted in Benjamini–Hochberg: a comparison chosen after seeing the results is exploratory.</p>
       )}
@@ -2451,7 +2454,7 @@ export function InteractionPart(props: { e: Entry; label: (key: string) => strin
               ))}</tbody>
             </table>
           </div>
-          <p className="note">The product’s coefficient is {fn(d.product.est, 4)} (SE {fn(d.product.se, 4)}{d.product.p != null ? `; ${stat(d.product)}, p ${fp(d.product.p)}` : d.few ? "; too few residual degrees of freedom for a p-value" : ""}).
+          <p className="note">The product’s coefficient is {fn(d.product.est, 4)} (SE {fn(d.product.se, 4)}{d.product.p != null ? `; ${stat(d.product)}, p ${fp(d.product.p)}` : heldAt(d, "product", "p") ? `; ${stat(d.product)}, p withheld` : d.few ? "; too few residual degrees of freedom for a p-value" : ""}).
             The test refitted with {nameOf(d.x.i)} × {nameOf(d.m.i)} added (Stata’s c.x##c.m, then margins, dydx() at()), under the
             test’s own standard errors. A small p for the product says the slope differs across {nameOf(d.m.i)} in this sample. Not logged
             and not counted in Benjamini–Hochberg: exploratory.</p>
@@ -2497,6 +2500,7 @@ export function JointPart(props: { e: Entry; label: (key: string) => string }) {
       {d && !error && (
         <p className="note">{d.pick.map(nameOf).join(", ")} all 0: {d.p != null
           ? `${d.model === "poisson" ? `χ²(${d.df[0]})` : `F(${d.df[0]}, ${d.df[1]})`} = ${fn(d.stat, 3)}, p ${fp(d.p)}`
+          : heldAt(d, "p") ? `${d.model === "poisson" ? `χ²(${d.df[0]})` : `F(${d.df[0]}, ${d.df[1]})`} = ${fn(d.stat, 3)}, p withheld`
           : d.few ? "too few residual degrees of freedom for a p-value" : "undefined (their covariance is singular)"}.
           A joint Wald test under the test’s own standard errors (Stata’s test); a small p says at least one of them is
           not 0 in this sample, not which. Not logged and not counted in Benjamini–Hochberg: exploratory.</p>

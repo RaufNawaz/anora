@@ -78,8 +78,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
 - The p rule for checks (decision 2): `withhold_p` in `src/anora/analysis/more.py` (with `RANK_P`, the checks whose p is
-  a rank), applied once in `server/analysis_more.py`'s `refit`; `web/src/PRule.tsx` (the note and "Show anyway") in each
-  Part of `ResultExtras.tsx`; `web/scripts/verify_p_rule.cjs`.
+  a rank), applied once in `server/analysis_more.py`'s `refit` and in `paper/checks.py`'s table; `web/src/PRule.tsx`
+  (the note, "Show anyway", `heldAt`) in each Part of `ResultExtras.tsx`; `web/scripts/verify_p_rule.cjs`. Not yet the
+  specification curve (a job, its clustered specifications' p on t(G − 1) shown) or the Python API and CLI.
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
 

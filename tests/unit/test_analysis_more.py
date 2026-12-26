@@ -1776,6 +1776,14 @@ def test_the_p_rule_rests_on_the_fit_not_on_the_checks_own_df():
     assert r["values"] == [[["bp", "p"], 0.157], [["jb", "p"], 0.6], [["terms", 0, "p"], 0.02],
                            [["terms", 0, "p_lr"], 0.3], [["terms", 0, "pK", 0], 0.1]]
     assert more.withhold_p(ctx, out, "diagnostics_of", {"n": 8, "k": 2, "G": None})["p_rule"]["df"] == 6
+    # The note says what the headline does: it withholds its own p on n - k only; G - 1 short, it shows it, flagged.
+    assert "shown, flagged as resting on few clusters" in r["text"] and "withheld below" not in r["text"]
+    nk = more.withhold_p(ctx, out, "diagnostics_of", {"n": 8, "k": 2, "G": None})["p_rule"]["text"]
+    assert "as the test's own p is withheld below 10" in nk and "few clusters" not in nk
+    # Clustered with enough clusters but few n - k: the headline withholds, so the check does too.
+    both = more.withhold_p(ctx, out, "diagnostics_of", {"n": 12, "k": 5, "G": 12})["p_rule"]
+    assert (both["df"], both["withheld"]) == (7, True) and "12 units less 5" in both["text"]
+    assert "withheld below 10" in both["text"]
     # Two fits (compare): the fewer df decide.
     assert more.withhold_p(ctx, out, "compare_of", plain, {"n": 9, "k": 2, "G": None})["p_rule"]["df"] == 7
     # A p that is a rank among permutations or sign patterns has no t, F or χ² reference: shown, with why.
@@ -1793,6 +1801,9 @@ def test_checks_withhold_p_below_10_residual_df_of_the_fit_and_log_nothing(clien
     lines = len(read_log(root))
     d = c.get(f"/api/analyses/{i}/diagnostics").json()
     assert d["p_rule"]["withheld"] and d["p_rule"]["df"] == 2 and d["bp"]["p"] is None and d["jb"]["p"] is None
+    e = next(x for x in read_log(root) if x["id"] == i)
+    assert e["n"] - e["k"] >= 10 and not e["few"]                         # the headline shows its own p
+    assert "withheld below" not in d["p_rule"]["text"] and "shown, flagged" in d["p_rule"]["text"]
     assert all(p is None for p in _ps(d))
     assert {tuple(p): v for p, v in d["p_rule"]["values"]}[("bp", "p")] == pytest.approx(
         c.get(f"/api/analyses/{plain}/diagnostics").json()["bp"]["p"])   # the same units and fit: shown anyway, the same p

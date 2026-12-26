@@ -107,9 +107,9 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
 
     need_project = partial(project_or_404, proj)
 
-    def guarded(fn, *args, **kwargs):
+    def guarded(fn, *args, lock=write_lock, **kwargs):
         """fn(...) under the write lock, a format or project error turned into 400 with its message."""
-        with write_lock:
+        with lock:
             try:
                 return fn(*args, **kwargs)
             except FormatError as e:
@@ -313,6 +313,10 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
             raise HTTPException(404, detail=str(e)) from None
         return p
 
+    # The parents routes rewrite matches/<key>.tsv, as app.py's verdicts route does: they take its lock, so neither
+    # writes over the other's rows (app.py registers its dataset routes first).
+    match_lock = getattr(app.state, "dataset_write_lock", write_lock)
+
     def parents_after(p, key: str, rows: list[dict]) -> dict:
         """What a mapping or its undo returns: the rows it changed, the keys left, the values to map."""
         saved = rc.read_matches(p, key)
@@ -323,8 +327,8 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
     def parents(key: str):
         """The parent values a person can map, each with the rows a mapping would turn exact (decision 18)."""
         p = mappable(key)
-        return JSONResponse(jsonable_encoder({"parents": guarded(rc.parent_proposals, p, key),
-                                              "maps": guarded(rc.read_parent_maps, p, key)}))
+        return JSONResponse(jsonable_encoder({"parents": guarded(rc.parent_proposals, p, key, lock=match_lock),
+                                              "maps": guarded(rc.read_parent_maps, p, key, lock=match_lock)}))
 
     @app.post("/api/datasets/{key}/parents")
     def map_parent(key: str, body: Annotated[dict, Body()]):
@@ -333,12 +337,17 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         sp, unit = body.get("source_parent"), body.get("unit_id")
         if not isinstance(sp, str) or not sp or not isinstance(unit, str) or not unit:
             raise HTTPException(400, detail="source_parent and unit_id (a unit one level up) are required")
-        verdict, rows, _ = guarded(rc.map_parent, p, key, sp, unit)
-        return JSONResponse(jsonable_encoder({"verdict": verdict, **parents_after(p, key, rows)}))
+
+        def do():
+            """The mapping and what follows from it, under one hold of the lock."""
+            verdict, rows, _ = rc.map_parent(p, key, sp, unit)
+            return {"verdict": verdict, **parents_after(p, key, rows)}
+
+        return JSONResponse(jsonable_encoder(guarded(do, lock=match_lock)))
 
     @app.delete("/api/datasets/{key}/parents")
     def unmap_parent(key: str, source_parent: str):
         """Undo the mapping of one parent value; the rows it decided are to decide again."""
         p = mappable(key)
-        rows = guarded(rc.unmap_parent, p, key, source_parent)
-        return JSONResponse(jsonable_encoder(parents_after(p, key, rows)))
+        return JSONResponse(jsonable_encoder(guarded(
+            lambda: parents_after(p, key, rc.unmap_parent(p, key, source_parent)), lock=match_lock)))

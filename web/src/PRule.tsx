@@ -22,6 +22,13 @@ export function pRuleOf(d: unknown): PRule | null {
   return typeof d === "object" && d !== null ? (d as { p_rule?: PRule }).p_rule ?? null : null;
 }
 
+/** Whether the value at `path` in `d` was withheld by the p rule (not shown anyway): a Part says so in place of the
+ * reason it gives a null p of its own (too few df, a singular covariance). */
+export function heldAt(d: unknown, ...path: (string | number)[]): boolean {
+  const rule = pRuleOf(d);
+  return !!rule?.withheld && rule.values.some(([at]) => at.length === path.length && at.every((k, i) => k === path[i]));
+}
+
 /** `d` with its withheld p-values put back (a copy; `d` is not changed). */
 export function shownAnyway<T>(d: T): T {
   const rule = pRuleOf(d);
@@ -44,8 +51,7 @@ export function PRuleNote<T>(props: { d: T | null | undefined; onShow?: (d: T) =
     return <p className="note p-rule">{rule.shown ? `p shown anyway: ${rule.why}. Read it with that in mind.` : rule.text}</p>;
   }
   return (
-    <p className="note p-rule is-withheld" id={id}>p withheld: {rule.why}, as the test’s own p is withheld below {rule.min_df}.
-      The statistics are shown.{props.onShow && <>{" "}
+    <p className="note p-rule is-withheld" id={id}>{rule.text}{props.onShow && <>{" "}
         <button type="button" className="link" aria-describedby={id} onClick={() => props.onShow!(shownAnyway(props.d as T))}>Show anyway</button></>}</p>
   );
 }
