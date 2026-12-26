@@ -50,7 +50,7 @@ export function LinesStep(props: {
   // The filter's choices: the values seen in the preview's rows (the server reads every feature).
   const col = p.columns.indexOf(filterColumn);
   const seen = col < 0 ? [] : [...new Set(p.rows.map((r) => r[col]).filter((v) => v !== null && v !== "").map(String))].sort();
-  const pops = (props.datasets ?? []).filter((d) => d.layer);
+  const pops = (props.datasets ?? []).filter((d) => d.layer && !d.retired);
 
   function submit(e: FormEvent) {
     e.preventDefault();

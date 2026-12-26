@@ -188,3 +188,97 @@ def test_parent_mapping_and_verdicts_rewrite_the_matches_under_one_lock(setup, m
     assert all(h for _, h in held), held
     rows = rc.read_matches(p, "nt")
     assert next(v for v in rows.values() if v["source_key"] == "Unit XX2ee")["how"] == "confirmed"
+
+
+def _imported(p, c):
+    """pop imported with its one unresolved key confirmed: recipe, verdicts, checks, layer, source copy."""
+    sha = upload(c).json()["sha256"]
+    c.post("/api/datasets/pop/match", headers=W,
+           json={"sha256": sha, "filename": "pop.csv", "level": 2, "key_column": "code", "by": "code"})
+    c.put("/api/datasets/pop/verdicts", headers=W,
+          json={"verdicts": [{"source_key": "xx2f", "source_parent": "", "unit_id": "XX2f"}]})
+    assert c.post("/api/datasets/pop/import", headers=W).json()["layer"]
+
+
+def _files(root):
+    return {f.relative_to(root).as_posix(): f.read_bytes() for f in sorted(root.rglob("*"))
+            if f.is_file() and f.name != "log.lock"}
+
+
+def test_discard_an_unused_import_and_undo_it(setup):
+    # Decision 5: an import no logged test used is discarded (DELETE), its files moved to build/discarded/<date>/,
+    # and Undo (POST .../restore) puts every one back byte-identical.
+    p, c = setup
+    _imported(p, c)
+    before = _files(p.folder)
+    u = c.get("/api/datasets/usage").json()
+    assert u == {"datasets": {"pop": {"tests": [], "planned": [], "needed_by": [], "made_from": [], "retired": None,
+                                      "graph_error": None, "discard": None}}, "discarded": []}
+    assert c.delete("/api/datasets/pop").status_code == 403                       # the write guard
+    r = c.delete("/api/datasets/pop", headers=W)
+    assert r.status_code == 200, r.text
+    m = r.json()
+    assert m["key"] == "pop" and m["folder"].startswith("build/discarded/") and len(m["files"]) == 5
+    assert c.get("/api/datasets").json() == []                                    # the rail's dot goes with it
+    u = c.get("/api/datasets/usage").json()
+    assert u["datasets"] == {} and [(d["key"], d["folder"]) for d in u["discarded"]] == [("pop", m["folder"])]
+    assert c.delete("/api/datasets/pop", headers=W).status_code == 404
+    r = c.post("/api/datasets/pop/restore", headers=W)
+    assert r.status_code == 200 and r.json()["restored"] == "discarded"
+    assert _files(p.folder) == before
+    assert c.post("/api/datasets/pop/restore", headers=W).status_code == 404       # nothing left to put back
+    assert c.post("/api/datasets/pop/retire", headers=W).status_code == 409        # unused: discard, not retire
+
+
+def test_a_dataset_a_logged_test_used_is_retired_not_discarded(setup):
+    from anora.analysis.log import append, data_id_full
+    from anora.analysis.verify_log import verify
+    p, c = setup
+    _imported(p, c)
+    full = data_id_full(p.folder, ["pop"])
+    append(p.folder, {"id": "t-1", "spec": {"y": {"key": "pop", "tf": "none"}, "x": [], "c": []},
+                      "dataId": full[:14], "dataIdFull": full})
+    u = c.get("/api/datasets/usage").json()["datasets"]["pop"]
+    assert u["tests"] == [{"id": "t-1", "hidden": False, "via": None}]
+    assert u["discard"] == "logged test t-1 used it"
+    r = c.delete("/api/datasets/pop", headers=W)
+    assert r.status_code == 409 and "t-1" in r.json()["detail"] and "retire" in r.json()["detail"]
+    assert rc.recipe_path(p, "pop").is_file()
+    r = c.post("/api/datasets/pop/retire", headers=W)
+    assert r.status_code == 200 and r.json()["key"] == "pop"
+    (d,) = c.get("/api/datasets").json()
+    assert d["retired"]["key"] == "pop" and d["layer"]                            # kept, marked
+    assert c.get("/api/datasets/usage").json()["datasets"]["pop"]["retired"]["key"] == "pop"
+    assert c.post("/api/datasets/pop/retire", headers=W).status_code == 409
+    assert verify(p.folder / "analyses" / "log.jsonl")[0]
+    r = c.post("/api/datasets/pop/restore", headers=W)
+    assert r.status_code == 200 and r.json()["restored"] == "retired"
+    assert c.get("/api/datasets").json()[0]["retired"] is None
+
+
+def test_a_read_only_project_discards_and_retires_nothing(frame_dir, tmp_path):
+    p = make_project(tmp_path / "p", frame_dir)
+    with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
+        _imported(p, c)
+    p.toml_path.write_text(p.toml_path.read_text(encoding="utf-8").replace("format_version = 1", "format_version = 2"),
+                           encoding="utf-8", newline="\n")
+    with TestClient(create_app(p.folder, web_dist=tmp_path), base_url=BASE) as c:
+        for r in (c.delete("/api/datasets/pop", headers=W), c.post("/api/datasets/pop/retire", headers=W),
+                  c.post("/api/datasets/pop/restore", headers=W)):
+            assert r.status_code == 409 and "newer Anora" in r.json()["detail"]
+        assert c.get("/api/datasets/usage").status_code == 200
+    assert rc.recipe_path(p, "pop").is_file()
+
+
+def test_undo_takes_the_discard_its_row_names(setup):
+    # Discarded twice under one key: each row's Undo sends its folder and puts back that discard.
+    p, c = setup
+    _imported(p, c)
+    first = c.delete("/api/datasets/pop", headers=W).json()["folder"]
+    _imported(p, c)
+    second = c.delete("/api/datasets/pop", headers=W).json()["folder"]
+    assert first != second
+    r = c.post("/api/datasets/pop/restore", params={"folder": first}, headers=W)
+    assert r.status_code == 200 and r.json()["folder"] == first, r.text
+    assert [d["folder"] for d in c.get("/api/datasets/usage").json()["discarded"]] == [second]
+    assert c.post("/api/datasets/pop/restore", params={"folder": "build/x"}, headers=W).status_code == 404

@@ -130,7 +130,7 @@ export function resolveCols(datasets: Dataset[] | null, cols: Col[]): Omit<Part,
 
 /** Every column with a layer at one level. */
 export function columnsAt(datasets: Dataset[] | null, level: number): Omit<Part, "values">[] {
-  return (datasets ?? []).filter((d) => d.layer && d.level === level).flatMap((d) => d.columns.map((c) => ({
+  return (datasets ?? []).filter((d) => d.layer && !d.retired && d.level === level).flatMap((d) => d.columns.map((c) => ({
     col: { key: d.key, column: c.name }, dataset: d, codebook: c, title: columnTitle(c, c.name),
   })));
 }
@@ -176,7 +176,7 @@ export function useMulti(datasets: Dataset[] | null, key: MapKey | null) {
  * its level whose codebook states a direction. Null: nothing qualifies. */
 export function defaultKey(datasets: Dataset[] | null, mode: "compare" | "composite", from: Col | null): MapKey | null {
   const start = from ? resolveCols(datasets, [from])?.[0] : undefined;
-  const levels = [...new Set([...(start ? [start.dataset.level] : []), ...(datasets ?? []).filter((d) => d.layer).map((d) => d.level)])];
+  const levels = [...new Set([...(start ? [start.dataset.level] : []), ...(datasets ?? []).filter((d) => d.layer && !d.retired).map((d) => d.level)])];
   for (const lv of levels) {
     const all = columnsAt(datasets, lv);
     if (mode === "compare") {

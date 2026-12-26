@@ -47,6 +47,8 @@
     anora data confirm KEY SOURCE_KEY UNIT_ID [--parent TEXT]   a person's match for one key
     anora data reject KEY SOURCE_KEY [--parent TEXT]            one key left out, explicitly
     anora data list                       the datasets, their matches and checks
+    anora data discard|retire|restore KEY an unused import moved to build/discarded/<date>/; one a logged test
+                                          used hidden from the pickers, kept; restore [--folder F] undoes either
     anora status      [--project DIR]     what exists: configuration, sources, frame, checks
     anora open        [--project DIR]     start the local server on the project (its built frame)
     anora run ID --lang stata|r|python [--project DIR]
@@ -740,8 +742,11 @@ def cmd_data_reject(args) -> int:
 def cmd_data_list(args) -> int:
     """`anora data list`: each dataset, its matches, checks and layer."""
     from anora.ingest import recipe as rc
+    from anora.ingest.remove import discarded
     p = _project(args)
     keys = rc.list_keys(p)
+    if gone := discarded(p):
+        say(f"Discarded (`anora data restore KEY` puts one back): {', '.join(d['key'] for d in gone)}")
     if not keys:
         say("No datasets yet (anora data add FILE --level N --key COLUMN).")
         return EXIT_OK
@@ -753,8 +758,26 @@ def cmd_data_list(args) -> int:
                + (f" ({d['options']['crosswalk']}); {counts}" if d["kind"] == "bridged" else ""))
         rows = f", {_count(d['rows'], 'row')}" if d["kind"] != "raster" else ""
         say(f"{key}: {d['file']} ({d['format']}{rows}), {how}; {state}; "
-            f"layer {'written' if d['layer'] else 'not written'}")
+            f"layer {'written' if d['layer'] else 'not written'}{'; retired' if d['retired'] else ''}")
         say(f"  columns: {', '.join(c['name'] for c in d['columns'])}")
+    return EXIT_OK
+
+
+def cmd_data_remove(args) -> int:
+    """`anora data discard|retire|restore KEY` (decision 5; anora.ingest.remove)."""
+    from anora.ingest import remove as rm
+    p, key, what = _project(args), args.dataset, args.data_command
+    m = rm.restore(p, key, args.folder) if what == "restore" else {"discard": rm.discard, "retire": rm.retire}[what](p, key)
+    if what == "retire":
+        say(f"Retired {key}: hidden from the pickers; every file kept, so the log verifies and its tests re-run "
+            f"(`anora data restore {key}` un-retires it).")
+    elif m.get("restored") == "retired":
+        say(f"Un-retired {key}: offered in the pickers again.")
+    elif what == "restore":
+        say(f"Put back {key}: {_count(len(m['files']), 'file')} moved back from {m['folder']}/, as they were.")
+    else:
+        say(f"Discarded {key}: {_count(len(m['files']), 'file')} moved to {m['folder']}/ (nothing deleted); "
+            f"`anora data restore {key}` puts them back.")
     return EXIT_OK
 
 
@@ -1482,6 +1505,14 @@ def build_parser() -> argparse.ArgumentParser:
     rj.add_argument("--parent", default=None, help="the parent column's text, when the key appears under several")
     rj.set_defaults(func=cmd_data_reject)
     with_project(dsub.add_parser("list", help="the datasets and their checks")).set_defaults(func=cmd_data_list)
+    for name, text in (("discard", "move an import no logged test used to build/discarded/ (restore undoes it)"),
+                       ("retire", "hide a dataset a logged test used from the pickers, keeping it"),
+                       ("restore", "un-retire a dataset, or put its last discard back")):
+        rm_ = with_project(dsub.add_parser(name, help=text))
+        rm_.add_argument("dataset")
+        if name == "restore":
+            rm_.add_argument("--folder", default=None, help="the discard to put back (build/discarded/<date>/<key>)")
+        rm_.set_defaults(func=cmd_data_remove)
     xc = sub.add_parser("crosswalk", help="compare an older or newer boundary set with the frame")
     xsub = xc.add_subparsers(dest="crosswalk_command", required=True, metavar="action")
     xa = with_project(xsub.add_parser("add", help="build a crosswalk from old polygons"))

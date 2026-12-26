@@ -301,3 +301,8 @@
 
 /* The formula box opened from the Data sheet: its level above it. */
 .data-formula { display: grid; gap: 8px; margin: 12px 0; }
+/* Removing data (Remove.tsx): the card's Discard or Retire and its line; the discards Undo can put back. */
+.removal { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.removal .note { margin: 4px 0 0; }
+.discarded { margin-top: 14px; }
+.discarded li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }

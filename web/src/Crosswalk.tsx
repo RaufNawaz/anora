@@ -427,7 +427,7 @@ function BridgeForm(props: {
         <label htmlFor="br-weights">Weights</label>
         <select id="br-weights" value={weights} onChange={(e) => setWeights(e.target.value)}>
           <option value="area">Area: each piece by its share of the area</option>
-          {(props.datasets ?? []).filter((d) => d.layer).map((d) => (
+          {(props.datasets ?? []).filter((d) => d.layer && !d.retired).map((d) => (
             <optgroup key={d.key} label={`Population: ${d.key}`}>
               {d.columns.map((c) => <option key={c.name} value={`population:${d.key}.${c.name}`}>{columnTitle(c, c.name)}</option>)}
             </optgroup>

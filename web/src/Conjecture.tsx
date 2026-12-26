@@ -8,7 +8,7 @@
 // worded as associations, never otherwise.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
-import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type Spec, type SpecVar, type Tools, type TestId, type Variables } from "./api";
+import { api, pollJob, type Analyses, type CjVariable, type Dataset, type Job, type Sign, type Spec, type SpecVar, type Tools, type TestId, type Variables } from "./api";
 import { CurveView } from "./Curve";
 import { capitalise, count, plural } from "./format";
 import Log from "./Log";
@@ -97,6 +97,9 @@ export function ConjectureSheet(props: {
   onLog?: (log: Analyses) => void;
   /** Open the Data section (where a section with no data sends the reader). */
   onData?: () => void;
+  /** The datasets as App last listed them: a change in which are there, retired or with which columns (an
+   * import, a discard, a retire, an Undo) asks for the variables again, as the sheet stays mounted once opened. */
+  datasets?: Dataset[] | null;
 }) {
   const view = props.viewOf(props.section);
   // Sections shown so far: each keeps its pane.
@@ -128,6 +131,14 @@ export function ConjectureSheet(props: {
     void loadLog();
     api.tools().then(setTools).catch(() => setTools(null));
   }, []);
+  const sets = JSON.stringify(props.datasets?.map((d) => [d.key, d.layer, !!d.retired, d.columns.map((c) => c.name)]) ?? null);
+  const listed = useRef(sets);
+  useEffect(() => {
+    if (listed.current === sets) return;
+    const first = listed.current === "null";       // the list's first answer: the mount already asked
+    listed.current = sets;
+    if (!first) loadVars();
+  }, [sets]);
   useEffect(() => {
     body.current?.closest(".sheet-body")?.scrollTo?.({ top: 0 });
     // On a phone the views scroll sideways: keep the one shown in sight (a palette command can pick any).
@@ -262,7 +273,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
   const unitOf = (k: string) => v.units.find((u) => u.key === k);
   const label = (k: string) => byKey.get(k)?.label ?? k;
   const used = [spec.y, ...spec.x, ...spec.c].filter(Boolean).map((x) => x!.key);
-  const here = v.variables.filter((x) => x.units.includes(spec.unit));
+  const here = v.variables.filter((x) => x.units.includes(spec.unit) && (!x.retired || used.includes(x.key)));
   const unit = unitOf(spec.unit);
   const yVar = spec.y ? byKey.get(spec.y.key) : undefined;
   const canPoisson = !!yVar?.count;

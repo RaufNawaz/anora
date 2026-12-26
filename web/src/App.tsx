@@ -1429,7 +1429,7 @@ export default function App() {
     cj: (
       <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce}
         section={cjSection} views={(SECTIONS.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
-        viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")}
+        viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")} datasets={data.datasets}
         mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds} />
     ),
     code: (
@@ -1447,7 +1447,7 @@ export default function App() {
     settings: <SettingsSheet size={sheetSize} onClose={closeSection} announce={announce} theme={theme} />,
   };
   const marks: Record<string, RailMark | null> = {
-    data: data.datasets?.some((d) => d.unresolved > 0 || d.failed) ? { kind: "dot", text: "a dataset has keys to decide or failed a check" } : null,
+    data: data.datasets?.some((d) => !d.retired && (d.unresolved > 0 || d.failed)) ? { kind: "dot", text: "a dataset has keys to decide or failed a check" } : null,
     plan: blinded ? { kind: "lock", text: "outcomes blinded until the plan is sealed" } : null,
     test: nTests > 0 ? { kind: "count", n: nTests, text: `${plural(nTests, "test")} in the log` } : null,
     ai: aiOn ? { kind: "dot", text: "an AI is connected" } : null,
@@ -1489,7 +1489,7 @@ export default function App() {
     { id: "do:export", group: "Actions", label: exportOpen ? "Close the export sheet" : "Export a replication package", icon: <Package size={15} />, run: () => (exportOpen ? closeExport() : openExport()) },
     { id: "do:checks", group: "Actions", label: checksOpen ? "Close the frame checks" : "Frame checks", hint: summary.text, icon: <ListChecks size={15} />, run: toggleChecks },
     { id: "do:theme", group: "Actions", label: theme === "dark" ? "Use the light theme" : "Use the dark theme", icon: theme === "dark" ? <Sun size={15} /> : <Moon size={15} />, run: toggleTheme },
-    ...(data.datasets ?? []).filter((d) => d.layer).flatMap((d) => d.columns.map((c) => ({
+    ...(data.datasets ?? []).filter((d) => d.layer && !d.retired).flatMap((d) => d.columns.map((c) => ({
       id: `col:${d.key}:${c.name}`, group: "Data on the map", label: columnTitle(c, c.name), hint: d.file,
       icon: <TableProperties size={15} />, run: () => showLayer(d.key, c.name),
     }))),

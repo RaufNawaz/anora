@@ -135,6 +135,8 @@ export interface Dataset {
   kind?: string;
   /** The recipe's options, for every kind but a table (a bridged one's level is options.level). */
   options?: Record<string, unknown>;
+  /** Its row of recipes/retired.tsv (Remove.tsx): hidden from the pickers, kept; null when not retired. */
+  retired?: { key: string; retired: string; by: string } | null;
 }
 
 /** GET /api/datasets as sent: level is null for every kind but a table (useDataLayer fills it in). */
@@ -450,6 +452,8 @@ export interface CjUnit { key: string; name: string; plural: string; n: number; 
 export interface CjVariable {
   key: string; label: string; group: string; count: boolean; rate: boolean; good: boolean | null;
   layer: string | null; units: string[]; caveat: string;
+  /** Its dataset is retired (decision 5): left out of the pickers, still in logged tests. */
+  retired?: boolean;
 }
 export interface Variables {
   units: CjUnit[]; variables: CjVariable[]; groups: Record<string, string[]>; fe_at: Record<string, string[]>;

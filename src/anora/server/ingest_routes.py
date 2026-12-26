@@ -49,6 +49,21 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
     DELETE /api/datasets/{key}/parents?source_parent=V
             undoes it: {rows (to decide again, with their suggestions), unresolved, parents, maps}
 
+    GET  /api/datasets/usage
+            {datasets: {key: {tests: [{id, hidden, via}], planned, needed_by, made_from, retired, discard}},
+             discarded: [manifest]}: what holds each dataset (anora.ingest.remove.usage; ids only, never a
+            value), discard the reason it cannot be discarded (null: it can), and each discard Undo can put back
+    DELETE /api/datasets/{key}
+            discards an import no logged test used (decision 5): its files moved to build/discarded/<date>/<key>/
+            -> the manifest; 409 naming the tests, planned tests and datasets that hold it
+    POST /api/datasets/{key}/retire
+            hides a dataset a test used from the pickers, every file kept (recipes/retired.tsv) -> its row; 409
+            when nothing holds it (it is discarded instead) or it is retired already
+    POST /api/datasets/{key}/restore[?folder=build/discarded/<date>/<key>]
+            puts back the discard in folder (a row's Undo), else un-retires it, else puts its last discard back
+            byte-identical -> {restored: "retired" | "discarded", ...}; 404 when there is nothing to put back,
+            409 when a dataset of that key was added since or a file cannot be moved
+
 POST /api/datasets/{key}/import (app.py) replays any kind's recipe. Every write passes app.py's
 WriteGuard; errors in what was asked are 400 or 404 with the reason, never a traceback.
 """
@@ -351,3 +366,49 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         p = mappable(key)
         return JSONResponse(jsonable_encoder(guarded(
             lambda: parents_after(p, key, rc.unmap_parent(p, key, source_parent)), lock=match_lock)))
+
+    # Discard, retire and restore move recipes and matches/<key>.tsv, so they take app.py's lock too.
+    from anora.ingest import remove as rm
+
+    def removal(fn, key: str):
+        """fn(project, key) under the lock: 404 for no such dataset or discard, 409 when its state refuses it."""
+        p = need_project()
+        with match_lock:
+            try:
+                return JSONResponse(jsonable_encoder(fn(p, key)))
+            except rm.Refused as e:
+                raise HTTPException(409, detail=str(e)) from None
+            except IngestError as e:
+                status = 404 if str(e).startswith(("no dataset", "no discarded")) else 400
+                raise HTTPException(status, detail=str(e)) from None
+            except anora_project.ProjectError as e:          # a project a newer Anora saved
+                raise HTTPException(409, detail=str(e)) from None
+
+    @app.get("/api/datasets/usage")
+    def usage():
+        """What holds each dataset, whether it can be discarded, and the discards Undo can put back."""
+        from anora.analysis.log import read_log
+        p = need_project()
+        log = read_log(p.folder)
+
+        def one(k: str) -> dict:
+            u = rm.usage(p, k, log)
+            return {**u, "discard": rm.refusal(u)}
+
+        return JSONResponse(jsonable_encoder(guarded(lambda: {"datasets": {k: one(k) for k in rc.list_keys(p)},
+                                                              "discarded": rm.discarded(p)}, lock=match_lock)))
+
+    @app.delete("/api/datasets/{key}")
+    def discard(key: str):
+        """Discard an import no logged test used, with Undo (decision 5)."""
+        return removal(rm.discard, key)
+
+    @app.post("/api/datasets/{key}/retire")
+    def retire(key: str):
+        """Retire a dataset a test used: hidden from the pickers, never deleted."""
+        return removal(rm.retire, key)
+
+    @app.post("/api/datasets/{key}/restore")
+    def restore(key: str, folder: str | None = None):
+        """Undo the discard in folder; else un-retire, or Undo the last discard."""
+        return removal(lambda p, k: rm.restore(p, k, folder), key)

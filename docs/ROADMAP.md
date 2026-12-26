@@ -78,6 +78,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `audit-baseline` line when a finding is fixed). `.github/workflows/nightly.yml`, nightly on `main` only: F2's
   python job on the whole suite but Stata, R and network, its web job, and every browser check script that runs on
   the CI project (its `SCRIPTS`: `verify.cjs` until F5).
+  `audit-baseline` line when a finding is fixed).
+- Removing data (decision 5): `src/anora/ingest/remove.py` (what holds a dataset, discard to `build/discarded/<date>/<key>/`
+  with its Undo, the retired list `recipes/retired.tsv`, kept out of the recipe so data ids stay), its routes at the
+  end of `server/ingest_routes.py`, `anora data discard|retire|restore`, the card's part in `web/src/Remove.tsx`
+  (each picker leaves out `retired`), checked by `web/scripts/verify_remove.cjs`.
 - The version: `__version__` in `src/anora/__init__.py` (the wheel takes it; `web/package.json` repeats it;
   CHANGELOG.md heads with it); `src/anora/buildinfo.py` adds the commit and lock from the release job's `_build.py`.
 - `src/anora/server/port.py`: the server's port (`bind_port`: 127.0.0.1, the asked port or the next free one up to
