@@ -52,6 +52,57 @@ none is in the CI files; each belongs to a task in the checks lane:
 
 Until F5 and F8 land, the browser job is red on every run.
 
+## The 13 failures, diagnosed (26 December 2026, later)
+
+None was F8's wait (already an event wait, `__anoraMapDebug.hexHovers`) or a flaky renderer; Testland
+(`web/scripts/fixtures/make_testland.py`) gave the same failures but the 320 px one, so the checks lane's "all passed"
+there was not reproduced in this sandbox. Each, and what was done:
+
+1. **The hexagon hover (10, desktop light and dark).** The first hexagon the grid scan meets is pointed at in its
+   middle. After the find step has fitted the map to one of Testland's 36 districts, hexagons are 110 px wide and the
+   one met at the top-left grid point had its middle above the canvas, on the toolbar: the pointer reached no hexagon,
+   so no hover event, no card, no ring. A check assumption (Pakistan's hexagons are a few pixels wide), not an app bug:
+   `verify.cjs` now takes the first hexagon whose middle is on the map canvas (`document.elementFromPoint` at it is
+   the canvas, so neither off the map nor under a notice). Every check after it is unchanged.
+2. **"no crowded place found at the opening view to test a tap" (2, phone).** Right by the app's own rule: at the
+   opening view every Testland district is over 48 px on a phone, so a tap there selects. The check now looks at the
+   opening view and, finding none there, one zoom step out at a time (at most 3); Testland has one a step out (zoom
+   5.26 to 4.26) and the tap is tested as before (zoom +2, nothing selected).
+3. **"at 320 x 200" (1, desktop light, the CI project only).** A real layout bug: with a dataset imported the toolbar
+   shows the Data picker, which below 720 px shared the find box's row and shrank below its label and select (the
+   select stuck out to 358 px). `web/src/data.css` gives the picker a 160 px least width, so it wraps to the next row
+   beside the map buttons, as its comment intended. The same check proves it: red with the old CSS on the CI project
+   (Testland, which has no dataset, never showed the picker), green with the new.
+
+CI's project is now Testland itself: `tools/ci/make_ci_project.py` builds it with `make_testland.build` (named
+districts, nothing imported) and `tests/unit/test_ci_project.py` holds `fixtures/testland.json` to it (every key of
+its CSVs but the two made to miss is a district there), so the CI project and the checks' fixture cannot disagree
+again. `tools/ci/browser_checks.sh` runs every check that runs on it, each on a fresh copy with its own server
+(`verify.cjs` with the fixture's datasets imported, so the Data picker is on the page it measures); `ci.yml` runs it
+once and `nightly.yml` three times. Running every script there found two more, both real:
+
+4. **verify_workbench.cjs, "sorted by test_value" (1 run in 1).** Browse set `aria-sort="ascending"` when the header
+   was clicked, before the sorted rows arrived from the server, so a screen reader (and the check, which waits on it)
+   was told the table was sorted while the old rows were shown. `web/src/Browse.tsx` now says the order of the rows on
+   screen.
+5. **verify_explore.cjs, a console error after the reload (1 run in 1; a race, so not every run).** With a blinded
+   plan saved, a page restored with a compare-two map of `test_outcome` asked the server for that column, was refused
+   (403, written to the console twice) and offered "Try again", which could never work. The map now reads the plan's
+   blinded variables (App's `readPlanMark`, now also after each Plan action) before it asks for any column, asks for
+   none the server would refuse (`blindedColumn` in `web/src/Data.tsx`, the rule of `server/plan_routes.py`), says
+   "test_outcome is a planned outcome, blinded until the plan is sealed" with nothing to try again, and draws no values
+   read before the plan blinded them.
+
+Not run by `browser_checks.sh`: `verify_p_rule.cjs` and `verify_parent_map.cjs`, which need the five-district demo
+project of the unit tests (its `nt_survey` dataset and test `claude-1`), for which no builder is committed.
+`verify_conjecture.cjs`'s R step is a skip with its reason where `/api/tools` finds no Rscript (as the Python tests
+skip R), and still a failure where R is found but cannot run it; CI's runners install no R, so CI skips it.
+
+Here, under `VERIFY_SOFTWARE_GL=1` (Playwright 1.63.0's Chromium, as above), `browser_checks.sh` on the CI project
+passed 3 runs of 3, every one of its 13 scripts "all passed" each time (`verify.cjs` 301 ok, 0 FAIL in each;
+`verify_conjecture.cjs` "all passed (4 skipped)", R absent): 26 min 23 s for the three, about 9 min a run, of which
+`verify.cjs` takes 3.5 min. Not yet run on GitHub.
+
 ## Not measured
 
 The hosted runner's time per job and the monthly minutes: no run on GitHub yet. The daily run on `main` (`cron:
@@ -62,3 +113,8 @@ on 26 December 2026 that CI gains a nightly run on main: `.github/workflows/nigh
 passed in 60 s here; the whole suite was not run here), the web one as in `ci.yml`, and `verify.cjs` on the CI
 project; its browser loop, run here, gave the same 280 ok and 13 FAIL as above in 3 min 56 s, so its browser job
 is red, as the push job is, until F5 and F8.
+
+For the merge with `claude/confident-carson-64fvcl` after d821920: `verify_care.cjs` (fixture imported, seals a plan)
+joins `CHECKS` in `tools/ci/browser_checks.sh` and its fixture-import case; `verify_initials.cjs` (`anora demo` and a
+throwaway settings folder) and `verify_remove.cjs` (the demo project's `nt_survey` and `claude-1`) join its "Not here"
+list; the runner is run again on the merged tree before the ROADMAP line that it runs every check is trusted.

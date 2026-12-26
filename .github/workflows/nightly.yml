@@ -2,8 +2,8 @@
 # whole suite that line 81 leaves to the nightly). F2's three jobs, the python one widened to the whole suite a runner
 # can run: python (the lock, lint, every test but the Stata, R and network ones, slow hexagon goldens included, and
 # the goldens guard), web (typecheck, map classes, build) and browser (every browser check script that runs on the CI
-# project, one after another, red if any is: today web/scripts/verify.cjs only, as the others need a throwaway copy
-# of a Pakistan project until F5 makes them project-neutral; add each to SCRIPTS when it runs on the CI project).
+# project, Testland, each on a fresh copy with its own server, three times, red if any run is: tools/ci/browser_checks.sh,
+# whose header lists them and says why verify_p_rule.cjs and verify_parent_map.cjs are not among them).
 # A schedule runs on the default branch, main; a run by hand runs only from main.
 name: nightly
 
@@ -56,11 +56,10 @@ jobs:
   browser:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 150
     env:
-      PORT: "8750"
+      PORT: "8850"
       PROJECT: /tmp/ci/sample
-      SCRIPTS: verify.cjs
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -86,33 +85,23 @@ jobs:
           npx --prefix tools/browser playwright install --with-deps chromium
       - name: The CI project (until A4's anora demo)
         run: uv run --locked python tools/ci/make_ci_project.py "$PROJECT"
-      - name: Start Anora
-        run: |
-          nohup uv run --locked anora open --project "$PROJECT" --port "$PORT" --no-browser > /tmp/ci/server.log 2>&1 &
-          for i in $(seq 1 120); do
-            curl -sf --noproxy 127.0.0.1 "http://127.0.0.1:$PORT/api/project" > /dev/null && exit 0
-            sleep 0.5
-          done
-          cat /tmp/ci/server.log
-          exit 1
-      - name: The browser checks under SwiftShader
+      - name: The browser checks under SwiftShader, 3 of 3 (each run on fresh copies)
         env:
           NODE_PATH: tools/browser/node_modules
           VERIFY_SOFTWARE_GL: "1"
         run: |
           failed=""
-          for s in $SCRIPTS; do
-            echo "::group::$s"
-            node "web/scripts/$s" "http://127.0.0.1:$PORT/" "shots/${s%.cjs}" nightly-chromium || failed="$failed $s"
-            echo "::endgroup::"
+          for i in 1 2 3; do
+            tools/ci/browser_checks.sh "$PROJECT" "shots/run$i" || failed="$failed run$i"
           done
           [ -z "$failed" ] || { echo "red:$failed" >&2; exit 1; }
-      - name: Keep the screenshots and the server log
+      - name: Keep the screenshots and the logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: nightly-browser-shots
           path: |
-            shots
-            /tmp/ci/server.log
+            shots/*/*/shots
+            shots/*/*/*.log
+            shots/*/*/out.txt
           retention-days: 7

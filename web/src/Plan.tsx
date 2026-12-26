@@ -76,6 +76,7 @@ export default function PlanView(props: { log: Analyses; vars: Variables | null;
     try {
       const said = await f();
       await load();
+      props.onChanged();        // the log, and with it the rail's mark and what the map withholds (App's readPlanMark)
       props.announce(said);
     } catch (e) {
       const m = capitalise((e as Error).message);

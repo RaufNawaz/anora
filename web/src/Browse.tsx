@@ -32,6 +32,7 @@ export function BrowseTable(props: {
   const [sort, setSort] = useState<{ key: string; desc: boolean } | null>(null);
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<BrowsePage | null>(null);
+  const [pageSort, setPageSort] = useState<typeof sort>(null);   // the order of the rows shown, which aria-sort says
   const [error, setError] = useState<string | null>(null);
   const asked = useRef(0);                          // the latest request: an answer to an earlier one is dropped
 
@@ -60,9 +61,11 @@ export function BrowseTable(props: {
     const n = ++asked.current;
     setError(null);
     try {
+      const asking = sort;
       const d = await rows({ unit, dataset: props.dataset, sort: sort?.key, desc: sort?.desc, q, offset, limit: PAGE });
       if (n !== asked.current) return;
       setPage(d);
+      setPageSort(asking);
       props.announce(d.matched ? `Rows ${count(d.offset + 1)} to ${count(d.offset + d.rows.length)} of ${count(d.matched)}.` : "No row matches.");
     } catch (e) {
       if (n === asked.current) setError(capitalise(message(e)));
@@ -78,7 +81,8 @@ export function BrowseTable(props: {
     setOffset(0);
     setSort((s) => (s?.key !== key ? { key, desc: false } : !s.desc ? { key, desc: true } : null));
   }
-  const ariaSort = (key: string) => (sort?.key === key ? (sort.desc ? "descending" : "ascending") : "none");
+  // Said of the rows on screen, not of the order asked for: until the sorted page arrives, the old rows are shown.
+  const ariaSort = (key: string) => (pageSort?.key === key ? (pageSort.desc ? "descending" : "ascending") : "none");
 
   const many = u?.plural ?? "units";
   const shown = page && page.unit === unit ? page : null;

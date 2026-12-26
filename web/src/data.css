@@ -287,8 +287,10 @@
 .tt-detail { color: var(--text); font-variant-numeric: tabular-nums; }
 
 @media (max-width: 719px) {
-  /* One row with the data picker; the buttons keep their words for a screen reader. */
-  .data-pick:has(+ .map-tools) { flex: 1 1 0; }
+  /* One row with the data picker; the buttons keep their words for a screen reader. The picker
+     wraps below the find box rather than shrink past its label and a usable select (at 320 px the
+     select stuck out of the page). */
+  .data-pick:has(+ .map-tools) { flex: 1 1 0; min-width: 160px; }
   .map-tool { min-height: 44px; width: 44px; padding: 0; }
   .map-tool-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .legend-multi h2 { overflow-wrap: normal; }

@@ -94,9 +94,18 @@ function storeLayer(v: Shown | null) {
   }
 }
 
+/** Whether the plan's outcome blinding withholds this column (the server's rule, server/plan_routes.py: the column's
+ * name is a blinded variable, or the column is "value", its dataset's one variable, and the dataset's key is), and
+ * the sentence said in place of its values, so the map never asks for what the server would refuse. */
+export function blindedColumn(blinded: string[], col: Shown): string | null {
+  const hit = blinded.includes(col.column) ? col.column : col.column === "value" && blinded.includes(col.key) ? col.key : null;
+  return hit === null ? null : `${hit} is a planned outcome, blinded until the plan is sealed`;
+}
+
 /** The project's datasets (listed once `ready`), the column chosen for the map, its values at its
- * dataset's level and their classes. A choice whose dataset has no layer (any more) is dropped. */
-export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLevel: number | null = null) {
+ * dataset's level and their classes. A choice whose dataset has no layer (any more) is dropped. `blinded`: the
+ * variables the plan blinds (null until known: no values are asked for before). */
+export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLevel: number | null = null, blinded: string[] | null = []) {
   const [listed, setDatasets] = useState<ListedDataset[] | null>(null);
   // A layer measured at every level (lines, points, rasters) is drawn at the map's level (the
   // last numbered one over the hexagons); a bridged one at its crosswalk's.
@@ -120,15 +129,20 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   }, [ready, load]);
 
   const dataset = shown ? datasets?.find((d) => d.key === shown.key && d.layer && d.columns.some((c) => c.name === shown.column)) ?? null : null;
+  const blindKey = blinded?.join("\u0001") ?? null;
   useEffect(() => {
-    if (!shown || !datasets) return;
+    if (!shown || !datasets || blinded === null) return;
     if (!dataset) {
       setShown(null);
       storeLayer(null);
       return;
     }
     let cancelled = false;
-    setLayerError(null);
+    setLayerError(blindedColumn(blinded, shown));
+    if (blindedColumn(blinded, shown)) {
+      setLayer(null);              // values read before the plan blinded the column are not drawn either
+      return;
+    }
     api.layer(shown.key, shown.column, dataset.level).then((values) => {
       if (!cancelled) setLayer({ ...shown, values });
     }).catch((e) => {
@@ -137,7 +151,9 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
     return () => {
       cancelled = true;
     };
-  }, [shown, datasets, dataset]);
+    // `blindKey` stands for `blinded`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, datasets, dataset, blindKey]);
 
   const values = shown && layer && layer.key === shown.key && layer.column === shown.column ? layer.values : null;
   const [method, setMethodState] = useState<ClassMethod>(storedMethod);

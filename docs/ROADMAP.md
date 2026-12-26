@@ -84,7 +84,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - `uv.lock`: every Python package's version, for macOS, Windows and Linux (`uv sync --locked` installs it; after a
   change to `pyproject.toml`, `uv lock` and commit both; docs/SETUP.md step 2).
 - CI: `.github/workflows/ci.yml` (python, web and browser jobs; docs/PLAN_1_0.md "Quality gates");
-  `tools/ci/make_ci_project.py` builds the browser job's project offline; `tools/browser/` holds its Playwright.
+  `tools/ci/make_ci_project.py` builds the browser job's project offline (Testland, through
+  `web/scripts/fixtures/make_testland.py`); `tools/ci/browser_checks.sh` runs every browser check that runs on it, each
+  on a fresh copy with its own server; `tools/browser/` holds its Playwright.
   `tools/ci/audit_compare.cjs` holds `npm audit` to the triage in docs/findings/npm_audit_2027-01.md (lower its
   `audit-baseline` line when a finding is fixed). `.github/workflows/nightly.yml`, nightly on `main` only: F2's
   python job on the whole suite but Stata, R and network, its web job, and every browser check script that runs on
@@ -94,6 +96,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
   with its Undo, the retired list `recipes/retired.tsv`, kept out of the recipe so data ids stay), its routes at the
   end of `server/ingest_routes.py`, `anora data discard|retire|restore`, the card's part in `web/src/Remove.tsx`
   (each picker leaves out `retired`), checked by `web/scripts/verify_remove.cjs`.
+  the CI project (`tools/ci/browser_checks.sh`, three times).
 - The version: `__version__` in `src/anora/__init__.py` (the wheel takes it; `web/package.json` repeats it;
   CHANGELOG.md heads with it); `src/anora/buildinfo.py` adds the commit and lock from the release job's `_build.py`.
 - `src/anora/server/port.py`: the server's port (`bind_port`: 127.0.0.1, the asked port or the next free one up to
@@ -104,9 +107,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   default chromium; the GPU flags of `tools/perf/gpu_args.cjs` on Chromium only; engine and renderer printed first).
   The write-type scripts read the project's names from `VERIFY_FIXTURE` (`web/scripts/fixture.cjs`: Pakistan's
   `fixtures/pak-ocha.json` by default, `fixtures/testland.json` for the offline project `fixtures/make_testland.py` builds).
-  Testland has the CI project's districts, provinces and level names (`tools/ci/make_ci_project.py`, F2) but named
-  districts and none of its four datasets, so the write-type checks do not yet run on CI's project; F5's
-  `fixtures/sample.json` waits on A4's sample, and one builder for both is to be agreed with the CI lane.
+  Testland is CI's project (`tools/ci/make_ci_project.py` builds it with `make_testland.build`), so the write-type
+  checks run on it in CI; F5's `fixtures/sample.json` waits on A4's sample.
   `verify_workbench.cjs` opens the Code view, the formula box, a note, Browse, Settings and the AI panel, the AI against
   `tools/ci/fake_ai.py` (a stub on 127.0.0.1 in the OpenAI format, reached through the AI's address setting).
   `verify_a11y.cjs` runs axe-core (from `tools/browser`, F2, through `NODE_PATH`) on each rail section and fails on a
@@ -116,7 +118,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   which records and refuses; a canary, an AI at hosts-canary.invalid asked for its models, must reach it) and fails on
   any but 127.0.0.1 and tiles.openfreemap.org.
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
-  `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
+  `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding; the map's copy of its layer rule is
+  `blindedColumn` in `web/src/Data.tsx`, used by `useDataLayer` and `useMulti`), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
 - "Read with care"'s order (PLAN_1_0 decision 20): `care_order` in `src/anora/analysis/flags.py` (`CARE_ORDER`), applied
   at display in `analysis/jobs.py` `entry_view` (the page, the package's `results/log.json`) and `api.py` `flags`;
@@ -183,6 +186,6 @@ opened in a browser, and the full test suite has not been run since. Rauf postpo
 charger. Not built: a variable kept from a file holding a formula-box line does not yet record the formula and its
 LaTeX in its codebook entry (spec 7 C); the inserted line would need to carry the formula, e.g. as a comment.
 On the CI project (`tools/ci/make_ci_project.py`, 26 December 2026), `verify.cjs` under SwiftShader gave 280 ok and
-13 FAIL (docs/findings/green_floor_2027-01.md): the hexagon hover (PLAN_1_0 F8), a phone tap that needs a crowded
-place (F5) and a page 358 px wide at 320 x 200. npm audit's 13 findings are recorded as unreachable
+13 FAIL; each is resolved (docs/findings/green_floor_2027-01.md): the hexagon chosen had its middle off the map, the
+crowded tap is found zoomed out, and the Data picker stuck out of a 320 px page (fixed in `data.css`). npm audit's 13 findings are recorded as unreachable
 (docs/findings/npm_audit_2027-01.md).

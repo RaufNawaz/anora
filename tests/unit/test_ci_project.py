@@ -1,10 +1,12 @@
-"""tools/ci/make_ci_project.py, the project CI's browser job opens until `anora demo` exists (PLAN_1_0 F2):
-Testland of tests/synthetic_project.py (36 one-degree districts D<c><r> in three provinces P0-P2) built
-offline through the real `anora new --provider local`, `frame build` and `data add`, so the checks, the
-display files and the recipes are the ones a person's project has; its datasets carry the synthetic values."""
+"""tools/ci/make_ci_project.py, the project CI's browser job opens until `anora demo` exists (PLAN_1_0 F2, F5):
+Testland of web/scripts/fixtures/make_testland.py (36 named one-degree districts D<c><r> in three provinces P0-P2)
+built offline through the real `anora new --provider local` and `frame build`, with nothing imported, so that every
+browser check runs on it with VERIFY_FIXTURE=web/scripts/fixtures/testland.json: one project for all of them."""
 from __future__ import annotations
 
+import csv
 import importlib.util
+import json
 import socket
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from anora import project as proj
 from anora.frame.io import read_frame
 
 REPO = Path(__file__).resolve().parents[2]
+FIXTURE = REPO / "web" / "scripts" / "fixtures" / "testland.json"
 
 
 def _tool():
@@ -51,14 +54,36 @@ def test_builds_testland_offline(built):
     assert sorted(f.units.loc[f.units.level == 2, "unit_id"]) == sorted(f"D{c}{r}" for c in range(6) for r in range(6))
 
 
-def test_every_check_passes_and_the_datasets_match(built):
+def test_every_check_passes_and_nothing_is_imported(built):
+    """The write-type checks import their own datasets into a fresh copy each (fixture.cjs, as a program, imports
+    the fixture's for those that expect them, verify.cjs and verify_a11y.cjs among them: tools/ci/browser_checks.sh)."""
     folder, _ = built
     assert set(pd.read_csv(folder / "checks" / "frame.csv")["result"]) <= {"pass", "warn"}
-    for key in ("shrines", "welfare", "census", "cases"):
-        assert set(pd.read_csv(folder / "checks" / f"{key}.csv")["result"]) <= {"pass", "warn"}
-        assert (folder / "recipes" / f"{key}.toml").is_file()
-        layer = pd.read_parquet(folder / "build" / "layers" / f"{key}.parquet")
-        assert len(layer) == 36
+    assert not list(folder.glob("recipes/*.toml"))
+    assert not list(folder.glob("build/layers/*"))
+
+
+def test_the_fixture_names_this_project(built):
+    """testland.json describes the CI project: its level, its names (the misspelt key's unit, the unit with no value,
+    the unit verify_maps.cjs reads, the parent named in the match review) and every key of its CSVs but the two made
+    to miss are district names here, so the fixture and the project cannot drift apart again."""
+    folder, _ = built
+    fx = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    f = read_frame(folder / "build" / "frame")
+    units = f.units
+    level = units[units.level == fx["level"]]
+    names = dict(zip(level.unit_id, level.name, strict=True))
+    assert names[fx["meant"]["id"]] == fx["meant"]["name"]
+    parent = units.loc[units.unit_id == level.set_index("unit_id").loc[fx["meant"]["id"], "parent_id"], "name"]
+    assert list(parent) == [fx["meant"]["parent"]]
+    assert {fx["no_value"], fx["map_unit"]} <= set(names.values())
+    assert len(level) >= fx["figure_min"]
+    files = [fx["values"], fx["outcome"], *fx["extra"], fx["few"], {"file": fx["map_values"]}]
+    for d in files:
+        with (FIXTURE.parent / d["file"]).open(encoding="utf-8", newline="") as fh:
+            keys = [row[fx["key_column"]] for row in csv.DictReader(fh)]
+        missing = set(keys) - set(names.values()) - {fx["misspelt"], fx["unknown"]}
+        assert not missing, (d["file"], missing)
 
 
 def test_refuses_an_existing_folder(built, capsys):

@@ -220,7 +220,7 @@ export default function App() {
   const [codeWhole, setCodeWhole] = useState(false);
   /** The rail's marks: tests in the log, outcomes blinded by the plan, an AI connected. */
   const [nTests, setNTests] = useState(0);
-  const [blinded, setBlinded] = useState(false);
+  const [blinded, setBlinded] = useState<string[] | null>(null);   // the variables the plan blinds; null until read
   const [aiOn, setAiOn] = useState(false);
   /** What the rail, the palette or an address asked the data sheet to show. */
   const [dataStart, setDataStart] = useState<DataStart | null>(null);
@@ -326,8 +326,8 @@ export default function App() {
 
   // Datasets (Data.tsx): the list, the column on the map, its values and classes.
   const data = useDataLayer(project !== null,
-    initial.map === null ? null : initial.map?.mode === "one" ? initial.map.cols[0] : undefined, typeof level === "number" ? level : null);
-  const multi = useMulti(data.datasets, multiKey);
+    initial.map === null ? null : initial.map?.mode === "one" ? initial.map.cols[0] : undefined, typeof level === "number" ? level : null, blinded);
+  const multi = useMulti(data.datasets, multiKey, blinded);
   // A compare or composite whose columns are gone (or never were) is dropped.
   useEffect(() => {
     if (data.datasets && multiKey && !multi.valid) setMultiKey(null);
@@ -362,7 +362,7 @@ export default function App() {
   // The rail's marks, read once here and then kept up by the views as they change them. A mark
   // that cannot be read is left off: its section says what went wrong when it is opened.
   const readPlanMark = useCallback(() => {
-    api.plan().then((p) => setBlinded(p.state.blinded.length > 0)).catch(() => {});
+    api.plan().then((p) => setBlinded(p.state.blinded)).catch(() => setBlinded([]));
   }, []);
   useEffect(() => {
     if (!project) return;
@@ -1449,7 +1449,7 @@ export default function App() {
   };
   const marks: Record<string, RailMark | null> = {
     data: data.datasets?.some((d) => !d.retired && (d.unresolved > 0 || d.failed)) ? { kind: "dot", text: "a dataset has keys to decide or failed a check" } : null,
-    plan: blinded ? { kind: "lock", text: "outcomes blinded until the plan is sealed" } : null,
+    plan: blinded?.length ? { kind: "lock", text: "outcomes blinded until the plan is sealed" } : null,
     test: nTests > 0 ? { kind: "count", n: nTests, text: `${plural(nTests, "test")} in the log` } : null,
     ai: aiOn ? { kind: "dot", text: "an AI is connected" } : null,
   };
