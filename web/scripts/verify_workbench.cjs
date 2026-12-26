@@ -1,0 +1,358 @@
+// Browser check of the workbench views no other check opens (docs/PLAN_1_0.md, F7): the Code view (web/src/Code.tsx),
+// the formula box (Formula.tsx) and a note's preview (Notes.tsx), Browse (Browse.tsx), the Settings section
+// (Settings.tsx, ?safe) and the AI panel (Ai.tsx) against tools/ci/fake_ai.py. Against a running Anora server serving a
+// THROWAWAY COPY of a project that has the two made-up datasets imported and no plan (`node web/scripts/fixture.cjs
+// <server url>` imports them; VERIFY_FIXTURE names the project's fixture, Pakistan's by default): it writes code files
+// and a note into the copy, keeps a variable, connects an AI and saves a blinded plan. Start the server with
+// ANORA_SETTINGS_DIR set to a throwaway folder (the AI's connection is written there) and the stub beside it:
+//
+//   python tools/ci/fake_ai.py 8790 &
+//   ANORA_SETTINGS_DIR=/tmp/ci/settings anora open --project /tmp/ci/workbench --port 8750 --no-browser &
+//   VERIFY_FAKE_AI=http://127.0.0.1:8790/v1 node web/scripts/verify_workbench.cjs http://127.0.0.1:8750/ /tmp/shots
+//
+// At 1400x900, light: Code: chooses Python if no language is set, makes a code file working on the fixture's level,
+// types a line into the editor, saves (the unsaved mark goes, the server has the line), runs it and reads what it
+// printed; opens the formula box, types a formula, sees it typeset, its preview's histogram and the line of code,
+// inserts the line, saves and runs, and keeps the new variable with a label (the server lists it); makes a note and sees
+// its Markdown and its $...$ typeset in the preview. Browse: every variable at the fixture's level, sorted by test_value
+// (ascending, and the values in order), filtered by a unit's name (one row). Settings: a text size and a CSS rule apply
+// at once; with ?safe neither does and the safe-mode notice shows; without it both apply again. AI: connects to the stub
+// (no key), reads the notice, sends a message; the stub's call of the variables tool is asked for and allowed once; the
+// stub's reply names the characters sent back; disconnects. Then a blinded plan is saved through the API and Browse
+// withholds test_outcome (no values, no sort). At 390x844 (touch), dark: the Code view and the AI panel open without
+// sideways scroll. No console error. Exits 1 on any failure.
+const launch = require("./launch.cjs");
+const fs = require("fs");
+const path = require("path");
+
+const [url, outDir] = process.argv.slice(2);
+if (!url || !outDir) {
+  console.error("usage: node verify_workbench.cjs <server url> <screenshot folder>");
+  process.exit(2);
+}
+fs.mkdirSync(outDir, { recursive: true });
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
+const FAKE_AI = process.env.VERIFY_FAKE_AI || "http://127.0.0.1:8790/v1";
+const BASEMAP_HOST = "tiles.openfreemap.org";
+const STAMP = Date.now().toString(36);
+const FILE = `wb_${STAMP}`;
+const VAR = `wb_twice_${STAMP}`;
+const failures = [];
+const fail = (ctx, msg) => { failures.push(`${ctx}: ${msg}`); console.log(`  FAIL ${msg}`); };
+const ok = (msg) => console.log(`  ok   ${msg}`);
+
+async function api(method, p, body) {
+  const r = await fetch(new URL(p, url), {
+    method, body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { "X-Anora": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+  });
+  const text = await r.text();
+  if (r.status >= 400) throw new Error(`${method} ${p}: ${r.status} ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+/** Open a section from the rail unless it is open already. */
+async function openSection(page, act, id) {
+  await page.waitForSelector(`.rail-item[data-section=${id}]`, { timeout: 60000 });
+  if (!(await page.locator(`#section-panel[data-section=${id}]:not([hidden])`).count())) await act(page.locator(`.rail-item[data-section=${id}]`));
+}
+
+async function shot(page, name) {
+  const f = path.join(outDir, `workbench-${name}.png`);
+  await page.screenshot({ path: f });
+  console.log(`  shot ${f}`);
+}
+
+async function sideways(page, ctx, where) {
+  const s = await page.evaluate(() => ({ sw: document.scrollingElement.scrollWidth, cw: document.scrollingElement.clientWidth }));
+  if (s.sw > s.cw) fail(ctx, `${where}: the page scrolls sideways (${s.sw} > ${s.cw})`);
+}
+
+async function newContext(browser, size, theme) {
+  const phone = size.width < 600;
+  const context = await browser.newContext({ viewport: size, colorScheme: theme, ...(phone ? { hasTouch: true, isMobile: true } : {}) });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" && !m.text().includes(BASEMAP_HOST) && !(m.location()?.url ?? "").includes(BASEMAP_HOST)
+      && !/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(m.text());
+  });
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  return { context, page, errors, act: (l) => (phone ? l.tap() : l.click()) };
+}
+
+/** Put text into the Monaco editor at its end, as typed (insertText: no auto-closed brackets). */
+async function typeAtEnd(page, text) {
+  await page.locator(".code-editor .view-lines").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.insertText(text);
+}
+
+async function save(page) {
+  await page.locator(".code-tools .btn", { hasText: "Save" }).click();
+  await page.waitForFunction(() => !document.querySelector(".code-tab .code-dirty"), null, { timeout: 15000 });
+}
+
+/** Run the open file; the newest run's block once it has finished. */
+async function run(page) {
+  // A run clears the blocks before it: the ones shown now are marked, and the new one is the unmarked one.
+  await page.evaluate(() => document.querySelectorAll(".code-run").forEach((r) => { r.dataset.seen = "1"; }));
+  await page.locator(".code-tools .btn-primary", { hasText: "Run" }).click();
+  await page.waitForFunction(() => document.querySelector(".code-run:not([data-seen])") && !/running/.test(document.querySelector("#code-out-title")?.textContent ?? ""),
+    null, { timeout: 120000 });
+  return page.locator(".code-run").first();
+}
+
+async function code(page, act, ctx) {
+  await openSection(page, act, "code");
+  await page.waitForSelector(".code-sheet .code-body", { timeout: 30000 });
+  await page.waitForFunction(() => document.querySelector(".code-choose") || !document.querySelector(".code-file-actions .btn")?.disabled, null, { timeout: 30000 });
+  if (await page.locator(".code-choose").count()) {
+    await page.locator(".code-choose .btn", { hasText: "Python" }).click();
+    await page.waitForSelector(".code-choose", { state: "detached", timeout: 15000 });
+  }
+  const st = await api("GET", "/api/code/state");
+  if (st.language !== "python") return fail(ctx, `the project's code is in ${st.language}; this check writes Python`);
+  ok("the project's code is in Python");
+
+  // A new file, an edit, saved, run.
+  await page.locator(".code-file-actions .btn", { hasText: "New file" }).click();
+  await page.locator(".code-form input[type=text]").fill(FILE);
+  await page.locator(".code-form select").selectOption(FX.unit);
+  await page.locator(".code-form .btn-primary").click();
+  const file = `code/${FILE}.py`;
+  await page.waitForFunction((f) => [...document.querySelectorAll(".code-tab")].some((t) => t.textContent.includes(f)), `${FILE}.py`, { timeout: 15000 });
+  await page.waitForFunction(() => /anora: end table/.test((document.querySelector(".code-editor .view-lines")?.textContent ?? "").replace(/\u00a0/g, " ")), null, { timeout: 15000 })
+    .then(() => ok(`${file} made and open, its table loaded in its first lines`), () => fail(ctx, `${file} did not open with its table lines`));
+  await typeAtEnd(page, `\nprint("workbench ${STAMP}", len(d))\n`);
+  if (!(await page.locator(".code-tab .code-dirty").count())) fail(ctx, "an edit left no unsaved mark on the tab");
+  await save(page).catch(() => fail(ctx, "the unsaved mark stayed after Save"));
+  const saved = await api("GET", `/api/code/file?path=${encodeURIComponent(file)}`);
+  if (!saved.text?.includes(`print("workbench ${STAMP}", len(d))`)) fail(ctx, `the server's ${file} lacks the line typed: ${JSON.stringify(saved.text?.slice(-200))}`);
+  else ok(`edited and saved: the server's ${file} has the line typed`);
+  const units = (await api("GET", `/api/levels/${FX.level}/units`)).length;
+  const r1 = await run(page);
+  const out = await r1.locator(".code-log").innerText().catch(() => "");
+  if (!out.includes(`workbench ${STAMP} ${units}`)) fail(ctx, `the run printed ${JSON.stringify(out.slice(0, 300))}; want "workbench ${STAMP} ${units}"`);
+  else ok(`run: it printed "workbench ${STAMP} ${units}" (the table has a row per unit)`);
+
+  // The formula box: typeset, previewed, its line inserted, run, the variable kept.
+  await page.locator(".code-tools .btn", { hasText: "Formula" }).click();
+  await page.locator(".fx-input").fill(`${VAR} = test_value * 2`);
+  await page.waitForSelector(".fx-typeset .katex", { timeout: 15000 })
+    .then(() => ok("the formula typeset"), () => fail(ctx, "the formula was not typeset"));
+  await page.waitForSelector(".fx-preview .fx-hist .ex-bar", { timeout: 15000 }).catch(() => {});
+  const stats = await page.locator(".fx-preview .fx-stats").innerText().catch(() => "");
+  const values = await api("GET", `/api/layers/${FX.values.key}/test_value?level=${FX.level}`);
+  const n = Object.values(values).filter((v) => typeof v === "number").length;
+  if (!stats.startsWith(`${n} with a value`) || !(await page.locator(".fx-preview .fx-hist .ex-bar").count())) fail(ctx, `formula preview "${stats}"; want ${n} with a value and a histogram`);
+  else ok(`formula preview: "${stats.replace(/\s+/g, " ")}", with a histogram`);
+  const line = await page.locator(".fx-code").innerText().catch(() => "");
+  if (!line.includes(VAR) || !line.includes("test_value")) fail(ctx, `the formula's line of code: ${JSON.stringify(line)}`);
+  await page.locator(".fx-actions .btn-primary").click();
+  await page.waitForFunction((v) => (document.querySelector(".code-editor .view-lines")?.textContent ?? "").replace(/\u00a0/g, " ").includes(v), VAR, { timeout: 15000 })
+    .then(() => ok(`the formula's line inserted: ${line.trim()}`), () => fail(ctx, "the formula's line is not in the editor"));
+  await save(page).catch(() => fail(ctx, "the unsaved mark stayed after Save"));
+  const r2 = await run(page);
+  const newVar = r2.locator(".code-var", { has: page.locator(".code-var-name", { hasText: new RegExp(`^${VAR}$`) }) });
+  if (!(await newVar.count())) {
+    fail(ctx, `the run offers no new variable ${VAR}: ${(await r2.innerText()).slice(0, 300)}`);
+  } else {
+    const facts = await newVar.locator(".num").innerText();
+    if (!facts.startsWith(`${n} with a value`)) fail(ctx, `${VAR}: "${facts}"; want ${n} with a value`);
+    await newVar.locator("input[type=text]").fill("Twice the made-up test value");
+    await newVar.locator(".btn-primary", { hasText: "Keep" }).click();
+    await newVar.locator(".note", { hasText: "Kept." }).waitFor({ timeout: 30000 })
+      .then(() => ok(`${VAR} kept: ${facts}`), () => fail(ctx, `${VAR} not kept`));
+    const v = await api("GET", "/api/variables");
+    const kept = v.variables.find((x) => x.key === VAR);
+    if (!kept || kept.label !== "Twice the made-up test value") fail(ctx, `the server's variables: ${JSON.stringify(kept)}`);
+    else ok(`the server lists ${VAR}, labelled "${kept.label}"`);
+  }
+  await sideways(page, ctx, "the Code view");
+  await shot(page, "code");
+
+  // A note: Markdown and $...$ in the preview.
+  await page.locator(".code-file-actions .btn", { hasText: "New note" }).click();
+  await page.locator(".code-form input[type=text]").fill(`note_${STAMP}`);
+  await page.locator(".code-form .btn-primary").click();
+  await page.waitForFunction((f) => [...document.querySelectorAll(".code-tab")].some((t) => t.textContent.includes(f)), `note_${STAMP}.md`, { timeout: 15000 });
+  await typeAtEnd(page, "\n# Derivation\n\nTwice the value, $2x$.\n");
+  await page.waitForFunction(() => document.querySelector(".code-preview .notes-preview h1")?.textContent === "Derivation"
+    && document.querySelector(".code-preview .notes-preview .katex"), null, { timeout: 15000 })
+    .then(() => ok("the note's preview: its heading, and $2x$ typeset"), async () => fail(ctx, `the note's preview: ${await page.locator(".code-preview").innerHTML().catch(() => "none")}`));
+  await save(page).catch(() => fail(ctx, "the note's unsaved mark stayed after Save"));
+  await shot(page, "note");
+}
+
+async function browse(page, act, ctx, blinded) {
+  await openSection(page, act, "data");
+  await page.waitForSelector("[data-host=data] .browse-all", { timeout: 30000 });
+  await page.locator("[data-host=data] .browse-all").click();
+  const sel = page.locator("[data-host=data] .browse-picks select");
+  await page.waitForFunction(() => !document.querySelector("[data-host=data] .browse-picks select")?.disabled, null, { timeout: 30000 });
+  await sel.selectOption(FX.unit);
+  await page.waitForSelector("[data-host=data] .browse-table tbody tr", { timeout: 30000 });
+  const head = async (key) => page.locator(`[data-host=data] .browse-table th[title="${key}"]`);
+  if (blinded) {
+    const th = await head("test_outcome");
+    const why = await th.locator(".browse-why").innerText().catch(() => "");
+    const sortable = await th.locator(".browse-sort").count();
+    const col = await page.evaluate(() => [...document.querySelectorAll("[data-host=data] .browse-table thead th")].findIndex((t) => t.title === "test_outcome"));
+    const cells = await page.evaluate((i) => [...document.querySelectorAll("[data-host=data] .browse-table tbody tr")].map((r) => r.children[i]?.textContent ?? ""), col);
+    if (!/blinded until the plan is sealed/.test(why) || sortable || cells.some((c) => c !== "")) fail(ctx, `blinded test_outcome: "${why}", sortable ${sortable}, cells ${JSON.stringify(cells.slice(0, 5))}`);
+    else ok("Browse withholds test_outcome while the plan blinds it: no values, no sort, the reason said");
+    await shot(page, "browse-blinded");
+    return;
+  }
+  // Sorted by test_value, ascending: the column's values in order (empty cells last or first, as the server sends).
+  await (await head("test_value")).locator(".browse-sort").click();
+  await page.waitForFunction(() => document.querySelector('[data-host=data] .browse-table th[title="test_value"]')?.getAttribute("aria-sort") === "ascending", null, { timeout: 15000 })
+    .catch(() => {});
+  const sort = await (await head("test_value")).getAttribute("aria-sort");
+  const col = await page.evaluate(() => [...document.querySelectorAll("[data-host=data] .browse-table thead th")].findIndex((t) => t.title === "test_value"));
+  const nums = (await page.evaluate((i) => [...document.querySelectorAll("[data-host=data] .browse-table tbody tr")].map((r) => r.children[i]?.textContent ?? ""), col))
+    .filter((t) => t !== "").map((t) => Number(t.replace(/,/g, "")));
+  const inOrder = nums.every((x, i) => i === 0 || nums[i - 1] <= x);
+  if (sort !== "ascending" || !nums.length || !inOrder) fail(ctx, `sorted by test_value: aria-sort ${sort}, values ${JSON.stringify(nums)}`);
+  else ok(`Browse sorted by test_value, ascending: ${nums.length} values in order (${nums[0]} to ${nums[nums.length - 1]})`);
+  await page.locator("[data-host=data] .browse-picks input[type=search]").fill(FX.meant.name);
+  await page.waitForFunction((n) => {
+    const rows = [...document.querySelectorAll("[data-host=data] .browse-table tbody tr")];
+    return rows.length === 1 && rows[0].textContent.includes(n);
+  }, FX.meant.name, { timeout: 15000 })
+    .then(() => ok(`Browse filtered by "${FX.meant.name}": one row`), async () => fail(ctx, `filtered by "${FX.meant.name}": ${await page.locator("[data-host=data] .browse-table tbody").innerText().catch(() => "no table")}`));
+  await sideways(page, ctx, "Browse");
+  await shot(page, "browse");
+}
+
+async function settings(browser, ctx) {
+  const { context, page, errors, act } = await newContext(browser, { width: 1400, height: 900 }, "light");
+  const RULE = ".rail { outline: 3px solid rgb(1, 2, 3); }";
+  const outline = () => page.evaluate(() => getComputedStyle(document.querySelector(".rail")).outlineColor);
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await openSection(page, act, "settings");
+  await page.waitForSelector(".settings-sheet", { timeout: 30000 });
+  await page.locator("input[name=settings-text][value=large]").check();
+  const text = await page.evaluate(() => document.documentElement.dataset.text);
+  if (text !== "large") fail(ctx, `the text size "Large" set data-text=${text}`);
+  else ok("Settings: Large text applies at once (data-text=large)");
+  await page.locator(".settings-sheet .settings-css .view-lines").click();
+  await page.keyboard.insertText(RULE);
+  await page.waitForFunction(() => /rgb\(1, 2, 3\)/.test(getComputedStyle(document.querySelector(".rail")).outlineColor), null, { timeout: 10000 })
+    .then(() => ok("Settings: a CSS rule typed applies after a short pause"), async () => fail(ctx, `the CSS rule did not apply: ${await outline()}`));
+  await shot(page, "settings");
+  const plain = page.url().split("#")[0].split("?")[0];
+  await page.goto(`${plain}?safe`, { waitUntil: "domcontentloaded" });
+  await openSection(page, act, "settings");
+  await page.waitForSelector(".settings-sheet", { timeout: 30000 });
+  const safe = { text: await page.evaluate(() => document.documentElement.dataset.text), outline: await outline(),
+    notice: await page.locator(".settings-ask", { hasText: "Safe mode" }).count() };
+  if (safe.text === "large" || /rgb\(1, 2, 3\)/.test(safe.outline) || !safe.notice) fail(ctx, `with ?safe: ${JSON.stringify(safe)}`);
+  else ok("with ?safe neither the text size nor the CSS applies, and the safe-mode notice shows");
+  await shot(page, "settings-safe");
+  await page.goto(plain, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector(".rail-item", { timeout: 60000 });
+  await page.waitForFunction(() => document.documentElement.dataset.text === "large" && /rgb\(1, 2, 3\)/.test(getComputedStyle(document.querySelector(".rail")).outlineColor), null, { timeout: 10000 })
+    .then(() => ok("without ?safe both apply again"), () => fail(ctx, "without ?safe the settings did not apply again"));
+  if (errors.length) fail(ctx, `console errors in Settings: ${errors.join(" | ")}`);
+  await context.close();
+}
+
+async function ai(page, act, ctx) {
+  const state = await api("GET", "/api/ai");
+  if (state.connection && !/^http:\/\/127\.0\.0\.1[:/]/.test(state.connection.base_url ?? "")) {
+    throw new Error(`an AI is connected to ${state.connection.base_url}: give the check a server with ANORA_SETTINGS_DIR set to a throwaway folder`);
+  }
+  await openSection(page, act, "ai");
+  await page.waitForSelector(".ai-sheet .ai-body", { timeout: 30000 });
+  if (await page.locator(".ai-conn").count()) await page.locator(".ai-conn .btn", { hasText: "Disconnect" }).click();
+  await page.waitForSelector(".ai-form", { timeout: 15000 });
+  await page.locator(".ai-form select").selectOption("openai");
+  await page.locator(".ai-form label", { hasText: "Address" }).locator("input").fill(FAKE_AI);
+  await page.locator(".ai-form label", { hasText: "Model" }).locator("input").fill("fake");
+  await page.locator(".ai-form .btn-primary", { hasText: "Connect" }).click();
+  await page.locator(".ai-notice .btn-primary", { hasText: "I understand" }).click({ timeout: 15000 })
+    .then(() => ok(`connected to the stub at ${FAKE_AI} (no key); the notice read`), () => fail(ctx, "no notice after connecting"));
+  await page.locator("#ai-text").fill("Which variables does this project have?");
+  await page.locator(".ai-send .btn-primary", { hasText: "Send" }).click();
+  const ask = page.locator(".ai-ask");
+  await ask.waitFor({ timeout: 30000 });
+  const title = await ask.locator("h3").innerText();
+  if (!/asks to use variables/.test(title)) fail(ctx, `the AI's request: "${title}"`);
+  else ok(`the stub's tool call is asked for: "${title}"`);
+  if (!(await page.locator(".ai-send textarea").isDisabled())) fail(ctx, "the message box is open while the AI's request waits");
+  await ask.locator(".btn", { hasText: "Allow once" }).click();
+  await page.waitForFunction(() => /Fake AI: the variables tool sent back \d+ characters\./.test(document.querySelector(".ai-steps")?.textContent ?? ""), null, { timeout: 30000 })
+    .then(() => ok("allowed once: the stub's reply shown, the call and what was sent back listed"), async () => fail(ctx, `no reply: ${await page.locator(".ai-steps").innerText()}`));
+  const calls = await page.locator(".ai-steps .ai-call").count();
+  if (calls !== 1) fail(ctx, `${calls} calls listed; want 1`);
+  if (await page.locator(".ai-grants li").count()) fail(ctx, "a grant was kept after Allow once");
+  await shot(page, "ai");
+  await page.locator(".ai-conn .btn", { hasText: "Disconnect" }).click();
+  await page.waitForSelector(".ai-form", { timeout: 15000 })
+    .then(() => ok("disconnected"), () => fail(ctx, "Disconnect did not bring the form back"));
+}
+
+async function desktop(browser) {
+  const ctx = "desktop-light";
+  console.log(`\n${ctx}`);
+  if ((await api("GET", "/api/plan")).state.exists) throw new Error("this project already has a plan: give the check a fresh copy");
+  for (const k of [FX.values.key, FX.outcome.key]) {
+    if (!(await api("GET", "/api/datasets")).some((d) => d.key === k && d.layer)) throw new Error(`no dataset ${k}: run node web/scripts/fixture.cjs ${url} first`);
+  }
+  const { context, page, errors, act } = await newContext(browser, { width: 1400, height: 900 }, "light");
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await code(page, act, ctx);
+  await browse(page, act, ctx, false);
+  await ai(page, act, ctx);
+  if (errors.length) fail(ctx, `console errors: ${errors.join(" | ")}`);
+  await context.close();
+  await settings(browser, ctx);
+
+  // A blinded plan: Browse withholds the planned outcome.
+  const spec = {
+    statement: "Blinded", unit: FX.unit, y: { key: "test_outcome", tf: "none" }, x: [{ key: "test_value", tf: "none", sign: "+" }],
+    c: [], model: "ols", se: "hc1", fe: null, exposure: null, weights: "contig", k: 6, perms: 199, mperms: 199, seed: 1,
+    places: null, composite: null,
+  };
+  await api("PUT", "/api/plan", { title: "Blinded workbench check", blind: true, tests: [{ statement: "Blinded", spec }] });
+  const b = await newContext(browser, { width: 1400, height: 900 }, "light");
+  await b.page.goto(url, { waitUntil: "domcontentloaded" });
+  await browse(b.page, b.act, ctx, true);
+  if (b.errors.length) fail(ctx, `console errors: ${b.errors.join(" | ")}`);
+  else ok("no console errors");
+  await b.context.close();
+}
+
+async function phone(browser) {
+  const ctx = "390-dark";
+  console.log(`\n${ctx}`);
+  const { context, page, errors, act } = await newContext(browser, { width: 390, height: 844 }, "dark");
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  for (const [id, sel] of [["code", ".code-sheet .code-body"], ["ai", ".ai-sheet .ai-body"]]) {
+    await openSection(page, act, id);
+    await page.waitForSelector(sel, { timeout: 30000 })
+      .then(() => ok(`${id === "ai" ? "the AI panel" : "the Code view"} opens on a phone`), () => fail(ctx, `${id} did not open`));
+    await sideways(page, ctx, id);
+    await shot(page, `${ctx}-${id}`);
+  }
+  if (errors.length) fail(ctx, `console errors: ${errors.join(" | ")}`);
+  else ok("no console errors");
+  await context.close();
+}
+
+(async () => {
+  const browser = await launch();
+  try {
+    await desktop(browser);
+    await phone(browser);
+  } catch (e) {
+    fail("run", e.stack ?? String(e));
+  } finally {
+    await browser.close();
+  }
+  console.log(failures.length ? `\n${failures.length} failed:\n${failures.join("\n")}` : `\nall passed; screenshots in ${outDir}`);
+  process.exit(failures.length ? 1 : 0);
+})();
