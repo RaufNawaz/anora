@@ -86,6 +86,25 @@ def test_the_fixture_names_this_project(built):
         assert not missing, (d["file"], missing)
 
 
+def test_the_fixtures_parent_values_are_offered_as_it_says(built, tmp_path):
+    """verify_parent_map.cjs's file (testland.json "parents", decision 18): its provinces spelt as the frame does not,
+    each offered as the province the fixture names with the rows it turns exact, its orphan's parent offered none."""
+    import shutil
+
+    from anora.ingest import recipe as rc
+    fx = json.loads(FIXTURE.read_text(encoding="utf-8"))["parents"]
+    folder = tmp_path / "proj"
+    shutil.copytree(built[0], folder)
+    p = proj.load(folder)
+    res = rc.add_dataset(p, FIXTURE.parent / fx["file"], key=fx["key"], level=2, key_column="district", by="name",
+                         parent_column=fx["column"])
+    assert all(x["how"] == "unmatched" for x in res.rows)                       # nothing decided before a mapping
+    got = {x["source_parent"]: x["choices"] for x in rc.parent_proposals(p, fx["key"])}
+    assert got.pop(fx["orphan"]["parent"]) == []
+    assert got == {o["parent"]: [{"unit_id": o["unit"], "name": o["name"], "turns_exact": o["turns"]}]
+                   for o in fx["offers"]}
+
+
 def test_refuses_an_existing_folder(built, capsys):
     folder, _ = built
     assert _tool().main([str(folder)]) == 2

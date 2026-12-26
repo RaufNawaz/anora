@@ -3,7 +3,7 @@
 # can run: python (the lock, lint, every test but the Stata, R and network ones, slow hexagon goldens included, and
 # the goldens guard), web (typecheck, map classes, build) and browser (every browser check script that runs on the CI
 # project, Testland, each on a fresh copy with its own server, three times, red if any run is: tools/ci/browser_checks.sh,
-# whose header lists them and says why verify_p_rule.cjs and verify_parent_map.cjs are not among them).
+# whose header lists them).
 # A schedule runs on the default branch, main; a run by hand runs only from main.
 name: nightly
 

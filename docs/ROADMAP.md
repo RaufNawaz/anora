@@ -108,7 +108,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   The write-type scripts read the project's names from `VERIFY_FIXTURE` (`web/scripts/fixture.cjs`: Pakistan's
   `fixtures/pak-ocha.json` by default, `fixtures/testland.json` for the offline project `fixtures/make_testland.py` builds).
   Testland is CI's project (`tools/ci/make_ci_project.py` builds it with `make_testland.build`), so the write-type
-  checks run on it in CI; F5's `fixtures/sample.json` waits on A4's sample.
+  checks run on it in CI (`verify_p_rule`, `verify_parent_map` and `verify_remove` too, on the fixture's few units,
+  its parents file `fixtures/testland/parent_survey.csv` and its values file); F5's `fixtures/sample.json` waits on A4's sample.
   `verify_workbench.cjs` opens the Code view, the formula box, a note, Browse, Settings and the AI panel, the AI against
   `tools/ci/fake_ai.py` (a stub on 127.0.0.1 in the OpenAI format, reached through the AI's address setting).
   `verify_a11y.cjs` runs axe-core (from `tools/browser`, F2, through `NODE_PATH`) on each rail section and fails on a

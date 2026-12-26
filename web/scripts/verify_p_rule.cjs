@@ -1,6 +1,8 @@
 // Browser check of the p rule for on-demand checks (decision 2; PRule.tsx, more.withhold_p), against a
-// running Anora server serving a THROWAWAY COPY of the demo project, whose latest test (claude-1) is an
-// OLS on 5 districts with 2 coefficients: 3 residual degrees of freedom, fewer than 10.
+// running Anora server serving a THROWAWAY COPY of the fixture's project (VERIFY_FIXTURE, fixture.cjs; Testland in
+// CI: tools/ci/browser_checks.sh). It imports the fixture's few dataset itself (Testland: few_values.csv, 5
+// districts) and logs an OLS of its y on its x there: 5 units less 2 coefficients, 3 residual degrees of freedom,
+// fewer than 10. That test is the latest.
 //
 //   node web/scripts/verify_p_rule.cjs <server url> <screenshot folder>
 //
@@ -8,10 +10,10 @@
 // finds the note "p withheld: the fit this check rests on has 3 residual degrees of freedom (5 units less 2
 // coefficients), fewer than 10" and every p cell of the checks table a dash while the statistics are shown;
 // presses "Show anyway" and finds the p cells as the server computed them (p_rule.values of
-// GET /api/analyses/claude-1/diagnostics) and the note saying they are shown anyway; the log has as many
+// GET /api/analyses/<id>/diagnostics) and the note saying they are shown anyway; the log has as many
 // lines as before. Then, on a second page, the joint test's sentence when its p is withheld on G - 1 while the
-// fit's n - k is enough (few false): the demo's 5 districts cannot give that case, so this page's answers are
-// MOCKED in the browser (a control added to claude-1's spec so the joint test is offered, and the review's
+// fit's n - k is enough (few false): the few units cannot give that case, so this page's answers are
+// MOCKED in the browser (a control added to the test's spec so the joint test is offered, and the review's
 // clustered answer, F(2, 2) = 2965.39 with p withheld, few false); the sentence must say "p withheld", never
 // "their covariance is singular", and Show anyway must put the p back. No console error but the blocked
 // basemap. Exits 1 on any failure.
@@ -25,7 +27,8 @@ if (!url || !outDir) {
   process.exit(2);
 }
 fs.mkdirSync(outDir, { recursive: true });
-const ID = "claude-1";
+const FX = require("./fixture.cjs");
+let ID = null;
 const failures = [];
 const fail = (m) => { failures.push(m); console.log(`  FAIL ${m}`); };
 const ok = (m) => console.log(`  ok   ${m}`);
@@ -37,6 +40,31 @@ const fp = (x) => (x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4));
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error" && !/openfreemap|Failed to load resource|ERR_|basemap|style/i.test(m.text())) errors.push(m.text()); });
   page.on("pageerror", (e) => errors.push(String(e)));
+  // The few dataset and the test on it, through the API.
+  const F = FX.few;
+  if (!F) throw new Error(`the fixture (${path.basename(FX.path)}) names no dataset with values at a few units (few)`);
+  const W = { headers: { "X-Anora": "1" } };
+  const call = async (method, p, data) => {
+    const r = await page.request.fetch(`${url}${p}`, { method, ...W, ...(data === undefined ? {} : { data }) });
+    if (!r.ok()) throw new Error(`${method} ${p}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  const pre = await call("POST", `api/datasets?filename=${encodeURIComponent(path.basename(F.file))}`, fs.readFileSync(F.file));
+  await call("POST", `api/datasets/${F.key}/match`, { sha256: pre.sha256, filename: pre.filename, level: FX.level, key_column: FX.key_column, by: "name" });
+  const imp = await call("POST", `api/datasets/${F.key}/import`);
+  if (!imp.layer || imp.failed) throw new Error(`${F.key}: not imported: ${JSON.stringify(imp.checks)}`);
+  const unit = (await call("GET", "api/variables")).units.find((u) => u.level === FX.level)?.key;
+  const { job } = await call("POST", "api/conjectures", {
+    statement: `${FX.unit_label}s with higher ${F.x} have higher ${F.y} (the p rule)`, unit, y: { key: F.y, tf: "none" },
+    x: [{ key: F.x, tf: "none", sign: "+" }], c: [], model: "ols", se: "hc1", fe: null, exposure: null, weights: "contig",
+    k: 6, perms: 199, mperms: 199, seed: 11, places: null, composite: null });
+  for (let i = 0; i < 300 && !ID; i++) {
+    const j = await call("GET", `api/jobs/${job}`);
+    if (j.state === "failed") throw new Error(`the test was not run: ${j.error}`);
+    if (j.state === "done") ID = j.result.id;
+    else await page.waitForTimeout(500);
+  }
+  ok(`test ${ID} logged on the ${imp.rows.length} units of ${F.key}`);
   const api = await (await page.request.get(`${url}api/analyses/${ID}/diagnostics`)).json();
   const rule = api.p_rule;
   if (!rule || !rule.withheld || rule.df !== 3 || api.bp.p !== null) fail(`the server's answer: ${JSON.stringify(rule)}, bp.p ${api.bp?.p}`);
