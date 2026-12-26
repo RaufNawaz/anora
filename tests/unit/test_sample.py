@@ -151,17 +151,41 @@ def test_the_build_is_quick(built):
     assert seconds < 15
 
 
-def test_a_newcomers_first_ols_prints_a_p(built, tmp_path):
-    """Welfare on clinics at districts, robust: at least 10 residual df, so the headline prints p. Run in a copy."""
+THREE = [  # (outcome, x, options): the README's three tests to try (A4c), as a newcomer types them
+    ("welfare", "clinics_per_10k", {}),
+    ("welfare", "clinics_per_10k", {"fe": "province", "se": "cl_province"}),
+    ("n_clinics", "welfare", {"model": "poisson", "exposure": "population"}),
+]
+
+
+@pytest.fixture(scope="module")
+def newcomer(built, tmp_path_factory):
+    """The three tests run by a person (not "sample") in a copy of the sample: their entries, and the sample's log."""
     import anora
     folder, _, _ = built
-    copy = tmp_path / "copy"
+    copy = tmp_path_factory.mktemp("newcomer") / "copy"
     shutil.copytree(folder, copy)
-    e = anora.open(copy).test("Districts with more clinics have higher welfare.", "welfare", "clinics_per_10k", "+",
-                              unit="district", perms=99, mperms=99)
-    assert "error" not in e and e["by"] != "sample"          # her test, not the sample's
-    assert e["n"] == 48 and e["n"] - e["k"] >= 10 and not e["few"]
-    assert e["terms"][1]["key"] == "clinics_per_10k" and e["terms"][1]["pH"] is not None
+    p = anora.open(copy)
+    return [p.test("Her test.", y, x, "+", **kw) for y, x, kw in THREE], read_log(folder)
+
+
+@pytest.mark.parametrize("i", range(3))
+def test_the_three_tests_a_newcomer_tries_each_print_a_p(newcomer, i):
+    from anora.stats.run import head_p
+    mine, theirs = newcomer
+    e = mine[i]
+    assert "error" not in e and e["by"] != "sample" and not e["id"].startswith("sample-")   # hers, not the sample's
+    assert e["n"] == 48 and e["n"] - e["k"] >= 10 and not e["few"]                            # the rule of 10 passes
+    x = e["terms"][1]
+    assert x["key"] == THREE[i][1] and head_p(x) is not None and 0 < head_p(x) < 1
+    assert x["placebo"]["R"] > 0 and x["placebo"]["p"] >= 1 / (1 + x["placebo"]["R"])        # a rank, not a t
+    assert x["b"] == theirs[i]["terms"][1]["b"]                    # the same estimate as the sample's planned test
+
+
+def test_with_province_fixed_effects_43_df_but_the_clustered_p_rests_on_t3(newcomer):
+    e = newcomer[0][1]
+    assert e["n"] - e["k"] == 43 == e["df"] and e["G"] == 4 and e["dfP"] == 3
+    assert newcomer[0][2]["model"] == "poisson"
 
 
 def test_the_demo_command_builds_into_a_new_folder_and_refuses_one_in_use(tmp_path, monkeypatch, capsys):

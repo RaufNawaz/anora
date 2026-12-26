@@ -83,6 +83,7 @@ def write(folder: Path, say) -> None:
     ap.export(folder / PACKAGE)
     (folder / "README.md").write_text(readme(runs), encoding="utf-8", newline="\n")
     say(f"  Table 1 in {TABLE.as_posix()}.md and .tex, the replication package in {PACKAGE}/, README.md")
+    say("  README.md names three tests to try; each prints a p-value")
 
 
 def reruns(runs: dict) -> dict[str, str]:
