@@ -61,8 +61,9 @@ def sentences(pp: c.Paper, ids=None) -> list[tuple[str, str]]:
         S.append(("The study area is every level-0 row of the boundary file.", "anora.toml (no [study_area])"))
     else:
         nm = p.level0_names
-        inc = [f"{nm.get(i) or i} ({i})" for i in p.level0_included]
-        exc = [f"{nm.get(i) or i} ({i})" for i in p.level0_excluded]
+        # Decision 16: where the boundaries may not be redistributed, the level-0 rows are named by id only.
+        inc = [f"{nm.get(i) or i} ({i})" if p.redistributable else i for i in p.level0_included]
+        exc = [f"{nm.get(i) or i} ({i})" if p.redistributable else i for i in p.level0_excluded]
         S.append((f"The study area is the level-0 {'row' if len(inc) == 1 else 'rows'} {_and(inc)}"
                   + (f"; {_and(exc)} {'is' if len(exc) == 1 else 'are'} left out" if exc else "")
                   + (f" ({p.study_area_note})" if p.study_area_note else "") + ".", "anora.toml [study_area]"))

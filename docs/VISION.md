@@ -116,7 +116,10 @@ error, Durbin, with impacts) is not built: it is a new model in the log, a decis
   ols_tehsil_fe_district, poisson_district_fe_province) "top" is Islamabad with D about 5, and the
   largest-leverage row picks among tied units by rounding. Stata's `cooksd` gives such a unit no value.
   Fixing it (no D at leverage 1 - 1e-9) changes those four goldens' `frag.top` and `frag.lev` rows, so it
-  waits for a decision; Anora reproduces the viewer until then.
+  waits for a decision; Anora reproduces the viewer until then. Ruled 26 December 2026 ("Fix before 0.1"): no D
+  at leverage 1 - 1e-9 or above; the four goldens' `frag.top` re-recorded (PARITY.md); `frag.lev`'s tie still open.
+  Open (for Rauf): the freeze allows one golden change before 1.0, this one, so the tie is fixed in the same
+  re-record or, unless a second exemption is ruled, stays as it is until after 1.0.
 - Open (for Rauf, 2 December 2026): the default cell cap (60,000, `grid.DEFAULT_CELL_CAP`, provisional until the
   front end was measured on India). Measured on an India-sized synthetic country (`tools/perf/measure.cjs`, real
   GPU, 1400 x 900): at the default, resolution 5, 17,877 cells; at resolution 6, 125,120 cells. Both pan and hover
@@ -129,3 +132,6 @@ error, Durbin, with impacts) is not built: it is a new model in the log, a decis
   file is byte for byte, its hash chain), `results/log.json`, and `paper/` ("leaving out Province 2"). The
   verdicts (`data/matches/*.tsv`) now leave `unit_name` blank. Either names in results are facts a paper
   states anyway, or the README says so, or results name units by id when the boundaries may not travel.
+  Ruled 26 December 2026 ("Ids where boundaries can't travel"): such a project's tests are run with units named
+  by id (`analysis/unit_names.py`), so the log, `results/` and `paper/` carry ids, the README says how to put the
+  names back, and the Log view still shows the names; OCHA projects unchanged; tests logged before keep their names.

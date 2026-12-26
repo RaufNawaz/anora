@@ -10,6 +10,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -25,14 +26,14 @@ from anora import cli
 from anora import project as proj
 from anora.analysis import jobs as jb
 from anora.analysis.context import project_context_for
-from anora.analysis.log import append, entry_of, read_log, run_and_log
+from anora.analysis.log import _plain, append, entry_of, read_log, run_and_log
 from anora.codegen import runlocal
 from anora.codegen.python import python_code
 from anora.export import build_package, manifest
 from anora.frame.io import read_frame
 from anora.frame.model import SourceFile
 from anora.server.app import create_app
-from anora.stats.run import bh, hyp_key
+from anora.stats.run import bh, hyp_key, run_spec
 
 GADM_URL = "https://example.org/gadm/gadm41_XXX.gpkg"
 SECTIONS = ["## Overview", "## Data availability and provenance statements", "### Statement about rights",
@@ -50,7 +51,8 @@ def make(root, redistributable: bool):
                      else "ocha", provider_version="4.1", licence="no redistribution" if not redistributable
                      else "CC BY-IGO", redistributable=redistributable, crs=f.crs, h3_res=f.h3_res,
                      h3_parent_res=f.h3_parent_res, cell_cap=60_000, level_names=f.level_names,
-                     level_names_plural=f.level_names_plural)
+                     level_names_plural=f.level_names_plural, level0_included=["XXX"], level0_excluded=["Z01"],
+                     level0_names={"XXX": "Testland mainland", "Z01": "Neighbourland"})
     p.save()
     raw = root / "build" / "sources" / "gadm" / "gadm41_XXX.gpkg"
     raw.parent.mkdir(parents=True)
@@ -222,6 +224,7 @@ def test_a_redistributable_project_includes_its_geometry(tmp_path):
     assert (out / "data" / "matches" / "welfare.tsv").read_bytes() == (root / "matches" / "welfare.tsv").read_bytes()
     assert not (out / "code").exists() and not (out / "results").exists()
     assert "The raw file is not copied" in (out / "README.md").read_text(encoding="utf-8")
+    assert "named by their unit_id" not in (out / "README.md").read_text(encoding="utf-8")   # OCHA: unchanged
 
 
 def test_cli_export(built, tmp_path, capsys):
@@ -250,3 +253,58 @@ def test_server_export(built, tmp_path):
         assert f"{body['name']}/README.md" in zipfile.ZipFile(io.BytesIO(z.content)).namelist()
         assert c.get("/api/export/..%2Fanora.zip").status_code == 404
         assert c.get("/api/export/20990101T000000Z.zip").status_code == 404
+
+
+_NAME = re.compile(r"(District|Province) [0-9]|Testland mainland|Neighbourland")   # unit names of the boundaries
+
+
+def test_units_by_id_where_boundaries_may_not_travel(built):
+    """Rauf's ruling of 26 December 2026 (decision 16): where the boundaries may not be redistributed the log names
+    units by id when the test is run (the chain allows no redaction later), so results/ and paper/ carry no unit
+    name; the README says how to put the names back."""
+    root, out = built
+    e = read_log(root)[0]
+    f = e["frag"]
+    ids = set(project_context_for(root).tables[sp.FINE_KEY].ids)
+    assert f["lev"]["name"] in ids and f["top"]["name"] in ids
+    assert [r["name"] for r in f["lopo"]] == [r["id"] for r in f["lopo"]] == ["P0", "P1", "P2"]
+    assert f["drop"]["name"] == f["drop"]["id"] == "P2"
+    assert not _NAME.search((root / "analyses" / "log.jsonl").read_text(encoding="utf-8"))
+    for rel in files(out):
+        if rel.startswith(("results/", "paper/")) and not rel.endswith((".docx", ".zip")):
+            assert not _NAME.search((out / rel).read_text(encoding="utf-8")), rel
+    methods = (out / "paper" / "methods.md").read_text(encoding="utf-8")
+    assert "leaving out P2," in methods
+    assert "The study area is the level-0 row XXX; Z01 is left out." in methods
+    assert "level-0 row XXX; Z01 is left out." in (out / "paper" / "methods.tex").read_text(encoding="utf-8")
+    readme = (out / "README.md").read_text(encoding="utf-8")
+    assert "named by their unit_id" in readme and "GID_" in readme
+
+
+def test_names_stay_on_screen(built):
+    """The Log view still names the units: the server puts the names back for the screen only."""
+    root, _ = built
+    with TestClient(create_app(root, web_dist=root), base_url="http://127.0.0.1:8750") as c:
+        e = c.get("/api/analyses").json()["entries"][0]
+    f = e["frag"]
+    assert _NAME.fullmatch(f["top"]["name"][:10]) and _NAME.fullmatch(f["lev"]["name"][:10])
+    assert [r["name"] for r in f["lopo"]] == ["Province 0", "Province 1", "Province 2"]
+    assert f["drop"]["name"] == "Province 2" and f["drop"]["id"] == "P2"
+    assert e["frag"]["top"]["fit"] == read_log(root)[0]["frag"]["top"]["fit"]
+
+
+def test_a_redistributable_project_logs_names_as_before(tmp_path):
+    """An OCHA (redistributable) project is unchanged: the logged entry is run_spec's result with the names, the
+    same object, so the same bytes, as before the ruling; the Log view gives it back as logged."""
+    root = make(tmp_path / "p", redistributable=True)
+    e = read_log(root)[0]
+    ctx = project_context_for(root)
+    res = run_spec(ctx, e["spec"], e["spec"]["unit"], True)
+    want = {**entry_of(e["spec"], res, e["id"], e["ts"], e["dataId"]), "dataIdFull": e["dataIdFull"], "by": e["by"]}
+    assert _plain(want) == {k: v for k, v in e.items() if k not in ("type", "prev", "hash")}
+    assert e["frag"]["drop"]["name"] == "Province 2" and _NAME.match(e["frag"]["top"]["name"])
+    pkg = build_package(root, tmp_path / "pkg")
+    assert ("The study area is the level-0 row Testland mainland (XXX); Neighbourland (Z01) is left out."
+            in (pkg / "paper" / "methods.md").read_text(encoding="utf-8"))
+    with TestClient(create_app(root, web_dist=root), base_url="http://127.0.0.1:8750") as c:
+        assert c.get("/api/analyses").json()["entries"][0]["frag"] == json.loads(json.dumps(_plain(e["frag"])))

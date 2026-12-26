@@ -620,7 +620,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
     import importlib.util
 
     from anora.analysis import jobs as jb
-    from anora.analysis import prereg, rounds
+    from anora.analysis import prereg, rounds, unit_names
     from anora.analysis.context import resolve_level_keys
     from anora.analysis.log import LOG, parse_id, read_log, run_and_log, set_hidden
     from anora.codegen.python import python_code
@@ -730,6 +730,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         ctx, codebook = context()
         log = read_log(proj.folder)
         b = bh(log)      # over the whole log, hidden tests included, so hiding cannot lower a p
+        log = log if proj.redistributable else [unit_names.on_screen(ctx, e) for e in log]   # ids logged, names shown
         views = [jb.entry_view(proj.folder, ctx, codebook, e, b["adjusted"]) for e in log]
         prereg.annotate(proj.folder, views)          # plan_status: planned, deviation, exploratory, pre-seal
         rounds.annotate(proj.folder, views)          # round: the referee round a test was run in, or None

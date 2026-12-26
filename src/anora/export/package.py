@@ -353,6 +353,23 @@ def _write_data(pl: Plan, out: Path) -> None:
         _csv(data / "codebook.csv", CODEBOOK_COLUMNS, rows)
 
 
+def _by_id(pl: Plan) -> list[str]:
+    """The README's lines on units named by id, where the boundaries may not be redistributed (decision 16)."""
+    if pl.p.redistributable:
+        return []
+    from anora.analysis import unit_names
+    how = " (GADM: `GID_<n>` to `NAME_<n>` at level n, `GID_0` to `COUNTRY` at level 0)" if pl.p.provider == "gadm" else ""
+    old = unit_names.named(pl.ctx, pl.log) if pl.ctx is not None else []
+    out = [("- Units are named by their unit_id, the boundary provider's own code, wherever the results name one "
+            "(results/, paper/): the names come from the boundary file, whose licence does not allow "
+            "redistribution. To put the names back, download the boundary file (above) and join unit_id to its "
+            f"name column{how}.")]
+    if old:
+        out.append(f"- Logged before Anora named units by id, these tests keep the unit names they were logged with "
+                   f"(the log cannot be changed): {', '.join(map(str, old))}.")
+    return out
+
+
 def _no_names(tsv: str) -> str:
     """A matches TSV with unit_name blanked: the names come from boundaries that may not be redistributed."""
     rows = list(csv.reader(io.StringIO(tsv), delimiter="\t"))
@@ -634,6 +651,7 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
           (f"- Provider: {p.provider}, version {v(p.provider_version, 'boundaries: version')}; licence: "
           f"{v(p.licence, 'boundaries: licence')}; redistribution allowed: {'yes' if p.redistributable else 'no'}."),
           f"- Levels: {level_list}.",
+          *_by_id(pl),
           f"- Study area: level-0 rows {', '.join(r['id'] for r in sa['level0_included']) or 'all'} included"
           + (f"; {', '.join(r['id'] for r in sa['level0_excluded'])} excluded" if sa["level0_excluded"] else "")
           + (f" ({sa['note']})" if sa["note"] else "") + ".",
