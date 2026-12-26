@@ -3,7 +3,9 @@
 External programs are found, not assumed (docs/BUILD_GUIDE.md, "Two machines"):
 
 1. an environment variable (ANORA_STATA, ANORA_RSCRIPT), which, when set, is the only place looked;
-2. the known install places on this system;
+2. the known install places on this system: Stata 16 to 19 in /Applications/StataNow and /Applications/Stata on
+   macOS and C:/Program Files/StataNow19 ... Stata16 on Windows, the newest version first and MP, SE, BE, IC
+   within one; R in C:/Program Files/R/R-<version>, the highest version (4.10.0 after 4.9.0);
 3. the PATH.
 
 Stata runs in batch mode, which differs by system: `stata-mp -b do file.do` on macOS and Linux,
@@ -13,6 +15,7 @@ run_stata runs in the do-file's own directory: keep do-files in a temporary dire
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -22,9 +25,12 @@ from pathlib import Path
 STATA_ENV = "ANORA_STATA"
 RSCRIPT_ENV = "ANORA_RSCRIPT"
 
-STATA_MAC = Path("/Applications/StataNow/StataMP.app/Contents/MacOS/stata-mp")
-STATA_WINDOWS = Path("C:/Program Files/StataNow19/StataMP-64.exe")
+MAC_APPLICATIONS = Path("/Applications")
+STATA_MAC_FOLDERS = ("StataNow", "Stata")       # /Applications/<folder>/Stata<ED>.app (PLAN_1_0 A7)
+STATA_EDITIONS = ("MP", "SE", "BE", "IC")       # the best first; BE from Stata 17, IC up to 16
+STATA_VERSIONS = range(16, 20)                  # Stata 16 to 19; C:\Program Files\Stata<v> or StataNow<v>
 STATA_ON_PATH = ("stata-mp", "StataMP-64")
+_STATA_WIN_FOLDER = re.compile(r"Stata(Now)?(\d+)", re.IGNORECASE)
 RSCRIPT_ON_PATH = ("Rscript",)
 
 
@@ -48,11 +54,37 @@ def _env_only(var: str) -> list[str] | None:
     return [f"${var} = {v} (set, so nothing else is looked for; it is not a file)"] if v else None
 
 
+def _program_files() -> Path:
+    """Windows' Program Files folder (%ProgramFiles%)."""
+    return Path(os.environ.get("ProgramFiles", "C:/Program Files"))
+
+
+def _stata_mac() -> list[Path]:
+    """Stata's macOS executables in the order looked: each folder, MP to IC."""
+    return [MAC_APPLICATIONS / f / f"Stata{ed}.app" / "Contents" / "MacOS" / f"stata-{ed.lower()}"
+            for f in STATA_MAC_FOLDERS for ed in STATA_EDITIONS]
+
+
+def _stata_windows() -> list[Path]:
+    """Stata's Windows executables that may exist, in the order looked: the installed Stata 16 to 19 folders, the newest
+    first (StataNow before Stata of the same version), MP to IC within one."""
+    root = _program_files()
+    folders = []
+    for d in (root.iterdir() if root.is_dir() else []):
+        m = _STATA_WIN_FOLDER.fullmatch(d.name)
+        if m and int(m.group(2)) in STATA_VERSIONS:
+            folders.append(((int(m.group(2)), bool(m.group(1))), d))
+    return [d / f"Stata{ed}-64.exe" for _, d in sorted(folders, reverse=True) for ed in STATA_EDITIONS]
+
+
 def stata_places() -> list[str]:
     """Where find_stata looks, in order, as text (for a skip or error message)."""
     if _env_only(STATA_ENV):
         return _env_only(STATA_ENV)
-    return [f"${STATA_ENV}", str(STATA_MAC), str(STATA_WINDOWS), *(f"{n} on PATH" for n in STATA_ON_PATH)]
+    mac = [str(MAC_APPLICATIONS / f / f"Stata{'|'.join(STATA_EDITIONS)}.app") for f in STATA_MAC_FOLDERS]
+    win = str(_program_files() / f"StataNow{STATA_VERSIONS[-1]}..Stata{STATA_VERSIONS[0]}"
+              / f"Stata{'|'.join(STATA_EDITIONS)}-64.exe")
+    return [f"${STATA_ENV}", *mac, win, *(f"{n} on PATH" for n in STATA_ON_PATH)]
 
 
 def find_stata() -> Path | None:
@@ -63,7 +95,7 @@ def find_stata() -> Path | None:
     """
     if os.environ.get(STATA_ENV):
         return _from_env(STATA_ENV)
-    for p in (STATA_MAC, STATA_WINDOWS):
+    for p in (*_stata_mac(), *_stata_windows()):
         if p.is_file():
             return p
     for name in STATA_ON_PATH:
@@ -96,8 +128,8 @@ def find_rscript() -> Path | None:
         if w:
             return Path(w)
     if _is_windows():
-        root = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "R"
-        found = sorted(root.glob("R-*/bin/Rscript.exe")) if root.is_dir() else []
+        root = _program_files() / "R"
+        found = sorted(root.glob("R-*/bin/Rscript.exe"), key=lambda p: _version_key(p.parts[-3])) if root.is_dir() else []
         if found:
             return found[-1]
     elif sys.platform == "darwin":
@@ -105,6 +137,12 @@ def find_rscript() -> Path | None:
         if p.is_file():
             return p
     return None
+
+
+def _version_key(name: str) -> tuple:
+    """"R-4.10.0" -> (1, 4, 10, 0): R's folders by version, a name without one ("R-devel") first."""
+    m = re.fullmatch(r"R-(\d+(?:\.\d+)*)", name)
+    return (1, *map(int, m.group(1).split("."))) if m else (0, name)
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
