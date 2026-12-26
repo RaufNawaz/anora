@@ -216,6 +216,12 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - The OS proxy settings, PAC included, and the OS trust store (PLAN_1_0 0.3): `src/anora/netsettings.py`
   (`proxy_for`, `ssl_context`, `session`; truststore and pypac, chosen in `docs/findings/proxy_and_trust_store.md`),
   used by `fetch.py` and `ai/providers.py`; checked by `tests/unit/test_netsettings.py`.
+- Door C and Ready to submit (PLAN_1_0 0.4): `src/anora/export/verify_package.py` (standard library only), copied
+  into every package by `export/package.py` (the README's "If a SHA-256 does not match"); Ready to submit in
+  `src/anora/export/submit.py` (build, verify_package.py and `anora verify` on the zip in clean folders, the referee's
+  view `build/exports/<name>.referee.md` by fixed rules), served as `POST /api/export/submit` in
+  `server/export_routes.py`, its button `web/src/Submit.tsx` (mounted at the foot of Paper). Checked by
+  `tests/unit/test_verify_package.py` and `tests/unit/test_submit.py`.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

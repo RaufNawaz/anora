@@ -2,6 +2,8 @@
 
     <out>/
       MANIFEST.sha256                 every other file's SHA-256 (`sha256sum -c MANIFEST.sha256`; anora.export.verify)
+      verify_package.py               checks the package with any Python 3 and nothing installed: the manifest, the
+                                      log's chain, the Python scripts where pandas is (anora.export.verify_package)
       README.md                       the AEA / REStud template's sections: data availability per
                                       source, computational requirements, programs, results
       data/units_level_<n>.csv        unit_id, name, parent_id, area_km2 of every unit at level n
@@ -61,6 +63,7 @@ from anora.codegen.python import python_code
 from anora.codegen.r import r_code
 from anora.codegen.stata import stata_code
 from anora.export import verify
+from anora.export import verify_package as vp
 from anora.external import find_rscript, find_stata, run_stata
 from anora.paper import rounds_report
 from anora.stats.run import bh
@@ -181,6 +184,8 @@ def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
 
     add("README.md", "data availability per source, computational requirements, programs, results")
     add("MANIFEST.sha256", "every other file's SHA-256, to check that nothing changed (sha256sum -c, anora verify)")
+    add("verify_package.py", "checks this package with any Python 3 and nothing installed: every file, the log's "
+                             "chain, and the Python scripts where pandas, numpy and statsmodels are installed")
     if "data" in pl.include:
         for lv in sorted(p.level_names):
             add(f"data/units_level_{lv}.csv", f"every {p.level_names[lv]}: {', '.join(unit_columns(p))}")
@@ -609,7 +614,8 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
         if not sha:
             return f"Its SHA-256 is {NR}."
         return (f"Check the file's SHA-256 is `{sha}`: `certutil -hashfile {fname} SHA256` (Windows) or "
-                f"`shasum -a 256 {fname}` (macOS, Linux). A different hash is a different file.")
+                f"`shasum -a 256 {fname}` (macOS, Linux), or `python verify_package.py --source {fname}`, which "
+                "prints both hashes. A different hash is a different file (see \"If a SHA-256 does not match\").")
 
     for s in bounds:
         fname = Path(s.path).name
@@ -718,6 +724,10 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
     L += ["", "Licence for the code: " + NR + ".", ""]
     missing.append("licence for the code")
     L += ["## Instructions to replicators", "",
+          ("Start with `python verify_package.py` (any Python 3, nothing to install): it checks every file against "
+           "MANIFEST.sha256 and the log's hash chain, and reruns the Python scripts where pandas, numpy and "
+           "statsmodels are installed. `--anchor HASH` checks the log against a hash recorded elsewhere, "
+           "`--source FILE` a raw source file downloaded again against the SHA-256 pinned above."), "",
           "1. Stata: `cd code/stata`, then `do run_all.do`.",
           "2. R: `cd code/r`, then `Rscript run_all.R`.",
           "3. Python: `pip install pandas numpy statsmodels`, then `python code/python/run_all.py`.",
@@ -730,7 +740,7 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
     L.append(f"{6 if 'results' in pl.include and pl.log else 5}. `sha256sum -c MANIFEST.sha256` (macOS: `shasum -a 256 -c "
              "MANIFEST.sha256`) checks that no file changed since the export. `anora verify <this folder or its .zip>` "
              "does that, the chain, the plan and every script in every language installed, and writes a report.")
-    L.append("")
+    L += ["", "### If a SHA-256 does not match", "", vp.MISMATCH, "", vp.SOURCE_MISMATCH, ""]
     L += ["## List of tables and results", ""]
     if views:
         L += [(f"The analysis log: {len(views)} test(s), {b['m']} hypotheses in the Benjamini-Hochberg family "
@@ -795,6 +805,7 @@ def build_package(project_dir, out_dir, *, include=PARTS, make_zip: bool = False
     if "results" in pl.include and rounds.state(pl.p.folder)["rounds"]:
         for fmt in ("md", "tex"):
             _text(out / "paper" / f"rounds_report.{fmt}", rounds_report.render(pl.p.folder, fmt))
+    _text(out / "verify_package.py", Path(vp.__file__).read_text(encoding="utf-8"))
     _text(out / "README.md", _readme(pl, out, man, b, views, code_ids))
     verify.write_manifest(out)                 # last: every other file's SHA-256
     if make_zip:
