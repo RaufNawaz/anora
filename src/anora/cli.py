@@ -1346,6 +1346,10 @@ def cmd_open(args) -> int:
         serve(p.folder, **kwargs)
     except KeyboardInterrupt:
         say("Stopped.")
+    except OSError as e:
+        if type(e).__name__ != "PortsInUse":       # every port up to 8799 is taken (anora.server.port)
+            raise
+        raise UsageError(str(e)) from None
     return EXIT_OK
 
 

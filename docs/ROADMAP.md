@@ -70,6 +70,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   and applies them as data- attributes and `--accent` on the root plus the user's CSS in `<style id="anora-user-css">`;
   `settings.css` turns the attributes into tokens; `Settings.tsx` is the rail's Settings section; the script in
   `web/index.html` applies the same before the first paint; `?safe` in the address applies neither.
+- `src/anora/server/port.py`: the server's port (`bind_port`: 127.0.0.1, the asked port or the next free one up to
+  8799, listening before `serve` prints its ready line).
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.

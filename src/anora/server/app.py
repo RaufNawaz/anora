@@ -137,6 +137,7 @@ from anora.server.formula_routes import add_formula_routes
 from anora.server.ingest_routes import add_ingest_routes, project_or_404
 from anora.server.paper_routes import add_paper_routes
 from anora.server.plan_routes import add_plan_routes, spec_keys
+from anora.server.port import bind_port
 from anora.server.review_routes import add_review_routes
 from anora.server.rounds_routes import add_rounds_routes
 
@@ -982,8 +983,11 @@ def serve(path, host: str = "127.0.0.1", port: int = DEFAULT_PORT, open_browser:
     if host not in ALLOWED_HOSTS:
         raise ValueError(f"the server binds 127.0.0.1 only; got host {host!r}")
     app = create_app(Path(path), web_dist)
-    url = f"http://127.0.0.1:{port}/"
-    if open_browser:     # a second's delay, so uvicorn is listening before the browser asks
-        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    print(f"Anora: serving {Path(path)} at {url} (Ctrl+C stops it)", flush=True)
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    sock = bind_port(port)          # bound and listening before the ready line (PLAN_1_0 A5)
+    got = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{got}/"
+    moved = f"; port {port} is in use" if got != port else ""
+    print(f"Anora: serving {Path(path)} at {url} (Ctrl+C stops it){moved}", flush=True)
+    if open_browser:     # the socket is listening: the browser's request waits in its queue
+        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+    uvicorn.Server(uvicorn.Config(app, log_level="warning")).run(sockets=[sock])
