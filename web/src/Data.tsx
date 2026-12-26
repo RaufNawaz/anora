@@ -24,7 +24,7 @@ import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, t
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
-import { FileDrop, formatName, refusal, type FilePreview } from "./DropZone";
+import { FileDrop, formatName, READINGS, refusal, type FilePreview, type Reading } from "./DropZone";
 import { toast } from "./Toasts";
 import { classify, classNote, CLASS_METHODS, placeName, type ClassMethod, type Classes } from "./classes";
 import "./data.css";
@@ -43,6 +43,11 @@ export function figure(v: number): string {
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+/** A message as a sentence: capitalised, unless it starts with a file's name ("pop.csv is not UTF-8"). */
+function sentence(text: string): string {
+  return /^\S+\.\w+\b/.test(text) ? text : capitalise(text);
 }
 
 // --- the classes (classes.ts) --------------------------------------------------------------------
@@ -485,9 +490,9 @@ export function DataSheet(props: {
     }
   }
 
-  /** Send a file (chosen, or dropped here or on the map) to the server and go to its kind's step; `sheet`: an Excel
-   * sheet to read in place of the first. */
-  async function upload(file: File, sheet?: string) {
+  /** Send a file (chosen, or dropped here or on the map) to the server and go to its kind's step; `query`: an Excel
+   * sheet to read in place of the first, or a CSV's reading in place of the one the server proposes. */
+  async function upload(file: File, query: Record<string, string> = {}) {
     const refused = refusal(file.name);
     if (refused) {
       setStep({ kind: "add" });
@@ -495,7 +500,7 @@ export function DataSheet(props: {
       props.announce(`Not added: ${refused}`);
       return;
     }
-    const preview: FilePreview | null = await run("Reading the file", () => api.upload(file, sheet));
+    const preview: FilePreview | null = await run("Reading the file", () => api.upload(file, query));
     if (!preview) {
       setStep((s) => (s.kind === "preview" ? s : { kind: "add" }));
       return;
@@ -512,8 +517,9 @@ export function DataSheet(props: {
     }
   }
 
-  async function match(key: string, req: MatchRequest) {
-    const table = await run("Matching the keys", () => api.match(key, req));
+  async function match(key: string, req: MatchRequest & Partial<Reading> & { sheet?: string }) {
+    // A new upload goes through /add, which takes its sheet and reading; a review re-reads the pinned file as recorded.
+    const table = await run("Matching the keys", () => (req.sha256 ? api.add(key, { kind: "table", ...req }) : api.match(key, req)));
     if (!table) return;
     props.onDatasets();
     const origin = new Map(table.rows.map((r) => [rowId(r), groupOf(r)]));
@@ -590,7 +596,7 @@ export function DataSheet(props: {
         } />}>
       <div ref={body}>
         {busy && <p className="note data-busy" role="status">{busy}…</p>}
-        {error && <Failure text={capitalise(error)} />}
+        {error && <Failure text={sentence(error)} />}
 
         {step.kind === "add" && (
           <>
@@ -617,9 +623,10 @@ export function DataSheet(props: {
         )}
 
         {step.kind === "preview" && (
-          <PreviewStep key={`${step.preview.sha256}:${step.preview.sheet ?? ""}`} preview={step.preview} levels={props.levels} levelText={levelText}
+          <PreviewStep key={`${step.preview.sha256}:${step.preview.sheet ?? ""}:${JSON.stringify(step.preview.dialect ?? null)}`} preview={step.preview} levels={props.levels} levelText={levelText}
             existing={props.datasets?.map((d) => d.key) ?? []} busy={!!busy}
-            onSheet={(sheet) => void upload(step.file, sheet)}
+            onSheet={(sheet) => void upload(step.file, { sheet })}
+            onReading={(r) => void upload(step.file, { encoding: r.encoding, delimiter: r.delimiter, decimal: r.decimal })}
             onBack={() => {
               setError(null);
               setStep({ kind: "add" });
@@ -792,12 +799,16 @@ function PreviewStep(props: {
   busy: boolean;
   /** Read another of an Excel workbook's sheets. */
   onSheet: (sheet: string) => void;
+  /** Read a CSV in another reading. */
+  onReading: (r: Reading) => void;
   onBack: () => void;
-  onMatch: (key: string, req: MatchRequest) => void;
+  onMatch: (key: string, req: MatchRequest & Partial<Reading> & { sheet?: string }) => void;
   /** Import the rows as points (POST /api/datasets/{key}/add). */
   onPoints: (key: string, body: Record<string, unknown>) => void;
 }) {
   const p = props.preview;
+  /** The reading the import states: the one the preview was read in (the server's proposal, or the person's choice). */
+  const reading: Partial<Reading> = p.dialect ? { encoding: p.dialect.encoding, delimiter: p.dialect.delimiter, decimal: p.dialect.decimal } : {};
   const [rowsAre, setRowsAre] = useState<"units" | "points">("units");
   const [pts, setPts] = useState<PointsChoice>(NO_POINTS);
   const [key, setKey] = useState(p.key);
@@ -816,7 +827,7 @@ function PreviewStep(props: {
     e.preventDefault();
     if (missing.length) return;
     if (rowsAre === "points") {
-      props.onPoints(key.trim(), { ...pointsBody(pts), sha256: p.sha256, filename: p.filename, ...(p.sheet ? { sheet: p.sheet } : {}) });
+      props.onPoints(key.trim(), { ...pointsBody(pts), ...reading, sha256: p.sha256, filename: p.filename, ...(p.sheet ? { sheet: p.sheet } : {}) });
       return;
     }
     const picked = columns.filter((c) => values.includes(c));
@@ -825,6 +836,7 @@ function PreviewStep(props: {
       ...(by === "name" && parent ? { parent_column: parent } : {}),
       ...(picked.length ? { columns: picked.map((c) => (rates.includes(c) ? { name: c, rate: true } : c)) } : {}),
       ...(p.sheet ? { sheet: p.sheet } : {}),
+      ...reading,
     });
   }
 
@@ -844,6 +856,24 @@ function PreviewStep(props: {
           </select>
           <p className="note">The sheet's first row is its header.</p>
         </div>
+      )}
+      {p.dialect && (
+        <fieldset className="field reading">
+          <legend>Read as</legend>
+          <p className="note reading-found">{p.dialect.found}</p>
+          <div className="reading-choices">
+            {READINGS.map((r) => (
+              <label key={r.key}>{r.label}{" "}
+                <select id={`data-${r.key}`} value={p.dialect![r.key]} disabled={props.busy}
+                  onChange={(e) => props.onReading({ ...p.dialect!, [r.key]: e.target.value })}>
+                  {r.choices.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <p className="note">Check the names in the rows below: the import reads the file as shown here, and the
+            recipe records it.</p>
+        </fieldset>
       )}
       <div className="preview-wrap" tabIndex={0} role="region" aria-label={`The first ${Math.min(PREVIEW_ROWS, p.rows.length)} rows`}>
         <table className="preview">

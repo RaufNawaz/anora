@@ -19,7 +19,8 @@
   "map_unit": "Corvan",
   "explore_x2": "literacy",
   "lines": "testland/test_lines.geojson",
-  "drops": { "xlsx": "testland/test_values.xlsx", "xlsx_rows": 11, "raster": "testland/test_grid.tif", "points": "testland/test_points.csv", "points_rows": 7 },
+  "drops": { "xlsx": "testland/test_values.xlsx", "xlsx_rows": 11, "raster": "testland/test_grid.tif", "points": "testland/test_points.csv", "points_rows": 7,
+    "dialect": "testland/test_values_1252.csv", "dialect_value": { "name": "Alder Cross", "value": 11.5 } },
   "old": {
     "values": "testland/test_old_values.csv",
     "keep": "^D[01]",

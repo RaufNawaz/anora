@@ -680,7 +680,8 @@ def cmd_data_add(args) -> int:
     if kind == "points":
         res = points.add_points(p, path, key=key, lat=args.lat, lon=args.lon, sheet=args.sheet,
                                 urban_column=args.urban_col or "", displacement=args.displacement,
-                                max_outside=args.max_outside, value_column=args.value or "", value_stat=args.stat)
+                                max_outside=args.max_outside, value_column=args.value or "", value_stat=args.stat,
+                                encoding=args.encoding, delimiter=args.delimiter, decimal=args.decimal)
     elif kind == "raster":
         res = raster.add_raster(p, path, key=key, stat=args.raster_stat, band=args.band, weights=args.weights,
                                 negatives_valid=args.negatives_valid)
@@ -697,7 +698,8 @@ def cmd_data_add(args) -> int:
                                        sheet=args.sheet)
     else:
         res = rc.add_dataset(p, path, key=key, level=args.level, key_column=args.key, by=args.by,
-                             parent_column=args.parent_col or "", columns=_names(args.columns) or None, sheet=args.sheet)
+                             parent_column=args.parent_col or "", columns=_names(args.columns) or None, sheet=args.sheet,
+                             encoding=args.encoding, delimiter=args.delimiter, decimal=args.decimal)
     r = res.recipe
     sheet = f", sheet {r.sheet!r}" if r.sheet else ""
     rows = f", {_count(r.rows, 'row')}" if kind != "raster" else ""
@@ -1469,7 +1471,7 @@ def build_parser() -> argparse.ArgumentParser:
                     ".geojson or .zip (shapefile), or --polygons, is areal interpolation (with --lines: lines "
                     "measured); a table (.csv, .xlsx, .dta) with --lat and --lon is points; any other table is "
                     "matched to units at --level by --key."))
-    a.add_argument("file", help="the file: .csv (UTF-8), .xlsx, .dta, .tif, .gpkg, .geojson or .zip (a shapefile)")
+    a.add_argument("file", help="the file: .csv, .xlsx, .dta, .tif, .gpkg, .geojson or .zip (a shapefile)")
     a.add_argument("--level", type=int, default=None, help="table: the level the rows are units of")
     a.add_argument("--key", default=None, help="table: the column holding each row's unit code or name")
     a.add_argument("--by", choices=["code", "name"], default="name", help="the key column holds codes or names")
@@ -1479,6 +1481,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="comma-separated value columns (default: every other column holding a number)")
     a.add_argument("--name", default=None, help="the dataset's key (default: from the file name)")
     a.add_argument("--sheet", default=None, help="Excel only: the sheet to read (default: the first)")
+    a.add_argument("--encoding", default=None, help="CSV: utf-8 (default), utf-16, windows-1252 or latin-1")
+    a.add_argument("--delimiter", default=None, help="CSV: comma (default), semicolon or tab")
+    a.add_argument("--decimal", default=None, help="CSV: point (default) or comma (3,5 is 3.5)")
     a.add_argument("--lat", default=None, help="points: the latitude column (degrees)")
     a.add_argument("--lon", default=None, help="points: the longitude column (degrees)")
     a.add_argument("--urban-col", default=None, help="points: the urban/rural column (U, R, urban or rural)")

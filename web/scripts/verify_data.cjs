@@ -26,7 +26,9 @@
 // formats it reads; the fixture's Excel workbook, dropped on the map, opens Add data on its preview (Excel, its
 // sheets offered, another sheet read when chosen), is matched by name (every key exact) and imported; its GeoTIFF,
 // dropped in Data, shows the raster's facts and is imported as a zonal mean, every check passing, and drawn on the
-// map; its points CSV, as points with the DHS displacement, imports with its count recorded as modelled.
+// map; its points CSV, as points with the DHS displacement, imports with its count recorded as modelled; its
+// Windows-1252 CSV, separated by semicolons with decimal commas, is previewed with that reading named (read as UTF-8
+// it is refused with the byte that does not fit), imported, and the reading recorded in the recipe.
 // Exits 1 on any failure.
 const launch = require("./launch.cjs");
 const fs = require("fs");
@@ -472,11 +474,51 @@ async function runDrops(browser) {
       fail(ctx, `the points' recipe: ${JSON.stringify(pts && { kind: pts.kind, options: pts.options, n })}`);
     } else ok(`recipe: points, displacement ${pts.options.displacement} on ${pts.options.urban_column}; n_t_points modelled`);
     await shot(page, ctx, "points");
+
+    // --- a CSV in Windows-1252, separated by semicolons, with decimal commas (PLAN_1_0 0.2, separators) ---------
+    if (D.dialect) {
+      await page.locator("[data-host=data] .cj-view", { hasText: "Add data" }).click();
+      await page.locator("[data-host=data] input[type=file]").setInputFiles(D.dialect);
+      await page.waitForSelector("#data-key", { timeout: 30000 });
+      const found = (await page.locator("[data-host=data] .reading-found").innerText().catch(() => "")).replace(/\s+/g, " ");
+      const choice = await page.evaluate(() => ["encoding", "delimiter", "decimal"].map((k) => document.querySelector(`#data-${k}`)?.value));
+      const head = await page.locator("[data-host=data] .preview thead").innerText();
+      const cell = await page.locator("[data-host=data] .preview tbody tr td").nth(1).innerText();
+      if (!/^Read as Windows-1252, separated by semicolons, decimal comma/.test(found) || JSON.stringify(choice) !== '["windows-1252",";",","]'
+        || !/test_value/.test(head) || cell !== "“made up” é") fail(ctx, `the reading: "${found}", ${JSON.stringify(choice)}, header "${head}", cell "${cell}"`);
+      else ok(`the preview names its reading: "${found}"; the note reads "${cell}"`);
+      await shot(page, ctx, "reading-preview");
+      await page.locator("#data-encoding").selectOption("utf-8");
+      const why = await page.locator("[data-host=data] .failure").innerText({ timeout: 30000 }).catch(() => "");
+      if (!/is not UTF-8: byte 0x93 on line 2/.test(why)) fail(ctx, `read as UTF-8 it is not refused with the byte: "${why}"`);
+      else ok(`read as UTF-8 it is refused with the reason: "${why.replace(/\s+/g, " ").slice(0, 120)}…"`);
+      await page.locator("#data-key").fill("t_1252");
+      await page.locator("#data-level").selectOption(String(LEVEL));
+      await page.locator("#data-keycol").selectOption(FX.key_column);
+      await page.locator("[data-host=data] input[name=data-by][value=name]").click();
+      await page.locator("[data-host=data] .choice", { hasText: "test_value" }).locator("input").check();
+      await page.locator("[data-host=data] button[type=submit]").click();
+      await page.waitForSelector("[data-host=data] .match", { timeout: 60000 });
+      await page.locator("[data-host=data] .match .btn-primary", { hasText: "Import" }).click();
+      await importedChecks(page, ctx, "the Windows-1252 file imported");
+      const t = await dataset("t_1252");
+      const v = await page.evaluate(async ([l, name]) => {
+        const units = await (await fetch(`/api/levels/${l}/units`)).json();
+        const id = units.find((u) => u.name === name)?.unit_id;
+        return (await (await fetch(`/api/datasets/t_1252/layer/test_value?level=${l}`)).json())[id];
+      }, [LEVEL, D.dialect_value.name]);
+      if (t?.encoding !== "windows-1252" || t.delimiter !== ";" || t.decimal !== "," || v !== D.dialect_value.value) {
+        fail(ctx, `the reading recorded: ${JSON.stringify(t && { encoding: t.encoding, delimiter: t.delimiter, decimal: t.decimal })}, ${D.dialect_value.name} = ${v}`);
+      } else ok(`recorded in the recipe: windows-1252, ";", ","; ${D.dialect_value.name} = ${v}`);
+      await shot(page, ctx, "reading");
+    }
   } finally {
     // As in runOne: the column test_value imported under several keys (the profiles', the workbook's) makes the tests
     // list refuse, which is this check's own doing.
     const own = (e) => /\/api\/analyses$|is in two layers|status of 400/.test(e);
-    const real = errors.some((e) => e.includes("is in two layers")) ? errors.filter((e) => !own(e)) : errors;
+    // The Windows-1252 file read as UTF-8 is refused (422) on purpose, as asked above.
+    const asked = (e) => /status of 422|encoding=utf-8&.*: 422: .*is not UTF-8/.test(e);
+    const real = (errors.some((e) => e.includes("is in two layers")) ? errors.filter((e) => !own(e)) : errors).filter((e) => !asked(e));
     if (real.length) fail(ctx, `console errors: ${JSON.stringify(real.slice(0, 10))}`);
     else ok("no console errors");
     await context.close();

@@ -181,7 +181,7 @@ def _read(r: rc.Recipe, path: Path, polygons: Path | None):
     if polygons is None:
         return read_polygons(path, r.file, r.options.get("layer") or None), None
     return (read_polygons(polygons, r.options["polygons_file"], r.options.get("layer") or None),
-            read_table(path, r.format, r.file, r.sheet or None))
+            read_table(path, r.format, r.file, r.sheet or None, r.dialect))
 
 
 def replay(project: proj.Project, r: rc.Recipe) -> rc.ImportResult:
@@ -223,7 +223,7 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, table: p
         row_of = np.array([where.get(x, -1) for x in ids])   # -1: a polygon with no table row
     vals, bad = {}, []
     for c in cols:
-        v, cells = numeric_column(source[c])
+        v, cells = numeric_column(source[c], r.dialect.decimal)
         bad += [f"{c!r} row {i} {t!r}" for i, t in cells]
         v = v.to_numpy()
         vals[c] = np.where(row_of >= 0, v[np.maximum(row_of, 0)] if len(v) else np.nan, np.nan)

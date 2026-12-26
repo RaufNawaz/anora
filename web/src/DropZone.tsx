@@ -37,10 +37,25 @@ export interface RasterFacts {
   resolution: string;
 }
 
-/** POST /api/datasets's preview, with what ingest_routes.py adds for an Excel workbook, a raster and polygons. */
+/** A CSV's reading (src/anora/ingest/table.py, Dialect): what the preview found or was asked, and its sentence. */
+export interface Reading {
+  encoding: string;
+  delimiter: string;
+  decimal: string;
+}
+
+/** The readings offered, as the server names them (table.py: ENCODINGS, DELIMITERS, DECIMALS). */
+export const READINGS: { key: keyof Reading; label: string; choices: [string, string][] }[] = [
+  { key: "encoding", label: "Encoding", choices: [["utf-8", "UTF-8"], ["utf-16", "UTF-16"], ["windows-1252", "Windows-1252"], ["latin-1", "Latin-1"]] },
+  { key: "delimiter", label: "Separated by", choices: [[",", "commas"], [";", "semicolons"], ["\t", "tabs"]] },
+  { key: "decimal", label: "Decimal mark", choices: [[".", "a point (3.5)"], [",", "a comma (3,5)"]] },
+];
+
+/** POST /api/datasets's preview, with what ingest_routes.py adds for an Excel workbook, a CSV, a raster and polygons. */
 export type FilePreview = Preview & {
   sheets?: string[] | null;
   sheet?: string | null;
+  dialect?: (Reading & { found: string }) | null;
   raster?: RasterFacts | null;
   crs?: string | null;
 };

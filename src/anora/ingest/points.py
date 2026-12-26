@@ -90,10 +90,12 @@ def _method(r: rc.Recipe, res: int) -> str:
 
 def add_points(project: proj.Project, path, *, key: str, lat: str, lon: str, filename: str | None = None,
                sheet: str | None = None, urban_column: str = "", displacement: str = "none",
-               max_outside: int = 0, value_column: str = "", value_stat: str = "sum") -> rc.ImportResult:
+               max_outside: int = 0, value_column: str = "", value_stat: str = "sum", encoding: str | None = None,
+               delimiter: str | None = None, decimal: str | None = None) -> rc.ImportResult:
     """Read the points in `path`, pin the file as dataset `key`, count them into every unit and
-    hexagon and write the recipe, the checks and, when nothing FAILs, the layer. Raises
-    IngestError for a bad argument or an unreadable file; nothing is written then."""
+    hexagon and write the recipe, the checks and, when nothing FAILs, the layer. `encoding`,
+    `delimiter`, `decimal`: a CSV's reading (recipe.reading). Raises IngestError for a bad argument
+    or an unreadable file; nothing is written then."""
     check_key(key)
     if key in rc.RESERVED_KEYS:
         raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
@@ -107,7 +109,8 @@ def add_points(project: proj.Project, path, *, key: str, lat: str, lon: str, fil
         raise IngestError(f"max_outside must be 0 or more, not {max_outside}")
     name = safe_filename(filename or Path(path).name)
     fmt = detect_format(name)
-    df = read_table(path, fmt, name, sheet)
+    dialect = rc.reading(project, key, path, fmt, encoding, delimiter, decimal)
+    df = read_table(path, fmt, name, sheet, dialect)
     have = [str(c) for c in df.columns]
     for what, col in (("latitude", lat), ("longitude", lon), ("urban/rural", urban_column), ("value", value_column)):
         if col and col not in have:
@@ -120,7 +123,7 @@ def add_points(project: proj.Project, path, *, key: str, lat: str, lon: str, fil
                   options={"lat_column": lat, "lon_column": lon, "urban_column": urban_column or "",
                            "displacement": displacement, "max_outside": int(max_outside),
                            "value_column": value_column or "", "value_stat": value_stat if value_column else "",
-                           "contains_coordinates": True})
+                           "contains_coordinates": True}, dialect=dialect)
     method = _method(r, targets.h3_res)
     modelled = displacement != "none"
     cols = [{"name": count_column(key), "count": True, "modelled": modelled, "method": method}]
@@ -135,7 +138,7 @@ def add_points(project: proj.Project, path, *, key: str, lat: str, lon: str, fil
 def replay(project: proj.Project, r: rc.Recipe) -> rc.ImportResult:
     """Rebuild the dataset from its recipe and pinned file (IngestError when missing or changed)."""
     path = rc.pinned(project, rc.source_path(project, r), r.sha256, f"dataset {r.key}")
-    return compute(project, r, read_table(path, r.format, r.file, r.sheet or None), read_targets(project))
+    return compute(project, r, read_table(path, r.format, r.file, r.sheet or None, r.dialect), read_targets(project))
 
 
 def disc_shares(points_m: np.ndarray, kinds: list[str], outline_m, sets_m: list[np.ndarray]
@@ -181,8 +184,8 @@ def compute(project: proj.Project, r: rc.Recipe, df: pd.DataFrame, targets: Targ
     o = r.options
     checks = [_row("rows_read", f"{_n(len(df), 'row')} read from {r.file}" + (f", sheet {r.sheet!r}" if r.sheet else ""),
                    f"SHA-256 {r.sha256}", PASS)]
-    lat, bad_lat = numeric_column(df[o["lat_column"]])
-    lon, bad_lon = numeric_column(df[o["lon_column"]])
+    lat, bad_lat = numeric_column(df[o["lat_column"]], r.dialect.decimal)
+    lon, bad_lon = numeric_column(df[o["lon_column"]], r.dialect.decimal)
     lat, lon = lat.to_numpy(), lon.to_numpy()
     notnum = [f"{o['lat_column']!r} row {i} {t!r}" for i, t in bad_lat] + \
              [f"{o['lon_column']!r} row {i} {t!r}" for i, t in bad_lon]
@@ -230,7 +233,7 @@ def compute(project: proj.Project, r: rc.Recipe, df: pd.DataFrame, targets: Targ
         kinds = [kinds_all[i] for i in use]
     v = None
     if o["value_column"]:
-        values, bad = numeric_column(df[o["value_column"]])
+        values, bad = numeric_column(df[o["value_column"]], r.dialect.decimal)
         badv = [f"row {i} {t!r}" for i, t in bad]
         v = values.to_numpy()[use]
         nmiss = int(np.isnan(v).sum())          # cells not a number FAIL above, so these are blanks

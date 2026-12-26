@@ -1,14 +1,16 @@
 """The dataset endpoints for every kind of file (anora.ingest): Excel sheets, points, rasters and
 values on other polygons, beside the table matching of app.py's add_dataset_routes.
 
-    POST /api/datasets?filename=NAME[&sheet=S]
+    POST /api/datasets?filename=NAME[&sheet=S][&encoding=E&delimiter=D&decimal=M]
             the raw file as the body (a shapefile as one .zip holding its .shp, .shx, .dbf, .prj):
             stored as build/sources/uploads/<sha256>.<ext>, and a preview:
             {filename, sha256, size, format, kind ("table" | "raster" | "polygons" | "lines"), key
-             (proposed), columns, rows (first 20), n_rows, sheets and sheet (Excel), layers and crs
-             (polygons and lines), raster ({width, height, bands, dtype, crs, cell, bounds, nodata,
-             resolution})}. A .gpkg, .geojson or .zip is "lines" when every feature is a LineString or
-             MultiLineString, otherwise "polygons".
+             (proposed), columns, rows (first 20), n_rows, sheets and sheet (Excel), dialect (CSV:
+             {encoding, delimiter, decimal, found}: the reading asked for, or else the one anora.ingest.table.sniff
+             proposes, and the sentence naming what it found), layers and crs (polygons and lines),
+             raster ({width, height, bands, dtype, crs, cell, bounds, nodata, resolution})}. A .gpkg,
+             .geojson or .zip is "lines" when every feature is a LineString or MultiLineString, otherwise
+             "polygons". A CSV that fits no reading, or not the one asked for, is 422 with the reason.
             A table with latitude and longitude columns is imported as points: the preview cannot know.
             400 when the file is not what its name says (a CSV named .xlsx), 422 when it is but cannot
             be used (a CSV that is not UTF-8, duplicate column names).
@@ -18,10 +20,11 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
             {kind, sha256 + filename of an upload (omitted: the dataset's own file), sheet, and the
              kind's options}; points, rasters and polygons have no matching step, so this returns the
              import's checks directly:
-               table     level, key_column, by ("code" | "name"), parent_column, columns
+               table     level, key_column, by ("code" | "name"), parent_column, columns, and a CSV's
+                         encoding, delimiter, decimal (recorded in the recipe; absent: UTF-8, commas, a point)
                          (returns what /match returns: rows, unresolved, ...)
                points    lat, lon, urban_column, displacement ("none" | "dhs"), max_outside,
-                         value_column, value_stat ("sum" | "mean")
+                         value_column, value_stat ("sum" | "mean"), encoding, delimiter, decimal
                raster    stat ("mean" | "sum"), band, negatives_valid, weights_sha256 + weights_filename
                polygons  id_column, extensive [..], intensive [..], layer,
                          polygons_sha256 + polygons_filename (when the values are a separate table)
@@ -108,10 +111,12 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         IngestError,
         dataset_key,
         detect_kind,
+        dialect_of,
         preview,
         read_table,
         safe_filename,
         sheet_names,
+        sniff,
     )
 
     # Imported here, not at the top: app.py imports this module, so a top-level import would be circular.
@@ -146,11 +151,12 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
             raise HTTPException(404, detail=f"no upload {sha} with the extension of {name!r}")
         return name, path
 
-    def describe_file(path: Path, name: str, sheet: str | None) -> dict:
-        """The upload's preview: kind, format, and columns and first rows, sheets, layers or raster facts."""
+    def describe_file(path: Path, name: str, sheet: str | None, asked: dict | None = None) -> dict:
+        """The upload's preview: kind, format, and columns and first rows, sheets, a CSV's reading (`asked`, else the
+        one sniff proposes), layers or raster facts."""
         kind, fmt = detect_kind(name)
         out = {"format": fmt, "kind": kind, "columns": [], "rows": [], "n_rows": 0, "sheets": None, "sheet": None,
-               "layers": None, "crs": None, "raster": None}
+               "layers": None, "crs": None, "raster": None, "dialect": None}
         if kind == "raster":
             out["raster"] = raster.describe_raster(path, name)
             return out
@@ -165,7 +171,16 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
             if fmt == "xlsx":
                 out["sheets"] = sheet_names(path, name)
                 out["sheet"] = sheet or out["sheets"][0]
-            df = read_table(path, fmt, name, sheet)
+            dialect = None
+            if fmt == "csv":
+                if any((asked or {}).values()):
+                    dialect = dialect_of(**asked)
+                    found = f"Read as {dialect.words()}, as chosen."
+                else:
+                    dialect, found = sniff(path.read_bytes(), name)
+                out["dialect"] = {"encoding": dialect.encoding, "delimiter": dialect.delimiter,
+                                  "decimal": dialect.decimal, "found": found}
+            df = read_table(path, fmt, name, sheet, *([dialect] if dialect else []))
         out.update(columns=[str(c) for c in df.columns], rows=preview(df), n_rows=len(df))
         return out
 
@@ -198,7 +213,8 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
             Path(tmp).unlink(missing_ok=True)  # removes the part file after a failure
         try:
             # Reading a large table or raster blocks: off the event loop.
-            body = await run_in_threadpool(describe_file, dest, name, request.query_params.get("sheet"))
+            body = await run_in_threadpool(describe_file, dest, name, request.query_params.get("sheet"),
+                                           {k: request.query_params.get(k) for k in ("encoding", "delimiter", "decimal")})
         except FormatError as e:
             raise HTTPException(400, detail=str(e)) from None
         except IngestError as e:
@@ -223,6 +239,10 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
         if r is not None and r.options.get(f"{role}_file"):
             return r.options[f"{role}_file"], rc.role_path(proj, r, role)
         return None, None
+
+    def reading(body: dict) -> dict:
+        """A CSV's encoding, delimiter and decimal from the body (each None when absent: anora.ingest.recipe.reading)."""
+        return {k: (None if body.get(k) is None else str(body[k])) for k in ("encoding", "delimiter", "decimal")}
 
     def as_list(v, what: str) -> list[str]:
         """A list of column names from the body ([] when absent), or 400."""
@@ -252,14 +272,14 @@ def add_ingest_routes(app: FastAPI, proj, index) -> None:
                 res = guarded(rc.add_dataset, p, path, key=key, level=int(body["level"]),
                               key_column=str(body["key_column"]), by=str(body.get("by", "name")),
                               parent_column=str(body.get("parent_column") or ""), columns=body.get("columns"),
-                              filename=name, sheet=sheet)
+                              filename=name, sheet=sheet, **reading(body))
             elif kind == "points":
                 res = guarded(points.add_points, p, path, key=key, lat=str(body["lat"]), lon=str(body["lon"]),
                               filename=name, sheet=sheet, urban_column=str(body.get("urban_column") or ""),
                               displacement=str(body.get("displacement") or "none"),
                               max_outside=int(body.get("max_outside") or 0),
                               value_column=str(body.get("value_column") or ""),
-                              value_stat=str(body.get("value_stat") or "sum"))
+                              value_stat=str(body.get("value_stat") or "sum"), **reading(body))
             elif kind == "raster":
                 wname, wpath = second_file(body, "weights", old)
                 res = guarded(raster.add_raster, p, path, key=key, stat=str(body.get("stat") or "mean"),

@@ -154,6 +154,12 @@ licences for replication; bundling boundary files whose licence forbids redistri
   years) in `web/src/AddSteps.tsx`, lines to `Lines.tsx`; all through `POST /api/datasets/{key}/add`
   (`server/ingest_routes.py`). `verify_data.cjs` drops `web/scripts/fixtures/testland/`'s workbook, GeoTIFF and points
   (`make_dropzone.py` writes the first two).
+- A CSV's reading (PLAN_1_0 0.2, separators and encodings): `Dialect`, `dialect_of`, `decode` and `sniff` in
+  `src/anora/ingest/table.py` (UTF-8, UTF-16 with its mark, Windows-1252, Latin-1; commas, semicolons, tabs; a decimal
+  point or comma, applied by `numeric_column(..., decimal)`); the recipe's `[source]` records `encoding`, `delimiter`
+  and `decimal` only when not the default (`Recipe.dialect`, `recipe.reading`), so older recipes are unchanged; the
+  preview's `dialect` (`server/ingest_routes.py`) and its "Read as" choices in `web/src/Data.tsx`; `anora data add
+  --encoding --delimiter --decimal`.
 - The p rule for checks (decision 2): `withhold_p` in `src/anora/analysis/more.py` (with `RANK_P`, the checks whose p is
   a rank), applied once in `server/analysis_more.py`'s `refit` and in `paper/checks.py`'s table; `web/src/PRule.tsx`
   (the note, "Show anyway", `heldAt`) in each Part of `ResultExtras.tsx`; `web/scripts/verify_p_rule.cjs`. Not yet the

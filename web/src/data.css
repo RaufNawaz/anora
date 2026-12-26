@@ -79,6 +79,8 @@
 .map-drop.is-over { display: flex; }
 .map-drop p { max-width: 46ch; margin: 0; padding: 14px 18px; background: var(--surface); box-shadow: var(--shadow); }
 .map-drop b { font-size: var(--fs-md); }
+.reading-choices { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.reading-choices label { font-size: var(--fs-sm); }
 .poly-role { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
 .poly-role select { max-width: 100%; }
 

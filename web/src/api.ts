@@ -304,7 +304,7 @@ export const api = {
   // ingest_routes' layer: any kind at any level it has (a table only at its own), unlike /api/layers.
   layer: (key: string, column: string, level: number) =>
     get<Record<string, number | null>>(`/api/datasets/${encodeURIComponent(key)}/layer/${encodeURIComponent(column)}?level=${level}`),
-  upload: (file: File, sheet?: string) => send<Preview>("POST", `/api/datasets?filename=${encodeURIComponent(file.name)}${sheet ? `&sheet=${encodeURIComponent(sheet)}` : ""}`, undefined, file),
+  upload: (file: File, query: Record<string, string> = {}) => send<Preview>("POST", `/api/datasets?${new URLSearchParams({ filename: file.name, ...query })}`, undefined, file),
   match: (key: string, body: MatchRequest) => send<MatchTable>("POST", `/api/datasets/${encodeURIComponent(key)}/match`, body),
   verdict: (key: string, v: { source_key: string; source_parent: string; unit_id: string | null }) =>
     send<{ unresolved: number }>("PUT", `/api/datasets/${encodeURIComponent(key)}/verdicts`, { verdicts: [v] }),

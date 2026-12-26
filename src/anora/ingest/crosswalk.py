@@ -419,7 +419,7 @@ def add_bridged(project: proj.Project, path, *, key: str, crosswalk: str, key_co
 def replay(project: proj.Project, r: rc.Recipe) -> rc.ImportResult:
     """Rebuild a bridged dataset from its recipe and pinned file, with its saved match verdicts."""
     path = rc.pinned(project, rc.source_path(project, r), r.sha256, f"dataset {r.key}")
-    df = read_table(path, r.format, r.file, r.sheet or None)
+    df = read_table(path, r.format, r.file, r.sheet or None, r.dialect)
     return _import(project, r, df, rc.read_matches(project, r.key), strict=True)
 
 
