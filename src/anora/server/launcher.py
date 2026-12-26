@@ -72,6 +72,9 @@ PROVIDER_NOTES = {"ocha": "OCHA's common operational boundaries, from HDX; needs
                   "gadm": "fetched on this computer, never shared; needs the network",
                   "local": "boundary files on this computer (GeoPackage, shapefile, GeoJSON); no network"}
 OUTLINE_POINTS = 400                # the most points a card's outline keeps
+# What proj.load raises on an anora.toml it cannot read: ProjectError, and a hand-edited value int() refuses or a
+# byte that is not UTF-8 (ValueError, UnicodeDecodeError among them), or a file it may not open.
+LOAD_ERRORS = (proj.ProjectError, ValueError, OSError)
 
 
 def first_line(text) -> str:
@@ -135,7 +138,7 @@ def card(row: dict) -> dict:
         return out
     try:
         p = proj.load(folder)
-    except proj.ProjectError as e:
+    except LOAD_ERRORS as e:
         return {**out, "found": True, "problem": first_line(e)}
     from anora.analysis.log import read_log
     from anora.frame.io import META_FILE
@@ -310,8 +313,8 @@ def new_study(h: Handle, spec: dict) -> dict:
     cancelled), write the project, build its frame and run the checks (cli.build_project, stopping between steps).
     Cancelled or failed, it leaves no folder, or the empty folder it was given."""
     from anora import cli
-    folder = spec["folder"]
-    existed = folder.exists()
+    folder = _folder(str(spec["folder"]))   # again: an earlier job may have filled it since the form was checked
+    existed = folder.exists()               # and empty, so undoing empties only what this job wrote
     token = fetch.on_chunk.set(lambda name, done, total: h.progress("fetch", f"Fetching {name}", done, total))
     try:
         h.progress("fetch", "Asking for the boundaries")
@@ -340,9 +343,29 @@ def sample_job(h: Handle, folder: Path) -> dict:
 
 
 def build_job(h: Handle, folder: Path) -> dict:
-    """The frame of a project that has none, built (cli.build_project), stopping between steps when cancelled."""
+    """The frame of a project that has none, built (cli.build_project): a download shows its bytes and stops
+    mid-file when cancelled, and the build stops between steps. Refused, as `anora frame build` refuses, for a
+    project a newer Anora saved (PLAN_1_0 A15). Cancelled or failed, the frame folder it made is removed, so a
+    frame whose checks never ran is never read as built."""
     from anora import cli
-    code = cli.build_project(proj.load(folder), step=lambda text: h.progress("frame", text))
+    p = proj.load(folder)
+    if p.read_only:
+        raise proj.ProjectError(p.read_only)
+    from anora.frame.io import META_FILE
+    if (p.frame_dir / META_FILE).is_file():         # an earlier job built it since this one was asked for
+        raise proj.ProjectError(f"The frame of {folder} is already built; open it.")
+    existed = p.frame_dir.exists()
+    token = fetch.on_chunk.set(lambda name, done, total: h.progress("fetch", f"Fetching {name}", done, total))
+    try:
+        code = cli.build_project(p, step=lambda text: h.progress("frame", text))
+    except BaseException:
+        if not existed:
+            shutil.rmtree(p.frame_dir, ignore_errors=True)
+        else:
+            (p.frame_dir / META_FILE).unlink(missing_ok=True)
+        raise
+    finally:
+        fetch.on_chunk.reset(token)
     return {"path": str(folder), "checks": "pass" if code == cli.EXIT_OK else "fail"}
 
 
@@ -368,7 +391,9 @@ def create_launcher(web_dist: Path | None = None, opener=None, project_port: int
     jobs = Jobs("start")
 
     def stop():
-        """On shutdown: the job queue and every project server this launcher started."""
+        """On shutdown: every job cancelled (a running one stops at its next check and undoes what it wrote), the
+        job queue, and every project server this launcher started."""
+        jobs.cancel_all()
         jobs.shutdown()
         if servers is not None:
             servers.stop_all()
@@ -404,9 +429,11 @@ def create_launcher(web_dist: Path | None = None, opener=None, project_port: int
         folder = _project_folder(body)
         try:
             p = proj.load(folder)
-        except proj.ProjectError as e:
+        except LOAD_ERRORS as e:
             raise HTTPException(422, first_line(e)) from None
         if not (p.frame_dir / META_FILE).is_file():
+            if p.read_only:                 # no frame can be built in it here, so none is offered
+                raise HTTPException(422, first_line(p.read_only))
             raise HTTPException(409, f"No frame is built in {folder} yet.")
         url = checked(opener, folder)
         userconf.add_recent(folder)
@@ -444,8 +471,17 @@ def create_launcher(web_dist: Path | None = None, opener=None, project_port: int
 
     @app.post("/api/start/build")
     def build(body: Annotated[dict | None, Body()] = None):
-        """A job building the frame of a project that has none."""
-        return {"job": jobs.submit("frame-build", build_job, _project_folder(body), handle=True)}
+        """A job building the frame of a project that has none (one a newer Anora saved is refused)."""
+        folder = _project_folder(body)
+        try:
+            p = proj.load(folder)
+        except LOAD_ERRORS as e:
+            raise HTTPException(422, first_line(e)) from None
+        if p.read_only:
+            raise HTTPException(422, first_line(p.read_only))
+        if (p.frame_dir / META_FILE).is_file():
+            raise HTTPException(409, f"The frame of {folder} is already built; open it.")
+        return {"job": jobs.submit("frame-build", build_job, folder, handle=True)}
 
     def status_of(job_id: str, got: dict | None) -> dict:
         """A job's status for the page: its error as one sentence."""

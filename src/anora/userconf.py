@@ -17,6 +17,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
+import threading
 from pathlib import Path
 
 FILE = "user.json"
@@ -77,12 +79,20 @@ def set_initials(text) -> str:
     return t
 
 
+_RECENT_LOCK = threading.Lock()     # add_recent runs on the job worker and on request threads at once
+
+
 def _write(p: Path, obj) -> None:
-    """obj as JSON at p, whole or not at all."""
+    """obj as JSON at p, whole or not at all, through a temporary file of its own."""
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(obj, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
-    os.replace(tmp, p)
+    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=p.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(obj, indent=1, sort_keys=True) + "\n")
+        os.replace(tmp, p)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def recent_path() -> Path:
@@ -104,14 +114,16 @@ def add_recent(folder) -> list[dict]:
     from datetime import UTC, datetime
     key = str(Path(folder).expanduser().resolve())
     when = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
-    rows = [{"path": key, "opened": when}, *[r for r in recent() if r["path"] != key]][:MAX_RECENT]
-    _write(recent_path(), rows)
+    with _RECENT_LOCK:
+        rows = [{"path": key, "opened": when}, *[r for r in recent() if r["path"] != key]][:MAX_RECENT]
+        _write(recent_path(), rows)
     return rows
 
 
 def forget_recent(folder) -> list[dict]:
     """Take the folder off recent.json (the folder itself is not touched); the list as written."""
     key = str(Path(folder).expanduser().resolve())
-    rows = [r for r in recent() if r["path"] not in (key, str(folder))]
-    _write(recent_path(), rows)
+    with _RECENT_LOCK:
+        rows = [r for r in recent() if r["path"] not in (key, str(folder))]
+        _write(recent_path(), rows)
     return rows

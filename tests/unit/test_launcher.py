@@ -352,3 +352,188 @@ def test_one_project_server_at_a_time_from_the_launchers_port(built, tmp_path):
         name(url2)
     with pytest.raises(ValueError, match="anora.toml"):
         launcher.start_server(built.parent / "data")
+
+
+# ---- review findings -----------------------------------------------------------------------------------------------
+
+def run(q: jb.Jobs, job: str, timeout: float = 120) -> dict:
+    t = time.time()
+    while time.time() - t < timeout:
+        st = q.status(job)
+        if st["state"] not in ("queued", "running"):
+            return st
+        time.sleep(0.05)
+    raise AssertionError(f"job {job} still {q.status(job)['state']} after {timeout} s")
+
+
+def test_a_second_study_into_the_same_folder_never_undoes_the_first(tmp_path):
+    folder = tmp_path / "s"
+    folder.mkdir()
+    body = study(tmp_path / "data", folder)
+    one, two = launcher.study_spec(body), launcher.study_spec(body)       # both checked while the folder is empty
+    q = jb.Jobs("t")
+    a = q.submit("new-study", launcher.new_study, one, handle=True)
+    b = q.submit("new-study", launcher.new_study, two, handle=True)
+    assert run(q, a)["state"] == "done"
+    st = run(q, b)
+    q.shutdown()
+    assert st["state"] == "failed" and "is not empty" in st["error"]
+    assert (folder / "anora.toml").is_file() and (folder / "build" / "frame" / "frame.json").is_file()
+
+
+def newer(built: Path, where: Path) -> Path:
+    import shutil
+    shutil.copytree(built, where)
+    shutil.rmtree(where / "build" / "frame")
+    toml = where / "anora.toml"
+    toml.write_text(toml.read_text(encoding="utf-8").replace("format_version = 1", "format_version = 99"),
+                    encoding="utf-8", newline="\n")
+    return where
+
+
+def test_a_project_a_newer_anora_saved_is_not_offered_a_frame_build(client, built, tmp_path):
+    copy = newer(built, tmp_path / "newer")
+    r = client.post("/api/start/open", json={"path": str(copy)}, headers=W)
+    assert r.status_code == 422 and r.json()["detail"].startswith("This project was saved by a newer Anora")
+    r = client.post("/api/start/build", json={"path": str(copy)}, headers=W)
+    assert r.status_code == 422 and r.json()["detail"].startswith("This project was saved by a newer Anora")
+    q = jb.Jobs("t")
+    st = run(q, q.submit("frame-build", launcher.build_job, copy.resolve(), handle=True))
+    q.shutdown()
+    assert st["state"] == "failed" and st["error"].startswith("This project was saved by a newer Anora")
+    assert not (copy / "build" / "frame").exists()
+
+
+def test_a_frame_already_built_is_not_built_again_from_the_start_screen(client, built):
+    r = client.post("/api/start/build", json={"path": str(built)}, headers=W)
+    assert r.status_code == 409 and "already built" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("spoil", [
+    lambda t: t.replace("h3_res = 4", 'h3_res = "four"'),
+    lambda t: t + "# caf\u00e9\n",
+])
+def test_one_broken_recent_project_does_not_break_the_start_screen(client, built, tmp_path, spoil):
+    import shutil
+    copy = tmp_path / "broken"
+    shutil.copytree(built, copy)
+    toml = copy / "anora.toml"
+    text = spoil(toml.read_text(encoding="utf-8"))
+    toml.write_bytes(text.encode("latin-1") if "\u00e9" in text else text.encode("utf-8"))
+    userconf.add_recent(built)
+    userconf.add_recent(copy)
+    r = client.get("/api/start")
+    assert r.status_code == 200
+    bad, good = r.json()["recent"]
+    assert bad["found"] and bad["problem"] and "\n" not in bad["problem"] and good["name"] == "Testland"
+    assert client.post("/api/start/open", json={"path": str(copy)}, headers=W).status_code == 422
+    assert client.post("/api/start/forget", json={"path": str(copy)}, headers=W).status_code == 200
+
+
+def test_a_frame_build_cancelled_at_a_check_leaves_no_frame(client, built, tmp_path, monkeypatch):
+    import shutil
+    copy = tmp_path / "copy"
+    shutil.copytree(built, copy)
+    shutil.rmtree(copy / "build" / "frame")
+    at, go = threading.Event(), threading.Event()
+    real = jb.Handle.progress
+
+    def progress(self, step, text, done=None, total=None):
+        if text.startswith("Running check 2 of"):
+            at.set()
+            go.wait(10)
+        return real(self, step, text, done, total)
+
+    monkeypatch.setattr(jb.Handle, "progress", progress)
+    job = client.post("/api/start/build", json={"path": str(copy)}, headers=W).json()["job"]
+    assert at.wait(120)
+    assert (copy / "build" / "frame" / "frame.json").is_file()          # written before the checks
+    client.post(f"/api/start/jobs/{job}/cancel", headers=W)
+    go.set()
+    assert wait(client, job)["state"] == "cancelled"
+    assert not (copy / "build" / "frame").exists()
+    userconf.add_recent(copy)
+    assert client.get("/api/start").json()["recent"][0]["built"] is False
+    assert client.post("/api/start/open", json={"path": str(copy)}, headers=W).status_code == 409
+
+
+def test_a_frame_build_shows_its_download_and_stops_mid_file(client, built, tmp_path, monkeypatch):
+    import shutil
+
+    from anora import project as proj
+    copy = tmp_path / "copy"
+    shutil.copytree(built, copy)
+    shutil.rmtree(copy / "build" / "frame")
+    first, go = threading.Event(), threading.Event()
+    monkeypatch.setattr(fetch, "_http_request", lambda *a, **k: SlowResponse(first, go))
+    seen = []
+
+    def obtain(p, log=print):                       # a project whose source must be fetched again (GADM's case)
+        seen.append(fetch.on_chunk.get() is not None)
+        fetch.download("https://example.org/b.gpkg", p.folder / "build" / "sources" / "b.gpkg")
+        raise AssertionError("not reached")
+
+    monkeypatch.setattr(proj, "obtain_boundaries", obtain)
+    job = client.post("/api/start/build", json={"path": str(copy)}, headers=W).json()["job"]
+    assert first.wait(30)
+    time.sleep(0.1)
+    st = client.get(f"/api/start/jobs/{job}").json()
+    assert st["progress"] == {"step": "fetch", "text": "Fetching b.gpkg", "done": 1024, "total": 3072}
+    client.post(f"/api/start/jobs/{job}/cancel", headers=W)
+    go.set()
+    assert wait(client, job)["state"] == "cancelled" and seen == [True]
+    assert list(copy.rglob("*.part")) == [] and fetch.on_chunk.get() is None
+
+
+def test_a_frame_build_says_it_is_reading_the_boundaries_first(built, tmp_path, monkeypatch):
+    import shutil
+
+    from anora import cli
+    copy = tmp_path / "copy"
+    shutil.copytree(built, copy)
+    shutil.rmtree(copy / "build" / "frame")
+    steps = []
+    from anora import project as proj
+    cli.build_project(proj.load(copy), step=steps.append)
+    assert steps[0] == "Reading the boundaries" and steps[1].startswith("Building the frame")
+
+
+def test_recent_json_takes_writes_from_several_threads(tmp_path):
+    errors = []
+
+    def many(k):
+        try:
+            for i in range(60):
+                userconf.add_recent(tmp_path / f"t{k}-{i % 5}")
+                if i % 7 == 0:
+                    userconf.forget_recent(tmp_path / f"t{k}-0")
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=many, args=(k,)) for k in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    rows = [r["path"] for r in userconf.recent()]
+    assert 0 < len(rows) <= userconf.MAX_RECENT and len(set(rows)) == len(rows)
+    assert list(userconf.recent_path().parent.glob("*.tmp")) == []
+
+
+def test_stopping_the_launcher_cancels_its_running_job(tmp_path, monkeypatch):
+    first, go = threading.Event(), threading.Event()
+    monkeypatch.setattr(fetch, "_http_request", lambda *a, **k: SlowResponse(first, go))
+    monkeypatch.delenv("ANORA_CACHE_DIR", raising=False)
+    folder = tmp_path / "pak"
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    app = launcher.create_launcher(dist, opener=lambda f: "")      # kept, so its job queue is still found
+    with TestClient(app, base_url="http://127.0.0.1:8750") as c:
+        job = c.post("/api/start/new", json={"folder": str(folder), "country": "PAK", "provider": "gadm"},
+                     headers=W).json()["job"]
+        assert first.wait(10)
+    go.set()                                        # the launcher has stopped; the download goes on to its next chunk
+    st = run(jb.Jobs("probe"), job)
+    assert st["state"] == "cancelled"
+    assert not folder.exists()

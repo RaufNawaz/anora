@@ -412,6 +412,7 @@ def build_project(p: proj.Project, step=None) -> int:
     from anora.frame.io import FILES, META_FILE, write_frame
     say(f"Project {p.folder}: {p.country_name} ({p.country}), {_named(p.provider, p.provider_version)}, "
         f"H3 resolution {p.h3_res}")
+    step and step("Reading the boundaries")
     t = time.perf_counter()
     bs = proj.obtain_boundaries(p, log=lambda m: say("  " + m))
     say(f"  boundaries read in {_secs(time.perf_counter() - t)}: " + "; ".join(

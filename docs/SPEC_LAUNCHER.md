@@ -33,7 +33,11 @@ done, total)` the page polls (`GET /api/start/jobs/{id}`) and whose `check()` ra
 Content-Length, "41.2 of 52.0 MB"), so a cancelled fetch stops mid-file and its `.part` file is removed; the frame
 build stops between its steps (reading the boundaries, building the frame, writing it, the map's geometry, each of
 the seven checks): a step already running (building India's frame) finishes first. A New study or sample cancelled
-or failed leaves no folder, or the empty folder it was given. An error is one sentence (a `FetchError`'s first line).
+or failed leaves no folder, or the empty folder it was given, and checks the folder is still empty when it starts, so
+it never undoes another job's study; a frame build cancelled or failed removes the frame folder it made, so a frame
+whose checks never ran is not read as built. A frame build is refused for a project a newer Anora saved (PLAN_1_0
+A15), as `anora frame build` refuses it. Stopping the launcher cancels its jobs. An error is one sentence (a
+`FetchError`'s first line).
 
 ## Opening a project: its own server, for now
 

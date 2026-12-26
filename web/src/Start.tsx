@@ -118,6 +118,7 @@ function CardView({ c, onOpen, onForget }: { c: Card; onOpen: (path: string) => 
         <span className="start-card-facts">{c.problem ?? facts}</span>
         <span className="start-card-path" title={c.path}>{c.path}</span>
       </button>
+      {c.problem && <button type="button" className="btn btn-small" onClick={() => onForget(c.path)}>Remove from the list</button>}
     </li>
   );
 }
@@ -129,6 +130,7 @@ export default function Start() {
   const [note, setNote] = useState<string | null>(null);
   const [job, setJob] = useState<{ id: string; kind: "sample" | "new" | "build" } | null>(null);
   const [unbuilt, setUnbuilt] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const [folder, setFolder] = useState("");
   const [sampleTo, setSampleTo] = useState("");
   const [country, setCountry] = useState("");
@@ -159,11 +161,11 @@ export default function Start() {
     setShelf((s) => (s ? { ...s, recent: got.recent } : s));
   };
   const start = async (kind: "sample" | "new" | "build", path: string, body: unknown) => {
-    setError(null); setNote(null);
+    setError(null); setNote(null); setAsking(true);
     try {
       const got = await call<{ job: string }>(path, body);
       setJob({ id: got.job, kind });
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setError((e as Error).message); } finally { setAsking(false); }
   };
   const ended = (j: Job) => {
     const kind = job?.kind;
@@ -189,7 +191,7 @@ export default function Start() {
     } catch (e) { setLevel(i, { columns: null, problem: (e as Error).message }); }
   };
   const choose = (p: Panel) => { setPanel((cur) => (cur === p ? null : p)); setError(null); setNote(null); };
-  const busy = job !== null;
+  const busy = job !== null || asking;       // from the click on, so a double click asks for one job
   const home = shelf?.home ?? "";
   const sep = home.includes("\\") ? "\\" : "/";
 
@@ -305,7 +307,7 @@ export default function Start() {
       {(error || note || job) && (
         <div className="start-status">
           {error && <p className="error" role="alert">{error}</p>}
-          {unbuilt && !job && <button type="button" className="btn btn-primary" onClick={() => void start("build", "/api/start/build", { path: unbuilt })}>Build the frame</button>}
+          {unbuilt && !job && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void start("build", "/api/start/build", { path: unbuilt })}>Build the frame</button>}
           {note && <p className="note" role="status">{note}</p>}
           {job && <JobLine id={job.id} onEnd={ended} />}
         </div>

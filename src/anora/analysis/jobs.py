@@ -158,6 +158,13 @@ class Jobs:
                 j.update(state="cancelled", finished=time.time())
         return self.status(job_id)
 
+    def cancel_all(self) -> None:
+        """Jobs.cancel for every job of this queue not yet ended (when the server stops)."""
+        with self._lock:
+            ids = [i for i, j in self._jobs.items() if j["state"] in ("queued", "running")]
+        for i in ids:
+            self.cancel(i)
+
     def _running(self) -> bool:
         """A job of this queue is running now."""
         with self._lock:
