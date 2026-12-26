@@ -257,3 +257,22 @@ def test_server_endpoints(project, tmp_path):
         assert r.json()["kind"] == "bridged" and r.json()["layer"] and r.json()["columns"][0]["modelled"] is True
         assert c.get("/api/datasets/t/layer/pop?level=2").json()["D00"] > 0
         assert c.post("/api/datasets/t/import", headers=W).json()["layer"]
+
+
+def test_a_bridged_csv_is_read_in_the_reading_stated(built, tmp_path):
+    """A semicolon, decimal-comma table bridged: the reading stated is used, recorded, and replayed (review finding)."""
+    p, _ = built
+    v = values()
+    path = tmp_path / "t.csv"
+    path.write_text("code;pop;rate\n" + "".join(f"{k};{a};{b}\n".replace(".", ",") for k, (a, b) in v.items()),
+                    encoding="cp1252", newline="\n")
+    with pytest.raises(rc.IngestError, match="one column holding semicolons"):
+        cw.add_bridged(p, path, key="t", crosswalk="old", key_column="code", by="code", extensive=["pop"])
+    res = cw.add_bridged(p, path, key="t", crosswalk="old", key_column="code", by="code", extensive=["pop"],
+                         intensive=["rate"], delimiter=";", decimal=",")
+    assert not res.failed, res.checks
+    df = layer(p, "t")
+    assert df.loc["D02", "rate"] == pytest.approx(v["D02"][1])
+    assert rc.read_recipe(p, "t").dialect == rc.Dialect(delimiter=";", decimal=",")
+    rc.layer_path(p, "t").unlink()
+    assert not rc.replay(p, "t").failed and layer(p, "t").equals(df)

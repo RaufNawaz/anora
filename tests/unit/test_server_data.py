@@ -47,8 +47,12 @@ def test_upload_and_preview(setup):
     assert [f.name for f in p.uploads_dir.iterdir()] == [f"{sha}.csv"]         # only there, by its hash
     assert not (p.folder.parent / "evil").exists() and not (p.folder / "evil").exists()
     assert upload(c, name="pop.xlsx").status_code == 400
-    assert upload(c, name="latin.csv", body="code\nSão\n".encode("cp1252")).json()["detail"].startswith(
-        "latin.csv is not UTF-8")
+    # Not UTF-8: the preview names the reading it found (PLAN_1_0 0.2); an import that does not state it is refused.
+    latin = upload(c, name="latin.csv", body="code,pop\nSão,1\n".encode("cp1252")).json()
+    assert latin["dialect"]["encoding"] == "latin-1" and latin["rows"] == [["São", "1"]]
+    r = c.post("/api/datasets/latin/match", headers=W, json={"sha256": latin["sha256"], "filename": "latin.csv",
+                                                             "level": 2, "key_column": "code"})
+    assert r.status_code == 400 and r.json()["detail"].startswith("latin.csv is not UTF-8")
     assert upload(c, body=b"").status_code == 400
 
 

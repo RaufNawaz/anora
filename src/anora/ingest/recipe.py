@@ -49,9 +49,12 @@ from anora.author import author
 from anora.frame.checks import FAIL, PASS, _listed, _n, _row, any_failed, read_checks, write_checks
 from anora.ingest import match as m
 from anora.ingest.table import (
+    DEFAULT_DIALECT,
+    Dialect,
     IngestError,
     check_key,
     detect_format,
+    dialect_of,
     key_strings,
     numeric_column,
     read_table,
@@ -105,6 +108,8 @@ class Recipe:
     kind: str = "table"
     sheet: str = ""                     # an Excel sheet's name ("" for other formats)
     options: dict = field(default_factory=dict)     # the kind's own table ([points], [raster], [polygons])
+    # A CSV's encoding, separator and decimal mark (anora.ingest.table.Dialect); written only when not the default.
+    dialect: Dialect = DEFAULT_DIALECT
 
     @property
     def column_names(self) -> list[str]:
@@ -114,7 +119,8 @@ class Recipe:
     def to_toml(self) -> dict:
         """The recipe as the dict proj.toml_dumps writes; None values are left out of the file."""
         source = {"file": self.file, "sha256": self.sha256, "format": self.format, "rows": self.rows,
-                  "sheet": self.sheet or None, "kind": None if self.kind == "table" else self.kind}
+                  "sheet": self.sheet or None, "kind": None if self.kind == "table" else self.kind,
+                  **self.dialect.recipe_fields()}
         how = ({"match": {"level": self.level, "key_column": self.key_column, "by": self.by,
                           "parent_column": self.parent_column}} if self.kind == "table" else {self.kind: self.options})
         return {"source": source, **how,
@@ -215,7 +221,8 @@ def read_recipe(project: proj.Project, key: str) -> Recipe:
             raise ValueError(f"kind {kind!r} is not one of {', '.join(KINDS)}")
         common = {"key": key, "file": safe_filename(s["file"]), "sha256": str(s["sha256"]),
                   "format": str(s["format"]), "rows": int(s.get("rows", 0)), "sheet": str(s.get("sheet", "")),
-                  "kind": kind, "columns": [codebook_entry(str(c["name"]), c) for c in d.get("columns", [])]}
+                  "kind": kind, "columns": [codebook_entry(str(c["name"]), c) for c in d.get("columns", [])],
+                  "dialect": dialect_of(s.get("encoding"), s.get("delimiter"), s.get("decimal"))}
         if kind != "table":
             o = dict(d[kind])
             return Recipe(level=None, key_column=str(o.get("key_column", "")), by=str(o.get("by", "")),
@@ -327,7 +334,7 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
 
     values, bad = {}, []
     for c in r.column_names:
-        values[c], cells = numeric_column(df[c])
+        values[c], cells = numeric_column(df[c], r.dialect.decimal)
         bad += [f"{c!r} row {i} {t!r}" for i, t in cells]
     checks.append(_row("values", f"{_n(len(bad), 'cell')} not a number" + (f": {_listed(bad)}" if bad else "")
                        + (f"; left out, no number in them: {', '.join(left_out)}" if left_out else ""),
@@ -398,18 +405,36 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
     return ImportResult(recipe=r, rows=rows, checks=checks, layer=layer, left_out=left_out)
 
 
-def _has_number(series: pd.Series) -> bool:
+def _has_number(series: pd.Series, decimal: str = ".") -> bool:
     """True when at least one cell of the column reads as a number."""
-    v, _ = numeric_column(series)
+    v, _ = numeric_column(series, decimal)
     return bool(v.notna().any())
+
+
+def reading(project: proj.Project, key: str, path, fmt: str, encoding=None, delimiter=None, decimal=None) -> Dialect:
+    """The dialect to read a CSV in: the one asked for; when none is asked and the file is the one dataset `key`'s
+    recipe pins (a review, a re-add), the recipe's; otherwise the default. Any other format: the default, and
+    IngestError when a reading is asked for (it would be ignored)."""
+    if fmt != "csv":
+        if any(v not in (None, "") for v in (encoding, delimiter, decimal)):
+            raise IngestError(f"{Path(path).name} is {fmt}, not a CSV: an encoding, separator or decimal mark is read "
+                              f"only for a CSV")
+        return DEFAULT_DIALECT
+    if encoding is None and delimiter is None and decimal is None and recipe_path(project, key).is_file():
+        old = read_recipe(project, key)
+        if old.format == "csv" and old.sha256 == fetch.sha256_file(path):
+            return old.dialect
+    return dialect_of(encoding, delimiter, decimal)
 
 
 def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column: str, by: str,
                 parent_column: str = "", columns: list | None = None, filename: str | None = None,
-                sheet: str | None = None) -> ImportResult:
+                sheet: str | None = None, encoding: str | None = None, delimiter: str | None = None,
+                decimal: str | None = None) -> ImportResult:
     """Read `path`, pin it as dataset `key`, match it at `level` (replaying the saved verdicts) and
     write the recipe, matches, checks and, when nothing FAILs, the layer. `sheet`: an Excel sheet
-    (None: the first).
+    (None: the first). `encoding`, `delimiter`, `decimal`: a CSV's reading (`reading`; recorded in the
+    recipe when not the default).
 
     `columns`: names, or dicts {"name": ..., codebook fields}; None takes every column other than the
     key and parent columns that holds at least one number (the others are reported as left out).
@@ -422,7 +447,8 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
         raise IngestError(f"by must be 'code' or 'name', not {by!r}")
     name = safe_filename(filename or Path(path).name)
     fmt = detect_format(name)
-    df = read_table(path, fmt, name, sheet)
+    dialect = reading(project, key, path, fmt, encoding, delimiter, decimal)
+    df = read_table(path, fmt, name, sheet, dialect)
     have = [str(c) for c in df.columns]
     for what, col in (("key", key_column), ("parent", parent_column)):
         if col and col not in have:
@@ -434,7 +460,7 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
     left_out: list[str] = []
     if not given:
         rest = [c for c in have if c not in (key_column, parent_column)]
-        given = [{"name": c} for c in rest if _has_number(df[c])]
+        given = [{"name": c} for c in rest if _has_number(df[c], dialect.decimal)]
         left_out = [c for c in rest if c not in {g["name"] for g in given}]
     if not given:
         raise IngestError(f"{name}: no column other than the key holds a number; name the value columns with --columns")
@@ -447,7 +473,7 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
     src = register_source(project, key, path, name)
     r = Recipe(key=key, file=name, sha256=src.sha256, format=fmt, rows=len(df), level=int(level),
                key_column=key_column, by=by, parent_column=parent_column or "", columns=cols,
-               sheet=(sheet or sheet_names(path, name)[0]) if fmt == "xlsx" else "")
+               sheet=(sheet or sheet_names(path, name)[0]) if fmt == "xlsx" else "", dialect=dialect)
     write_recipe(project, r)
     saved = read_matches(project, key)
     res = _import(project, r, df, saved, strict=False, left_out=left_out)
@@ -482,7 +508,7 @@ def replay(project: proj.Project, key: str) -> ImportResult:
                   "lines": "lines"}[r.kind]
         return importlib.import_module(f"anora.ingest.{module}").replay(project, r)
     path = pinned(project, source_path(project, r), r.sha256, f"dataset {key}")
-    df = read_table(path, r.format, r.file, r.sheet or None)
+    df = read_table(path, r.format, r.file, r.sheet or None, r.dialect)
     return _import(project, r, df, read_matches(project, key), strict=True, left_out=[])
 
 
@@ -645,6 +671,60 @@ def unmap_parent(project: proj.Project, key: str, source_parent: str) -> list[di
             back.append(m.match_one(lu, k, source_parent, "name"))
     write_matches(project, key, list(saved.values()))
     return back
+
+
+# --------------------------------------------------------------------------- the codebook edited (PLAN_1_0 0.3)
+
+EDITABLE = (*CODEBOOK_FIELDS, *OPTIONAL_FIELDS)
+FLAGS = ("count", "population", "rate", "modelled")
+
+
+def edit_codebook(project: proj.Project, key: str, column: str, changes: dict) -> tuple[dict, bool]:
+    """Change the codebook fields `changes` of `column` in recipes/<key>.toml: (the entry, whether it changed).
+    None clears a field (text to "", rate, modelled and method left out). Nothing is written when nothing changes,
+    and an edit back restores the recipe's bytes. The recipe is the record: the data id of a logged test that read
+    the dataset names its bytes, so the test shows as run on data changed since (never rewritten). Refused
+    (IngestError, nothing written): an unknown column or field, a value of the wrong type, a direction Anora does not
+    read, a level the project does not have, modelled without a method, and the flags an importer sets (modelled and
+    method for every kind but a table; count for points)."""
+    from anora.analysis.context import _GOOD
+    r = read_recipe(project, key)
+    at = next((i for i, c in enumerate(r.columns) if c["name"] == column), None)
+    if at is None:
+        raise IngestError(f"no column {column!r} in dataset {key}; its columns are {', '.join(r.column_names)}")
+    given = dict(r.columns[at])
+    for k, v in changes.items():
+        if k not in EDITABLE:
+            raise IngestError(f"{k} is not a codebook field; the fields are {', '.join(EDITABLE)}")
+        set_by = (r.kind != "table" and k in ("modelled", "method")) or (r.kind == "points" and k == "count")
+        if set_by and v != given.get(k):
+            raise IngestError(f"column {column!r}: {k} is set by the {r.kind} import (its method says how it was "
+                              f"made); add the file again to change it")
+        if k in FLAGS and v is not None and not isinstance(v, bool):
+            raise IngestError(f"column {column!r}: {k} must be true or false, not {v!r}")
+        if k == "direction" and v and str(v).strip().lower() not in _GOOD:
+            raise IngestError(f"column {column!r}: direction must be higher is better, lower is better or empty, "
+                              f"not {v!r}")
+        if k == "native_level" and v is not None:
+            if isinstance(v, bool) or not isinstance(v, int):
+                raise IngestError(f"column {column!r}: native_level must be a level number, not {v!r}")
+            if v not in project.level_names:
+                raise IngestError(f"column {column!r}: no level {v} in this project; the levels are "
+                                  + ", ".join(f"{n} ({name})" for n, name in sorted(project.level_names.items())))
+        if (k in TEXT_FIELDS or k == "method") and v is not None and not isinstance(v, str):
+            raise IngestError(f"column {column!r}: {k} must be text, not {v!r}")
+        if v is None and k in OPTIONAL_FIELDS:
+            given.pop(k, None)
+        else:
+            given[k] = ("" if v is None else v.strip()) if k in TEXT_FIELDS or k == "method" else v
+    if given.get("modelled") is True and not str(given.get("method") or "").strip():
+        raise IngestError(f"column {column!r}: modelled = true must say how it was made: give the method")
+    entry = codebook_entry(column, given)
+    if entry == r.columns[at]:
+        return entry, False
+    r.columns[at] = entry
+    write_recipe(project, r)
+    return entry, True
 
 
 def describe(project: proj.Project, key: str) -> dict:

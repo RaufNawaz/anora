@@ -58,6 +58,32 @@
 }
 .drop-over { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
 
+/* The map's drop zone (DropZone.tsx): shown over the stage only while files are dragged over it; it never takes the
+   map's pointer events (the stage listens). */
+.map-drop {
+  position: absolute;
+  inset: 12px;
+  z-index: 4;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  border: 2px dashed var(--accent);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-align: center;
+  pointer-events: none;
+}
+.map-drop.is-over { display: flex; }
+.map-drop p { max-width: 46ch; margin: 0; padding: 14px 18px; background: var(--surface); box-shadow: var(--shadow); }
+.map-drop b { font-size: var(--fs-md); }
+.reading-choices { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.reading-choices label { font-size: var(--fs-sm); }
+.poly-role { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.poly-role select { max-width: 100%; }
+
 .datasets { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 .datasets > h3 { display: block; margin-bottom: 8px; }
 .dataset { padding: 11px 12px 12px; border: 1px solid var(--border); border-top: 0; background: var(--surface); }
@@ -309,3 +335,17 @@
 .removal .note { margin: 4px 0 0; }
 .discarded { margin-top: 14px; }
 .discarded li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+/* Dataset health and the codebook on a dataset's card (Health.tsx, Codebook.tsx; PLAN_1_0 0.3). */
+.health { margin: 0 0 8px; font-size: var(--fs-sm); color: var(--text-muted); }
+.health li { margin: 2px 0; }
+.health .is-stale { color: var(--warn); font-weight: 600; }
+.codebook { margin: 6px 0 8px; }
+.codebook summary { cursor: pointer; font-size: var(--fs-sm); }
+.codebook-column { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.codebook-column h5 { margin: 0 0 6px; font-size: var(--fs-sm); }
+.codebook-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 12px; }
+.codebook-fields .field { display: grid; gap: 2px; margin: 0; font-size: var(--fs-sm); }
+.codebook-fields input, .codebook-fields select, .codebook-fields textarea { width: 100%; min-width: 0; }
+.codebook-set { grid-column: 1 / -1; margin: 0; }
+.codebook-warning { margin: 8px 0 0; }
+.codebook-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }

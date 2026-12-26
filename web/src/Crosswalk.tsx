@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } 
 import { GitCompareArrows, Map as MapIcon, Upload } from "lucide-react";
 import { api, type AddResult, type Crosswalk, type CrosswalkKind, type Dataset, type LevelInfo, type Preview } from "./api";
 import { columnTitle } from "./Data";
+import type { FilePreview } from "./DropZone";
 import { capitalise, count, plural, sortChecks } from "./format";
 import type { FigureKey } from "./Maps";
 import type { Choropleth } from "./MapView";
@@ -374,6 +375,8 @@ function BridgeForm(props: {
   onSubmit: (key: string, body: Record<string, unknown>) => void;
 }) {
   const p = props.preview;
+  // A CSV is read in the reading the preview was read in (the server's proposal), named below and sent with the import.
+  const d = (p as FilePreview).dialect;
   const [key, setKey] = useState(p.key);
   const [keyColumn, setKeyColumn] = useState("");
   const [by, setBy] = useState<"code" | "name">(props.xw.name_column ? "name" : "code");
@@ -386,13 +389,14 @@ function BridgeForm(props: {
     e.preventDefault();
     if (missing.length) return;
     props.onSubmit(key.trim(), { kind: "bridged", sha256: p.sha256, filename: p.filename, crosswalk: props.xw.key,
-      key_column: keyColumn, by, extensive: ext, intensive: int, weights });
+      key_column: keyColumn, by, extensive: ext, intensive: int, weights,
+      ...(d ? { encoding: d.encoding, delimiter: d.delimiter, decimal: d.decimal } : {}) });
   }
   return (
     <form className="data-form" onSubmit={submit}>
       <p className="note">{p.filename}: {plural(p.n_rows, "row")}, keyed by the old units of {props.xw.key}. Its keys are
         matched to the old units (exact matches taken, every other key confirmed one by one), then each value is moved
-        onto the {props.xw.level_name} units by the shares of the pieces.</p>
+        onto the {props.xw.level_name} units by the shares of the pieces.{d && <> {d.found} The import reads it so.</>}</p>
       <div className="field">
         <label htmlFor="br-key">Name in this project</label>
         <input id="br-key" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off" />

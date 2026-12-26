@@ -118,3 +118,21 @@ def test_bad_arguments(project, tmp_path):
             ip.add_polygons(project, path, key="z", id_column="zid", **kw)
     with pytest.raises(IngestError, match="give the polygons"):
         ip.add_polygons(project, tmp_path / "v.csv", key="z", id_column="zid", extensive=["pop"])
+
+
+def test_a_values_table_is_read_in_the_reading_stated(project, tmp_path):
+    """--polygons with a semicolon, decimal-comma table: read as stated, recorded, replayed (review finding)."""
+    poly = strips(tmp_path / "zones.gpkg")
+    table = tmp_path / "values.csv"
+    table.write_text("zid;people\nA;100,5\nB;250\nC;60\n", encoding="utf-8", newline="\n")
+    with pytest.raises(IngestError, match="one column holding semicolons"):
+        ip.add_polygons(project, table, key="vals", id_column="zid", extensive=["people"], polygons=poly)
+    res = ip.add_polygons(project, table, key="vals", id_column="zid", extensive=["people"], polygons=poly,
+                          delimiter=";", decimal=",")
+    assert not res.failed, res.checks
+    assert layer(project, "vals").loc["XX", "people"] == pytest.approx(410.5, rel=1e-9)
+    assert rc.read_recipe(project, "vals").dialect.decimal == ","
+    rc.layer_path(project, "vals").unlink()
+    assert not rc.replay(project, "vals").failed
+    with pytest.raises(IngestError, match="not a CSV"):              # the polygons' own values: no reading to state
+        ip.add_polygons(project, poly, key="z", id_column="zid", extensive=["pop"], encoding="latin-1")

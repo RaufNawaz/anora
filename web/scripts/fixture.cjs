@@ -23,6 +23,8 @@
 //     level's names as the frame does not: each offer it makes ({ parent, unit, name, turns }: the parent value, the
 //     unit and name it maps to, the keys it turns exact), its fuzzy key, and an orphan ({ parent, key }) whose parent
 //     is in no unit of the frame.
+//   drops (optional): the files verify_data.cjs drops in the one drop zone ({ xlsx, xlsx_rows, raster, points,
+//     points_rows }, paths relative to the JSON); without it that step is skipped.
 //
 // As a program it prepares a copy for the scripts that expect the two made-up datasets already imported
 // (verify_explore.cjs, verify_review.cjs, verify_rounds.cjs), with the fixture's verdicts, and the fixture's extra ones:

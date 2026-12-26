@@ -161,6 +161,24 @@ licences for replication; bundling boundary files whose licence forbids redistri
   each mapping one verdict with `by` and its rows in `matches/<key>.parents.json`, replayed by `_import`), the
   `mapped` argument of `match.py`'s `match_one`, the `/api/datasets/{key}/parents` routes in
   `server/ingest_routes.py`, `web/src/ParentMap.tsx` in the match review; `web/scripts/verify_parent_map.cjs`.
+- The one drop zone (PLAN_1_0 0.2): `web/src/DropZone.tsx` (`FileDrop` in Data's Add data, `MapDrop` mounted in the
+  map's stage by App, the extensions read and the refusal of others); the data sheet sends each upload to its step:
+  a table to matching or, as points, `PointsFields`, a raster to `RasterStep`, polygons to `PolygonsStep` (or Boundary
+  years) in `web/src/AddSteps.tsx`, lines to `Lines.tsx`; all through `POST /api/datasets/{key}/add`
+  (`server/ingest_routes.py`). `verify_data.cjs` drops `web/scripts/fixtures/testland/`'s workbook, GeoTIFF and points
+  (`make_dropzone.py` writes the first two).
+- A CSV's reading (PLAN_1_0 0.2, separators and encodings): `Dialect`, `dialect_of`, `decode` and `sniff` in
+  `src/anora/ingest/table.py` (UTF-8, UTF-16 with its mark, Windows-1252, Latin-1; commas, semicolons, tabs; a decimal
+  point or comma, applied by `numeric_column(..., decimal)`); the recipe's `[source]` records `encoding`, `delimiter`
+  and `decimal` only when not the default (`Recipe.dialect`, `recipe.reading`), so older recipes are unchanged; the
+  preview's `dialect` (`server/ingest_routes.py`) and its "Read as" choices in `web/src/Data.tsx` (`ReadAgain` in
+  `DropZone.tsx` when the reading proposed does not fit); tables, points, bridged tables and `--polygons` values
+  tables take it, as `anora data add --encoding --delimiter --decimal` (refused for the other kinds).
+- The codebook edited in the app and dataset health (PLAN_1_0 0.3): `edit_codebook` in `src/anora/ingest/recipe.py`
+  writes one column's fields to `recipes/<key>.toml`, the record (a logged test that read the dataset is then stale by
+  its data id; the log is never rewritten); `src/anora/ingest/health.py` counts each dataset's keys, checks, modelled
+  columns and stale tests; `GET /api/datasets/health` and `PUT /api/datasets/{key}/codebook` in
+  `server/ingest_routes.py`; `web/src/Health.tsx` and `web/src/Codebook.tsx` on each card of Data's list.
 - The p rule for checks (decision 2): `withhold_p` in `src/anora/analysis/more.py` (with `RANK_P`, the checks whose p is
   a rank), applied once in `server/analysis_more.py`'s `refit` and in `paper/checks.py`'s table; `web/src/PRule.tsx`
   (the note, "Show anyway", `heldAt`) in each Part of `ResultExtras.tsx`; `web/scripts/verify_p_rule.cjs`. The Python
