@@ -1529,7 +1529,7 @@ export default function App() {
             ) : <span>{summary.worst === null ? (checksError ? "Checks unavailable" : "Checks: running") : summary.text}</span>}
           </button>
           <button type="button" className="palette-open" onClick={() => setPaletteOpen(true)}
-            aria-keyshortcuts={MAC ? "Meta+K" : "Control+K"} aria-label={`Go to a level, a place, a column or an action (${MAC ? "Cmd" : "Ctrl"}+K)`}
+            aria-keyshortcuts={MAC ? "Meta+K" : "Control+K"} aria-label={`Go to a level, a place, a column or an action: ${MAC ? "⌘K" : "Ctrl K"}`}
             title={`Go to anything (${MAC ? "⌘K" : "Ctrl+K"})`}>
             <Search size={15} aria-hidden="true" /><kbd>{MAC ? "⌘K" : "Ctrl K"}</kbd>
           </button>
