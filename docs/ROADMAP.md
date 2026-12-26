@@ -73,6 +73,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
+- The sample (`anora demo FOLDER`): `src/anora/sample/country.py` draws the made-up country (4 provinces, 48
+  districts, seed `SEED`) and its three datasets into the project's `made_up/`; `src/anora/sample/__init__.py` builds the
+  project from them through the local provider and imports the datasets under `anora.author.fixed("sample")`; the
+  generated study (A4b) is to go in `src/anora/sample/study.py`.
 - New statistics go only into these on-demand checks, never into the logged run (`stats/run.py`), so the log and
   its parity with Stata and R stay fixed.
 
