@@ -220,6 +220,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
   checker in `analysis/verify_log.py` (packages carry it); `format_version` 2 (`project.FORMAT_VERSION`, new projects
   `NEW_FORMAT` 1, raised by the driver and read from a merged log by `project._merged`); `tests/unit/test_log_merge.py`
   holds the 0.4 gate (two git branches of the sample merged).
+- The data bundle (PLAN_1_0 BUNDLE, decision 19): `src/anora/bundle.py` (`make`: the dataset files sources.tsv
+  records under build/sources/datasets/ in a zip with `anora-bundle.json`, written outside the repository; `add`: each
+  file checked against the receiving project's sources.tsv SHA-256, all or nothing; `_boundary`: the project's
+  boundary files, a file with their SHA-256, a GADM file and a dataset's own polygons never enter); `anora bundle`,
+  `anora bundle add`; `tests/unit/test_bundle.py`.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

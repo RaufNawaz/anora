@@ -145,8 +145,8 @@ is refused where a script is. A test it runs is `.test(..., via="ai:<provider>/<
 as `via`; each tool call it asks for is a line of analyses/ai.jsonl. It has no tool for `confirm`, `reject`, `hide` or
 `export`.
 
-Not in the API yet: re-running an exported log; plans, rounds, the review sheet, courses and merging logs (use
-`anora plan`, `anora round`, `anora review`, `anora course`, `anora log merge-driver`).
+Not in the API yet: re-running an exported log; plans, rounds, the review sheet, courses, merging logs and the data
+bundle (use `anora plan`, `anora round`, `anora review`, `anora course`, `anora log merge-driver`, `anora bundle`).
 
 The code workbench is `anora.workbench` (docs/SPEC_WORKBENCH.md; the app's Code view, `/api/code`):
 `set_language(path, "stata" | "r" | "python")`; `files.tree`, `read`, `write(path, rel, text, base_sha256=None)`,

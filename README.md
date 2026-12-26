@@ -37,6 +37,7 @@ To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teachi
 | `anora round open / request / answer / close / report` | referee rounds and the response table |
 | `anora review --git REF` | what co-authors added since a commit, and whether the log was rewritten |
 | `anora log verify [--anchor HASH]` | the analysis log's hash chain |
+| `anora bundle [OUT.zip]`, `anora bundle add ZIP` | the datasets in a zip carried to a co-author, each file checked against sources.tsv's SHA-256 on arrival; boundary files never enter |
 | `anora export FOLDER [--zip]` | the replication package (AEA/REStud README, data, code, results) |
 | `anora verify PACKAGE` | referee mode: check a package without its project, re-running every script |
 | `anora course new / task / grade` | teaching packs: tasks made from logged tests; students' packages checked (manifest, hash chain) and each answering test fitted again on the course data, no submitted code run |

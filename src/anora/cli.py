@@ -1127,6 +1127,12 @@ def cmd_log_merge_driver(args) -> int:
     return merge.driver(*args.files, say=say)
 
 
+def cmd_bundle(args) -> int:
+    """`anora bundle [OUT]` and `anora bundle add BUNDLE`: datasets carried to a co-author (anora.bundle)."""
+    from anora import bundle
+    return bundle.cli(_project(args), args.items, say)
+
+
 def cmd_paper(args) -> int:
     """`anora paper ...`: one paper output, to stdout or --out."""
     from anora import paper
@@ -1605,6 +1611,9 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("out_dir", help="the folder to write (new or empty)")
     x.add_argument("--zip", action="store_true", help="also write OUT_DIR.zip holding the folder")
     x.set_defaults(func=cmd_export)
+    bd = with_project(sub.add_parser("bundle", help="the datasets in a zip for a co-author, checked against sources.tsv"))
+    bd.add_argument("items", nargs="*", metavar="[add] ZIP", help="OUT.zip to write, or: add BUNDLE.zip to take in")
+    bd.set_defaults(func=cmd_bundle)
     lg = sub.add_parser("log", help="check or upgrade the analysis log's hash chain")
     lsub = lg.add_subparsers(dest="log_command", required=True, metavar="action")
     lv = with_project(lsub.add_parser("verify", help="recompute the hash chain; report the first broken line"))
