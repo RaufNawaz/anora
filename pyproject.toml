@@ -25,6 +25,9 @@ dev = ["pytest>=8", "ruff>=0.6", "statsmodels>=0.14", "pandas>=2.2"]
 [tool.hatch.version]
 path = "src/anora/__init__.py"
 
+[tool.hatch.build]
+artifacts = ["src/anora/_build.py"]   # gitignored; the release job writes it (A2)
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/anora"]
 

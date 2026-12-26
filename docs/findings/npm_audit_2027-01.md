@@ -7,7 +7,7 @@ in code the bundler leaves out, and the third is never called in the way the adv
 because each fix npm offers is a major version (deck.gl 10, or Monaco 0.53, which is older than the one used), and
 F9 does not take a deck.gl major without Rauf (it re-runs every map check). `npm audit` has no ignore list, so CI
 compares the audit with this record (`tools/ci/audit_compare.cjs`): red when the high or critical count rises above
-the line below, or a high or critical package is not named here.*
+the line below, or a high or critical package, or an advisory (GHSA id) against one, is not named here.*
 
 ```
 audit-baseline: critical=0 high=9 moderate=4

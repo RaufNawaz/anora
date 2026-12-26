@@ -5,9 +5,10 @@
 //   npm audit --prefix web --omit=dev --json | node tools/ci/audit_compare.cjs docs/findings/npm_audit_2027-01.md
 //
 // The record holds one line `audit-baseline: critical=N high=N moderate=N` and names each package it
-// triaged in backticks. Exit 1 when the critical or high count is above the baseline, or a critical or
-// high package is not named in the record; exit 0 otherwise (with a note when there are fewer findings
-// than recorded, so the record can be lowered); exit 2 when the audit or the record cannot be read.
+// triaged in backticks and each advisory (GHSA id) it triaged. Exit 1 when the critical or high count is
+// above the baseline, or a critical or high package, or an advisory against one, is not named in the
+// record; exit 0 otherwise (with a note when there are fewer findings than recorded, so the record can be
+// lowered); exit 2 when the audit or the record cannot be read.
 "use strict";
 const fs = require("fs");
 
@@ -50,8 +51,17 @@ for (const sev of ["critical", "high", "moderate"]) {
   if (n < was) notes.push(`${sev} ${n}: fewer than recorded (${was}); lower the record once the fix is merged`);
 }
 for (const [name, v] of Object.entries(audit.vulnerabilities || {})) {
-  if ((v.severity === "high" || v.severity === "critical") && !record.includes("`" + name + "`")) {
+  if (v.severity !== "high" && v.severity !== "critical") continue;
+  if (!record.includes("`" + name + "`")) {
     problems.push(`${name} (${v.severity}) is not in the record: triage it in ${recordPath}`);
+  }
+  // The triage is per advisory: a new one against a recorded package, at the same count, is still red.
+  for (const adv of v.via || []) {
+    if (typeof adv !== "object" || !adv) continue; // a string names the package it comes through
+    const id = (String(adv.url || "").match(/GHSA(-[0-9a-z]{4}){3}/i) || [])[0] || adv.url || adv.title;
+    if (!id || !record.includes(id)) {
+      problems.push(`${id || "an advisory with no id"} (${name}, ${adv.severity}) is not in the record: triage it in ${recordPath}`);
+    }
   }
 }
 for (const n of notes) console.log(`note: ${n}`);

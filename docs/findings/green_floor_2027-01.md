@@ -19,13 +19,19 @@ both machines; G3 the performance budgets.*
 | web | `npm run --prefix web typecheck` | clean | 2.9 s |
 | web | `npm run --prefix web check:classes` | "classes match mapclassify" | 0.3 s |
 | web | `npm run --prefix web build` | built | 5.7 s |
-| browser | `npm ci --prefix tools/browser` | Playwright 1.61.1, @axe-core/playwright 4.14.1 | 0.9 s |
+| browser | `npm ci --prefix tools/browser` | Playwright 1.61.1, @axe-core/playwright 4.14.1, h3-js 4.5.0 (`verify.cjs` requires it, and the job installs no `web/node_modules`) | 0.9 s |
 | browser | `npx --prefix tools/browser playwright install --with-deps chromium` | not possible here (download host blocked) | — |
 | browser | `uv run --locked python tools/ci/make_ci_project.py /tmp/ci/sample` | Testland: 1 / 3 / 36 units, 1,094 hexagons, 7 frame checks pass, 4 datasets matched 36 of 36 | 1.0 s |
 | browser | `anora open ... --no-browser`, then `curl` on `/api/project` | answered | under 4 s |
 | browser | `VERIFY_SOFTWARE_GL=1 node web/scripts/verify.cjs http://127.0.0.1:8771/ shots ci` | **280 ok, 13 FAIL** (below), exit 1 | 4 min 1 s |
 
 `.github/workflows/ci.yml` parses (PyYAML) and `actionlint` 1.7.7 reports nothing.
+
+The first `verify.cjs` run found `h3-js` through the checkout's `web/node_modules`, which the browser job does not
+have; there it stopped at `Cannot find module 'h3-js'` before any check. With h3-js in `tools/browser`, rerun as CI
+resolves modules (a copy holding only `web/scripts`, `tools/perf` and `tools/browser`, `NODE_PATH` set to
+`tools/browser/node_modules`, Playwright 1.61.1 pointed at the sandbox's Chromium 1243 because its own cannot be
+downloaded here): the same 280 ok and the same 13 failures.
 
 ## verify.cjs on the CI project: the 13 failures
 

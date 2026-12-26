@@ -6,9 +6,12 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 import sys
 import tomllib
 import types
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -59,3 +62,24 @@ def test_version_from_a_release_build(capsys, monkeypatch):
 def test_version_and_help_still_exit_0(argv, capsys):
     assert cli.main(argv) == 0
     capsys.readouterr()
+
+
+def test_the_release_build_file_goes_into_the_wheel():
+    """.gitignore keeps _build.py out of git, and hatchling leaves gitignored files out of a wheel unless
+    they are artifacts: without the entry every release would print "from a checkout"."""
+    build = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["hatch"]["build"]
+    assert "src/anora/_build.py" in build["artifacts"]
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not on PATH")
+def test_a_wheel_built_with_build_file_holds_it(tmp_path):
+    for name in ("pyproject.toml", ".gitignore"):
+        shutil.copy(REPO / name, tmp_path / name)
+    shutil.copytree(REPO / "src" / "anora", tmp_path / "src" / "anora",
+                    ignore=shutil.ignore_patterns("__pycache__", "_build.py"))
+    (tmp_path / "src" / "anora" / "_build.py").write_text('COMMIT = "0" * 40\nLOCK = "a" * 64\n', encoding="utf-8")
+    r = subprocess.run(["uv", "build", "--wheel", "--out-dir", str(tmp_path / "out"), str(tmp_path)],
+                       capture_output=True, text=True, check=False)
+    assert r.returncode == 0, r.stderr
+    (wheel,) = (tmp_path / "out").glob("anora-*.whl")
+    assert "anora/_build.py" in zipfile.ZipFile(wheel).namelist()
