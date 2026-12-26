@@ -349,3 +349,50 @@ def test_study_area_label_is_read_as_written_and_never_invented():
           "level0_names": {"AAA": "Åland", "Z01": "Åland"}}
     assert proj._study_area_fields(sa, "test")["study_area_label"] == label
     assert proj._study_area_fields({"level0_included": ["AAA"]}, "test")["study_area_label"] == ""
+
+
+def _snapshot(root: Path) -> dict:
+    return {f.relative_to(root).as_posix(): f.read_bytes() for f in sorted(root.rglob("*")) if f.is_file()}
+
+
+def test_a_newer_format_opens_read_only(tmp_path, capsys):
+    """PLAN_1_0 A15: a project whose format_version is above this build's opens read-only: it is read and served,
+    every write route and command refuses with one sentence naming the version needed, and no file changes; a value
+    that is not a whole number above 0 is still refused."""
+    import shutil
+
+    from fastapi.testclient import TestClient
+    from test_server_analysis import BASE, W, make
+
+    from anora import cli
+    from anora.server.app import create_app
+    root = tmp_path / "p"
+    shutil.copytree(make(tmp_path / "built"), root)
+    toml = root / proj.TOML_NAME
+    toml.write_text(toml.read_text(encoding="utf-8").replace("format_version = 1", "format_version = 2"),
+                    encoding="utf-8", newline="\n")
+    want = (f"This project was saved by a newer Anora (format 2); this Anora reads format {proj.FORMAT_VERSION}, "
+            "so it opens the project read-only. To change it, use an Anora that reads format 2.")
+    before = _snapshot(root)
+    p = proj.load(root)
+    assert p.read_only == want and p.format_version == 2
+    with pytest.raises(proj.ProjectError) as e:
+        p.save()
+    assert str(e.value) == want
+    client = TestClient(create_app(root), base_url=BASE)
+    r = client.get("/api/project")
+    assert r.status_code == 200 and r.json()["read_only"] == want
+    for path, body in (("/api/analyses", {"spec": {}}), ("/api/log/upgrade", {})):
+        r = client.post(path, json=body, headers=W)
+        assert r.status_code == 409 and r.json()["detail"] == want
+    assert cli.main(["log", "upgrade", "--project", str(root)]) == cli.EXIT_ERROR
+    assert capsys.readouterr().err.strip() == f"anora: error: {want}"
+    assert cli.main(["status", "--project", str(root)]) == 0              # reading is allowed
+    assert _snapshot(root) == before
+    for bad in ("0", "-1", "1.5", '"2"', "true"):
+        toml.write_text(toml.read_text(encoding="utf-8").replace("format_version = 2", f"format_version = {bad}"),
+                        encoding="utf-8", newline="\n")
+        with pytest.raises(proj.ProjectError, match="format_version"):
+            proj.load(root)
+        toml.write_text(toml.read_text(encoding="utf-8").replace(f"format_version = {bad}", "format_version = 2"),
+                        encoding="utf-8", newline="\n")

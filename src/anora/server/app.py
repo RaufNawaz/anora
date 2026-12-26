@@ -15,7 +15,9 @@ geometry response and saved nothing worth having):
                                      country_name (anora.toml's when serving a project; otherwise the
                                      level-0 row's name when there is exactly one row, else null),
                                      level0_rows (how many level-0 rows the frame has), and
-                                     study_area.json's contents when the frame folder has one
+                                     study_area.json's contents when the frame folder has one;
+                                     read_only: the sentence every write is refused with (409) when a
+                                     newer Anora saved the project, else null
     GET /api/levels/{level}/units    every unit at a level, attributes only
     GET /api/levels/{level}/geometry GeoJSON for the map: build/frame/display/level_<n>.geojson when it
                                      exists and is not older than units.parquet (written by
@@ -413,10 +415,11 @@ class WriteGuard:
     the module's docstring): 403 for a foreign Origin or no X-Anora: 1, 411 for a body without a
     length, 413 for one over `max_body` bytes."""
 
-    def __init__(self, app, max_body: int = MAX_BODY_BYTES):
-        """Wrap the ASGI app, refusing a body over max_body bytes."""
+    def __init__(self, app, max_body: int = MAX_BODY_BYTES, read_only: str | None = None):
+        """Wrap the ASGI app, refusing a body over max_body bytes, and every write with read_only when it is set."""
         self.app = app
         self.max_body = max_body
+        self.read_only = read_only          # a project saved by a newer Anora (PLAN_1_0 A15)
 
     def refusal(self, scope) -> tuple[int, str] | None:
         """(status, message) when the request is refused, else None."""
@@ -429,6 +432,8 @@ class WriteGuard:
         if h.get("x-anora") != "1":
             return 403, "refused: a change needs the header X-Anora: 1"
         length = h.get("content-length")
+        if self.read_only:
+            return 409, self.read_only
         if length is None:       # chunked bodies are refused (no size to check); no body at all is fine
             return (411, "refused: a body must state its Content-Length") if "transfer-encoding" in h else None
         if not length.isdigit():
@@ -839,7 +844,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     # response against 0.003 s to send them as they are (measured with curl, 30 November 2026).
     app.add_middleware(LogErrors)          # a failing route is written to the log file (anora.applog)
     app.add_middleware(CacheControl)
-    app.add_middleware(WriteGuard, max_body=max_body)
+    app.add_middleware(WriteGuard, max_body=max_body, read_only=proj.read_only if proj is not None else None)
     app.add_middleware(HostGuard)          # added last, so it runs first
 
     def need_level(level: int) -> None:
@@ -878,6 +883,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
             if np.isfinite(bounds).all() else None,
             "study_area": study_area,
             "boundaries": boundaries,
+            "read_only": proj.read_only if proj is not None else None,
         }
 
     @app.get("/api/project")

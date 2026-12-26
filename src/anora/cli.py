@@ -221,10 +221,13 @@ def _iso3(text: str) -> str:
 
 
 def _project(args) -> proj.Project:
-    """The --project folder, else the nearest one at or above the working directory."""
-    if args.project is not None:
-        return proj.load(Path(args.project))
-    return proj.find(Path.cwd())
+    """The --project folder, else the nearest one at or above the working directory; a project a newer Anora saved
+    is refused except by the commands that only read (PLAN_1_0 A15)."""
+    p = proj.load(Path(args.project)) if args.project is not None else proj.find(Path.cwd())
+    if p.read_only and getattr(args, "func", None) not in (cmd_status, cmd_open, cmd_log_verify, cmd_log_adjust,
+                                                            cmd_data_list, cmd_crosswalk_show):
+        raise proj.ProjectError(p.read_only)
+    return p
 
 
 # --------------------------------------------------------------------------- anora new
