@@ -711,9 +711,11 @@ Each goes to him as two or three options with a recommendation, as he has decide
 1. **Audience for 2027.** PLAN.md decision 2 stands until he rules. Call: one collaborator through the alpha, a
    lab and a course in the beta, strangers at 1.0. The alternative keeps 2027 to the two of them and moves P4–P6
    a year. Asked before P2, where outside-user polish starts.
+   **Rauf (26 December 2026): widen in stages: the collaborator through the alpha, a lab and a course in the beta, strangers at 1.0; outside-user polish starts in 0.2.**
 2. **p rule for on-demand checks at few df.** Call: withhold below 10 residual degrees of freedom of the fit the
    check rests on (n − k, or G − 1 when clustered), with "show anyway". The headline rule stays; a clustered test with
    G − 1 under 10 says so first under "Read with care".
+   **Rauf (26 December 2026): withhold below 10 residual df of the fit the check rests on, with "show anyway".**
 3. **Next-check thresholds.** Call: fewer than 30 clusters; variance above twice the mean; no logged re-run.
 4. **Initials in new ids.** Call: yes, asked once, before the first test is logged; logged ids never change.
    **Rauf (26 December 2026): initials, asked once; logged ids never change.**
@@ -745,6 +747,7 @@ Each goes to him as two or three options with a recommendation, as he has decide
     view; and, if decision 1 allows, the launcher serves each project under `/p/<id>/`, so an address copied from
     today's app no longer opens the same view. The last two go against its anti-goal "A link copied from today's
     app that no longer opens the same view".
+   **Rauf (26 December 2026): choose from three screenshots of one result (Modern, Sheet, survey sheet) before any identity work.**
 13. **Panels and the logged spec.** Call: 1.0 is cross-sectional, with the long-difference bridge documented;
     panels arrive after it as data layers, with two-way FE and event studies as on-demand checks. Whether the
     logged spec ever gains a period, a second FE or another model is his ruling against the rule that new
@@ -763,6 +766,7 @@ Each goes to him as two or three options with a recommendation, as he has decide
     keystroke per parent value, every row it turns exact listed before Enter, fuzzy names still one each. The
     alternative keeps PLAN_PHASE_2_3 decision 8 literally: the mapping is the stated reason on each row, each row
     its own Enter. Until he rules, PLAN_PHASE_2_3 decision 8 applies as written.
+   **Rauf (26 December 2026): one keystroke per parent value, every row it turns exact listed first; fuzzy names one each.**
 19. **How data travels to a co-author.** PLAN_PHASE_2_3 decision 7 keeps datasets out of git. Call: a
     hand-carried bundle checked against sources.tsv SHA-256s, before Move 7. Committing data whose licence allows
     would change PLAN_PHASE_2_3 decision 7.
