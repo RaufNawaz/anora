@@ -1,7 +1,7 @@
 {
   "name": "anora-web",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.1.0-dev",
   "type": "module",
   "description": "Anora's map: a built frame's levels and hexagons, served by src/anora/server.",
   "scripts": {

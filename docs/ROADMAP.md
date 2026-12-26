@@ -70,6 +70,14 @@ licences for replication; bundling boundary files whose licence forbids redistri
   and applies them as data- attributes and `--accent` on the root plus the user's CSS in `<style id="anora-user-css">`;
   `settings.css` turns the attributes into tokens; `Settings.tsx` is the rail's Settings section; the script in
   `web/index.html` applies the same before the first paint; `?safe` in the address applies neither.
+- `uv.lock`: every Python package's version, for macOS, Windows and Linux (`uv sync --locked` installs it; after a
+  change to `pyproject.toml`, `uv lock` and commit both; docs/SETUP.md step 2).
+- CI: `.github/workflows/ci.yml` (python, web and browser jobs; docs/PLAN_1_0.md "Quality gates");
+  `tools/ci/make_ci_project.py` builds the browser job's project offline; `tools/browser/` holds its Playwright.
+  `tools/ci/audit_compare.cjs` holds `npm audit` to the triage in docs/findings/npm_audit_2027-01.md (lower its
+  `audit-baseline` line when a finding is fixed).
+- The version: `__version__` in `src/anora/__init__.py` (the wheel takes it; `web/package.json` repeats it;
+  CHANGELOG.md heads with it); `src/anora/buildinfo.py` adds the commit and lock from the release job's `_build.py`.
 - `src/anora/analysis/more.py`: every on-demand check of a logged test (`*_of(ctx, e, ...)`); each is wired through
   `server/analysis_more.py` (route), `server/plan_routes.py` (outcome blinding), `api.py` (Project method), `cli.py`
   (`anora check`), `web/src/api.ts` and a Part in `web/src/ResultExtras.tsx`, and listed in `docs/API.md`.
@@ -111,3 +119,7 @@ merged from five parallel builds and checked by `tsc`, the build and the touched
 opened in a browser, and the full test suite has not been run since. Rauf postponed both until the laptop is on a
 charger. Not built: a variable kept from a file holding a formula-box line does not yet record the formula and its
 LaTeX in its codebook entry (spec 7 C); the inserted line would need to carry the formula, e.g. as a comment.
+On the CI project (`tools/ci/make_ci_project.py`, 26 December 2026), `verify.cjs` under SwiftShader gave 280 ok and
+13 FAIL (docs/findings/green_floor_2027-01.md): the hexagon hover (PLAN_1_0 F8), a phone tap that needs a crowded
+place (F5) and a page 358 px wide at 320 x 200. npm audit's 13 findings are recorded as unreachable
+(docs/findings/npm_audit_2027-01.md).

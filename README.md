@@ -3,7 +3,11 @@
 A local-first research workbench: bring up any country's boundaries, join datasets to them,
 analyse on a map, and export the code that reproduces every step.
 
-Status (2 December 2026): phases 1 to 9 of [docs/VISION.md](docs/VISION.md) are built. Boundaries
+Status (26 December 2026): pre-alpha, not released. Phases 1 to 9 of [docs/VISION.md](docs/VISION.md) are built,
+with the workbench (a Code view, a data browser, a formula box, an optional AI panel), a left rail and Settings
+added on 11 December. Not yet true: the last recorded full pass of the test suite predates 2 December; four views
+(Code, Browse, the formula box, the AI panel) are opened by no browser check; CI is written and has not run on
+GitHub. Built: boundaries
 for any country, checked and browsed on a map; datasets joined by code or name (tables, Excel,
 points, rasters, other polygons, lines, tables on old boundaries through a crosswalk); conjectures
 tested with Stata, R and Python code that reproduces each estimate to 1e-6; a tamper-evident

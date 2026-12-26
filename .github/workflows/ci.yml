@@ -1,0 +1,129 @@
+# The green floor's CI (docs/PLAN_1_0.md, F2; the commands under "Quality gates"). Linux only.
+# Four jobs: python (the lock, lint, the fast tests with the non-hexagon Pakistan goldens, the goldens
+# guard), web (typecheck, map classes, build), audit (npm audit against its record, F9) and browser
+# (verify.cjs on a synthetic project under SwiftShader). The full suite, the hexagon goldens, Stata and R
+# run on Rauf's machines (F6, G1).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: The lock matches pyproject.toml
+        run: uv lock --check
+      - name: Install from the lock
+        run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
+      - name: Lint
+        run: uv run --locked ruff check src tests
+      - name: Fast tests (includes the non-hexagon Pakistan goldens)
+        run: uv run --locked pytest -q -m "not slow and not stata and not rlang and not network"
+      - name: Goldens guard
+        run: uv run --locked pytest -q tests/unit/test_guard.py
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --prefix web
+      - run: npm run --prefix web typecheck
+      - run: npm run --prefix web check:classes
+      - run: npm run --prefix web build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 3
+
+  audit:
+    # npm audit has no ignore list: the findings judged unreachable are recorded, and this is red only when
+    # the audit says more than the record (F9). The plan's weekly run needs a schedule; until then, every run.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: npm audit against docs/findings/npm_audit_2027-01.md
+        run: |
+          npm audit --prefix web --omit=dev --json > "$RUNNER_TEMP/audit.json" || true
+          node tools/ci/audit_compare.cjs docs/findings/npm_audit_2027-01.md < "$RUNNER_TEMP/audit.json"
+
+  browser:
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      PORT: "8750"
+      PROJECT: /tmp/ci/sample
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/browser/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Install from the lock
+        run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
+      - name: Playwright and Chromium
+        run: |
+          npm ci --prefix tools/browser
+          npx --prefix tools/browser playwright install --with-deps chromium
+      - name: The CI project (until A4's anora demo)
+        run: uv run --locked python tools/ci/make_ci_project.py "$PROJECT"
+      - name: Start Anora
+        run: |
+          nohup uv run --locked anora open --project "$PROJECT" --port "$PORT" --no-browser > /tmp/ci/server.log 2>&1 &
+          for i in $(seq 1 120); do
+            curl -sf --noproxy 127.0.0.1 "http://127.0.0.1:$PORT/api/project" > /dev/null && exit 0
+            sleep 0.5
+          done
+          cat /tmp/ci/server.log
+          exit 1
+      - name: verify.cjs under SwiftShader
+        env:
+          NODE_PATH: tools/browser/node_modules
+          VERIFY_SOFTWARE_GL: "1"
+        run: node web/scripts/verify.cjs "http://127.0.0.1:$PORT/" shots/chromium ci-chromium
+      - name: Keep the screenshots and the server log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-shots
+          path: |
+            shots
+            /tmp/ci/server.log
+          retention-days: 7

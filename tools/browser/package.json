@@ -1,0 +1,10 @@
+{
+  "name": "anora-browser-checks",
+  "private": true,
+  "description": "Playwright, axe and h3-js for web/scripts/verify*.cjs in CI (NODE_PATH=tools/browser/node_modules; CI installs no web/node_modules). Playwright matches tools/goldens/package.json; h3-js matches web/package-lock.json.",
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "h3-js": "4.5.0",
+    "playwright": "1.61.1"
+  }
+}
