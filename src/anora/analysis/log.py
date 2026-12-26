@@ -161,6 +161,18 @@ def _append_lines(project_dir, objs: list[dict]) -> Path:
     return path
 
 
+def begin(project_dir, **header) -> Path:
+    """Start a log whose header carries extra fields (`anora demo`'s "note": generated, no person did these
+    steps). ValueError when the project already has a log. Returns the log's path."""
+    path = Path(project_dir) / LOG
+    with _WRITE:
+        if _raw(path):
+            raise ValueError(f"{path} already holds a log")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_sealed([_header(project_dir, **header)], ZERO), encoding="utf-8", newline="\n")
+    return path
+
+
 def upgrade(project_dir) -> dict:
     """Convert a v1 log to v2 in place, after copying it to analyses/log.v1.jsonl (or log.v1-2.jsonl,
     ... when that exists). Each entry becomes a test line with its id unchanged, a hidden one also a

@@ -1,6 +1,7 @@
-"""The sample (anora.sample, `anora demo FOLDER`; docs/PLAN_1_0.md A4a): a made-up country of 4 provinces and 48
-districts built offline through the local provider, and its three datasets. No log line is written: the study
-(plan, tests, table) is A4b and waits for decision 21."""
+"""The sample (anora.sample, `anora demo FOLDER`; docs/PLAN_1_0.md A4): a made-up country of 4 provinces and 48
+districts built offline through the local provider, its three datasets (A4a), and its generated study (A4b, by
+Rauf's decision 21 of 26 December 2026): a sealed plan, six tests (one hidden, one without a p), Table 1 and a
+package, every log line by "sample" under a header saying no person did these steps; the match verdicts undecided."""
 from __future__ import annotations
 
 import csv
@@ -15,6 +16,7 @@ import pandas as pd
 import pytest
 
 from anora import cli, sample
+from anora.analysis.log import read_log
 from anora.author import author, fixed
 from anora.ingest import recipe as rc
 
@@ -84,6 +86,8 @@ def test_the_xlsx_matches_exactly_and_every_column_says_made_up(built):
     assert xlsx.format == "xlsx"
     rows = rc.read_matches(p, sample.TABLE_KEY).values()
     assert len(rows) == 48 and all(r["how"] == "exact_name" for r in rows)
+    rows = rc.read_matches(p, sample.PROVINCE_KEY).values()          # its provinces sheet: 4 rows, exact
+    assert len(rows) == 4 and all(r["how"] == "exact_name" for r in rows)
     assert rc.layer_path(p, sample.TABLE_KEY).is_file()
     for key in rc.list_keys(p):
         for c in rc.read_recipe(p, key).columns:
@@ -106,14 +110,12 @@ def test_the_csv_ships_its_two_inexact_keys_undecided(built):
     assert not rc.layer_path(p, sample.CSV_KEY).is_file()       # nothing is used until a person decides
 
 
-def test_every_decided_match_is_by_sample_and_no_log_line_is_written(built):
+def test_every_decided_match_is_by_sample(built):
     folder, _, _ = built
     p = sample.project(folder)
-    for key in (sample.TABLE_KEY, sample.CSV_KEY):
+    for key in (sample.TABLE_KEY, sample.PROVINCE_KEY, sample.CSV_KEY):
         for r in rc.read_matches(p, key).values():
             assert r["by"] in ("sample", "") and (r["by"] == "sample") == bool(r["decided"])
-    assert not (folder / "analyses" / "log.jsonl").exists()
-    assert not (folder / "analyses" / "plan.toml").exists()
 
 
 def test_the_clinics_are_points_counted_into_the_districts(built):
@@ -129,15 +131,17 @@ def test_the_clinics_are_points_counted_into_the_districts(built):
 
 def test_two_builds_write_the_same_frame_and_data(built):
     one, two, _ = built
-    stamped = {"anora.toml", "sources.tsv"} | {f"matches/{k}.tsv" for k in (sample.TABLE_KEY, sample.CSV_KEY)}
+    stamped = {"anora.toml", "sources.tsv", "analyses/log.jsonl"} | {
+        f"matches/{k}.tsv" for k in (sample.TABLE_KEY, sample.PROVINCE_KEY, sample.CSV_KEY)}
     files = sorted(f.relative_to(one).as_posix() for f in one.rglob("*") if f.is_file())
     assert files == sorted(f.relative_to(two).as_posix() for f in two.rglob("*") if f.is_file())
     for rel in files:
-        if rel.startswith("build/graph") or rel in stamped:
+        # The package and the runs carry the log's hashes, the build's time and the machine's Python.
+        if rel.startswith(("build/graph", "package/", "analyses/runs/")) or rel in stamped:
             continue
         assert (one / rel).read_bytes() == (two / rel).read_bytes(), rel
     # the time-stamped files differ only in their stamps (the time `anora demo` ran)
-    for key in (sample.TABLE_KEY, sample.CSV_KEY):
+    for key in (sample.TABLE_KEY, sample.PROVINCE_KEY, sample.CSV_KEY):
         a, b = (rc.read_matches(sample.project(f), key) for f in (one, two))
         assert {k: {**v, "decided": ""} for k, v in a.items()} == {k: {**v, "decided": ""} for k, v in b.items()}
 
@@ -192,7 +196,7 @@ def test_every_source_row_says_it_was_generated_and_carries_cc0(built):
     folder, _, _ = built
     rows = proj.read_sources(sample.project(folder))
     assert {r.key for r in rows if r.key.startswith(proj.DATASET_SOURCE_PREFIX)} == {
-        f"dataset:{k}" for k in (sample.TABLE_KEY, sample.CSV_KEY, sample.POINTS_KEY)}
+        f"dataset:{k}" for k in (sample.TABLE_KEY, sample.PROVINCE_KEY, sample.CSV_KEY, sample.POINTS_KEY)}
     for r in rows:
         assert "supplied by the user" not in r.note, r.key
         assert r.licence == "CC0-1.0" and r.publisher == sample.PUBLISHER, r.key
@@ -219,3 +223,128 @@ def test_the_folder_is_expanded_and_a_failed_build_leaves_nothing(tmp_path, monk
     with pytest.raises(RuntimeError):
         sample.build("empty", say=lambda m: None)
     assert seen[-1] == tmp_path / "empty" and list((tmp_path / "empty").iterdir()) == []
+
+
+# ---- the study (A4b, A4c) ----------------------------------------------------------------------------
+
+def _lines(folder: Path) -> list[dict]:
+    import json
+    return [json.loads(s) for s in (folder / "analyses" / "log.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def test_the_log_says_it_is_generated_and_every_line_is_by_sample(built):
+    from anora.analysis.verify_log import verify
+    folder, _, _ = built
+    lines = _lines(folder)
+    assert lines[0]["format"] == "anora-log" and lines[0]["note"] == sample.NOTE
+    assert sample.NOTE == "generated by anora demo; no person did these steps"
+    assert all(o["by"] == "sample" for o in lines)
+    assert [o["id"] for o in lines if o.get("type") == "test"] == [f"sample-{n}" for n in range(1, 7)]
+    assert verify(folder / "analyses" / "log.jsonl")[0]
+
+
+def test_the_plan_is_sealed_before_the_tests_and_each_test_is_labelled(built):
+    from anora.analysis import prereg
+    folder, _, _ = built
+    lines = _lines(folder)
+    seal = next(i for i, o in enumerate(lines) if o.get("event") == "plan-sealed")
+    assert seal < min(i for i, o in enumerate(lines) if o.get("type") == "test")
+    st = prereg.state(folder)
+    assert st["sealed"] and not st["modified"]
+    labs = prereg.labels(folder)
+    status = {e["id"]: prereg.label_of(labs, e)["status"] for e in read_log(folder)}
+    assert status == {"sample-1": "planned", "sample-2": "planned", "sample-3": "planned",
+                      "sample-4": "exploratory", "sample-5": "exploratory", "sample-6": "deviation"}
+
+
+def test_six_tests_one_hidden_one_without_a_p(built):
+    from anora.stats.run import head_p
+    folder, _, _ = built
+    log = read_log(folder)
+    assert len(log) == 6 and not any(e.get("error") for e in log)
+    assert [e["id"] for e in log if e.get("cleared")] == ["sample-5"]
+    no_p = [e["id"] for e in log if all(head_p(t) is None for t in e["terms"] if t["role"] == "x")]
+    assert no_p == ["sample-4"]
+    four = log[3]
+    assert four["unit"] == "province" and four["n"] == 4 and four["few"]
+
+
+def test_the_planted_lesson_holds(built):
+    """Few clusters: with province fixed effects 43 residual df, so the headline prints p, but 4 clusters, so
+    the clustered p rests on t(3), the wild cluster bootstrap enumerates 16 sign patterns; the residuals cluster in
+    space (Moran's I near p 0.03)."""
+    from anora.stats.run import head_p
+    folder, _, _ = built
+    log = {e["id"]: e for e in read_log(folder)}
+    for i in ("sample-1", "sample-2", "sample-3"):                 # the three planned tests print p
+        x = next(t for t in log[i]["terms"] if t["role"] == "x")
+        assert head_p(x) is not None and x["sign"] == "+" and x["b"] > 0, i
+    two = log["sample-2"]
+    assert two["df"] == 43 and two["G"] == 4 and two["dfP"] == 3 and not two["few"]
+    assert 0.01 < two["moran"]["p"] < 0.06
+    assert log["sample-3"]["model"] == "poisson"
+
+
+def test_the_wild_cluster_bootstrap_has_16_sign_patterns(built, tmp_path):
+    import anora
+    folder, _, _ = built
+    copy = tmp_path / "copy"
+    shutil.copytree(folder, copy)
+    w = anora.open(copy).wildboot("sample-2")
+    assert w["B"] == 16 and w["G"] == 4 and w["enumerated"]
+    assert w["p"] >= 0.125
+
+
+def test_table_1_holds_the_three_district_columns(built):
+    folder, _, _ = built
+    md = (folder / "paper" / "table_1.md").read_text(encoding="utf-8")
+    tex = (folder / "paper" / "table_1.tex").read_text(encoding="utf-8")
+    for i in ("sample-1", "sample-2", "sample-6"):
+        assert i in md and i in tex
+    assert "sample-3" not in md and "\\toprule" in tex
+
+
+def test_python_reran_the_planned_tests_and_the_missing_languages_read_not_run_here(built):
+    import json
+
+    from anora.analysis.jobs import program
+    folder, _, _ = built
+    for i in ("sample-1", "sample-2", "sample-3"):
+        r = json.loads((folder / "analyses" / "runs" / f"{i}_python.json").read_text(encoding="utf-8"))
+        assert r["ok"] and r["worst"] < 1e-6, i
+    readme = (folder / "README.md").read_text(encoding="utf-8")
+    assert sample.NOTE in readme and "Python agrees to 1e-6" in readme
+    for lang, name in (("stata", "Stata"), ("r", "R")):
+        assert (f"{name} not run here" in readme) == (program(lang) is None)
+        assert not (folder / "analyses" / "runs" / f"sample-1_{lang}.json").exists()
+
+
+def test_the_package_verifies_with_python(built):
+    from anora.export.verify import verify
+    folder, _, _ = built
+    res = verify(folder / "package", langs=("python",))
+    rows = {r["check"]: r["result"] for r in res["rows"]}
+    assert res["ok"], res["rows"]
+    assert rows["files"] == "PASS" and rows["chain"] == "PASS" and rows["plan"] == "PASS"
+    runs = {r["check"]: r["result"] for r in res["rows"] if r["check"].startswith("run python")}
+    # every test that ran has its script, and each agrees with the log (sample-4 has no p, but has estimates)
+    assert runs == {f"run python #sample-{n}": "PASS" for n in range(1, 7)}
+
+
+def test_the_build_graph_knows_the_frame_and_datasets_were_built(built):
+    from anora import graph
+    folder, _, _ = built
+    rows = {r["name"]: r for r in graph.plan(sample.project(folder))}
+    assert not rows["frame"]["stale"], rows["frame"]["why"]
+    for key in (sample.TABLE_KEY, sample.PROVINCE_KEY, sample.POINTS_KEY):
+        assert not rows[f"dataset:{key}"]["stale"], rows[f"dataset:{key}"]["why"]
+    # the survey's layer waits for a person to decide its two keys, so it was never built, and says so
+    assert rows[f"dataset:{sample.CSV_KEY}"]["stale"]
+
+
+def test_a_log_is_begun_only_once(tmp_path):
+    from anora.analysis import log as lg
+    lg.begin(tmp_path, note=sample.NOTE)
+    with pytest.raises(ValueError, match="already holds a log"):
+        lg.begin(tmp_path, note="again")
+    assert [o["note"] for o in _lines(tmp_path)] == [sample.NOTE]
