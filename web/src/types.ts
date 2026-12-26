@@ -12,6 +12,9 @@ export interface HoverInfo {
   detail?: string;
 }
 
-export type BasemapStatus = "loading" | "loaded" | "unavailable";
+/** "fallback": OpenFreeMap was chosen but could not be fetched, so the bundled basemap is shown;
+ * "unavailable": the plain map stands in for a basemap that could not be read. MapView says both in
+ * the map's footer, never in a pill. */
+export type BasemapStatus = "loading" | "loaded" | "unavailable" | "fallback";
 
 export type BBox = [number, number, number, number];

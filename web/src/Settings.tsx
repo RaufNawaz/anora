@@ -29,6 +29,7 @@ const MONACO = /^--(vscode|monaco)-/;
 
 const LABEL: Record<ChoiceKey, string> = {
   theme: "Theme", text: "Text size", density: "Density", corners: "Corners", font: "Font", motion: "Motion", panels: "Panels", rail: "Rail",
+  basemapSource: "Drawn from",
 };
 
 /** A name to write CSS against: a token with its present value, or a documented class with its words. */
@@ -180,6 +181,15 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
         <p className="note">Kept on this computer, not in this browser: user.json in Anora's settings folder, outside every project.</p>
         {user === undefined ? <Skeleton rows={1} /> : user === null ? <p className="note">This server does not keep initials.</p>
           : <InitialsField key={user.initials ?? ""} user={user} onDone={setUser} announce={props.announce} />}
+      </section>
+
+      <section className="settings-group" aria-labelledby="settings-basemap">
+        <h3 id="settings-basemap">Basemap</h3>
+        <Choice k="basemapSource" s={s} />
+        <p className="note">Natural Earth's land, lakes and ice come with Anora, so drawing them asks no other computer.
+          OpenFreeMap adds place names and finer coasts from tiles.openfreemap.org: tile requests show the area on screen
+          to the tile host. If it cannot be reached, the map keeps the basemap inside Anora and says so under the map. None
+          draws a faint graticule and the coast, with "Basemap: none" under the map.</p>
       </section>
 
       <section className="settings-group" aria-labelledby="settings-css-title">

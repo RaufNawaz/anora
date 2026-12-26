@@ -21,12 +21,20 @@
 // light, an SVG and a PDF too (the key, the projection and the source line in them). No console
 // error, no sideways scroll. Exits 1 on any failure.
 const launch = require("./launch.cjs");
+//
+// With "offline" as a fourth argument it checks the basemap instead (PLAN_1_0 0.3 BASEMAP, decision
+// 11), on any project (it imports nothing), in light and dark, with every host but 127.0.0.1 refused:
+// the default map is the bundled Natural Earth, credited in the footer (the attribution strip), and
+// asks no other host; "None" in Settings draws the plain map (a faint graticule, the coast in heavier
+// ink, "Basemap: none" in the footer); OpenFreeMap chosen but unreachable keeps the bundled basemap
+// and says so in the footer; once its host answers (a stand-in style), choosing it again fetches it;
+// with the bundled files missing the map is the plain one, "Basemap: none". Never a basemap pill.
 const fs = require("fs");
 const path = require("path");
 
-const [url, outDir, label = "maps"] = process.argv.slice(2);
+const [url, outDir, label = "maps", mode = ""] = process.argv.slice(2);
 if (!url || !outDir) {
-  console.error("usage: node verify_maps.cjs <server url> <screenshot folder> [label]");
+  console.error("usage: node verify_maps.cjs <server url> <screenshot folder> [label] [offline]");
   process.exit(2);
 }
 fs.mkdirSync(outDir, { recursive: true });
@@ -478,10 +486,138 @@ async function studyView(page) {
   }, LEVEL);
 }
 
+// --- offline: the basemap (PLAN_1_0 0.3 BASEMAP) ---------------------------------------------------
+
+/** A stand-in for OpenFreeMap's style, served in place of its host once it "answers". */
+const STAND_IN_STYLE = {
+  version: 8,
+  sources: { openmaptiles: { type: "geojson", attribution: "OpenFreeMap © OpenMapTiles Data from OpenStreetMap",
+    data: { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[[-180, -80], [180, -80], [180, 80], [-180, 80], [-180, -80]]] } } } },
+  layers: [{ id: "background", type: "background", paint: { "background-color": "#ffffff" } },
+    { id: "water", type: "fill", source: "openmaptiles", paint: { "fill-color": "#0000ff" } }],
+};
+
+async function offlineOne(browser, theme) {
+  const ctx = `offline-${theme}`;
+  console.log(`\n${ctx}`);
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: theme, deviceScaleFactor: 1 });
+  const elsewhere = [];
+  const errors = [];
+  let hostAnswers = false;
+  let missingFiles = false;
+  context.on("request", (r) => {
+    const u = new URL(r.url());
+    if (/^(https?|wss?):$/.test(u.protocol) && u.hostname !== "127.0.0.1") elsewhere.push(r.url());
+  });
+  // No network: every host but 127.0.0.1 is refused; OpenFreeMap's answers with a stand-in only once allowed.
+  await context.route((u) => u.hostname !== "127.0.0.1" && /^https?:$/.test(u.protocol), (route) => (
+    hostAnswers && new URL(route.request().url()).hostname === BASEMAP_HOST ? route.fulfill({ json: STAND_IN_STYLE }) : route.abort("internetdisconnected")));
+  await context.route((u) => u.hostname === "127.0.0.1" && u.pathname.includes("/basemap/"), (route) => (
+    missingFiles ? route.fulfill({ status: 404, body: "not here" }) : route.continue()));
+  const page = await context.newPage();
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const t = m.text();
+    if (/internetdisconnected|ERR_INTERNET_DISCONNECTED|Failed to fetch|404/.test(t) || t.includes(BASEMAP_HOST)) return;
+    errors.push(t);
+  });
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  const read = () => page.evaluate(() => {
+    const st = window.__anoraMapDebug?.state();
+    return {
+      status: document.documentElement.dataset.basemap ?? null,
+      kind: st?.basemap?.kind ?? null,
+      footer: document.querySelector(".maplibregl-ctrl-attrib-inner")?.textContent ?? null,
+      pills: [...document.querySelectorAll(".pill")].map((e) => e.textContent).filter((t) => /basemap|openfreemap/i.test(t)),
+      plain: st?.plainPaint ?? null,
+      line: getComputedStyle(document.documentElement).getPropertyValue("--map-line").trim(),
+    };
+  });
+  /** Waits until the basemap is `kind` with status `status`, then checks the footer and that no pill speaks of it. */
+  const expect = async (when, kind, status, footer) => {
+    const got = await page.waitForFunction(([k, s]) => {
+      const st = window.__anoraMapDebug?.state();
+      return st?.basemap?.kind === k && document.documentElement.dataset.basemap === s;
+    }, [kind, status], { timeout: 20000 }).then(() => true, () => false);
+    await page.waitForTimeout(300);
+    const r = await read();
+    if (!got) fail(ctx, `${when}: the basemap is ${r.kind}, ${r.status}; want ${kind}, ${status}`);
+    else ok(`${when}: the basemap is ${kind}, ${status}`);
+    if (!(r.footer ?? "").includes(footer)) fail(ctx, `${when}: the footer should read "${footer}"; it reads ${JSON.stringify(r.footer)}`);
+    else ok(`${when}: the footer reads ${JSON.stringify(r.footer)}`);
+    if (r.pills.length) fail(ctx, `${when}: a basemap pill: ${JSON.stringify(r.pills)}`);
+    else ok(`${when}: no basemap pill`);
+    return r;
+  };
+  const choose = async (words) => {
+    if (!(await page.getByRole("radio", { name: words }).count())) await page.locator(".rail button, .rail a", { hasText: "Settings" }).first().click();
+    await page.getByRole("radio", { name: words }).check();
+  };
+  /** The plain map: a faint graticule and the coast in heavier ink, both in --map-line; with the
+   * bundled files missing, no coast drawn and none credited. */
+  const plainDesigned = (when, r) => {
+    const g = r.plain?.["anora-graticule"], c = r.plain?.["anora-coast"];
+    if (!g || (!missingFiles && !c)) return fail(ctx, `${when}: the plain map lacks its graticule or coast: ${JSON.stringify(r.plain)}`);
+    if (missingFiles && (c || /Natural Earth/.test(r.footer ?? ""))) return fail(ctx, `${when}: a coast drawn or credited from files that could not be read`);
+    if (g.color !== r.line || g.opacity > 0.25 || (c && (c.color !== r.line || !(c.width > g.width) || !(c.opacity > g.opacity)))) {
+      return fail(ctx, `${when}: the graticule should be faint and the coast heavier, both in --map-line (${r.line}): ${JSON.stringify(r.plain)}`);
+    }
+    ok(`${when}: a faint graticule (${g.width} px at ${g.opacity})${c ? ` and the coast in heavier ink (${c.width} px at ${c.opacity})` : ", no coast to draw"}`);
+  };
+
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await idle(page, ctx);
+    await expect("on load", "bundled", "loaded", "Natural Earth");
+    if (elsewhere.length) fail(ctx, `on load the page asked other hosts: ${JSON.stringify(elsewhere.slice(0, 5))}`);
+    else ok("on load the page asked no host but 127.0.0.1");
+    await shot(page, ctx, "bundled");
+
+    await choose(/^None/);
+    plainDesigned("None chosen", await expect("None chosen", "plain", "loaded", "Basemap: none"));
+    await shot(page, ctx, "plain");
+    if (elsewhere.length) fail(ctx, `before OpenFreeMap was chosen the page asked other hosts: ${JSON.stringify(elsewhere.slice(0, 5))}`);
+    else ok("before OpenFreeMap was chosen the page asked no host but 127.0.0.1");
+
+    await choose(/^OpenFreeMap/);
+    await expect("OpenFreeMap chosen, its host refused", "bundled", "fallback", "OpenFreeMap could not be reached");
+    const other = elsewhere.filter((u) => new URL(u).hostname !== BASEMAP_HOST);
+    if (other.length) fail(ctx, `hosts other than the chosen ${BASEMAP_HOST}: ${JSON.stringify(other.slice(0, 5))}`);
+    else ok(`OpenFreeMap chosen: only ${BASEMAP_HOST} was asked`);
+
+    // Its host answers now: choosing it again must ask again (not keep the failure).
+    hostAnswers = true;
+    await choose(/^Natural Earth/);
+    await expect("Natural Earth chosen again", "bundled", "loaded", "Natural Earth");
+    const before = elsewhere.length;
+    await choose(/^OpenFreeMap/);
+    await expect("OpenFreeMap chosen again, its host answering", "style", "loaded", "OpenFreeMap");
+    if (elsewhere.length === before) fail(ctx, "choosing OpenFreeMap again did not ask its host again");
+    else ok(`choosing OpenFreeMap again asked its host again (${elsewhere.length - before} request(s))`);
+
+    // The bundled files missing: the plain map, not a pill.
+    hostAnswers = false;
+    missingFiles = true;
+    await choose(/^Natural Earth/);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await idle(page, ctx);
+    plainDesigned("the bundled files missing", await expect("the bundled files missing", "plain", "unavailable", "Basemap: none"));
+  } finally {
+    if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);
+    else ok("no console errors");
+    await context.close();
+  }
+}
+
 (async () => {
   const browser = await launch({ gpu: true });
   try {
-    contexts: for (const size of SIZES) {
+    if (mode === "offline") {
+      for (const theme of THEMES) {
+        await within(offlineOne(browser, theme), CONTEXT_LIMIT_MS, () => `offline-${theme}, last step: ${lastStep}`).catch((e) => fail(`offline-${theme}`, e.message.split("\n")[0]));
+      }
+    }
+    contexts: for (const size of mode === "offline" ? [] : SIZES) {
       for (const theme of THEMES) {
         const ctx = `${size.name}-${theme}`;
         try {
