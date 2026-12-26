@@ -478,10 +478,12 @@ synthetic-data goldens, and public CI runs those. They need a recorder that does
 page with the sample's tables embedded, never Anora's own output; the Stata and R reruns run on Rauf's machine, as
 for Pakistan. Whether the page takes a made-up country of three levels is not measured; if it does not, Call: public
 CI runs the `tests/unit` reference fixtures whose licences allow publication and no goldens, and Rauf rules on the
-route (decision 9). Each tag carries `PARITY.md`: every golden and fixture, its tolerance, the BLAS build, the
-Stata and R versions, and whether a stranger can reproduce the row (synthetic goldens yes; `tests/unit` fixtures
-where licences allow, unmeasured; Pakistan goldens no). The largest difference this build produced joins the
-receipt at 1.0, since it needs a recording hook in `tests/goldens.py`; earlier receipts omit it. The **methods
+route (decision 9). `PARITY.md` is committed, the running record of every parity change, and each tag's parity
+receipt adds a row to it (Rauf's ruling of 26 December 2026). The receipt holds every golden and fixture, its
+tolerance, numpy and scipy and the BLAS build, the Stata and R versions, and whether a stranger can reproduce the
+row (synthetic goldens yes; `tests/unit` fixtures where licences allow, unmeasured; Pakistan goldens no). The
+largest difference this build produced joins the receipt at 1.0, since it needs a recording hook in
+`tests/goldens.py`; earlier receipts omit it. The **methods
 reference** is generated from the registry and fixtures and replaces the README's 1,250-word estimator paragraph.
 
 **Docs and support.** A user manual apart from `docs/` (install, first study with and without network or behind a

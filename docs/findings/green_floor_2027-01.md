@@ -57,6 +57,8 @@ Until F5 and F8 land, the browser job is red on every run.
 The hosted runner's time per job and the monthly minutes: no run on GitHub yet. The daily run on `main` (`cron:
 "17 3 * * *"` in the plan) is not in `ci.yml`: this lane's workflows trigger only on pull requests, pushes to
 `main` and a manual run, and a schedule needs Rauf's word (Actions minutes on the private repository). Rauf ruled
-on 26 December 2026 that CI gains a nightly run on main: `.github/workflows/nightly.yml` runs `pytest -m slow` (41
-tests, 41 passed in 60 s here) and `verify.cjs` on the CI project at 03:17 UTC; its loop, run here, gave the same
-280 ok and 13 FAIL as above in 3 min 56 s, so its browser job is red, as the push job is, until F5 and F8.
+on 26 December 2026 that CI gains a nightly run on main: `.github/workflows/nightly.yml` runs F2's three jobs at
+03:17 UTC, the python one on the whole suite but Stata, R and network (the 41 slow hexagon goldens included: 41
+passed in 60 s here; the whole suite was not run here), the web one as in `ci.yml`, and `verify.cjs` on the CI
+project; its browser loop, run here, gave the same 280 ok and 13 FAIL as above in 3 min 56 s, so its browser job
+is red, as the push job is, until F5 and F8.

@@ -6,13 +6,15 @@ each with the ruling that allowed it. Parity with Stata and R is never loosened;
 The vision allows one golden change before 1.0, this first entry (docs/VISION_1_0.md, "Freeze until 1.0").
 
 This file is committed: it is the running record of every parity change, and each release's parity receipt
-(docs/PLAN_1_0.md, G1) adds a row to the table below; the receipt itself is attached to the release (Rauf's ruling
-of 26 December 2026, which settled the question this file left open for him).
+(docs/PLAN_1_0.md, G1) adds a row to the table below (Rauf's ruling of 26 December 2026, which settled the question
+this file left open for him). The row sums the receipt up; the receipt keeps the detail: every golden and fixture,
+its tolerance and result, and whether a stranger can reproduce it. The largest-difference column is empty before
+1.0 (G1).
 
 ## Release receipts
 
-| Tag | Date | SHA-256 of `GOLDEN.sha256` | SHA-256 of `TOLERANCES.json` | Parity files | Stata, R | Receipt |
-|---|---|---|---|---|---|---|
+| Tag | Date | SHA-256 of `GOLDEN.sha256` | SHA-256 of `TOLERANCES.json` | Parity files | numpy, scipy, BLAS | Stata, R | A stranger can reproduce | Largest difference (from 1.0) | Receipt |
+|---|---|---|---|---|---|---|---|---|---|
 
 No release has been receipted yet; `v0.1.0`'s receipt (G1) is the first row.
 

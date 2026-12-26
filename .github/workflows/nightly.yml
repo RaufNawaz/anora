@@ -1,9 +1,10 @@
-# The nightly run on main (Rauf's ruling of 26 December 2026; docs/PLAN_1_0.md, F2's daily run on main): what
-# ci.yml's push jobs leave out. Two jobs: slow (the slow tests, today the hexagon goldens: pytest -m slow; the Stata
-# and R tests skip, as no runner has them) and browser (every browser check script that runs on the CI project, one
-# after another, red if any is: today web/scripts/verify.cjs only, as the others need a throwaway copy of a Pakistan
-# project until F5 makes them project-neutral; add each to SCRIPTS when it runs on the CI project). A schedule runs
-# on the default branch, main; a run by hand runs only from main.
+# The nightly run on main (Rauf's ruling of 26 December 2026; docs/PLAN_1_0.md, F2's daily run on main, and the
+# whole suite that line 81 leaves to the nightly). F2's three jobs, the python one widened to the whole suite a runner
+# can run: python (the lock, lint, every test but the Stata, R and network ones, slow hexagon goldens included, and
+# the goldens guard), web (typecheck, map classes, build) and browser (every browser check script that runs on the CI
+# project, one after another, red if any is: today web/scripts/verify.cjs only, as the others need a throwaway copy
+# of a Pakistan project until F5 makes them project-neutral; add each to SCRIPTS when it runs on the CI project).
+# A schedule runs on the default branch, main; a run by hand runs only from main.
 name: nightly
 
 on:
@@ -15,20 +16,42 @@ permissions:
   contents: read
 
 jobs:
-  slow:
+  python:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.11.32"
           enable-cache: true
+      - name: The lock matches pyproject.toml
+        run: uv lock --check
       - name: Install from the lock
         run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
-      - name: Slow tests (the hexagon goldens)
-        run: uv run --locked pytest -q -m slow
+      - name: Lint
+        run: uv run --locked ruff check src tests
+      - name: The whole suite but Stata, R and network (the slow hexagon goldens included)
+        run: uv run --locked pytest -q -m "not stata and not rlang and not network"
+      - name: Goldens guard
+        run: uv run --locked pytest -q tests/unit/test_guard.py
+
+  web:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --prefix web
+      - run: npm run --prefix web typecheck
+      - run: npm run --prefix web check:classes
+      - run: npm run --prefix web build
 
   browser:
     if: github.ref == 'refs/heads/main'
