@@ -29,7 +29,7 @@ from pathlib import Path
 
 from anora import applog
 from anora.analysis.context import load_layers, project_context
-from anora.analysis.flags import flags
+from anora.analysis.flags import care_order, flags
 from anora.analysis.log import _plain, append_event, data_id
 from anora.codegen import runlocal
 from anora.codegen.runlocal import RunError
@@ -234,7 +234,7 @@ def entry_view(project_dir, ctx: Context, codebook: dict, e: dict, adjusted: dic
         return v
     v["names"] = ["(intercept)" if t["role"] == "const" else term_name(ctx, t["key"], t["tf"]) for t in e["terms"]]
     v["bh"] = [adjusted.get(hyp_key(e, t)) if t["role"] == "x" else None for t in e["terms"]]
-    v["flags"] = flags(e, ctx, codebook)
+    v["flags"] = care_order(flags(e, ctx, codebook))   # in "Read with care"'s order (decision 20)
     # The outcome with each regressor (viewer 5119-5136), named, with how its p-values were found.
     v["corr"] = [{**c, "name": term_name(ctx, c["key"], c["tf"])} for c in e.get("corr") or []]
     v["corr_note"] = (f"p-values from {s['perms']:,} permutations of the outcome (seed {s['seed']}), two-sided, on "

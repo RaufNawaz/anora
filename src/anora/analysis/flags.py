@@ -8,6 +8,8 @@ function: ctx (the project's Context) and codebook only name things and say what
 them the keys stand in for labels. Severity: "warning" (do not rest a conclusion on the p as it is)
 or "note" (read beside it).
 
+    care_order(flags) -> the same warnings in the order "Read with care" shows them (decision 20)
+
 Generic where the viewer was Pakistan's:
 - coarse native support: the codebook's native_level (the level a value was really measured at)
   coarser than the test's unit, in place of the viewer's per-indicator support table;
@@ -25,6 +27,32 @@ from anora.codegen.jsnum import to_exponential, to_fixed
 from anora.stats.design import cluster_of
 
 WARN, NOTE = "warning", "note"
+
+# The order "Read with care" shows the warnings in (PLAN_1_0 decision 20, Rauf, 26 December 2026), most severe
+# first: few degrees of freedom or few clusters (so a clustered test with G - 1 under 10 says so first, decision
+# 2); one unit, or one group, decides the sign (the fragility check's warnings); residual spatial autocorrelation;
+# units left out for a missing value; modelled data (native support coarser than the unit, a modelled estimate);
+# then the rest as the page showed them before, warnings before notes. The page shows the first three.
+CARE_ORDER = (("few_clusters", "no_p"), ("drop", "lopo_sign", "lopo_p", "one_unit"), ("moran",), ("dropped",),
+              ("coarse_support", "modelled"))
+_CARE_RANK = {k: i for i, keys in enumerate(CARE_ORDER) for k in keys}
+# Of the whole fit, so flags() words them the same on each variable: care_order keeps the first of each.
+WHOLE_FIT = ("few_clusters", "no_p", "moran")
+
+
+def care_order(fl: list[dict]) -> list[dict]:
+    """The warnings in CARE_ORDER's order, each group (and the rest) warnings before notes, else as given, with a
+    whole-fit warning repeated word for word on later variables kept once (on the first), so the three the page
+    shows are three different caveats: a new list, for display (the page, the package's log.json); flags() and
+    the log keep their own order."""
+    seen: set = set()
+    once = []
+    for f in fl:
+        if f["key"] in WHOLE_FIT and (f["key"], f["text"]) in seen:
+            continue
+        seen.add((f["key"], f["text"]))
+        once.append(f)
+    return sorted(once, key=lambda f: (_CARE_RANK.get(f["key"], len(CARE_ORDER)), f["severity"] != WARN))
 
 
 def _ok(v) -> bool:
@@ -140,6 +168,15 @@ def flags(entry: dict, ctx=None, codebook: dict | None = None) -> list[dict]:
             if any(p is None for p in pK):
                 add("conley_not_pd", NOTE,
                     "At some cutoffs the Conley covariance was not positive definite (shown as —).")
+        # Every unit the fit left out, as the paper's N note counts them (missing or undefined), and a Poisson FE
+        # fit's separated groups; of the whole fit, so told on the first variable only.
+        m, z = (entry.get("nMiss") or 0) + (entry.get("nBad") or 0), entry.get("nZeroFe") or 0
+        if xi == 0 and m + z:
+            sep = "in a fixed-effect group whose count is zero in every unit"
+            why = (f", {m} for a missing or undefined value and {z} {sep}" if m and z else
+                   " for a missing or undefined value" if m else f" {sep}")
+            add("dropped", NOTE, f"{m + z} {one if m + z == 1 else plural} {'is' if m + z == 1 else 'are'} left "
+                                 f"out{why}; the estimate rests on the {n} used.")
         cb = codebook.get(t["key"]) or {}
         native = cb.get("native_level")
         # Level numbers grow from the coarsest; a hexagon is finer than every level.
