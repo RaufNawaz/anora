@@ -177,7 +177,8 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
         <Choice k="basemapSource" s={s} />
         <p className="note">Natural Earth's land, lakes and ice come with Anora, so drawing them asks no other computer.
           OpenFreeMap adds place names and finer coasts from tiles.openfreemap.org: tile requests show the area on screen
-          to the tile host. If it cannot be reached, the map keeps the basemap inside Anora.</p>
+          to the tile host. If it cannot be reached, the map keeps the basemap inside Anora and says so under the map. None
+          draws a faint graticule and the coast, with "Basemap: none" under the map.</p>
       </section>
 
       <section className="settings-group" aria-labelledby="settings-css-title">

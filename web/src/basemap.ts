@@ -3,13 +3,15 @@
 // By default the basemap is bundled with Anora (decision 11): Natural Earth's land, lakes and ice at
 // 1:50m, three GeoJSON files served by Anora itself from /basemap/ (web/public/basemap, pinned in its
 // SOURCE.md), drawn in the theme's --map-* tokens with no names, so the default map asks no other
-// computer for anything (`bundledParts`).
+// computer for anything (`bundledParts`). "None" in Settings, or the bundled files missing, draws the
+// plain map (`plainParts`): a faint graticule and the coast in heavier ink on the land colour, with
+// "Basemap: none" in the map's footer (MapView's attribution strip), never a pill.
 //
 // OpenFreeMap (Positron in the light theme, Dark in the dark theme; no key) is an opt-in in Settings
 // ("basemapSource"), because every tile request shows tiles.openfreemap.org the area on screen. Only
 // when it is chosen are its styles fetched, each with a time limit. The map is built on the theme's
 // style if it arrives within STYLE_WAIT_MS, else on the bundled basemap, and OpenFreeMap is put in
-// later. If a style cannot be fetched the map stays on the bundled basemap and says so. The fetched
+// later. If a style cannot be fetched the map stays on the bundled basemap and says so in the footer. The fetched
 // style is edited before use (see `restrain`): roads, buildings, airports and every border the
 // basemap draws are hidden, country names are faded, and both styles' land, water, land cover and
 // labels take the theme's colours (the --map-* tokens), so the frame is the strongest thing on the map.
@@ -22,8 +24,8 @@ import type { LayerSpecification, Map as MlMap, SourceSpecification, StyleSpecif
 import type { Theme } from "./theme";
 import { shown } from "./settingsStore";
 
-/** Where the basemap comes from: bundled with Anora (the default), or OpenFreeMap (an opt-in). */
-export type BasemapSource = "bundled" | "openfreemap";
+/** Where the basemap comes from: bundled with Anora (the default), OpenFreeMap (an opt-in), or none (the plain map). */
+export type BasemapSource = "bundled" | "openfreemap" | "none";
 /** The basemap the person chose in Settings (in safe mode, the bundled one). */
 export function chosenSource(): BasemapSource {
   return shown().basemapSource;
@@ -109,7 +111,7 @@ export function marker(id: string): LayerSpecification {
 /** A basemap as the map uses it: its layers split at the place labels, which go above the frame's
  * fill and the hexagons, and everything else, which goes under them. */
 export interface BasemapParts {
-  kind: "style" | "bundled";
+  kind: "style" | "bundled" | "plain";
   theme: Theme;
   sources: Record<string, SourceSpecification>;
   sprite?: StyleSpecification["sprite"];
@@ -217,6 +219,35 @@ export function bundledParts(theme: Theme): BasemapParts {
       fill("land", "--map-plain", "#f3f4f6"), fill("ice", "--map-ice", "#fafbfc"), fill("lakes", "--map-water", "#d6dde6"),
     ],
   };
+}
+
+/** Meridians and parallels every 10 degrees (straight lines in Web Mercator), for the plain map. */
+function graticule(): GeoJSON.FeatureCollection {
+  const line = (coordinates: [number, number][]): GeoJSON.Feature => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } });
+  const features: GeoJSON.Feature[] = [];
+  for (let x = -180; x <= 180; x += 10) features.push(line([[x, -80], [x, 0], [x, 80]]));
+  for (let y = -80; y <= 80; y += 10) features.push(line([[-180, y], [-90, y], [0, y], [90, y], [180, y]]));
+  return { type: "FeatureCollection", features };
+}
+
+/** The plain map, when no basemap draws ("None" chosen, or the bundled files missing): the land colour
+ * as the background, a faint graticule, and the coast (the outline of the bundled land) in heavier ink,
+ * unless the bundled files are missing (`coast` false: then neither drawn nor credited). */
+export function plainParts(theme: Theme, coast = true): BasemapParts {
+  const ink = cssVar("--map-line") || "#2a2f37";
+  const parts: BasemapParts = {
+    kind: "plain", theme, hidden: [], above: [],
+    sources: { "anora-graticule": { type: "geojson", data: graticule() } },
+    below: [
+      { id: "anora-plain", type: "background", paint: { "background-color": cssVar("--map-plain") || "#f3f4f6" } },
+      { id: "anora-graticule", type: "line", source: "anora-graticule", paint: { "line-color": ink, "line-width": 0.5, "line-opacity": 0.15 } },
+    ],
+  };
+  if (coast) {
+    parts.sources["anora-ne-land"] = bundledParts(theme).sources["anora-ne-land"]!;
+    parts.below.push({ id: "anora-coast", type: "line", source: "anora-ne-land", paint: { "line-color": ink, "line-width": 1.2, "line-opacity": 0.7 } });
+  }
+  return parts;
 }
 
 /** Two layer specs can be turned into each other by setting paint and layout properties. */

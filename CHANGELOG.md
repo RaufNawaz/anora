@@ -20,7 +20,8 @@ Not released. The alpha's green floor and its plumbing (docs/PLAN_1_0.md), so fa
   SHA-256 ("from a checkout" otherwise) (A2).
 - The map's basemap is Natural Earth, bundled with Anora, so opening a project asks no other computer for
   anything; OpenFreeMap, the old default, is a choice in Settings that says it contacts tiles.openfreemap.org
-  (decision 11).
+  (decision 11). "None" draws a plain map (a faint graticule, the coast in heavier ink); the map's footer says
+  "Basemap: none", or that OpenFreeMap could not be reached, and the basemap pills are gone.
 - Formats: unchanged (project `format_version` 1, log v2).
 
 ## 0.0.1

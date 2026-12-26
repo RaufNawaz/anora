@@ -2,8 +2,8 @@
 // interleaved into MapLibre's own layer stack so the cells sit under the basemap's place labels.
 //
 // The basemap (Natural Earth, bundled with Anora; or OpenFreeMap if chosen in Settings, fetched and
-// edited so it does not compete with the frame) is in basemap.ts; the test hooks verify.cjs reads
-// are in mapDebug.ts.
+// edited so it does not compete with the frame; or none, the plain map) is in basemap.ts; the test
+// hooks verify.cjs reads are in mapDebug.ts.
 //
 // Every admin level has its own GeoJSON source and layers, added once, when its data first
 // arrives; a level switch only flips which level's layers are visible. Levels 0 and 1, drawn as
@@ -47,8 +47,8 @@ import type { Theme } from "./theme";
 import { prefersReducedMotion } from "./theme";
 import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
 import {
-  applyBasemap, BASEMAP_SOURCE, bundledParts, chosenSource, cssVar, loadBasemap, M_BOTTOM, M_TOP, marker, MODULE_T0, restrain,
-  STYLE_WAIT_MS, styleCache, type BasemapParts,
+  applyBasemap, BASEMAP_SOURCE, bundledParts, chosenSource, cssVar, loadBasemap, M_BOTTOM, M_TOP, marker, MODULE_T0, plainParts,
+  restrain, STYLE_WAIT_MS, styleCache, type BasemapParts, type BasemapSource,
 } from "./basemap";
 import { useSettings } from "./settingsStore";
 import { installMapDebug, installMapIdle } from "./mapDebug";
@@ -406,7 +406,7 @@ export default function MapView(p: Props) {
   const mapRef = useRef<MlMap | null>(null);
   const overlayRef = useRef<MapboxOverlay | null>(null);
   const attributionRef = useRef<AttributionControl | null>(null);
-  /** The credit the attribution control was made with (it cannot be changed on a made control). */
+  /** The credit and basemap line the attribution control was made with (it cannot be changed on a made control). */
   const attributionCredit = useRef<string | undefined>(undefined);
   const scaleRef = useRef<ScaleControl | null>(null);
   const styleReady = useRef(false);
@@ -414,6 +414,10 @@ export default function MapView(p: Props) {
   const applied = useRef<BasemapParts | null>(null);
   const basemapGen = useRef(0);   // bumped per basemap request: a style arriving after a newer request is dropped
   const tileSeen = useRef(false);   // a tile of the applied basemap's own sources has loaded
+  /** The bundled files could not be read: the plain map stands in for them. */
+  const bundledFailed = useRef(false);
+  /** The choice in Settings at the last syncBasemap: choosing OpenFreeMap again asks for it again. */
+  const lastChoice = useRef<BasemapSource | null>(null);
   const hovered = useRef<{ source: string; id: string | number } | null>(null);
   const levels = useRef(new Map<number, LevelData>());
   /** The level whose layers are shown (null: none, e.g. at the hexagons). */
@@ -768,18 +772,31 @@ export default function MapView(p: Props) {
 
   // --- the basemap ----------------------------------------------------------------------------
 
+  /** The basemap's line in the map's footer when its credit does not say it: "Basemap: none" on the
+   * plain map, and the fallback when OpenFreeMap was chosen but could not be fetched. */
+  function basemapLine(): string | undefined {
+    const parts = applied.current;
+    if (parts?.kind === "plain") return "Basemap: none";
+    if (parts?.kind === "bundled" && chosenSource() === "openfreemap" && styleCache[parts.theme] === "failed") {
+      return "Basemap: Natural Earth (OpenFreeMap could not be reached)";
+    }
+    return undefined;
+  }
+
   /** One attribution control while there is something to credit: the basemap, or the boundaries
-   * (so a screenshot carries their credit even offline). Bottom corners stack the newest control
-   * on top, so the scale bar is put back above it. */
+   * (so a screenshot carries their credit even offline). It is the map's footer, so the basemap's
+   * line goes in it too (no pill). Bottom corners stack the newest control on top, so the scale bar
+   * is put back above it. */
   function syncAttribution(map: MlMap) {
-    const credit = latest.current.credit || undefined;
+    const lines = [basemapLine(), latest.current.credit || undefined].filter((t): t is string => !!t);
+    const credit = lines.length ? lines.join("\n") : undefined;
     const want = !!applied.current || !!credit;
     if (attributionRef.current && (!want || attributionCredit.current !== credit)) {
       map.removeControl(attributionRef.current);
       attributionRef.current = null;
     }
     if (!want || attributionRef.current) return;
-    attributionRef.current = new AttributionControl({ compact: true, customAttribution: credit });
+    attributionRef.current = new AttributionControl({ compact: true, customAttribution: lines });
     attributionCredit.current = credit;
     map.addControl(attributionRef.current, "bottom-left");
     if (scaleRef.current) {
@@ -789,10 +806,24 @@ export default function MapView(p: Props) {
   }
 
   /** The status of a basemap whose own tiles have loaded: the bundled one is the fallback while
-   * OpenFreeMap, chosen, is still on its way ("loading") or could not be fetched. */
+   * OpenFreeMap, chosen, is still on its way ("loading") or could not be fetched; the plain map is
+   * "unavailable" unless "None" was chosen. */
   function shownStatus(parts: BasemapParts): BasemapStatus {
-    if (parts.kind === "style" || chosenSource() === "bundled") return "loaded";
+    const choice = chosenSource();
+    if (parts.kind === "plain") return choice === "none" ? "loaded" : "unavailable";
+    if (parts.kind === "style" || choice === "bundled") return "loaded";
     return styleCache[latest.current.theme] === "failed" ? "fallback" : "loading";
+  }
+
+  /** Say the basemap's status, and put its line in the footer. */
+  function report(map: MlMap, status: BasemapStatus) {
+    syncAttribution(map);
+    latest.current.onBasemap(status);
+  }
+
+  /** The basemap drawn without OpenFreeMap: the bundled one, or the plain map if its files are missing. */
+  function localParts(theme: Theme): BasemapParts {
+    return bundledFailed.current ? plainParts(theme, false) : bundledParts(theme);
   }
 
   /** Put `to` in place of `from` on the map (the frame is not touched), and say so. */
@@ -804,34 +835,45 @@ export default function MapView(p: Props) {
     paintFrame(map);
     setStyleVersion((v) => v + 1);
     if (import.meta.env.DEV) console.info(`basemap (${to.theme}, ${to.kind}): hid ${to.hidden.length} layers:`, to.hidden.join(", "));
-    syncAttribution(map);
-    latest.current.onBasemap(hadTiles ? shownStatus(to) : "loading");
+    report(map, hadTiles ? shownStatus(to) : "loading");
   }
 
-  /** Bring the basemap in line with the theme and the choice in Settings: the bundled one at once;
-   * OpenFreeMap now if its style is here, else when it arrives (the bundled one meanwhile). */
+  /** Bring the basemap in line with the theme and the choice in Settings: the bundled one (or the
+   * plain map) at once; OpenFreeMap now if its style is here, else when it arrives (the bundled one
+   * meanwhile). */
   function syncBasemap(map: MlMap, retry = true) {
     const cur = latest.current;
     const theme = cur.theme;
     const gen = ++basemapGen.current;
     const from = applied.current;
     if (!from || !styleReady.current) return;
-    if (chosenSource() === "bundled") {
-      if (from.kind !== "bundled" || from.theme !== theme) swapBasemap(map, from, bundledParts(theme));
-      else cur.onBasemap(tileSeen.current ? "loaded" : "loading");
+    const choice = chosenSource();
+    const choiceChanged = lastChoice.current !== choice;
+    lastChoice.current = choice;
+    if (choice !== "openfreemap") {
+      const to = choice === "none" ? plainParts(theme, !bundledFailed.current) : localParts(theme);
+      if (from.kind !== to.kind || from.theme !== theme) swapBasemap(map, from, to);
+      else report(map, tileSeen.current ? shownStatus(from) : "loading");
       return;
     }
     const later = () => loadBasemap(theme).then(() => {
       if (gen === basemapGen.current && mapRef.current === map) syncBasemap(map, false);
     });
-    // Switching to a theme whose style failed before asks for it again, through the late-arrival
-    // path below (whose own call back does not, so a second failure ends on the bundled basemap).
-    if (retry && from.theme !== theme && styleCache[theme] === "failed") delete styleCache[theme];
+    // Switching to a theme whose style failed before, or choosing OpenFreeMap again, asks for it
+    // again, through the late-arrival path below (whose own call back does not, so a second failure
+    // ends on the bundled basemap).
+    if (retry && (from.theme !== theme || choiceChanged) && styleCache[theme] === "failed") delete styleCache[theme];
     const cached = styleCache[theme];
+    if (from.kind === "plain" && !bundledFailed.current && (cached === undefined || cached === "failed")) {
+      // From the plain map ("None" was chosen) to OpenFreeMap: the local basemap while it comes.
+      swapBasemap(map, from, localParts(theme));
+      if (cached === undefined) later();
+      return;
+    }
     if (from.theme === theme && (from.kind === "style" || cached === "failed" || cached === undefined)) {
-      if (cached === "failed" && from.kind === "bundled") cur.onBasemap("fallback");
-      if (cached === undefined && from.kind === "bundled") {
-        cur.onBasemap("loading");
+      if (cached === "failed" && from.kind !== "style") report(map, tileSeen.current ? shownStatus(from) : "loading");
+      if (cached === undefined && from.kind !== "style") {
+        report(map, "loading");
         later();
       }
       return;
@@ -839,21 +881,21 @@ export default function MapView(p: Props) {
     if (cached === undefined) {
       // The other theme's style is still on its way: the frame (and the bundled basemap) take the
       // theme's colours now and OpenFreeMap follows when its style arrives.
-      if (from.kind === "bundled") swapBasemap(map, from, bundledParts(theme));
+      if (from.kind !== "style") swapBasemap(map, from, localParts(theme));
       else {
         paintFrame(map);
         setStyleVersion((v) => v + 1);
       }
-      cur.onBasemap("loading");
+      report(map, "loading");
       later();
       return;
     }
-    swapBasemap(map, from, cached === "failed" ? bundledParts(theme) : restrain(cached, theme));
+    swapBasemap(map, from, cached === "failed" ? localParts(theme) : restrain(cached, theme));
   }
 
   // --- the map --------------------------------------------------------------------------------
 
-  // Create the map once: on the bundled basemap, or, with OpenFreeMap chosen, on its style if it is
+  // Create the map once: on the bundled basemap (the plain map with "None" chosen), or, with OpenFreeMap chosen, on its style if it is
   // here within STYLE_WAIT_MS of basemap.ts loading, else on the bundled one (OpenFreeMap is then put
   // in when it arrives).
   useEffect(() => {
@@ -871,8 +913,9 @@ export default function MapView(p: Props) {
     const create = (raw: StyleSpecification | null) => {
       if (cancelled) return;
       const { project, initialView, theme } = latest.current;
-      const parts = raw ? restrain(raw, theme) : bundledParts(theme);
+      const parts = raw ? restrain(raw, theme) : chosenSource() === "none" ? plainParts(theme) : bundledParts(theme);
       applied.current = parts;
+      lastChoice.current = chosenSource();
       const b = project.bounds;
       let m: MlMap;
       try {
@@ -970,13 +1013,22 @@ export default function MapView(p: Props) {
         const parts = applied.current;
         if (parts && e.sourceId in parts.sources && e.tile && !tileSeen.current) {
           tileSeen.current = true;
-          latest.current.onBasemap(shownStatus(parts));
+          report(m, shownStatus(parts));
         }
       });
       m.on("error", (e) => {
         const sourceId = (e as unknown as { sourceId?: string }).sourceId;
-        if (basemapSource(sourceId) && !tileSeen.current) latest.current.onBasemap("unavailable");
-        else if (!basemapSource(sourceId)) console.warn("map:", e.error?.message ?? e);
+        const parts = applied.current;
+        if (!basemapSource(sourceId)) console.warn("map:", e.error?.message ?? e);
+        else if (parts?.kind === "bundled" && sourceId?.startsWith("anora-ne-")) {
+          // The bundled files are missing (a build without them): the plain map, said in the footer.
+          bundledFailed.current = true;
+          swapBasemap(m, parts, plainParts(parts.theme, false));
+        } else if (!tileSeen.current && parts?.kind === "style") {
+          // OpenFreeMap's tiles cannot be reached: as for its style, the local basemap, said in the footer.
+          styleCache[parts.theme] = "failed";
+          swapBasemap(m, parts, localParts(parts.theme));
+        }
       });
       m.on("render", () => {
         renders.current++;
@@ -1199,7 +1251,7 @@ export default function MapView(p: Props) {
 
     const theme = latest.current.theme;
     const cached = styleCache[theme];
-    if (chosenSource() === "bundled") {
+    if (chosenSource() !== "openfreemap") {
       create(null);
     } else if (cached !== undefined) {
       create(cached === "failed" ? null : cached);
@@ -1228,6 +1280,7 @@ export default function MapView(p: Props) {
       cellsShown.current = false;
       hovered.current = null;
       tileSeen.current = false;
+      lastChoice.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

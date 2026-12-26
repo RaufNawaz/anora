@@ -22,7 +22,9 @@ export const CHOICES = {
   motion: { on: "On", reduced: "Reduced" },
   panels: { docked: "Docked beside the rail", floating: "Floating over the map" },
   rail: { labels: "Labels under icons", icons: "Icons only" },
-  basemapSource: { bundled: "Natural Earth, inside Anora", openfreemap: "OpenFreeMap (contacts tiles.openfreemap.org)" },
+  basemapSource: {
+    bundled: "Natural Earth, inside Anora", openfreemap: "OpenFreeMap (contacts tiles.openfreemap.org)", none: "None: a plain map",
+  },
 } as const;
 type Choices = typeof CHOICES;
 export type ChoiceKey = keyof Choices;

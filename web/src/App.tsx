@@ -1704,10 +1704,6 @@ export default function App() {
                 <button type="button" className="btn btn-small" onClick={data.load}>Try again</button>
               </span>
             )}
-            {basemap === "unavailable" && (
-              <span className="pill">Basemap unavailable: the frame is shown on a plain background.</span>
-            )}
-            {basemap === "fallback" && <span className="pill">OpenFreeMap could not be reached: the map shows the basemap inside Anora.</span>}
           </div>
 
           {checksOpen && (

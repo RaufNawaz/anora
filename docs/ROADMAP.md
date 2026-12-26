@@ -115,6 +115,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - The basemap (decision 11): Natural Earth 1:50m in `web/public/basemap/` (pinned in its `SOURCE.md`, rebuilt by
   `tools/basemap/build_basemap.py`, credited in `THIRD_PARTY_NOTICES.md`), drawn by `bundledParts` in `web/src/basemap.ts`;
   OpenFreeMap only when chosen in Settings (`basemapSource`); `verify.cjs` fails on any request to a host but 127.0.0.1.
+  The plain map ("None", or the bundled files missing) is `plainParts`; its "Basemap: none" goes in the attribution strip
+  (`basemapLine` in `web/src/MapView.tsx`), checked by `verify_maps.cjs ... offline`.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

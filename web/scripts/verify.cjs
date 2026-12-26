@@ -608,9 +608,11 @@ async function runOne(browser, size, theme) {
     if (!geo || overlaps || geo.aRight > geo.w) fail(ctx, `attribution clipped or under the zoom buttons: ${JSON.stringify(geo)}`);
     else ok("attribution clear of the zoom buttons");
   }
-  if (basemap === "unavailable" && !(await page.locator(".pill", { hasText: "Basemap unavailable" }).count())) {
-    fail(ctx, "the basemap is unavailable but the page does not say so");
+  // No basemap pill (decision 11): the plain map says "Basemap: none" in the footer, the attribution strip.
+  if (basemap === "unavailable" && !(attribution ?? "").includes("Basemap: none")) {
+    fail(ctx, "the basemap is unavailable but the footer does not say \"Basemap: none\"");
   }
+  if (await page.locator(".pill", { hasText: /basemap|openfreemap/i }).count()) fail(ctx, "a basemap pill is shown");
   const effectiveDark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   ok(`body background ${effectiveDark}`);
 
