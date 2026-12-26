@@ -10,6 +10,9 @@ export interface LevelInfo {
   n_units: number;
 }
 
+/** GET /api/user: new test ids take the initials ("rn-4"); "asked" once the person has answered. */
+export interface User { initials: string | null; asked: boolean; author: string }
+
 export interface Project {
   country: string;
   country_name: string | null;
@@ -321,6 +324,9 @@ export const api = {
   hide: (id: TestId, hidden: boolean) => send<{ id: TestId; hidden: boolean }>("POST", `/api/analyses/${id}/hide`, { hidden }),
   code: (id: TestId, lang: Lang) => request<string>("GET", codeUrl(id, lang), {}, REQUEST_LIMIT_MS, true),
   tools: () => get<Tools>("/api/tools"),
+  // The person's initials for new test ids (src/anora/server/user_routes.py): asked once, set in Settings.
+  user: () => get<User>("/api/user"),
+  setUser: (initials: string) => send<User>("PUT", "/api/user", { initials }),
   runCode: (id: TestId, lang: Lang) => send<{ job: string }>("POST", `/api/analyses/${id}/run/${lang}`),
   // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
   residuals: (id: TestId) => get<Residuals>(`/api/analyses/${id}/units`),

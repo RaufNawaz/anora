@@ -14,8 +14,9 @@ Format v2 (3 December 2026) is a hash chain, appended to and never rewritten:
 
 Each line is canonical JSON (sorted keys, compact) with its SHA-256 appended last as "hash"; "prev" is
 the previous line's hash (anora.analysis.verify_log checks the chain). A new test's id is
-"<author>-<n>" (anora.author), n counting that author's tests, so co-authors never collide; the integer
-ids of a converted v1 log stay as they were. read_log folds the events into each test's view
+"<author>-<n>" (anora.author), or "<initials>-<n>" once the person has set initials (anora.userconf), n counting
+that author's tests, so co-authors never collide; logged ids never change, and the integer ids of a converted v1
+log stay as they were. read_log folds the events into each test's view
 ("cleared": true while hidden, as the viewer named it). A v1 log (one entry per line, hiding written
 into the entry) is still read; any write upgrades it first, keeping it as analyses/log.v1.jsonl.
 """
@@ -34,7 +35,7 @@ from pathlib import Path
 import numpy as np
 
 from anora.analysis.verify_log import ZERO, seal
-from anora.author import author
+from anora.author import author, prefix
 from anora.stats.context import Context
 from anora.stats.run import bh, run_spec, valid_spec
 
@@ -343,12 +344,14 @@ def data_id(project_dir, keys) -> str:
     return data_id_full(project_dir, keys)[:14]
 
 
-def _next_id(log: list[dict], who: str) -> str:
-    """"<who>-<n>", n one more than who's highest so far (another author's ids never count)."""
-    pre = who + "-"
-    n = [int(i[len(pre):]) for e in log if isinstance(i := e.get("id"), str) and i.startswith(pre)
-         and i[len(pre):].isdigit()]
-    return f"{who}-{max(n, default=0) + 1}"
+def _next_id(log: list[dict], who: str, prefix: str | None = None) -> str:
+    """"<prefix>-<n>" (prefix: who, or who's initials, anora.author.prefix), n one more than the highest of who's
+    ids with that prefix or by who (another author's ids never count; with no initials, today's ids exactly)."""
+    pre = (prefix or who) + "-"
+    n = [int(i[len(pre):]) if i.startswith(pre) else int(i.rsplit("-", 1)[1]) for e in log
+         if isinstance(i := e.get("id"), str) and (i.startswith(pre) and i[len(pre):].isdigit()
+                                                  or e.get("by") == who and i.rsplit("-", 1)[-1].isdigit())]
+    return f"{pre}{max(n, default=0) + 1}"
 
 
 def units_path(project_dir, id_) -> Path:
@@ -394,7 +397,8 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, m
     ts = now or _now()
     who = author(project_dir)
     with _WRITE:  # the next id and its append in one step, so no other writer takes the same id
-        e = {**entry_of(spec, res, _next_id(read_log(project_dir), who), ts, full[:14], maup_of, info),
+        log = read_log(project_dir)
+        e = {**entry_of(spec, res, _next_id(log, who, prefix(log, who)), ts, full[:14], maup_of, info),
              "dataIdFull": full, "by": who, **({"via": via} if via else {})}
         append(project_dir, e)
     if "_" in res:

@@ -1,0 +1,71 @@
+"""What belongs to the person, not to a project: user.json in Anora's settings folder (anora.ai.settings.folder():
+~/.config/anora, ~/Library/Application Support/anora or %APPDATA%\\anora; ANORA_SETTINGS_DIR in the tests), outside
+every project, so nothing of it is committed or packaged.
+
+    {"initials": "rn"}          the prefix of new test ids (Rauf's decision 4: "rn-4"), asked once;
+                                "" when the person was asked and chose none (ids keep the author slug)
+
+`anora config initials RN` (anora.cli), PUT /api/user (anora.server.user_routes) and the app's one-field prompt
+before the first test is logged write it; anora.author.prefix reads it. Logged ids never change.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+FILE = "user.json"
+RESERVED = {"sample"}               # the sample's ids ("sample-3", decision 21) name no person
+_INITIALS = re.compile(r"[a-z]{1,6}")
+
+
+def path() -> Path:
+    """user.json in the settings folder (not created here)."""
+    from anora.ai.settings import folder
+    return folder() / FILE
+
+
+def read() -> dict:
+    """user.json as a dict; {} when it is missing or unreadable (a broken file is not worth failing a test for)."""
+    try:
+        got = json.loads(path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def initials() -> str | None:
+    """The initials new ids take, or None (none set, or the person chose none)."""
+    v = read().get("initials")
+    return v if isinstance(v, str) and _INITIALS.fullmatch(v) and v not in RESERVED else None
+
+
+def asked() -> bool:
+    """True once the person has been asked (they set initials, or chose none), so the app asks only once."""
+    return isinstance(read().get("initials"), str)
+
+
+def check_initials(text) -> str:
+    """The initials as stored (lower case, spaces and dots dropped: "R. N." -> "rn"), "" for none; ValueError with
+    the reason otherwise."""
+    if not isinstance(text, str):
+        raise ValueError("initials are text: 1 to 6 letters, such as RN")  # noqa: TRY004 - one error, its reason said
+    t = re.sub(r"[\s.]", "", text).lower()
+    if t and not _INITIALS.fullmatch(t):
+        raise ValueError(f"{text!r}: initials are 1 to 6 letters a to z, such as RN")
+    if t in RESERVED:
+        raise ValueError(f"{text!r} is kept for the sample's ids, which name no person; choose your own initials")
+    return t
+
+
+def set_initials(text) -> str:
+    """Store the initials (checked by check_initials; "" records that the person chose none) and return them."""
+    t = check_initials(text)
+    p = path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps({**read(), "initials": t}, indent=1, sort_keys=True) + "\n", encoding="utf-8",
+                   newline="\n")
+    os.replace(tmp, p)              # whole or not at all
+    return t

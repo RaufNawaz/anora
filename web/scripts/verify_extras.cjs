@@ -223,8 +223,11 @@ async function runOne(browser, size, theme, n) {
     if (fe !== "province_or_territory") fail(ctx, `fixed effects ${fe}, want province_or_territory`);
     await page.waitForFunction(() => !document.querySelector(".cj-form button[type=submit]")?.disabled, null, { timeout: 15000 })
       .catch(() => fail(ctx, `Record and test still disabled: ${lastStep}`));
+    const asked = (await api("GET", "/api/user")).asked;
     await page.locator(".cj-form button[type=submit]").focus();
     await page.keyboard.press("Enter");
+    // A person never asked answers the initials prompt first (PLAN_1_0 A9); "No initials" keeps the ids as they were.
+    if (!asked) await page.locator(".initials-prompt").getByRole("button", { name: /No initials/ }).click({ timeout: 15000 });
     await page.waitForSelector("[data-host=cj] .offprint", { timeout: 180000 });
     const id = await page.evaluate(() => /Test #([a-z0-9]+-\d+|\d+)/i.exec(document.querySelector("#cj-title")?.textContent ?? "")?.[1] ?? null);
     const server = (await api("GET", "/api/analyses")).entries.find((e) => String(e.id) === String(id));

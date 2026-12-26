@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from shapely.geometry import box
 
-from anora.author import author
+from anora.author import author, prefix
 from anora.frame.build import build_frame
 from anora.frame.io import write_frame
 from anora.frame.model import BoundaryLevel, BoundarySet
@@ -23,8 +23,9 @@ FINE_KEY = "first_level_administrative_sub"
 
 
 def tid(root, n: int) -> str:
-    """The id run_and_log gives this machine's author's n-th test in the project at root."""
-    return f"{author(root)}-{n}"
+    """The id run_and_log gives this machine's author's n-th test in the project at root (their initials when set)."""
+    from anora.analysis.log import read_log
+    return f"{prefix(read_log(root), author(root))}-{n}"
 
 
 def after(id_: str, k: int = 1) -> str:

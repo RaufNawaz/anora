@@ -139,6 +139,7 @@ from anora.server.paper_routes import add_paper_routes
 from anora.server.plan_routes import add_plan_routes, spec_keys
 from anora.server.review_routes import add_review_routes
 from anora.server.rounds_routes import add_rounds_routes
+from anora.server.user_routes import add_user_routes
 
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 DEFAULT_PORT = 8750
@@ -965,6 +966,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     stops.extend(add_code_routes(app, proj.folder if proj is not None else None))
     add_formula_routes(app, proj.folder if proj is not None else None)
     add_ai_routes(app, proj.folder if proj is not None else None)
+    add_user_routes(app, path)
 
     dist = Path(web_dist) if web_dist is not None else next(
         (d for d in (PACKAGE_WEB_DIST, DEFAULT_WEB_DIST) if (d / "index.html").is_file()), DEFAULT_WEB_DIST)

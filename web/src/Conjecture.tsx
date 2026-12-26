@@ -8,7 +8,8 @@
 // worded as associations, never otherwise.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
-import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type Spec, type SpecVar, type Tools, type TestId, type Variables } from "./api";
+import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type Spec, type SpecVar, type Tools, type TestId, type User, type Variables } from "./api";
+import { InitialsField } from "./Initials";
 import { CurveView } from "./Curve";
 import { capitalise, count, plural } from "./format";
 import Log from "./Log";
@@ -336,9 +337,21 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
     }
   }
 
+  // The person's initials for new ids (Initials.tsx): asked once, before the first test is logged.
+  const [user, setUser] = useState<User | null>(null);
+  const [askInitials, setAskInitials] = useState(false);
+  useEffect(() => {
+    api.user().then((u) => alive.current && setUser(u), () => undefined);     // an older server: never asked
+  }, []);
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!ready) return;
+    if (user && !user.asked) return setAskInitials(true);
+    await record();
+  }
+
+  async function record() {
     setError(null);
     try {
       const { job: id } = await api.conjecture(sent);
@@ -530,6 +543,11 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
         )}
       </div>
 
+      {askInitials && <InitialsField user={user} prompt announce={props.announce} onDone={(u) => {
+        setUser(u);
+        setAskInitials(false);
+        void record();
+      }} />}
       <div className="cj-actions">
         <button type="submit" className="btn btn-primary" disabled={!ready} aria-describedby="cj-validity">
           {busy ? "Running…" : "Record and test"}</button>
