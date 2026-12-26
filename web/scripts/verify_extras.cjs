@@ -13,8 +13,8 @@
 // Setup, through the API, as verify_conjecture.cjs: imports the fixture's values and
 // outcome CSVs unless the copy has them. Then at 1400x900 and 390x844 (a touch
 // screen), light and dark: draws a dataset column on the map, runs a test with province fixed effects
-// by keyboard (too few degrees of freedom left, so the server warns, and notes a leverage), and on its card sees "Read with care" under
-// the results table with the server's warnings exactly as worded, warnings before notes, and the
+// by keyboard (too few degrees of freedom left, so the server warns, and notes a leverage), and on its card sees "Read with care" in
+// the plate's part D, above the results table, with the server's first three warnings exactly as worded, in its order, and the
 // correlations table with the server's figures and note; downloads the data CSV; turns the residual
 // map on (the map's choropleth, through window.__anoraMapDebug: the diverging tokens, symmetric classes
 // of the server's standardised residuals, the units outside the fit hatched; the legend "Residual
@@ -242,8 +242,8 @@ async function runOne(browser, size, theme, n) {
       const care = art.querySelector(".cj-care");
       const corr = art.querySelector(".cj-corr");
       return {
-        under: !!(table && care && table.compareDocumentPosition(care) & Node.DOCUMENT_POSITION_FOLLOWING)
-          && care.previousElementSibling === table.closest(".cj-table-wrap"),
+        // in the plate's part D, above the result in full (PLAN_1_0 0.3)
+        under: !!(table && care && care.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING) && !!care.closest(".plate .plate-d"),
         title: care?.querySelector("h4")?.textContent,
         flags: [...(care?.querySelectorAll(".cj-flag") ?? [])].map((li) => ({
           severity: li.classList.contains("cj-flag-warning") ? "warning" : "note",
@@ -255,14 +255,14 @@ async function runOne(browser, size, theme, n) {
         csv: art.querySelector(".cj-data-csv")?.getAttribute("href"),
       };
     });
-    const sorted = [...server.flags.filter((f) => f.severity === "warning"), ...server.flags.filter((f) => f.severity !== "warning")];
-    if (!card.under) fail(ctx, "Read with care is not directly under the results table");
+    const sorted = server.flags.slice(0, 3);   // the server's order (decision 20), the first three shown
+    if (!card.under) fail(ctx, "Read with care is not in the plate's part D, above the results table");
     else if (card.title !== "Read with care") fail(ctx, `the list's title: ${card.title}`);
     else if (!server.flags.some((f) => f.severity === "warning") || !server.flags.some((f) => f.severity === "note")) fail(ctx, `the server gave not both a warning and a note: ${JSON.stringify(server.flags)}`);
     else if (card.flags.length !== sorted.length || card.flags.some((f, i) => f.severity !== sorted[i].severity || !f.icon || !f.text.endsWith(sorted[i].text)
       || !f.text.includes(server.names[server.terms.findIndex((t) => t.role === "x" && t.key === sorted[i].term)]))) {
       fail(ctx, `flags ${JSON.stringify(card.flags)}; the server's ${JSON.stringify(sorted)}`);
-    } else ok(`Read with care under the table: ${card.flags.map((f) => f.severity).join(", ")}, each as the server words it`);
+    } else ok(`Read with care in the plate: ${card.flags.map((f) => f.severity).join(", ")}, each as the server words it`);
     const corrWant = server.corr.map((c) => [c.name, fn(c.r), fp(c.pr), fn(c.rho), fp(c.ps)]);
     if (JSON.stringify(card.corrHead) !== JSON.stringify(["Term", "Pearson r", "p", "Spearman ρ", "p"])) fail(ctx, `correlations head ${JSON.stringify(card.corrHead)}`);
     else if (JSON.stringify(card.corrRows) !== JSON.stringify(corrWant)) fail(ctx, `correlations ${JSON.stringify(card.corrRows)}; the server's ${JSON.stringify(corrWant)}`);

@@ -332,6 +332,7 @@ export const api = {
   runCode: (id: TestId, lang: Lang) => send<{ job: string }>("POST", `/api/analyses/${id}/run/${lang}`),
   // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
   residuals: (id: TestId) => get<Residuals>(`/api/analyses/${id}/units`),
+  plate: (id: TestId) => get<import("./Plate").PlateFacts>(`/api/analyses/${id}/plate`),
   lmTests: (id: TestId) => get<LmTests>(`/api/analyses/${id}/lm`),
   predictive: (id: TestId, group: string) => get<Predictive>(`/api/analyses/${id}/predictive${group ? `?group=${encodeURIComponent(group)}` : ""}`),
   dfbeta: (id: TestId, x: number) => get<Dfbeta>(`/api/analyses/${id}/dfbeta?x=${x}`),

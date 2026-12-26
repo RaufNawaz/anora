@@ -1,15 +1,18 @@
-// One logged test as an offprint: the hypothesis as it was stated before the run, then the result
-// (the Shrines viewer's cjResult, viewer_index.html 4935-5170), the codebook's caveats under it, the
-// generated Stata, R and Python, and running that code on this machine (src/anora/analysis/jobs.py)
-// with its agreement with the result to 1e-6. Every figure is the server's; nothing is computed here
-// but the largest of numbers already shown. Results are worded as associations.
+// One logged test as an offprint: first the plate (Plate.tsx: the hypothesis as it was stated before the run, the
+// estimate, the inference ladder, "Read with care", the Next checks and the receipt), then "All checks" collapsed,
+// grouped by question (layer 3), then the result in full (the Shrines viewer's cjResult, viewer_index.html
+// 4935-5170) with the codebook's caveats, the same test at every unit apart under "New test", the generated Stata,
+// R and Python, and running that code on this machine (src/anora/analysis/jobs.py) with its agreement with the
+// result to 1e-6. Every figure is the server's; nothing is computed here but the largest of numbers already shown.
+// Results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, Copy, Download } from "lucide-react";
 import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type TestId, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
 import type { KindsMap } from "./Crosswalk";
 import { Failure } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, GammaPart, PpmlPart, WeightedPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, MixedPart, BoxCoxPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, DfbetaPart, SplinePart, PredictivePart, ComparePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
+import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, GammaPart, PpmlPart, WeightedPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, MixedPart, BoxCoxPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, DfbetaPart, SplinePart, PredictivePart, ComparePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
+import { AllChecks, Plate, type CheckRow } from "./Plate";
 import { toast } from "./Toasts";
 
 const LANGS: { lang: Lang; name: string }[] = [
@@ -105,47 +108,106 @@ export default function ResultCard(props: {
   const unit = v.units.find((u) => u.key === e.unit);
   const groupName = (g: string) => v.units.find((u) => u.key === g)?.name ?? g;
   const pois = s.model === "poisson";
+  const ols = s.model === "ols";
   const cls = !pois && s.se === "classical";
   const cl = s.se.startsWith("cl_") ? s.se.slice(3) : null;
   const seLabel = cl ? `clustered by ${groupName(cl)}${e.G ? ` (${e.G} clusters)` : ""}` : pois ? "robust (sandwich)" : cls ? "classical" : "robust (HC1)";
+  // line A's words for the logged SE: "clustered by province (4)" (PLAN_1_0 0.3)
+  const seLine = cl ? `clustered by ${groupName(cl)}${e.G ? ` (${e.G})` : ""}` : seLabel;
   const names = e.names ?? [];
   const xs = (e.terms ?? []).map((t, j) => ({ t, j })).filter(({ t }) => t.role === "x");
-  const when = String(e.ts).replace("T", " ").slice(0, 19);
+  const art = useRef<HTMLElement>(null);
+  const [allOpen, setAllOpen] = useState(false);
+
+  /** A Next check: open "All checks", bring the check into view and ask it; a rerun only goes to the runs. */
+  const next = (check: string) => {
+    const go = (sel: string, ask: boolean) => window.requestAnimationFrame(() => {
+      const el = art.current?.querySelector<HTMLElement>(sel);
+      if (!el) return;
+      // the sheet's body scrolls, not the sheet (scrollIntoView would move the sheet itself, leaving a gap under it)
+      const body = el.closest<HTMLElement>(".sheet-body");
+      if (body) body.scrollTo({ top: body.scrollTop + el.getBoundingClientRect().top - body.getBoundingClientRect().top - 8, behavior: "smooth" });
+      else el.scrollIntoView({ block: "start", behavior: "smooth" });
+      const b = el.querySelector<HTMLButtonElement>("button:not([disabled])");
+      b?.focus({ preventScroll: true });
+      if (ask) b?.click();
+    });
+    if (check === "rerun" || check === "runs") return go(".cj-runs", false);
+    if (check === "every") return go(".cj-every", false);
+    setAllOpen(true);
+    go(`[data-check="${check}"]`, true);
+  };
+
+  // Layer 3: every check, by the question it asks; one that cannot apply says why before any click.
+  const olsOnly = ols ? null : "for an OLS test; this test is Poisson";
+  const poisOnly = pois ? null : "for a Poisson test; this test is OLS";
+  const stale = e.stale ? "the data changed since this test ran; run it again first" : null;
+  const row = (id: string, name: string, group: number, why: string | null, part: ReactNode): CheckRow => ({ id, name, group, why: stale ?? why, part });
+  const checks: CheckRow[] = [
+    row("dfbeta", "DFBETAS and the leverage plot", 0, olsOnly, <DfbetaPart e={e} label={label} unit={unit} onKinds={props.onKinds} announce={props.announce} />),
+    row("jackknife", "Jackknife standard errors", 0, ols || cl ? null : "for an OLS test or clustered standard errors", <JackknifePart e={e} label={label} />),
+    row("residual-lisa", "Where the residuals cluster (local Moran)", 0, null, <ResidualLisaPart e={e} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />),
+    row("predictive", "Prediction out of sample", 0, olsOnly, <PredictivePart e={e} groups={groups} />),
+    row("lm", "LM tests for lag and error", 1, olsOnly, <LmTestsPart e={e} />),
+    row("lag", "Spatial lag and error models", 1, olsOnly, <SpatialLagPart e={e} label={label} />),
+    row("correlogram", "Residual correlogram", 1, null, <ResidualCorrelogramPart e={e} />),
+    row("gwr", "Geographically weighted regression", 1, olsOnly, <GwrPart e={e} label={label} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />),
+    row("regimes", "Coefficients free across groups (regimes)", 1, olsOnly, <RegimesPart e={e} label={label} groups={groups} />),
+    row("wildboot", "Wild cluster bootstrap", 2, olsOnly ?? (cl ? null : "the standard errors are not clustered, so there are no clusters to resample"), <WildBootPart e={e} label={label} />),
+    row("permutation", "Permutation p", 2, olsOnly, <PermutationPart e={e} label={label}
+      groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, name: v.units.find((z) => z.key === g)?.name ?? g }))} />),
+    row("diagnostics", "VIF, heteroskedasticity, normality and RESET", 2, olsOnly, <DiagnosticsPart e={e} label={label} />),
+    row("mixed", "Mixed model (random intercepts)", 2, null, <MixedPart e={e} label={label} groups={groups} />),
+    row("logit", "Logit refit", 3, olsOnly, <LogitPart e={e} label={label} />),
+    row("ppml", "Poisson refit (PPML)", 3, olsOnly, <PpmlPart e={e} label={label} />),
+    row("gamma", "Gamma GLM", 3, olsOnly, <GammaPart e={e} label={label} />),
+    row("tobit", "Tobit", 3, olsOnly, <TobitPart e={e} label={label} />),
+    row("boxcox", "Box-Cox", 3, olsOnly, <BoxCoxPart e={e} />),
+    row("dispersion", "Dispersion test", 3, poisOnly, <DispersionPart e={e} />),
+    row("negbin", "Negative binomial", 3, poisOnly, <NegBinPart e={e} label={label} />),
+    row("zip", "Zero-inflated counts", 3, poisOnly, <ZeroInflatedPart e={e} label={label} />),
+    row("hurdle", "Hurdle model", 3, poisOnly, <HurdlePart e={e} label={label} />),
+    row("predictions", "Predictions", 4, null, <PredictionsPart e={e} label={label} />),
+    row("spline", "Spline", 4, null, <SplinePart e={e} label={label} />),
+    row("avplot", "Added-variable plot", 4, olsOnly, <AvPlotPart e={e} label={label} />),
+    row("quantile", "Quantile regression", 4, olsOnly, <QuantilePart e={e} label={label} />),
+    row("interaction", "Interaction", 4, null, <InteractionPart e={e} label={label} />),
+    row("huber", "Huber's robust regression", 4, olsOnly, <HuberPart e={e} label={label} />),
+    row("sensitivity", "An omitted variable (sensitivity)", 5, olsOnly, <SensitivityPart e={e} label={label} />),
+    row("dominance", "Each variable's share of R² (dominance)", 5, olsOnly, <DominancePart e={e} label={label} />),
+    row("iv", "Instrumental variables (2SLS)", 5, null, <IvPart e={e} vars={v} label={label} />),
+    row("weighted", "Weighted least squares", 5, null, <WeightedPart e={e} vars={v} label={label} />),
+    row("lincom", "A weighted sum of coefficients", 6, null, <LincomPart e={e} label={label} />),
+    row("equivalence", "Equivalence (two one-sided tests)", 6, null, <EquivalencePart e={e} label={label} />),
+    row("compare", "Compare with another test", 6, null, <ComparePart e={e} others={props.others ?? []} label={label} />),
+    row("joint", "Joint test of several terms", 6, null, <JointPart e={e} label={label} />),
+  ];
 
   return (
-    <article className={`offprint${props.fresh ? " cj-fresh" : ""}`} aria-labelledby="cj-result-title">
-      <p className="kicker">
-        <span className="tag seal">Test #{e.id}</span><span className="tag">{capitalise(unit?.plural ?? e.unit)}</span>
-        <span className="tag">{pois ? "Poisson" : "OLS"}</span><span className="tag seal-soft">recorded {when} UTC</span>
-      </p>
+    <article ref={art} className={`offprint plate-card${props.fresh ? " cj-fresh" : ""}`} aria-labelledby="cj-result-title">
       {e.cleared && <p className="note cj-hidden-note">Hidden in the log; still counted in the Benjamini–Hochberg family.</p>}
 
-      <section className="cj-hypothesis" aria-labelledby="cj-hyp-title">
-        <h3 id="cj-hyp-title">Hypothesis, stated before the run</h3>
-        {e.statement ? <p className="cj-statement">{e.statement}</p> : <p className="note">No statement was written.</p>}
-        <dl className="facts">
-          <div><dt>Outcome</dt><dd>{e.y_name}</dd></div>
-          {s.x.map((x) => (
-            <div key={x.key}><dt>Expected sign: {termName(label(x.key), x.tf)}</dt><dd>{signText(x.sign)}</dd></div>
-          ))}
-          {s.c.length > 0 && <div><dt>Controls</dt><dd>{s.c.map((c) => termName(label(c.key), c.tf)).join("; ")}</dd></div>}
-          {s.fe && <div><dt>Fixed effects</dt><dd>{groupName(s.fe)}</dd></div>}
-          {pois && <div><dt>Exposure</dt><dd>{s.exposure ? label(s.exposure) : "none: the count mostly measures how many people live there"}</dd></div>}
-          <div><dt>Standard errors</dt><dd>{seLabel}</dd></div>
-        </dl>
-      </section>
+      <Plate e={e} vars={v} m={props.m} others={props.others ?? [e]} seLine={seLine} groupName={groupName} label={label}
+        onNext={next} onNewTest={() => next("every")} onRuns={() => next("runs")} />
+
+      {!e.error && <AllChecks rows={checks} open={allOpen} onToggle={setAllOpen} />}
 
       {e.error ? (
         <section aria-labelledby="cj-result-title">
-          <h3 id="cj-result-title">Result</h3>
-          <p className="error">Not estimated: {e.error}</p>
+          <h3 id="cj-result-title">The result in full</h3>
           <p className="note">The run is in the log as it is; a test that could not be estimated adds no hypothesis to the
             Benjamini–Hochberg family.</p>
         </section>
       ) : (
         <>
           <section aria-labelledby="cj-result-title">
-            <h3 id="cj-result-title">Result</h3>
+            <h3 id="cj-result-title">The result in full</h3>
+            <dl className="facts plate-facts">
+              {s.c.length > 0 && <div><dt>Controls</dt><dd>{s.c.map((c) => termName(label(c.key), c.tf)).join("; ")}</dd></div>}
+              {s.fe && <div><dt>Fixed effects</dt><dd>{groupName(s.fe)}</dd></div>}
+              {pois && <div><dt>Exposure</dt><dd>{s.exposure ? label(s.exposure) : "none: the count mostly measures how many people live there"}</dd></div>}
+              <div><dt>Standard errors</dt><dd>{seLabel}</dd></div>
+            </dl>
             <ul className="cj-verdicts">
               {xs.map(({ t, j }) => {
                 const g = signVerdict(t);
@@ -160,7 +222,7 @@ export default function ResultCard(props: {
                 );
               })}
             </ul>
-            <ResultTable e={e} names={names} cls={cls} pois={pois} seLabel={seLabel}><ReadWithCare e={e} /></ResultTable>
+            <ResultTable e={e} names={names} cls={cls} pois={pois} seLabel={seLabel} />
             <dl className="facts cj-sample">
               <div><dt>n</dt><dd className="num">{count(e.n)} {e.n === 1 ? unit?.name : unit?.plural}</dd></div>
               <div><dt>Missing a value, left out</dt><dd className="num">{count(e.nMiss)}</dd></div>
@@ -185,82 +247,17 @@ export default function ResultCard(props: {
           <section aria-labelledby="cj-moran-title">
             <h3 id="cj-moran-title">Spatial check</h3>
             <p className="cj-text">{moranText(e.moran)}</p>
-            {!e.stale && e.spec.model === "ols" && <LmTestsPart e={e} />}
-            {!e.stale && e.spec.model === "ols" && <SpatialLagPart e={e} label={label} />}
-            {!e.stale && <ResidualCorrelogramPart e={e} />}
-            {!e.stale && <ResidualLisaPart e={e} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />}
-            {!e.stale && e.spec.model === "ols" && <GwrPart e={e} label={label} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />}
           </section>
-
-          {!e.stale && (
-            <section aria-labelledby="cj-pred-title-h">
-              <h3 id="cj-pred-title-h">The fit, drawn</h3>
-              <PredictionsPart e={e} label={label} />
-              <SplinePart e={e} label={label} />
-              {e.spec.model === "ols" && <AvPlotPart e={e} label={label} />}
-            </section>
-          )}
-
-          {!e.stale && (
-            <section aria-labelledby="cj-coef-title">
-              <h3 id="cj-coef-title">The coefficients, tested further</h3>
-              <LincomPart e={e} label={label} />
-              <EquivalencePart e={e} label={label} />
-              <ComparePart e={e} others={props.others ?? []} label={label} />
-              <JointPart e={e} label={label} />
-              <InteractionPart e={e} label={label} />
-              <IvPart e={e} vars={v} label={label} />
-            </section>
-          )}
-
-          {!e.stale && e.spec.model === "ols" && (
-            <section aria-labelledby="cj-infl-title">
-              <h3 id="cj-infl-title">Influence and prediction</h3>
-              <DfbetaPart e={e} label={label} unit={unit} onKinds={props.onKinds} announce={props.announce} />
-              <PredictivePart e={e}
-                groups={groups} />
-            </section>
-          )}
-
-          {!e.stale && (
-            <section aria-labelledby="cj-diag-title">
-              <h3 id="cj-diag-title">Specification checks</h3>
-              {e.spec.model === "ols" ? <DiagnosticsPart e={e} label={label} /> : <DispersionPart e={e} />}
-              {e.spec.model === "poisson" && <NegBinPart e={e} label={label} />}
-              {e.spec.model === "poisson" && <ZeroInflatedPart e={e} label={label} />}
-              {e.spec.model === "poisson" && <HurdlePart e={e} label={label} />}
-              {e.spec.model === "ols" && <LogitPart e={e} label={label} />}
-              {e.spec.model === "ols" && <HuberPart e={e} label={label} />}
-              {e.spec.model === "ols" && <GammaPart e={e} label={label} />}
-              {e.spec.model === "ols" && <PpmlPart e={e} label={label} />}
-              <WeightedPart e={e} vars={v} label={label} />
-              {(e.spec.model === "ols" || e.spec.se.startsWith("cl_")) && <JackknifePart e={e} label={label} />}
-              {e.spec.model === "ols" && <TobitPart e={e} label={label} />}
-              {e.spec.model === "ols" && <DominancePart e={e} label={label} />}
-              {e.spec.model === "ols" && <QuantilePart e={e} label={label} />}
-              {e.spec.model === "ols" && <BoxCoxPart e={e} />}
-              {e.spec.model === "ols" && <RegimesPart e={e} label={label}
-                groups={groups} />}
-              <MixedPart e={e} label={label} groups={groups} />
-              {e.spec.model === "ols" && e.spec.se.startsWith("cl_") && <WildBootPart e={e} label={label} />}
-              {e.spec.model === "ols" && <PermutationPart e={e} label={label}
-                groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, name: v.units.find((z) => z.key === g)?.name ?? g }))} />}
-            </section>
-          )}
-
-          {!e.stale && e.spec.model === "ols" && (
-            <section aria-labelledby="cj-sens-title">
-              <h3 id="cj-sens-title">An omitted variable</h3>
-              <SensitivityPart e={e} label={label} />
-            </section>
-          )}
 
           <Fragility e={e} names={names} cls={cls} unitName={unit?.name ?? "unit"} groupName={groupName} />
 
           {!e.stale && <>
             <ResidualsSection e={e} unitPlural={unit?.plural ?? "units"} mapped={props.mapped} onMap={props.onMap}
               action={props.action} announce={props.announce} />
-            <EveryUnitSection e={e} vars={v} action={props.action} announce={props.announce} onChanged={props.onChanged} onOpen={props.onOpen} />
+            <section className="plate-newtest" aria-labelledby="plate-newtest-title">
+              <h3 id="plate-newtest-title">New test <span className="muted">a new test: counts in BH</span></h3>
+              <EveryUnitSection e={e} vars={v} action={props.action} announce={props.announce} onChanged={props.onChanged} onOpen={props.onOpen} />
+            </section>
           </>}
         </>
       )}
