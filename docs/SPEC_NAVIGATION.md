@@ -145,8 +145,8 @@ Rauf approved this design on 11 December 2026. On 26 December he ruled on decisi
 **The one-line header.** The header and PLAN_NAVIGATION's toolbar are one 44 px line: the rail's head, then the
 levels, find, the data on the map (the "Following" slot of Move 5 when it exists), the checks chip, the chain badge
 (when the paper anchors its log, 0.4), copy link, figure and the palette. The rail's head is the mark over the rail and,
-beside it, the study's title (the vision puts the title under the wordmark "Anora"; no wordmark is drawn yet, and until
-the identity work draws one the title sits beside the mark; a Call for Rauf) with its facts on one quiet line under it,
+beside it, the study's title (Rauf, 26 December 2026: the title beside the mark; the wordmark "Anora" is drawn on the
+start screen only) with its facts on one quiet line under it,
 cut at the width the line leaves them (all of them in its tooltip and, at every size, at the top of the checks panel as
 "About this frame"). The theme button goes: the theme is in Settings and in the palette ("Use the dark theme"). Copy
 link and figure keep their words from 1600 px and are icons below (their names stay for a screen reader). Below 1280 px
@@ -160,7 +160,7 @@ map's tools. Call: the facts' line, the tooltip and the checks panel in place of
 takes it to the other width when pressed (or with Enter or Space), to 420 px with the left arrow and 720 px with the
 right, and a drag snaps to the nearer width on release; the width is remembered per section (one remembered from the
 drag-resize lands on the nearer). Code keeps its opening width of 60% of the window and its whole-width button, and has
-no edge. Call: Settings opens at 420 px (it opened at 560).
+no edge. Settings opens at 420 px, like every section (it opened at 560; Rauf, 26 December 2026).
 
 **The phone as a reader.** On a narrow screen (below 720 px) the bar holds what a phone reads: the result (the plate),
 the log, the map and Review, and Settings at its foot (the theme and text size live there). Review opens the log's
