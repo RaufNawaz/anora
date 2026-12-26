@@ -3,7 +3,7 @@
 // shows the referee's view the server writes by fixed rules (POST /api/export/submit, anora.export.submit).
 import { useState } from "react";
 import { Download, PackageCheck } from "lucide-react";
-import { request } from "./api";
+import { apiUrl, request } from "./api";
 import { Failure } from "./Panels";
 import { Markdown } from "./Paper";
 import "./submit.css";
@@ -31,7 +31,7 @@ export default function Submit(props: { announce: (t: string) => void }) {
     props.announce("Building the replication package and checking it in a clean folder.");
     try {
       // A write (the X-Anora guard); no time limit: a rerun in Stata or R takes as long as it takes.
-      const r = await request<Ready>("POST", "/api/export/submit", { headers: { "X-Anora": "1" } }, null);
+      const r = await request<Ready>("POST", apiUrl("/api/export/submit"), { headers: { "X-Anora": "1" } }, null);
       setRes(r);
       props.announce(r.ok ? "The package is built and every check passed." : "The package is built; a check failed.");
     } catch (e) {
@@ -53,8 +53,8 @@ export default function Submit(props: { announce: (t: string) => void }) {
       <div className="cj-actions" role="group" aria-label="Ready to submit">
         <button type="button" className="btn btn-small paper-submit-go" onClick={() => void go()} disabled={busy} aria-busy={busy}>
           <PackageCheck size={14} aria-hidden="true" /> {busy ? "Building and verifying…" : "Build and verify"}</button>
-        {res && <a className="btn btn-small" download href={res.download}><Download size={14} aria-hidden="true" /> Package (.zip)</a>}
-        {res && <a className="btn btn-small" download href={res.report_download}><Download size={14} aria-hidden="true" /> Referee’s view (.md)</a>}
+        {res && <a className="btn btn-small" download href={apiUrl(res.download)}><Download size={14} aria-hidden="true" /> Package (.zip)</a>}
+        {res && <a className="btn btn-small" download href={apiUrl(res.report_download)}><Download size={14} aria-hidden="true" /> Referee’s view (.md)</a>}
       </div>
       {error && <Failure text={error} onRetry={() => void go()} />}
       {res && (

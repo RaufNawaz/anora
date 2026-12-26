@@ -1,8 +1,7 @@
 """The launcher (PLAN_1_0 0.2, decision 1): `anora start` serves the start screen (web/src/Start.tsx) at / on a port
-of its own, with no project; choosing a project starts that project's own server, `anora open` as it is, on the first
-free port after the launcher's, and the page goes there; one project at a time (opening another stops the first).
-docs/SPEC_LAUNCHER.md says why a project server of its own for now, and what changes when the `/p/<id>/` base path
-comes (decision 12).
+of its own, with no project; choosing a project mounts its app (anora.server.app.create_app, what `anora open` serves)
+under /p/<id>/ in this process, and the page goes there; one project at a time (opening another unmounts the first).
+docs/SPEC_LAUNCHER.md says how <id> is made and what an address that names no open project answers (decision 12).
 
 Routes (JSON; behind the same HostGuard and WriteGuard as a project's server, anora.server.app):
 
@@ -10,8 +9,9 @@ Routes (JSON; behind the same HostGuard and WriteGuard as a project's server, an
                                    draws the start screen and not a project
     GET  /api/start                {version, recent: one card per recent project (anora.userconf's recent.json,
                                    in the settings folder, never in a project), providers, home}
-    POST /api/start/open           {path}: the folder's project served (started, or reused while it runs) -> {url};
-                                   404 when the folder holds no project, 409 when its frame is not built
+    POST /api/start/open           {path}: the folder's project mounted (or kept, when it is the one open) ->
+                                   {url: "/p/<id>/"}; 404 when the folder holds no project, 409 when its frame is
+                                   not built
     POST /api/start/forget         {path}: off the recent list (the folder is not touched) -> {recent}
     POST /api/start/columns        {path}: a boundary file's columns and feature count, for New study's pickers
     POST /api/start/sample         {folder}: a job writing the sample (`anora demo`, offline) into the folder
@@ -23,33 +23,35 @@ Routes (JSON; behind the same HostGuard and WriteGuard as a project's server, an
     POST /api/start/jobs/{id}/cancel
                                    the job stops at its next check (a download between two chunks); a New study or
                                    sample cancelled, or failed, leaves no folder (or the empty folder it was given)
+    *    /p/<id>/...               the open project's own routes and page (ProjectMount); /p/<id> goes to /p/<id>/; a
+                                   project not open answers 404 with NOT_OPEN
 
 A refusal is one sentence in `detail`, as everywhere in Anora (a FetchError's first line, anora.fetch).
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import math
 import os
-import queue
 import re
 import shutil
-import subprocess
-import sys
 import threading
-import time
 import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import Body, FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from anora import __version__, fetch, userconf
 from anora import project as proj
 from anora.analysis.jobs import Handle, Jobs
+from anora.applog import start as start_log
 from anora.frame.providers import PROVIDER_LABELS, PROVIDER_NAMES
 from anora.server.app import (
     ALLOWED_HOSTS,
@@ -60,12 +62,11 @@ from anora.server.app import (
     CacheControl,
     HostGuard,
     WriteGuard,
+    create_app,
 )
 from anora.server.port import bind_port
 
 START_META = '<meta name="anora-start" content="1">'
-READY = re.compile(r" at (http://127\.0\.0\.1:\d+/) \(Ctrl\+C")      # serve's ready line (anora.server.app)
-READY_TIMEOUT_S = 180               # reading a large frame (India's taluks) takes a while
 ISO3 = re.compile(r"[A-Za-z]{3}")
 # What New study says of each source (docs/VISION_1_0.md, "New study"), in PROVIDER_NAMES' order.
 PROVIDER_NOTES = {"ocha": "OCHA's common operational boundaries, from HDX; needs the network",
@@ -151,91 +152,108 @@ def card(row: dict) -> dict:
             "tests": tests, "outline": outline(p.frame_dir), "read_only": p.read_only}
 
 
-# ---- the project, on its own server --------------------------------------------------------------------------------
+# ---- the project, mounted under /p/<id>/ ---------------------------------------------------------------------------
 
-class ProjectServers:
-    """The project this launcher serves: `anora open --no-browser` in a child process, one project at a time (as the
-    vision's launcher mounts one project app at a time), reused while it runs; opening another stops it first, and
-    the launcher's end stops it. Its port is the first free one from `port` (the launcher's own plus one)."""
+NOT_OPEN = "This project is not open here; the start screen opens one project at a time, so open it there again."
+NOT_OPEN_PAGE = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Anora</title></head>
+<body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; line-height: 1.5">
+<h1>This project is not open</h1>
+<p>{NOT_OPEN}</p>
+<p><a href="/">Go to the start screen</a></p>
+</body></html>
+"""
 
-    def __init__(self, port: int | None = None):
-        """Nothing started yet; `port` the first port the project's server tries (None: `anora open`'s own)."""
+
+def project_id(folder) -> str:
+    """The folder's part of its address, /p/<id>/: the first 12 hexadecimal digits of the SHA-256 of its resolved path
+    (os.path.normcase'd, so one folder on Windows has one id whatever its letters' case; UTF-8). The same folder has
+    the same address whenever the launcher runs, so a bookmark or a copied link keeps its project."""
+    key = os.path.normcase(str(Path(folder).resolve()))
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+
+
+def _enter(app):
+    """Run the mounted app's lifespan start (a sub-app is never sent one) on a loop of its own; returns its end, which
+    stops the project's job queues as `anora open`'s end does."""
+    loop = asyncio.new_event_loop()
+    cm = app.router.lifespan_context(app)
+    loop.run_until_complete(cm.__aenter__())
+
+    def end():
+        """The lifespan's end, on the loop it began on."""
+        try:
+            loop.run_until_complete(cm.__aexit__(None, None, None))
+        finally:
+            loop.close()
+    return end
+
+
+class ProjectMount:
+    """The project this launcher has open: create_app(folder), the app `anora open` serves, mounted under /p/<id>/ in
+    the launcher's own process (an ASGI app at /p). One project at a time, as the vision's launcher mounts one project
+    app at a time (a frame in memory can be large): opening another unmounts the first and ends its job queues, and so
+    does the launcher's end. The mounted app sees itself at the root, as under `anora open` (its routes, its HostGuard,
+    WriteGuard, Content-Security-Policy and cache rules unchanged); /p/<id>/ of a project that is not open answers 404
+    with NOT_OPEN (a page linking to the start screen, or JSON under api/), never another project's data."""
+
+    def __init__(self, web_dist: Path | None = None):
+        """Nothing open; web_dist the built front end each project's app serves (the launcher's own)."""
         self._lock = threading.Lock()
-        self.port = port
-        self._running: tuple[str, subprocess.Popen, str] | None = None
+        self.web_dist = web_dist
+        self._open: tuple[str, object, object] | None = None      # (id, app, its lifespan's end)
 
     def open(self, folder: Path) -> str:
-        """The address of the folder's project, starting its server (and stopping another project's) when it is
-        not the one running; ValueError with the server's own one-line reason when it does not start."""
-        key = str(Path(folder).resolve())
+        """The folder's address, /p/<id>/, its project mounted (and another unmounted) unless it is the one open."""
+        pid = project_id(folder)
         with self._lock:
-            if self._running is not None and self._running[0] == key and self._running[1].poll() is None:
-                return self._running[2]
-            self._stop()
-            proc, url = start_server(Path(key), port=self.port)
-            self._running = (key, proc, url)
-            return url
+            if self._open is not None and self._open[0] == pid:
+                return f"/p/{pid}/"
+            self._close()
+            start_log(folder)             # the log file's paths relative to this project, as `anora open` does
+            try:                          # any failure to read the project is the page's one sentence (a 422)
+                app = create_app(Path(folder).resolve(), self.web_dist)
+                self._open = (pid, app, _enter(app))
+            except Exception as e:  # a missing frame file, a bad table: each one sentence
+                raise ValueError(first_line(e) or type(e).__name__) from e
+            return f"/p/{pid}/"
 
-    def _stop(self) -> None:
-        """Stop the running project's server, if any (under the lock)."""
-        if self._running is None:
+    def _close(self) -> None:
+        """Unmount the open project, if any, ending its lifespan (under the lock)."""
+        if self._open is not None:
+            end = self._open[2]
+            self._open = None
+            end()
+
+    def close(self) -> None:
+        """Unmount the open project."""
+        with self._lock:
+            self._close()
+
+    async def __call__(self, scope, receive, send):
+        """Pass /p/<id>/... to the open project with the prefix taken off; /p/<id> to /p/<id>/; the rest NOT_OPEN."""
+        if scope["type"] != "http":
             return
-        proc = self._running[1]
-        self._running = None
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-
-    def stop_all(self) -> None:
-        """Stop the project's server this launcher started."""
-        with self._lock:
-            self._stop()
-
-
-def start_server(folder: Path, port: int | None = None, timeout: float = READY_TIMEOUT_S) -> tuple[subprocess.Popen, str]:
-    """Start `anora open --project folder --no-browser [--port port]` and return it with the address its ready line
-    names (it binds the first free port from there, anora.server.port); what it prints after that goes on to this
-    process's output."""
-    cmd = [sys.executable, "-m", "anora.cli", "open", "--project", str(folder), "--no-browser",
-           *(["--port", str(port)] if port is not None else [])]
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                            errors="replace", env=env)
-    lines: queue.Queue = queue.Queue()
-
-    def pump():
-        """Every line the server prints: queued until its ready line is read, then passed on."""
-        for line in proc.stdout:
-            lines.put(line)
-        lines.put(None)
-
-    threading.Thread(target=pump, daemon=True, name="anora-project-out").start()
-    said, deadline = [], time.monotonic() + timeout
-    while True:
-        try:
-            line = lines.get(timeout=max(0.0, deadline - time.monotonic()))
-        except queue.Empty:
-            proc.terminate()
-            raise ValueError(f"the project's server did not say it was ready within {timeout:.0f} s") from None
-        if line is None:
-            why = next((ln.split(": ", 2)[-1] for ln in reversed(said) if ln.startswith("anora:")), None)
-            raise ValueError(first_line(why or (said[-1] if said else "the project's server stopped at once")))
-        said.append(line.strip())
-        m = READY.search(line)
-        if m:
-            break
-
-    def relay():
-        """The server's later output, on to the launcher's."""
-        while (ln := lines.get()) is not None:
-            sys.stdout.write(ln)
-            sys.stdout.flush()
-
-    threading.Thread(target=relay, daemon=True, name="anora-project-relay").start()
-    return proc, m.group(1)
+        rest = scope["path"][len(scope.get("root_path", "")):]     # "/<id>/api/project", "/<id>/", "/<id>"
+        pid, slash, tail = rest.lstrip("/").partition("/")
+        mounted = self._open
+        if mounted is None or pid != mounted[0]:
+            if tail.startswith("api/"):
+                resp = JSONResponse({"detail": NOT_OPEN}, status_code=404)
+            else:
+                resp = HTMLResponse(NOT_OPEN_PAGE, status_code=404)
+            await resp(scope, receive, send)
+            return
+        prefix = f"{scope.get('root_path', '')}/{pid}"
+        if not slash:
+            q = scope.get("query_string", b"").decode("latin-1")
+            await RedirectResponse(f"{prefix}/" + (f"?{q}" if q else ""), status_code=307)(scope, receive, send)
+            return
+        raw = scope.get("raw_path") or scope["path"].encode("utf-8")
+        cut = prefix.encode("utf-8")
+        child = {**scope, "path": "/" + tail, "root_path": "",
+                 "raw_path": raw[len(cut):] if raw.startswith(cut) else ("/" + tail).encode("utf-8")}
+        await mounted[1](child, receive, send)
 
 
 # ---- the jobs ------------------------------------------------------------------------------------------------------
@@ -382,27 +400,29 @@ def _project_folder(body) -> Path:
     return f.resolve()
 
 
-def create_launcher(web_dist: Path | None = None, opener=None, project_port: int | None = None) -> FastAPI:
-    """The launcher's app. opener(folder) -> address starts or finds the folder's project server
-    (ProjectServers(project_port).open by default; the tests pass their own)."""
+def create_launcher(web_dist: Path | None = None, opener=None) -> FastAPI:
+    """The launcher's app. opener(folder) -> address opens the folder's project (by default ProjectMount's open, which
+    mounts it under /p/<id>/ in this process; the tests pass their own)."""
     from anora.frame.io import META_FILE
-    servers = ProjectServers(project_port) if opener is None else None
-    opener = opener or servers.open
+    dist = Path(web_dist) if web_dist is not None else next(
+        (d for d in (PACKAGE_WEB_DIST, DEFAULT_WEB_DIST) if (d / "index.html").is_file()), DEFAULT_WEB_DIST)
+    mount = ProjectMount(dist)
+    opener = opener or mount.open
     jobs = Jobs("start")
 
     def stop():
         """On shutdown: every job cancelled (a running one stops at its next check and undoes what it wrote), the
-        job queue, and every project server this launcher started."""
+        job queue, and the open project unmounted (its own job queues stopped)."""
         jobs.cancel_all()
         jobs.shutdown()
-        if servers is not None:
-            servers.stop_all()
+        mount.close()
 
     @asynccontextmanager
     async def lifespan(_app):
-        """Stop the jobs and the project servers when the launcher stops."""
+        """Stop the jobs and unmount the project when the launcher stops (in a thread: the project's lifespan ends on
+        a loop of its own)."""
         yield
-        stop()
+        await run_in_threadpool(stop)
 
     app = FastAPI(title="Anora", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(CacheControl)
@@ -425,7 +445,7 @@ def create_launcher(web_dist: Path | None = None, opener=None, project_port: int
 
     @app.post("/api/start/open")
     def open_(body: Annotated[dict | None, Body()] = None):
-        """The project's address, its server started when none serves it."""
+        """The project's address, /p/<id>/, the project mounted there when it is not the one open."""
         folder = _project_folder(body)
         try:
             p = proj.load(folder)
@@ -499,9 +519,6 @@ def create_launcher(web_dist: Path | None = None, opener=None, project_port: int
         """Stop the job at its next check."""
         return status_of(job_id, jobs.cancel(job_id))
 
-    dist = Path(web_dist) if web_dist is not None else next(
-        (d for d in (PACKAGE_WEB_DIST, DEFAULT_WEB_DIST) if (d / "index.html").is_file()), DEFAULT_WEB_DIST)
-
     @app.get("/", response_class=HTMLResponse)
     def index():
         """The front end's page, marked as the start screen."""
@@ -511,6 +528,7 @@ def create_launcher(web_dist: Path | None = None, opener=None, project_port: int
             return NOT_BUILT_PAGE
         return html.replace("<head>", "<head>\n    " + START_META, 1)
 
+    app.mount("/p", mount, name="project")           # before the front end's files, which take every other path
     if (dist / "index.html").is_file():
         app.mount("/", StaticFiles(directory=dist), name="web")
     return app
@@ -518,16 +536,17 @@ def create_launcher(web_dist: Path | None = None, opener=None, project_port: int
 
 def serve_launcher(host: str = "127.0.0.1", port: int = DEFAULT_PORT, open_browser: bool = True,
                    web_dist: Path | None = None) -> None:
-    """Run the start screen until interrupted; the project servers it started stop with it."""
+    """Run the start screen until interrupted; the project it has open is unmounted with it."""
     import uvicorn
     if host not in ALLOWED_HOSTS:
         raise ValueError(f"the start screen binds 127.0.0.1 only; got host {host!r}")
     sock = bind_port(port)
     got = sock.getsockname()[1]
-    app = create_launcher(web_dist, project_port=got + 1)
+    start_log()                     # the versions, then warnings and errors, in the log file (PLAN_1_0 A8)
+    app = create_launcher(web_dist)
     url = f"http://127.0.0.1:{got}/"
     moved = f"; port {port} is in use" if got != port else ""
-    print(f"Anora: the start screen at {url} (Ctrl+C stops it and the projects it opened){moved}", flush=True)
+    print(f"Anora: the start screen at {url} (Ctrl+C stops it and the project it opened){moved}", flush=True)
     if open_browser:
         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
     uvicorn.Server(uvicorn.Config(app, log_level="warning")).run(sockets=[sock])

@@ -8,8 +8,8 @@ at commit bb91306. To be planned and built only after the workbench branches are
 
 *Changed by decision 12 (docs/VISION_1_0.md, Move 8; Rauf, 26 December 2026), section 8: the header and the toolbar
 are one 44 px line, the title and facts at the rail's head and the theme in Settings and the palette; the panels snap to
-420 or 720 px in place of the drag-resize; the phone is a reader. The fourth change, the launcher's `/p/<id>/` base
-path, waits for the launcher (PLAN_1_0, 0.2). Where the text below says otherwise, section 8 holds.*
+420 or 720 px in place of the drag-resize; the phone is a reader; the launcher serves a project under `/p/<id>/` (built
+with the launcher, PLAN_1_0 0.2). Where the text below says otherwise, section 8 holds.*
 
 ## 1. Intent
 
@@ -100,7 +100,8 @@ workbench adds Browse, the Code view, the formula box and the AI panel, which ne
 plan draft, the open editor tabs and their unsaved text, the AI conversation.
 
 **Links.** The address keeps the open section and its tab. A link made by today's app (its `view=`
-values) opens the same view in its new place.
+values) opens the same view in its new place. (Changed by decision 12: under the launcher the address starts with the
+project's `/p/<id>/`; section 8.)
 
 **Command palette.** Every section and tab is an entry; today's "Conjectures" group is regrouped
 under the sections' names.
@@ -140,7 +141,7 @@ returns it to the rail item, as the sheets do today.
 ## 8. Changes by decision 12 (Rauf, 26 December 2026)
 
 Rauf approved this design on 11 December 2026. On 26 December he ruled on decision 12 of docs/VISION_1_0.md (Move 8,
-"Layout"): all four of its layout Calls, each a change to this design. Three are built; the fourth waits.
+"Layout"): all four of its layout Calls, each a change to this design. All four are built.
 
 **The one-line header.** The header and PLAN_NAVIGATION's toolbar are one 44 px line: the rail's head, then the
 levels, find, the data on the map (the "Following" slot of Move 5 when it exists), the checks chip, the chain badge
@@ -171,9 +172,18 @@ opens on the map on a phone, not on Data. This goes against the anti-goal "A lin
 longer opens the same view" on a phone only, as the ruling says: "on a phone, a link to an editing view says where to
 open it".
 
-**The base path** (waits for the launcher, PLAN_1_0 0.2): the launcher serves each project under `/p/<id>/`, and a
-pre-launcher address redirects to the one project it names. Not built: the front end's `/api/` strings and Vite's
-`base` are unchanged.
+**The base path** (with the launcher, PLAN_1_0 0.2; docs/SPEC_LAUNCHER.md): `anora start` mounts the project it opens
+under `/p/<id>/` on its own origin, `<id>` the same for a folder every time (a short hash of its path), so a project's
+address is `http://127.0.0.1:<launcher port>/p/<id>/` followed by what this design keeps after it: the query
+(`?safe`) and the hash (`#level=...&at=...&z=...&layer=...`, the section and its tab, the selected unit, the camera),
+written by `web/src/hash.ts`, which keeps the path as it is. A reload, a bookmark or a copied link opens the same view
+while the launcher has that project open; with another project open, or the launcher restarted, the address answers a
+page saying the project is not open, with a link to the start screen, and never another project's data. `anora open`
+is unchanged: it serves one project at the root of its port, so an address it made still opens the same view while it
+serves that port. An address from before the launcher names no project, only its port and view, so it cannot redirect
+to "the one project it names": where the launcher now holds that port, its view goes with the project chosen on the
+start screen, which says so (Call; docs/SPEC_LAUNCHER.md). The front end reaches its server through `apiUrl`
+(`web/src/api.ts`, checked by `npm run check:api`) and Vite builds with a relative `base`, so one build serves both.
 
 Checked by `web/scripts/verify.cjs` (the line's height and parts, and at 1024 and 760 px that no control's words are
 cut; the snap; the reader and where its focus goes) and `verify_a11y.cjs` (on a phone, the bar's views, Review with its

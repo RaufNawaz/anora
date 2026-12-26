@@ -6,7 +6,7 @@
 // names only; nothing is guessed, a value with no offer says so, and a name that is not exact still
 // takes its own Enter in the rows below. x passes over an offer here without recording anything.
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { get, request, send, type MatchRow } from "./api";
+import { apiUrl, get, request, send, type MatchRow } from "./api";
 import { plural } from "./format";
 
 /** A unit one level up under which some of the value's keys are exact names, and those keys. */
@@ -17,7 +17,7 @@ export interface ParentValue { source_parent: string; rows: string[]; mapped: st
 export interface ParentMapping { source_parent: string; unit_id: string; rows: string[]; decided: string; by: string }
 interface ParentsChange { rows: MatchRow[]; unresolved: number; parents: ParentValue[] }
 
-const route = (key: string) => `/api/datasets/${encodeURIComponent(key)}/parents`;
+const route = (key: string) => apiUrl(`/api/datasets/${encodeURIComponent(key)}/parents`);
 
 export const parentsApi = {
   list: (key: string) => get<{ parents: ParentValue[]; maps: ParentMapping[] }>(route(key)),

@@ -4,7 +4,7 @@
 // and numbers everything.
 import { useEffect, useRef, useState } from "react";
 import { Download, Eye, Plus } from "lucide-react";
-import { api, type Analyses, type Round, type RoundRequest, type Rounds as RoundsData, type TestId } from "./api";
+import { apiUrl, api, type Analyses, type Round, type RoundRequest, type Rounds as RoundsData, type TestId } from "./api";
 import { capitalise, plural } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import { Markdown } from "./Paper";
@@ -172,8 +172,8 @@ function Report(props: { version: string }) {
       <div className="cj-actions" role="group" aria-label="Response table">
         <button type="button" className="btn btn-small rounds-preview" aria-pressed={shown} onClick={() => setShown(!shown)}>
           <Eye size={14} aria-hidden="true" /> Preview</button>
-        <a className="btn btn-small" download="rounds_report.md" href="/api/rounds/report?format=md"><Download size={14} aria-hidden="true" /> Markdown</a>
-        <a className="btn btn-small" download="rounds_report.tex" href="/api/rounds/report?format=tex"><Download size={14} aria-hidden="true" /> LaTeX</a>
+        <a className="btn btn-small" download="rounds_report.md" href={apiUrl("/api/rounds/report?format=md")}><Download size={14} aria-hidden="true" /> Markdown</a>
+        <a className="btn btn-small" download="rounds_report.tex" href={apiUrl("/api/rounds/report?format=tex")}><Download size={14} aria-hidden="true" /> LaTeX</a>
       </div>
       {shown && (
         <div className="paper-out" aria-live="polite" aria-busy={text === null && !error}>

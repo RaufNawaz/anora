@@ -5,7 +5,7 @@
 // (POST .../retire): hidden from the pickers, every file kept, so the log still verifies and its tests re-run.
 // Each card offers the one that fits and says in one line why the other is not offered (src/anora/ingest/remove.py).
 import { useCallback, useEffect, useState } from "react";
-import { get, request, send, type Dataset } from "./api";
+import { apiUrl, get, request, send, type Dataset } from "./api";
 import { plural } from "./format";
 
 /** A row of recipes/retired.tsv. */
@@ -23,10 +23,10 @@ export interface Use {
 export interface Discard { key: string; discarded: string; by: string; folder: string; files: { path: string; sha256: string }[] }
 export interface Usage { datasets: Record<string, Use>; discarded: Discard[] }
 
-const route = (key: string) => `/api/datasets/${encodeURIComponent(key)}`;
+const route = (key: string) => apiUrl(`/api/datasets/${encodeURIComponent(key)}`);
 
 export const removeApi = {
-  usage: () => get<Usage>("/api/datasets/usage"),
+  usage: () => get<Usage>(apiUrl("/api/datasets/usage")),
   discard: (key: string) => request<Discard>("DELETE", route(key), { headers: { "X-Anora": "1" } }, null),
   retire: (key: string) => send<Retired>("POST", `${route(key)}/retire`),
   /** Un-retire, or put a discard back: the one in `folder` (a row of the Discarded list), else the latest. */

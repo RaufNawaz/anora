@@ -17,7 +17,7 @@
 // path. The policy lets the page reach no other host but an opted-in one, and only the basemap asks one: its style
 // (basemap.ts loadBasemap) and everything MapLibre loads for it (MapView's transformRequest, called on this thread for
 // each tile, sprite and glyph request, also those its workers then fetch). Their sizes are not shown to the page.
-import { request } from "./api";
+import { apiUrl, request } from "./api";
 import { safe, setSettings, shown, subscribe, type Settings } from "./settingsStore";
 
 export interface LedgerLine {
@@ -40,11 +40,11 @@ const BLOCKED_EVERY_MS = 60_000;
 const RELOADED = "anora.cspReload";
 
 export const ledgerApi = {
-  read: () => request<Ledger>("GET", "/api/ledger"),
-  grants: () => request<{ grants: Record<string, boolean>; hosts: string[] }>("GET", "/api/network"),
-  grant: (g: Record<string, boolean>) => request<{ grants: Record<string, boolean> }>("PUT", "/api/network", { headers: W, body: JSON.stringify(g) }, null),
+  read: () => request<Ledger>("GET", apiUrl("/api/ledger")),
+  grants: () => request<{ grants: Record<string, boolean>; hosts: string[] }>("GET", apiUrl("/api/network")),
+  grant: (g: Record<string, boolean>) => request<{ grants: Record<string, boolean> }>("PUT", apiUrl("/api/network"), { headers: W, body: JSON.stringify(g) }, null),
   installR: (packages: string[]) => request<{ installed: string[]; missing: string[]; log_tail: string }>(
-    "POST", "/api/tools/r/install", { headers: W, body: JSON.stringify({ packages }) }, null),
+    "POST", apiUrl("/api/tools/r/install"), { headers: W, body: JSON.stringify({ packages }) }, null),
 };
 
 /** What this page's own policy allowed when it was served (asked as the page loads), and the hosts it allows. */
@@ -117,7 +117,7 @@ export function countRequest(url: string): { url: string } {
 }
 
 function post(body: object) {
-  void fetch("/api/ledger", { method: "POST", headers: W, body: JSON.stringify(body), keepalive: true }).catch(() => {});
+  void fetch(apiUrl("/api/ledger"), { method: "POST", headers: W, body: JSON.stringify(body), keepalive: true }).catch(() => {});
 }
 
 function flush() {

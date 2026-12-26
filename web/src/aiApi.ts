@@ -1,6 +1,6 @@
 // The optional AI's routes (src/anora/server/ai_routes.py). The key is sent once, in connect, and never comes back:
 // the connection says only where the key comes from.
-import { get, send } from "./api";
+import { apiUrl, get, send } from "./api";
 
 export interface AiConnection {
   provider: "anthropic" | "openai";
@@ -61,13 +61,13 @@ export interface AiState {
 export interface AiConnect { provider: string; model: string; base_url: string | null; key: string | null }
 
 export const aiApi = {
-  state: () => get<AiState>("/api/ai"),
-  connect: (b: AiConnect) => send<AiState>("POST", "/api/ai/connect", b),
-  disconnect: () => send<AiState>("POST", "/api/ai/disconnect"),
-  notice: () => send<AiState>("POST", "/api/ai/notice"),
-  models: () => send<{ models: string[] }>("POST", "/api/ai/models"),
-  message: (text: string) => send<AiState>("POST", "/api/ai/message", { text }),
-  answer: (choice: AiScope | "refuse") => send<AiState>("POST", "/api/ai/answer", { choice }),
-  revoke: (kind: number, dataset: string | null) => send<AiState>("POST", "/api/ai/revoke", { kind, dataset }),
-  clear: () => send<AiState>("POST", "/api/ai/clear"),
+  state: () => get<AiState>(apiUrl("/api/ai")),
+  connect: (b: AiConnect) => send<AiState>("POST", apiUrl("/api/ai/connect"), b),
+  disconnect: () => send<AiState>("POST", apiUrl("/api/ai/disconnect")),
+  notice: () => send<AiState>("POST", apiUrl("/api/ai/notice")),
+  models: () => send<{ models: string[] }>("POST", apiUrl("/api/ai/models")),
+  message: (text: string) => send<AiState>("POST", apiUrl("/api/ai/message"), { text }),
+  answer: (choice: AiScope | "refuse") => send<AiState>("POST", apiUrl("/api/ai/answer"), { choice }),
+  revoke: (kind: number, dataset: string | null) => send<AiState>("POST", apiUrl("/api/ai/revoke"), { kind, dataset }),
+  clear: () => send<AiState>("POST", apiUrl("/api/ai/clear")),
 };

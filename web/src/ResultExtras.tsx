@@ -10,7 +10,7 @@
 // places the Part in one of its sections, gated by the model (OLS or Poisson) and the SE choice.
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Download, Info, Map as MapIcon, TriangleExclamationPoint } from "lucide-react";
-import { api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Gamma, type Ppml, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type BoxCox, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
+import { apiUrl, api, pollJob, type Diagnostics, type Dispersion, type Dominance, type CjUnit, type Gwr, type Huber, type Gamma, type Ppml, type Weighted, type Jackknife, type Tobit, type SpatialLag, type InfoCriteria, type Interaction, type Iv, type NegBin, type ZeroInflated, type Hurdle, type Permutation, type Joint, type Lisa, type Logit, type Lincom, type Equivalence, type Dfbeta, type Spline, type Predictive, type Compare, type Quantile, type Regimes, type Mixed, type MixedMethod, type BoxCox, type ResidualCorrelogram, type Entry, type AvPlot, type Predictions, type Sensitivity, type WildBoot, type EveryUnit, type Job, type LmTests, type Num, type Residuals, type TestId, type Variables } from "./api";
 import { capitalise, count, csvCell } from "./format";
 import type { Choropleth } from "./MapView";
 import type { KindsMap } from "./Crosswalk";
@@ -947,7 +947,7 @@ export function SpatialLagPart(props: { e: Entry; label: (key: string) => string
       </select>
       <button type="button" className="btn btn-small" disabled={busy} onClick={load}>
         {busy ? "Fitting…" : "Refit as spatial lag and error models"}</button>
-      {d && <a className="btn btn-small" href={`/api/analyses/${props.e.id}/lag-code?method=${method}&download=1`} download>
+      {d && <a className="btn btn-small" href={apiUrl(`/api/analyses/${props.e.id}/lag-code?method=${method}&download=1`)} download>
         Download as a PySAL spreg script</a>}
     </div>);
   if (error) return <>{pick}<Failure text={capitalise(error)} onRetry={load} /></>;
@@ -2677,7 +2677,7 @@ function QQPlot(props: { qq: { theory: number[]; resid: number[]; n: number } })
 export function DataDownload(props: { e: Entry }) {
   if (props.e.stale) return null;
   return (
-    <a className="btn btn-small cj-data-csv" href={`/api/analyses/${props.e.id}/data.csv`} download>
+    <a className="btn btn-small cj-data-csv" href={apiUrl(`/api/analyses/${props.e.id}/data.csv`)} download>
       <Download size={14} aria-hidden="true" /> Download the data (CSV)</a>
   );
 }

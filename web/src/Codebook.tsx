@@ -5,7 +5,7 @@
 // and the log is never rewritten. The form says so, naming the tests, before it is saved. Nothing is filled in: an
 // empty field is "not stated". modelled and method are a table's to state; the other kinds' importers set them.
 import { useState, type FormEvent } from "react";
-import { send, type Codebook, type Dataset, type LevelInfo } from "./api";
+import { apiUrl, send, type Codebook, type Dataset, type LevelInfo } from "./api";
 import { capitalise, plural } from "./format";
 
 /** A column's codebook as the recipe holds it, with the flags written only once stated. */
@@ -15,7 +15,7 @@ type Fields = Partial<Omit<Entry, "name">>;
 export const codebookApi = {
   put: (key: string, column: string, fields: Fields) =>
     send<{ column: Entry; changed: boolean; stale: (string | number)[] | null }>(
-      "PUT", `/api/datasets/${encodeURIComponent(key)}/codebook`, { column, fields }),
+      "PUT", apiUrl(`/api/datasets/${encodeURIComponent(key)}/codebook`), { column, fields }),
 };
 
 const TEXT = ["label", "unit", "year", "caveat"] as const;

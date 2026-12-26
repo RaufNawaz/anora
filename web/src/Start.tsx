@@ -2,9 +2,10 @@
 // (src/anora/server/launcher.py marks its index.html with <meta name="anora-start">), never inside a project. The
 // recent projects as cards, each drawing its own study area; Open the sample, New study and Open a folder, each a
 // form under the actions; the sample, New study and a frame build run as jobs with their progress and a Cancel.
-// Choosing a project starts its own server and the page goes there (docs/SPEC_LAUNCHER.md). The launcher's /api/start
-// routes stay at the root when projects move under /p/<id>/ (decision 12), so these addresses do not change then.
+// Choosing a project mounts it under /p/<id>/ on the launcher and the page goes there (docs/SPEC_LAUNCHER.md); the
+// launcher's /api/start routes stay at its root, where this page is, so apiUrl leaves them there.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { apiUrl } from "./api";
 import { Mark } from "./Mark";
 import "./start.css";
 
@@ -48,6 +49,11 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   return got as T;
 }
 
+/** The view an address from before the launcher holds (`anora open`'s ?level=...#unit=..., opened here because the
+ * launcher took its port): it names no project, so it goes with the project chosen here (docs/SPEC_LAUNCHER.md). */
+const VIEW = `${window.location.search}${window.location.hash}`;
+const HELD_VIEW = /[?&#](?!safe(&|$))[^=&#]+/.test(VIEW);
+
 const MB = (n: number) => (n / 1e6).toFixed(1);
 const blankLevel = (): Level => ({ path: "", id_column: "", name_column: "", parent_column: "", name: "", columns: null, problem: null });
 
@@ -64,7 +70,7 @@ function JobLine({ id, onEnd }: { id: string; onEnd: (j: Job) => void }) {
     let timer = 0;
     const poll = async () => {
       try {
-        const j = await call<Job>(`/api/start/jobs/${id}`);
+        const j = await call<Job>(apiUrl(`/api/start/jobs/${id}`));
         if (!live) return;
         setJob(j);
         if (j.state === "queued" || j.state === "running") timer = window.setTimeout(poll, 250);
@@ -88,7 +94,7 @@ function JobLine({ id, onEnd }: { id: string; onEnd: (j: Job) => void }) {
             <span style={{ width: `${Math.min(100, (100 * sized.done!) / sized.total!)}%` }} />
           </div>
         : <div className="progress" role="progressbar" aria-label={text} />}
-      <button type="button" className="btn btn-small" disabled={asked} onClick={() => { setAsked(true); void call(`/api/start/jobs/${id}/cancel`, {}); }}>
+      <button type="button" className="btn btn-small" disabled={asked} onClick={() => { setAsked(true); void call(apiUrl(`/api/start/jobs/${id}/cancel`), {}); }}>
         Cancel
       </button>
     </div>
@@ -142,22 +148,22 @@ export default function Start() {
   const [levels, setLevels] = useState<Level[]>([blankLevel()]);
 
   const load = useCallback(() => {
-    call<Shelf>("/api/start").then(setShelf, (e: Error) => setError(e.message));
+    call<Shelf>(apiUrl("/api/start")).then(setShelf, (e: Error) => setError(e.message));
   }, []);
   useEffect(load, [load]);
 
   const open = async (path: string) => {
     setError(null); setNote(null); setUnbuilt(null);
     try {
-      const got = await call<{ url: string }>("/api/start/open", { path });
-      window.location.assign(got.url);
+      const got = await call<{ url: string }>(apiUrl("/api/start/open"), { path });
+      window.location.assign(got.url + VIEW);
     } catch (e) {
       if (e instanceof Refused && e.status === 409) setUnbuilt(path);
       setError((e as Error).message);
     }
   };
   const forget = async (path: string) => {
-    const got = await call<{ recent: Card[] }>("/api/start/forget", { path });
+    const got = await call<{ recent: Card[] }>(apiUrl("/api/start/forget"), { path });
     setShelf((s) => (s ? { ...s, recent: got.recent } : s));
   };
   const start = async (kind: "sample" | "new" | "build", path: string, body: unknown) => {
@@ -186,7 +192,7 @@ export default function Start() {
   const readColumns = async (i: number, path: string) => {
     if (!path.trim()) return;
     try {
-      const got = await call<{ columns: string[] }>("/api/start/columns", { path });
+      const got = await call<{ columns: string[] }>(apiUrl("/api/start/columns"), { path });
       setLevel(i, { columns: got.columns, problem: null });
     } catch (e) { setLevel(i, { columns: null, problem: (e as Error).message }); }
   };
@@ -209,6 +215,7 @@ export default function Start() {
         </nav>
         <section className="start-shelf" aria-labelledby="start-recent">
           <h2 id="start-recent" className="start-h2">Recent</h2>
+          {HELD_VIEW && <p className="note start-view">This address held a view of a project; the project you open here opens at that view.</p>}
           {shelf && shelf.recent.length === 0 && <p className="note">No project opened from here yet.</p>}
           <ul className="start-cards">
             {shelf?.recent.map((c) => <CardView key={c.path} c={c} onOpen={(p) => void open(p)} onForget={(p) => void forget(p)} />)}
@@ -227,7 +234,7 @@ export default function Start() {
       )}
 
       {panel === "sample" && (
-        <form className="start-form" aria-label="Open the sample" onSubmit={(e) => { e.preventDefault(); void start("sample", "/api/start/sample", { folder: sampleTo }); }}>
+        <form className="start-form" aria-label="Open the sample" onSubmit={(e) => { e.preventDefault(); void start("sample", apiUrl("/api/start/sample"), { folder: sampleTo }); }}>
           <p className="note">A made-up country of 4 provinces and 48 districts, its datasets and a finished study, written on this computer with no network.</p>
           <label htmlFor="start-sample">A new or empty folder for it</label>
           <div className="start-row">
@@ -240,7 +247,7 @@ export default function Start() {
       {panel === "new" && shelf && (
         <form className="start-form" aria-label="New study" onSubmit={(e) => {
           e.preventDefault();
-          void start("new", "/api/start/new", {
+          void start("new", apiUrl("/api/start/new"), {
             folder: studyTo, country, provider, h3: h3 || null, add_country_level: addCountry, country_name: countryName,
             levels: levels.map(({ path, id_column, name_column, parent_column, name }) => ({ path, id_column, name_column, parent_column, name })),
           });
@@ -307,7 +314,7 @@ export default function Start() {
       {(error || note || job) && (
         <div className="start-status">
           {error && <p className="error" role="alert">{error}</p>}
-          {unbuilt && !job && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void start("build", "/api/start/build", { path: unbuilt })}>Build the frame</button>}
+          {unbuilt && !job && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void start("build", apiUrl("/api/start/build"), { path: unbuilt })}>Build the frame</button>}
           {note && <p className="note" role="status">{note}</p>}
           {job && <JobLine id={job.id} onEnd={ended} />}
         </div>

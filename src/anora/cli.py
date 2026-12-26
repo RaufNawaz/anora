@@ -52,7 +52,7 @@
     anora status      [--project DIR]     what exists: configuration, sources, frame, checks
     anora open        [--project DIR]     start the local server on the project (its built frame)
     anora start       [--port N]          the start screen (anora.server.launcher): recent projects, open a
-                                          folder, the sample, New study; each project opens on its own server
+                                          folder, the sample, New study; each project opens under /p/<id>/
     anora run ID --lang stata|r|python [--project DIR]
                                           run logged test ID's generated code on this machine (300 s
                                           limit) and compare it with the test's estimates to 1e-6; the

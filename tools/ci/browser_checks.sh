@@ -23,7 +23,7 @@
 #     and its R the stand-in tools/ci/fake_rscript.py, its packages absent until the check says yes) and
 #     verify_remove (given the copy's folder, whose files it compares) and verify_report (whose report must hold none of
 #     their names);
-#   no project at all: verify_start, against `anora start` on PORT (its projects on PORT + 1) with a throwaway settings
+#   no project at all: verify_start, against `anora start` on PORT (its projects under its /p/<id>/) with a throwaway settings
 #     folder and an empty work folder, where it writes the sample and two studies from the sample's own boundaries.
 # verify_initials.cjs runs on `anora demo`'s sample (written in place of the copy, offline) with a throwaway settings
 # folder whose user.json does not exist yet, as its header asks.
