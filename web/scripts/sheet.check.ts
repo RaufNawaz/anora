@@ -128,8 +128,8 @@ const app = read("src/app.css");
 const listed = app.slice(0, app.indexOf("*/"));
 for (const c of [".seal", ".seal-soft", ".mark"]) if (!listed.includes(c)) fail(`app.css's header does not list ${c} among the stable class names`);
 const SEALED: [string, RegExp, string][] = [
-  ["src/ResultCard.tsx", /className="tag seal"[^>]*>Test #\{e\.id\}/, "the test's id"],
-  ["src/ResultCard.tsx", /className="tag seal-soft"[^>]*>recorded \{when\}/, "the time it was recorded"],
+  ["src/Plate.tsx", /className="seal plate-id"[^>]*>\{e\.id\}/, "the test's id"],
+  ["src/Plate.tsx", /className="seal-soft plate-when"[^>]*>\{when\}/, "the time it was recorded"],
   ["src/Panels.tsx", /<dt>SHA-256<\/dt><dd className="ident"><code className="seal-soft">\{s\.sha256\}/, "a source's pinned SHA-256"],
   ["src/Data.tsx", /Confirmed: <b className="seal-soft">\{r\.unit_name\}/, "a confirmed key match"],
   ["src/Plan.tsx", /className="plan-seal seal"/, "the sealed plan's mark"],
