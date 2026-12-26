@@ -1778,7 +1778,9 @@ export default function App() {
                 <button type="button" className="btn btn-small" onClick={() => setGridError(null)}>Try again</button>
               </span>
             )}
-            {data.layerError && (
+            {data.layerBlinded ? (
+              <span className="pill" role="status">Not drawn: the plan is not sealed, and {data.layerBlinded} is a planned outcome, blinded until it is.</span>
+            ) : data.layerError && (
               <span className="pill pill-error">
                 The data could not be drawn: {data.layerError}{" "}
                 <button type="button" className="btn btn-small" onClick={data.load}>Try again</button>

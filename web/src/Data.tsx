@@ -109,8 +109,13 @@ function storeLayer(v: Shown | null) {
  * name is a blinded variable, or the column is "value", its dataset's one variable, and the dataset's key is), and
  * the sentence said in place of its values, so the map never asks for what the server would refuse. */
 export function blindedColumn(blinded: string[], col: Shown): string | null {
-  const hit = blinded.includes(col.column) ? col.column : col.column === "value" && blinded.includes(col.key) ? col.key : null;
+  const hit = blindedName(blinded, col);
   return hit === null ? null : `${hit} is a planned outcome, blinded until the plan is sealed`;
+}
+
+/** The blinded variable a column is (blindedColumn's rule), or null. */
+export function blindedName(blinded: string[], col: Shown): string | null {
+  return blinded.includes(col.column) ? col.column : col.column === "value" && blinded.includes(col.key) ? col.key : null;
 }
 
 /** The project's datasets (listed once `ready`), the column chosen for the map, its values at its
@@ -189,6 +194,8 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   return {
     datasets, datasetsError, load, choose, choropleth, method, setMethod,
     layerError: shown ? layerError : null,
+    /** The blinded variable the one column drawn is, while the plan is not sealed: no retry can draw it. */
+    layerBlinded: shown && blinded ? blindedName(blinded, shown) : null,
     /** What is drawn: the choice, its dataset, and (once they arrive) its values and classes. */
     drawn: shown && dataset ? { shown, dataset, values, classes } : null,
   };
