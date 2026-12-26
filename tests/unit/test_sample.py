@@ -16,11 +16,13 @@ import pandas as pd
 import pytest
 
 from anora import cli, sample
+from anora.analysis import jobs
 from anora.analysis.log import read_log
 from anora.author import author, fixed
 from anora.ingest import recipe as rc
 
 MADE_UP = "made up for the sample"
+RERUNS: list[tuple[str, str]] = []
 
 
 def _no_network(*args, **kwargs):
@@ -31,7 +33,13 @@ def _no_network(*args, **kwargs):
 def built(tmp_path_factory):
     """Two builds of the sample, each with sockets disabled; (first folder, second folder, seconds of the first)."""
     out = []
+    real = jobs.run_local
+
+    def rerun(folder, ctx, e, lang):          # who runs each planned test again, and in what order
+        RERUNS.append((e["id"], author(folder)))
+        return real(folder, ctx, e, lang)
     with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(jobs, "run_local", rerun)
         mp.setattr(socket.socket, "connect", _no_network)
         mp.setattr(socket, "create_connection", _no_network)
         mp.setattr(socket, "getaddrinfo", _no_network)
@@ -265,6 +273,11 @@ def test_the_log_says_it_is_generated_and_every_line_is_by_sample(built):
     assert all(o["by"] == "sample" for o in lines)
     assert [o["id"] for o in lines if o.get("type") == "test"] == [f"sample-{n}" for n in range(1, 7)]
     assert verify(folder / "analyses" / "log.jsonl")[0]
+
+
+def test_the_planned_tests_are_rerun_by_sample_one_after_another(built):
+    # in worker threads author() lost fixed("sample"), and a rerun's log line would name the person
+    assert RERUNS == [(f"sample-{n}", "sample") for n in (1, 2, 3)] * 2
 
 
 def test_the_plan_is_sealed_before_the_tests_and_each_test_is_labelled(built):

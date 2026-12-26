@@ -348,7 +348,7 @@ def _next_id(log: list[dict], who: str, prefix: str | None = None) -> str:
     """"<prefix>-<n>" (prefix: who, or who's initials, anora.author.prefix), n one more than the highest of who's
     ids with that prefix or by who (another author's ids never count; with no initials, today's ids exactly)."""
     pre = (prefix or who) + "-"
-    n = [int(i[len(pre):]) if i.startswith(pre) else int(i.rsplit("-", 1)[1]) for e in log
+    n = [int(i[len(pre):]) if i.startswith(pre) and i[len(pre):].isdigit() else int(i.rsplit("-", 1)[1]) for e in log
          if isinstance(i := e.get("id"), str) and (i.startswith(pre) and i[len(pre):].isdigit()
                                                   or e.get("by") == who and i.rsplit("-", 1)[-1].isdigit())]
     return f"{pre}{max(n, default=0) + 1}"

@@ -42,6 +42,14 @@ def test_initials_name_new_ids_and_the_count_goes_on_from_the_authors_old_ones()
     assert _next_id([*old, _t("rn-4", "rauf-nawaz")], "rauf-nawaz", "rn") == "rn-5"
 
 
+def test_initials_that_are_the_first_word_of_the_slug_go_on_from_the_old_ids():
+    # "ann-lee-1" starts with "ann-", but its number is the last part, not "lee-1"
+    old = [_t("ann-lee-1", "ann-lee"), _t("ann-lee-2", "ann-lee")]
+    assert _next_id(old, "ann-lee", "ann") == "ann-3"
+    assert _next_id([*old, _t("ann-3", "ann-lee")], "ann-lee", "ann") == "ann-4"
+    assert _next_id([_t("rauf-nawaz-5", "rauf-nawaz")], "rauf-nawaz", "rauf") == "rauf-6"
+
+
 def test_a_prefix_another_author_holds_grows_by_the_next_letters_of_the_slug():
     userconf.set_initials("RN")
     log = [_t("rn-1", "rachel-north"), _t("rn-2", "rachel-north")]
