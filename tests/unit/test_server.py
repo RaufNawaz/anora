@@ -531,6 +531,7 @@ def test_serve_takes_the_next_free_port_and_says_so_after_the_bind(monkeypatch, 
 
     monkeypatch.setattr(uvicorn.Server, "run", run)
     monkeypatch.setattr(server_app, "create_app", lambda *a, **k: object())
+    monkeypatch.setattr(server_app, "start_log", lambda *a: None)      # no log file in the user's settings folder
     try:
         server_app.serve(tmp_path, port=port, open_browser=False)
         with pytest.raises(OSError, match="no free port"):

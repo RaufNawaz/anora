@@ -111,6 +111,8 @@ from fastapi.staticfiles import StaticFiles
 
 from anora import graph
 from anora import project as anora_project
+from anora.applog import LogErrors
+from anora.applog import start as start_log
 from anora.frame.checks import read_checks, run_checks
 from anora.frame.display import (  # noqa: F401 - re-exported for callers and tests
     COORD_DECIMALS,
@@ -835,6 +837,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     app = FastAPI(title="Anora", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     # No gzip: the server is on 127.0.0.1, where compressing India's taluks (3.4 MB) took 0.17 s a
     # response against 0.003 s to send them as they are (measured with curl, 30 November 2026).
+    app.add_middleware(LogErrors)          # a failing route is written to the log file (anora.applog)
     app.add_middleware(CacheControl)
     app.add_middleware(WriteGuard, max_body=max_body)
     app.add_middleware(HostGuard)          # added last, so it runs first
@@ -982,6 +985,7 @@ def serve(path, host: str = "127.0.0.1", port: int = DEFAULT_PORT, open_browser:
 
     if host not in ALLOWED_HOSTS:
         raise ValueError(f"the server binds 127.0.0.1 only; got host {host!r}")
+    start_log(path)                 # the versions, then warnings and errors, in the log file (PLAN_1_0 A8)
     app = create_app(Path(path), web_dist)
     sock = bind_port(port)          # bound and listening before the ready line (PLAN_1_0 A5)
     got = sock.getsockname()[1]
