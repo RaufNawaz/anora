@@ -27,6 +27,7 @@ const MONACO = /^--(vscode|monaco)-/;
 
 const LABEL: Record<ChoiceKey, string> = {
   theme: "Theme", text: "Text size", density: "Density", corners: "Corners", font: "Font", motion: "Motion", panels: "Panels", rail: "Rail",
+  basemapSource: "Drawn from",
 };
 
 /** A name to write CSS against: a token with its present value, or a documented class with its words. */
@@ -169,6 +170,14 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
         <h3 id="settings-layout">Layout</h3>
         <Choice k="panels" s={s} />
         <Choice k="rail" s={s} />
+      </section>
+
+      <section className="settings-group" aria-labelledby="settings-basemap">
+        <h3 id="settings-basemap">Basemap</h3>
+        <Choice k="basemapSource" s={s} />
+        <p className="note">Natural Earth's land, lakes and ice come with Anora, so drawing them asks no other computer.
+          OpenFreeMap adds place names and finer coasts from tiles.openfreemap.org: tile requests show the area on screen
+          to the tile host. If it cannot be reached, the map keeps the basemap inside Anora.</p>
       </section>
 
       <section className="settings-group" aria-labelledby="settings-css-title">

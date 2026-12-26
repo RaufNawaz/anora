@@ -51,12 +51,13 @@ keep the floating cards as a choice for those who want the map behind.
 
 ## 4. The design
 
-**Settings section** (rail foot, a gear, the word "Settings"). Four groups:
+**Settings section** (rail foot, a gear, the word "Settings"). Five groups:
 
 | Group | Controls |
 |---|---|
 | Appearance | Theme: light, dark, match the system. Accent colour: a colour picker with a reset. Text size: small, medium, large. Density: comfortable, compact. Corners: square, rounded. Font: the app's (Geist), the system's, a serif. Motion: on, reduced. |
 | Layout | Panels: docked beside the rail (the default) or floating over the map. Rail: labels under icons (the default) or icons only with the word on hover and to screen readers. |
+| Basemap | Drawn from: Natural Earth, inside Anora (the default; no network), or OpenFreeMap, which contacts tiles.openfreemap.org (tile requests show the area on screen to the tile host). Not reset by either reset; safe mode uses the bundled one. Added by decision 11 (26 December 2026). |
 | Your CSS | A code box (the Monaco editor the Code view already loads, in CSS mode); rules apply as typed, after a short pause. Beside it, a list that can be searched of what to write against: every token with its present value, and the documented class names of the rail, the panels and the sheets. Clicking a name inserts it. |
 | Reset and files | Reset appearance; reset layout; clear your CSS; export everything as one file; import such a file. |
 

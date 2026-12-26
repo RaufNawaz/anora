@@ -18,6 +18,9 @@ Not released. The alpha's green floor and its plumbing (docs/PLAN_1_0.md), so fa
   triage, and `verify.cjs` on a synthetic project (F2, F9).
 - `anora --version` prints the version, and for a release build the commit and the first 12 hex of `uv.lock`'s
   SHA-256 ("from a checkout" otherwise) (A2).
+- The map's basemap is Natural Earth, bundled with Anora, so opening a project asks no other computer for
+  anything; OpenFreeMap, the old default, is a choice in Settings that says it contacts tiles.openfreemap.org
+  (decision 11).
 - Formats: unchanged (project `format_version` 1, log v2).
 
 ## 0.0.1

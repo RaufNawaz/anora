@@ -1,8 +1,9 @@
 // The map: MapLibre draws the basemap and the admin outlines; deck.gl draws the hexagons,
 // interleaved into MapLibre's own layer stack so the cells sit under the basemap's place labels.
 //
-// The basemap (OpenFreeMap, fetched and edited so it does not compete with the frame) is in
-// basemap.ts; the test hooks verify.cjs reads are in mapDebug.ts.
+// The basemap (Natural Earth, bundled with Anora; or OpenFreeMap if chosen in Settings, fetched and
+// edited so it does not compete with the frame) is in basemap.ts; the test hooks verify.cjs reads
+// are in mapDebug.ts.
 //
 // Every admin level has its own GeoJSON source and layers, added once, when its data first
 // arrives; a level switch only flips which level's layers are visible. Levels 0 and 1, drawn as
@@ -46,9 +47,10 @@ import type { Theme } from "./theme";
 import { prefersReducedMotion } from "./theme";
 import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
 import {
-  applyBasemap, BASEMAP_SOURCE, cssVar, loadBasemap, M_BOTTOM, M_TOP, marker, MODULE_T0, plainParts, restrain,
+  applyBasemap, BASEMAP_SOURCE, bundledParts, chosenSource, cssVar, loadBasemap, M_BOTTOM, M_TOP, marker, MODULE_T0, restrain,
   STYLE_WAIT_MS, styleCache, type BasemapParts,
 } from "./basemap";
+import { useSettings } from "./settingsStore";
 import { installMapDebug, installMapIdle } from "./mapDebug";
 
 const SRC_RING = "anora-ring";
@@ -411,7 +413,7 @@ export default function MapView(p: Props) {
   /** The basemap as now applied to the map. */
   const applied = useRef<BasemapParts | null>(null);
   const basemapGen = useRef(0);   // bumped per basemap request: a style arriving after a newer request is dropped
-  const tileSeen = useRef(false);
+  const tileSeen = useRef(false);   // a tile of the applied basemap's own sources has loaded
   const hovered = useRef<{ source: string; id: string | number } | null>(null);
   const levels = useRef(new Map<number, LevelData>());
   /** The level whose layers are shown (null: none, e.g. at the hexagons). */
@@ -434,6 +436,8 @@ export default function MapView(p: Props) {
   const fadeFrame = useRef(0);
   const latest = useRef(p);
   latest.current = p;
+  /** The basemap chosen in Settings (read through chosenSource; this re-renders on a change). */
+  const basemapChoice = useSettings().basemapSource;
   /** Bumped after every basemap change, so deck.gl layers are rebuilt with the theme's colours. */
   const [styleVersion, setStyleVersion] = useState(0);
   /** The camera, rounded: deck.gl paint that depends on zoom is recomputed when this changes. */
@@ -769,7 +773,7 @@ export default function MapView(p: Props) {
    * on top, so the scale bar is put back above it. */
   function syncAttribution(map: MlMap) {
     const credit = latest.current.credit || undefined;
-    const want = applied.current?.kind === "style" || !!credit;
+    const want = !!applied.current || !!credit;
     if (attributionRef.current && (!want || attributionCredit.current !== credit)) {
       map.removeControl(attributionRef.current);
       attributionRef.current = null;
@@ -784,53 +788,74 @@ export default function MapView(p: Props) {
     }
   }
 
-  /** Bring the basemap in line with the theme: now if its style is here, else when it arrives. */
+  /** The status of a basemap whose own tiles have loaded: the bundled one is the fallback while
+   * OpenFreeMap, chosen, is still on its way ("loading") or could not be fetched. */
+  function shownStatus(parts: BasemapParts): BasemapStatus {
+    if (parts.kind === "style" || chosenSource() === "bundled") return "loaded";
+    return styleCache[latest.current.theme] === "failed" ? "fallback" : "loading";
+  }
+
+  /** Put `to` in place of `from` on the map (the frame is not touched), and say so. */
+  function swapBasemap(map: MlMap, from: BasemapParts, to: BasemapParts) {
+    const hadTiles = from.kind === to.kind && tileSeen.current;
+    if (from.kind !== to.kind) tileSeen.current = false;
+    applyBasemap(map, from, to);
+    applied.current = to;
+    paintFrame(map);
+    setStyleVersion((v) => v + 1);
+    if (import.meta.env.DEV) console.info(`basemap (${to.theme}, ${to.kind}): hid ${to.hidden.length} layers:`, to.hidden.join(", "));
+    syncAttribution(map);
+    latest.current.onBasemap(hadTiles ? shownStatus(to) : "loading");
+  }
+
+  /** Bring the basemap in line with the theme and the choice in Settings: the bundled one at once;
+   * OpenFreeMap now if its style is here, else when it arrives (the bundled one meanwhile). */
   function syncBasemap(map: MlMap, retry = true) {
     const cur = latest.current;
     const theme = cur.theme;
     const gen = ++basemapGen.current;
     const from = applied.current;
     if (!from || !styleReady.current) return;
+    if (chosenSource() === "bundled") {
+      if (from.kind !== "bundled" || from.theme !== theme) swapBasemap(map, from, bundledParts(theme));
+      else cur.onBasemap(tileSeen.current ? "loaded" : "loading");
+      return;
+    }
+    const later = () => loadBasemap(theme).then(() => {
+      if (gen === basemapGen.current && mapRef.current === map) syncBasemap(map, false);
+    });
     // Switching to a theme whose style failed before asks for it again, through the late-arrival
-    // path below (whose own call back does not, so a second failure ends on the plain background).
+    // path below (whose own call back does not, so a second failure ends on the bundled basemap).
     if (retry && from.theme !== theme && styleCache[theme] === "failed") delete styleCache[theme];
     const cached = styleCache[theme];
     if (from.theme === theme && (from.kind === "style" || cached === "failed" || cached === undefined)) {
-      if (cached === "failed" && from.kind === "plain") cur.onBasemap("unavailable");
-      if (cached === undefined && from.kind === "plain") {
-        loadBasemap(theme).then(() => {
-          if (gen === basemapGen.current && mapRef.current === map) syncBasemap(map, false);
-        });
+      if (cached === "failed" && from.kind === "bundled") cur.onBasemap("fallback");
+      if (cached === undefined && from.kind === "bundled") {
+        cur.onBasemap("loading");
+        later();
       }
       return;
     }
     if (cached === undefined) {
-      // The other theme's style is still on its way: the frame takes the theme's colours now and
-      // the basemap follows when its style arrives.
-      paintFrame(map);
-      setStyleVersion((v) => v + 1);
+      // The other theme's style is still on its way: the frame (and the bundled basemap) take the
+      // theme's colours now and OpenFreeMap follows when its style arrives.
+      if (from.kind === "bundled") swapBasemap(map, from, bundledParts(theme));
+      else {
+        paintFrame(map);
+        setStyleVersion((v) => v + 1);
+      }
       cur.onBasemap("loading");
-      loadBasemap(theme).then(() => {
-        if (gen === basemapGen.current && mapRef.current === map) syncBasemap(map, false);
-      });
+      later();
       return;
     }
-    const to = cached === "failed" ? plainParts(theme) : restrain(cached, theme);
-    const hadTiles = from.kind === "style" && tileSeen.current;
-    if (from.kind !== "style") tileSeen.current = false;
-    applyBasemap(map, from, to);
-    applied.current = to;
-    paintFrame(map);
-    setStyleVersion((v) => v + 1);
-    if (import.meta.env.DEV) console.info(`basemap (${theme}): hid ${to.hidden.length} layers:`, to.hidden.join(", "));
-    syncAttribution(map);
-    cur.onBasemap(to.kind === "style" ? (hadTiles ? "loaded" : "loading") : "unavailable");
+    swapBasemap(map, from, cached === "failed" ? bundledParts(theme) : restrain(cached, theme));
   }
 
   // --- the map --------------------------------------------------------------------------------
 
-  // Create the map once: on the theme's basemap if its style is here within STYLE_WAIT_MS of this
-  // module loading, else on the plain background (the basemap is then put in when it arrives).
+  // Create the map once: on the bundled basemap, or, with OpenFreeMap chosen, on its style if it is
+  // here within STYLE_WAIT_MS of basemap.ts loading, else on the bundled one (OpenFreeMap is then put
+  // in when it arrives).
   useEffect(() => {
     const el = container.current;
     if (!el) return;
@@ -846,7 +871,7 @@ export default function MapView(p: Props) {
     const create = (raw: StyleSpecification | null) => {
       if (cancelled) return;
       const { project, initialView, theme } = latest.current;
-      const parts = raw ? restrain(raw, theme) : plainParts(theme);
+      const parts = raw ? restrain(raw, theme) : bundledParts(theme);
       applied.current = parts;
       const b = project.bounds;
       let m: MlMap;
@@ -929,7 +954,6 @@ export default function MapView(p: Props) {
       m.on("style.load", () => {
         styleReady.current = true;
         if (import.meta.env.DEV) console.info(`basemap (${parts.theme}, ${parts.kind}): hid ${parts.hidden.length} layers:`, parts.hidden.join(", "));
-        if (parts.kind === "plain" && styleCache[parts.theme] === "failed") latest.current.onBasemap("unavailable");
         syncFrame(m);
         syncSelection(m);
         setStyleVersion((v) => v + 1);
@@ -940,16 +964,19 @@ export default function MapView(p: Props) {
       m.on("styleimagemissing", (e) => {
         if (e.id === HATCH && !m.hasImage(HATCH)) m.addImage(HATCH, hatchImage(), { pixelRatio: 2 });
       });
+      /** A source of the basemap now applied (or OpenFreeMap's, whose late errors are not the frame's). */
+      const basemapSource = (id: string | undefined) => !!id && (id === BASEMAP_SOURCE || id in (applied.current?.sources ?? {}));
       m.on("sourcedata", (e) => {
-        if (e.sourceId === BASEMAP_SOURCE && e.tile && !tileSeen.current) {
+        const parts = applied.current;
+        if (parts && e.sourceId in parts.sources && e.tile && !tileSeen.current) {
           tileSeen.current = true;
-          latest.current.onBasemap("loaded");
+          latest.current.onBasemap(shownStatus(parts));
         }
       });
       m.on("error", (e) => {
         const sourceId = (e as unknown as { sourceId?: string }).sourceId;
-        if (sourceId === BASEMAP_SOURCE && !tileSeen.current) latest.current.onBasemap("unavailable");
-        else if (sourceId !== BASEMAP_SOURCE) console.warn("map:", e.error?.message ?? e);
+        if (basemapSource(sourceId) && !tileSeen.current) latest.current.onBasemap("unavailable");
+        else if (!basemapSource(sourceId)) console.warn("map:", e.error?.message ?? e);
       });
       m.on("render", () => {
         renders.current++;
@@ -1172,7 +1199,9 @@ export default function MapView(p: Props) {
 
     const theme = latest.current.theme;
     const cached = styleCache[theme];
-    if (cached !== undefined) {
+    if (chosenSource() === "bundled") {
+      create(null);
+    } else if (cached !== undefined) {
       create(cached === "failed" ? null : cached);
     } else {
       const wait = Math.max(0, STYLE_WAIT_MS - (performance.now() - MODULE_T0));
@@ -1203,8 +1232,9 @@ export default function MapView(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A theme switch: edit the basemap in place. (The app sets the theme on the document in a layout
-  // effect, before this effect runs; the colours are read from the document a microtask later.)
+  // A theme switch, or another basemap chosen in Settings: edit the basemap in place. (The app sets
+  // the theme on the document in a layout effect, before this effect runs; the colours are read from
+  // the document a microtask later.)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -1216,7 +1246,7 @@ export default function MapView(p: Props) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.theme]);
+  }, [p.theme, basemapChoice]);
 
   // A control's credit is fixed when it is made: a new credit makes a new control.
   useEffect(() => {

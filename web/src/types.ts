@@ -12,6 +12,7 @@ export interface HoverInfo {
   detail?: string;
 }
 
-export type BasemapStatus = "loading" | "loaded" | "unavailable";
+/** "fallback": OpenFreeMap was chosen but could not be fetched, so the bundled basemap is shown. */
+export type BasemapStatus = "loading" | "loaded" | "unavailable" | "fallback";
 
 export type BBox = [number, number, number, number];

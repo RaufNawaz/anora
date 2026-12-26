@@ -1707,6 +1707,7 @@ export default function App() {
             {basemap === "unavailable" && (
               <span className="pill">Basemap unavailable: the frame is shown on a plain background.</span>
             )}
+            {basemap === "fallback" && <span className="pill">OpenFreeMap could not be reached: the map shows the basemap inside Anora.</span>}
           </div>
 
           {checksOpen && (

@@ -174,6 +174,10 @@ export function installMapDebug(src: DebugSource): () => void {
         hiddenBasemapLayers: basemap?.hidden ?? [],
         basemap: basemap ? { theme: basemap.theme, kind: basemap.kind } : null,
         basemapPaint,
+        // The bundled basemap's colours, as the map now has them (layer id to colour).
+        bundledPaint: basemap?.kind === "bundled"
+          ? Object.fromEntries(basemap.below.map((l) => [l.id, m.getPaintProperty(l.id, (l.type === "background" ? "background-color" : "fill-color") as never) ?? null]))
+          : null,
         lineOpacity: lineOpacityNow,
         medianUnitPx: unitPx,
         cells: { mounted: !!cellsLayer, visible: !!cellsLayer?.props.visible, token: tokenOf(cellsLayer?.internalState) },

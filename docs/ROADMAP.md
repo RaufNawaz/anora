@@ -112,6 +112,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   Rauf); `tools/goldens/k1_leverage1.cjs` re-records the leverage-1 rows (decision 17).
 - `src/anora/analysis/unit_names.py`: units named by id where the boundaries may not be redistributed (decision 16):
   `run_and_log` runs such a test on `ids_context`, the Log view (`GET /api/analyses`) names them again (`on_screen`).
+- The basemap (decision 11): Natural Earth 1:50m in `web/public/basemap/` (pinned in its `SOURCE.md`, rebuilt by
+  `tools/basemap/build_basemap.py`, credited in `THIRD_PARTY_NOTICES.md`), drawn by `bundledParts` in `web/src/basemap.ts`;
+  OpenFreeMap only when chosen in Settings (`basemapSource`); `verify.cjs` fails on any request to a host but 127.0.0.1.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

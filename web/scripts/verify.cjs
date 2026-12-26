@@ -16,8 +16,10 @@
 // card, closes it with Esc (focus must return to the map), clicks a hexagon and reads its card,
 // opens the checks panel and reads every row, reloads from the address hash, and checks that
 // there is no horizontal scroll, that controls are at least 44 px tall on the narrow screen,
-// and that no console error occurred. Failed requests to the basemap's host are ignored (the
-// map must work without it) but whether the basemap loaded is reported. Exits 1 on any failure.
+// and that no console error occurred. With the default settings the page asks no host but
+// 127.0.0.1 (decision 11: the basemap is Natural Earth, bundled with Anora, drawn in the --map-*
+// tokens, credited "Natural Earth" once); failed requests to OpenFreeMap's host, an opt-in, are
+// ignored but whether the basemap loaded is reported. Exits 1 on any failure.
 //
 // Council 1 (docs/COUNCIL_2026-11-29.md), app shell: the header and level-0 tab show the
 // project's own study-area label, else the country name (and how many parts, in words), never
@@ -87,7 +89,8 @@ async function closeOpenedSection(p, loading) {
 }
 
 const [url, outDir, label = "run", mode = ""] = process.argv.slice(2);
-// "offline": every request to the basemap's host is refused, as on a machine with no network.
+// "offline": every request to OpenFreeMap's host is refused, as on a machine with no network (the
+// bundled basemap must still load).
 const OFFLINE = mode === "offline";
 if (!url || !outDir) {
   console.error("usage: node verify.cjs <server url> <screenshot folder> [label]");
@@ -357,6 +360,18 @@ async function noBasemapBorders(page, ctx, when) {
   else ok(`${when}: none of the basemap's ${all.length} border layers is visible`);
 }
 
+/** Decision 11: the bundled basemap's water, land, ice and lakes take the theme's --map-* tokens. */
+async function bundledTokens(page, ctx, when) {
+  const r = await page.evaluate(() => {
+    const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const want = { "anora-ne-water": css("--map-water"), "anora-ne-land": css("--map-plain"), "anora-ne-ice": css("--map-ice"), "anora-ne-lakes": css("--map-water") };
+    const got = window.__anoraMapDebug.state().bundledPaint ?? {};
+    return { got, bad: Object.keys(want).filter((id) => got[id] !== want[id]) };
+  });
+  if (r.bad.length) fail(ctx, `${when}: the bundled basemap's colours are not the tokens: ${JSON.stringify(r.got)}`);
+  else ok(`${when}: the bundled basemap in the --map-* tokens (${Object.values(r.got).join(", ")})`);
+}
+
 async function darkBasemap(page, ctx, when) {
   const r = await page.evaluate(() => {
     const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -533,6 +548,12 @@ async function runOne(browser, size, theme) {
   page.on("requestfinished", (r) => { if (isData(r.url())) dataDone.add(new URL(r.url()).pathname); });
   const errors = [];
   const basemapFailures = [];
+  // Every request to a host but 127.0.0.1 (data: and blob: addresses are the page's own).
+  const elsewhere = [];
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (/^(https?|wss?):$/.test(u.protocol) && u.hostname !== "127.0.0.1") elsewhere.push(r.url());
+  });
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     const where = m.location()?.url ?? "";
@@ -556,12 +577,14 @@ async function runOne(browser, size, theme) {
   await page.waitForSelector(".level-btn", { timeout: 30000 });
   await page.waitForSelector(".maplibregl-canvas");
   await idle(page, ctx);
-  await page.waitForFunction(() => ["loaded", "unavailable"].includes(document.documentElement.dataset.basemap ?? ""),
+  await page.waitForFunction(() => ["loaded", "unavailable", "fallback"].includes(document.documentElement.dataset.basemap ?? ""),
     null, { timeout: 20000 }).catch(() => {});
   const basemap = await page.evaluate(() => document.documentElement.dataset.basemap);
   const attribution = await page.locator(".maplibregl-ctrl-attrib").textContent().catch(() => null);
   ok(`basemap: ${basemap}; attribution: ${attribution ? JSON.stringify(attribution.trim()) : "none"}`);
-  const REQUIRED = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap";
+  const kind = await page.evaluate(() => window.__anoraMapDebug?.state().basemap?.kind ?? null);
+  if (kind !== "bundled") fail(ctx, `the default basemap is ${kind}, want the bundled one`);
+  const REQUIRED = kind === "style" ? "OpenFreeMap © OpenMapTiles Data from OpenStreetMap" : "Natural Earth";
   if (basemap === "loaded" && (attribution ?? "").split(REQUIRED).length - 1 !== 1) {
     fail(ctx, `the basemap attribution should read "${REQUIRED}" once; got ${JSON.stringify(attribution)}`);
   }
@@ -571,8 +594,9 @@ async function runOne(browser, size, theme) {
   const first = await mapState(page);
   if (!first) fail(ctx, "the map's test hook is missing");
   else if (first.hiddenBasemapLayers.length) ok(`basemap layers hidden: ${first.hiddenBasemapLayers.join(", ")}`);
-  if (theme === "dark" && basemap === "loaded") await darkBasemap(page, ctx, "on load");
-  if (basemap === "loaded") await noBasemapBorders(page, ctx, "on load");
+  if (theme === "dark" && basemap === "loaded" && kind === "style") await darkBasemap(page, ctx, "on load");
+  if (basemap === "loaded" && kind === "style") await noBasemapBorders(page, ctx, "on load");
+  if (basemap === "loaded" && kind === "bundled") await bundledTokens(page, ctx, "on load");
   if (basemap === "loaded") {
     // The credit must be readable: inside the window and not under the zoom buttons.
     const geo = await page.evaluate(() => {
@@ -1308,8 +1332,11 @@ async function runOne(browser, size, theme) {
       if (pts.length < 4 || frames.length < 2 || worst < pts.length) {
         fail(ctx, `theme switch to ${to}: ${frames.length} frames; the fewest showed the frame at ${worst} of ${pts.length} points: ${JSON.stringify(frames.slice(0, 40))}`);
       } else ok(`theme switch to ${to}: all ${frames.length} rendered frames showed the frame at all ${pts.length} points`);
-      if (to === "dark") await darkBasemap(page, ctx, "after switching to dark");
-      await noBasemapBorders(page, ctx, `after switching to ${to}`);
+      if (kind !== "style") await bundledTokens(page, ctx, `after switching to ${to}`);
+      else {
+        if (to === "dark") await darkBasemap(page, ctx, "after switching to dark");
+        await noBasemapBorders(page, ctx, `after switching to ${to}`);
+      }
     }
     await act(buttons.nth(n - 1));
     await idle(page, ctx);
@@ -1394,7 +1421,9 @@ async function runOne(browser, size, theme) {
 
   if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);
   else ok("no console errors");
-  if (OFFLINE && basemap !== "unavailable") fail(ctx, `offline, but the basemap status is ${basemap}`);
+  if (OFFLINE && basemap !== "loaded") fail(ctx, `offline, but the basemap status is ${basemap}; the bundled one needs no network`);
+  if (elsewhere.length) fail(ctx, `the page asked hosts other than 127.0.0.1: ${JSON.stringify([...new Set(elsewhere.map((u) => new URL(u).host))])} (${elsewhere.length} requests, first ${elsewhere[0]})`);
+  else ok("the page asked no host but 127.0.0.1");
   report.push({ ctx, basemap, basemapRequestFailures: basemapFailures.length, levels: levelNames, shots });
   await context.close();
 }
