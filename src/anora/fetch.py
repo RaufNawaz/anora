@@ -18,6 +18,8 @@ The rules (docs/BUILD_GUIDE.md, "Two machines"; docs/BUILD_GUIDE_PHASE_1.md, P1)
 - Every request, an attempt that got no answer too, is a line of the network ledger (anora.ledger): its method, host,
   status or error, body bytes and the action that caused it (the caller's `ledger.because` block, else what the call
   is); never its path or query. A file reused from disk asks no host and writes no line.
+- Requests go through the OS's proxy, a PAC file's choice included, and trust the OS's certificate store
+  (anora.netsettings).
 """
 from __future__ import annotations
 
@@ -33,7 +35,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from anora import ledger
+from anora import ledger, netsettings
 from anora.frame.model import SourceFile
 
 log = logging.getLogger(__name__)
@@ -148,9 +150,12 @@ def _http_request(method: str, url: str, *, stream: bool = False,
     It sends requests' default User-Agent. Measured 26 November 2026: HDX's firewall answered a
     custom User-Agent ("anora (boundary fetch)") with an AWS WAF challenge (HTTP 202, empty body,
     `x-amzn-waf-action: challenge`) after a few requests, while the default one got HTTP 200.
+    The proxy is the OS's (PAC included) and certificates are checked against the OS's store (anora.netsettings).
     """
-    return requests.request(method, url, stream=stream, params=params, allow_redirects=True,
-                            timeout=(CONNECT_TIMEOUT_S, READ_TIMEOUT_S))
+    proxy = netsettings.proxy_for(url)
+    with netsettings.session() as s:
+        return s.request(method, url, stream=stream, params=params, allow_redirects=True,
+                         proxies={"http": proxy, "https": proxy}, timeout=(CONNECT_TIMEOUT_S, READ_TIMEOUT_S))
 
 
 def _note(method: str, url: str, action: str, resp=None, error: Exception | None = None,

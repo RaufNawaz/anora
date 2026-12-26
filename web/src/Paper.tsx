@@ -7,6 +7,7 @@ import { Check, Copy, Download, Eye } from "lucide-react";
 import { api, paperUrl, type Analyses, type PaperPart, type TestId } from "./api";
 import { capitalise, count, plural } from "./format";
 import { Failure, Skeleton } from "./Panels";
+import Submit from "./Submit";
 import "./outputs.css";
 
 type Fmt = "tex" | "md" | "docx" | "csv" | "svg";
@@ -93,6 +94,7 @@ export default function PaperView(props: { log: Analyses; announce: (t: string) 
         about="Fixed sentences from the project's records; a choice it does not record is written “not recorded”." />
       <Part what="numbers" title="Numbers" formats={["tex", "csv"]} shows={[]} params={{ ids: ids || undefined }} announce={props.announce}
         about="Every figure of the chosen tests as a LaTeX macro (numbers.tex) or a CSV row, each with the log's hash." />
+      <Submit announce={props.announce} />
     </div>
   );
 }

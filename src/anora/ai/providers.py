@@ -19,7 +19,8 @@ without a key), tools as {"type": "function", "function": {name, description, pa
 messages. Read from each provider's documentation on 11 December 2026.
 
 Each request is a line of the network ledger (anora.ledger): host, method, status, body bytes and "AI: a model turn" or
-"AI: the list of models"; never the prompt, the reply, the path or the key.
+"AI: the list of models"; never the prompt, the reply, the path or the key. Requests go through the OS's proxy, a PAC
+file's choice included, and trust the OS's certificate store (anora.netsettings).
 
 A turn cut off at the token limit or refused carries no calls (their arguments may be cut short), and its tool
 requests are left out of raw so the next request is not refused for a call without a result.
@@ -30,7 +31,7 @@ import json
 
 import httpx
 
-from anora import ledger
+from anora import ledger, netsettings
 from anora.ai import settings
 
 ANTHROPIC_VERSION = "2026-10-21"
@@ -55,9 +56,10 @@ class Provider:
         """The JSON answer to one request; ProviderError for no answer, an error status or an answer not JSON."""
         action = "AI: a model turn" if method == "POST" else "AI: the list of models"
         try:
-            with httpx.Client(transport=self.transport, timeout=TIMEOUT) as client:
+            net = {} if self.transport else {"proxy": netsettings.proxy_for(url), "verify": netsettings.ssl_context()}
+            with httpx.Client(transport=self.transport, timeout=TIMEOUT, trust_env=False, **net) as client:
                 r = client.request(method, url, headers=self.headers(), json=body)
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:     # ValueError: a proxy httpx cannot use
             ledger.request(method, url, action, error=type(e).__name__)
             raise ProviderError(f"could not reach {self.base}: {self._scrub(str(e))}") from None
         ledger.request(method, url, action, status=r.status_code, sent=len(r.request.content), received=len(r.content))
