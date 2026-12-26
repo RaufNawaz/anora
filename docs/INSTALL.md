@@ -84,6 +84,15 @@ Copy the whole window's text, from the command you typed to the end, and send it
 `~/Library/Application Support/anora` on macOS and `%APPDATA%\anora` on Windows.
 <!-- A8: the log file, <settings folder>/logs/anora.log, is named here once it exists. -->
 
+### The map says it is drawn in software
+
+The browser is drawing the map without the graphics card (SwiftShader, llvmpipe or Microsoft Basic Render), where
+each frame at the hexagons takes seconds. Anora then starts with the hexagons off and draws the units as outlines,
+and one line over the map says so. Browse, in Data, lists the units' values as text. To get the graphics card back,
+turn on the browser's graphics acceleration (in Chrome and Edge: Settings, System, "Use graphics acceleration when
+available") and restart it; its `chrome://gpu` (or `edge://gpu`) page shows what it uses and why. To have the
+hexagons anyway, slow as they are, choose "Turn hexagons on" in that line, or Settings, Basemap, Hexagons: Always on.
+
 ## Updating and removing
 
 To move to a new release, remove the old one and install the new files as in step 2. Your projects are folders

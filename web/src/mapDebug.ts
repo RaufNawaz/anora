@@ -198,6 +198,11 @@ export function installMapDebug(src: DebugSource): () => void {
         cellWidthPx: src.cellWidthPx(cur.project.grid.h3_res, z, c.lat),
         ring: src.ringShown(),
         choropleth: choroplethState(),
+        // Each level's plain fill opacity when not hovered, as the map has it: 0 when the units are drawn as outlines.
+        plainFill: Object.fromEntries([...src.levels().keys()].filter((n) => m.getLayer(src.fillOf(n))).map((n) => {
+          const o = m.getPaintProperty(src.fillOf(n), "fill-opacity");
+          return [n, Array.isArray(o) && o[0] === "case" ? o[o.length - 1] : o ?? null];
+        })),
       };
     },
     cellAt([x, y]) {

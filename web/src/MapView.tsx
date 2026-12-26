@@ -175,6 +175,8 @@ interface Props {
   choropleth?: Choropleth | null;
   /** A third line for a unit's tooltip (compare two, composite), or null. */
   hoverDetail?: (id: string, level: number) => string | null;
+  /** Software WebGL (PLAN_1_0 0.3): the units as outlines, their plain tint off but for the hover; a choropleth still fills. */
+  outlines?: boolean;
 }
 
 setWorkerUrl(maplibreWorkerUrl);
@@ -599,8 +601,12 @@ export default function MapView(p: Props) {
       return;
     }
     map.setPaintProperty(fillOf(n), "fill-color", cssVar("--map-fill"));
-    map.setPaintProperty(fillOf(n), "fill-opacity",
-      ["case", HOVER, cssNum("--map-fill-hover-opacity", 0.2), cssNum("--map-fill-opacity", 0.07)]);
+    map.setPaintProperty(fillOf(n), "fill-opacity", plainOpacity());
+  }
+
+  /** The plain fill's opacity: the hover's, else the tint's, or none when the units are drawn as outlines. */
+  function plainOpacity(): ExpressionSpecification {
+    return ["case", HOVER, cssNum("--map-fill-hover-opacity", 0.2), latest.current.outlines ? 0 : cssNum("--map-fill-opacity", 0.07)];
   }
 
   /** The choropleth on its level's fill, every other level plain, and the hatch over the units
@@ -651,7 +657,7 @@ export default function MapView(p: Props) {
       id: fillOf(n), type: "fill", source: srcOf(n), layout: { visibility: "none" },
       paint: {
         "fill-color": cssVar("--map-fill"),
-        "fill-opacity": ["case", HOVER, cssNum("--map-fill-hover-opacity", 0.2), cssNum("--map-fill-opacity", 0.07)],
+        "fill-opacity": plainOpacity(),
       },
     }, M_FILLS_END);
     map.addLayer({
@@ -1370,6 +1376,13 @@ export default function MapView(p: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.choropleth]);
+
+  // Outlines on or off (software WebGL, or hexagons turned on in Settings): the plain fills again.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map) syncChoropleth(map);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.outlines]);
 
   // The selected unit's outline, and the ring when it is small.
   useEffect(() => {

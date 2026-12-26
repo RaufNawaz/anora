@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Blend, Bot, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, ScrollText, Search, Settings, Sigma, Sun, TableProperties, Users } from "lucide-react";
+import { Blend, Bot, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, ScrollText, Search, Settings, Sigma, Sun, TableProperties, Users, X } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type Analyses, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { aiApi } from "./aiApi";
@@ -20,7 +20,7 @@ import MapView, { type ContextLevel, type MapHandle } from "./MapView";
 import { CellCardView, ChecksPanel, Skeleton, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
 import Palette, { MAC, type PaletteItem } from "./Palette";
 import { Rail, RailHead, type RailMark, type RailReaderItem, type RailSection } from "./Rail";
-import { safe } from "./settingsStore";
+import { safe, setSettings, shown, useSettings } from "./settingsStore";
 import { SettingsSheet } from "./Settings";
 import { SNAPS, snapHeights, type Snap } from "./sheet";
 import Toasts from "./Toasts";
@@ -48,8 +48,10 @@ function webglRenderer(): string {
 }
 
 /** Software WebGL (SwiftShader, llvmpipe, Microsoft Basic Render): every frame at the hexagons
- * takes seconds. Rauf, 1 December 2026: a notice, not a fallback layer. */
+ * takes seconds. Rauf, 1 December 2026: a notice, not a fallback layer; PLAN_1_0 0.3 (decision of
+ * VISION_1_0 Move 5): the hexagons start off and the units are outlines, unless Settings turns them on. */
 const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|basic render/i.test(webglRenderer());
+const hexagonsOff = () => SOFTWARE_GL && shown().hexagons !== "on";
 
 /** The boundaries' credit for the map's credit line, on every screenshot: the source and version,
  * and the licence's short name, or that the project records them as not redistributable. */
@@ -193,6 +195,9 @@ export default function App() {
   /** The level asked for (the pressed tab) and the level drawn: the map keeps the previous level
    * until everything the next one needs has arrived. */
   const [level, setLevel] = useState<LevelKey | null>(null);
+  useSettings();
+  const hexOff = hexagonsOff();
+  const [softwareSeen, setSoftwareSeen] = useState(false);
   const [mapLevel, setMapLevel] = useState<LevelKey | null>(null);
   const [names, setNames] = useState<Record<number, Map<string, UnitRow>>>({});
   const [geometry, setGeometry] = useState<Record<number, UnitFeatureCollection>>({});
@@ -304,7 +309,7 @@ export default function App() {
   // --- loading --------------------------------------------------------------------------------
   const startLevel = useCallback((p: Project, asked: LevelKey | undefined): LevelKey => {
     const numbers = p.levels.map((l) => l.level);
-    if (asked === "hexagons" || (typeof asked === "number" && numbers.includes(asked))) return asked;
+    if ((asked === "hexagons" && !hexagonsOff()) || (typeof asked === "number" && numbers.includes(asked))) return asked;
     return numbers.includes(1) ? 1 : (numbers[0] ?? 0);
   }, []);
 
@@ -816,7 +821,7 @@ export default function App() {
   }
 
   function switchLevel(next: LevelKey) {
-    if (next === level) return;
+    if (next === level || (next === "hexagons" && hexOff)) return;
     let keep: Selection = null;
     if (selection?.kind === "unit" && typeof next === "number") {
       if (next === selection.level) keep = selection;
@@ -1358,6 +1363,11 @@ export default function App() {
   // what is left, unless the map was moved since (MapView's refit) or a unit is selected; not on a phone, whose
   // sheets cover the map.
   useRefit(stage, shell, () => !isNarrow() && !selection && mapHandle.current?.refit(clearOfSheets()));
+  // The hexagons turned off (software WebGL, Settings back to auto) while shown: the level the project opens at.
+  useEffect(() => {
+    if (hexOff && level === "hexagons" && project) switchLevel(startLevel(project, undefined));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hexOff, level, project]);
 
   // --- render -------------------------------------------------------------------------------
   if (projectError) {
@@ -1520,7 +1530,7 @@ export default function App() {
       id: `level:${l.level}`, group: "Levels", label: tabText(l.level), hint: l.level ? `${count(l.n_units)}` : undefined,
       icon: <Layers size={15} />, run: () => switchLevel(l.level),
     })),
-    { id: "level:hexagons", group: "Levels", label: "Hexagons", hint: count(project.grid.n_cells), icon: <Hexagon size={15} />, run: () => switchLevel("hexagons") },
+    { id: "level:hexagons", group: "Levels", label: hexOff ? "Turn the hexagons on (slow in software)" : "Hexagons", hint: count(project.grid.n_cells), icon: <Hexagon size={15} />, run: () => (hexOff ? setSettings({ hexagons: "on" }) : switchLevel("hexagons")) },
     ...SECTIONS.flatMap((x) => [
       { id: `section:${x.id}`, group: x.label, label: section === x.id ? `Close ${x.label}` : x.label, hint: x.hint,
         icon: <x.icon size={15} />, run: () => toggleSection(x.id) },
@@ -1568,12 +1578,12 @@ export default function App() {
               </button>
             );
           })}
-          <button type="button" className="level-btn" aria-pressed={level === "hexagons"}
+          {!hexOff && <button type="button" className="level-btn" aria-pressed={level === "hexagons"}
             onClick={() => switchLevel("hexagons")}
             onPointerEnter={() => setWantHexagons(true)} onFocus={() => setWantHexagons(true)}>
             <span className="level-name">Hexagons</span>
             <span className="n num">{count(project.grid.n_cells)}</span>
-          </button>
+          </button>}
         </div>
         <form className="find" role="search" onSubmit={onFindSubmit}>
           <label htmlFor="find-input" className="visually-hidden">Find {findWhat}</label>
@@ -1688,7 +1698,7 @@ export default function App() {
             onDrawn={setDrawn}
             credit={boundaryCredit(project, provider)}
             onFatal={setMapFatal}
-            prebuildHexagons={wantHexagons}
+            prebuildHexagons={wantHexagons} outlines={hexOff}
             onTapZoom={() => announce("Zoomed in: several areas were under your finger. Tap again to choose one.")}
             choropleth={choropleth}
             hoverDetail={multiDrawn ? (id, lv) => (lv === multiDrawn.level ? multiHover(multiDrawn, id) : null) : undefined}
@@ -1721,6 +1731,15 @@ export default function App() {
             {SOFTWARE_GL && level === "hexagons" && (
               <span className="pill pill-software">This browser draws the map in software, without the graphics
                 card, so the hexagons will be slow. Its chrome://gpu page shows why.</span>
+            )}
+            {hexOff && !softwareSeen && (
+              <span className="pill software-line" role="note" title="Without the graphics card every frame at the hexagons takes
+                seconds; the browser's chrome://gpu page shows why. Browse, in Data, lists the units' values as text.">This
+                browser draws the map in software, so the hexagons are off and the units are outlines.
+                <button type="button" className="btn btn-small software-browse" onClick={() => openView("datasets")}>Browse</button>
+                <button type="button" className="btn btn-small" onClick={() => setSettings({ hexagons: "on" })}>Turn hexagons on</button>
+                <button type="button" className="icon-btn" aria-label="Hide this line" title="Hide this line" onClick={() => setSoftwareSeen(true)}><X size={14} /></button>
+              </span>
             )}
             {levelError && (
               <span className="pill pill-error">

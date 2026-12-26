@@ -25,6 +25,7 @@ export const CHOICES = {
   basemapSource: {
     bundled: "Natural Earth, inside Anora", openfreemap: "OpenFreeMap (contacts tiles.openfreemap.org)", none: "None: a plain map",
   },
+  hexagons: { auto: "Off when the map is drawn in software", on: "Always on" },
 } as const;
 type Choices = typeof CHOICES;
 export type ChoiceKey = keyof Choices;
@@ -37,7 +38,7 @@ export type Settings = { [K in ChoiceKey]: keyof Choices[K] } & {
 
 export const DEFAULTS: Settings = {
   theme: "system", text: "medium", density: "comfortable", corners: "rounded", font: "app", motion: "on",
-  panels: "docked", rail: "labels", basemapSource: "bundled", accent: { light: null, dark: null }, css: "",
+  panels: "docked", rail: "labels", basemapSource: "bundled", hexagons: "auto", accent: { light: null, dark: null }, css: "",
 };
 /** What each reset puts back. */
 export const APPEARANCE = ["theme", "accent", "text", "density", "corners", "font", "motion"] as const;

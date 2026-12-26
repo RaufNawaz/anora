@@ -25,6 +25,7 @@
 #     folder and an empty work folder, where it writes the sample and two studies from the sample's own boundaries.
 # verify_initials.cjs runs on `anora demo`'s sample (written in place of the copy, offline) with a throwaway settings
 # folder whose user.json does not exist yet, as its header asks.
+# verify_software_gl.cjs runs on the bare copy and imports nothing: what it saves is a setting in the browser.
 #
 # Environment: VERIFY_FIXTURE (default web/scripts/fixtures/testland.json), ANORA and PYTHON (default .venv/bin/anora
 # and .venv/bin/python, which `uv sync --locked` makes), PORT and AUX_PORT (default 8850, above the ports `anora open`
@@ -35,7 +36,7 @@ set -u
 CHECKS="verify.cjs verify_a11y.cjs verify_hosts.cjs verify_workbench.cjs verify_explore.cjs verify_review.cjs
 verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify_maps.cjs
 verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
-verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs"
+verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs verify_software_gl.cjs"
 
 if [ $# -lt 2 ]; then
   sed -n '4,6p' "$0" >&2

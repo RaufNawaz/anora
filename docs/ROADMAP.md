@@ -73,6 +73,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - The map follows the open column (PLAN_1_0 0.2): `web/src/Follow.tsx` (what Explore or the result shown asks the map
   to draw; `FollowLine`, "Following: <id> / <variable>" with its pin and residuals toggle, in the header's `.actions`),
   applied by `App.tsx`; the refit to the space left is `MapHandle.refit` in `MapView.tsx`; `web/scripts/verify_follow.cjs`.
+- Software WebGL (PLAN_1_0 0.3): `hexagonsOff` and the `.software-line` in `App.tsx` (the hexagons off, its Browse and
+  "Turn hexagons on"), `MapView`'s `outlines`, Settings' Hexagons (`hexagons` in `settingsStore.ts`); the entry in
+  docs/INSTALL.md; `web/scripts/verify_software_gl.cjs`.
 - Settings (docs/SPEC_SETTINGS.md): `web/src/settingsStore.ts` keeps them in the browser (`anora.settings`, versioned)
   and applies them as data- attributes and `--accent` on the root plus the user's CSS in `<style id="anora-user-css">`;
   `settings.css` turns the attributes into tokens; `Settings.tsx` is the rail's Settings section; the script in

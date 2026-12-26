@@ -560,6 +560,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .pill-error { border-color: var(--fail-bg); pointer-events: auto; }
 .pill-error .btn { margin-left: 8px; }
+/* Software WebGL (PLAN_1_0 0.3): the line saying why the hexagons are off; only its buttons take the pointer. */
+.software-line .btn, .software-line .icon-btn { margin-left: 8px; pointer-events: auto; vertical-align: middle; }
+/* One line where the map is wide enough: the status line, at left 50%, would otherwise wrap at half the map's width. */
+.status-line:has(.software-line) { width: max-content; }
+/* The phone's bar has no Data, so no Browse. */
+@media (max-width: 719px) { .software-line .software-browse { display: none; } }
 
 /* --- sheets: panels floating over the map ------------------------------------------------------ */
 

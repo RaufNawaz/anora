@@ -30,7 +30,7 @@ const MONACO = /^--(vscode|monaco)-/;
 
 const LABEL: Record<ChoiceKey, string> = {
   theme: "Theme", text: "Text size", density: "Density", corners: "Corners", font: "Font", motion: "Motion", panels: "Panels", rail: "Rail",
-  basemapSource: "Drawn from",
+  basemapSource: "Drawn from", hexagons: "Hexagons",
 };
 
 /** A name to write CSS against: a token with its present value, or a documented class with its words. */
@@ -191,6 +191,9 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
           OpenFreeMap adds place names and finer coasts from tiles.openfreemap.org: tile requests show the area on screen
           to the tile host. Choosing it reloads the page once, so the page's security policy lets it reach that host. If it cannot be reached, the map keeps the basemap inside Anora and says so under the map. None
           draws a faint graticule and the coast, with "Basemap: none" under the map.</p>
+        <Choice k="hexagons" s={s} />
+        <p className="note">Where the browser draws the map in software, without the graphics card, the hexagons take seconds a
+          frame: they start off and the units are drawn as outlines. Always on keeps them, slow as they are.</p>
       </section>
 
       <NetworkGroup />
