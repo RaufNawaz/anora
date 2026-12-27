@@ -573,8 +573,10 @@ function Runs(props: { e: Entry; langs: typeof LANGS; tools: Tools | null; annou
       if (!done) return;
       if (done.state === "failed") setErrors((x) => ({ ...x, [lang]: done.error ?? "the run failed" }));
       const r = done.result as RunResult | null;
-      props.announce(r?.ok ? `${name} agrees to 1e-6.` : `${name}: ${r?.error ?? "the estimates differ"}.`);
-      toast(r?.ok ? `Test #${e.id}: ${name} agrees to 1e-6` : `Test #${e.id}: ${name} ${r?.error ? "did not finish" : "differs"}`, !!r?.ok);
+      // A number near zero may agree only by the absolute floor (runlocal.agree): said so, as the run's line says it.
+      const agrees = (r as (RunResult & { floor?: string[] }) | null)?.floor?.length ? "agrees to 1e-6, or 1e-12 absolute near zero" : "agrees to 1e-6";
+      props.announce(r?.ok ? `${name} ${agrees}.` : `${name}: ${r?.error ?? "the estimates differ"}.`);
+      toast(r?.ok ? `Test #${e.id}: ${name} ${agrees}` : `Test #${e.id}: ${name} ${r?.error ? "did not finish" : "differs"}`, !!r?.ok);
       setJobs((x) => ({ ...x, [lang]: undefined }));
       props.onChanged();
     } catch (err) {
