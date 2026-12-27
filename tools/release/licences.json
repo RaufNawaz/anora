@@ -8808,6 +8808,22 @@
   },
   {
    "ecosystem": "pbs",
+   "name": "_bz2 (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "bzip2-1.0.6",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links bz2",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.bzip2.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
    "name": "_bz2 (x86_64-pc-windows-msvc)",
    "versions": [
     "3.12.16"
@@ -8847,6 +8863,22 @@
    "licence": "MIT",
    "class": "permissive",
    "source": "PYTHON.json of python-build-standalone 3.12.16 for aarch64-apple-darwin: links ffi",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.libffi.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
+   "name": "_ctypes (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links ffi",
    "ships": [
     "desktop"
    ],
@@ -8904,6 +8936,22 @@
   },
   {
    "ecosystem": "pbs",
+   "name": "_curses (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "X11",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links -",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.ncurses.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
    "name": "_curses (x86_64-unknown-linux-gnu)",
    "versions": [
     "3.12.16"
@@ -8927,6 +8975,22 @@
    "licence": "X11",
    "class": "permissive",
    "source": "PYTHON.json of python-build-standalone 3.12.16 for aarch64-apple-darwin: links -",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.ncurses.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
+   "name": "_curses_panel (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "X11",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links -",
    "ships": [
     "desktop"
    ],
@@ -8985,6 +9049,22 @@
   },
   {
    "ecosystem": "pbs",
+   "name": "_decimal (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "BSD-2-Clause",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links mpdec",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.mpdecimal.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
    "name": "_decimal (x86_64-unknown-linux-gnu)",
    "versions": [
     "3.12.16"
@@ -9008,6 +9088,22 @@
    "licence": "Apache-2.0",
    "class": "permissive",
    "source": "PYTHON.json of python-build-standalone 3.12.16 for aarch64-apple-darwin: links crypto",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.openssl-3.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
+   "name": "_hashlib (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "Apache-2.0",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links crypto",
    "ships": [
     "desktop"
    ],
@@ -9056,6 +9152,22 @@
    "licence": "0BSD",
    "class": "permissive",
    "source": "PYTHON.json of python-build-standalone 3.12.16 for aarch64-apple-darwin: links lzma",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.liblzma.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
+   "name": "_lzma (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "0BSD",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links lzma",
    "ships": [
     "desktop"
    ],
@@ -9115,6 +9227,24 @@
   },
   {
    "ecosystem": "pbs",
+   "name": "_sqlite3 (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "Zlib",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links sqlite3",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.sqlite.txt",
+    "licenses/LICENSE.zlib-ng.txt",
+    "licenses/LICENSE.zlib.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
    "name": "_sqlite3 (x86_64-pc-windows-msvc)",
    "versions": [
     "3.12.16"
@@ -9163,6 +9293,22 @@
   },
   {
    "ecosystem": "pbs",
+   "name": "_ssl (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "Apache-2.0",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links crypto, ssl",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.openssl-3.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
    "name": "_ssl (x86_64-pc-windows-msvc)",
    "versions": [
     "3.12.16"
@@ -9202,6 +9348,24 @@
    "licence": "TCL AND Zlib",
    "class": "permissive",
    "source": "PYTHON.json of python-build-standalone 3.12.16 for aarch64-apple-darwin: links tclstub, tkstub",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.tcl.txt",
+    "licenses/LICENSE.zlib-ng.txt",
+    "licenses/LICENSE.zlib.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
+   "name": "_tkinter (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "TCL AND Zlib",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links tclstub, tkstub",
    "ships": [
     "desktop"
    ],
@@ -9272,6 +9436,22 @@
   },
   {
    "ecosystem": "pbs",
+   "name": "_uuid (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "BSD-3-Clause",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links uuid",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.libuuid.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
    "name": "_uuid (x86_64-pc-windows-msvc)",
    "versions": [
     "3.12.16"
@@ -9321,6 +9501,23 @@
   },
   {
    "ecosystem": "pbs",
+   "name": "binascii (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "Zlib",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links -",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.zlib-ng.txt",
+    "licenses/LICENSE.zlib.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
    "name": "binascii (x86_64-unknown-linux-gnu)",
    "versions": [
     "3.12.16"
@@ -9345,6 +9542,22 @@
    "licence": "Python-2.0 AND CNRI-Python",
    "class": "permissive",
    "source": "PYTHON.json of python-build-standalone 3.12.16 for aarch64-apple-darwin",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.cpython.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
+   "name": "cpython (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "Python-2.0 AND CNRI-Python",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin",
    "ships": [
     "desktop"
    ],
@@ -9402,6 +9615,22 @@
   },
   {
    "ecosystem": "pbs",
+   "name": "pyexpat (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links expat",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.expat.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
    "name": "pyexpat (x86_64-unknown-linux-gnu)",
    "versions": [
     "3.12.16"
@@ -9425,6 +9654,22 @@
    "licence": "BSD-3-Clause",
    "class": "permissive",
    "source": "PYTHON.json of python-build-standalone 3.12.16 for aarch64-apple-darwin: links -",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.libedit.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
+   "name": "readline (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "BSD-3-Clause",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links -",
    "ships": [
     "desktop"
    ],
@@ -9469,6 +9714,23 @@
    "licence": "Zlib",
    "class": "permissive",
    "source": "PYTHON.json of python-build-standalone 3.12.16 for aarch64-apple-darwin: links -",
+   "ships": [
+    "desktop"
+   ],
+   "license_paths": [
+    "licenses/LICENSE.zlib-ng.txt",
+    "licenses/LICENSE.zlib.txt"
+   ]
+  },
+  {
+   "ecosystem": "pbs",
+   "name": "zlib (x86_64-apple-darwin)",
+   "versions": [
+    "3.12.16"
+   ],
+   "licence": "Zlib",
+   "class": "permissive",
+   "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-apple-darwin: links -",
    "ships": [
     "desktop"
    ],

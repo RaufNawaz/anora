@@ -2,9 +2,9 @@
 
 *Read on 27 December 2026 from `tools/release/licences.json`, which `tools/release/licences.py inventory` wrote from
 the four lockfiles, the wheels installed from `uv.lock` (Linux x86_64), `cargo metadata`, python-build-standalone's
-`PYTHON.json` for Linux, Windows and macOS (release 20261215, CPython 3.12.16, the same pins as
-`desktop/scripts/fetch_python.sh`) and the bundled data and fonts. It is an engineering reading of what each
-component's licence asks of whoever ships it, not legal advice; a paid edition in particular should be read by a
+`PYTHON.json` for Linux, Windows and macOS on Apple silicon and Intel (release 20261215, CPython 3.12.16, the four
+targets `desktop/scripts/fetch_python.sh` pins) and the bundled data and fonts. It is an engineering reading of what
+each component's licence asks of whoever ships it, not legal advice; a paid edition in particular should be read by a
 lawyer before it is sold.*
 
 **The ruling.** Rauf, 27 December 2026 (docs/PLAN_1_0.md, decision 9): private now; open source on GitHub later, and
@@ -20,16 +20,16 @@ Nothing here chooses Anora's licence. Three routes are read:
 
 | | Inside the wheel (`web/dist`, the manual) | Inside the desktop bundle | Build only (not distributed) |
 |---|---:|---:|---:|
-| Permissive | 159 | 557 | 150 |
+| Permissive | 159 | 573 | 150 |
 | Weak copyleft (LGPL, MPL, OFL, GPL with a linking exception) | 4 | 15 | 15 |
 | Strong copyleft | 0 | 0 | 1 (Berkeley DB, now left out: below) |
 | Unknown | 0 | 34 | 0 |
 
-The desktop bundle holds what the wheel holds. 772 components in all: 62 Python packages shipped and 18 build-only;
+The desktop bundle holds what the wheel holds. 788 components in all: 62 Python packages shipped and 18 build-only;
 158 npm packages shipped (web/package-lock.json's production entries, a superset of what Vite keeps in `web/dist`) and
 80 build-only (web's dev entries and desktop/package-lock.json's Tauri CLI); 299 crates reached by the shell's normal
 dependencies on some target and 66 build-only (build scripts, proc macros); 40 shared libraries inside the Linux
-wheels; 43 entries of python-build-standalone across the three targets; 6 data, theme and font assets.
+wheels; 59 entries of python-build-standalone across the four targets; 6 data, theme and font assets.
 
 **Nothing found blocks any of the three routes once the one strong-copyleft component is left out, which this change
 does.** What remains to be done before any release is to confirm the 33 libraries whose wheels state no licence

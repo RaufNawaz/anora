@@ -9,8 +9,9 @@ needs, without choosing one:
               desktop/src-tauri/Cargo.lock), the native libraries inside the installed wheels, python-build-standalone's
               PYTHON.json and the bundled data and fonts; take each one's licence from installed metadata, the lockfile
               or (with --network) the registry; class it; write tools/release/licences.json (committed).
-  check       offline, for CI (tests/unit/test_licences.py runs it): every lockfile entry is in the inventory, and
-              every strong-copyleft or unknown component is in tools/release/licence_allowlist.toml with a reason.
+  check       offline, for CI (tests/unit/test_licences.py runs it): every lockfile entry is in the inventory at
+              each version it is locked at, and every strong-copyleft or unknown component is in
+              tools/release/licence_allowlist.toml with a reason.
   notices     THIRD_PARTY_NOTICES.txt (each licence text the licence asks for) and a CycloneDX 1.5 SBOM
               (sbom.cdx.json) for the wheel or the desktop bundle, into build/licences/<target>/ (gitignored: a
               build artefact, made from exactly what goes into that installer).
@@ -181,10 +182,19 @@ def classify(expr: str | None) -> tuple[str, str]:
     return CLASSES[rank], chosen
 
 
+def own_text(text: str) -> str:
+    """A licence text without the "Name/Files/License" blocks of the libraries a wheel bundles (each block carries
+    that library's licence text, which is the library's, not the package's)."""
+    parts = re.split(r"\n\s*\n(?=Name: )", re.sub(r"(?m)^[ \t]+", "", text))     # a License field's lines are indented
+    return "\n\n".join(p for p in parts if not native_chunks([("", p)]))
+
+
 def text_licence(text: str) -> str | None:
-    """The licence a text is, by the family's own words; None when no family or more than one is found."""
-    head = " ".join(text.split())[:6000]            # a licence's words, whatever its line breaks
-    fams = {fam for fam, needles in TEXTS if all(n.lower() in head.lower() for n in needles)}
+    """The licence a text is, by the family's own words; None when no family or more than one is found anywhere in
+    it, once the bundled libraries' blocks are left out."""
+    flat = " ".join(own_text(text).split())         # a licence's words, whatever its line breaks
+    fams = {fam for fam, needles in TEXTS if all(n.lower() in flat.lower() for n in needles)}
+    head = flat[:6000]                              # which BSD: read from the licence's own opening
     if "LGPL" in fams or "AGPL-3.0" in fams:
         fams.discard("GPL")
     if len(fams) != 1:
@@ -269,7 +279,17 @@ def all_of(licences: list[str]) -> str | None:
     """Several versions of one package, each shipped: every licence among them applies."""
     if len(licences) <= 1:
         return licences[0] if licences else None
-    return " AND ".join(x if not re.search(r" (OR|AND) ", x) or x.startswith("(") else f"({x})" for x in licences)
+    return " AND ".join(x if not re.search(r" (OR|AND|WITH) ", x) or _wrapped(x) else f"({x})" for x in licences)
+
+
+def _wrapped(expr: str) -> bool:
+    """Whether one pair of parentheses holds the whole expression ("(A OR B)", not "(A) OR (B)")."""
+    depth = 0
+    for i, ch in enumerate(expr):
+        depth += (ch == "(") - (ch == ")")
+        if depth == 0:
+            return i == len(expr) - 1 and expr.startswith("(")
+    return False
 
 
 def cargo_lock(lock: Path) -> dict[str, list[str]]:
@@ -402,10 +422,14 @@ def python_components(lock: Path, site: Path | None, network: bool) -> list[dict
     return out
 
 
-def npm_licence_of(pkg_json: Path) -> str | None:
+def npm_licence_of(pkg_json: Path, versions: list[str]) -> str | None:
+    """An installed package.json's licence; None when it is another version than the lock's (node_modules not
+    reinstalled after the lock changed)."""
     try:
         j = json.loads(pkg_json.read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        return None
+    if j.get("version") and j["version"] not in versions:
         return None
     lic = j.get("license")
     if isinstance(lic, dict):
@@ -425,7 +449,7 @@ def npm_components(root: Path, network: bool) -> list[dict]:
         folder = lock.parent
         for name, (versions, shipped, locklic, paths) in npm_packages(lock).items():
             ships = (["desktop", "wheel"] if shipped and rel.startswith("web/") else ["build"])
-            installed = [npm_licence_of(folder / p / "package.json") for p in paths]
+            installed = [npm_licence_of(folder / p / "package.json", versions) for p in paths]
             if installed and all(installed):
                 lic, src = all_of(sorted(set(installed))), f"installed package.json ({rel.split('/')[0]}/node_modules)"
             elif locklic:
@@ -440,8 +464,9 @@ def npm_components(root: Path, network: bool) -> list[dict]:
             if old:
                 ships = old["ships"] + ships
                 versions = sorted(set(old["versions"]) | set(versions))
-                if old["licence"] != lic:
-                    lic, src = f"{old['licence']} AND {lic}", f"{old['source']}; {src}"
+                if old["licence"] != lic:              # both apply; one not read makes the whole unknown
+                    lic = all_of([old["licence"], lic]) if old["licence"] and lic else None
+                    src = f"{old['source']}; {src}"
             merged[name] = component("npm", name, versions, lic, src, ships)
     return list(merged.values())
 
@@ -488,7 +513,7 @@ def cargo_components(meta: dict) -> list[dict]:
         if old:
             ships += old["ships"]
             if old["licence"] != lic:
-                lic = f"({old['licence']}) AND ({lic})"
+                lic = all_of([old["licence"], lic]) if old["licence"] and lic else None
         versions = sorted(set(old["versions"] if old else []) | {p["version"]})
         merged[p["name"]] = component("cargo", p["name"], versions, lic, src, ships)
     return [merged[k] for k in sorted(merged)]
@@ -606,7 +631,8 @@ def asset_components() -> list[dict]:
 def inventory(root: Path, *, site: Path | None, network: bool, cargo: bool, pbs_json: list[Path],
               old: dict | None) -> dict:
     """Every component, read afresh where its source is here; carried from the old inventory where it is not (the
-    Cargo metadata without cargo, the PYTHON.json files, another platform's native libraries)."""
+    Cargo metadata without cargo, the PYTHON.json of a target not given, another platform's native libraries, and
+    this platform's libraries of a shipped wheel that `site` does not hold, so a bare site never drops them)."""
     comps = python_components(root / "uv.lock", site, network) + npm_components(root, network)
     meta = cargo_metadata(root) if cargo else None
     keep = {"cargo"} if meta is None else set()
@@ -621,17 +647,26 @@ def inventory(root: Path, *, site: Path | None, network: bool, cargo: bool, pbs_
         was = before.get((c["ecosystem"], c["name"]))
         if ("registry not consulted" in c["source"] and was and "registry not consulted" not in was["source"]
                 and was["versions"] == c["versions"]):
-            comps[i] = was
+            comps[i] = dict(was, ships=c["ships"])     # where it ships is the lock's, read now
     have = {(c["ecosystem"], c["name"]) for c in comps}
+    triples = {_triple(c["name"]) for c in pbs}
+    owners = {c["name"].split("/")[0] for c in natives}
+    shipped = {c["name"] for c in comps if c["ecosystem"] == "pypi" and "desktop" in c["ships"]}
     for c in (old or {}).get("components", []):
-        carry = (c["ecosystem"] in keep or (c["ecosystem"] == "pbs" and not pbs)
-                 or (c["ecosystem"] == "native" and c.get("platform") != sys.platform))
+        owner = c["name"].split("/")[0]
+        carry = (c["ecosystem"] in keep or (c["ecosystem"] == "pbs" and _triple(c["name"]) not in triples)
+                 or (c["ecosystem"] == "native" and (c.get("platform") != sys.platform
+                                                     or (owner not in owners and norm(owner) in shipped))))
         if carry and (c["ecosystem"], c["name"]) not in have:
             comps.append(c)
     comps.sort(key=lambda c: (c["ecosystem"], c["name"]))
     return {"about": "Generated by tools/release/licences.py inventory; do not edit (reasons go in "
                      "tools/release/licence_allowlist.toml). docs/findings/licences.md reads it.",
             "components": comps}
+
+
+def _triple(name: str) -> str:
+    return name.rsplit(" (", 1)[-1].rstrip(")") if name.endswith(")") else ""
 
 
 # ---- the check -----------------------------------------------------------------------------------------------------
@@ -644,21 +679,28 @@ def allowlist(root: Path) -> dict[tuple[str, str], str]:
 
 
 def check(root: Path) -> tuple[list[str], list[str]]:
-    """(problems, notes). Red: a lockfile entry not in the inventory (its licence was never read); a strong-copyleft
-    or unknown component not allowlisted, or allowlisted with no reason; an allowlist entry for nothing."""
+    """(problems, notes). Red: a lockfile entry, or a version of one, not in the inventory (its licence was never
+    read: `notices` re-reads only the Python packages, so an npm or crate upgrade would otherwise ship unread); a
+    strong-copyleft or unknown component not allowlisted, or allowlisted with no reason; an allowlist entry for
+    nothing."""
     inv = json.loads((root / INVENTORY).read_text(encoding="utf-8"))
     by = {(c["ecosystem"], c["name"]): c for c in inv["components"]}
     allow = allowlist(root)
     problems, notes = [], []
     locked = lock_names(root)
+    npm_lic = {n: v[2] for rel, eco in LOCKS.items() if eco == "npm" and (root / rel).exists()
+               for n, v in npm_packages(root / rel).items()}
     for key, versions in sorted(locked.items()):
         c = by.get(key)
         if c is None:
             problems.append(f"{key[0]} {key[1]} {', '.join(versions)}: in a lockfile but not in {INVENTORY}; run "
                             f"`python tools/release/licences.py inventory --network` and read what it found")
-        elif set(versions) - set(c["versions"]):
-            notes.append(f"{key[0]} {key[1]}: the lock has {', '.join(versions)}, the inventory read "
-                         f"{', '.join(c['versions'])}; `notices` re-reads it at release")
+        elif new := sorted(set(versions) - set(c["versions"])):
+            says = (f" (the lock records {npm_lic.get(key[1]) or 'no licence'}: "
+                    f"{classify(npm_lic.get(key[1]))[0]})" if key[0] == "npm" else "")
+            problems.append(f"{key[0]} {key[1]} {', '.join(new)}: in a lockfile, but the inventory read only "
+                            f"{', '.join(c['versions']) or 'no version'}{says}; the new version's licence was never "
+                            f"read: run `python tools/release/licences.py inventory --network` and read what it found")
     for key, c in sorted(by.items()):
         if key[0] in ("pypi", "npm", "cargo") and key not in locked:
             notes.append(f"{key[0]} {key[1]}: in the inventory but in no lockfile now")
@@ -668,8 +710,15 @@ def check(root: Path) -> tuple[list[str], list[str]]:
                                 f"{c['source']}) and not in {ALLOWLIST}: allowlist it with a reason, or drop it")
             elif not allow[key]:
                 problems.append(f"{key[0]} {key[1]}: allowlisted with no reason")
+    read_owners = {k[1].split("/")[0] for k in by if k[0] == "native"}
     for key in sorted(set(allow) - set(by)):
-        problems.append(f"{key[0]} {key[1]}: in {ALLOWLIST} but not in the inventory; remove the entry")
+        owner = key[1].split("/")[0]
+        if key[0] == "native" and owner not in read_owners and ("pypi", norm(owner)) in locked:
+            problems.append(f"native {key[1]}: in {ALLOWLIST}, and the inventory holds none of {owner}'s libraries "
+                            f"while uv.lock still has {owner}; run `inventory` with --site at a site-packages where "
+                            f"the locked wheels are installed (the entry is not stale)")
+        else:
+            problems.append(f"{key[0]} {key[1]}: in {ALLOWLIST} but not in the inventory; remove the entry")
     for key in sorted(k for k in set(allow) & set(by) if by[k]["class"] not in ("strong", "unknown")):
         notes.append(f"{key[0]} {key[1]}: allowlisted but now {by[key]['class']}; the entry can go")
     return problems, notes
@@ -827,7 +876,8 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--network", action="store_true", help="ask pypi.org and registry.npmjs.org for what is missing")
     a.add_argument("--no-cargo", action="store_true", help="carry the Cargo crates from the old inventory")
     a.add_argument("--pbs-json", type=Path, action="append", default=[],
-                   help="python-build-standalone's PYTHON.json (its full archive), once per target")
+                   help="python-build-standalone's PYTHON.json (its full archive), once per target; a target "
+                        "not given keeps its old entries")
     sub.add_parser("check", help="offline: the locks against the inventory and the allowlist (CI)")
     n = sub.add_parser("notices", help="THIRD_PARTY_NOTICES.txt and sbom.cdx.json for one target")
     n.add_argument("target", choices=TARGETS)

@@ -19,11 +19,11 @@ contributions in this sense. Changes made by the AI-assisted lanes that Rauf or 
 ## What every change keeps to
 
 - The rules for every task in docs/PLAN_1_0.md ("Rules for every task"), and the set-up in docs/SETUP.md.
-- **Dependencies.** A new package in `uv.lock`, `web/package-lock.json`, `desktop/package-lock.json` or
-  `desktop/src-tauri/Cargo.lock` needs its licence read: `python tools/release/licences.py inventory --network`, then
-  `check` (CI runs it). A strong-copyleft (GPL, AGPL, Sleepycat) or unknown licence goes into
-  `tools/release/licence_allowlist.toml` only with a reason and Rauf's ruling, since one could close a route
-  (docs/findings/licences.md).
+- **Dependencies.** A new package, or a new version of one, in `uv.lock`, `web/package-lock.json`,
+  `desktop/package-lock.json` or `desktop/src-tauri/Cargo.lock` needs its licence read: `python
+  tools/release/licences.py inventory --network`, then `check` (CI runs it). A strong-copyleft (GPL, AGPL,
+  Sleepycat) or unknown licence goes into `tools/release/licence_allowlist.toml` only with a reason and Rauf's ruling,
+  since one could close a route (docs/findings/licences.md).
 - **Data.** GADM's boundaries may not be redistributed, and the Pakistan fixtures under `tests/parity/pakistan/` embed
   data that must never be made public. Never commit a downloaded boundary file or data whose licence does not allow
   publication; `tools/release/public_tree.py` builds the future public tree without them and checks it.

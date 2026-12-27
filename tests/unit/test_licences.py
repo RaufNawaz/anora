@@ -347,6 +347,99 @@ def test_a_new_dependency_is_red_until_its_licence_is_read_and_a_strong_or_unkno
     assert L.check(root)[0] == [f"npm gpl-thing: in {L.ALLOWLIST} but not in the inventory; remove the entry"]
 
 
+REASONS = ('[[allow]]\necosystem = "pypi"\nname = "mkdocs"\nreason = "build only"\n'
+           '[[allow]]\necosystem = "pbs"\nname = "vcruntime140 (x86_64-pc-windows-msvc)"\nreason = "Microsoft"\n')
+
+
+def test_a_new_version_is_red_until_its_licence_is_read(tmp_path):
+    # `notices` re-reads only the Python packages, so an npm or crate upgrade that turned GPL would otherwise ship
+    root, problems = _checked(tmp_path, REASONS)
+    assert problems == []
+    pkg = root / "web" / "node_modules" / "react" / "package.json"
+    pkg.write_text(json.dumps({"name": "react", "version": "19.0.0", "license": "MIT"}))   # node_modules not updated
+    lock = json.loads((root / "web" / "package-lock.json").read_text())
+    lock["packages"]["node_modules/react"] = {"version": "99.0.0", "license": "GPL-3.0-only"}
+    (root / "web" / "package-lock.json").write_text(json.dumps(lock))
+    problems = L.check(root)[0]
+    assert len(problems) == 1 and problems[0].startswith(
+        "npm react 99.0.0: in a lockfile, but the inventory read only 19.0.0 (the lock records GPL-3.0-only: strong)")
+    # read again: the installed package.json is another version, so the lock's own licence is taken; red as strong
+    inv = L.inventory(root, site=tmp_path / "site", network=False, cargo=False, pbs_json=[],
+                      old=json.loads((root / L.INVENTORY).read_text()))
+    (root / L.INVENTORY).write_text(json.dumps(inv))
+    assert [x.split(" (")[0] for x in L.check(root)[0]] == ["npm react: strong"]
+    # a Python package's new version is red too
+    (root / "uv.lock").write_text(UV_LOCK.replace('name = "numpy"\nversion = "2.0"', 'name = "numpy"\nversion = "2.1"'))
+    assert any(x.startswith("pypi numpy 2.1: in a lockfile, but the inventory read only 2.0") for x in L.check(root)[0])
+
+
+def test_a_site_without_the_wheels_keeps_their_libraries_and_the_check_does_not_call_them_stale(tmp_path):
+    root, site, _ = _fixture(tmp_path)
+    (site / "shapely.libs").mkdir()
+    (site / "shapely.libs" / "libmystery-1a2b3c4d.so.1").write_bytes(b"")
+    inv = L.inventory(root, site=site, network=False, cargo=False, pbs_json=[], old=None)
+    lib = next(c for c in inv["components"] if c["name"] == "shapely/libmystery")
+    assert lib["class"] == "unknown"
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    again = L.inventory(root, site=bare, network=False, cargo=False, pbs_json=[], old=inv)
+    assert lib in again["components"]                        # shapely is still locked and shipped: carried
+    gone = UV_LOCK.replace('geo = [{ name = "geopandas" }]', "geo = []")
+    (root / "uv.lock").write_text(gone)                      # shapely (via geopandas) no longer shipped: dropped
+    assert lib not in L.inventory(root, site=bare, network=False, cargo=False, pbs_json=[], old=inv)["components"]
+    (root / "uv.lock").write_text(UV_LOCK)
+    # an inventory that lost them: red, but not "remove the entry" while shapely is in uv.lock
+    (root / "tools" / "release").mkdir(parents=True)
+    (root / L.INVENTORY).write_text(json.dumps({"components": [c for c in inv["components"]
+                                                               if c["ecosystem"] != "native"]}))
+    (root / L.ALLOWLIST).write_text(REASONS + '[[allow]]\necosystem = "native"\nname = "shapely/libmystery"\n'
+                                    'reason = "to confirm"\n')
+    problems = L.check(root)[0]
+    assert len(problems) == 1 and "none of shapely's libraries while uv.lock still has shapely" in problems[0]
+    assert "remove the entry" not in problems[0]
+
+
+def test_a_package_in_both_npm_locks_takes_both_licences_whole(tmp_path):
+    for folder, lic, v in (("web", "MIT OR GPL-2.0-only", "1.0.0"), ("desktop", "GPL-3.0-only", "2.0.0")):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "package-lock.json").write_text(json.dumps({"packages": {
+            "": {}, "node_modules/x": {"version": v, "license": lic}}}))
+    x = next(c for c in L.npm_components(tmp_path, network=False) if c["name"] == "x")
+    assert x["versions"] == ["1.0.0", "2.0.0"] and x["class"] == "strong"
+    assert x["licence"] == "(MIT OR GPL-2.0-only) AND GPL-3.0-only"
+    (tmp_path / "desktop" / "package-lock.json").write_text(json.dumps({"packages": {
+        "": {}, "node_modules/x": {"version": "2.0.0"}}}))   # one side not read: the whole is unknown
+    x = next(c for c in L.npm_components(tmp_path, network=False) if c["name"] == "x")
+    assert x["licence"] is None and x["class"] == "unknown"
+    assert L.classify(L.all_of(["(MIT) OR GPL-2.0-only", "GPL-3.0-only"]))[0] == "strong"
+
+
+GPL_TEXT = "GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007 ... " + "terms " * 2000
+
+
+@pytest.mark.parametrize("pad", [0, 5900, 6100, 40000])
+def test_a_second_licence_family_counts_wherever_it_starts_unless_it_is_a_bundled_librarys(pad):
+    filler = "\n\n" + "Notes on the build. " * (pad // 20)
+    assert L.text_licence(BSD3 + filler + "\n\n" + GPL_TEXT) is None
+    block = ("\n\n\nName: GCC runtime library\nFiles: scipy.libs/libgfortran*.so\nDescription: x\n"
+             "License: GPL-3.0-or-later WITH GCC-exception-3.1\n" + GPL_TEXT)
+    assert L.text_licence(BSD3 + filler + block) == "BSD-3-Clause"
+    indented = "\n".join(" " + line for line in (BSD3 + filler + block).split("\n"))   # a METADATA License field
+    assert L.text_licence(indented) == "BSD-3-Clause"
+
+
+def test_a_target_not_given_keeps_its_python_build_standalone_entries(tmp_path):
+    root, site, inv = _fixture(tmp_path)
+    pj = {"target_triple": "x86_64-apple-darwin", "python_version": "3.12.16", "licenses": ["Python-2.0"],
+          "build_info": {"extensions": {"_ssl": [{"licenses": ["Apache-2.0"], "links": [{"name": "ssl"}]}]}}}
+    (tmp_path / "PYTHON.json").write_text(json.dumps(pj))
+    other = L.component("pbs", "_ssl (aarch64-apple-darwin)", ["3.12.16"], "Apache-2.0", "x", ["desktop"])
+    old = dict(inv, components=inv["components"] + [other])
+    got = L.inventory(root, site=site, network=False, cargo=False, pbs_json=[tmp_path / "PYTHON.json"], old=old)
+    names = {c["name"] for c in got["components"] if c["ecosystem"] == "pbs"}
+    assert {"_ssl (x86_64-apple-darwin)", "cpython (x86_64-apple-darwin)", "_ssl (aarch64-apple-darwin)"} <= names
+
+
 def test_the_check_runs_from_the_command_line_offline(tmp_path):
     import subprocess
     import sys
