@@ -1,7 +1,7 @@
 # Parity changes
 
 Every change to a recorded reference output (`tests/parity/pakistan/golden/`, guarded by
-`tests/parity/pakistan/GOLDEN.sha256`) or to a parity tolerance (`tests/parity/TOLERANCES.json`), newest first,
+`tests/parity/pakistan/GOLDEN.sha256`, and `tests/parity/synthetic/golden/`, guarded by its own `GOLDEN.sha256`) or to a parity tolerance (`tests/parity/TOLERANCES.json`), newest first,
 each with the ruling that allowed it. Parity with Stata and R is never loosened; a tolerance has never changed.
 The vision allows one golden change before 1.0, this first entry (docs/VISION_1_0.md, "Freeze until 1.0").
 
@@ -17,6 +17,30 @@ its tolerance and result, and whether a stranger can reproduce it. The largest-d
 |---|---|---|---|---|---|---|---|---|---|
 
 No release has been receipted yet; `v0.1.0`'s receipt (G1) is the first row.
+
+## 27 December 2026: the synthetic goldens added, provisional (A14; decision 9)
+
+**What.** A second set of recorded reference outputs, `tests/parity/synthetic/golden/` (36 files) guarded by
+`tests/parity/synthetic/GOLDEN.sha256` (SHA-256 begins `e0c37f072a88e965`), recorded by `tools/goldens/make_goldens.cjs` from the
+viewer page's own JavaScript (`runSpec`) on the sample's tables (`tools/goldens/sample_page.py`, two generated
+loading changes, no statistics changed), never from Anora's output. `tests/parity/test_synthetic.py` compares
+Anora with them under the existing rules. Nothing under `tests/parity/pakistan/` and nothing in `TOLERANCES.json`
+changed. They hold no GADM data (`tools/release/public_tree.py check`: 0 restricted files), so a public tree can
+carry them.
+
+**Ruling.** Rauf, 27 December 2026, as code owner: merged, marked **provisional**. They were recorded on Linux
+(Playwright 1.63, Chromium 1243), not on the Mac's pinned Playwright 1.61.1. They stay provisional until re-recorded
+on the Mac and compared with `tools/goldens/compare_goldens.py`; keeping either recording then is its own entry
+here. `primitives.json` would then equal Pakistan's byte for byte and is left out of the synthetic set at that point.
+
+**Differences found** (strict expected failures, findings, not reasons to edit a golden; Rauf: left as findings for
+now): `refuse_fe_district_at_hex` (the viewer refuses district fixed effects at hexagons, Anora allows them), and
+`ols_district_knn` read as the app reads a project (longitude scaled by the project's mean latitude, the viewer's by
+cos 30 degrees: 5 of 48 districts get other neighbours; Moran's I 0.3283 against 0.3276). Detail:
+`docs/findings/synthetic_goldens_2026-12.md`.
+
+**Checks run** (Linux sandbox, 27 December 2026): `tests/parity -q` 881 passed, 29 skipped (no Stata), 2 xfailed;
+`test_synthetic.py` with `test_guard.py` 116 passed, 14 skipped, 2 xfailed. The 14 Stata runs are Rauf's (Windows).
 
 ## 26 December 2026: fragility gives no Cook's D at leverage 1, and breaks a tie at leverage 1 by unit id (decision 17)
 

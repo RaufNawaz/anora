@@ -352,8 +352,10 @@ a private copy of the page with the sample's tables embedded in the encoding
 `tests/parity/pakistan/source/check_conjecture_reference.py` reads. If `runSpec` runs on it, the sample's
 specifications (the 24 without the tehsil ones) are recorded under `tests/parity/synthetic/golden/` (new) with their own
 `GOLDEN.sha256`, guarded by F3, run in the push job, with Stata and R reruns on the laptop. If not, the finding says
-why and Rauf rules on the route before 0.5 (decision 9). Check: `make_goldens.cjs` with its defaults and `OUT` set to
-a temporary folder reproduces every file listed in `tests/parity/pakistan/GOLDEN.sha256` byte for byte; nothing under
+why and Rauf rules on the route before 0.5 (decision 9). Check (**Rauf, 27 Dec 2026: compare the text**): `make_goldens.cjs` with its defaults and `OUT` set
+to a temporary folder reproduces every file listed in `tests/parity/pakistan/GOLDEN.sha256` as decompressed JSON within
+the existing tolerances, leaving out `specs/index.json`'s `seconds` column and the K1-spliced `frag.top` and `frag.lev`
+leaves (byte for byte cannot pass: the timing column, the spliced rows and gzip's recorded operating system); nothing under
 `tests/parity/pakistan/` changes. Depends: A4b. Beside: anything. Rauf before: none.
 
 **A15. Read-only open of a newer format.** S. B3. Files: `src/anora/project.py` (`load`, line 344; line 361 raises
