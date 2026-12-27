@@ -156,10 +156,11 @@ def test_the_page_is_marked_as_the_start_screen(client):
 
 
 def test_index_html_is_the_same_page_as_the_root(client):
-    """GET /index.html is the start screen with the launch's token, as / is (it fell through to the built file, which
-    has neither, so the page there could not load or write; the branch audit's security finding)."""
-    r = client.get("/index.html")
-    assert r.status_code == 200 and launcher.START_META in r.text and 'name="anora-token"' in r.text
+    """GET /index.html is the start screen, as / is (it fell through to the built file, which has no start marker, so
+    the page there drew a project's front end with no project; the branch audit's finding). The page carries no secret:
+    a write's key is the one-time link's cookie (anora.server.token)."""
+    r, root = client.get("/index.html"), client.get("/")
+    assert r.status_code == 200 and launcher.START_META in r.text and r.text == root.text
 
 
 def test_every_launcher_response_carries_the_projects_policy(client, tmp_path):
