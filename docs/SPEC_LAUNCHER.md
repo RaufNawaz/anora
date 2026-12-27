@@ -56,7 +56,8 @@ recent.json are unchanged.
   the mount: the HostGuard, the WriteGuard (a change needs the launch's token in `X-Anora` and the launcher's own Origin, which
   is the page's; PLAN_1_0 0.4 LAUNCH-TOKEN: the launcher makes one token as it starts and every project it mounts takes
   it, one per process, since the start screen and the projects share one origin and a page there could read the
-  other's index.html; `anora.server.token`), the Content-Security-Policy (`server/ledger_routes.py`, the served index.html's inline script by its hash),
+  other's index.html; `anora.server.token`; it keeps out pages of other sites, not another user of the same machine,
+  who reads it from the served page: open, docs/ROADMAP.md), the Content-Security-Policy (`server/ledger_routes.py`, the served index.html's inline script by its hash),
   the cache rules and the log of failing routes. `web/src/ledger.ts` works there unchanged: its calls go through
   `apiUrl`.
 - `/p/<id>` goes to `/p/<id>/` (307, the query kept). `/p/<id>/...` when that project is not the one open (another

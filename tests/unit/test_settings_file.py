@@ -90,6 +90,30 @@ def test_a_hand_edited_file_is_read_for_what_it_holds_that_is_valid(client):
     assert client.get("/api/settings").json() == {"settings": {}, "stored": False}
 
 
+def test_a_file_saved_with_a_byte_order_mark_and_crlf_is_read_and_kept(client):
+    """Notepad's UTF-8 starts with a BOM: the file is read, and a change keeps what it held."""
+    p = userconf.settings_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(b'\xef\xbb\xbf{\r\n "v": 1,\r\n "theme": "dark",\r\n "css": ".rail{color:red}"\r\n}\r\n')
+    assert client.get("/api/settings").json() == {"settings": {"theme": "dark", "css": ".rail{color:red}"},
+                                                  "stored": True}
+    assert client.put("/api/settings", headers=W, json={"text": "large"}).status_code == 200
+    assert json.loads(p.read_text(encoding="utf-8")) == {"v": 1, "theme": "dark", "css": ".rail{color:red}",
+                                                         "text": "large"}
+
+
+@pytest.mark.parametrize("held", ["{not json", "[1, 2]", '"dark"'])
+def test_a_file_that_cannot_be_read_is_refused_a_change_not_overwritten(client, held):
+    p = userconf.settings_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(held, encoding="utf-8")
+    r = client.put("/api/settings", headers=W, json={"theme": "dark"})
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    assert isinstance(detail, str) and "\n" not in detail and "settings.json" in detail
+    assert p.read_text(encoding="utf-8") == held
+
+
 def test_a_change_needs_the_page(client):
     assert client.put("/api/settings", json={"theme": "dark"}).status_code == 403
     assert client.put("/api/settings", headers={**W, "Origin": "http://evil.example"},
@@ -125,3 +149,4 @@ def test_the_fields_are_the_pages_own():
     assert page == {k: v for k, v in userconf.PAGE_CHOICES.items()}
     assert re.search(r"SNAP_WIDTHS = \[(\d+), (\d+)\]", (ROOT / "web/src/Rail.tsx").read_text(encoding="utf-8")).groups() \
         == tuple(str(w) for w in userconf.WIDTHS)
+    assert re.search(r"export const MAX_CSS = ([\d_]+);", store).group(1).replace("_", "") == str(userconf.MAX_CSS)

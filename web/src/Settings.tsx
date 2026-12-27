@@ -6,7 +6,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import {
-  APPEARANCE, CHOICES, DEFAULTS, LAYOUT, contrast, exportText, loadsFromAnotherSite, parseImport, safe, setSettings, shown, useSettings,
+  APPEARANCE, CHOICES, DEFAULTS, LAYOUT, MAX_CSS, contrast, cssTooLong, exportText, loadsFromAnotherSite, parseImport, safe, setSettings,
+  shown, useSettings,
   type ChoiceKey, type Settings, type Theme,
 } from "./settingsStore";
 import { plural } from "./format";
@@ -81,6 +82,7 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
   const [query, setQuery] = useState("");
   const [ask, setAsk] = useState<{ text: string; button: string; run: () => void } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [cssLong, setCssLong] = useState<string | null>(null);      // CSS typed over what the settings file keeps
   /** A new CSS box (with the saved CSS) after a reset or an import: the box's text is its own while typed in. */
   const [boxKey, setBoxKey] = useState(0);
   const insert = useRef<((text: string) => void) | null>(null);
@@ -104,12 +106,14 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
   /** The CSS as typed applies after a short pause. */
   function typed(css: string) {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setSettings({ css }), PAUSE_MS);
+    setCssLong(css.length > MAX_CSS ? cssTooLong(css) : null);
+    if (css.length <= MAX_CSS) timer.current = window.setTimeout(() => setSettings({ css }), PAUSE_MS);
   }
 
   /** Put some settings back as `patch` says, with a new CSS box and the words said. */
   function replace(patch: Partial<Settings>, said: string) {
     window.clearTimeout(timer.current);       // a pending edit would bring the old CSS back
+    setCssLong(null);
     setSettings(patch);
     setBoxKey((k) => k + 1);
     setAsk(null);
@@ -206,6 +210,7 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
         <Suspense fallback={<Skeleton rows={4} />}>
           <CssEditor key={boxKey} initial={s.css} label="Your CSS" onChange={typed} insert={insert} />
         </Suspense>
+        {cssLong && <p className="settings-warn" role="status">{cssLong}</p>}
         {loadsFromAnotherSite(s.css) && (
           <p className="settings-warn" role="status">This CSS loads something from another site (a url( or an @import): that
             site will learn each time Anora is opened.</p>

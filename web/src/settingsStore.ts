@@ -2,8 +2,9 @@
 // classes are cut, kept in settings.json in Anora's settings folder (GET and PUT /api/settings, src/anora/userconf.py;
 // SPEC_SETTINGS Call 6), never in the project (a co-author must not inherit them). One file for every port's page, so
 // they survive a port change and the launcher's projects share them with `anora open`'s. This browser's storage keeps
-// a copy, read before the first paint so the page does not flash; a value stored there by an Anora from before the
-// file is moved into the file once.
+// a copy, read before the first paint so the page does not flash, and the changes the file has not taken yet (a
+// refusal, a restart), sent again at the next load; what an Anora from before the file kept there is moved into the
+// file once, under the file's own fields, the old keys removed only once the file has taken it.
 //
 // A setting is applied on the root element: one data- attribute per choice (data-text="large",
 // data-panels="floating", ...), which settings.css turns into the tokens of tokens.css; the accent as
@@ -15,6 +16,7 @@ import { useSyncExternalStore } from "react";
 import { apiUrl, WRITE_TOKEN } from "./api";
 import { CLASS_METHODS, type ClassMethod } from "./classes";
 import { luminance } from "./figure";
+import { toast } from "./Toasts";
 
 export type Theme = "light" | "dark";
 
@@ -66,13 +68,17 @@ const OLD_CLASSES_KEY = "anora.classes";
 /** The two widths a panel takes (Rail.tsx's SNAP_WIDTHS; this module cannot import Rail). */
 const WIDTHS = [420, 720];
 const HEX = /^#[0-9a-f]{6}$/i;
+/** The most characters of the person's CSS the file keeps (src/anora/userconf.py's MAX_CSS; test_settings_file checks). */
+export const MAX_CSS = 200_000;
+/** The changes the file has not taken yet, kept in this browser until it does. */
+const UNSENT_KEY = "anora.settings.unsent";
 
 /** The address asked for safe mode: neither the settings nor the person's CSS are applied. */
 export const safe = new URLSearchParams(window.location.search).has("safe");
 
 /** The known fields of `o` that hold a valid value, the rest from DEFAULTS; unknown keys are ignored. */
 export function clean(o: Record<string, unknown>): Settings {
-  const s: Settings = { ...DEFAULTS, accent: { ...DEFAULTS.accent } };
+  const s: Settings = { ...DEFAULTS, accent: { ...DEFAULTS.accent }, widths: {} };   // DEFAULTS' own objects untouched
   for (const k of Object.keys(CHOICES) as ChoiceKey[]) {
     const v = o[k];
     if (typeof v === "string" && Object.hasOwn(CHOICES[k], v)) (s as Record<ChoiceKey, string>)[k] = v;
@@ -89,6 +95,11 @@ export function clean(o: Record<string, unknown>): Settings {
   }
   if (CLASS_METHODS.some((m) => m.value === o.classes)) s.classes = o.classes as ClassMethod;
   return s;
+}
+
+/** The fields of `s` whose value is not the app's own: what a move from this browser has to carry. */
+function notDefault(s: Settings): Partial<Settings> {
+  return Object.fromEntries(Object.entries(s).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(DEFAULTS[k as keyof Settings])));
 }
 
 /** The keys an Anora from before the file kept beside KEY: the theme, each panel's width, the classes. */
@@ -122,9 +133,14 @@ function cached(): Record<string, unknown> | null {
 
 const read = (): Settings => clean(cached() ?? {});
 
+/** Whether what this browser holds is in the file: its copy is marked once the file has taken it (an Anora from before
+ * the file wrote no mark, and kept the old keys). Until then the copy is not overwritten unmarked by keep. */
+const startCopy = cached();
+let moved = !startCopy || (startCopy.moved === true && !oldKeys().length);
+
 function keep() {
   try {
-    window.localStorage.setItem(KEY, JSON.stringify({ v: VERSION, ...saved }));
+    window.localStorage.setItem(KEY, JSON.stringify({ v: VERSION, ...(moved ? { moved: true } : {}), ...saved }));
   } catch {
     /* no copy in this browser; the file still holds them */
   }
@@ -133,13 +149,62 @@ function keep() {
 let saved = read();
 /** Changes made on this page before the file was read: kept over what the file says. Null once it has been read. */
 let pending: Partial<Settings> | null = {};
+/** What this browser held that the file did not, for the first change made in safe mode to carry (load writes nothing
+ * there). */
+let moveLater: Partial<Settings> | null = null;
 /** The file's writes, one after another, so two quick changes reach it in the order they were made. */
-let writes: Promise<unknown> = Promise.resolve();
+let writes: Promise<boolean> = Promise.resolve(true);
+/** Changes the file has not taken yet (the server refused them or did not answer), sent with the next write. */
+let unsent: Partial<Settings> = (() => {
+  try {
+    const o = JSON.parse(window.localStorage.getItem(UNSENT_KEY) ?? "{}") as Record<string, unknown>;
+    const c = clean(o);
+    return Object.fromEntries(Object.keys(o).filter((k) => k in c).map((k) => [k, c[k as keyof Settings]])) as Partial<Settings>;
+  } catch {
+    return {};
+  }
+})();
+function keepUnsent() {
+  try {
+    if (Object.keys(unsent).length) window.localStorage.setItem(UNSENT_KEY, JSON.stringify(unsent));
+    else window.localStorage.removeItem(UNSENT_KEY);
+  } catch {
+    /* kept on this page only */
+  }
+}
 
-function put(patch: Partial<Settings>) {
-  writes = writes.then(() => fetch(apiUrl("/api/settings"), {
-    method: "PUT", headers: { "X-Anora": WRITE_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(patch),
-  })).catch(() => { /* not kept in the file (the server stopped): this browser's copy still has it */ });
+/** Send `patch`, with what the file has not taken yet, to the file; true once it has taken them. A refusal is said in
+ * the server's sentence: a value the file cannot take (422) is not sent again, anything else (the token of a launch
+ * before a restart, a full disk) is kept and sent again with the next write or at the next load. */
+function put(patch: Partial<Settings>): Promise<boolean> {
+  unsent = { ...unsent, ...patch };
+  keepUnsent();
+  const sent = writes.then(async () => {
+    const body = unsent;
+    if (!Object.keys(body).length) return true;
+    let r: Response;
+    try {
+      r = await fetch(apiUrl("/api/settings"), {
+        method: "PUT", headers: { "X-Anora": WRITE_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+    } catch {
+      return false;           // the server stopped: kept for the next write
+    }
+    if (r.ok || r.status === 422) {
+      // What was sent is done with, but for a field changed again since.
+      unsent = Object.fromEntries(Object.entries(unsent).filter(([k, v]) => v !== body[k as keyof Settings])) as Partial<Settings>;
+      keepUnsent();
+    }
+    if (r.ok) return true;
+    let why = `the server answered ${r.status}`;
+    try {
+      const d = ((await r.json()) as { detail?: unknown }).detail;
+      if (typeof d === "string" && d) why = d.replace(/^refused: /, "");
+    } catch { /* not JSON: the status says it */ }
+    toast(`Settings not saved: ${why}`, false);
+    return false;
+  });
+  writes = sent.catch(() => false);
   return writes;
 }
 /** In safe mode the theme stays the system's until it is changed on that page (the palette's command, or Settings);
@@ -179,12 +244,29 @@ export function setSettings(patch: Partial<Settings>) {
   if ("theme" in patch) themeTouched = true;
   if ("hexagons" in patch) hexagonsTouched = true;
   keep();
-  void put(patch);
+  // In safe mode load leaves the move from this browser to the first change (moveLater).
+  const move = moveLater;
+  moveLater = null;
+  if (move) void put({ ...move, ...patch }).then((ok) => (ok ? moveDone() : undefined));
+  else void put(patch);
   changed();
 }
 
-/** Read the file: it is the settings of record. With no file yet, this browser's copy, if it has one, is moved into
- * it once (not in safe mode, which leaves the file to an explicit change), and the old keys go. */
+/** The file has taken this browser's settings: the copy is marked and holds them all, and the old keys go. */
+function moveDone() {
+  moved = true;
+  keep();
+  try {
+    for (const k of oldKeys()) window.localStorage.removeItem(k);
+  } catch {
+    /* the old keys stay; the mark says they are moved */
+  }
+}
+
+/** Read the file: it is the settings of record. What this browser holds that is not in it yet (an Anora from before
+ * the file kept it here, unmarked) is moved into it once, under the file's own fields: the fields the file lacks are
+ * written, the old keys removed once the file has taken them. Not in safe mode, which leaves the file to an explicit
+ * change: the first one made there carries the move. Changes the file did not take before are sent again. */
 async function load() {
   let got: { settings: Record<string, unknown>; stored: boolean };
   try {
@@ -197,20 +279,26 @@ async function load() {
   }
   const local = pending ?? {};
   pending = null;
+  const held = got.stored ? got.settings : {};
+  const move: Partial<Settings> = {};
+  if (!moved) {
+    const mine = notDefault(clean(cached() ?? {}));
+    for (const [k, v] of Object.entries(mine)) if (!(k in held)) Object.assign(move, { [k]: v });
+    // The panels' widths section by section: a section the file names keeps the file's.
+    const fileWidths = clean(held).widths;
+    if (mine.widths && Object.keys(mine.widths).some((id) => !(id in fileWidths))) move.widths = { ...mine.widths, ...fileWidths };
+  }
   if (got.stored) {
-    saved = { ...clean(got.settings), ...local };
+    saved = { ...clean(held), ...move, ...unsent, ...local };
     keep();
     changed();
-    return;
   }
-  const copy = cached();
-  if (copy && !safe) {
-    await put({ ...clean(copy), ...local });
-    try {
-      for (const k of oldKeys()) window.localStorage.removeItem(k);
-    } catch {
-      /* the old keys stay; the file is read first from now on */
-    }
+  if (moved) {
+    if (Object.keys(unsent).length) void put({});
+  } else if (safe) {
+    moveLater = { ...move, ...(moveLater ?? {}) };
+  } else if (await put(move)) {
+    moveDone();
   }
 }
 
@@ -263,7 +351,14 @@ export function parseImport(text: string): Settings | string {
   }
   const v = (o as { v?: unknown }).v;
   if (v !== VERSION) return `That settings file is version ${String(v)}; this Anora reads version ${VERSION}.`;
+  const css = (o as { css?: unknown }).css;
+  if (typeof css === "string" && css.length > MAX_CSS) return cssTooLong(css);
   return clean(o as Record<string, unknown>);
+}
+
+/** Why CSS over MAX_CSS is not kept, in one sentence. */
+export function cssTooLong(css: string): string {
+  return `That CSS is ${css.length.toLocaleString("en")} characters; Anora keeps at most ${MAX_CSS.toLocaleString("en")}, so it is not saved or applied.`;
 }
 
 /** WCAG 2.x contrast ratio of two #rrggbb colours (1 to 21). */
@@ -280,6 +375,7 @@ export function loadsFromAnotherSite(css: string): boolean {
 // Another tab of Anora saved its settings: this page takes them too.
 window.addEventListener("storage", (e) => {
   if (e.key !== KEY) return;
+  moved ||= cached()?.moved === true && !oldKeys().length;      // that tab moved this browser's settings
   saved = read();
   changed();
 });

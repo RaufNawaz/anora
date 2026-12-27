@@ -201,28 +201,47 @@ def check_settings(body) -> dict:
     return out
 
 
-def page_settings() -> tuple[dict, bool]:
-    """(the settings settings.json holds, each field that is valid; whether the file is there and readable)."""
+def _held() -> dict | None:
+    """settings.json as it is, None when there is none; ValueError, in one sentence, when it is there but cannot be read
+    as one JSON object (a change must not overwrite a hand-edited file it could not read). utf-8-sig: Notepad's BOM."""
+    p = settings_path()
     try:
-        got = json.loads(settings_path().read_text(encoding="utf-8"))
+        got = json.loads(p.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return None
     except (OSError, ValueError):
-        return {}, False
+        got = None
     if not isinstance(got, dict):
-        return {}, False
+        raise ValueError(f"{p} cannot be read as one JSON object, so it is left as it is: "  # noqa: TRY004
+                         "correct or remove it, then change the setting again")
+    return got
+
+
+def _valid(got: dict) -> dict:
+    """The fields of a file's object that hold a value the page can take; a hand-edited one it cannot is left out."""
     out = {}
-    for k, v in got.items():          # a hand-edited value the page cannot take is left out, the rest kept
+    for k, v in got.items():
         try:
             out.update(check_settings({k: v}))
         except ValueError:
             pass
-    return out, True
+    return out
+
+
+def page_settings() -> tuple[dict, bool]:
+    """(the settings settings.json holds, each field that is valid; whether the file is there and readable)."""
+    try:
+        got = _held()
+    except ValueError:
+        return {}, False
+    return ({}, False) if got is None else (_valid(got), True)
 
 
 def set_page_settings(body) -> dict:
-    """Merge the fields body names (checked by check_settings) into settings.json, written whole; what it then holds."""
+    """Merge the fields body names (checked by check_settings) into settings.json, written whole; what it then holds.
+    ValueError for a file there that cannot be read (_held): refused, never overwritten."""
     new = check_settings(body)
     with _SETTINGS_LOCK:
-        held, _ = page_settings()
-        merged = {**held, **new}
+        merged = {**_valid(_held() or {}), **new}
         _write(settings_path(), {"v": SETTINGS_VERSION, **merged})
     return merged

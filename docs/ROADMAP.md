@@ -84,15 +84,20 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - The settings file (PLAN_1_0 0.4; SPEC_SETTINGS Call 6, replacing Call 1): `<settings folder>/settings.json` through
   `anora.userconf` (`PAGE_CHOICES`, `check_settings`, `set_page_settings`) and GET and PUT `/api/settings`
   (`server/user_routes.py`, on a project's server and the launcher's); `settingsStore.ts` reads it after the first
-  paint (the browser's `anora.settings` is that paint's copy) and moves an older browser's settings into it once; the
-  panels' widths (`Rail.tsx`) and the map's classes (`Data.tsx`) are settings now. `tests/unit/test_settings_file.py`,
-  `web/scripts/verify_settings_file.cjs` (a port change, the launcher, `?safe`).
+  paint (the browser's `anora.settings` is that paint's copy, `anora.settings.unsent` the changes the file has not
+  taken) and moves an older browser's settings into it once, under the file's fields; the panels' widths (`Rail.tsx`)
+  and the map's classes (`Data.tsx`) are settings now. `tests/unit/test_settings_file.py`,
+  `web/scripts/verify_settings_file.cjs` (a port change, the launcher, `?safe`, a refused change). Open: the column
+  drawn on the map (`anora.layer` in `Data.tsx`) is still in the browser's storage, one key per origin (SPEC_SETTINGS
+  Call 7, for Rauf).
 - The launch's token (PLAN_1_0 0.4 LAUNCH-TOKEN, in place of `X-Anora: 1`): `src/anora/server/token.py` (made at each
   start, `anora open`'s in `create_app`, `anora start`'s in `create_launcher` and taken by the project it mounts: one
   per process), written into the served index.html as `<meta name="anora-token">` (the index routes in `server/app.py`
   and `server/launcher.py`) and checked by `WriteGuard`; the page sends it as `X-Anora` (`WRITE_TOKEN` in
   `web/src/api.ts`; `vite.config.ts` copies it under `npm run dev`); the checks read it with `web/scripts/token.cjs`;
-  the unit tests' servers take "1" (`tests/conftest.py`), `tests/unit/test_launch_token.py` the real one.
+  the unit tests' servers take "1" (`tests/conftest.py`), `tests/unit/test_launch_token.py` the real one. Open: the
+  token keeps out other sites' pages, not another user of the same machine, who gets it with one GET of the page, so
+  the shared-machine item (shipping audit 2.1) is not done; it needs the token handed out of band (for Rauf).
 - The AI's key (PLAN_1_0 0.4 KEYCHAIN; SPEC_WORKBENCH Call 17, replacing Call 10): in the OS keychain through `keyring`
   (the `ai` extra, brought by `server`; service `anora`, account `ai-key`), in `src/anora/ai/settings.py` (`keychain`,
   `_moved` for a key an older Anora left in `ai.json`); `ai.json` holds it only where no backend exists; the AI panel

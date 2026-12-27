@@ -8,10 +8,13 @@ type Toast = { id: number; text: string; ok: boolean };
 const SHOWN_MS = 4000;
 let next = 1;
 const listeners = new Set<(t: Toast) => void>();
+/** Said before the toasts were on the page (a module's work at load, such as settingsStore's): shown once they are. */
+let early: Toast[] = [];
 
 /** Show `text` for a few seconds; `ok` false marks it as needing a look. */
 export function toast(text: string, ok = true) {
   const t = { id: next++, text, ok };
+  if (!listeners.size) early = [...early.slice(-2), t];
   for (const l of listeners) l(t);
 }
 
@@ -24,6 +27,8 @@ export default function Toasts() {
       window.setTimeout(() => setList((l) => l.filter((x) => x.id !== t.id)), SHOWN_MS);
     };
     listeners.add(add);
+    for (const t of early) add(t);
+    early = [];
     return () => {
       listeners.delete(add);
     };

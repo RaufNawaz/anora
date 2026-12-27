@@ -8,11 +8,14 @@
 //     node web/scripts/verify_settings_file.cjs http://127.0.0.1:8850/ <settings folder> COPY <screenshot folder>
 //
 // Sees: a first page with nothing in this browser writes no settings.json; the settings an older Anora left in the
-// browser's storage (anora.settings, a panel's width under anora.panel.data, the classes under anora.classes) moved into
-// settings.json at the next load, the old keys gone; a theme chosen on the first port is in the file, and the start
-// screen on the second port, a fresh browser, shows it, as does the project opened there under /p/<id>/ (with Data at
-// the width moved from the old key); a theme chosen there is the first port's after a reload; ?safe shows the
-// system's theme and leaves the file as it is until a theme is picked on that page. No page error.
+// browser's storage (anora.settings, a panel's width under anora.panel.data, the classes under anora.classes) written
+// by no ?safe load but moved into settings.json with the first choice made there, the old keys gone; another browser's
+// old settings moved under the file's own fields at its next load; a change the server refuses said in a toast and
+// sent again at the next load; an import with CSS over 200,000 characters refused; a move the server refuses said, the
+// old keys kept until the next load moves them; a theme chosen on the first port is in the file, and the start screen
+// on the second port, a fresh browser, shows it, as does the project opened there under /p/<id>/ (with Data at the
+// width moved from the old key); a theme chosen there is the first port's after a reload; ?safe shows the system's
+// theme and leaves the file as it is until a theme is picked on that page. No page error.
 const fs = require("node:fs");
 const token = require("./token.cjs");
 const path = require("node:path");
@@ -69,23 +72,118 @@ async function pick(page, k, v) {
     if (file() !== null) fail(`a first page with nothing in the browser wrote settings.json: ${JSON.stringify(file())}`);
     else ok("a first page with nothing in this browser writes no settings.json");
 
-    // What an Anora from before the file left in this browser: moved into the file at the next load, the old keys gone.
+    // What an Anora from before the file left in this browser, met first by ?safe: loading it writes nothing, and the
+    // first choice made there moves the old settings into the file with it (it once wrote that one choice alone, and
+    // the next normal load put the file's sparse object over the browser's, losing the text size, the CSS and the rest).
     await pa.evaluate(() => {
-      localStorage.setItem("anora.settings", JSON.stringify({ v: 1, theme: "dark", text: "large" }));
+      localStorage.setItem("anora.settings", JSON.stringify({ v: 1, theme: "light", text: "large", css: ".x-old { color: red }" }));
       localStorage.setItem("anora.panel.data", "700");
       localStorage.setItem("anora.classes", "jenks");
     });
-    await pa.reload({ waitUntil: "domcontentloaded" });
+    await pa.goto(`${url}?safe`, { waitUntil: "domcontentloaded" });
     await pa.waitForSelector(".level-btn");
+    await pause(1500);
+    if (file() !== null) fail(`?safe wrote settings.json by loading: ${JSON.stringify(file())}`);
+    await pick(pa, "theme", "dark");
     if (await until("the browser's old settings were not moved into settings.json", () => file() !== null)) {
       const f = file();
-      if (f.theme !== "dark" || f.text !== "large" || f.classes !== "jenks" || f.widths?.data !== 720) fail(`settings.json after the move: ${JSON.stringify(f)}`);
-      else ok(`moved into settings.json: theme ${f.theme}, text ${f.text}, classes ${f.classes}, Data's width ${f.widths.data} (700 snapped)`);
+      if (f.theme !== "dark" || f.text !== "large" || f.css !== ".x-old { color: red }" || f.classes !== "jenks" || f.widths?.data !== 720) fail(`settings.json after the first choice under ?safe: ${JSON.stringify(f)}`);
+      else ok(`the first choice under ?safe moved the old settings with it: theme ${f.theme}, text ${f.text}, the CSS, classes ${f.classes}, Data's width ${f.widths.data} (700 snapped)`);
     }
+    await pa.goto(url, { waitUntil: "domcontentloaded" });
+    await pa.waitForSelector(".level-btn");
+    await pause(1000);
+    const shownNow = await pa.evaluate(() => ({ text: document.documentElement.dataset.text, css: document.getElementById("anora-user-css")?.textContent }));
+    if (shownNow.text !== "large" || shownNow.css !== ".x-old { color: red }") fail(`the normal page after ?safe shows ${JSON.stringify(shownNow)}`);
+    else ok("the normal page after ?safe shows the moved text size and CSS");
     const left = await pa.evaluate(() => ["anora.panel.data", "anora.classes"].filter((k) => localStorage.getItem(k) !== null));
     if (left.length) fail(`the old keys are still in the browser: ${left.join(", ")}`);
     else ok("the old keys are gone from the browser (anora.settings stays as the first paint's copy)");
     if (await theme(pa) !== "dark") fail(`the page after the move shows ${await theme(pa)}, not dark`);
+
+    // Another browser's old settings, the file already there: moved under the file's own fields at its next load.
+    {
+      const c = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: "light" });
+      const pc = await c.newPage();
+      watch(pc);
+      await pc.goto(url, { waitUntil: "domcontentloaded" });
+      await pc.waitForSelector(".level-btn");
+      await pc.evaluate(() => localStorage.setItem("anora.settings", JSON.stringify({ v: 1, text: "small", density: "compact" })));
+      await pc.reload({ waitUntil: "domcontentloaded" });
+      await pc.waitForSelector(".level-btn");
+      if (await until("another browser's old settings were not moved under the file's", () => file()?.density === "compact")) {
+        const f = file();
+        const d = await pc.evaluate(() => ({ ...document.documentElement.dataset }));
+        if (f.text !== "large" || d.text !== "large" || d.density !== "compact") fail(`after another browser's move: file ${JSON.stringify(f)}, page ${d.text} ${d.density}`);
+        else ok("another browser's old settings moved under the file's: its density (compact) added, the file's text size (large) kept");
+      }
+      await c.close();
+    }
+
+    // A change the server refuses (a 403, as after Anora restarted with the tab open): said, kept, and sent again at the
+    // next load (it was dropped without a word, the file then putting the old value back at the reload).
+    await pa.route("**/api/settings", (route) => (route.request().method() === "PUT"
+      ? route.fulfill({ status: 403, contentType: "application/json",
+        body: JSON.stringify({ detail: "refused: a change needs this launch's token in the header X-Anora (reload the page if Anora restarted)" }) })
+      : route.continue()));
+    await pick(pa, "text", "small");
+    if (await until("a refused change of settings is not said", async () => (await pa.locator(".toast", { hasText: "reload the page" }).count()) > 0, 5000)) {
+      ok("a refused change of settings is said in a toast with the server's sentence");
+    }
+    if (file()?.text !== "large") fail(`the refused change reached settings.json: ${JSON.stringify(file())}`);
+    await pa.unroute("**/api/settings");
+    await pa.reload({ waitUntil: "domcontentloaded" });
+    await pa.waitForSelector(".level-btn");
+    if (await until("a refused change was not sent again at the next load", () => file()?.text === "small")) {
+      const t = await pa.evaluate(() => document.documentElement.dataset.text);
+      if (t !== "small") fail(`after the reload the page shows text ${t}, not the change made (small)`);
+      else ok("a refused change is sent again at the next load and kept (text small)");
+    }
+
+    // Import refuses a file whose CSS is over the most the settings file keeps, in one sentence, changing nothing.
+    {
+      if (await pa.locator('input[name="settings-theme"]').count() === 0) await pa.locator('.rail-item[data-section="settings"]').click();
+      const big = JSON.stringify({ anora: "settings", v: 1, theme: "light", css: "/*" + "x".repeat(200001) + "*/" });
+      const was = JSON.stringify(file());
+      await pa.locator('.settings-sheet input[type="file"]').setInputFiles({ name: "big.json", mimeType: "application/json", buffer: Buffer.from(big) });
+      await pause(800);
+      const said = await pa.locator(".settings-sheet").innerText();
+      if (!/200,000/.test(said) || JSON.stringify(file()) !== was || await theme(pa) !== "dark") fail(`an import with CSS over 200,000 characters: ${JSON.stringify(file())}, theme ${await theme(pa)}`);
+      else ok("an import whose CSS is over 200,000 characters is refused in one sentence, nothing changed");
+    }
+
+    // A move the server refuses (a 500, a full disk) keeps the old keys and says why; the next load moves them.
+    {
+      const d = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: "light" });
+      const pd = await d.newPage();
+      watch(pd);
+      await pd.goto(url, { waitUntil: "domcontentloaded" });
+      await pd.waitForSelector(".level-btn");
+      await pd.evaluate(() => {
+        localStorage.clear();
+        localStorage.setItem("anora.classes", "box");
+        localStorage.setItem("anora.panel.code", "720");
+      });
+      await pd.route("**/api/settings", (route) => (route.request().method() === "PUT"
+        ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "the disk is full" }) })
+        : route.continue()));
+      await pd.reload({ waitUntil: "domcontentloaded" });
+      await pd.waitForSelector(".level-btn");
+      await until("a refused move is not said", async () => (await pd.locator(".toast", { hasText: "the disk is full" }).count()) > 0, 5000);
+      const kept = await pd.evaluate(() => ["anora.classes", "anora.panel.code"].filter((k) => localStorage.getItem(k) !== null));
+      if (kept.length !== 2 || file()?.widths?.code) fail(`after a refused move: old keys ${kept.join(", ")}, file ${JSON.stringify(file())}`);
+      else ok("a move the server refuses is said, and the old keys stay in the browser");
+      await pd.unroute("**/api/settings");
+      await pd.reload({ waitUntil: "domcontentloaded" });
+      await pd.waitForSelector(".level-btn");
+      if (await until("the move was not made at the load after a refusal", () => file()?.widths?.code === 720 && file()?.widths?.data === 720)) {
+        const left2 = await pd.evaluate(() => ["anora.classes", "anora.panel.code"].filter((k) => localStorage.getItem(k) !== null));
+        if (left2.length) fail(`the old keys stay after the move: ${left2.join(", ")}`);
+        else if (file()?.classes !== "jenks") fail(`the move put the browser's classes over the file's: ${JSON.stringify(file())}`);
+        else ok("the next load moves them under the file's (Code's width 720 added, Data's and the classes the file's) and removes the old keys");
+      }
+      await d.close();
+    }
 
     // A theme chosen on this port goes into the file.
     await pick(pa, "theme", "light");
@@ -139,6 +237,7 @@ async function pick(page, k, v) {
 
     // Safe mode: the system's theme, the file untouched by loading; a theme picked there is an explicit change.
     const before = fs.readFileSync(FILE, "utf-8");
+    const textBefore = file()?.text;
     await pa.goto(`${url}?safe`, { waitUntil: "domcontentloaded" });
     await pa.waitForSelector(".level-btn");
     await pause(1500);
@@ -147,7 +246,7 @@ async function pick(page, k, v) {
     else ok("?safe shows the system's theme and leaves settings.json as it was");
     await pick(pa, "theme", "light");
     if (!await until("a theme picked under ?safe is not in settings.json", () => file()?.theme === "light")) { /* said */ }
-    else if (file()?.text !== "large") fail(`picking a theme under ?safe changed more than the theme: ${JSON.stringify(file())}`);
+    else if (file()?.text !== textBefore) fail(`picking a theme under ?safe changed more than the theme: ${JSON.stringify(file())}`);
     else ok("a theme picked under ?safe is kept (light), and nothing else of the file changed");
     await pa.screenshot({ path: path.join(shots, "safe.png") });
   } catch (e) {

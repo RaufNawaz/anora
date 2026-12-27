@@ -157,8 +157,8 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   }, [shown, datasets, dataset, blindKey]);
 
   const values = shown && layer && layer.key === shown.key && layer.column === shown.column ? layer.values : null;
-  // How the map's classes are cut: a setting (settingsStore.ts), kept for every project; the column drawn (LAYER_KEY)
-  // names a dataset of this project, so it stays in this browser (docs/SPEC_SETTINGS.md Call 6).
+  // How the map's classes are cut: a setting (settingsStore.ts), kept for every project. The column drawn (LAYER_KEY)
+  // stays in this browser's storage, one key per origin, not per project: open (docs/SPEC_SETTINGS.md Call 7).
   const method = useSettings().classes;
   const setMethod = useCallback((m: ClassMethod) => setSettings({ classes: m }), []);
   const classes = useMemo(() => (values ? classify(values, method) : null), [values, method]);
