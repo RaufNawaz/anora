@@ -15,6 +15,8 @@ Three datasets, every number drawn from the same seed:
   district's province spelt differently from the frame, so two keys wait for a person (decision 21: no match
   verdict that no person saw).
 - `clinics.csv`: one row per clinic, latitude and longitude, counted into every unit and hexagon.
+- `lab_civic.csv`, for the forking-paths lab only (`anora course lab`, anora.course): civic_index per district, a
+  planted null drawn from a stream of its own (make_lab), so the files above are as they were.
 
 Welfare is planted to rise with clinics per 10,000 and to carry a province effect and a spatially smooth
 part, so that residuals cluster in space; the planted coefficients are in PLANTED. Measured in the Linux sandbox
@@ -369,6 +371,45 @@ def write_files(folder: Path, seed: int = SEED) -> dict[str, Path]:
     return paths
 
 
+# --------------------------------------------------------------------------- the forking-paths lab's null
+
+LAB_OUTCOME = "civic_index"
+LAB_FILE = "lab_civic.csv"
+LAB_README = f"""
+## The forking-paths lab
+
+`data/{LAB_FILE}` (written by `anora course lab` only, not by `anora demo`): a civic participation index per
+district, keyed as `districts.xlsx` is, drawn by the sample's generator (seed {SEED}). It is {MADE_UP}.
+"""
+# How it was drawn (a planted null) is the lecturer's to tell, after the lab: this paragraph travels to the students'
+# project (anora.course.pack), so it does not say; docs/TEACHING.md section 6 does.
+
+
+def make_lab(c: Country, seed: int = SEED) -> np.ndarray:
+    """The forking-paths lab's planted null (PLAN_1_0 0.4 FORKING-LAB): civic_index per district (in Country order),
+    drawn from a stream of its own ([seed, 4]), so the sample's other values are as they were and none of them is
+    associated with it except by chance."""
+    rng = np.random.default_rng([seed, 4])
+    return np.round(50 + 10 * rng.normal(size=len(c.district_ids)), 2)
+
+
+def write_lab_file(folder: Path, seed: int = SEED) -> Path:
+    """Write data/lab_civic.csv under folder (made_up/ in the project) and add the lab's paragraph to its README.md;
+    returns the file's path."""
+    c = make_country(seed)
+    v = make_lab(c, seed)
+    prov = [c.province_names[p] for p in c.district_parent]
+    path = folder / "data" / LAB_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _csv(path, ["district", "province", LAB_OUTCOME],
+         [[n, pv, float(x)] for n, pv, x in zip(c.district_names, prov, v, strict=True)])
+    readme = folder / "README.md"
+    text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
+    if LAB_README not in text:
+        readme.write_text(text + LAB_README, encoding="utf-8", newline="\n")
+    return path
+
+
 # The codebook of each dataset's columns: label, unit, direction; every one carries MADE_UP as its caveat.
 CODEBOOK = {
     "welfare": {"label": f"Welfare index ({MADE_UP})", "unit": "index points", "direction": "higher is better"},
@@ -381,6 +422,7 @@ CODEBOOK = {
     "n_clinics": {"label": f"Clinics (count, {MADE_UP})", "unit": "clinics"},
     "health_budget_pp": {"label": f"Health budget per person ({MADE_UP})", "unit": "currency units a year",
                          "rate": True},
+    LAB_OUTCOME: {"label": f"Civic participation index ({MADE_UP})", "unit": "index points"},
 }
 
 

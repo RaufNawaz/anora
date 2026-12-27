@@ -22,6 +22,7 @@ import { CellCardView, ChecksPanel, Skeleton, StatusIcon, UnitCardView, summaris
 import Palette, { MAC, type PaletteItem } from "./Palette";
 import { checkItems, useChecks } from "./checks";
 import { Rail, RailHead, type RailMark, type RailReaderItem, type RailSection } from "./Rail";
+import { courseTabs, useCourse } from "./Course";
 import { safe, setSettings, shown, useSettings } from "./settingsStore";
 import { SettingsSheet } from "./Settings";
 import { SNAPS, snapHeights, type Snap } from "./sheet";
@@ -154,6 +155,7 @@ const SECTIONS: Omit<RailSection, "panel" | "mark">[] = [
       { id: "result", label: "Result", hint: "of the test shown, or the latest" },
       { id: "curve", label: "Specification curve", hint: "of the test shown, or the latest" },
       { id: "log", label: "Analysis log", hint: "every test run, in order" },
+      { id: "tasks", label: "Tasks", hint: "the course's tasks (a student's project)" },
     ],
   },
   { id: "code", label: "Code", icon: CodeXml, width: "60vw", hint: "the project's files: edit, run, keep the variables a script makes" },
@@ -162,6 +164,8 @@ const SECTIONS: Omit<RailSection, "panel" | "mark">[] = [
     tabs: [
       { id: "paper", label: "Paper outputs", hint: "table, appendix, methods, numbers: LaTeX, Markdown, Word" },
       { id: "rounds", label: "Referee rounds", hint: "requests, the tests that answer them, the response table" },
+      { id: "handin", label: "Hand in", hint: "the course's zip, verified before it is handed in (a student's project)" },
+      { id: "course", label: "Course", hint: "tasks from logged tests, the students' sheet, Grade by refitting" },
     ],
   },
   { id: "ai", label: "AI", icon: Bot, width: "720px", foot: true, hint: "connect an AI: optional, with your own key" },
@@ -198,6 +202,7 @@ export default function App() {
    * until everything the next one needs has arrived. */
   const [level, setLevel] = useState<LevelKey | null>(null);
   useSettings();
+  const course = useCourse();
   const hexOff = hexagonsOff();
   const [softwareSeen, setSoftwareSeen] = useState(false);
   const [mapLevel, setMapLevel] = useState<LevelKey | null>(null);
@@ -1494,6 +1499,7 @@ export default function App() {
   // conjectures sheet (host "cj"), which shows the one open, or the last one open while hidden.
   if (section && sectionOfTab(section)?.host === "cj") lastCj.current = section;
   const cjSection = lastCj.current;
+  const shown = SECTIONS.map((x) => ({ ...x, tabs: courseTabs(x.tabs, course) }));     // the course's tabs: a student's or the lecturer's
   const panels: Record<string, ReactNode> = {
     data: (
       <DataSheet levels={project.levels} names={names} datasets={data.datasets} datasetsError={data.datasetsError}
@@ -1505,7 +1511,7 @@ export default function App() {
     ),
     cj: (
       <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce}
-        section={cjSection} views={(SECTIONS.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
+        section={cjSection} views={(shown.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
         viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")} datasets={data.datasets}
         mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds} onFollow={onFollow} />
     ),
@@ -1529,7 +1535,7 @@ export default function App() {
     test: nTests > 0 ? { kind: "count", n: nTests, text: `${plural(nTests, "test")} in the log` } : null,
     ai: aiOn ? { kind: "dot", text: "an AI is connected" } : null,
   };
-  const sections: RailSection[] = SECTIONS.map((x) => ({ ...x, mark: marks[x.id], panel: panels[x.host ?? x.id] }));
+  const sections: RailSection[] = shown.map((x) => ({ ...x, mark: marks[x.id], panel: panels[x.host ?? x.id] }));
   // The palette's actions that belong to a section, listed under its name after its tabs.
   const paletteMore: Record<string, PaletteItem[]> = !paletteOpen ? {} : {
     data: [{ id: "do:lines", group: "Data", label: "Add lines", hint: "roads, rivers, rail: density, distance, buffers", icon: <Route size={15} />, run: () => openView("add") }],
@@ -1552,7 +1558,7 @@ export default function App() {
       icon: <Layers size={15} />, run: () => switchLevel(l.level),
     })),
     { id: "level:hexagons", group: "Levels", label: hexOff ? "Turn the hexagons on (slow in software)" : "Hexagons", hint: count(project.grid.n_cells), icon: <Hexagon size={15} />, run: () => (hexOff ? setSettings({ hexagons: "on" }) : switchLevel("hexagons")) },
-    ...SECTIONS.flatMap((x) => [
+    ...shown.flatMap((x) => [
       { id: `section:${x.id}`, group: x.label, label: section === x.id ? `Close ${x.label}` : x.label, hint: x.hint,
         icon: <x.icon size={15} />, run: () => toggleSection(x.id) },
       ...(x.tabs ?? []).map((t) => ({ id: `tab:${t.id}`, group: x.label, label: t.label, hint: t.hint, icon: <x.icon size={15} />, run: () => openView(t.id) })),

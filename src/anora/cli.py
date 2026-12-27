@@ -1361,9 +1361,11 @@ def cmd_verify(args) -> int:
 
 
 def cmd_course(args) -> int:
-    """`anora course new | task | grade` (anora.course)."""
+    """`anora course new | task | grade | pack | handin` (anora.course)."""
     from anora import course as cs
     what = args.course_command
+    if what in ("pack", "handin", "lab", "debrief"):
+        return _course_more(args, cs)
     if what == "new":
         say(f"Written: {cs.new(args.course, args.title)} and README.md beside it. Add tasks with `anora course task`.")
     elif what == "task":
@@ -1389,6 +1391,29 @@ def cmd_course(args) -> int:
             say(f"{sub_} holds logged tests identical, line for line, to {', '.join(others)}'s: one log was copied.")
         if args.out:
             say(f"Written: {proj.write_text(Path(args.out), cs.gradebook(c, results))}")
+    return EXIT_OK
+
+
+def _course_more(args, cs) -> int:
+    """`anora course pack` (a student's project from the course project), `anora course handin` (verified first), and
+    the forking-paths lab: `anora course lab` and `anora course debrief`."""
+    if args.course_command == "lab":
+        cs.lab(args.folder, say)
+        return EXIT_OK
+    if args.course_command == "debrief":
+        for line in cs.debrief_lines(cs.debrief(args.course, args.folder, _project(args).folder)):
+            say(line)
+        return EXIT_OK
+    if args.course_command == "pack":
+        res = cs.pack(args.course, _project(args).folder, args.out)
+        say(f"Written: {res['out']}, a student's project with the course's sheet ({cs.SHEET}, README.md).")
+        for x in res["left_out"]:
+            say(f"  left out: {x['what']} ({x['why']})")
+        return EXIT_OK
+    res = cs.hand_in(_project(args).folder)
+    for r in res["checks"]:
+        say(f"{r['result']}  {r['check']}  {r['detail']}")
+    say(f"Written: {res['zip']}: it verifies; hand in this zip.")
     return EXIT_OK
 
 
@@ -1742,7 +1767,17 @@ def build_parser() -> argparse.ArgumentParser:
     cog.add_argument("course", help="the course folder")
     cog.add_argument("submissions", nargs="+", help="packages: folders or .zip files")
     cog.add_argument("--out", default=None, help="write the gradebook as CSV to this file")
-    for sp_ in (con, cot, cog):
+    cop = with_project(cosub.add_parser("pack", help="a student's project: the course project with the sheet and "
+                                                     "without your tests"))
+    cop.add_argument("course", help="the course folder")
+    cop.add_argument("out", help="a new or empty folder for the student's project")
+    coh = with_project(cosub.add_parser("handin", help="in a student's project: the zip to hand in, verified first"))
+    col = cosub.add_parser("lab", help="the forking-paths lab: the sample with a planted null outcome and its course")
+    col.add_argument("folder", help="a new or empty folder")
+    cod = with_project(cosub.add_parser("debrief", help="the lab's debrief from the students' zips"))
+    cod.add_argument("course", help="the lab's course folder")
+    cod.add_argument("folder", help="the folder of the students' zips")
+    for sp_ in (con, cot, cog, cop, coh, col, cod):
         sp_.set_defaults(func=cmd_course)
     vf_ = sub.add_parser("verify", help="referee mode: check a replication package (folder or .zip) without its project")
     vf_.add_argument("package", help="the package's folder or .zip")
