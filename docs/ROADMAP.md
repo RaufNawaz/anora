@@ -378,6 +378,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - Third-party licences (decision 9, LICPREP): `tools/release/licences.py` (`inventory` reads every lockfile, the wheels'
   bundled libraries and python-build-standalone's PYTHON.json into `tools/release/licences.json`, committed; `notices
   wheel|desktop` writes `THIRD_PARTY_NOTICES.txt` and `sbom.cdx.json` into `build/licences/<target>/`, not committed);
+  `release.yml` and `wheel.yml` run `notices wheel` before the build, `hatch_build.py` puts both files in the wheel as
+  `anora/THIRD_PARTY_NOTICES.txt` and `anora/sbom.cdx.json`, and `tools/check_wheel.sh` refuses a wheel without them;
   `THIRD_PARTY_NOTICES.md` stays the hand-written part (data, the manual's theme); `tests/unit/test_licences.py`, which
   also runs `check` in CI: a lockfile entry or version not in the inventory, or a strong-copyleft or unknown component not in
   `tools/release/licence_allowlist.toml` with a reason, is red. The reading: docs/findings/licences.md. The future

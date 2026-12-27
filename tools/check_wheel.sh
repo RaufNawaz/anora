@@ -47,6 +47,13 @@ if [ "$got" != "$want" ] || ! grep -q "^  \"version\": \"$version\",$" web/packa
   echo "the installed wheel says '$got' (metadata $("$py" -c 'import importlib.metadata as m; print(m.version("anora"))')); this checkout is '$want'" >&2
   exit 1
 fi
+# decision 9: the wheel carries this version's third-party notices and SBOM (tools/release/licences.py notices wheel)
+if [ "$(unzip -p "$whl" anora/THIRD_PARTY_NOTICES.txt | head -n 1)" != "Third-party software in Anora $version (wheel)" ] ||
+    ! unzip -p "$whl" anora/sbom.cdx.json | "$py" -c 'import json, sys; b = json.load(sys.stdin)
+sys.exit(b["bomFormat"] != "CycloneDX" or b["metadata"]["component"]["version"] != sys.argv[1])' "$version"; then
+  echo "the wheel lacks this version's anora/THIRD_PARTY_NOTICES.txt or anora/sbom.cdx.json: run" \
+    "tools/release/licences.py notices wheel before the build" >&2; exit 1
+fi
 cd "$work"
 "$work/bin/anora" demo "$work/sample"
 # A12: the demo's first append to its fresh log is preceded by an "opened-by" event naming this build, whole

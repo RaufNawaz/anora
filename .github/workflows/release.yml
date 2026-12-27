@@ -37,6 +37,8 @@ jobs:
           [ -f uv.lock ] || { echo "the release's constraints come from uv.lock, which is missing (PLAN_1_0 F1)" >&2; exit 1; }
       - name: Which commit and uv.lock the wheel is built from (src/anora/_build.py, A2)
         run: python3 tools/release/write_build.py
+      - name: Third-party notices and SBOM, which the wheel carries (hatch_build.py; decision 9)
+        run: uv run --locked --extra geo --extra server python tools/release/licences.py notices wheel
       - name: Wheel, constraints, SHA256SUMS
         run: |
           mkdir -p release
