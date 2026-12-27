@@ -26,7 +26,11 @@
 // wild bootstrap's Next check opens "All checks" and runs it; a check that cannot apply (negative binomial on an OLS
 // test) is disabled with its reason, and "N apply of M" counts the enabled; the p rule withholds the diagnostics' p
 // with "Show anyway", which puts the server's values back. On H: pressing the Moran Next check twice leaves the LM
-// tests' p withheld (the Next check asks a check once and never presses "Show anyway"). Screenshots of the plate light and dark. No causal word, no
+// tests' p withheld (the Next check asks a check once and never presses "Show anyway"). On each card, the Code view
+// (PLAN_1_0 CONLEYNOTE): beside the Stata and the R code, outside it, a note says the Conley centroids cent_lat and
+// cent_lon its comment names are in this level's unit data and names the card's own "Download the data (CSV)"; the
+// Python code has none; and with the test's Conley cutoffs taken out of the page's /api/analyses (every run has them
+// today), neither has one. Screenshots of the plate light and dark. No causal word, no
 // console error, no sideways scroll. Exits 1 on any failure.
 const launch = require("./launch.cjs");
 const token = require("./token.cjs");
@@ -153,6 +157,35 @@ async function openCard(page, e) {
   await page.waitForTimeout(300);
 }
 
+/** The Code view's note on the Conley centroids (PLAN_1_0 CONLEYNOTE): beside the Stata and R code when the test has
+ * Conley SEs, never in the code; none beside the Python code, whose comment names no centroid. */
+async function conleyNote(page, ctx, e, want = (e.cuts ?? []).length > 0) {
+  const code = page.locator("[data-host=cj] .cj-code");
+  const button = (await page.locator("[data-host=cj] .cj-data-csv").innerText().catch(() => "")).trim();
+  const got = {};
+  for (const name of ["Stata", "R", "Python"]) {
+    await code.locator(".cj-langs button", { hasText: new RegExp(`^${name}$`) }).click();
+    await code.locator("pre.cj-codeblock[aria-busy=false]").waitFor({ timeout: 60000 });
+    const note = code.locator(".cj-conley-note");
+    got[name] = { note: (await note.count()) ? (await note.innerText()).replace(/\s+/g, " ") : null,
+      inPre: await code.locator("pre .cj-conley-note").count(), pre: await code.locator("pre").innerText() };
+  }
+  const bad = [];
+  for (const name of ["Stata", "R"]) {
+    const { note, inPre, pre } = got[name];
+    if (!pre.includes("cent_lat")) bad.push(`the ${name} code's comment does not name cent_lat`);
+    if (!want) { if (note !== null) bad.push(`a note beside the ${name} code of a test without Conley cutoffs: "${note}"`); continue; }
+    if (!note) { bad.push(`no note beside the ${name} code`); continue; }
+    if (inPre || pre.includes(note.slice(0, 40))) bad.push(`the ${name} note is inside the code`);
+    if (!/cent_lat and cent_lon/.test(note) || !/this level’s unit data/.test(note)) bad.push(`the ${name} note: "${note}"`);
+    if (button !== "Download the data (CSV)" || !note.includes(`“${button}” under “The result in full”`)) bad.push(`the ${name} note names "${note}", the card's button is "${button}"`);
+  }
+  if (got.Python.note !== null) bad.push(`a note beside the Python code: "${got.Python.note}"`);
+  await code.locator(".cj-langs button", { hasText: /^Stata$/ }).click();
+  if (bad.length) bad.forEach((b) => fail(ctx, b));
+  else ok(want ? `Code view: beside the Stata and R code, "${got.Stata.note}"; none beside Python` : "Code view: no Conley note without Conley cutoffs");
+}
+
 const seen = Object.fromEntries(TABLE.map((k) => [k, { shown: 0, absent: 0 }]));
 
 async function card(page, tag, e, vars, extra) {
@@ -243,6 +276,7 @@ async function card(page, tag, e, vars, extra) {
   if (CAUSAL.test(text)) fail(ctx, `a causal word: "${text.match(CAUSAL)[0]}"`);
   const sw = await page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth);
   if (sw > 0) fail(ctx, `the page scrolls sideways by ${sw} px`);
+  if (!e.stale && !e.error) await conleyNote(page, ctx, e);
   if (extra) await extra(ctx);
 }
 
@@ -358,6 +392,22 @@ async function card(page, tag, e, vars, extra) {
     await dp.screenshot({ path: path.join(outDir, "plate-dark-clustered.png") });
     ok("dark screenshots");
     await dark.close();
+    // a test without Conley cutoffs: none is logged today, so the page's /api/analyses has B's taken out
+    const bare = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
+    const bp = await bare.newPage();
+    watch(bp);
+    await bp.route((u) => u.pathname.endsWith("/api/analyses"), async (route) => {
+      const r = await route.fetch();
+      const body = await r.json();
+      for (const x of body.entries ?? []) if (x.id === T.B.id) x.cuts = [];
+      await route.fulfill({ response: r, json: body });
+    });
+    await bp.goto(url, { waitUntil: "domcontentloaded" });
+    await bp.waitForSelector(".rail-item[data-section=test]", { timeout: 60000 });
+    if (!(await bp.locator("#section-panel[data-section=test]:not([hidden])").count())) await bp.locator(".rail-item[data-section=test]").click();
+    await openCard(bp, T.B);
+    await conleyNote(bp, `test B (#${T.B.id}) without its cutoffs`, T.B, false);
+    await bare.close();
   } catch (err) {
     fail("browser", err.message.split("\n")[0]);
   } finally {

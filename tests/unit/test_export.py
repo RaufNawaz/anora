@@ -42,6 +42,10 @@ SECTIONS = ["## Overview", "## Data availability and provenance statements", "##
             "### Software requirements", "### Controlled randomness", "### Memory, runtime and storage requirements",
             "## Description of programs", "## Instructions to replicators", "## List of tables and results",
             "## References", "## Not recorded"]
+README_CONLEY = ("Conley standard errors: the comment on them in the Stata and R scripts names the centroid columns "
+                 "`cent_lat` and `cent_lon`, which the scripts' own data does not carry. They are in the unit data CSV "
+                 "of the test's level, which is not included in this package; in Anora, \"Download the data (CSV)\" "
+                 "under \"The result in full\" on the test's card writes it (`anora_test_<id>_<level>.csv`).")
 
 
 def make(root, redistributable: bool):
@@ -379,3 +383,30 @@ def test_the_readme_states_the_rerun_rule(built, tmp_path):
     assert "| agrees (relative 1e-6 or absolute 1e-12) |" in readme
     assert "| 9 | Python |" in readme and "| yes (constant b agrees within 1e-12 absolute) |" in readme
     assert "a relative 1e-6 or, for a value near zero, an absolute 1e-12." in readme
+
+
+def test_the_readme_says_where_the_conley_centroids_are(built, tmp_path):
+    """The Stata and R scripts' comment on Conley SEs (the viewer's, held by the goldens) names cent_lat and cent_lon,
+    which their own data does not carry: the README says, beside the code, that they are in the level's unit data CSV,
+    which the package does not hold, and how to get it in Anora; only when a packaged test has Conley SEs (PLAN_1_0
+    CONLEYNOTE, Rauf, 27 December 2026)."""
+    _, out = built
+    readme = (out / "README.md").read_text(encoding="utf-8")
+    assert README_CONLEY in readme
+    assert readme.index(README_CONLEY) > readme.index("## Description of programs") > 0
+    assert readme.index(README_CONLEY) < readme.index("## Instructions to replicators")
+    assert "lat` and `lon` for hexagons" not in readme   # no packaged test is at hexagons
+    assert not any("cent_lat" in f.read_text(encoding="utf-8").split("\n* The viewer's Conley SEs")[0]
+                   for f in (out / "code" / "stata").glob("test_*.do"))   # as the note says: not in the data block
+    # A log whose one test has no Conley SEs (no cutoffs; every run today has them, so it is written by hand, as the
+    # fixture writes its failed test): no sentence.
+    root, _ = built
+    copy = tmp_path / "p"
+    shutil.copytree(root, copy)
+    shutil.rmtree(copy / "analyses")
+    ctx, s = project_context_for(copy), sp.spec()
+    res = {**run_spec(ctx, s, s["unit"], True), "cuts": []}
+    append(copy, entry_of(s, res, 1, "2026-12-27T00:00:00Z", jb.current_data_id(copy, ctx, s)))
+    pkg = build_package(copy, tmp_path / "pkg", include=("code",))
+    assert (pkg / "code" / "stata" / "test_1.do").is_file()
+    assert "cent_lat" not in (pkg / "README.md").read_text(encoding="utf-8")
