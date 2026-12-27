@@ -92,6 +92,7 @@ def test_a_git_folder_in_a_tree_is_a_finding(tmp_path):
     assert P.check(tmp_path / "t", {}) == [".git: a git folder (the public tree carries no history)"]
 
 
+@pytest.mark.skipif(not (REPO / "tests/parity/pakistan").is_dir(), reason="a public tree: nothing to leave out")
 def test_this_repository_s_public_tree_is_clean(tmp_path):
     n, left, findings = P.build(REPO, "HEAD", tmp_path / "public")
     assert findings == []

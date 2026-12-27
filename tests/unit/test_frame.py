@@ -398,6 +398,7 @@ def test_coverage_is_clean_on_the_clean_input():
 
 # --- projection and resolution -----------------------------------------------------------------
 
+@pytest.mark.skipif(not PK_PROVINCES.is_file(), reason="the Pakistan goldens are absent (a public tree)")
 def test_laea_for_pakistan():
     """Pakistan's outline (the union of the 7 province polygons in the parity fixture, Shrines
     commit c62afe95) has its area centroid at about 69.22 E, 29.91 N, so laea_for gives

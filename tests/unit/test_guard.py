@@ -17,6 +17,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 TESTS = Path(__file__).resolve().parents[1]
 GOLDEN = TESTS / "parity" / "pakistan" / "golden"
 MANIFEST = TESTS / "parity" / "pakistan" / "GOLDEN.sha256"
@@ -48,6 +50,8 @@ def read_manifest() -> dict[str, str]:
     return {name: h for h, name in rows}
 
 
+@pytest.mark.skipif(not MANIFEST.parent.is_dir(), reason="no tests/parity/pakistan/ (a public tree); tests/conftest.py "
+                    "refuses a checkout that tracks it and lacks it")
 def test_goldens_unchanged():
     got, want = golden_hashes(), read_manifest()
     assert got.keys() == want.keys(), f"golden files added or removed: {sorted(got.keys() ^ want.keys())}"

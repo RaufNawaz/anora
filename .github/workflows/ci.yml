@@ -3,6 +3,7 @@
 # guard), web (typecheck, map classes, build), audit (npm audit against its record, F9) and browser
 # (every browser check that runs on the CI project, Testland, under SwiftShader: tools/ci/browser_checks.sh). The
 # full suite, the hexagon goldens, Stata and R run on Rauf's machines (F6, G1).
+# A fifth, public-tree, runs the fast tests in the tree a public repository would hold: no tests/parity/pakistan/.
 name: ci
 
 on:
@@ -128,3 +129,26 @@ jobs:
             shots/*/*.log
             shots/*/out.txt
           retention-days: 7
+
+  public-tree:
+    # The public repository's CI on the synthetic goldens (docs/PLAN_1_0.md 0.5, "Goldens in two places"): the tree
+    # tools/release/public_tree.py builds from this commit, with no file from tests/parity/pakistan/; tests/conftest.py
+    # leaves out the parity modules that read the Pakistan goldens there.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: The public tree of this commit
+        run: python3 tools/release/public_tree.py build "$RUNNER_TEMP/public"
+      - name: TeX Live, so the composed table is compiled (tests/unit/test_paper_composer.py)
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends texlive-latex-base texlive-latex-recommended
+      - name: Install from the lock, in the public tree
+        working-directory: ${{ runner.temp }}/public
+        run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
+      - name: Fast tests in the public tree (the synthetic goldens; none from tests/parity/pakistan/)
+        working-directory: ${{ runner.temp }}/public
+        run: uv run --locked pytest -q -m "not slow and not stata and not rlang and not network"
