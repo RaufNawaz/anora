@@ -281,12 +281,14 @@ licences for replication; bundling boundary files whose licence forbids redistri
   in `src/anora/server/course_routes.py`, `web/src/Course.tsx` and `courseApi.ts` (Tasks under Test and Hand in under
   Paper in a student's project, Course under Paper in any other; the sentence beside Hide in `Log.tsx`);
   SPEC_NAVIGATION section 9. Checked by `tests/unit/test_course_rail.py`, `tests/unit/test_course_grade30.py` (30 zips
-  made from the sample, graded by refitting) and `web/scripts/verify_course.cjs`.
+  made from the sample, graded by refitting), `web/scripts/verify_course.cjs` (a student's tabs) and
+  `web/scripts/verify_course_lecturer.cjs` (the lecturer's Course, on zips `tools/ci/course_zips.py` hands in).
 - The forking-paths lab (PLAN_1_0 0.4 FORKING-LAB): the planted null in `src/anora/sample/country.py` (`make_lab`,
   `write_lab_file`: `made_up/data/lab_civic.csv`, its own stream of the seed, written by `anora course lab` only);
   `lab`, `tries`, `class_curve` (the curve's own `quick_fit` and `more._curve_of`) and `debrief` in
   `src/anora/course.py`, `anora course lab` and `anora course debrief`, `POST /api/course/debrief`, the debrief in
-  `web/src/Course.tsx` (the class's curve drawn by `Curve.tsx`'s `CurveResult`); `tests/unit/test_course_lab.py`.
+  `web/src/Course.tsx` (the class's curve drawn by `Curve.tsx`'s `CurveResult`); `tests/unit/test_course_lab.py` and
+  `web/scripts/verify_course_lecturer.cjs` (the debrief).
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

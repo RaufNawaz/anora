@@ -70,7 +70,8 @@ export function CourseTasks() {
     <section className="course-tasks" aria-labelledby="course-tasks-title">
       <p className="course-sees course-sees-first">{s.sees}</p>
       <h3 id="course-tasks-title">{s.title}</h3>
-      {s.tasks.length === 0 ? <p className="note">The course has no task yet.</p> : (
+      {s.lab && <div className="course-lab-prompt"><h4>The lab</h4><p>{s.lab}</p></div>}
+      {s.tasks.length === 0 ? (s.lab ? null : <p className="note">The course has no task yet.</p>) : (
         <ol className="course-task-list">
           {s.tasks.map((t) => (
             <li key={t.id} className="course-task">

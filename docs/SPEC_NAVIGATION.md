@@ -194,4 +194,5 @@ sections, never a section:
 
 The tabs are addresses like every tab (`view=tasks`, `view=handin`, `view=course`); in a project they do not belong to,
 the view says so in one sentence. On a phone they open on a larger screen, as every editing view does (section 8).
-Checked by `web/scripts/verify_course.cjs`.
+Checked by `web/scripts/verify_course.cjs` (a student's tabs) and `web/scripts/verify_course_lecturer.cjs` (Course,
+on the lab: make, task, pack, grade, debrief).

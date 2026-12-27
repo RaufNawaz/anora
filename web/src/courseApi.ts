@@ -15,7 +15,7 @@ export interface CourseFolder { title: string; tasks: CourseTask[]; sheet: strin
 /** GET /api/course: a student's project, any other project (the lecturer's), or a bare frame. `sees` is the sentence
  * the sheet starts with and the log shows beside Hide. */
 export type CourseState =
-  | { role: "student"; sees: string; title: string; tasks: CourseTask[]; sheet: string }
+  | { role: "student"; sees: string; title: string; tasks: CourseTask[]; lab?: string | null; sheet: string }
   | { role: "lecturer"; sees: string; course: CourseFolder | null }
   | { role: "none"; sees: string };
 

@@ -113,7 +113,8 @@ A lab on the sample about how many tries it takes to find a p below 0.05 where t
 1. `anora course lab LAB` writes the lab's course project into the new or empty folder LAB: the sample
    (`anora demo`), and its planted null `civic_index`, a civic participation index per district that the
    sample's generator draws from a stream of its own, apart from every other column (made up for the
-   sample, as `made_up/README.md` says), imported at districts. Every line is by "sample". The course
+   sample, as `made_up/README.md` says, which does not say it is a null: the students get that file),
+   imported at districts. Every line is by "sample". The course
    folder is `LAB/course`; its sheet asks the students to find a variable whose association with
    `civic_index` has a p below 0.05, trying as many specifications as they like. It has no task to grade.
 2. `anora course pack LAB/course STUDENTS --project LAB` makes the students' project (section 2), and

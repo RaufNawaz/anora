@@ -379,9 +379,10 @@ LAB_README = f"""
 ## The forking-paths lab
 
 `data/{LAB_FILE}` (written by `anora course lab` only, not by `anora demo`): a civic participation index per
-district, keyed as `districts.xlsx` is. It is a planted null: drawn from a stream of its own of seed {SEED}, apart from
-every other column, so no variable here is associated with it except by chance. It is {MADE_UP}.
+district, keyed as `districts.xlsx` is, drawn by the sample's generator (seed {SEED}). It is {MADE_UP}.
 """
+# How it was drawn (a planted null) is the lecturer's to tell, after the lab: this paragraph travels to the students'
+# project (anora.course.pack), so it does not say; docs/TEACHING.md section 6 does.
 
 
 def make_lab(c: Country, seed: int = SEED) -> np.ndarray:

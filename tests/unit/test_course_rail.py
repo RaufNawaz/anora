@@ -81,6 +81,27 @@ def test_pack_makes_a_students_project(built, packed):
         cs.pack(course, root, out)
 
 
+def test_pack_leaves_out_the_lecturers_code_outputs(built, tmp_path):
+    """With a code language set, code/conjectures/<test id> holds each of the lecturer's tests (statement, sign,
+    specification), and build/code/runs and build/code/run the workbench's runs and their output: none of it reaches
+    the students."""
+    from anora.workbench import set_language
+    root = tmp_path / "lecturer"
+    shutil.copytree(built[0], root)
+    set_language(root, "python")
+    assert (root / "code" / "conjectures" / "sample-1.py").is_file()
+    for rel in ("build/code/runs/r1.json", "build/code/run/main_district.py", "code/main_district.py"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("# the lecturer's\n", encoding="utf-8")
+    out = tmp_path / "student"
+    res = cs.pack(built[1], root, out)
+    assert not (out / "code" / "conjectures").exists()
+    assert not (out / "build" / "code" / "runs").exists() and not (out / "build" / "code" / "run").exists()
+    assert (out / "code" / "main_district.py").is_file()           # the project's own code travels: a rebuild runs it
+    what = {x["what"] for x in res["left_out"]}
+    assert {"code/conjectures/", "build/code/runs/", "build/code/run/"} <= what
+
+
 def test_pack_leaves_boundaries_that_may_not_travel(built, tmp_path, monkeypatch):
     root, course = built
     monkeypatch.setattr(cs, "_redistributable", lambda p: False)

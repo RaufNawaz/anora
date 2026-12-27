@@ -1,8 +1,8 @@
 """The course in the app (anora.course; PLAN_1_0 0.4 COURSE; docs/VISION_1_0.md Move 7), for a project only:
 
     GET  /api/course                  {role, sees, ...} (role "none" for a bare frame). A student's project (it holds course_sheet.toml, made by
-                                      `anora course pack`): role "student", title, tasks [{id, prompt, points}] and
-                                      the sheet as Markdown. Any other project: role "lecturer" and course, the
+                                      `anora course pack`): role "student", title, tasks [{id, prompt, points}],
+                                      lab (what a lab asks, or null) and the sheet as Markdown. Any other project: role "lecturer" and course, the
                                       project's course folder (course/) as {title, tasks (with the answers), sheet},
                                       or null before one is made.
     POST /api/course                  {title}: make the course folder (409 when there is one, or in a student's project)
@@ -76,7 +76,7 @@ def add_course_routes(app: FastAPI, project_dir) -> None:
         s = cs.student(r)
         if s is not None:
             return {"role": "student", "sees": cs.SEES, "title": s["course"]["title"], "tasks": s["task"],
-                    "sheet": cs.readme(s)}
+                    "lab": cs.lab_prompt(s), "sheet": cs.readme(s)}
         d = r / cs.FOLDER
         if not (d / cs.COURSE).is_file():
             return {"role": "lecturer", "sees": cs.SEES, "course": None}

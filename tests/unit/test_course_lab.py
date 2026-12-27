@@ -96,7 +96,9 @@ def test_the_null_is_generated_apart_and_marked(tmp_path):
     rows = list(csv.DictReader(path.open(encoding="utf-8")))
     assert [r["district"] for r in rows] == list(c.district_names) and float(rows[0][Y]) == float(a[0])
     assert cty.MADE_UP in cty.codebook(Y)["label"] and cty.codebook(Y)["caveat"] == cty.MADE_UP
-    assert "planted null" in (tmp_path / "README.md").read_text(encoding="utf-8")
+    said = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert cty.MADE_UP in said and cty.LAB_FILE in said
+    assert "null" not in said and "chance" not in said            # the students' copy does not give the lab away
 
 
 def package(dest: Path, who: str, log: list[dict], tamper: bool = False) -> Path:
@@ -190,6 +192,54 @@ def test_the_debrief_route_and_cli(lab, tmp_path, capsys):
     assert "dan.zip: not read" in said and "specifications estimated" in said
     with pytest.raises(cs.CourseError, match="not a lab"):
         cs.debrief(_plain_course(tmp_path), subs)
+
+
+def test_a_lab_students_project_shows_the_lab_and_does_not_give_it_away(lab, tmp_path):
+    folder, _ = lab
+    out = tmp_path / "student"
+    cs.pack(folder / cs.FOLDER, folder, out)
+    s = cs.student(out)
+    assert s["course"]["lab"] == Y and "civic_index" in s["course"]["prompt"]
+    with TestClient(create_app(out, web_dist=tmp_path), base_url=BASE) as c:
+        r = c.get("/api/course").json()
+    assert r["role"] == "student" and r["tasks"] == [] and "civic_index" in r["lab"]
+    assert "## The lab" in r["sheet"] and "No task yet" not in r["sheet"]
+    told = [p.relative_to(out).as_posix() for p in out.rglob("*")
+            if p.is_file() and b"planted null" in p.read_bytes().lower()]
+    assert told == []
+
+
+def _corrupt(src: Path, dest: Path) -> Path:
+    """A copy of a zip with 8 bytes of its first member's data flipped: still a zip (is_zipfile), not extractable."""
+    data = bytearray(src.read_bytes())
+    with zipfile.ZipFile(src) as z:
+        m = z.infolist()[0]
+    at = m.header_offset + 30 + len(m.filename.encode()) + len(m.extra)
+    for i in range(at, at + 8):
+        data[i] ^= 0xFF
+    dest.write_bytes(bytes(data))
+    assert zipfile.is_zipfile(dest)
+    return dest
+
+
+def test_a_damaged_zip_does_not_stop_the_class(lab, tmp_path):
+    folder, subs = lab
+    two = tmp_path / "two"
+    two.mkdir()
+    shutil.copy(subs / "ann.zip", two / "ann.zip")
+    big = package(tmp_path, "eve", log_of("ann") * 40)           # its log first, large enough to be compressed
+    with zipfile.ZipFile(big) as z, zipfile.ZipFile(two / "big.zip", "w", zipfile.ZIP_DEFLATED) as w:
+        for m in sorted(z.infolist(), key=lambda m: not m.filename.endswith("log.jsonl")):
+            w.writestr(m.filename, z.read(m))
+    _corrupt(two / "big.zip", two / "bad.zip")
+    (two / "big.zip").unlink()
+    d = cs.debrief(folder / cs.FOLDER, two)
+    rows = {r["submission"]: r for r in d["rows"]}
+    assert rows["ann.zip"]["read"] and not rows["bad.zip"]["read"] and "could not be opened" in rows["bad.zip"]["why"]
+    g = cs.grade_folder(_plain_course(tmp_path), two)
+    by = {r["submission"]: r for r in g["results"]}
+    assert len(g["results"]) == 2
+    assert not by["bad.zip"]["verified"] and by["bad.zip"]["failed"][0]["check"] == "open"
 
 
 def _plain_course(tmp_path) -> Path:

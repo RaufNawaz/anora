@@ -36,6 +36,8 @@ import io
 import math
 import shutil
 import tomllib
+import zipfile
+import zlib
 from pathlib import Path
 
 from anora import project as proj
@@ -53,6 +55,10 @@ SEES = ("Your lecturer sees every test you run, hidden tests included: the packa
 
 class CourseError(proj.ProjectError):
     """The course folder, a task or a submission cannot be read (the message says why)."""
+
+
+# What extracting a zip that is_zipfile accepts can still raise: a damaged or truncated member.
+UNZIP = (zipfile.BadZipFile, zlib.error, EOFError)
 
 
 def load(course_dir) -> dict:
@@ -210,6 +216,8 @@ def grade(course_dir, submission, project_dir=None, ctx=None) -> dict:
             hashes = _line_hashes(path)
     except vf.VerifyError as e:
         raise CourseError(str(e)) from None
+    except UNZIP as e:
+        raise CourseError(f"{Path(submission).name}: the zip is damaged: {e}") from None
     except (OSError, ValueError) as e:
         raise CourseError(f"{Path(submission).name}: its log cannot be read: {e}") from None
     failed = [r for r in rows if r["result"] != "PASS"]     # no manifest (a WARN) fails here: grading needs one
@@ -291,7 +299,7 @@ def readme(c: dict) -> str:
           "test that answers a task is fitted again on the course data; a package that fails those checks is not "
           "graded. Every test you run stays in the log, hidden ones included; that is not penalised."), ""]
     if c["course"].get("lab"):
-        L += ["## The lab", "", c["course"].get("prompt") or LAB_PROMPT.format(y=c["course"]["lab"]), ""]
+        L += ["## The lab", "", lab_prompt(c), ""]
     for t in c["task"]:
         pts = t.get("points", 1)
         L += [f"## Task {t['id']} ({pts:g} point{'s' if pts != 1 else ''})", "", t["prompt"], ""]
@@ -302,10 +310,17 @@ def readme(c: dict) -> str:
 
 # ---- the course in the app: the students' sheet, a student's project, Hand in, a folder graded -------------------
 
+def lab_prompt(c: dict) -> str | None:
+    """What a lab asks the students (its own prompt, or LAB_PROMPT at its outcome); None when the course is no lab."""
+    y = c["course"].get("lab")
+    return (c["course"].get("prompt") or LAB_PROMPT.format(y=y)) if y else None
+
+
 def sheet(c: dict) -> dict:
-    """The students' copy of a course: its title, SEES and each task's id, prompt and points; never the answer, its
-    tolerance or the test it was made from."""
-    return {"course": {"title": c["course"]["title"], "sees": SEES},
+    """The students' copy of a course: its title, SEES, a lab's outcome and prompt, and each task's id, prompt and
+    points; never the answer, its tolerance or the test it was made from."""
+    lab_ = {"lab": c["course"]["lab"], "prompt": lab_prompt(c)} if c["course"].get("lab") else {}
+    return {"course": {"title": c["course"]["title"], "sees": SEES, **lab_},
             "task": [{"id": t["id"], "prompt": t["prompt"], "points": t.get("points", 1)} for t in c["task"]]}
 
 
@@ -341,6 +356,9 @@ _LEFT_OUT = {
     "build/handin": "zips handed in",
     "build/discarded": "discarded imports",
     "build/log.lock": "a lock file",
+    "code/conjectures": "the generated code of each of the lecturer's tests, its statement, sign and specification",
+    "build/code/runs": "the lecturer's workbench runs and their output (a rebuild runs the code files again)",
+    "build/code/run": "the copies of the lecturer's code files as they ran",
 }
 
 
@@ -604,7 +622,7 @@ def debrief(course_dir, folder, project_dir=None, ctx=None) -> dict:
                 chain = vf.check_chain(root, None)
                 path = root / "results" / "log.jsonl"
                 log = read_log_file(path) if path.is_file() else []
-        except (vf.VerifyError, OSError, ValueError) as e:
+        except (vf.VerifyError, OSError, ValueError, *UNZIP) as e:
             rows.append({"submission": s.name, "read": False, "why": f"it could not be opened: {e}"})
             continue
         if chain["result"] != "PASS":
