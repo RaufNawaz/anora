@@ -32,6 +32,31 @@ tehsil files are empty: the sample has three levels. The data are the sample's, 
 hold no Pakistan or GADM data (`tools/release/public_tree.py check` finds no restricted file here, and the parity
 test runs its path, hash and marker rules on every file).
 
+## Checking a re-recording
+
+`tools/goldens/compare_goldens.py MANIFEST OUT` says, file by file, how a folder `make_goldens.cjs` wrote differs from
+the recorded one (byte for byte, the same JSON text in other bytes, last bits, or the leaves). For the Pakistan
+goldens, A14's check as Rauf ruled it on 27 December 2026 (PARITY.md) is its `--rule a14`: every file of
+`tests/parity/pakistan/GOLDEN.sha256` as decompressed JSON within the existing tolerances, each leaf judged by the
+rule of the parity test that reads it (`test_run._judge` in `specs/`; elsewhere `test_dist`'s, `test_curve`'s,
+`test_models`' and the others' tolerances where they compare with one, and the same value where they compare with
+`==` or read it as data; none written in the tool), leaving out `specs/index.json`'s `seconds` column and the
+`frag.top` and `frag.lev` leaves of the four files K1 spliced; it exits 1 on any other difference. Run in the Linux
+sandbox on 27 December 2026:
+
+    OUT=/tmp/pk node tools/goldens/make_goldens.cjs
+    python tools/goldens/compare_goldens.py tests/parity/pakistan/GOLDEN.sha256 /tmp/pk --rule a14
+    compare goldens, rule a14: 17 same, 16 within tolerance, 5 left out by the rule, 2 differs        (exit 1)
+
+The two that differ are `tables/district.json.gz` and `tables/tehsil.json.gz`: three values of the
+`pf_per_1000km2` column in their last bits (largest relative 2.7e-14). These tables are the data the parity tests
+start from, which no test holds to a tolerance, so the check does not pass here; whether it passes on the Mac with
+Playwright 1.61.1, or those leaves are ruled on, is Rauf's call. In a copy of the recorded goldens, one estimate
+moved by 2e-9 relative and a p by 2e-6 give "1 differs" and exit 1
+(`docs/findings/synthetic_goldens_2026-12.md`, step 1). The rule is refused on this folder's manifest: its left-out
+leaves name Pakistan's K1-spliced files, and these goldens were never spliced, so a fragility row here that differs
+must be seen.
+
 ## Not yet
 
 - Stata reruns of the 14 estimated specifications' generated code, and R reruns on Rauf's laptop:

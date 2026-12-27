@@ -13,8 +13,9 @@ limits: the sample has one variable at hexagons and no tehsils, so these goldens
 fourth level; and a stranger can run the comparison only once the judging rules no longer import the Pakistan
 goldens, and can re-record only with the viewer's code, which today lives beside Pakistan's data. **Status: on the
 lane branch for Rauf's review as code owner (F3); Rauf rules on the route before 0.5 (decision 9, risk 16). The
-finding is delivered; the task's named check (step 1) is open, and cannot pass as written on any machine until Rauf
-rules on it (step 1, item 4 below).**
+finding is delivered; the task's named check (step 1), as Rauf revised it on 27 December 2026, does not pass here:
+two table files differ in the last bits of one data column, which no parity test holds to a tolerance
+(`compare_goldens.py --rule a14`, step 1). Rauf rules on it (item 4 below).**
 
 ## What was built
 
@@ -47,6 +48,57 @@ recorded: on the same Mac with the pinned Playwright, the 15 gzip files should c
 the hexagon file should too, and `index.json` and the four K1 files cannot. A manifest over the decompressed JSON text
 would make the guard independent of the operating system and zlib; that is a parity change and Rauf's call, not made
 here.
+
+### The revised check (Rauf, 27 December 2026: compare the text): two table files differ
+
+Rauf ruled the check revised (docs/PLAN_1_0.md A14; PARITY.md's 27 December entry): every file of
+`tests/parity/pakistan/GOLDEN.sha256` compared as decompressed JSON within the existing tolerances, leaving out
+`specs/index.json`'s `seconds` column and the K1-spliced `frag.top` and `frag.lev` leaves of the four files above.
+`compare_goldens.py --rule a14` applies that rule, each leaf judged by the rule of the parity test that reads it. In
+`specs/` that is `test_run._judge`, run from `tests/parity/test_run.py` itself (its judging functions only, so the
+rule needs no Pakistan file to start). In the 15 other files a leaf a test compares with a tolerance is held to that
+tolerance, read from the test's own file: `primitives.json`'s distribution values to `test_dist`'s `ABS`, its fits,
+least squares, inverse, percentile ranks and Spearman outputs to the `assert_close` of `test_models`, `test_linalg`
+and `test_corr` (`test_models`' `EXACT` keys exactly), `curve.json`'s `quickFit` to `test_curve`'s two tolerances,
+`bh.json`'s `bh` to `test_bh`'s, the hexagon centroids to `test_centroid_hex`'s. Every other leaf must be the same,
+as the test that reads it with `==` requires (`test_conley`'s `KM`, `test_rng`'s draws, `test_curve`'s
+`curveSpecs`, `test_project_context`'s centroids of provinces, districts and tehsils, contiguity) or as the data the
+tests start from (the tables, the polygons, every input). Nothing is judged unless the tolerances in `tests/parity`
+are TOLERANCES.json's; no tolerance is written in the tool, and none was added. Each file is reported as the same,
+within tolerance (the largest relative difference, then in `specs/` test_run's own record of the largest differences
+and elsewhere the tests whose tolerances held them), left out by the rule (which leaves), or differs (each leaf,
+with the reason); any file that differs or is missing makes it exit 1. (A first version judged every file by
+`test_run._judge`, which is looser than `test_conley`, `test_rng` and `test_project_context` where they are exact
+and stricter than `test_dist` and `test_curve` where they allow 1e-6; the review of A14 found it.) Run here on
+27 December 2026:
+
+    OUT=/tmp/pk node tools/goldens/make_goldens.cjs          # the defaults, Playwright 1.63.0, Chromium 1243
+    python tools/goldens/compare_goldens.py tests/parity/pakistan/GOLDEN.sha256 /tmp/pk --rule a14
+
+**Result: "compare goldens, rule a14: 17 same, 16 within tolerance, 5 left out by the rule, 2 differs", exit 1.** The
+two that differ are `tables/district.json.gz` (`columns.pf_per_1000km2[22]`, 0.032259470634711865 recorded,
+0.03225947063471182 now) and `tables/tehsil.json.gz` (`pf_per_1000km2[75]` and `[141]`, largest relative 2.7e-14):
+the viewer's per-area column in its last bits, data the parity tests start from and no test holds to a tolerance, so
+under the ruling they must be the same. Whether the Mac with Playwright 1.61.1 brings them back the same (item 3),
+or Rauf rules on those leaves, is a parity decision (item 4), not a lane edit. In `curve.json`, `primitives.json` and
+the hexagon geometry the numbers that moved are within `test_curve`'s, `test_dist`'s, `test_models`' and
+`test_centroid_hex`'s tolerances (largest relative 6.7e-13, a `quickFit` p). In test_run's record, the largest
+relative difference in an estimate is 1.3e-14 (`ols_district_cl_province`, `fit.Vr[0][1]`) and the largest absolute
+difference in a distribution-derived value 2.1e-13 (`ols_tehsil_two_x`, a refit's p). The largest relative differences
+among all moved numbers are the hexagon Conley p of 5.2e-33 (2.9e-11, a distribution value, judged to 1e-6) and one
+residual of `poisson_district_fe_province` at rounding (`hidden.resid[35]`, -6.3e-16 recorded, 3.0e-15 now: inside the
+estimate rule's absolute floor). Left out: `seconds` in 5 of the 24 rows of `index.json` (9 in an earlier run:
+timing), and in the four K1 files `frag.top` (4 leaves at `runSpec.frag` and 4 at `entry.frag` in each) and `frag.lev`
+(2 and 2 in `ols_tehsil_fe_district`, the K1b tie; 1 and 1 in `poisson_district_fe_province`, Islamabad's h in the
+last bit, the move PARITY.md's 26 December entry names). Nothing under `tests/parity/pakistan/` changed.
+
+It turns red: in a copy of that folder, `ols_district_hc1`'s `runSpec.terms[1].b` multiplied by 1 + 2e-9 and its `pR`
+raised by 2e-6 turn that file red ("differs", exit 1), naming both leaves (`(relative 1e-9)` and `(1e-6)`); so do
+`meta.json`'s `KM` times 1 + 1e-10, a `mulberry32` draw plus 1e-11 and a district centroid times 1 + 1e-10, while
+a `quickFit` p plus 1e-8 and an `f_sf` p plus 1e-8 stay within tolerance. `tests/unit/test_goldens_tools.py` holds
+the rule with small hand-made pairs (no Pakistan data, so it runs in a public tree), checks that each file's
+tolerances are its tests' as TOLERANCES.json lists them, and, where the Pakistan goldens are present, holds them
+green against themselves and red with one estimate moved by 2e-9 relative or `KM` by 1e-11.
 
 ## Step 2: the page on the sample, and each change
 
@@ -168,13 +220,15 @@ specification has leverage above 0.38). The Pakistan goldens cover all of these,
 3. On the Mac, with the pinned Playwright 1.61.1: `python tools/goldens/sample_page.py build/goldens/sample_page.html`,
    then `PAGE=build/goldens/sample_page.html OUT=/tmp/syn SPECS=tools/goldens/specs_sample.cjs
    CURVE=ols_district_two_x node tools/goldens/make_goldens.cjs`, then `python tools/goldens/compare_goldens.py
-   tests/parity/synthetic/GOLDEN.sha256 /tmp/syn`; and the step 1 check with the defaults and `OUT=/tmp/pk`. Decide
+   tests/parity/synthetic/GOLDEN.sha256 /tmp/syn`; and the step 1 check with the defaults and `OUT=/tmp/pk`, then
+   `python tools/goldens/compare_goldens.py tests/parity/pakistan/GOLDEN.sha256 /tmp/pk --rule a14`. Decide
    whether the synthetic goldens are kept as recorded here or replaced by the Mac's (either way a parity change).
 4. Rule on the route (decision 9, risk 16): whether the synthetic goldens are the public repository's, whether a
    data-free copy of the viewer's code is published so they can be re-recorded, and whether the guard's manifests
-   hash the decompressed text. And rule on step 1's check, which is open: re-run it on the Mac with Playwright
-   1.61.1, or revise it (for example, compare the decompressed JSON text, leave out `index.json`'s `seconds` column
-   and the K1-spliced `frag.top` and `frag.lev` leaves). That ruling is a parity decision, not a lane edit.
+   hash the decompressed text. Step 1's check is ruled (27 December 2026: compare the decompressed JSON text within
+   the existing tolerances, leaving out `index.json`'s `seconds` column and the K1-spliced `frag.top` and `frag.lev`
+   leaves); here two table files differ in the last bits of `pf_per_1000km2`, data no test holds to a tolerance
+   (step 1). Rule on those leaves, or on the Mac's run (item 3).
 5. When F3 lands, its CI step and CODEOWNERS entry cover `tests/parity/synthetic/GOLDEN.sha256`. Until then
    `test_synthetic.py::test_goldens_unchanged` holds the manifest, and the test runs in CI's python job (fast set,
    about 35 s with the sample's build and the 14 Python runs).
