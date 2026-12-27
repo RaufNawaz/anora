@@ -266,6 +266,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
   re-recorded file differs (bytes, JSON text, leaves); `tests/unit/test_goldens_tools.py`.
   `tools/goldens/sample_page.py OUT.html` writes the viewer's page with the sample's tables in place of Pakistan's
   and two lines of its code changed (`CHANGES`), into `build/goldens/`, never committed; `tests/unit/test_sample_page.py`.
+  `tools/goldens/specs_sample.cjs`: the sample's 20 specifications (which of `specs.cjs` are left out, and why, at its head).
 - `src/anora/analysis/unit_names.py`: units named by id where the boundaries may not be redistributed (decision 16):
   `run_and_log` runs such a test on `ids_context`, the Log view (`GET /api/analyses`) names them again (`on_screen`).
 - The basemap (decision 11): Natural Earth 1:50m in `web/public/basemap/` (pinned in its `SOURCE.md`, rebuilt by
