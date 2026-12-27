@@ -143,6 +143,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `tools/ci/make_ci_project.py` builds the browser job's project offline (Testland, through
   `web/scripts/fixtures/make_testland.py`); `tools/ci/browser_checks.sh` runs every browser check that runs on it, each
   on a fresh copy with its own server; `tools/browser/` holds its Playwright.
+  The goldens guard (F3): `.github/CODEOWNERS` (Rauf for the goldens, tolerances, `stats/run.py`, `codegen/`) and
+  `tools/ci/parity_change.sh BASE` (red without a `parity change:` line; `ci.yml`'s python job).
   `tools/ci/audit_compare.cjs` holds `npm audit` to the triage in docs/findings/npm_audit_2027-01.md (lower its
   `audit-baseline` line when a finding is fixed). `.github/workflows/nightly.yml`, nightly on `main` only: F2's
   python job on the whole suite but Stata, R and network, its web job, and every browser check script that runs on

@@ -120,3 +120,27 @@ For the merge with `claude/confident-carson-64fvcl` after d821920: `verify_care.
 joins `CHECKS` in `tools/ci/browser_checks.sh` and its fixture-import case; `verify_initials.cjs` (`anora demo` and a
 throwaway settings folder) and `verify_remove.cjs` (the demo project's `nt_survey` and `claude-1`) join its "Not here"
 list; the runner is run again on the merged tree before the ROADMAP line that it runs every check is trusted.
+
+## The goldens guard (F3, 27 December 2026)
+
+In the tree: `.github/CODEOWNERS` names Rauf (@raufnawaz) for `tests/parity/`, `tests/goldens.py`,
+`src/anora/stats/run.py` and `src/anora/codegen/`; `tools/ci/parity_change.sh BASE` is red (exit 1) when
+`BASE...HEAD` touches a `GOLDEN.sha256` under `tests/parity/`, a file under `tests/parity/*/golden/` or
+`tests/parity/TOLERANCES.json` and no commit in `BASE..HEAD` has a message line starting `parity change:`;
+`ci.yml`'s python job runs it after the guard test, with the checkout's whole history, against the pull request's
+base branch, the push's previous `main` (`github.event.before`) or, run by hand, `origin/main`. A base that is not a
+commit there (a force push to `main`) is exit 2, red. `tests/unit/test_parity_change.py` builds a throwaway
+repository and branch for each case (the plan's "a throwaway branch goes red", done locally): 13 passed.
+`actionlint` reports nothing on `ci.yml`; the workflow has not run on GitHub (it cannot run in this sandbox).
+
+On this branch against `origin/main` it is green, naming the four Pakistan goldens, both manifests and the 36
+synthetic files, because K1b's commit (614d87a) has the line. The check reads the whole branch, so that one line
+also covers the synthetic goldens of 3f0564a, which has none (K1's 80d4019 has it only after its `fix(stats): `
+prefix): from 614d87a to HEAD it is red. A check per commit, or per guarded file, would be stricter; that is Rauf's
+call. PARITY.md's two entries say these commits predate the guard; history is not rewritten.
+
+Left to Rauf, in the repository's settings, not in the tree: branch protection on `main` requiring the python, web
+and browser jobs and a code owner's review. On a private repository protected branches may need a paid GitHub plan
+(not checked here; the plan's risk 6); without it the step turns a parity change red and GitHub requests Rauf's
+review, but neither stops a merge. Whether `.github/CODEOWNERS`, `tools/ci/parity_change.sh` and `ci.yml` are
+themselves owned (a branch could otherwise drop the step) is his decision too.
