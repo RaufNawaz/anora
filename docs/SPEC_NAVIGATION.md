@@ -194,7 +194,8 @@ sheet open, and one view that opens on a larger screen).
 ## 9. The course in the rail (PLAN_1_0 0.4 COURSE; decision 1, Rauf, 26 December 2026)
 
 Rauf ruled decision 1 ("widen in stages: a lab and a course in the beta"), and the vision's Move 7 puts the course
-inside this rail: its seven sections always on screen and in their order, no course layout. The course adds tabs to two
+inside this rail: its sections (the six, with AI and Settings at its foot) always on screen and in their order, no
+course layout. The course adds tabs to two
 sections, never a section:
 
 - In a student's project (one `anora course pack` made: it holds `course_sheet.toml`), Test gains **Tasks** after

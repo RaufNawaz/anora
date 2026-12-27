@@ -97,7 +97,7 @@ points and the reason. The other submissions are still graded.
 
 ## 5. In the app
 
-The rail keeps its seven sections (docs/SPEC_NAVIGATION.md, section 9).
+The rail keeps its sections, the six with AI and Settings at its foot (docs/SPEC_NAVIGATION.md, section 9).
 
 - **In your project** (any project that is not a student's), Paper has a **Course** tab. It makes
   the course folder (`course/` in the project), a task from any test of the log that ran, shows the

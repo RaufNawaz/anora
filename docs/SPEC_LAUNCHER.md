@@ -106,8 +106,10 @@ recent.json are unchanged.
   `document.baseURI`.
 - The address (docs/SPEC_NAVIGATION.md, section 8): `web/src/hash.ts` writes only the query and the hash and keeps the
   path, so `?safe`, `#level=...`, the section, the selected unit and the camera survive a reload under `/p/<id>/`.
-  Settings, the reader's choices in the browser, are kept per origin: under the launcher every project shares the
-  launcher port's, where `anora open` kept one set per port.
+  Settings are in `settings.json` in the settings folder (docs/SPEC_SETTINGS.md, Call 6), read and written through
+  `GET`/`PUT /api/settings`: one file shared by the launcher, every project it mounts and every `anora open`, whatever
+  the port; the browser keeps only a copy for the first paint. The layer shown (`anora.layer`) is still kept per
+  origin in the browser.
 
 Rauf, 26 December 2026: confirmed as written. The redirect of a pre-launcher address "to the one project it names" (decision 12's ruling):
 an address made by `anora open` (`http://127.0.0.1:<port>/#level=...`) names no project, only a port and a view, and

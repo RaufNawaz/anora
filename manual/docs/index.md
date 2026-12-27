@@ -29,7 +29,7 @@ Anora is started from a terminal (Terminal on macOS, PowerShell on Windows). `an
 
 | Command | What it does |
 |---|---|
-| `anora start` | the start screen in your browser: recent projects, the sample, New study, open a folder |
+| `anora start` | the start screen in your browser: recent projects, the sample, New study, open a folder, verify a package |
 | `anora demo FOLDER` | writes the sample, a made-up country, into a new folder, with no network |
 | `anora new FOLDER --country ISO3` | a new project: fetches the country's boundaries |
 | `anora frame build --project FOLDER` | builds the frame (the units at every level and the hexagons) and runs its checks |
