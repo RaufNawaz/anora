@@ -32,6 +32,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from anora import gitrun
 from anora import project as proj
 from anora.analysis.log import LOG, _decode, _is_v2, aliases, read_lines
 from anora.analysis.verify_log import verify as verify_chain
@@ -59,8 +60,7 @@ class ReviewError(proj.ProjectError):
 def _git(project_dir: Path, *args: str) -> str | None:
     """git's stdout, or None when the path does not exist at that commit; ReviewError when git cannot answer."""
     try:
-        p = subprocess.run(["git", *args], cwd=project_dir, capture_output=True, encoding="utf-8", errors="replace",
-                           timeout=60, check=False)
+        p = gitrun.run(project_dir, *args)
     except (OSError, subprocess.SubprocessError) as e:
         raise ReviewError(f"git could not be run: {e}") from None
     if p.returncode != 0:

@@ -39,6 +39,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from anora import gitrun
 from anora import project as proj
 from anora.analysis.log import LOG, _now, _plain, aliases, build, read_lines
 from anora.analysis.verify_log import ZERO, check, seal
@@ -211,8 +212,7 @@ def driver(base: str, ours: str, theirs: str, path: str | None = None, say=print
 def _git(folder: Path, *args: str) -> str:
     """git's stdout in folder; ProjectError when git fails."""
     try:
-        p = subprocess.run(["git", *args], cwd=folder, capture_output=True, encoding="utf-8", errors="replace",
-                           timeout=60, check=False)
+        p = gitrun.run(folder, *args, write=args[0] == "config" and "--get" not in args)
     except (OSError, subprocess.SubprocessError) as e:
         raise proj.ProjectError(f"git could not be run: {e}") from None
     if p.returncode != 0:
@@ -241,8 +241,7 @@ def install(project_dir) -> list[str]:
                       newline="\n")
         done.append(f'.gitattributes: added "{ATTRIBUTE}" (commit it, so co-authors\' merges use the driver too)')
     for key, value in (("name", "Anora analysis log (a merge line with two parents)"), ("driver", command())):
-        have = subprocess.run(["git", "config", "--local", "--get", f"merge.{DRIVER}.{key}"], cwd=folder,
-                              capture_output=True, encoding="utf-8", check=False).stdout.strip()
+        have = gitrun.run(folder, "config", "--local", "--get", f"merge.{DRIVER}.{key}").stdout.strip()
         if have != value:
             _git(folder, "config", "--local", f"merge.{DRIVER}.{key}", value)
             done.append(f"git config --local merge.{DRIVER}.{key} {value}")

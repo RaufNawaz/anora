@@ -131,6 +131,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `server/paper_routes.py`; `web/src/ChainBadge.tsx` is the chain badge in the header's `.actions`; the methods
   paragraph's last sentence (`paper/methods.py`'s `anchor_sentence`) and numbers.tex's `\anoraLogHash`,
   `\anoraLogLines` and `\anoraVersion` (`paper/numbers.py`'s `log_macros`) name the log; `CITATION.cff` cites Anora.
+- Every git command Anora runs in a project's folder (anchor, the backup line, review, the merge driver's install, the
+  author's name) goes through `src/anora/gitrun.py`: no monitor, hook, filter or signing program of the folder's own
+  runs, and a read takes no lock (`tests/unit/test_gitrun.py` fails on a `["git", ...]` anywhere else).
 - `uv.lock`: every Python package's version, for macOS, Windows and Linux (`uv sync --locked` installs it; after a
   change to `pyproject.toml`, `uv lock` and commit both; docs/SETUP.md step 2).
 - CI: `.github/workflows/ci.yml` (python, web and browser jobs; docs/PLAN_1_0.md "Quality gates");
