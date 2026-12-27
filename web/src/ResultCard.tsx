@@ -636,12 +636,15 @@ function RunTable(props: { r: RunResult; name: string }) {
     );
   }
   const rel = (x: Num) => (num(x) === null ? "missing" : num(x)!.toExponential(1).replace("e-", "e−"));
+  // Numbers that agreed only by the server's absolute floor (runlocal.agree: a value near zero), named as it names them.
+  const floor = (r as RunResult & { floor?: string[] }).floor ?? [];
+  const floorText = floor.length ? `${floor.join(", ")} agree${floor.length === 1 ? "s" : ""} within 1e−12 absolute; ` : "";
   return (
     <div className="cj-run-result">
       <p className={r.ok ? "cj-agrees" : "error"}>
         {r.ok && <Check size={15} aria-hidden="true" style={{ alignSelf: "center", flex: "none" }} />}
         {r.ok
-          ? `${props.name} agrees to ${r.tolerance.toExponential(0)} (largest relative difference ${rel(r.worst ?? null)}; N = ${r.n}; ${r.seconds} s).`
+          ? `${props.name} agrees to ${r.tolerance.toExponential(0)} (largest relative difference ${rel(r.worst ?? null)}; ${floorText}N = ${r.n}; ${r.seconds} s).`
           : `${props.name} differs: ${(r.problems ?? []).join("; ")}.`}
       </p>
       <div className="cj-table-wrap" tabIndex={0} role="region" aria-label={`${props.name} against this result`}>

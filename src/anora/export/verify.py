@@ -13,7 +13,8 @@ PACKAGE is the package's folder or its .zip. The checks, each PASS, FAIL, WARN o
     chain      results/log.jsonl's hash chain (anora.analysis.verify_log), and --anchor, a hash recorded elsewhere
     plan       results/plan.toml against the plan sealed (or last amended) in the log, when there is a plan
     run        each test's script in code/<lang>/ run as shipped, its printed N and estimates compared with the
-               log's to a relative 1e-6 (anora.codegen.runlocal); a language whose program is not found is SKIPped
+               log's, each within a relative 1e-6 or absolute 1e-12 (anora.codegen.runlocal.agree); a language whose
+               program is not found is SKIPped
 
 Nothing is fetched and nothing is uploaded. Stata and R may use the network on their own, so each run in either is a
 "may" line of the network ledger (anora.ledger), naming no test. Exit 0 when nothing FAILs.
@@ -244,8 +245,10 @@ def check_runs(root: Path, langs, timeout: float) -> list[dict]:
             elif not r["ok"]:
                 rows.append(_row(what, "FAIL", "; ".join(r["problems"])))
             else:
-                rows.append(_row(what, "PASS", f"N = {e['n']} and every estimate within a relative {rl.REL:g} of the "
-                                 f"log (worst {r['worst']:.2g}), {r['seconds']} s"))
+                floor = rl.floor_note(r["floor"])
+                rows.append(_row(what, "PASS", f"N = {e['n']} and every estimate within a {rl.RULE} of the log "
+                                 f"(worst relative {r['worst']:.2g}{'; ' + floor if floor else ''}), {r['seconds']} s")
+                            | ({"floor": r["floor"]} if floor else {}))
     return rows
 
 

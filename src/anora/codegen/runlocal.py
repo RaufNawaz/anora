@@ -6,7 +6,9 @@ folder of its own: Stata writes its log beside the do-file), append a few lines 
 each named term's coefficient and standard error at full precision, run it as a direct subprocess
 with a time limit that stops the whole process tree, and return {n, terms, seconds, log_tail}.
 compare(entry, got) checks every named term (constant, x1.., c1..; not the fixed-effect dummies)
-against the entry's b and seR (seC for classical SEs) to relative REL, and N exactly.
+against the entry's b and seR (seC for classical SEs) by agree, and N exactly: a number agrees when within a
+relative REL or, failing that, an absolute ABS (Rauf, 27 December 2026: a value near zero, such as a constant at
+3.5e-16 against -2.9e-16, has no relative digits to agree in; the floor is no looser for anything else).
 
 A failed run raises RunError carrying the end of the program's output.
 
@@ -35,6 +37,8 @@ from anora.external import run_stata as _stata_batch
 from anora.stats.context import Context
 
 REL = 1e-6  # relative tolerance: other packages' optimisers and summation orders differ in late digits
+ABS = 1e-12  # absolute floor, for a value near zero (agree): 1e-10 against 0 still differs
+RULE = f"relative {REL:g} or absolute {ABS:g}".replace("e-0", "e-")  # "relative 1e-6 or absolute 1e-12"
 TIMEOUT = 300.0  # seconds per run
 TAIL_LINES = 40  # output lines kept for a RunError or log_tail
 R_INSTALLABLE = ("sandwich", "lmtest")  # the only packages r_install installs: those r_code loads
@@ -86,25 +90,45 @@ def rel(a: float, b: float) -> float:
     return 0.0 if m == 0 else abs(a - b) / m
 
 
+def agree(a: float, b: float, tol: float = REL) -> str | None:
+    """How a rerun's a agrees with the log's b: "relative" (within a relative tol), else "absolute" (within ABS),
+    else None (they differ; a NaN agrees with nothing)."""
+    if rel(a, b) <= tol:
+        return "relative"
+    return "absolute" if abs(a - b) <= ABS else None
+
+
+def floor_note(floor: list[str]) -> str:
+    """The words for the terms that agreed by the absolute floor only ("" for none)."""
+    return f"{', '.join(floor)} agree{'s' if len(floor) == 1 else ''} within {ABS:g} absolute" if floor else ""
+
+
 def compare(entry: dict, got: dict) -> dict:
-    """{"ok", "worst", "problems"}: got's n and terms (from a run_*) against the entry, to REL."""
+    """{"ok", "worst", "problems", "floor"}: got's n and terms (from a run_*) against the entry, by agree. worst is
+    the largest relative difference of the numbers the relative test judged; floor names those ("constant b") that
+    agreed by the absolute floor only."""
     want_n, w = want(entry)
     problems = []
     if got["n"] != want_n:
         problems.append(f"N = {got['n']}, the run used {want_n}")
     if set(got["terms"]) != set(w):
         problems.append(f"printed terms {sorted(got['terms'])}, expected {sorted(w)}")
-    worst = 0.0
+    worst, floor = 0.0, []
     for nm, (wb, wse) in w.items():
         if nm not in got["terms"]:
             continue
         gb, gse = got["terms"][nm]
         for what, a, x in (("b", gb, wb), ("se", gse, wse)):
+            how = agree(a, x)
+            if how == "absolute":
+                floor.append(f"{nm} {what}")
+                continue
             r = rel(a, x)
             worst = max(worst, r)
-            if not r <= REL:  # `not <=` also flags a NaN
-                problems.append(f"{nm} {what}: got {a!r}, expected {x!r} (relative difference {r:.3g})")
-    return {"ok": not problems, "worst": worst, "problems": problems}
+            if how is None:
+                problems.append(f"{nm} {what}: got {a!r}, expected {x!r} (relative difference {r:.3g}, absolute "
+                                f"difference {abs(a - x):.3g}; agreeing needs {RULE})")
+    return {"ok": not problems, "worst": worst, "problems": problems, "floor": floor}
 
 
 def _number(lang: str, text: str) -> float:

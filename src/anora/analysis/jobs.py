@@ -376,7 +376,8 @@ def without_paths(run: dict) -> dict:
 
 def run_local(project_dir, ctx: Context, entry: dict, lang: str, timeout: float = TIMEOUT) -> dict:
     """Run the entry's generated code in Stata, R or Python, compare what it prints with the entry
-    (runlocal.compare, relative 1e-6), save the result as analyses/runs/<id>_<lang>.json and return it.
+    (runlocal.compare: relative 1e-6 or absolute 1e-12), save the result as analyses/runs/<id>_<lang>.json and
+    return it.
     A run that fails (a missing program or package, an error, the time limit) is a result too."""
     if lang not in LANGS:
         raise ValueError(f"unknown language {lang!r}; one of {', '.join(LANGS)}")
@@ -408,7 +409,8 @@ def run_local(project_dir, ctx: Context, entry: dict, lang: str, timeout: float 
                 rows.append({"name": nm, "label": labels.get(nm, nm), "b": wb, "se": wse, "got_b": gb, "got_se": gse,
                              "rel_b": None if gb is None else runlocal.rel(gb, wb),
                              "rel_se": None if gse is None else runlocal.rel(gse, wse)})
-            out.update(ok=cmp["ok"], worst=cmp["worst"], problems=cmp["problems"], n=got["n"], want_n=entry["n"],
+            out.update(ok=cmp["ok"], worst=cmp["worst"], floor=cmp["floor"], problems=cmp["problems"], n=got["n"],
+                       want_n=entry["n"],
                        terms=rows, log_tail=portable(got["log_tail"], tmp), seconds=round(got["seconds"], 1))
     path = Path(project_dir) / RUNS / f"{entry['id']}_{lang}.json"
     path.parent.mkdir(parents=True, exist_ok=True)

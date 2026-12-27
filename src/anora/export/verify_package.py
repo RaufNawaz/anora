@@ -10,8 +10,9 @@ PASS, FAIL or SKIP, then the check's name and what was found:
     chain      results/log.jsonl's hash chain, checked by results/verify_log.py (run with this Python, and only when
                the manifest says it is unchanged); --anchor HASH checks the log against a hash recorded elsewhere
     python     each code/python/test_<id>.py run with this Python in a temporary folder, its printed N, estimates and
-               standard errors compared with the log's to a relative 1e-6; SKIP when pandas, numpy or statsmodels
-               is not installed here (pip install pandas numpy statsmodels)
+               standard errors compared with the log's: each agrees within a relative 1e-6 or, for a value near
+               zero, an absolute 1e-12; SKIP when pandas, numpy or statsmodels is not installed here (pip install
+               pandas numpy statsmodels)
     source     each FILE given with --source (a raw source file downloaded again) against the SHA-256 the README
                pins for a file of that name
 
@@ -31,7 +32,9 @@ import zipfile
 from importlib.util import find_spec
 
 MANIFEST = "MANIFEST.sha256"
-REL = 1e-6                        # as anora.codegen.runlocal compares a run with the log
+REL = 1e-6                        # as anora.codegen.runlocal compares a run with the log: relative 1e-6,
+ABS = 1e-12                       # or else absolute 1e-12 (a value near zero has no relative digits to agree in)
+RULE = "relative 1e-6 or absolute 1e-12"
 TIMEOUT = 300.0                   # seconds per script
 MAX_UNZIPPED = 4 * 2**30          # bytes a package .zip may unpack to
 NEEDS = ("pandas", "numpy", "statsmodels")
@@ -200,8 +203,16 @@ def rel(a, b):
     return 0.0 if m == 0 else abs(a - b) / m
 
 
+def agree(a, b):
+    """"relative" when a is within a relative REL of b, else "absolute" when within ABS, else None (a NaN: None)."""
+    if rel(a, b) <= REL:
+        return "relative"
+    return "absolute" if abs(a - b) <= ABS else None
+
+
 def compare(entry, stdout):
-    """The problems of one run's printed N and terms against the entry (none: it reproduces the log)."""
+    """(problems, floor): the problems of one run's printed N and terms against the entry (none: it reproduces the
+    log), and the numbers ("constant b") that agreed by the absolute floor only."""
     n, got = None, {}
     for line in stdout.splitlines():
         m = _PY_N.match(line.strip())
@@ -212,21 +223,25 @@ def compare(entry, stdout):
             try:
                 got[m.group(1)] = (float(m.group(2)), float(m.group(3)))
             except ValueError:
-                return [f"could not read a number from {line.strip()!r}"]
+                return [f"could not read a number from {line.strip()!r}"], []
     want_n, w = want(entry)
     problems = []
     if n != want_n:
         problems.append(f"N = {n}, the log has {want_n}")
     if set(got) != set(w):
         problems.append(f"printed terms {sorted(got)}, the log has {sorted(w)}")
+    floor = []
     for name in sorted(w):
         if name not in got:
             continue
         for what, a, x in (("b", got[name][0], w[name][0]), ("se", got[name][1], w[name][1])):
-            r = rel(a, x)
-            if not r <= REL:                 # `not <=` also catches a NaN
-                problems.append(f"{name} {what} {a!r}, the log has {x!r} (relative difference {r:.3g})")
-    return problems
+            how = agree(a, x)
+            if how == "absolute":
+                floor.append(f"{name} {what}")
+            elif how is None:
+                problems.append(f"{name} {what} {a!r}, the log has {x!r} (relative difference {rel(a, x):.3g}, "
+                                f"absolute difference {abs(a - x):.3g}; agreeing needs {RULE})")
+    return problems, floor
 
 
 def check_python(root, timeout):
@@ -245,7 +260,7 @@ def check_python(root, timeout):
         entries = _entries(log)
     except (ValueError, AttributeError) as e:           # a damaged line (JSON or UTF-8): said here, not a crash
         return "FAIL", f"results/log.jsonl cannot be read ({e}): the scripts were not run"
-    ran, failed, absent = [], [], []
+    ran, failed, absent, floors = [], [], [], []
     for e in entries:
         name = f"test_{e['id']}.py"
         script = os.path.join(code, name)
@@ -262,7 +277,10 @@ def check_python(root, timeout):
                 tail = " ".join(out.strip().splitlines()[-1:])
                 problems = [f"exit code {p.returncode}" + (f" ({tail})" if tail else "")]
             else:
-                problems = compare(e, out)
+                problems, floor = compare(e, out)
+                if floor and not problems:
+                    floors.append(f"test_{e['id']}: {', '.join(floor)} agree{'s' if len(floor) == 1 else ''} within "
+                                  f"{ABS:g} absolute")
         except subprocess.TimeoutExpired:
             problems = [f"did not finish within {timeout:g} s"]
         finally:
@@ -277,7 +295,7 @@ def check_python(root, timeout):
     if failed:
         return "FAIL", f"{len(ran) - len(failed)} of {len(ran)} reproduce the log; " + "; ".join(failed) + note
     return "PASS", (f"{len(ran)} of {len(ran)} tests reproduce the log's N, estimates and standard errors to a "
-                    f"relative {REL:g} (Python {sys.version.split()[0]})".replace("e-0", "e-") + note)
+                    f"{RULE} (Python {sys.version.split()[0]})" + "".join("; " + f for f in floors) + note)
 
 
 def pinned(root):

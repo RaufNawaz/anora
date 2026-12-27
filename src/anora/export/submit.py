@@ -81,8 +81,9 @@ def _verify_rows(rows: list[dict]) -> list[dict]:
             continue
         fails = [r for r in rs if r["result"] == "FAIL"]
         done = [r for r in rs if r["result"] in ("PASS", "FAIL")]
-        detail = (f"{len(done) - len(fails)} of {len(done)} tests reproduce the log's N and estimates to a relative "
-                  f"{rl.REL:g}".replace("e-0", "e-"))
+        detail = f"{len(done) - len(fails)} of {len(done)} tests reproduce the log's N and estimates to a {rl.RULE}"
+        detail += "".join(f"; #{r['check'].split('#', 1)[1]}: {rl.floor_note(r['floor'])}"
+                          for r in rs if r.get("floor"))
         if fails:
             detail += "; " + "; ".join(f"#{r['check'].split('#', 1)[1]}: {r['detail']}" for r in fails)
         skipped = [r for r in rs if r["result"] == "SKIP"]

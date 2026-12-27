@@ -27,7 +27,8 @@ and rebuilds the frame and every layer.
    `anora course task COURSE --from-test g16-4 --prompt "..." --points 2 --project COURSE-PROJECT`.
    - The task records the unit, the outcome (and its transform), the coefficient graded and its
      value. It also records the sign the test stated.
-   - `--tol` is the relative tolerance (default 1e-6).
+   - `--tol` is the relative tolerance (default 1e-6). A value within 1e-12 absolute also counts,
+     as it does when Anora compares a rerun with a log: a value near zero has no relative digits.
 4. `COURSE/README.md` is rewritten with every task. It is the students' sheet.
 
 ### The students' project

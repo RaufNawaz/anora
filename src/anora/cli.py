@@ -55,8 +55,8 @@
                                           folder, the sample, New study; each project opens under /p/<id>/
     anora run ID --lang stata|r|python [--project DIR]
                                           run logged test ID's generated code on this machine (300 s
-                                          limit) and compare it with the test's estimates to 1e-6; the
-                                          result is saved in analyses/runs/<ID>_<lang>.json
+                                          limit) and compare it with the test's estimates (relative 1e-6,
+                                          or absolute 1e-12); saved in analyses/runs/<ID>_<lang>.json
     anora export [--project DIR] OUT_DIR [--zip]
                                           write a replication package (README, data, code, results; see
                                           anora.export) into OUT_DIR, new or empty; --zip also OUT_DIR.zip
@@ -98,6 +98,7 @@
                                           .zip checked without its project: files against MANIFEST.sha256, the
                                           README's sections, the log's hash chain, the sealed plan, and every
                                           shipped script run and compared with the log to a relative 1e-6
+                                          (or an absolute 1e-12, for a value near zero)
 
 Exit codes: 0 done; 1 a frame check FAILed (the frame is still written, to be inspected), or a
 dataset check FAILed (an unresolved key, two rows on one unit, a cell that is not a number: its
@@ -1022,7 +1023,8 @@ def cmd_run(args) -> int:
         say(f"  {r['label'].ljust(w)}  {rel[0]}, {rel[1]}")
     if res["ok"]:
         say(f"{_result('pass')} {name} agrees to {res['tolerance']:g} (largest relative difference "
-            f"{res['worst']:.1e}; N = {res['n']}; {res['seconds']:g} s)")
+            f"{res['worst']:.1e}; {jb.runlocal.floor_note(res['floor']) + '; ' if res['floor'] else ''}"
+            f"N = {res['n']}; {res['seconds']:g} s)")
         return EXIT_OK
     say(f"{_result('FAIL')} {name} differs: " + "; ".join(res["problems"]))
     return EXIT_FAIL

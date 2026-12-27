@@ -42,6 +42,7 @@ from pathlib import Path
 
 from anora import project as proj
 from anora.analysis.log import parse_id, read_log, read_log_file
+from anora.codegen import runlocal as rl
 from anora.export import verify as vf
 
 COURSE = "course.toml"
@@ -134,9 +135,9 @@ def _candidates(log: list[dict], t: dict, hidden: bool = False) -> list[tuple[di
 
 
 def _close(b, want: float, tol: float) -> bool:
-    """Within a relative tol of want (a 1e-12 absolute floor, for an answer of exactly 0)."""
+    """Within a relative tol of want or an absolute 1e-12 (a value near zero): the rerun rule, runlocal.agree."""
     return (isinstance(b, (int, float)) and not isinstance(b, bool) and math.isfinite(b)
-            and abs(b - want) <= tol * abs(want) + 1e-12)
+            and rl.agree(b, want, tol) is not None)
 
 
 def _g(b) -> str:
