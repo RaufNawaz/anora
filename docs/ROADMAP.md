@@ -269,6 +269,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `tools/goldens/specs_sample.cjs`: the sample's 20 specifications (which of `specs.cjs` are left out, and why, at its head).
   The synthetic goldens: `tests/parity/synthetic/` (`golden/`, `GOLDEN.sha256`, README.md: how they were made), held to
   Anora's engine on the sample by `tests/parity/test_synthetic.py` with test_run's rules (no tolerance of its own).
+  What the first try found and what is left: docs/findings/synthetic_goldens_2026-12.md.
 - `src/anora/analysis/unit_names.py`: units named by id where the boundaries may not be redistributed (decision 16):
   `run_and_log` runs such a test on `ids_context`, the Log view (`GET /api/analyses`) names them again (`on_screen`).
 - The basemap (decision 11): Natural Earth 1:50m in `web/public/basemap/` (pinned in its `SOURCE.md`, rebuilt by
