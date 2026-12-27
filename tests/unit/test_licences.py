@@ -281,3 +281,22 @@ def test_a_licence_that_changed_since_the_inventory_stops_the_notices(tmp_path):
     with pytest.raises(SystemExit, match="fastapi.*AGPL-3.0-only"):
         L.write_outputs(root, inv, "desktop", site=site, out=tmp_path / "o", cargo_meta=None, pbs_licences=None,
                         version="0.1.0")
+
+
+def test_what_the_inventory_says_the_sidecar_leaves_out_the_sidecar_leaves_out(tmp_path):
+    script = (REPO / "desktop" / "scripts" / "build_sidecar.sh").read_text()
+    for ext in L.LEFT_OUT:
+        assert f'-path "*lib-dynload*" -name "{ext}.*" -delete' in script
+    pj = {"target_triple": "x86_64-unknown-linux-gnu", "python_version": "3.12.16", "licenses": ["Python-2.0"],
+          "license_path": "licenses/LICENSE.cpython.txt",
+          "build_info": {"extensions": {
+              "_dbm": [{"variant": "default", "licenses": ["Sleepycat"], "links": [{"name": "db"}],
+                        "license_paths": ["licenses/LICENSE.bdb.txt"]}],
+              "_ssl": [{"variant": "default", "licenses": ["Apache-2.0"], "links": [{"name": "ssl"}]}],
+              "math": [{"variant": "default", "links": [{"name": "m", "system": True}]}]}}}
+    (tmp_path / "PYTHON.json").write_text(json.dumps(pj))
+    got = {c["name"]: c for c in L.pbs_components(tmp_path / "PYTHON.json")}
+    assert got["_dbm (x86_64-unknown-linux-gnu)"]["class"] == "strong"
+    assert got["_dbm (x86_64-unknown-linux-gnu)"]["ships"] == ["none"]
+    assert got["_ssl (x86_64-unknown-linux-gnu)"]["ships"] == ["desktop"]
+    assert "math (x86_64-unknown-linux-gnu)" not in got          # CPython's own code, under CPython's licence

@@ -8960,11 +8960,12 @@
    "class": "strong",
    "source": "PYTHON.json of python-build-standalone 3.12.16 for x86_64-unknown-linux-gnu: links db",
    "ships": [
-    "desktop"
+    "none"
    ],
    "license_paths": [
     "licenses/LICENSE.bdb.txt"
-   ]
+   ],
+   "left_out": "desktop/scripts/build_sidecar.sh deletes it (Berkeley DB, Sleepycat)"
   },
   {
    "ecosystem": "pbs",

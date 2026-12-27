@@ -43,6 +43,10 @@ case "$target" in
   *) (cd "$stage/python/bin" && rm -f python python3 2to3* idle3* pip* pydoc3* python3*-config && mv python3.12 python3)
      case "$target" in *linux*) rm -f "$stage"/python/lib/libpython3*.so* ;; esac ;;
 esac
+# _dbm links Berkeley DB under the Sleepycat licence, a copyleft (PYTHON.json, Linux only); neither Anora nor its locked
+# dependencies import dbm.ndbm or shelve, and dbm falls back to dbm.dumb (docs/findings/licences.md; LEFT_OUT in
+# tools/release/licences.py)
+find "$stage/python" -path "*lib-dynload*" -name "_dbm.*" -delete
 
 rm -rf "$here/build/wheel" && mkdir -p "$here/build/wheel"
 (cd "$root" && uv build --wheel -q -o "$here/build/wheel")

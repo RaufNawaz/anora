@@ -41,6 +41,7 @@ LOCKS = {"uv.lock": "pypi", "web/package-lock.json": "npm", "desktop/package-loc
          "desktop/src-tauri/Cargo.lock": "cargo"}
 SHIPPED_EXTRAS = ("geo", "server")                  # what the desktop sidecar and the release's constraints install
 TARGETS = ("wheel", "desktop")
+LEFT_OUT = {"_dbm": "desktop/scripts/build_sidecar.sh deletes it (Berkeley DB, Sleepycat)"}   # never in the sidecar
 CLASSES = ("permissive", "weak", "strong", "unknown")    # weak: LGPL, MPL, EPL, OFL; strong: GPL, AGPL, Sleepycat
 
 # ---- licences and their classes ------------------------------------------------------------------------------------
@@ -514,6 +515,12 @@ def native_blocks(texts: list[tuple[str, str]]) -> list[tuple[list[str], str]]:
     return blocks
 
 
+def named_after(d, base: str) -> list[tuple[str, str]]:
+    """A wheel's licence files named after one of its libraries: LICENSE_proj for libproj."""
+    after = re.compile(rf"licen[cs]e[_.-]{re.escape(base.removeprefix('lib'))}(\.\w+)?", re.IGNORECASE)
+    return [(n, t) for n, t in (dist_texts(d) if d else []) if after.fullmatch(n)]
+
+
 def native_components(site: Path | None) -> list[dict]:
     """Each shared library a wheel bundles (auditwheel's <pkg>.libs, delocate's <pkg>/.dylibs, delvewheel's
     <pkg>.libs), with the licence its wheel's licence files state for it, or unknown."""
@@ -537,8 +544,7 @@ def native_components(site: Path | None) -> list[dict]:
             lic = " AND ".join(lics) if len(lics) > 1 else (lics[0] if lics else None)
             norm_lic = {"LGPLv2.1": "LGPL-2.1"}.get(lic or "", lic)
             src = f"{owner}'s licence files: a block names {f.name}"
-            after = re.compile(rf"licen[cs]e[_.-]{re.escape(base.removeprefix('lib'))}(\.\w+)?", re.IGNORECASE)
-            named = [(n, t) for n, t in (dist_texts(d) if d else []) if after.fullmatch(n)]
+            named = named_after(d, base)
             if norm_lic is None and len(named) == 1 and (norm_lic := text_licence(named[0][1])):
                 src = f"{owner}'s licence file {named[0][0]}, named after the library"
             elif norm_lic is None:
@@ -568,7 +574,9 @@ def pbs_components(python_json: Path) -> list[dict]:
             if not lic and not links:
                 continue                                   # CPython's own code, under CPython's licence
             out.append(component("pbs", f"{ext} ({triple})", [ver], lic, f"{src}: links {', '.join(links) or '-'}",
-                                 ["desktop"], license_paths=e.get("license_paths") or []))
+                                 ["none"] if ext in LEFT_OUT else ["desktop"],
+                                 license_paths=e.get("license_paths") or [],
+                                 **({"left_out": LEFT_OUT[ext]} if ext in LEFT_OUT else {})))
     return out
 
 
@@ -694,9 +702,10 @@ def texts_for(c: dict, root: Path, installed: dict, cargo_dirs: dict, pbs_licenc
         return [t for d in cargo_dirs.get(c["name"], []) for t in text_files(d)]
     if eco == "native" and (d := installed.get(norm(c["name"].split("/")[0]))):
         pats = c.get("files", [])
-        return [(f"{d.metadata['Name']}'s licence file", chunk) for chunk in native_chunks(dist_texts(d))
-                if any(fnmatch.fnmatch(f, p) or fnmatch.fnmatch(re.sub(r"(\.\d+)+$", "", f), p)
-                       for f in pats for p in native_blocks([("", chunk)])[0][0])]
+        chunks = [(f"{d.metadata['Name']}'s licence file", chunk) for chunk in native_chunks(dist_texts(d))
+                  if any(fnmatch.fnmatch(f, p) or fnmatch.fnmatch(re.sub(r"(\.\d+)+$", "", f), p)
+                         for f in pats for p in native_blocks([("", chunk)])[0][0])]
+        return chunks or named_after(d, c["name"].split("/", 1)[1])
     if eco == "pbs" and pbs_licences is not None:
         return [(Path(p).name, _read(pbs_licences / Path(p).name)) for p in c.get("license_paths") or []
                 if p and (pbs_licences / Path(p).name).is_file()]
