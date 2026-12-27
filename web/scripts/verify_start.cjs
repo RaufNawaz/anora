@@ -109,10 +109,10 @@ async function fillStudy(page, { h3, to }) {
   page.on("console", (m) => { if (/Content Security Policy/.test(m.text())) errors.push(m.text()); });   // a refused inline script or request
   page.on("request", (r) => { if (!r.url().startsWith("data:")) hosts.add(new URL(r.url()).hostname); });
   try {
-    const first = await page.goto(url, { waitUntil: "domcontentloaded" });
+    const startPage = await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".start", { timeout: 30000 });
     // The start screen carries the policy project pages do (ledger_routes): 'self' and only the hosts opted into.
-    const csp = first.headers()["content-security-policy"] || "";
+    const csp = startPage.headers()["content-security-policy"] || "";
     const api = (await page.request.get(new URL("api/start", url).href)).headers()["content-security-policy"] || "";
     ok(/(^|; )connect-src 'self'(;| https:)/.test(csp) && /(^|; )img-src 'self' data: blob:(;| https:)/.test(csp) && /default-src 'self'/.test(csp) && api === csp,
       `the start page and /api/start carry the Content-Security-Policy (${csp.split("; ").filter((d) => /^(connect|img)-src/.test(d)).join("; ") || "none"})`);
