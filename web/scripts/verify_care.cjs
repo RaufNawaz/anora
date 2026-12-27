@@ -35,7 +35,7 @@ const fail = (c, m) => { failures.push(`${c}: ${m}`); console.log(`  FAIL ${c}: 
 
 async function api(method, p, body) {
   const r = await fetch(new URL(p, url), { method, body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { "X-Anora": await token(url), ...(body === undefined ? {} : { "Content-Type": "application/json" }) } });
+    headers: { ...(await token(url)), ...(body === undefined ? {} : { "Content-Type": "application/json" }) } });
   const text = await r.text();
   if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${text}`);
   return JSON.parse(text);

@@ -3,8 +3,9 @@
 // exist yet: it logs two tests in the copy and writes user.json there. Never point it at your own settings folder.
 // It stands in for A9's named check (verify_conjecture.cjs with the prompt), which waits on F5's move to the sample.
 //
-//   ANORA_SETTINGS_DIR=$(mktemp -d) anora open --project COPY --port 8831
-//   node web/scripts/verify_initials.cjs http://127.0.0.1:8831/ <screenshot folder>
+//   ANORA_SETTINGS_DIR=$(mktemp -d) anora open --project COPY --port 8831 --no-browser
+//   VERIFY_LINK=<the one-time link it printed> \
+//     node web/scripts/verify_initials.cjs http://127.0.0.1:8831/ <screenshot folder>
 //
 // Sees: the one-field prompt when the first test is submitted, with nothing logged while it asks and focus in it;
 // "Z. Q." typed gives zq-1, whose `by` is the author slug (GET /api/user); no prompt for the second test (zq-2); the
@@ -12,7 +13,7 @@
 const { chromium } = require("playwright");
 const token = require("./token.cjs");
 const url = process.argv[2], shots = process.argv[3];
-const api = async (m, p, b) => (await fetch(new URL(p, url), { method: m, headers: { "X-Anora": await token(url), "Content-Type": "application/json" }, body: b && JSON.stringify(b) })).json();
+const api = async (m, p, b) => (await fetch(new URL(p, url), { method: m, headers: { ...(await token(url)), "Content-Type": "application/json" }, body: b && JSON.stringify(b) })).json();
 const out = [];
 const ok = (c, m) => { out.push(`${c ? "ok  " : "FAIL"} ${m}`); if (!c) process.exitCode = 1; };
 async function fill(page) {
@@ -30,7 +31,8 @@ async function fill(page) {
   await page.waitForFunction(() => !document.querySelector(".cj-form button[type=submit]")?.disabled, null, { timeout: 20000 }).catch(async () => { await page.screenshot({ path: shots + "/form.png" }); throw new Error("form: " + await page.locator("#cj-validity").textContent() + " y=" + await page.locator("#cj-y").inputValue() + " x=" + await page.locator("[data-host=cj]").textContent().then(t => t.slice(0, 600))); });
 }
 (async () => {
-  const browser = await chromium.launch();
+  const browser = token.browser(await chromium.launch());
+  await token.session(url);
   const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));

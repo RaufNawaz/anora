@@ -6,6 +6,14 @@
 line they print ("port 8750 is in use"): open the address that line gives. `--port 8760` asks for another port. When
 every port to 8799 is taken, stop another Anora or pass `--port`.
 
+## "This one-time link was used", or a change "can only read"
+
+The address `anora open` and `anora start` print is a one-time link: it works once, in one browser, within two minutes
+([Start here](index.md#the-commands-in-short)). Opened again, in another browser, or later, it says it was used. A page
+in a browser that did not open the link (or opened one of an earlier run of Anora) shows the project but refuses every
+change with "this page can only read". Press Enter in the terminal where Anora runs: it prints a new link; open it in
+the browser you want to work in. Or stop Anora with Ctrl+C and start it again.
+
 ## The page says the map is not built
 
 A copy of Anora installed from a release carries its map. If the page says "The map is not built yet", this copy came

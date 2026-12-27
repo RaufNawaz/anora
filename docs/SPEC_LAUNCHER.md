@@ -83,11 +83,10 @@ recent.json are unchanged.
   same address whenever the launcher runs; another folder another. It says nothing of the folder but that hash.
 - The mounted app sees itself at the root, exactly as under `anora open`: the launcher takes `/p/<id>` off the path
   (`root_path` empty), so no route module changes, and the project's own middleware applies to every answer under
-  the mount: the HostGuard, the WriteGuard (a change needs the launch's token in `X-Anora` and the launcher's own Origin, which
-  is the page's; PLAN_1_0 0.4 LAUNCH-TOKEN: the launcher makes one token as it starts and every project it mounts takes
-  it, one per process, since the start screen and the projects share one origin and a page there could read the
-  other's index.html; `anora.server.token`; it keeps out pages of other sites, not another user of the same machine,
-  who reads it from the served page: open, docs/ROADMAP.md), the Content-Security-Policy (`server/ledger_routes.py`, the served index.html's inline script by its hash),
+  the mount: the HostGuard, the WriteGuard (a change needs the launch's cookie, `X-Anora: 1` and the launcher's own
+  Origin, which is the page's: "The one-time link and its cookie" below; the launcher makes one session as it starts and
+  every project it mounts takes it, one per process, since the start screen and the projects share one origin), the
+  Content-Security-Policy (`server/ledger_routes.py`, the served index.html's inline script by its hash),
   the cache rules and the log of failing routes. `web/src/ledger.ts` works there unchanged: its calls go through
   `apiUrl`.
 - `/p/<id>` goes to `/p/<id>/` (307, the query kept). `/p/<id>/...` when that project is not the one open (another
@@ -116,6 +115,64 @@ a view (a query other than `?safe`, or a hash) makes the start screen say "This 
 project you open here opens at that view.", and opening a project appends that query and hash to its `/p/<id>/`
 (`web/src/Start.tsx`). Nothing is guessed: the person picks the project. A redirect by the launcher itself to "the last
 project opened" was rejected: it could show one project's view on another without saying so.
+
+## The one-time link and its cookie (Rauf, 27 December 2026)
+
+PLAN_1_0 0.4 LAUNCH-TOKEN put a per-launch token into the served index.html, so any program on the computer, another
+OS user's on a shared lab or course machine included, got it with one GET of the page and could change the open
+project (the shipping audit's "per-launch secret"). Rauf ruled: the browser is opened with a one-time link, the page
+swaps it for a cookie only that browser holds, and a page loaded without the cookie can only read.
+
+- At each start (`anora open`'s `serve`, `anora start`'s `serve_launcher`) the server makes a `Session`
+  (`src/anora/server/token.py`): a secret (32 random bytes) and one-time codes (16 random bytes each). The address it
+  opens in the browser, and the line it prints (with `--no-browser` too), is a one-time link: the page's address with
+  `?once=<code>` (`http://127.0.0.1:8750/?once=...`).
+- The write guard answers a GET or HEAD carrying `once` before anything else (`token.link_answer`): a good code sets
+  the cookie and sends the browser on with 303 to the same path without the code, the rest of the query kept
+  (`?safe&once=...` goes to `?safe`). The hash never reaches the server; a browser keeps it across a redirect whose
+  Location has none (RFC 9110, 10.2.2), so `.../?once=...#level=2` lands on `.../#level=2` (checked in Chromium). The
+  answer is `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+- The cookie: `anora_<port>=<secret>`, `HttpOnly`, `SameSite=Strict`, `Path=/` (so it covers `/p/<id>/` under the
+  launcher), no `Secure` (the address is `http://127.0.0.1`), `Max-Age` 30 days (the secret is worth nothing once that
+  launch stops, so reopening the browser while Anora runs keeps a working page). Named for the port because browsers
+  keep cookies per host, not per port: two Anoras on 127.0.0.1 would otherwise overwrite each other's.
+- A code is good once, for two minutes (`LINK_SECONDS`). A second browser, a used code or a late one gets a page (403)
+  saying the link was used and how to get a new one; a browser that already holds the cookie is sent on instead.
+- A change (any request but GET and HEAD) needs, besides the server's own Origin when one is sent: the cookie of this
+  launch, compared in constant time; refused with 403 and one sentence: "refused: this page can only read, since this
+  browser holds no key for this Anora; open the one-time link printed by `anora open` or `anora start` in its terminal
+  (Enter there prints a new one)"; and the header `X-Anora: 1`, which is no secret. X-Anora is kept because the cookie
+  alone does not show that a request came from Anora's own page: a browser attaches it to requests from every page of
+  the same site, and a page on another port of 127.0.0.1 is the same site (ports do not count); a custom header cannot
+  be sent by a form, nor by another origin's script without a CORS preflight, which the server never grants. The
+  Origin check covers the same ground wherever a browser sends Origin.
+- The served page carries no secret (no `<meta name="anora-token">`); `web/src/api.ts`'s `WRITE_TOKEN` is the constant
+  "1" and the cookie goes with each same-origin request by itself.
+- Call (Rauf asked for the smallest way to get a new link): pressing Enter in the terminal where Anora runs prints a
+  new one-time link (`token.offer_new_links`, only when the server's input is a terminal, and only while Anora is its
+  foreground job: `anora open &`, or Ctrl+Z then `bg`, would otherwise be stopped by the terminal); a person at that
+  terminal is
+  the person who started Anora, so no route, file or command hands a link to anyone else. Stopping Anora and running
+  `anora open` (or `anora start`) again also gives one. An `anora link` command was not added: it would need the
+  running server to trust another process, through a file or a route, which is the problem this replaces.
+- `npm run dev` (`web/vite.config.ts`): the dev server forwards the one-time link as it forwards `/api`, so the link
+  the server printed, with Vite's port in place of 8750, sets the cookie and lands on Vite's page; a change from Vite's
+  own page is sent on with the server's Origin.
+- The checks (`web/scripts/token.cjs`): a check gets its session as a person does, from the link the server printed,
+  and from nothing else. `tools/ci/browser_checks.sh` opens that link once (`node web/scripts/token.cjs <link>` prints
+  the cookie) and gives the cookie to `fixture.cjs` and the check as `VERIFY_SESSION`; every browser context a check
+  makes holds it (`launch.cjs`, `token.browser`); a check that starts a server itself reads its printed link
+  (`token.link`; `verify_settings_file.cjs` opens the launcher's in a browser, and a second browser on it); a check run
+  by hand is given the printed link as `VERIFY_LINK`, which it opens once.
+  A file written by the server for the checks was not chosen: a file only for tests is a second way
+  in that real installs would carry. The unit tests' servers take every request as holding the cookie
+  (`tests/conftest.py`); `tests/unit/test_launch_token.py` puts the real check back.
+- What it does not keep out, plainly: the one-time link is briefly on the command line of the browser the server
+  starts, where other users of the computer can read it (`ps`); one who reads it and opens it before the browser does
+  takes the session, and the person then sees "This one-time link was used" (the code is single-use), which shows that
+  something is wrong. With `--no-browser` the link is only printed, in the person's terminal. And a program listening
+  on another port of 127.0.0.1 that the person's browser visits is sent the cookie, since browsers do not keep cookies
+  apart by port.
 
 ## Left
 

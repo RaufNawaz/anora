@@ -12,7 +12,7 @@ A project folder holds:
 | `anora.toml`, `sources.tsv`, `recipes/`, `matches/` | the project's settings, where every file came from, how each dataset is read, your match decisions | yes |
 | `analyses/` | the analysis log (`analyses/log.jsonl`), the plan, each test's per-unit results | yes |
 | `checks/`, `paper/`, `code/` | the frame checks' results, paper outputs and labels, your code | yes |
-| `build/` | the boundaries, the built frame, and your datasets in `build/sources/datasets/` | **no**: it is in the project's `.gitignore` |
+| `build/` | the boundaries, the built frame, your datasets in `build/sources/datasets/`, and the column the map shows (`build/view.json`) | **no**: it is in the project's `.gitignore` |
 
 Anora does not make a project a git repository; you may. Git then holds the recipes, the match decisions, the log, the plan and the paper, not the data. Back up the whole folder
 with your usual backup, `build/sources/` included. Data, in its Datasets tab, says whether the folder is under version

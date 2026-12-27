@@ -285,12 +285,12 @@ function get<T>(path: string, timeoutMs: number | null = REQUEST_LIMIT_MS): Prom
   return request<T>("GET", path, {}, timeoutMs);
 }
 
-/** This launch's token, which the server writes into the page (src/anora/server/token.py): the write guard refuses a
- * change whose X-Anora header is not it (a page on another site can neither read it nor add that header without a
- * preflight, which the server never grants). Every change sends it: send below, and the few that call request. */
-export const WRITE_TOKEN = document.querySelector('meta[name="anora-token"]')?.getAttribute("content") ?? "";
+/** The header X-Anora: 1, which the write guard wants beside the cookie the one-time link gave this browser
+ * (src/anora/server/token.py; the cookie goes by itself): a page on another site cannot add that header without a
+ * preflight, which the server never grants. Every change sends it: send below, and the few that call request. */
+export const WRITE_TOKEN = "1";
 
-/** A change, with the launch's token. No time limit: a large upload or a match against many units takes as long as it
+/** A change, with X-Anora. No time limit: a large upload or a match against many units takes as long as it
  * takes. */
 function send<T>(method: "POST" | "PUT", path: string, body?: unknown, raw?: Blob): Promise<T> {
   const headers: Record<string, string> = { "X-Anora": WRITE_TOKEN };
@@ -316,6 +316,9 @@ export const api = {
       Array.isArray(r) ? r : r.rows,
     ),
   datasets: () => get<ListedDataset[]>(apiUrl("/api/datasets")),
+  // The column this project draws on the map, in its build/view.json (server/view_routes.py).
+  view: () => get<{ layer: { key: string; column: string } | null; stored: boolean }>(apiUrl("/api/view")),
+  setView: (layer: { key: string; column: string } | null) => send<{ layer: { key: string; column: string } | null; stored: boolean }>("PUT", apiUrl("/api/view"), { layer }),
   // ingest_routes' layer: any kind at any level it has (a table only at its own), unlike /api/layers.
   layer: (key: string, column: string, level: number) =>
     get<Record<string, number | null>>(apiUrl(`/api/datasets/${encodeURIComponent(key)}/layer/${encodeURIComponent(column)}?level=${level}`)),

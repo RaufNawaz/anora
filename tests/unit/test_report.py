@@ -221,10 +221,11 @@ def test_the_route_returns_the_text_and_writes_nothing(built, tmp_path):
 
 def test_the_report_never_holds_the_launchs_token(built, tmp_path, monkeypatch):
     from anora.server import token as launch
-    tok = "zqtoken" + "Q" * 40
+    tok = "zqtoken" + "Q" * 40                     # the launch's secret, which its cookie carries
     monkeypatch.setattr(launch, "new", lambda: tok)
     with TestClient(create_app(built, web_dist=tmp_path), base_url=BASE) as c:
-        r = c.post("/api/report", json={**PAGE, "token": tok, "X-Anora": tok}, headers={"X-Anora": tok})
+        r = c.post("/api/report", json={**PAGE, "token": tok, "X-Anora": tok},
+                   headers={"X-Anora": "1", "Cookie": f"anora_8750={tok}"})
     assert r.status_code == 200, r.text
     assert tok not in r.json()["text"] and "zqtoken" not in r.json()["text"]
 

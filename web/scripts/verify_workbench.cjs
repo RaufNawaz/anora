@@ -8,7 +8,8 @@
 //
 //   python tools/ci/fake_ai.py 8790 &
 //   ANORA_SETTINGS_DIR=/tmp/ci/settings anora open --project /tmp/ci/workbench --port 8750 --no-browser &
-//   VERIFY_FAKE_AI=http://127.0.0.1:8790/v1 node web/scripts/verify_workbench.cjs http://127.0.0.1:8750/ /tmp/shots
+//   VERIFY_LINK=<the one-time link it printed> \
+//     VERIFY_FAKE_AI=http://127.0.0.1:8790/v1 node web/scripts/verify_workbench.cjs http://127.0.0.1:8750/ /tmp/shots
 //
 // At 1400x900, light: Code: chooses Python if no language is set, makes a code file working on the fixture's level,
 // types a line into the editor, saves (the unsaved mark goes, the server has the line), runs it and reads what it
@@ -48,7 +49,7 @@ const ok = (msg) => console.log(`  ok   ${msg}`);
 async function api(method, p, body) {
   const r = await fetch(new URL(p, url), {
     method, body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { "X-Anora": await token(url), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { ...(await token(url)), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   if (r.status >= 400) throw new Error(`${method} ${p}: ${r.status} ${text}`);

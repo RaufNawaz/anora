@@ -154,7 +154,7 @@ const fmt = (v) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).
 async function ensureDataset() {
   const text = fs.readFileSync(FIXTURE, "utf8"), key = KEY, level = LEVEL;
   const at = (p) => new URL(p, url).href;
-  const H = { "X-Anora": await token(url) };
+  const H = { ...(await token(url)) };
   {
     const have = await (await fetch(at("/api/datasets"))).json();
     if (have.some((d) => d.key === key && d.layer)) return "already imported";

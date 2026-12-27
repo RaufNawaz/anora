@@ -52,8 +52,9 @@ function files(root) {
 }
 
 (async () => {
-  W.headers["X-Anora"] = await token(url);
-  const browser = await chromium.launch();
+  Object.assign(W.headers, await token(url));
+  const browser = token.browser(await chromium.launch());
+  await token.session(url);
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error" && !/openfreemap|Failed to load resource|ERR_|basemap|style/i.test(m.text())) errors.push(m.text()); });

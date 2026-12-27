@@ -6,6 +6,8 @@
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify.cjs http://127.0.0.1:8750/ /tmp/shots [label] [offline]
 // Start the server first (it serves web/dist, so run `npm run build` in web/ before):
 //   .venv/bin/anora open --project projects/<name> --port 8750 --no-browser
+// and give the check the one-time link it printed, within two minutes (web/scripts/token.cjs opens it once for the
+// cookie a change needs): VERIFY_LINK='http://127.0.0.1:8750/?once=...' node web/scripts/verify.cjs ...
 // The browser uses the real GPU (tools/perf/gpu_args.cjs); VERIFY_SOFTWARE_GL=1 runs it on
 // SwiftShader instead. VERIFY_ENGINE=webkit runs WebKit (web/scripts/launch.cjs; default chromium).
 // The engine and the renderer are printed first.
@@ -80,6 +82,7 @@
 // it opens on a larger screen with Copy link and keeps its address, and Review opens the log's
 // review sheet.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 // From web/node_modules (this script sits in web/scripts): the hexagon under a tapped point.
 const h3 = require("h3-js");
 const fs = require("fs");
@@ -111,8 +114,7 @@ async function flipTheme(p) {
  * browser's copy is cleared. */
 async function resetSettings(p, patch) {
   await p.evaluate(async (body) => {
-    const token = document.querySelector('meta[name="anora-token"]')?.getAttribute("content") ?? "";
-    await fetch("api/settings", { method: "PUT", headers: { "X-Anora": token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    await fetch("api/settings", { method: "PUT", headers: { "X-Anora": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
     try { localStorage.clear(); } catch { /* */ }
   }, patch);
 }
@@ -610,6 +612,9 @@ async function runOne(browser, size, theme) {
   const act = (locator) => (phone ? locator.tap() : locator.click());
 
   const shots = [];
+  // Each pass opens on no column: the column drawn is the project's (build/view.json, SPEC_SETTINGS Call 7), and a pass
+  // before may have drawn one (a result draws its outcome).
+  await fetch(new URL("api/view", url), { method: "PUT", headers: { ...(await token(url)), "Content-Type": "application/json" }, body: JSON.stringify({ layer: null }) });
   await closeOpenedSection(page, page.goto(url, { waitUntil: "domcontentloaded" }));
   await page.waitForSelector(".level-btn", { timeout: 30000 });
   await page.waitForSelector(".maplibregl-canvas");
@@ -1831,6 +1836,8 @@ const SOFTWARE_RE = /swiftshader|llvmpipe|softpipe|basic render/i;
   // The engine is VERIFY_ENGINE's (launch.cjs, which prints it and the renderer first); the GPU flags are Chromium's.
   const browser = await launch({ gpu: !software });
   RENDERER = launch.renderer;
+  // Each pass changes the project (its column): without a session say how to get one, once, not in every pass.
+  try { await token.session(url); } catch (e) { console.log(`FAIL ${e.message}`); await browser.close(); process.exit(1); }
   try {
     contexts: for (const size of SIZES) {
       for (const theme of THEMES) {

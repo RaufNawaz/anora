@@ -36,7 +36,8 @@ const ok = (m) => console.log(`  ok   ${m}`);
 const fp = (x) => (x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4));
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = token.browser(await chromium.launch());
+  await token.session(url);
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error" && !/openfreemap|Failed to load resource|ERR_|basemap|style/i.test(m.text())) errors.push(m.text()); });
@@ -44,7 +45,7 @@ const fp = (x) => (x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4));
   // The few dataset and the test on it, through the API.
   const F = FX.few;
   if (!F) throw new Error(`the fixture (${path.basename(FX.path)}) names no dataset with values at a few units (few)`);
-  const W = { headers: { "X-Anora": await token(url) } };
+  const W = { headers: { ...(await token(url)) } };
   const call = async (method, p, data) => {
     const r = await page.request.fetch(`${url}${p}`, { method, ...W, ...(data === undefined ? {} : { data }) });
     if (!r.ok()) throw new Error(`${method} ${p}: ${r.status()} ${await r.text()}`);

@@ -118,7 +118,7 @@ pointing off the machine; it does not block it (it is the person's own choice on
    - **What.** Everything `web/src/settingsStore.ts` keeps: the Appearance, Layout and Basemap choices (theme,
      accent, text, density, corners, font, motion, panels, rail, basemap source, hexagons), the person's CSS, each
      rail section's panel width (the two snap widths, formerly `anora.panel.<id>`) and how the map's classes are cut
-     (formerly `anora.classes`). **Not in the file:** the column drawn on the map (`anora.layer`; open, Call 7), the
+     (formerly `anora.classes`). **Not in the file:** the column drawn on the map (the project's own, in its `build/view.json`: Call 7), the
      view, section, level and camera (in the address), and what a project already keeps in its own folder. The person's other files
      stay as they were: the initials in `user.json`, the network opt-in in `network.json` (the page's
      Content-Security-Policy needs it on the server), the AI connection in `ai.json` and its key in the OS keychain
@@ -155,10 +155,24 @@ pointing off the machine; it does not block it (it is the person's own choice on
      when it is there; a refused change said and sent again; a refused move keeping the old keys; an import with CSS
      over the limit refused; a theme set on one port shown on another, on the launcher's start screen and in a
      project it mounts; `?safe`).
-7. **Open, for Rauf: the column drawn on the map.** PLAN_1_0's row says the settings leave `localStorage`, and the
-   shipping audit (2.1) names `Data.tsx`'s shown layer among what a new port wipes; it was left out of the file by the
-   builder, not by Rauf. It stays in the browser's storage under one fixed key, `anora.layer`: one per origin, not per
-   project, so it is lost on a port change under `anora open` and shared by every project under the launcher (where
-   a layer another project named is not found and none is drawn). The address still carries it when a link names it.
-   To decide: move it into the file keyed by project (the launcher's id), keep it in the project's own unshared state,
-   or accept it as it is.
+7. **The column drawn on the map is the project's** (Rauf, 26 and 27 December 2026). Asked on 26 December whether
+   it should go into the settings file keyed by project, into the project's own unshared state, or stay as it was
+   (one key per origin, `anora.layer`, lost on a port change under `anora open` and shared by every project under the
+   launcher, where a column another project named was not found and none was drawn), Rauf ruled on 27 December: kept
+   per project. Built as follows.
+   - **Where.** `build/view.json` in the project, `{"v": 1, "layer": {"key", "column"} or null}`: `build/` is never
+     tracked (the project's `.gitignore`), so it is the project's unshared state, never the log and never git; a
+     co-author's copy opens on its own column. Not in `settings.json`, which is the person's for every project.
+   - **The route** (`src/anora/server/view_routes.py`). `GET /api/view` answers `{"layer", "stored"}`: the column
+     the file names when the project still has it (a dataset with a layer and that column), else null. `PUT /api/view`
+     takes `{"layer": ...}`, drops a column the project does not have (null is stored) and any other field, and writes
+     the file whole through a temporary file; behind the write guard, and refused (409) in a project a newer Anora
+     saved. A bare frame folder keeps none (404).
+   - **The page** (`useDataLayer` in `web/src/Data.tsx`). A project opens on the column it keeps, on any port and
+     under the launcher; a link that names a column (or none) wins, as does a choice made before the answer. Choosing
+     a column writes it. The browser's old `anora.layer` is moved once: the first project opened that keeps no view
+     takes it when it has that column, and the key is then removed; a project without the column keeps none from it
+     (its file then says none, so it is asked once) and the key stays for the project it was set on.
+   - Checked by `tests/unit/test_view_route.py` and the last step of `web/scripts/verify_settings_file.cjs` (a column
+     drawn on one port drawn by the same project under the launcher; two projects there keeping their own; the old
+     key moved into a project that has its column and removed, left alone by one that has not).

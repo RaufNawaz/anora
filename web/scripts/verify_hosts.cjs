@@ -17,7 +17,8 @@
 //   P=http://127.0.0.1:8790; HTTP_PROXY=$P HTTPS_PROXY=$P http_proxy=$P https_proxy=$P \
 //     NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost ANORA_SETTINGS_DIR=/tmp/ci/settings \
 //     anora open --project /tmp/ci/hosts --port 8750 --no-browser &
-//   node web/scripts/verify_hosts.cjs http://127.0.0.1:8750/ /tmp/shots /tmp/ci/hosts.txt
+//   VERIFY_LINK=<the one-time link it printed> \
+//     node web/scripts/verify_hosts.cjs http://127.0.0.1:8750/ /tmp/shots /tmp/ci/hosts.txt
 //
 // All four proxy variables, because Python reads the lower-case ones first, and NO_PROXY no wider than this machine,
 // or a host it names never reaches the proxy. The record is read whole: record_proxy.py starts it empty, so what the
@@ -50,7 +51,7 @@ const ok = (msg) => console.log(`  ok   ${msg}`);
 async function api(method, p, body) {
   const r = await fetch(new URL(p, url), {
     method, body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { "X-Anora": await token(url), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { ...(await token(url)), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   if (r.status >= 400) throw new Error(`${method} ${p}: ${r.status} ${text}`);

@@ -13,7 +13,8 @@ opens the start screen in your browser. It offers **Open the sample**, **New stu
 **Recent** the projects you opened from it (the list is kept in Anora's settings folder, never in a project; "Remove
 from the list" takes a project off it and leaves the folder alone). A project you open is shown at an address of its
 own, `http://127.0.0.1:8750/p/<id>/`, where `<id>` is the same for a folder every time, so a bookmark opens the same
-view again while the start screen has that project open.
+view again while the start screen has that project open (in the browser the start screen's one-time link opened:
+[Start here](index.md#the-commands-in-short)).
 
 **Open a folder** asks for the project's folder, the one holding `anora.toml`.
 

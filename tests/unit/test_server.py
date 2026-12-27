@@ -557,4 +557,4 @@ def test_serve_takes_the_next_free_port_and_says_so_after_the_bind(monkeypatch, 
     finally:
         held.close()
     assert seen["port"] > port
-    assert f"at http://127.0.0.1:{seen['port']}/ " in seen["out"] and f"port {port} is in use" in seen["out"]
+    assert f"at http://127.0.0.1:{seen['port']}/?once=" in seen["out"] and f"port {port} is in use" in seen["out"]

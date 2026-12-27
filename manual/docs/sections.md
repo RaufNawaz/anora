@@ -11,7 +11,8 @@ in the browser keeps the open section and tab, so a copied link opens the same v
 ## The line across the top
 
 From left to right: the study's title with its facts under it, the levels (the country, then each level of units,
-then the hexagons), the find box (press `/` to reach it), **Data** (which column the map shows), the checks chip (the
+then the hexagons), the find box (press `/` to reach it), **Data** (which column the map shows; each project keeps its own,
+in `build/view.json`, and opens showing it), the checks chip (the
 frame checks and their verdict), the analysis log's chain, copy link, export the map as a figure, and **Go to
 anything** (Ctrl+K, or Cmd+K on a Mac), which finds a level, a place, a column or an action by typing, this manual
 among them ("The manual").
