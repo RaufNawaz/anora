@@ -1381,7 +1381,7 @@ export default function App() {
   /** A result's residuals in place of its outcome, or the outcome again (GET /api/analyses/{id}/units). */
   function toggleResiduals(id: NonNullable<Follow["id"]>) {
     if (residual?.id === id) return mapResidual(null);
-    api.residuals(id).then((r) => r.level !== null && mapResidual({ id, level: r.level, ids: r.ids, std: r.std }))
+    api.residuals(id).then((r) => r.level !== null && mapResidual({ id, level: r.level, ids: r.ids, std: r.std, what: r.what }))
       .catch((e) => toast(`The residuals could not be read: ${message(e)}`, false));
   }
   // A section opened, closed or snapped changes the map's room: the frame (or the box last kept) is fitted again in
@@ -1468,7 +1468,7 @@ export default function App() {
       if (kinds) return kindsFigureKey(kinds, colour);
       if (residual && residualMap) {
         return {
-          title: "Residual (SD)", kind: `Test #${residual.id}: observed minus fitted, over the residuals' standard deviation`,
+          title: "Residual (SD)", kind: `Test #${residual.id}: ${residual.what}, over the residuals' standard deviation`,
           rows: CLASS_TEXT.map((text, k) => ({ color: colour(`--div-${k + 1}`), text, n: residualMap.units[k]!.length })),
           noData: { text: "Not in the test", n: residualMap.noData.length }, notes: [], source: "Teal: below the fit; brown: above it.",
         };
@@ -1738,7 +1738,7 @@ export default function App() {
             <KindsLegend kinds={kinds} onClear={() => showKinds(null)}
               elsewhere={drawLevel !== kinds.level ? { levelName: kinds.levelName, onShow: () => switchLevel(kinds.level) } : null} />
           ) : residual && residualMap ? (
-            <ResidualLegend id={residual.id} choropleth={residualMap} onClear={() => mapResidual(null)}
+            <ResidualLegend id={residual.id} what={residual.what} choropleth={residualMap} onClear={() => mapResidual(null)}
               elsewhere={drawLevel !== residual.level
                 ? { levelName: levelName(residual.level).toLowerCase(), onShow: () => switchLevel(residual.level) } : null} />
           ) : multiKey ? (

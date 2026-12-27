@@ -24,6 +24,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import quote
 
+from anora import gitrun
 from anora import project as proj
 from anora.analysis.log import LOG, _raw, append_event, writing
 
@@ -44,10 +45,10 @@ class AnchorError(proj.ProjectError):
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
-    """git in the project folder, its output as UTF-8 text (the log is raw UTF-8, whatever the locale); never raises
-    for git's own exit code."""
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", timeout=60, check=False)
+    """git in the project folder through anora.gitrun (nothing the folder's own git configuration names is run; only
+    add and commit may write in .git), its output as UTF-8 text (the log is raw UTF-8, whatever the locale); never
+    raises for git's own exit code."""
+    return gitrun.run(root, *args, write=args[0] in ("add", "commit"))
 
 
 def in_git(root) -> bool:
@@ -98,7 +99,8 @@ def state(root) -> dict:
 
 def commit(root) -> dict:
     """"Commit and record": commit analyses/log.jsonl alone, check the commit holds it, append the anchored event and
-    return it as written. AnchorError (nothing written) outside git, or when git refuses (a hook, no identity)."""
+    return it as written. AnchorError (nothing written) outside git, or when git refuses (no identity, a locked
+    branch). The repository's hooks are not run (anora.gitrun)."""
     root = Path(root)
     if not in_git(root):
         raise AnchorError(NOT_GIT)
@@ -146,7 +148,8 @@ def backup(root) -> dict:
     """The Study home's backup line: {git, committed (git's ISO commit time of the last commit touching the folder, or
     None), commit (its short hash), changed (files changed or not committed since; None outside git), text}; git is
     None when git could not run (not installed, not finishing), since then nothing says whether the folder is under
-    version control. Read from git only; nothing is written."""
+    version control. Read from git only, through anora.gitrun: nothing the folder's git configuration names is run,
+    and git status takes no lock and writes no refreshed index (GIT_OPTIONAL_LOCKS=0), so nothing is written."""
     root = Path(root)
     try:
         inside = _git(root, "rev-parse", "--is-inside-work-tree").stdout.strip() == "true"
@@ -156,13 +159,16 @@ def backup(root) -> dict:
         return {"git": False, "committed": None, "commit": None, "changed": None, "text": f"{BACKUP} {NOT_VERSIONED}"}
     try:
         last = _git(root, "log", "-1", "--format=%cI%x09%h", "--", ".").stdout.strip()
-        changed = bool(_git(root, "status", "--porcelain", "--", ".").stdout.strip())
+        st = _git(root, "status", "--porcelain", "--ignore-submodules=all", "--", ".")
+        changed = bool(st.stdout.strip()) if st.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
-        last, changed = "", False
+        last, changed, st = "", None, None
     if "\t" not in last:
         return {"git": True, "committed": None, "commit": None, "changed": changed,
                 "text": f"{BACKUP} Git holds no commit of this folder yet."}
     when, short = last.split("\t", 1)
+    since = ("; files have changed since." if changed else "." if changed is False else
+             f"; Anora could not tell whether files have changed since: git status said \"{_first(st)}\".")
     text = (f"{BACKUP} Git last committed this folder on {when[:10]} at {when[11:16]} ({when[19:] or 'UTC'}), "
-            f"commit {short}" + ("; files have changed since." if changed else "."))
+            f"commit {short}{since}")
     return {"git": True, "committed": when, "commit": short, "changed": changed, "text": text}

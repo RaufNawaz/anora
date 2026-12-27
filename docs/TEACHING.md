@@ -127,10 +127,15 @@ A lab on the sample about how many tries it takes to find a p below 0.05 where t
 
    What to expect: with 20 independent columns and no association, about 1 in 20 simple regressions
    gives a p below 0.05, and none at all happens about a third of the time (0.95^20 is 0.36). With the
-   sample's seed, `civic_index` on each candidate alone at districts (robust standard errors) gives no p
-   below 0.05; the smallest is 0.080 (`tests/unit/test_course_lab.py` prints the 20 p-values and checks
-   only that they look uniform). The first hits come from the forks: controls, transforms, provinces,
-   fixed effects, and the sample's other columns.
+   sample's seed, `civic_index` on each candidate alone at districts (robust standard errors, the lab's
+   default) gives one robust p below 0.05: `festival_days`, 0.038 (the next is `electricity_pct`,
+   0.070). No headline p is below 0.05: the headline p, the largest of the robust p, each Conley
+   cutoff's p and the spatial placebo's, is the one the debrief's tries count, and its smallest is
+   `festival_days`'s 0.080 (`tests/unit/test_course_lab.py` prints both sets of 20 p-values and checks
+   only that the headline p look uniform). So the class's specification curve, which reads the robust p, shows
+   `festival_days` alone below 0.05, and the debrief's tries do not count it. The first hits by the
+   headline p come from the forks: controls, transforms, provinces, fixed effects, and the sample's
+   other columns.
 2. `anora course pack LAB/course STUDENTS --project LAB` makes the students' project (section 2), and
    the students hand in as usual (section 3). Their sheet says first that you see every try.
 3. The debrief: Paper, Course, "The lab's debrief" in the app, or

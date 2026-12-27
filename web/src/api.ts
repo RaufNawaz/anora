@@ -980,7 +980,7 @@ export interface Diagnostics {
   cond: number | null;
 }
 export type LmSet = Record<"lm_error" | "lm_lag" | "rlm_error" | "rlm_lag" | "sarma", LmTest>
-export interface Residuals { unit: string; level: number | null; n: number; ids: string[]; y: Num[]; fitted: Num[]; resid: Num[]; std: Num[] }
+export interface Residuals { unit: string; level: number | null; n: number; ids: string[]; y: Num[]; fitted: Num[]; resid: Num[]; std: Num[]; what: string }
 export interface EveryRow {
   unit: string; name: string; level: number | null; id: TestId | null; as_tested: boolean; skipped: string | null;
   error?: string; n?: number; dropped?: number; few?: boolean; terms?: { key: string; tf: string; b: Num; p: Num }[];

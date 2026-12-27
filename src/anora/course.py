@@ -149,7 +149,8 @@ def _g(b) -> str:
 def grade_log(c: dict, log: list[dict], rerun=None) -> list[dict]:
     """Each task: {task, max, got, test, result: met / wrong / missing, detail}. rerun(spec) is the course
     project's own fit of a specification (anora.stats.run.run_spec); with it a test counts only when that fit
-    gives the answer and the logged estimate agrees with it, so a log's numbers are never taken on trust."""
+    gives the answer (within the task's tol) and the logged estimate agrees with it as a rerun must (runlocal's
+    relative REL or absolute ABS), so a log's numbers are never taken on trust."""
     rows = []
     for t in c["task"]:
         row = {"task": t["id"], "max": t.get("points", 1), "got": 0, "test": None}
@@ -178,10 +179,11 @@ def grade_log(c: dict, log: list[dict], rerun=None) -> list[dict]:
                 except Exception as err:  # noqa: BLE001 - a submitted specification the course project cannot fit
                     res = {"error": str(err)}
                 rb = None if res.get("error") else (_term(res, t) or {}).get("b")
-                if not _close(rb, x["b"], tol):
+                if not _close(rb, want, tol) or rl.agree(rb, x["b"]) is None:
                     got = _g(rb) if rb is not None else f"no estimate ({res.get('error') or 'no such term'})"
                     why = why or f"#{e['id']}: the log says b = {_g(x['b'])}, but its specification gives {got} on " \
-                                 "the course data"
+                                 "the course data" + ("" if _close(rb, want, tol) else
+                                                      f", not within a relative {tol:g} of the answer")
                     continue
             hit = (e, x)
             break
@@ -579,8 +581,9 @@ def _spec_key(s: dict) -> str:
 def class_curve(ctx, outcome: str, specs: list[dict]) -> tuple[dict, dict]:
     """The class's specification curve: each distinct specification the class tried at the lab's outcome fitted on
     the course project by the curve's own code (anora.stats.curve.quick_fit for its first explanatory variable,
-    anora.analysis.more's p rule and sorting), no sign predicted and none marked as tested. Returns (curve, entry),
-    entry the stand-in test the curve view reads its rows from (every control the class used)."""
+    anora.analysis.more's p rule and sorting), no sign compared (each try's is its own variable's: the summary says
+    so) and none marked as tested. Returns (curve, entry), entry the stand-in test the curve view reads its rows from
+    (every control the class used)."""
     import time
 
     from anora.analysis import more
@@ -604,7 +607,8 @@ def class_curve(ctx, outcome: str, specs: list[dict]) -> tuple[dict, dict]:
                                                    "sign": None}]}}
     dims = {"c": bool(controls), "u": True, "tf": True, "fe": True}
     c = more._curve_of(ctx, entry, dims, 0, specs, [{**r, "p": None} if i in few else r for i, r in enumerate(res)],
-                       time.perf_counter() - t0, few)
+                       time.perf_counter() - t0, few, "Signs are not compared across the class's tries, each of its own "
+                       "variable")
     return c, entry
 
 

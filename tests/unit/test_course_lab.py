@@ -196,7 +196,8 @@ def test_anora_course_lab(lab):
 
 def test_a_sweep_of_single_regressor_specifications(lab):
     """civic_index on each candidate alone at districts (robust SEs, the lab's default), fitted by Anora: with 20
-    independent nulls the share of p below 0.05 is about 1 in 20 in expectation. Recorded (printed, and in
+    independent nulls the share of p below 0.05 is about 1 in 20 in expectation. The headline p (the debrief's) and
+    the robust p (the class curve's) recorded (printed, and in
     docs/TEACHING.md section 6), never asserted to a value; only a loose check that the 20 p-values look uniform
     (Kolmogorov-Smirnov, level 0.001)."""
     from scipy.stats import kstest
@@ -205,15 +206,17 @@ def test_a_sweep_of_single_regressor_specifications(lab):
     from anora.stats.run import run_spec
     folder, _ = lab
     ctx = project_context_for(folder)
-    ps = []
+    ps, robust = [], []
     for name in CANDIDATES:
         res = run_spec(ctx, spec(name), "district", False)
         assert not res.get("error"), res.get("error")
         (x,) = [t for t in res["terms"] if t.get("role") == "x"]
         ps.append(cs._x_p(x))
+        robust.append(x["pR"])
     hits = sum(p < 0.05 for p in ps)
-    print(f"\nlab sweep: {hits} of {len(ps)} single-regressor p below 0.05 (expected about {len(ps) / 20:g}); "
-          f"p = {', '.join(f'{p:.3f}' for p in ps)}")
+    print(f"\nlab sweep: {hits} of {len(ps)} single-regressor headline p below 0.05, {sum(p < 0.05 for p in robust)} robust "
+          f"(expected about {len(ps) / 20:g}); "
+          f"headline p = {', '.join(f'{p:.3f}' for p in ps)}; robust p = {', '.join(f'{p:.3f}' for p in robust)}")
     assert all(0 <= p <= 1 for p in ps)
     assert kstest(ps, "uniform").pvalue > 0.001
 
@@ -233,9 +236,19 @@ def test_the_debrief(lab):
     assert all(isinstance(x["std"], float) and not x["as_tested"] for x in cur["items"])
     assert {x["spec"]["x"][0]["key"] for x in cur["items"]} == {"clinics_per_10k", "population", "welfare"}
     assert d["entry"]["spec"]["c"] == [{"key": "population", "tf": "log1p"}] and cur["dims"]["c"]
-    assert "No sign was predicted" in cur["summary"]["text"]
+    # Each try states its own variable's sign (the test form asks for one): the class's curve compares none, and says so
+    # rather than "No sign was predicted" (the audit's finding).
+    assert "No sign was predicted" not in cur["summary"]["text"]
+    assert "Signs are not compared across the class's tries, each of its own variable;" in cur["summary"]["text"]
     words = json.dumps(d).lower()
     assert not any(w in words for w in (" cause", "effect of", "leads to", "impact"))
+
+
+def test_a_class_curve_of_one_specification_says_one(lab):
+    from anora.analysis.context import project_context_for
+    folder, _ = lab
+    cur, _ = cs.class_curve(project_context_for(folder), Y, [spec("festival_days")])
+    assert cur["summary"]["text"].startswith("1 specification estimated, in "), cur["summary"]["text"]
 
 
 def test_the_debrief_route_and_cli(lab, tmp_path, capsys):

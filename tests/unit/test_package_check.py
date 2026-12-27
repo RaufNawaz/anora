@@ -140,21 +140,64 @@ def test_anoras_own_script_is_run_not_the_packages(client, pkg):
 def test_the_packages_own_chain_checker_cannot_vouch_for_its_log(client, pkg):
     """A broken chain, the package's results/verify_log.py made to say it is intact and the manifest written again to
     match: the chain row is Anora's own check of the log, not the package's checker."""
+    n = forge(pkg, "print('chain intact (forged)')\n")
+    res = verify(client, pkg)["result"]
+    rows = {r["check"]: r for r in res["rows"]}
+    assert rows["manifest"]["result"] == "PASS"
+    assert rows["chain"]["result"] == "FAIL" and rows["chain"]["detail"].startswith(f"broken at line {n}: ")
+    assert "forged" not in rows["chain"]["detail"]
+    assert res["code"] == 1 and res["summary"][0] == "Something failed: chain."
+
+
+def zipped(pkg: Path, zp: Path) -> Path:
+    with zipfile.ZipFile(zp, "w") as z:
+        for f in sorted(pkg.rglob("*")):
+            if f.is_file():
+                z.write(f, Path("package") / f.relative_to(pkg))
+    return zp
+
+
+def forge(pkg: Path, checker: str) -> int:
+    """The log's last hash broken, results/verify_log.py replaced by `checker` and the manifest written again to match;
+    the number of log lines."""
     log = pkg / "results" / "log.jsonl"
     lines = log.read_text(encoding="utf-8").splitlines()
     last = json.loads(lines[-1])
     last["hash"] = "0" * 64
     lines[-1] = json.dumps(last)
     log.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    (pkg / "results" / "verify_log.py").write_text("print('chain intact (forged)')\n", encoding="utf-8")
+    (pkg / "results" / "verify_log.py").write_text(checker, encoding="utf-8")
     (pkg / "MANIFEST.sha256").write_text("".join(f"{h}  {f}\n" for f, h in tree(pkg).items() if f != "MANIFEST.sha256"),
                                          encoding="utf-8")
-    res = verify(client, pkg)["result"]
+    return len(lines)
+
+
+def test_a_zips_own_chain_checker_cannot_vouch_for_its_log_either(client, pkg, tmp_path):
+    """The forged package of the test above, as a .zip: the chain row is still Anora's own (the log was read before
+    the job's temporary folder went)."""
+    n = forge(pkg, "print('chain intact (forged)')\n")
+    res = verify(client, zipped(pkg, tmp_path / "forged.zip"))["result"]
     rows = {r["check"]: r for r in res["rows"]}
     assert rows["manifest"]["result"] == "PASS"
-    assert rows["chain"]["result"] == "FAIL" and rows["chain"]["detail"].startswith(f"broken at line {len(lines)}: ")
+    assert rows["chain"]["result"] == "FAIL" and rows["chain"]["detail"].startswith(f"broken at line {n}: ")
     assert "forged" not in rows["chain"]["detail"]
     assert res["code"] == 1 and res["summary"][0] == "Something failed: chain."
+
+
+@pytest.mark.parametrize("as_zip", [False, True])
+def test_the_packages_own_chain_checker_is_never_run(client, pkg, tmp_path, as_zip):
+    """A results/verify_log.py that writes a file where it runs and anywhere it can name: nothing from the package
+    runs but the logged tests' scripts, which are rerun in copies in a temporary folder."""
+    mark = tmp_path / "RAN.txt"
+    forge(pkg, "import os, pathlib\n"
+               f"pathlib.Path({str(mark)!r}).write_text(os.getcwd())\n"
+               "pathlib.Path('WRITTEN_BY_PACKAGE_CHECKER.txt').write_text('x')\n"
+               "print('chain intact (forged)')\n")
+    before = tree(pkg)
+    res = verify(client, zipped(pkg, tmp_path / "forged.zip") if as_zip else pkg)["result"]
+    assert not mark.exists()
+    assert tree(pkg) == before
+    assert {r["check"]: r["result"] for r in res["rows"]}["chain"] == "FAIL"
 
 
 def test_without_an_anchor_the_chain_says_what_it_does_not_prove(client, pkg):

@@ -150,7 +150,7 @@ def test_git_that_hangs_is_refused_in_one_sentence(project, tmp_path, monkeypatc
     real = subprocess.run
 
     def slow(args, **kw):
-        if args[:2] == ["git", "commit"]:
+        if args[0] == "git" and "commit" in args:
             raise subprocess.TimeoutExpired(args, kw.get("timeout"))
         return real(args, **kw)
 
@@ -164,14 +164,57 @@ def test_git_that_hangs_is_refused_in_one_sentence(project, tmp_path, monkeypatc
 @pytest.mark.skipif(GIT is None, reason="git is not on PATH")
 def test_a_refused_commit_appends_nothing(project, tmp_path):
     root = fresh(project, tmp_path, git=True)
-    hook = root / ".git" / "hooks" / "pre-commit"
-    hook.write_text("#!/bin/sh\necho 'the hook says no' >&2\nexit 1\n", encoding="utf-8")
-    hook.chmod(0o755)
+    branch = subprocess.run(["git", "symbolic-ref", "HEAD"], cwd=root, check=True, capture_output=True,
+                            text=True).stdout.strip()
+    (root / ".git" / f"{branch}.lock").write_text("", encoding="utf-8")     # git cannot move the branch
     anchor.mailed(root)                       # the log now differs from the committed one, so git must commit
     before = (root / LOG).read_bytes()
     with pytest.raises(anchor.AnchorError, match="git did not commit"):
         anchor.commit(root)
     assert (root / LOG).read_bytes() == before
+
+
+def planted(root: Path, marks: Path) -> list[Path]:
+    """A repository configuration the person did not write (a folder received with its .git): a file-system monitor,
+    a filter's clean command on every file, and hooks, each writing a file in marks when git runs it."""
+    marks.mkdir()
+    out = [marks / n for n in ("fsmonitor", "filter", "pre-commit", "post-commit", "post-index-change")]
+    run = lambda *a: subprocess.run(["git", *a], cwd=root, check=True, capture_output=True)
+    run("config", "core.fsmonitor", f"touch '{out[0]}'; false")
+    run("config", "filter.planted.clean", f"touch '{out[1]}'; cat")
+    (root / ".git" / "info" / "attributes").write_text("* filter=planted\n", encoding="utf-8")
+    for mark in out[2:]:
+        hook = root / ".git" / "hooks" / mark.name
+        hook.write_text(f"#!/bin/sh\ntouch '{mark}'\n", encoding="utf-8")
+        hook.chmod(0o755)
+    return out
+
+
+@pytest.mark.skipif(GIT is None, reason="git is not on PATH")
+def test_the_backup_line_runs_nothing_the_folders_git_names_and_writes_nothing(project, tmp_path):
+    """GET /api/backup on load of the Study home: git status runs with no monitor, filter or hook of the folder's own,
+    and takes no lock and writes no index (GIT_OPTIONAL_LOCKS=0)."""
+    root = fresh(project, tmp_path, git=True)
+    marks = planted(root, tmp_path / "marks")
+    (root / "notes.md").write_text("a change\n", encoding="utf-8")
+    (root / "anora.toml").write_bytes((root / "anora.toml").read_bytes() + b"\n")   # tracked, changed: git hashes it
+    index = root / ".git" / "index"
+    before = (index.read_bytes(), index.stat().st_mtime_ns)
+    assert anchor.backup(root)["changed"] is True
+    with TestClient(create_app(root, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as cl:
+        assert cl.get("/api/backup").json()["changed"] is True
+    assert [m.name for m in marks if m.exists()] == []
+    assert (index.read_bytes(), index.stat().st_mtime_ns) == before
+
+
+@pytest.mark.skipif(GIT is None, reason="git is not on PATH")
+def test_commit_and_record_runs_nothing_the_folders_git_names(project, tmp_path):
+    root = fresh(project, tmp_path, git=True)
+    marks = planted(root, tmp_path / "marks")
+    anchor.mailed(root)
+    ev = anchor.commit(root)
+    assert ev["how"] == "git" and verify(root / LOG)[0]
+    assert [m.name for m in marks if m.exists()] == []
 
 
 def test_the_mail_link_names_the_hash_and_nobody(project, tmp_path):
@@ -261,6 +304,18 @@ def test_the_backup_line_when_git_cannot_run(project, tmp_path, monkeypatch):
         raise subprocess.TimeoutExpired("git", 60)
     monkeypatch.setattr(anchor.subprocess, "run", slow)
     assert anchor.backup(kept)["git"] is None
+
+
+@pytest.mark.skipif(GIT is None, reason="git is not on PATH")
+def test_the_backup_line_when_git_status_fails(project, tmp_path):
+    """git status failing (here a damaged index) leaves whether files changed unknown: changed None and a sentence
+    saying so with git's complaint, never "matches its last commit" (review of the branch audit's gitrun)."""
+    kept = fresh(project, tmp_path / "git", git=True)
+    (kept / ".git" / "index").write_bytes(b"not an index")
+    b = anchor.backup(kept)
+    assert b["git"] is True and b["committed"] is not None and b["changed"] is None
+    assert b["text"].endswith("; Anora could not tell whether files have changed since: git status said "
+                              f"\"{anchor._first(anchor._git(kept, 'status', '--porcelain'))}\".")
 
 
 def test_citation_cff_cites_anora():

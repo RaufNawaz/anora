@@ -559,6 +559,7 @@ def create_launcher(web_dist: Path | None = None, opener=None, session: launch.S
     add_settings_routes(app)                         # the page's settings, the same file as every project's
 
     @app.get("/", response_class=HTMLResponse)
+    @app.get("/index.html", response_class=HTMLResponse)
     def index():
         """The front end's page, marked as the start screen."""
         try:

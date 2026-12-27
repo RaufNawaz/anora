@@ -104,6 +104,22 @@ def test_units_refitted_on_demand_leave_the_log_alone(client):
     assert c.get(f"/api/analyses/{i}/units").json()["std"] == u["std"] and log.read_bytes() == before
 
 
+def test_units_say_what_their_residual_is(client):
+    """The residual map's legend reads `what` from GET /units: observed minus fitted for OLS; for Poisson, the Pearson
+    residual the route serves, (observed - fitted) / sqrt(fitted) (the audit's finding: it said observed minus fitted
+    for every model)."""
+    _, c = client
+    u = c.get(f"/api/analyses/{run(c)}/units").json()
+    assert u["what"] == "observed minus fitted" and np.allclose(np.array(u["y"]) - u["fitted"], u["resid"])
+    pois = sp.spec(model="poisson", se="robust", y={"key": "n_shrines", "tf": "none"},
+                   x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[])
+    i = done(c, c.post("/api/conjectures", headers=W, json=pois))["id"]
+    u = c.get(f"/api/analyses/{i}/units").json()
+    y, f = np.array(u["y"]), np.array(u["fitted"])
+    assert np.allclose((y - f) / np.sqrt(f), u["resid"]) and not np.allclose(y - f, u["resid"])
+    assert u["what"] == "Pearson residuals, (observed − fitted) / √fitted"
+
+
 def test_log_adjust_over_the_bh_family(client):
     from statsmodels.stats.multitest import multipletests
     root, c = client
@@ -1021,6 +1037,13 @@ def test_flags_on_crafted_entries(base):
     assert got["one_unit"].endswith(", District 01, decides it: without it the estimate is no longer "
                                     "distinguishable from zero.")
     assert got["big_move"] == (f"Without Province 1 the estimate moves from {fl.fn(b[1])} to {fl.fn(3 * b[1])} (+200%).")
+    # One other check moves it too ("1 other check moves it", the audit's "1 other check move it"); two, "move".
+    for n, verb in ((1, "1 other check moves it"), (2, "2 other checks move it")):
+        g = copy.deepcopy(f)
+        g["frag"]["lopo"] += [{"id": f"Q{i}", "name": f"Q{i}", "nDrop": 12, "fit": {**half, "b": [b[0], 2 * b[1], b[2]]}}
+                              for i in range(n)]
+        text = {x["key"]: x["text"] for x in fl.flags(g, ctx)}["big_move"]
+        assert text.endswith(f"(+200%); {verb} by more than half as well."), text
     assert got["leverage"] == "District 00 has leverage 0.60, against an average of 0.080: the fit leans on it."
     assert fl.flags({**e, "error": "failed"}) == []
     # An entry the viewer logged: its Lahore row.

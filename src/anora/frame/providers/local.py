@@ -197,7 +197,10 @@ class LocalProvider:
             out.insert(0, BoundaryLevel(level=0, name="country", name_plural="countries", units=l0))
             notes.append(f"level 0 is the union of level 1 ({len(top)} units), with unit_id {iso3}")
 
-        country_name = self.country_name or str(out[0].units["name"].iloc[0])
+        # No name given: level 0's own name when it is one unit, else the code asked for (never one row's name for
+        # a level 0 of several, such as provinces: nothing invented).
+        top = out[0].units
+        country_name = self.country_name or (str(top["name"].iloc[0]) if len(top) == 1 else iso3)
         bs = BoundarySet(country=iso3, country_name=country_name, provider=self.name, version=self.version,
                          licence=self.licence, redistributable=self.redistributable, levels=out,
                          sources=sources, notes=notes)

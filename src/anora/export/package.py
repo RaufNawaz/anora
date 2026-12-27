@@ -29,8 +29,9 @@
       results/plan.toml               analyses/plan.toml byte for byte, and results/plan_report.md, the
                                       deviations report (anora.analysis.prereg), when there is a plan
 
-Nothing under build/sources/ is copied: a raw download is described (URL, SHA-256, licence) and,
-when its licence forbids redistribution, the README says how to fetch it and verify it. Nothing is
+Nothing under build/sources/ is copied: a raw file is described (URL, SHA-256, licence) and, when its
+licence forbids redistribution, the README says how to fetch it and verify it (a file with no URL, such
+as local boundaries, is said to have an origin not recorded, supplied by the project's user). Nothing is
 filled in: a field the project does not record is left blank in the files and named "not recorded"
 in the README. Text files are UTF-8 with LF line endings.
 """
@@ -169,10 +170,12 @@ def _source_reason(pl: Plan, s) -> str:
                else "its licence is not recorded, so it is not redistributed")
         return (f"{why}; the values matched to units are in data/layers/{key}.csv and the README gives the file's "
                 "SHA-256") if key in pl.layers else f"{why}, and the dataset has no layer"
+    url = "its URL" if s.url else f"its SHA-256 (its URL is {NR})"
     if not pl.p.redistributable:
-        return "the licence does not allow redistribution; the README says how to fetch it and gives its SHA-256"
-    return "raw downloads are not copied; the unit tables and geometry built from it are in data/, the README " \
-           "gives its URL and SHA-256"
+        return ("the licence does not allow redistribution; the README says how to fetch it and gives its SHA-256"
+                if s.url else f"the licence does not allow redistribution; the README gives {url}")
+    return ("the raw file is not copied; the unit tables and geometry built from it are in data/, the README gives "
+            + (f"{url} and SHA-256" if s.url else url))
 
 
 def manifest(project_dir, include=PARTS, _plan: Plan | None = None) -> dict:
@@ -635,11 +638,15 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
             ("file", fname), ("URL", s.url), ("publisher", s.publisher), ("version", p.provider_version),
             ("download date", s.fetched), ("SHA-256", s.sha256), ("licence", s.licence),
             ("licence URL", s.licence_url), ("note", s.note)])
+        # No URL (local files): said as the dataset branch says it, never "download it from not recorded".
+        origin = f"its origin is {NR}; it was supplied by the project's user"
         if not p.redistributable:
-            L += [f"**Not included**: the licence does not allow redistribution. To obtain it: download {s.url or NR} "
-                  f"(publisher {s.publisher or NR}) and save it as `{fname}`. " + check(fname, s.sha256), ""]
+            L += ["**Not included**: the licence does not allow redistribution. To obtain it: "
+                  + (f"download {s.url} (publisher {s.publisher or NR}) and" if s.url else f"{origin};")
+                  + f" save it as `{fname}`. " + check(fname, s.sha256), ""]
         else:
-            L += [f"The raw file is not copied; download it from {s.url or NR}. " + check(fname, s.sha256), ""]
+            L += ["The raw file is not copied; " + (f"download it from {s.url}." if s.url else f"{origin}.") + " "
+                  + check(fname, s.sha256), ""]
     for k in dkeys:
         if k in made:
             src = (pl.recipes.get(k) or {}).get("source") or {}

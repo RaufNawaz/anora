@@ -2172,8 +2172,9 @@ def curve(ctx: Context, e: dict, dims: dict, xi: int = 0, show_p: bool = False, 
 
 
 def _curve_of(ctx: Context, e: dict, dims: dict, xi: int, specs: list[dict], res: list[dict], secs: float,
-              few_g: dict) -> dict:
-    """curve's answer from its fits res (a withheld p already None) and few_g, the specifications withheld."""
+              few_g: dict, unsigned: str = "No sign was predicted") -> dict:
+    """curve's answer from its fits res (a withheld p already None) and few_g, the specifications withheld; unsigned
+    is what the summary says when the term has no sign (the class's curve: signs not compared)."""
     s = e["spec"]
     items = [(i, sp, r) for i, (sp, r) in enumerate(zip(specs, res))
              if "error" not in r and isinstance(r["std"], float) and math.isfinite(r["std"])]
@@ -2205,8 +2206,8 @@ def _curve_of(ctx: Context, e: dict, dims: dict, xi: int, specs: list[dict], res
     took = f"{round(secs * 1000)} ms" if secs < 1 else f"{secs:.1f} s"
     signs = (f"{pct(n_same)} have the expected sign ({SIGNL[v['sign']]}); {pct(n_sig_same)} have it with p < 0.05, "
              f"and {pct(n_sig_opp)} have the opposite sign with p < 0.05." if want
-             else f"No sign was predicted; {pct(n_sig)} have p < 0.05.")
-    text = (f"{n} specifications estimated"
+             else f"{unsigned}; {pct(n_sig)} have p < 0.05.")
+    text = (f"{n} specification{'' if n == 1 else 's'} estimated"
             + (f", {bad} could not be (a variable missing at that unit, a transform undefined, collinear)" if bad else "")
             + f", in {took}. Median standardised coefficient {fn(med, 3)}. {signs}")
     k_few = sum(1 for i, _, _ in items if i in few_g)

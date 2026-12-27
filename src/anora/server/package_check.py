@@ -3,9 +3,11 @@ folder or .zip checked by Anora's own copy of the stdlib script every package ca
 the manifest, the log's hash chain, each logged test's Python script rerun where pandas is), the rule `python
 verify_package.py` applies and `anora verify` (anora.export.verify) applies too. Anora's copy is run, never the
 package's, so a changed verify_package.py in it fails its manifest like any file. The chain row is Anora's own check
-of results/log.jsonl (anora.analysis.verify_log), never the package's results/verify_log.py, which the script runs
-whenever the package's own MANIFEST.sha256 lists it as unchanged: anyone can write that manifest again, so a package
-could otherwise vouch for its own chain. With no anchor (a hash recorded outside the package) an intact chain shows
+of results/log.jsonl (anora.analysis.verify_log), read before the job's temporary folder goes (a .zip is unpacked
+there), never the package's results/verify_log.py: the script would run that whenever the package's own
+MANIFEST.sha256 lists it as unchanged, and anyone can write that manifest again, so a package could vouch for its own
+chain, and run its own code in its folder. Anora's run leaves the script's chain check out (WRAP), so nothing from the
+package runs but the logged tests' scripts, rerun in copies in a temporary folder. With no anchor (a hash recorded outside the package) an intact chain shows
 only that the lines agree with one another, as the row says.
 
 Route, added to the launcher (anora.server.launcher) by add_routes:
@@ -42,6 +44,20 @@ SCRIPT = Path(vp.__file__)
 ROW = re.compile(r"^(PASS|FAIL|SKIP)  (\S+)  (.*)$")
 HEAD = "verify_package.py: "
 ASK = "Give the package's folder or its .zip."
+# The script run as `python verify_package.py ROOT` with its chain check left out where there is a log (the chain row
+# is then Anora's own): the package's results/verify_log.py is never run.
+WRAP = """import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("verify_package", sys.argv[1])
+vp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vp)
+script_chain = vp.check_chain
+def check_chain(root, anchor, bad, timeout):
+    if os.path.isfile(os.path.join(root, "results", "log.jsonl")):
+        return "SKIP", "checked by Anora"
+    return script_chain(root, anchor, bad, timeout)
+vp.check_chain = check_chain
+sys.exit(vp.main(sys.argv[2:]))
+"""
 
 
 def package(text) -> Path:
@@ -95,13 +111,14 @@ def _kill(p: subprocess.Popen) -> None:
 
 def verify_job(h: Handle, path: Path) -> dict:
     """The script run on the package with this Python (its packages, so the Python reruns are made where pandas is),
-    isolated from the user's site and PYTHON* settings, writing no bytecode; then the chain row is Anora's own."""
+    isolated from the user's site and PYTHON* settings, writing no bytecode, its chain check left out (WRAP); the chain
+    row is Anora's own, read before the temporary folder goes."""
     h.progress("verify", f"Checking {path.name} with verify_package.py: its manifest, its log's chain, its Python "
                          "scripts rerun (a minute or two)")
     tmp = tempfile.mkdtemp(prefix="anora-verify-start-")
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
     env.update(PYTHONDONTWRITEBYTECODE="1", TMPDIR=tmp, TEMP=tmp, TMP=tmp)
-    p = None
+    p, chain = None, None
     try:
         try:
             if path.is_dir():
@@ -112,7 +129,7 @@ def verify_job(h: Handle, path: Path) -> dict:
         except (vp.PackageError, OSError, zipfile.BadZipFile) as e:
             raise ValueError(str(e)) from e
         h.check()
-        p = subprocess.Popen([sys.executable, "-I", "-B", str(SCRIPT), root], cwd=tmp, env=env,
+        p = subprocess.Popen([sys.executable, "-I", "-B", "-c", WRAP, str(SCRIPT), root], cwd=tmp, env=env,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              start_new_session=os.name != "nt")
         while True:
@@ -121,6 +138,7 @@ def verify_job(h: Handle, path: Path) -> dict:
                 break
             except subprocess.TimeoutExpired:
                 h.check()
+        chain = chain_row(root)
     finally:
         if p is not None and p.poll() is None:
             _kill(p)
@@ -131,7 +149,6 @@ def verify_job(h: Handle, path: Path) -> dict:
     if not rows:
         last = (text.strip().splitlines() or [f"verify_package.py stopped (exit code {p.returncode})"])[-1]
         raise ValueError(last.removeprefix(HEAD))
-    chain = chain_row(root)
     rows = [chain if chain and r["check"] == "chain" else r for r in rows]
     failed = sorted({r["check"] for r in rows if r["result"] == "FAIL"})
     if summary and summary[0].startswith(("Nothing failed.", "Something failed: ")):

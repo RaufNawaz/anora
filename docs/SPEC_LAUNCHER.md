@@ -28,7 +28,8 @@ one, through `anora.server.port.bind_port`), with no project. The page is the bu
      and let go (its folder removed) by a newer read, the build, or the launcher's end.
   2. Parts: every level-0 row of the boundaries read, with its id, the units under it and its area, each ticked
      (nothing is dropped by default), and the study's label (blank: the country's name; recorded as the person's in
-     anora.toml's `[study_area]`).
+     anora.toml's `[study_area]`). Local files with no country name typed give level 0's own name when it is one
+     row, else the code typed in step 1, never one row's name for a level 0 of several (provinces).
   3. Hexagons: for each resolution offered (3 to 7, the default's range, then each finer one expected under the cell
      cap), the hexagons over the parts ticked, counted exactly as the frame builder makes them (the H3 cells whose
      centre lies in their union) up to 250,000 expected, above that the expected count marked "about"; the mean cell;
@@ -46,8 +47,8 @@ one, through `anora.server.port.bind_port`), with no project. The page is the bu
   (`anora.export.verify_package`: the manifest, the log's hash chain, each logged test's Python script rerun where
   pandas is; the rule `anora verify` applies too), never the package's own, so a changed script in it fails its
   manifest like any file. The chain row is Anora's own check of `results/log.jsonl` (`anora.analysis.verify_log`),
-  never the package's `results/verify_log.py`, which the script runs when the package's own manifest lists it as
-  unchanged: anyone can write that manifest again. With no anchor, an intact chain shows only that the log's lines
+  for a folder and a .zip alike, and the package's `results/verify_log.py` is never run (the script would run it
+  when the package's own manifest lists it as unchanged, and anyone can write that manifest again). With no anchor, an intact chain shows only that the log's lines
   agree with one another, as the row says. Each check's PASS, FAIL or SKIP and its reason, as the script prints them
   (the chain's as Anora's checker words it), then the lines it prints after them, the verdict line counting the
   chain row shown. Nothing is opened or written: no project is mounted, the recent list is not touched; a .zip is

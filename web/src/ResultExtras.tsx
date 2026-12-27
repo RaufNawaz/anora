@@ -33,7 +33,7 @@ export function fresh(a: CardAction | undefined, kind: CardAction["kind"]): bool
 }
 
 /** The residual map the app draws: a test's standardised residuals at its level. */
-export interface ResidualMap { id: TestId; level: number; ids: string[]; std: Num[] }
+export interface ResidualMap { id: TestId; level: number; ids: string[]; std: Num[]; what: string }
 
 /** The class bounds in residual SDs, symmetric around 0: five classes, the middle one neutral. */
 const BOUNDS = [-1.5, -0.5, 0.5, 1.5];
@@ -61,7 +61,7 @@ export function residualChoropleth(r: ResidualMap, allIds: Iterable<string>): Ch
 }
 
 /** The map's key for the residual map, in the data legend's place and look. */
-export function ResidualLegend(props: { id: TestId; choropleth: Choropleth; elsewhere: { levelName: string; onShow: () => void } | null; onClear: () => void }) {
+export function ResidualLegend(props: { id: TestId; what: string; choropleth: Choropleth; elsewhere: { levelName: string; onShow: () => void } | null; onClear: () => void }) {
   const ch = props.choropleth;
   return (
     <section className="legend legend-resid" aria-labelledby="legend-title">
@@ -73,7 +73,7 @@ export function ResidualLegend(props: { id: TestId; choropleth: Choropleth; else
         <p className="legend-note">Drawn at the {props.elsewhere.levelName} level.{" "}
           <button type="button" className="link" onClick={props.elsewhere.onShow}>Show it</button></p>
       )}
-      <p className="legend-kind">Test #{props.id}: observed minus fitted, over the residuals' standard deviation</p>
+      <p className="legend-kind">Test #{props.id}: {props.what}, over the residuals' standard deviation</p>
       <ul className="legend-rows">
         {CLASS_TEXT.map((t, k) => (
           <li key={k}>
@@ -205,7 +205,7 @@ export function ResidualsSection(props: {
       props.onMap(null);
       props.announce("The residual map is off; the map shows what it showed before.");
     } else {
-      props.onMap({ id: e.id, level: res.level, ids: res.ids, std: res.std });
+      props.onMap({ id: e.id, level: res.level, ids: res.ids, std: res.std, what: res.what });
       props.announce(`The residuals of test #${e.id} are drawn on the map, in standard deviations.`);
     }
   };

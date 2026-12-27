@@ -17,6 +17,8 @@ from functools import cache
 from itertools import count
 from pathlib import Path
 
+from anora import gitrun
+
 
 def slug(name: str) -> str:
     """'Rauf Nawaz' -> 'rauf-nawaz': ASCII lower case, digits and single hyphens, at most 20 characters."""
@@ -41,8 +43,7 @@ def fixed(name: str):
 def _author(folder: str) -> str:
     """The folder's git user.name as a slug, else the login name, else "anon"; cached per folder."""
     try:
-        name = subprocess.run(["git", "config", "user.name"], check=False, cwd=folder, capture_output=True, encoding="utf-8",
-                              errors="replace", timeout=10).stdout.strip()
+        name = gitrun.run(folder, "config", "user.name", timeout=10).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         name = ""
     if not slug(name):

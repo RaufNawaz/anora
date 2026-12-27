@@ -7,10 +7,11 @@
                                          next, stale}: the result plate's receipt facts (its log line, the log's
                                          last hash, the plan seal in force, its rerun events) and its Next checks by
                                          the fixed table (anora.analysis.nextchecks); nothing logged
-    GET  /api/analyses/{id}/units        {id, unit, level, n, ids, y, fitted, resid, std}: the test's units in
-                                         fit order with the outcome as fitted (transformed), the fitted value,
+    GET  /api/analyses/{id}/units        {id, unit, level, n, ids, y, fitted, resid, std, what}: the test's units
+                                         in fit order with the outcome as fitted (transformed), the fitted value,
                                          the residual and the residual over their SD (the residual map's
-                                         colour); level is the frame level (null for hexagons)
+                                         colour); level is the frame level (null for hexagons); what says which
+                                         residual (OLS: observed minus fitted; Poisson: Pearson)
     GET  /api/analyses/{id}/lm           {id, unit, n, k, w, isolates, tests: {lm_error, lm_lag, rlm_error,
                                          rlm_lag, sarma: {stat, df, p}}, others: [{w, isolates, tests}]}: the
                                          LM tests for a spatial lag or error process (anora.spatial.lmtests),
@@ -164,6 +165,9 @@ from anora.analysis.log import parse_id, read_log
 from anora.stats.curve import curve_specs
 from anora.stats.run import valid_spec
 
+# What GET /units' resid is, as stats.models fits it (OLS's e = y - yhat; Poisson's Pearson residual), indexed by
+# whether the test is Poisson: the residual map's legend says it.
+RESID_WHAT = ("observed minus fitted", "Pearson residuals, (observed − fitted) / √fitted")
 EXPORTS = {"csv": "text/csv; charset=utf-8", "md": "text/markdown; charset=utf-8", "json": "application/json"}
 
 
@@ -321,7 +325,7 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
         except ValueError as err:
             raise HTTPException(409, detail=f"test #{id_} cannot be refitted: {err}") from None
         return _json({**out, "level": (ctx.level_of or {}).get(out["unit"]), "n": len(out["ids"]),
-                      "std": more.std_resid(out["resid"])})
+                      "std": more.std_resid(out["resid"]), "what": RESID_WHAT[e["spec"]["model"] == "poisson"]})
 
     # Every on-demand check's route, from its declaration (anora.analysis.registry): its arguments as query
     # parameters, the declaration's own checks of them (422), the test (and compare's other test) read by current().

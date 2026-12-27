@@ -101,6 +101,28 @@ def test_a_forged_log_does_not_reproduce(built, course, tmp_path):
     assert not g["verified"] and g["points"] == 0 and any(f["check"] == "files" for f in g["failed"])
 
 
+def test_the_refit_itself_must_give_the_answer(built, course):
+    """The audit's case: a logged b near the answer, on a specification whose fit on the course data is not within tol
+    of it, is wrong; and a logged b the fit does not give (to the reruns' rule) is wrong even when both are near."""
+    t = cs.load(course)["task"][0] | {"tol": 0.05}
+    real = next(e for e in read_log(built[0]) if not e.get("error"))
+    b = next(x["b"] for x in real["terms"] if x.get("key") == "n_shrines")
+    ctx = project_context_for(built[0])
+    from anora.stats.run import run_spec
+    refit = lambda s: run_spec(ctx, s, s["unit"], False)
+
+    def logged(v):
+        return [real | {"terms": [x | {"b": v} if x.get("key") == "n_shrines" else x for x in real["terms"]]}]
+    # The answer 7% above the fit; the logged b 4% above it: within 0.05 of the answer, and of the fit too.
+    r = cs.grade_log({"task": [t | {"b": b * 1.07}]}, logged(b * 1.04), refit)[0]
+    assert r["result"] == "wrong" and "on the course data" in r["detail"], r
+    assert cs.grade_log({"task": [t | {"b": b * 1.07}]}, logged(b * 1.04))[0]["result"] == "met"   # no refit: as logged
+    # The answer is the fit; the logged b 1% off it: the log's number is not what its specification gives.
+    r = cs.grade_log({"task": [t | {"b": b}]}, logged(b * 1.01), refit)[0]
+    assert r["result"] == "wrong" and "on the course data" in r["detail"], r
+    assert cs.grade_log({"task": [t | {"b": b}]}, logged(b), refit)[0]["result"] == "met"
+
+
 def test_an_unverified_package_scores_nothing(built, course, tmp_path):
     pkg = tmp_path / "pkg"
     shutil.copytree(built[1], pkg)
