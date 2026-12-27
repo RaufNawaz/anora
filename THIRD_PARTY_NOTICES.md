@@ -13,3 +13,11 @@ their publisher, as its `sources.tsv` records.)
   public domain. You may use the maps in any manner, including modifying the content and design, electronic
   dissemination, and offset printing." (https://www.naturalearthdata.com/about/terms-of-use/)
 - Credit (not required): "Made with Natural Earth."
+
+## The manual's theme
+
+- What: MkDocs 1.6.1's built-in "mkdocs" theme and search, which `mkdocs build` copies into `manual/site/` (served at
+  `/manual/`, and `anora/manual/` in a release wheel): Bootstrap 5.3.2 with Bootswatch's Cerulean, Font Awesome Free
+  6.5.1 (its CSS and webfonts) and lunr.js 2.3.9. Each file keeps its own copyright header.
+- Licences: MkDocs, BSD-2-Clause (Copyright © 2014-present, Tom Christie); Bootstrap and Bootswatch, MIT; Font
+  Awesome Free, icons CC BY 4.0, fonts SIL OFL 1.1, code MIT; lunr.js, MIT.

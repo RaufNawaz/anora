@@ -1,0 +1,17 @@
+{#- The page Anora answers for an address under /manual/ that the manual does not have (anora.server.manual). The
+    theme's own 404 page links its styles and scripts from the site's root ("/css/..."), which is the app's root and not
+    the manual's when the manual is served under /manual/ (or /p/<id>/manual/), so this one stands alone: no file to
+    load, no script. -#}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>No such page - {{ config.site_name }}</title>
+</head>
+<body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5">
+<h1>No such page in the manual</h1>
+<p>The address may be from another version of Anora. The manual's first page is <code>manual/</code> at Anora's
+address, and Settings, About, links to it.</p>
+</body>
+</html>

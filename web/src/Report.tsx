@@ -1,4 +1,5 @@
-// Settings' About group (PLAN_1_0 0.5): "Save a problem report". The server writes the report (src/anora/report.py,
+// Settings' About group (PLAN_1_0 0.5): the manual's link (anora.server.manual serves it at manual/, relative to the page,
+// so under /p/<id>/ too) and "Save a problem report". The server writes the report (src/anora/report.py,
 // POST /api/report) from what it knows and the renderer and settings this page sends (nothing else of the page: never
 // the AI key or the person's CSS); the whole text is shown here, read-only, before Save downloads it or Copy puts it on
 // the clipboard. Anora sends it nowhere: the person attaches it to an issue.
@@ -69,6 +70,9 @@ export function AboutGroup(props: { theme: Theme; announce: (text: string) => vo
   return (
     <section className="settings-group" aria-labelledby="settings-about">
       <h3 id="settings-about">About</h3>
+      <p className="note"><a className="link" href="manual/" target="_blank" rel="noopener">The manual</a>: installing, a first
+        study, the six sections, what leaves this computer, backups, uninstalling and troubleshooting. Anora serves it from
+        this computer; it opens in a new tab.</p>
       <p className="note">A problem report says which Anora, Python and system this is, this page&apos;s renderer and
         settings, the project&apos;s counts, whether Stata and R were found, the hosts in the network ledger and the end of
         Anora&apos;s own log. The home folder is written as ~, the project folder as &lt;project&gt;, and every dataset,

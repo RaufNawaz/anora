@@ -2,8 +2,9 @@
 # Door A's check (docs/PLAN_1_0.md A1): build the wheel with the map inside, install it as a uv tool into a fresh
 # folder with the constraints file, write the sample (`anora demo`), serve it (`anora open`) and fetch the page.
 # Usage: tools/check_wheel.sh [WORK_DIR]; ANORA_CHECK_PORT picks the port (default 8750); ANORA_WHEEL and
-# ANORA_CONSTRAINTS check files already built (the release's) instead of building them. Needs uv, curl and a built
-# web/dist. Leaves the checkout unchanged: without uv.lock, a copy of pyproject.toml is locked in WORK_DIR.
+# ANORA_CONSTRAINTS check files already built (the release's) instead of building them. Needs uv, curl, a built
+# web/dist and a built manual (manual/site), whose first page /manual/ must serve. Leaves the checkout unchanged:
+# without uv.lock, a copy of pyproject.toml is locked in WORK_DIR.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=${1:-$(mktemp -d)}
@@ -11,6 +12,7 @@ mkdir -p "$work" && work=$(cd "$work" && pwd)
 port=${ANORA_CHECK_PORT:-8750}
 cd "$root"
 [ -f web/dist/index.html ] || { echo "web/dist is not built: run npm ci and npm run build in web/" >&2; exit 1; }
+[ -f manual/site/index.html ] || { echo "the manual is not built: uv run --only-group docs mkdocs build -f manual/mkdocs.yml" >&2; exit 1; }
 if [ -n "${ANORA_WHEEL:-}" ]; then
   whl=$(cd "$(dirname "$ANORA_WHEEL")" && pwd)/$(basename "$ANORA_WHEEL")
 else
@@ -45,5 +47,9 @@ fi
 if ! kill -0 "$pid" 2>/dev/null || ! curl -sf "http://127.0.0.1:$port/api/project" | grep -q 'Sample country (made up for the sample)'; then
   echo "the page did not come from this anora open:" >&2; cat "$work/open.log" >&2; exit 1
 fi
-echo "$(basename "$whl"): $(wc -c < "$whl") bytes, $(unzip -l "$whl" | grep -c ' anora/web/') files of the map inside;" \
-  "anora open served the map from the installed wheel"
+# the manual, from the wheel's anora/manual: its first page, as built
+if ! curl -sf "http://127.0.0.1:$port/manual/" | grep -q "<h1 id=\"anoras-manual\">Anora's manual</h1>"; then
+  echo "anora open did not serve the manual at /manual/:" >&2; cat "$work/open.log" >&2; exit 1
+fi
+echo "$(basename "$whl"): $(wc -c < "$whl") bytes, $(unzip -l "$whl" | grep -c ' anora/web/') files of the map and" \
+  "$(unzip -l "$whl" | grep -c ' anora/manual/') of the manual inside; anora open served both from the installed wheel"

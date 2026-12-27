@@ -1573,6 +1573,7 @@ export default function App() {
     { id: "do:export", group: "Actions", label: exportOpen ? "Close the export sheet" : "Export a replication package", icon: <Package size={15} />, run: () => (exportOpen ? closeExport() : openExport()) },
     { id: "do:checks", group: "Actions", label: checksOpen ? "Close the frame checks" : "Frame checks", hint: summary.text, icon: <ListChecks size={15} />, run: toggleChecks },
     { id: "do:theme", group: "Actions", label: theme === "dark" ? "Use the light theme" : "Use the dark theme", icon: theme === "dark" ? <Sun size={15} /> : <Moon size={15} />, run: toggleTheme },
+    { id: "do:manual", group: "Actions", label: "The manual", hint: "how to use Anora, served from this computer; a new tab", icon: <ScrollText size={15} />, run: () => window.open(new URL("manual/", document.baseURI).href, "_blank", "noopener") },
     ...(data.datasets ?? []).filter((d) => d.layer && !d.retired).flatMap((d) => d.columns.map((c) => ({
       id: `col:${d.key}:${c.name}`, group: "Data on the map", label: columnTitle(c, c.name), hint: d.file,
       icon: <TableProperties size={15} />, run: () => showLayer(d.key, c.name),

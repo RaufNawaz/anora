@@ -1,0 +1,38 @@
+# Anora's manual (PLAN_1_0 0.5, the vision's "Docs and support"): for the person using Anora, apart from docs/, which
+# is for developers. Built with MkDocs and served by Anora itself at /manual/ (anora.server.manual), so nothing here may
+# load from another host: the built-in "mkdocs" theme with highlight.js off (it comes from a CDN) and the one inline
+# script moved into a file (theme/main.html), since the page's Content-Security-Policy allows no inline script.
+#
+#   uv run --only-group docs mkdocs build --strict -f manual/mkdocs.yml     -> manual/site (gitignored)
+#
+# A release wheel carries manual/site as anora/manual (hatch_build.py).
+site_name: Anora's manual
+site_description: How to install Anora, start a study, and what it keeps and sends.
+docs_dir: docs
+site_dir: site
+use_directory_urls: true
+strict: true
+theme:
+  name: mkdocs
+  custom_dir: theme
+  highlightjs: false
+  color_mode: light
+  user_color_mode_toggle: false
+  navigation_depth: 3
+plugins:
+  - search
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+nav:
+  - Start here: index.md
+  - Install: install.md
+  - Your first study: first-study.md
+  - The six sections: sections.md
+  - Licences and GADM: licences.md
+  - What leaves this computer: network.md
+  - Backups: backups.md
+  - Uninstall: uninstall.md
+  - Troubleshooting: troubleshooting.md

@@ -501,6 +501,8 @@ amends the gate (the plan-local row under "What Rauf must decide").
 - Every `verify*.cjs` three times on each engine (`for i in 1 2 3`), on fresh copies: "3 of 3".
 - The release wheel installed into a fresh venv with the constraints file; `anora demo`; `anora open`; the page served
   (A1's check).
+- From 0.5, nightly on macOS arm64 and Windows x64 as well: the whole suite with R and the web build with its checks
+  (`.github/workflows/nightly.yml`, job `full`; no Stata on hosted runners).
 - Weekly: `npm audit --prefix web --omit=dev --json | node tools/ci/audit_compare.cjs
   docs/findings/npm_audit_2027-01.md`; `uvx pip-audit -r constraints.txt`.
 

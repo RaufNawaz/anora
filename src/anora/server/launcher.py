@@ -26,6 +26,7 @@ Routes (JSON; behind the same HostGuard and WriteGuard as a project's server, an
                                    sample cancelled, or failed, leaves no folder (or the empty folder it was given)
     *    /p/<id>/...               the open project's own routes and page (ProjectMount); /p/<id> goes to /p/<id>/; a
                                    project not open answers 404 with NOT_OPEN
+    GET  /manual/                  the manual (anora.server.manual), as `anora open` serves it
 
 A refusal is one sentence in `detail`, as everywhere in Anora (a FetchError's first line, anora.fetch).
 """
@@ -67,6 +68,7 @@ from anora.server.app import (
     create_app,
 )
 from anora.server.ledger_routes import ContentSecurityPolicy
+from anora.server.manual import add_manual
 from anora.server.port import bind_port
 from anora.server.user_routes import add_settings_routes
 
@@ -538,6 +540,7 @@ def create_launcher(web_dist: Path | None = None, opener=None) -> FastAPI:
             return NOT_BUILT_PAGE
         return launch.into_page(html.replace("<head>", "<head>\n    " + START_META, 1), token)
 
+    add_manual(app)                                  # /manual/, as `anora open` serves it
     app.mount("/p", mount, name="project")           # before the front end's files, which take every other path
     if (dist / "index.html").is_file():
         app.mount("/", StaticFiles(directory=dist), name="web")

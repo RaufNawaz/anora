@@ -77,6 +77,8 @@ def test_a_wheel_built_with_build_file_holds_it(tmp_path):
         shutil.copy(REPO / name, tmp_path / name)
     (tmp_path / "web" / "dist").mkdir(parents=True)          # the build hook refuses a release wheel with no map
     (tmp_path / "web" / "dist" / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    (tmp_path / "manual" / "site").mkdir(parents=True)      # and one with no manual
+    (tmp_path / "manual" / "site" / "index.html").write_text("<!doctype html>", encoding="utf-8")
     shutil.copytree(REPO / "src" / "anora", tmp_path / "src" / "anora",
                     ignore=shutil.ignore_patterns("__pycache__", "_build.py"))
     (tmp_path / "src" / "anora" / "_build.py").write_text('COMMIT = "0" * 40\nLOCK = "a" * 64\n', encoding="utf-8")
@@ -87,3 +89,4 @@ def test_a_wheel_built_with_build_file_holds_it(tmp_path):
     names = zipfile.ZipFile(wheel).namelist()
     assert "anora/_build.py" in names
     assert "anora/web/index.html" in names
+    assert "anora/manual/index.html" in names
