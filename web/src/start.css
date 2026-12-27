@@ -73,3 +73,19 @@
 .start-hex .num { text-align: right; font-variant-numeric: tabular-nums; }
 .start-form .start-hex .start-choice { margin: 2px 0; }
 .start-hex-rule { margin-top: 8px; }
+
+/* Verify a package (package_check.py): one line per check, its result as a word on its colour, then its reason. */
+.start-checks { list-style: none; margin: 14px 0 0; padding: 0; font-size: var(--fs-sm); }
+.start-checks li { display: grid; grid-template-columns: 4.5em 6em minmax(0, 1fr); gap: 4px 10px; align-items: baseline;
+  padding: 6px 0; border-bottom: 1px solid var(--border); }
+.start-result { font-weight: 650; text-align: center; border-radius: var(--radius); padding: 0 4px; }
+.start-result-pass { color: var(--pass); background: var(--pass-bg); }
+.start-result-fail { background: var(--fail-bg); color: var(--fail-text); }
+.start-result-skip { color: var(--text-muted); background: var(--surface-sunk); }
+.start-check { font-family: var(--font-mono); font-size: var(--fs-xs); }
+.start-reason { overflow-wrap: anywhere; }
+.start-verdict { margin: 10px 0 4px; font-weight: 600; }
+@media (max-width: 720px) {
+  .start-checks li { grid-template-columns: 4.5em minmax(0, 1fr); }
+  .start-reason { grid-column: 1 / -1; }
+}

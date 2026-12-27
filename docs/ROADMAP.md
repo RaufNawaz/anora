@@ -176,6 +176,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   New study's steps 2 and 3 (the level-0 parts and the label; each resolution's hexagons and map data before choosing):
   `src/anora/server/study_steps.py` (`POST /api/start/parts` and `/api/start/hexagons`, the boundaries read held until
   the build; `project.copy_sources` copies their files in), `tests/unit/test_study_steps.py`.
+  Verify a package (Anora's `verify_package.py` on a package's folder or .zip): `src/anora/server/package_check.py`
+  (`POST /api/start/verify`), `tests/unit/test_package_check.py`.
   The base path (decision 12): every API address in the front end through `apiUrl` in `web/src/api.ts`, guarded by
   `web/scripts/api.check.ts` (`npm run check:api`, CI's web job); Vite's `base: "./"` in `web/vite.config.ts`.
 - Initials in new ids (decision 4): `src/anora/userconf.py` keeps them in user.json in the settings folder;

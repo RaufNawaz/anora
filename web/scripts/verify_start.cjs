@@ -21,10 +21,12 @@
 // is not empty; at H3 7 showing its progress and cancelled, leaving no folder; built from the three parts at H3 5 with
 // a label, its study area those parts and its frame the hexagons step 3 showed, and opened at an address of its own,
 // after which the sample's address serves none of its data (the page says it is not open and links to the start screen);
-// no page error, no host but 127.0.0.1; the start page and /api/start carry the Content-Security-Policy and nothing
+// Verify a package on the sample's package folder and on Export's .zip passing, and on a copy with one changed byte
+// failing its manifest naming the file, nothing opened or written; no page error, no host but 127.0.0.1; the start page and /api/start carry the Content-Security-Policy and nothing
 // on the start screen is refused by it.
 const fs = require("node:fs");
 const path = require("node:path");
+const crypto = require("node:crypto");
 const launch = require("./launch.cjs");
 
 const [url, work, shots] = process.argv.slice(2);
@@ -38,6 +40,10 @@ const home = new URL(url);
 const away = (u) => new URL(u).pathname.startsWith("/p/");
 const mountedAt = (u) => new URL(u).origin === home.origin && /^\/p\/[0-9a-f]{12}\/$/.test(new URL(u).pathname);
 const pageBase = (u) => u.split(/[?#]/)[0];
+/** Every file under the folder and its SHA-256. */
+const sums = (dir) => Object.fromEntries(fs.readdirSync(dir, { recursive: true }).map(String).sort()
+  .filter((f) => fs.statSync(path.join(dir, f)).isFile())
+  .map((f) => [f, crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, f))).digest("hex")]));
 const oneSentence = (t) => !!t && !t.includes("\n") && (t.match(/\. /g) || []).length === 0 && /\.$/.test(t.trim());
 
 /** The map drawn (the app's own idle signal), and the basemap it says it drew. */
@@ -216,7 +222,8 @@ function h3Cells(res, ids) {
     await page.locator("#export-panel .export-build").click({ timeout: 60000 });
     const link = await page.locator("#export-panel .export-download").evaluate((a) => a.href, null, { timeout: 300000 });
     const zip = await fetch(link);
-    ok(link.startsWith(`${sampleUrl}api/export/`) && zip.status === 200 && (await zip.arrayBuffer()).byteLength > 0,
+    const zipBytes = Buffer.from(await zip.arrayBuffer());
+    ok(link.startsWith(`${sampleUrl}api/export/`) && zip.status === 200 && zipBytes.byteLength > 0,
       `Export's download link is under the prefix and answers (${new URL(link).pathname}, ${zip.status})`);
     await page.keyboard.press("Escape");
 
@@ -241,6 +248,58 @@ function h3Cells(res, ids) {
     await page.waitForSelector('.level-btn[aria-pressed="true"]', { timeout: 60000 });
     const first = await page.locator(".level-btn").first().getAttribute("aria-pressed");
     ok(pageBase(page.url()) === sampleUrl && /#level=0\b/.test(page.url()) && first === "true", `the sample opens at that view, level 0 shown (${page.url()})`);
+
+    // Verify a package (PLAN_1_0 VERIFY-ON-START): the package the sample builds (its folder) and the one Export
+    // downloaded (its .zip) pass; a copy with one changed byte fails its manifest, naming the file; nothing is opened
+    // or written (the page stays on the start screen, the recent list and the package's files as they were).
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await page.locator(".start-card").first().waitFor({ timeout: 30000 });
+    const recentBefore = await page.locator(".start-card-name").allTextContents();
+    const built = path.join(work, "sample", "package");
+    const packages = path.join(work, "packages");
+    const changed = path.join(packages, "changed");
+    fs.cpSync(built, changed, { recursive: true });
+    const readme = fs.readFileSync(path.join(changed, "README.md"));
+    readme[10] ^= 1;
+    fs.writeFileSync(path.join(changed, "README.md"), readme);
+    const exported = path.join(packages, path.basename(new URL(link).pathname));
+    fs.writeFileSync(exported, zipBytes);
+    const builtSums = sums(built);
+    await page.getByRole("button", { name: "Verify a package" }).click();
+    const verifyOne = async (p) => {
+      await page.locator("#start-verify").fill(p);
+      await page.getByRole("button", { name: "Verify", exact: true }).click();
+      await page.locator(".start-verified, .start-status [role=alert]").first().waitFor({ timeout: 600000 });
+      const rows = await page.locator(".start-checks li").evaluateAll((ls) => ls.map((l) => ({
+        check: l.dataset.check, result: l.dataset.result, word: l.querySelector(".start-result").textContent,
+        detail: l.querySelector(".start-reason").textContent })));
+      const verdict = await page.locator(".start-verdict").textContent().catch(() => null);
+      return { rows, verdict, line: rows.map((r) => `${r.check} ${r.result}`).join(", ") };
+    };
+    const asShown = (v) => v.rows.every((r) => r.word === r.result && r.detail.length > 0);
+    const folder = await verifyOne(built);
+    const by = (v, c) => v.rows.find((r) => r.check === c) ?? {};
+    ok(folder.rows.map((r) => r.check).join() === "manifest,chain,python" && by(folder, "manifest").result === "PASS"
+      && /^\d+ files match MANIFEST\.sha256$/.test(by(folder, "manifest").detail) && by(folder, "chain").result === "PASS"
+      && ["PASS", "SKIP"].includes(by(folder, "python").result) && folder.verdict === "Nothing failed." && asShown(folder),
+      `Verify a package: the sample's package folder passes (${folder.line}; "${by(folder, "manifest").detail}"; python: "${(by(folder, "python").detail ?? "").slice(0, 60)}...")`);
+    await page.screenshot({ path: path.join(shots, "start-verify-pass.png"), fullPage: true });
+    const zipped = await verifyOne(exported);
+    ok(zipped.rows.length === 3 && zipped.rows.every((r) => r.result !== "FAIL") && zipped.verdict === "Nothing failed.",
+      `the .zip Export downloaded passes (${path.basename(exported)}: ${zipped.line})`);
+    const bad = await verifyOne(changed);
+    ok(by(bad, "manifest").result === "FAIL" && /^README\.md: changed \(SHA-256 now [0-9a-f]{64}, listed [0-9a-f]{64}\)$/.test(by(bad, "manifest").detail)
+      && bad.verdict === "Something failed: manifest." && asShown(bad),
+      `a copy with one changed byte fails, naming the file (${bad.line}; "${by(bad, "manifest").detail.slice(0, 40)}...")`);
+    await page.screenshot({ path: path.join(shots, "start-verify-fail.png"), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const wide = await page.evaluate(() => [document.documentElement.scrollWidth, document.querySelector(".start").scrollWidth, window.innerWidth]);
+    ok(wide[0] <= wide[2] && wide[1] <= wide[2], `the checks fit a phone's width, nothing scrolls sideways (${wide.join(", ")})`);
+    await page.screenshot({ path: path.join(shots, "start-verify-phone.png"), fullPage: true });
+    await page.setViewportSize({ width: 1400, height: 900 });
+    ok(new URL(page.url()).pathname === "/" && JSON.stringify(await page.locator(".start-card-name").allTextContents()) === JSON.stringify(recentBefore)
+      && JSON.stringify(sums(built)) === JSON.stringify(builtSums) && JSON.stringify(fs.readdirSync(packages).sort()) === JSON.stringify(["changed", path.basename(exported)].sort()),
+      "nothing opened or written: still on the start screen, the recent list, the package's files and its folder as they were");
 
     // New study, step 1 then 2: the boundaries read, their level-0 parts listed, each ticked.
     await page.goto(url, { waitUntil: "domcontentloaded" });

@@ -4,7 +4,9 @@
 // form under the actions; the sample, New study and a frame build run as jobs with their progress and a Cancel. New
 // study is four steps (docs/VISION_1_0.md): Where, then the boundaries read (a job); Parts, the level-0 rows each
 // ticked and the study's label; Hexagons, each resolution offered with its count over the parts ticked and the map's
-// data, before one is chosen (src/anora/server/study_steps.py); Build.
+// data, before one is chosen (src/anora/server/study_steps.py); Build. Verify a package runs Anora's own
+// verify_package.py on a replication package's folder or .zip (src/anora/server/package_check.py) and lists each
+// check's PASS, FAIL or SKIP with its reason; nothing is opened or written.
 // Choosing a project mounts it under /p/<id>/ on the launcher and the page goes there (docs/SPEC_LAUNCHER.md); the
 // launcher's /api/start routes stay at its root, where this page is, so apiUrl leaves them there.
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -49,7 +51,11 @@ interface Read {
   hexagons: Hexagons;
 }
 
-type Panel = "sample" | "new" | "folder" | null;
+/** What Verify a package's job found (package_check.verify_job): the script's rows and the lines after them. */
+interface Verified { package: string; rows: { check: string; result: "PASS" | "FAIL" | "SKIP"; detail: string }[]; summary: string[]; code: number }
+
+type Panel = "sample" | "new" | "folder" | "verify" | null;
+type Kind = "sample" | "new" | "build" | "parts" | "verify";
 
 class Refused extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -154,7 +160,7 @@ export default function Start() {
   const [panel, setPanel] = useState<Panel>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [job, setJob] = useState<{ id: string; kind: "sample" | "new" | "build" | "parts" } | null>(null);
+  const [job, setJob] = useState<{ id: string; kind: Kind } | null>(null);
   const [unbuilt, setUnbuilt] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [folder, setFolder] = useState("");
@@ -172,6 +178,8 @@ export default function Start() {
   const [label, setLabel] = useState("");
   const [hexes, setHexes] = useState<Hexagons | null>(null);
   const [hexError, setHexError] = useState<string | null>(null);
+  const [pkg, setPkg] = useState("");
+  const [verified, setVerified] = useState<Verified | null>(null);
   useEffect(() => {
     if (!read) return;
     setHexError(null);
@@ -205,7 +213,7 @@ export default function Start() {
     const got = await call<{ recent: Card[] }>(apiUrl("/api/start/forget"), { path });
     setShelf((s) => (s ? { ...s, recent: got.recent } : s));
   };
-  const start = async (kind: "sample" | "new" | "build" | "parts", path: string, body: unknown) => {
+  const start = async (kind: Kind, path: string, body: unknown) => {
     setError(null); setNote(null); setAsking(true);
     try {
       const got = await call<{ job: string }>(path, body);
@@ -223,6 +231,12 @@ export default function Start() {
         setH3("");
       } else if (j.state === "cancelled") setNote("Cancelled; nothing was kept.");
       else setError(j.error ?? "The boundaries could not be read.");
+      return;
+    }
+    if (kind === "verify") {
+      if (j.state === "done" && j.result) setVerified(j.result as unknown as Verified);
+      else if (j.state === "cancelled") setNote("Cancelled; nothing was checked.");
+      else setError(j.error ?? "The package could not be checked.");
       return;
     }
     load();
@@ -261,6 +275,7 @@ export default function Start() {
           <button type="button" className="btn" aria-expanded={panel === "sample"} onClick={() => choose("sample")}>Open the sample</button>
           <button type="button" className="btn" aria-expanded={panel === "new"} onClick={() => choose("new")}>New study</button>
           <button type="button" className="btn" aria-expanded={panel === "folder"} onClick={() => choose("folder")}>Open a folder</button>
+          <button type="button" className="btn" aria-expanded={panel === "verify"} onClick={() => choose("verify")}>Verify a package</button>
         </nav>
         <section className="start-shelf" aria-labelledby="start-recent">
           <h2 id="start-recent" className="start-h2">Recent</h2>
@@ -279,6 +294,31 @@ export default function Start() {
             <input id="start-folder" type="text" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={`${home}${sep}my-study`} spellCheck={false} />
             <button type="submit" className="btn btn-primary" disabled={busy || !folder.trim()}>Open</button>
           </div>
+        </form>
+      )}
+
+      {panel === "verify" && (
+        <form className="start-form" aria-label="Verify a package" onSubmit={(e) => { e.preventDefault(); setVerified(null); void start("verify", apiUrl("/api/start/verify"), { path: pkg }); }}>
+          <p className="note">Checks a replication package as a referee would, with the verify_package.py every package carries (Anora's own copy, not the package's): every file against its manifest, the log's hash chain, and each logged test's Python script rerun. Nothing is opened and nothing is written.</p>
+          <label htmlFor="start-verify">The package's folder or its .zip</label>
+          <div className="start-row">
+            <input id="start-verify" type="text" value={pkg} onChange={(e) => { setPkg(e.target.value); setVerified(null); }} placeholder={`${home}${sep}package.zip`} spellCheck={false} />
+            <button type="submit" className="btn btn-primary" disabled={busy || !pkg.trim()}>Verify</button>
+          </div>
+          {verified && (
+            <div className="start-verified" role="status">
+              <ul className="start-checks">
+                {verified.rows.map((r, i) => (
+                  <li key={i} data-check={r.check} data-result={r.result}>
+                    <span className={`start-result start-result-${r.result.toLowerCase()}`}>{r.result}</span>
+                    <span className="start-check">{r.check}</span>
+                    <span className="start-reason">{r.detail}</span>
+                  </li>
+                ))}
+              </ul>
+              {verified.summary.map((t, i) => <p key={i} className={i === 0 ? "start-verdict" : "note"}>{t}</p>)}
+            </div>
+          )}
         </form>
       )}
 

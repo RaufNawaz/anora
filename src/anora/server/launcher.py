@@ -21,6 +21,7 @@ Routes (JSON; behind the same HostGuard and WriteGuard as a project's server, an
     POST /api/start/parts, /api/start/hexagons
                                    New study's steps 2 and 3: the level-0 parts and the hexagons (study_steps)
     POST /api/start/build          {path}: a job building the frame of a project that has none
+    POST /api/start/verify         {path}: a job checking a replication package (package_check)
     GET  /api/start/jobs/{id}      {state: queued | running | done | failed | cancelled, progress: {step, text, done,
                                    total}, result, error: one sentence}
     POST /api/start/jobs/{id}/cancel
@@ -56,7 +57,7 @@ from anora import project as proj
 from anora.analysis.jobs import Handle, Jobs
 from anora.applog import start as start_log
 from anora.frame.providers import PROVIDER_LABELS, PROVIDER_NAMES
-from anora.server import study_steps
+from anora.server import package_check, study_steps
 from anora.server.app import (
     ALLOWED_HOSTS,
     DEFAULT_PORT,
@@ -514,6 +515,7 @@ def create_launcher(web_dist: Path | None = None, opener=None) -> FastAPI:
         return {"job": jobs.submit("new-study", new_study, spec, handle=True)}
 
     study_steps.add_routes(app, jobs, checked)
+    package_check.add_routes(app, jobs, checked)
 
     @app.post("/api/start/build")
     def build(body: Annotated[dict | None, Body()] = None):

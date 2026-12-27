@@ -37,6 +37,13 @@ one, through `anora.server.port.bind_port`), with no project. The page is the bu
      (`anora.project.copy_sources`), the project written with the parts ticked and the label (`anora.project.create`'s
      `level0`, `study_area_label`), the frame built and checked (`anora.cli.build_project`).
   `POST /api/start/new` with the whole form and no `study` still builds in one job, every part kept.
+- Verify a package: a replication package's folder or .zip, typed, checked as a job (`POST /api/start/verify`,
+  `src/anora/server/package_check.py`) by Anora's own copy of the stdlib `verify_package.py` every package carries
+  (`anora.export.verify_package`: the manifest, the log's hash chain, each logged test's Python script rerun where
+  pandas is; the rule `anora verify` applies too), never the package's own, so a changed script in it fails its
+  manifest like any file. Each check's PASS, FAIL or SKIP and its reason, as the script prints them, then the lines
+  it prints after them. Nothing is opened or written: no project is mounted, the recent list is not touched, the
+  script runs in a temporary folder of its own and a .zip is unpacked in another; Cancel stops it.
 
 ## Jobs, progress and Cancel
 
@@ -105,7 +112,10 @@ project opened" was rejected: it could show one project's view on another withou
   project was not added: any page could make the launcher swap projects).
 - `NOT_BUILT_PAGE` (`server/app.py`) links to `/api/project` at the root, which under the mount is the launcher's; it
   is shown only when the front end is not built.
-- "Verify a package" and "Check for updates" on the start screen; first-run questions (theme, updates).
+- "Check for updates" on the start screen; first-run questions (theme, updates).
+- Verify a package runs `verify_package.py`'s three checks only: `anora verify`'s readme, sources, plan and Stata or R
+  reruns, and the script's `--anchor` and `--source`, are not offered on the start screen. A package is named by a
+  typed path, like a folder to open (a page has no native file dialog).
 - New study's step 3 offers the resolutions listed and "none chosen" (the default), no longer a typed one; the draw
   cost is the map's bytes, estimated by a stated rule: how long a browser takes to draw the hexagons was not
   measured (it needs the target machines). Steps 2 and 3 on the OCHA and GADM paths were checked here only with a
