@@ -46,8 +46,8 @@ one, through `anora.server.port.bind_port`), with no project. The page is the bu
   (`anora.export.verify_package`: the manifest, the log's hash chain, each logged test's Python script rerun where
   pandas is; the rule `anora verify` applies too), never the package's own, so a changed script in it fails its
   manifest like any file. The chain row is Anora's own check of `results/log.jsonl` (`anora.analysis.verify_log`),
-  never the package's `results/verify_log.py`, which the script runs when the package's own manifest lists it as
-  unchanged: anyone can write that manifest again. With no anchor, an intact chain shows only that the log's lines
+  for a folder and a .zip alike, and the package's `results/verify_log.py` is never run (the script would run it
+  when the package's own manifest lists it as unchanged, and anyone can write that manifest again). With no anchor, an intact chain shows only that the log's lines
   agree with one another, as the row says. Each check's PASS, FAIL or SKIP and its reason, as the script prints them
   (the chain's as Anora's checker words it), then the lines it prints after them, the verdict line counting the
   chain row shown. Nothing is opened or written: no project is mounted, the recent list is not touched; a .zip is
