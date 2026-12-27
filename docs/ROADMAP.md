@@ -230,7 +230,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
   what failed is `docs/findings/door_b_spike.md`. The Linux half and the build tooling, not the task done: its check
   (the `.exe` on the Windows laptop, non-admin) and the `.dmg` are Rauf's.
 - Door B made usable (PLAN_1_0 0.5, DOORB-05): the webview's rules in `desktop/src-tauri/src/rules.rs` (what it may
-  show, what the system opens: `http`, `https` and `mailto`, the last a Call awaiting Rauf; where a download waits),
+  show, what the system opens: `http`, `https` and `mailto` (Rauf, 27 December 2026); where a download waits),
   the manual's way back to the app in `manual/theme/main.html`, wired in `main.rs` (save dialogs, new windows, single instance);
   `desktop/scripts/drive.py` checks them; the findings in `docs/findings/door_b_spike.md` (its 0.5 section). Remove
   Anora's settings: `src/anora/userstate.py` (what Anora wrote in its settings folder, and the AI key), `POST

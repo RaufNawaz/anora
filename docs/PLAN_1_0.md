@@ -637,7 +637,11 @@ tolerances unchanged); the forking-paths lab gains about 20 made-up candidate re
 null outcome, so chance hits come at their expected rate, with no seed picked to force one; old `anora open` addresses
 carry their view to the project picked on the start screen (SPEC_LAUNCHER). Also on 27 December: the launch token reaches the page
 through a one-time link the browser swaps for a cookie only it holds, so another user of the same computer cannot
-write to an open project; the map's drawn column is kept per project in `build/`, not in the browser.
+write to an open project; the map's drawn column is kept per project in `build/`, not in the browser. Later on 27 December: the synthetic goldens are merged, provisional until re-recorded on the Mac
+(PARITY.md); A14's check compares the text; the desktop app opens `mailto:` links in the mail program as well as
+web links in the browser; its installers are built on v* tags as well as by hand; the AppImage ships beside the
+`.deb` although over the 300 MB budget (about 334 MB), named as the larger download wherever the installers are
+listed.
 
 ## 0.2 to 0.5, in outline (March – September 2027)
 

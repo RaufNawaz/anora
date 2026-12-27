@@ -23,3 +23,6 @@ libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev`), Rust (rustup)
 (`npm ci && npm run build` in web/) and the manual (`uv run --only-group docs mkdocs build --strict -f
 manual/mkdocs.yml`), and run `desktop/scripts/build.sh linux`. Nothing under `build/`, `node_modules/` or
 `src-tauri/{target,gen,icons}/` is committed.
+
+On Linux the `.deb` is the installer (about 156 MB); the AppImage is the portable copy and the larger download
+(about 334 MB, over the 300 MB budget; Rauf, 27 December 2026: it ships all the same).
