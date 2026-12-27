@@ -149,6 +149,19 @@
   },
   {
    "ecosystem": "cargo",
+   "name": "async-broadcast",
+   "versions": [
+    "0.7.2"
+   ],
+   "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
    "name": "async-channel",
    "versions": [
     "2.5.0"
@@ -158,6 +171,110 @@
    "source": "cargo metadata (Cargo.toml's license)",
    "ships": [
     "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "async-executor",
+   "versions": [
+    "1.14.1"
+   ],
+   "licence": "Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "async-io",
+   "versions": [
+    "2.7.0"
+   ],
+   "licence": "Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "async-lock",
+   "versions": [
+    "3.5.0"
+   ],
+   "licence": "Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "async-process",
+   "versions": [
+    "2.6.0"
+   ],
+   "licence": "Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "async-recursion",
+   "versions": [
+    "1.2.0"
+   ],
+   "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "build"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "async-signal",
+   "versions": [
+    "0.2.15"
+   ],
+   "licence": "Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "async-task",
+   "versions": [
+    "4.8.0"
+   ],
+   "licence": "Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "async-trait",
+   "versions": [
+    "0.1.95"
+   ],
+   "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "build"
    ]
   },
   {
@@ -285,6 +402,19 @@
     "0.6.2"
    ],
    "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "blocking",
+   "versions": [
+    "1.7.0"
+   ],
+   "licence": "Apache-2.0 OR MIT",
    "class": "permissive",
    "source": "cargo metadata (Cargo.toml's license)",
    "ships": [
@@ -995,6 +1125,45 @@
   },
   {
    "ecosystem": "cargo",
+   "name": "endi",
+   "versions": [
+    "1.1.1"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "enumflags2",
+   "versions": [
+    "0.7.12"
+   ],
+   "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "enumflags2_derive",
+   "versions": [
+    "0.7.12"
+   ],
+   "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "build"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
    "name": "equivalent",
    "versions": [
     "1.0.3"
@@ -1011,6 +1180,19 @@
    "name": "erased-serde",
    "versions": [
     "0.4.12"
+   ],
+   "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "errno",
+   "versions": [
+    "0.3.15"
    ],
    "licence": "MIT OR Apache-2.0",
    "class": "permissive",
@@ -1055,7 +1237,7 @@
    "class": "permissive",
    "source": "cargo metadata (Cargo.toml's license)",
    "ships": [
-    "build"
+    "desktop"
    ]
   },
   {
@@ -1234,6 +1416,19 @@
     "0.3.34"
    ],
    "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "futures-lite",
+   "versions": [
+    "2.7.0"
+   ],
+   "licence": "Apache-2.0 OR MIT",
    "class": "permissive",
    "source": "cargo metadata (Cargo.toml's license)",
    "ships": [
@@ -1531,6 +1726,7 @@
    "ecosystem": "cargo",
    "name": "hashbrown",
    "versions": [
+    "0.12.3",
     "0.17.2"
    ],
    "licence": "MIT OR Apache-2.0",
@@ -1545,6 +1741,32 @@
    "name": "heck",
    "versions": [
     "0.5.0"
+   ],
+   "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "hermit-abi",
+   "versions": [
+    "0.5.3"
+   ],
+   "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "hex",
+   "versions": [
+    "0.4.3"
    ],
    "licence": "MIT OR Apache-2.0",
    "class": "permissive",
@@ -1804,6 +2026,7 @@
    "ecosystem": "cargo",
    "name": "indexmap",
    "versions": [
+    "1.9.3",
     "2.15.0"
    ],
    "licence": "Apache-2.0 OR MIT",
@@ -1833,6 +2056,32 @@
     "2.12.3"
    ],
    "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "is-docker",
+   "versions": [
+    "0.2.0"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "is-wsl",
+   "versions": [
+    "0.4.0"
+   ],
+   "licence": "MIT",
    "class": "permissive",
    "source": "cargo metadata (Cargo.toml's license)",
    "ships": [
@@ -2055,6 +2304,19 @@
     "0.19.5"
    ],
    "licence": "Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "linux-raw-sys",
+   "versions": [
+    "0.12.1"
+   ],
+   "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
    "class": "permissive",
    "source": "cargo metadata (Cargo.toml's license)",
    "ships": [
@@ -2480,6 +2742,19 @@
   },
   {
    "ecosystem": "cargo",
+   "name": "objc2-uniform-type-identifiers",
+   "versions": [
+    "0.3.2"
+   ],
+   "licence": "Zlib OR Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
    "name": "objc2-user-notifications",
    "versions": [
     "0.3.2"
@@ -2519,12 +2794,38 @@
   },
   {
    "ecosystem": "cargo",
+   "name": "open",
+   "versions": [
+    "5.4.5"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
    "name": "option-ext",
    "versions": [
     "0.2.0"
    ],
    "licence": "MPL-2.0",
    "class": "weak",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "ordered-stream",
+   "versions": [
+    "0.2.1"
+   ],
+   "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
    "source": "cargo metadata (Cargo.toml's license)",
    "ships": [
     "desktop"
@@ -2688,6 +2989,19 @@
   },
   {
    "ecosystem": "cargo",
+   "name": "piper",
+   "versions": [
+    "0.2.5"
+   ],
+   "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
    "name": "pkg-config",
    "versions": [
     "0.3.34"
@@ -2719,6 +3033,19 @@
     "0.18.1"
    ],
    "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "polling",
+   "versions": [
+    "3.12.0"
+   ],
+   "licence": "Apache-2.0 OR MIT",
    "class": "permissive",
    "source": "cargo metadata (Cargo.toml's license)",
    "ships": [
@@ -2923,6 +3250,19 @@
   },
   {
    "ecosystem": "cargo",
+   "name": "rfd",
+   "versions": [
+    "0.18.0"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
    "name": "rustc-hash",
    "versions": [
     "2.1.5"
@@ -2945,6 +3285,19 @@
    "source": "cargo metadata (Cargo.toml's license)",
    "ships": [
     "build"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "rustix",
+   "versions": [
+    "1.1.7"
+   ],
+   "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
    ]
   },
   {
@@ -3235,6 +3588,19 @@
   },
   {
    "ecosystem": "cargo",
+   "name": "signal-hook-registry",
+   "versions": [
+    "1.4.9"
+   ],
+   "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
    "name": "simd-adler32",
    "versions": [
     "0.3.10"
@@ -3413,7 +3779,8 @@
    "class": "permissive",
    "source": "cargo metadata (Cargo.toml's license)",
    "ships": [
-    "build"
+    "build",
+    "desktop"
    ]
   },
   {
@@ -3549,6 +3916,71 @@
   },
   {
    "ecosystem": "cargo",
+   "name": "tauri-plugin",
+   "versions": [
+    "2.8.1"
+   ],
+   "licence": "Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "build"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "tauri-plugin-dialog",
+   "versions": [
+    "2.9.0"
+   ],
+   "licence": "Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "tauri-plugin-fs",
+   "versions": [
+    "2.8.0"
+   ],
+   "licence": "Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "tauri-plugin-opener",
+   "versions": [
+    "2.7.3"
+   ],
+   "licence": "Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "tauri-plugin-single-instance",
+   "versions": [
+    "2.5.5"
+   ],
+   "licence": "Apache-2.0 OR MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
    "name": "tauri-runtime",
    "versions": [
     "2.13.1"
@@ -3597,6 +4029,19 @@
    "source": "cargo metadata (Cargo.toml's license)",
    "ships": [
     "build"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "tempfile",
+   "versions": [
+    "3.27.0"
+   ],
+   "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
    ]
   },
   {
@@ -3850,6 +4295,19 @@
   },
   {
    "ecosystem": "cargo",
+   "name": "tracing-attributes",
+   "versions": [
+    "0.1.32"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "build"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
    "name": "tracing-core",
    "versions": [
     "0.1.37"
@@ -3907,6 +4365,19 @@
     "1.20.1"
    ],
    "licence": "MIT OR Apache-2.0",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "uds_windows",
+   "versions": [
+    "1.2.1"
+   ],
+   "licence": "MIT",
    "class": "permissive",
    "source": "cargo metadata (Cargo.toml's license)",
    "ships": [
@@ -4750,6 +5221,58 @@
   },
   {
    "ecosystem": "cargo",
+   "name": "zbus",
+   "versions": [
+    "5.19.0"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "zbus_macros",
+   "versions": [
+    "5.19.0"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "build"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "zbus_names",
+   "versions": [
+    "4.3.5"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "zcheapstr",
+   "versions": [
+    "1.4.0"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
    "name": "zerofrom",
    "versions": [
     "0.1.8"
@@ -4831,6 +5354,45 @@
    "name": "zmij",
    "versions": [
     "1.0.23"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "zvariant",
+   "versions": [
+    "5.15.1"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "desktop"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "zvariant_derive",
+   "versions": [
+    "5.15.1"
+   ],
+   "licence": "MIT",
+   "class": "permissive",
+   "source": "cargo metadata (Cargo.toml's license)",
+   "ships": [
+    "build"
+   ]
+  },
+  {
+   "ecosystem": "cargo",
+   "name": "zvariant_utils",
+   "versions": [
+    "4.2.0"
    ],
    "licence": "MIT",
    "class": "permissive",
