@@ -1,5 +1,5 @@
 // Browser check of removing data (Rauf's ruling on decision 5, Remove.tsx), against a running Anora server serving a
-// THROWAWAY COPY of the fixture's project (VERIFY_FIXTURE, fixture.cjs; Testland in CI) with the fixture's datasets
+// THROWAWAY COPY of the fixture's project (VERIFY_FIXTURE, fixture.cjs; the sample in CI) with the fixture's datasets
 // imported (`node web/scripts/fixture.cjs <url>`, as tools/ci/browser_checks.sh does). It logs a test of the outcome
 // on the values dataset's column (so a logged test used both) and adds the values file again under PENDING, its
 // column renamed, matched with keys still to decide (the rail's dot); it moves files and writes recipes/retired.tsv in that copy, and puts
@@ -66,6 +66,8 @@ function files(root) {
     return r.json();
   };
   const sets = await call("GET", "api/datasets");
+  // Datasets of the project's own with keys to decide keep the rail's dot after PENDING goes (the sample's survey).
+  const waiting = sets.filter((d) => !d.retired && (d.unresolved > 0 || d.failed)).map((d) => d.key);
   const columns = (k) => sets.find((d) => d.key === k)?.columns.map((c) => c.name) ?? [];
   const RETIRED = columns(VALUES);
   const [x, y] = [RETIRED[0], columns(FX.outcome.key)[0]];
@@ -112,8 +114,8 @@ function files(root) {
   await card(PENDING).getByRole("button", { name: `Discard ${PENDING}` }).click();
   await page.locator("[data-host=data] .discarded li", { hasText: PENDING }).waitFor({ timeout: 30000 });
   if (await card(PENDING).count()) fail(`${PENDING}'s card is still listed after the discard`);
-  if (await dot()) fail("the rail's dot is still there after the discard");
-  else ok("discarded: the card is gone and the rail's dot cleared");
+  if (Boolean(await dot()) !== waiting.length > 0) fail(waiting.length ? `the rail's dot went, ${waiting.join(", ")} still to decide` : "the rail's dot is still there after the discard");
+  else ok(`discarded: the card is gone and the rail's dot ${waiting.length ? `stays for ${waiting.join(", ")}` : "cleared"}`);
   const after = files(folder);
   const moved = Object.keys(before).filter((k) => !(k in after));
   const kept = moved.filter((k) => Object.keys(after).some((a) => a.startsWith("build/discarded/") && a.endsWith(k) && after[a] === before[k]));

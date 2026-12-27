@@ -1,0 +1,46 @@
+{
+  "about": "anora demo's sample: 48 made-up districts in 4 provinces (XSM1-XSM4), its own datasets, sealed plan and six tests already in it. Its CSVs (sample/, written by fixtures/make_sample.py) hold Testland's values row for row under the sample's names; Testland's three provinces are XSM1-XSM3.",
+  "level": 2,
+  "unit": "district",
+  "unit_label": "District",
+  "fe": "province",
+  "fe_label": "Province",
+  "key_column": "district",
+  "values": { "key": "sample_test_values", "file": "sample/test_values.csv" },
+  "outcome": { "key": "sample_test_outcome", "file": "sample/test_outcome.csv" },
+  "extra": [{ "key": "sample_literacy", "file": "sample/literacy.csv" }],
+  "few": { "key": "sample_few_values", "file": "sample/few_values.csv", "x": "few_value", "y": "few_outcome" },
+  "map_values": "sample/test_map_values.csv",
+  "misspelt": "Legitress",
+  "meant": { "id": "XSM106", "name": "Legitres", "value": 17, "parent": "Dehepal", "ratio": "0.94" },
+  "unknown": "Nowhere Test Place",
+  "no_value": "Vunubre",
+  "figure_min": 48,
+  "map_unit": "Hakram",
+  "explore_x2": "literacy",
+  "lines": "sample/test_lines.geojson",
+  "drops": { "xlsx": "sample/test_values.xlsx", "xlsx_rows": 11, "raster": "sample/test_grid.tif", "points": "sample/test_points.csv", "points_rows": 7,
+    "dialect": "sample/test_values_1252.csv", "dialect_value": { "name": "Veresa", "value": 11.5 } },
+  "old": {
+    "values": "sample/test_old_values.csv",
+    "keep": "^XSM1",
+    "merge": ["XSM101", "XSM102"],
+    "code": "OLD-VD",
+    "name": "Veresa-Drostu",
+    "misspelt": "Mogann",
+    "meant": "Mogan",
+    "units": 5
+  },
+  "parents": {
+    "key": "sample_survey",
+    "file": "sample/parent_survey.csv",
+    "column": "province",
+    "offers": [
+      { "parent": "Tuma", "unit": "XSM3", "name": "Stuma", "turns": ["Vunubre"] },
+      { "parent": "Vona", "unit": "XSM2", "name": "Duvona", "turns": ["KOKRER", "Trikra"] },
+      { "parent": "Epal", "unit": "XSM1", "name": "Dehepal", "turns": ["Veresa"] }
+    ],
+    "fuzzy": "Drosttu",
+    "orphan": { "parent": "North", "key": "Nowhere Hills" }
+  }
+}

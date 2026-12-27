@@ -4,9 +4,9 @@
 #
 #   tools/ci/browser_checks.sh BASE OUT [SCRIPT ...]
 #
-# BASE is the project tools/ci/make_ci_project.py built (Testland; never written to: each check gets `cp -r` of it,
-# as the write-type scripts' headers require); OUT holds the copies, the server logs and the screenshots, one folder
-# per script. Without SCRIPT, every one in CHECKS. Each script's own summary line is printed at the end; the exit is 1
+# BASE is the CI project, `anora demo`'s sample (never written to: each check gets `cp -r` of it, as the write-type
+# scripts' headers require); OUT holds the copies, the server logs and the screenshots, one folder per script.
+# Without SCRIPT, every one in CHECKS. Each script's own summary line is printed at the end; the exit is 1
 # naming every script that failed (or whose server did not start), else 0.
 #
 # How each copy is prepared, from the scripts' headers:
@@ -37,7 +37,11 @@
 #   `anora start` ($ANORA) on AUX_PORT itself, on the same folder, to open the copy there too; its last step imports
 #   the fixture's datasets itself and copies the copy beside it (project-two), a second project for the launcher.
 #
-# Environment: VERIFY_FIXTURE (default web/scripts/fixtures/testland.json), ANORA and PYTHON (default .venv/bin/anora
+# NO_PLAN_BASE, when set, is a project with no plan (Testland, which tools/ci/make_ci_project.py builds): the four
+# checks in NO_PLAN write a plan of their own, which the sample's sealed plan refuses for good, so they get a
+# copy of it, with NO_PLAN_FIXTURE (default web/scripts/fixtures/testland.json; docs/findings/green_floor_2027-01.md).
+#
+# Environment: VERIFY_FIXTURE (default web/scripts/fixtures/sample.json), ANORA and PYTHON (default .venv/bin/anora
 # and .venv/bin/python, which `uv sync --locked` makes), PORT and AUX_PORT (default 8850, above the ports `anora open`
 # moves on to when its own is taken, and 8790), and the checks' own (NODE_PATH, VERIFY_SOFTWARE_GL, VERIFY_ENGINE).
 # Run from the repository's root.
@@ -48,6 +52,7 @@ verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify
 verify_paper.cjs verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
 verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs verify_software_gl.cjs verify_report.cjs
 verify_course.cjs verify_course_lecturer.cjs verify_settings_file.cjs verify_check_viewed.cjs"
+NO_PLAN="verify_explore.cjs verify_plan.cjs verify_care.cjs verify_workbench.cjs"
 
 if [ $# -lt 2 ]; then
   sed -n '4,6p' "$0" >&2
@@ -57,7 +62,8 @@ BASE=$(cd "$1" && pwd) || exit 2
 mkdir -p "$2" && OUT=$(cd "$2" && pwd) || exit 2
 shift 2
 SCRIPTS=${*:-$CHECKS}
-export VERIFY_FIXTURE=${VERIFY_FIXTURE:-web/scripts/fixtures/testland.json}
+FIXTURE=${VERIFY_FIXTURE:-web/scripts/fixtures/sample.json}
+NO_PLAN_BASE=${NO_PLAN_BASE:+$(cd "$NO_PLAN_BASE" && pwd)}
 ANORA=${ANORA:-.venv/bin/anora}
 PYTHON=${PYTHON:-.venv/bin/python}
 PORT=${PORT:-8850}
@@ -113,7 +119,13 @@ for s in $SCRIPTS; do
   rm -rf "$dir"
   mkdir -p "$dir"
   copy="$dir/project"
-  cp -r "$BASE" "$copy"
+  base=$BASE
+  export VERIFY_FIXTURE=$FIXTURE
+  if [ -n "$NO_PLAN_BASE" ] && [[ " $NO_PLAN " == *" $s "* ]]; then
+    base=$NO_PLAN_BASE
+    export VERIFY_FIXTURE=${NO_PLAN_FIXTURE:-web/scripts/fixtures/testland.json}
+  fi
+  cp -r "$base" "$copy"
   echo "::group::$s"
   # Every server a throwaway settings folder: the page writes there (the basemap's grant, the network ledger).
   mkdir -p "$dir/settings"

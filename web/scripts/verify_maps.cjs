@@ -268,7 +268,9 @@ async function runOne(browser, size, theme) {
     const imported = await ensureDataset();
     if (!/imported/.test(imported)) return fail(ctx, `the fixture: ${imported}`);
     ok(`fixture: ${imported}`);
-    await page.goto(url, { waitUntil: "domcontentloaded" });
+    // At the fixture's level: compare two offers the columns of the level shown, and a project with columns at its
+    // first level (the sample's) opens there.
+    await page.goto(`${url}#level=${LEVEL}`, { waitUntil: "domcontentloaded" });
     await idle(page, ctx);
     const layer = (c) => page.evaluate(async ([k, c, l]) => (await fetch(`/api/layers/${k}/${c}?level=${l}`)).json(), [KEY, c, LEVEL]);
     const va = await layer(A), vb = await layer(B);
@@ -366,6 +368,13 @@ async function runOne(browser, size, theme) {
     // --- composite -----------------------------------------------------------------------------
     await pick.selectOption(`${MODE}composite`);
     await page.waitForSelector(".legend-multi .multi-parts", { timeout: 30000 });
+    // A and B alone: a project may hold other columns with a direction at the level (the sample's welfare), which
+    // the composite takes in by default.
+    for (const part of await page.locator(".legend-multi .multi-part").all()) {
+      const box = part.locator("input");
+      const t = (await part.textContent()).trim();
+      if (!t.startsWith(A) && !t.startsWith(B) && (await box.isChecked()) && (await box.isEnabled())) await act(box);
+    }
     await idle(page, ctx);
     const comp = expectComposite([{ vals: va, good: GOOD[A] }, { vals: vb, good: GOOD[B] }]);
     const st = await state();
@@ -422,6 +431,9 @@ async function runOne(browser, size, theme) {
 
     // --- the figure ----------------------------------------------------------------------------
     await pick.selectOption(`${MODE}compare`);
+    await page.waitForSelector(".legend-multi .biv-grid", { timeout: 30000 });
+    await axes.nth(0).selectOption(`${KEY}\u0000${A}`);     // compare two's first two columns may be another's
+    await axes.nth(1).selectOption(`${KEY}\u0000${B}`);
     await idle(page, ctx);
     // The whole study area in view (the figure is drawn from the view's bounds); an address without the map's fields
     // keeps compare two drawn.

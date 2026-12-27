@@ -1,7 +1,7 @@
 # The green floor's CI (docs/PLAN_1_0.md, F2; the commands under "Quality gates"). Linux only.
 # Four jobs: python (the lock, lint, the fast tests with the non-hexagon Pakistan goldens, the goldens
 # guard), web (typecheck, map classes, build), audit (npm audit against its record, F9) and browser
-# (every browser check that runs on the CI project, Testland, under SwiftShader: tools/ci/browser_checks.sh). The
+# (every browser check that runs on the CI project, the sample, under SwiftShader: tools/ci/browser_checks.sh). The
 # full suite, the hexagon goldens, Stata and R run on Rauf's machines (F6, G1).
 name: ci
 
@@ -88,6 +88,7 @@ jobs:
     env:
       PORT: "8850"
       PROJECT: /tmp/ci/sample
+      NO_PLAN_BASE: /tmp/ci/testland
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -111,12 +112,15 @@ jobs:
         run: |
           npm ci --prefix tools/browser
           npx --prefix tools/browser playwright install --with-deps chromium
-      - name: The CI project (until A4's anora demo)
-        run: uv run --locked python tools/ci/make_ci_project.py "$PROJECT"
+      - name: The CI project, anora demo's sample; Testland for the four checks that write a plan of their own
+        run: |
+          uv run --locked anora demo "$PROJECT"
+          uv run --locked python tools/ci/make_ci_project.py "$NO_PLAN_BASE"
       - name: The browser checks under SwiftShader, each on a fresh copy with its own server
         env:
           NODE_PATH: tools/browser/node_modules
           VERIFY_SOFTWARE_GL: "1"
+          VERIFY_FIXTURE: web/scripts/fixtures/sample.json
         run: tools/ci/browser_checks.sh "$PROJECT" shots
       - name: Keep the screenshots and the logs
         if: failure()

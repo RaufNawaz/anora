@@ -222,6 +222,8 @@ async function runOne(browser, size, theme) {
     await page.waitForFunction((k) => /Left out/.test(document.querySelector(`[data-host=data] .match-row[data-id^="${k}"] .match-state`)?.textContent ?? ""), NOWHERE, { timeout: 30000 })
       .then(() => ok(`${phone ? "Delete" : "x"} on the row left "${NOWHERE}" out`), () => fail(ctx, `"${NOWHERE}" not left out`));
     await page.keyboard.press("ArrowUp");
+    // focus moves once the row has taken the key; read at once, it was the row below under load (1 run of 3 here)
+    await page.waitForFunction((k) => document.activeElement?.dataset?.id?.startsWith(k), MISSPELT, { timeout: 5000 }).catch(() => {});
     const up = await page.evaluate(() => document.activeElement?.dataset?.id ?? "");
     if (!up.startsWith(MISSPELT)) fail(ctx, `ArrowUp moved focus to "${up}"`);
     else ok("ArrowUp moves to the row above");

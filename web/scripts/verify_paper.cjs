@@ -165,6 +165,10 @@ async function runOne(browser, theme) {
       const box = page.locator(`[data-host=cj] .paper-tests input[value="${id}"]`);
       if ((await box.isChecked()) !== on) await box.click();
     };
+    // Only this check's two tests ticked: a project may hold others, ticked for its own paper (the sample's).
+    for (const id of await page.locator("[data-host=cj] .paper-tests input").evaluateAll((xs) => xs.map((x) => x.value))) {
+      if (id !== A && id !== B) await tick(id, false);
+    }
     await tick(A, true);
     await tick(B, true);
 

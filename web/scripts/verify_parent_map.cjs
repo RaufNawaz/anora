@@ -1,5 +1,5 @@
 // Browser check of mapping a parent value in the match review (decision 18, ParentMap.tsx), against a
-// running Anora server serving a THROWAWAY COPY of the fixture's project (VERIFY_FIXTURE, fixture.cjs; Testland in
+// running Anora server serving a THROWAWAY COPY of the fixture's project (VERIFY_FIXTURE, fixture.cjs; the sample in
 // CI: tools/ci/browser_checks.sh). It adds the fixture's parents dataset itself (Testland's parent_survey.csv:
 // provinces spelt "Moor", "Marsh", "Fell", "North"; "Fallowfeld" misspelt; "Nowhere Hills" in no province), nothing
 // decided, and writes matches/ and a layer into the copy.

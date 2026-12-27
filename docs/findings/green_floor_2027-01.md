@@ -105,6 +105,37 @@ passed 3 runs of 3, every one of its 13 scripts "all passed" each time (`verify.
 `verify_conjecture.cjs` "all passed (4 skipped)", R absent): 26 min 23 s for the three, about 9 min a run, of which
 `verify.cjs` takes 3.5 min. Not yet run on GitHub.
 
+## The CI project becomes `anora demo`'s sample (F5's sample fixture, 27 December 2026)
+
+`ci.yml`'s and `nightly.yml`'s browser jobs now run `uv run --locked anora demo /tmp/ci/sample` and every check with
+`VERIFY_FIXTURE=web/scripts/fixtures/sample.json`. The fixture's files (`web/scripts/fixtures/sample/`) are
+Testland's, row for row and value for value, under the sample's names (`fixtures/make_sample.py`;
+`tests/unit/test_sample_fixture.py` holds them to it and to the sample). The sample is not bare: it holds three
+datasets of its own (one, `district_survey`, with two keys to decide), a sealed plan, six tests (`sample-5`
+hidden) and a paper. Five scripts assumed a project with none of these and were made neutral, each with the same
+number of `ok(` lines as before (counted with `grep -c "ok("` at c1d18d7 and after):
+
+| Script | What the sample showed | Change |
+|---|---|---|
+| `verify_conjecture.cjs` (28) | "hidden, still counted" was there before Hide (`sample-5`) | waits for the server's hidden count to rise by one and fall back; Show is pressed on the hidden test's own row |
+| `verify_extras.cjs` (24) | the uncounted "Exploratory: logged after the plan was sealed" line among Read with care's flags | the server's flags are compared without that line (`verify_care.cjs` checks it) |
+| `verify_maps.cjs` (32) | the page opens at provinces, whose columns compare two then offers; the composite takes in the sample's welfare; the figure's compare two took other columns | opens at the fixture's level; unticks every composite part but test_a and test_b; picks both for the figure |
+| `verify_paper.cjs` (22) | the sample's tests are ticked for its own paper | unticks every test but its two |
+| `verify_remove.cjs` (17) | the rail's dot stays after the discard for `district_survey` | the dot must stay while a dataset of the project's own has keys to decide, else clear |
+
+Four scripts truly need a project with no plan, and keep Testland (`tools/ci/make_ci_project.py`, given to
+`browser_checks.sh` as `NO_PLAN_BASE`, with `fixtures/testland.json`): `verify_plan.cjs`, `verify_explore.cjs` and
+`verify_care.cjs` draft and seal a plan, and `verify_workbench.cjs` writes one for its blinding step; on the sample
+each stops at "this project already has a plan" (or PUT /api/plan's 409), and a sealed plan cannot be undone or
+removed from a copy without breaking its log. Run here (Chromium 1243, SwiftShader): every script "all passed" on
+the sample, those four on Testland, and the five changed scripts on Testland as well. One full run here (17 min 16 s) was red
+on `verify_plate.cjs` alone: GET /api/jobs/... answered 500 when `prereg.state` read a line of
+`analyses/log.jsonl` part-written (`JSONDecodeError` in `log._raw`), a race between the job's read and a write
+that does not depend on the project; run again on its own, it passed twice. It is an issue for the log's reader, not
+a reason to keep Testland. A second full run (16 min 17 s, with other work loading the machine) was red on
+`verify_data.cjs` alone: ArrowUp in the match review read the focus at once and found the row below; run again on its
+own it passed twice, and the step now waits up to 5 s for the focus to move (same `ok(` count, 49), passing after.
+
 ## Not measured
 
 The hosted runner's time per job and the monthly minutes: no run on GitHub yet. The daily run on `main` (`cron:
