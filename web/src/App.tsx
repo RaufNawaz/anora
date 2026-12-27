@@ -942,6 +942,12 @@ export default function App() {
     openTab(start.view);
   }
 
+  /** Browse every variable at the level on the map (the key "b", the palette): Data's Datasets tab opened on it. */
+  function openBrowse() {
+    openTab("datasets");
+    setDataStart({ step: "datasets", n: Date.now(), browse: typeof level === "number" ? level : null });
+  }
+
   /** What an address or the palette names (`view=`): a conjectures view through openCj, else a tab. Unknown: nothing. */
   function openView(view: string) {
     if (sectionOfTab(view)?.host === "cj") openCj({ view: view as View });
@@ -1075,7 +1081,7 @@ export default function App() {
   }
 
   // Keys for the whole page: Esc closes the sheet that has focus (else the one opened last);
-  // "/" goes to the find box. The find box handles its own Esc (it clears the box).
+  // "/" goes to the find box; "b" opens Browse. The find box handles its own Esc (it clears the box).
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e) => {
     if (e.defaultPrevented) return;
@@ -1094,6 +1100,12 @@ export default function App() {
         findInput.current.focus();
         findInput.current.select();
       }
+      return;
+    }
+    // "b" opens Browse, the map's text alternative, from the map and the page around it (not in a field or a sheet).
+    if ((e.key === "b" || e.key === "B") && !e.ctrlKey && !e.metaKey && !e.altKey && !t?.closest("input, textarea, select, [contenteditable='true'], #section-panel")) {
+      e.preventDefault();
+      openBrowse();
       return;
     }
     if (e.key !== "Escape") return;
@@ -1556,7 +1568,8 @@ export default function App() {
   const sections: RailSection[] = shown.map((x) => ({ ...x, mark: marks[x.id], panel: panels[x.host ?? x.id] }));
   // The palette's actions that belong to a section, listed under its name after its tabs.
   const paletteMore: Record<string, PaletteItem[]> = !paletteOpen ? {} : {
-    data: [{ id: "do:lines", group: "Data", label: "Add lines", hint: "roads, rivers, rail: density, distance, buffers", icon: <Route size={15} />, run: () => openView("add") }],
+    data: [{ id: "do:lines", group: "Data", label: "Add lines", hint: "roads, rivers, rail: density, distance, buffers", icon: <Route size={15} />, run: () => openView("add") },
+      { id: "do:browse", group: "Data", label: "Browse the values as a table", hint: "key B: every variable at the level on the map, as text", icon: <TableProperties size={15} />, run: openBrowse }],
     test: [
       { id: "do:every", group: "Test", label: "Run the test at every unit", hint: "the test shown, or the latest", icon: <Grid3x3 size={15} />, run: () => openCj({ view: "result", action: "every" }) },
       residual

@@ -16,7 +16,8 @@
 // printed; opens the formula box, types a formula, sees it typeset, its preview's histogram and the line of code,
 // inserts the line, saves and runs, and keeps the new variable with a label (the server lists it); makes a note and sees
 // its Markdown and its $...$ typeset in the preview. Browse: every variable at the fixture's level, sorted by test_value
-// (ascending, and the values in order), filtered by a unit's name (one row). Settings: a text size applies at once; the
+// (ascending, and the values in order), filtered by a unit's name (one row); "b" from the map opens it at the map's
+// level, "b" in the find box is a letter, and Go to anything lists it with its key. Settings: a text size applies at once; the
 // tokens and the CSS box are behind "Advanced: your CSS" (aria-expanded), shut until opened; a CSS rule applies at once; with ?safe neither does and the safe-mode notice shows; without it both apply again. AI: connects to the stub
 // (no key), reads the notice, sends a message; the stub's call of the variables tool is asked for and allowed once; the
 // stub's reply names the characters sent back; disconnects. Then a blinded plan is saved through the API and Browse
@@ -232,6 +233,35 @@ async function browse(page, act, ctx, blinded) {
   await shot(page, "browse");
 }
 
+/** Browse one key away (PLAN_1_0, Accessibility): "b" from the map opens Browse at the map's level; typed in the find
+ * box it is a letter; Go to anything lists it with its key. */
+async function browseKey(browser, ctx) {
+  const { context, page, errors } = await newContext(browser, { width: 1400, height: 900 }, "light");
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector(".rail-item[data-section=data]", { timeout: 60000 });
+  await page.locator(`.level-btn:has-text("${FX.unit_label}")`).first().click();
+  await page.keyboard.press("/");
+  await page.keyboard.type("b");
+  const typed = { value: await page.locator(".find input").inputValue(), open: await page.locator("[data-host=data] .browse-table").count() };
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("b");
+  await page.waitForSelector("[data-host=data] .browse-table tbody tr", { timeout: 30000 }).catch(() => {});
+  const got = { rows: await page.locator("[data-host=data] .browse-table tbody tr").count(), unit: await page.locator("[data-host=data] .browse-picks select").inputValue().catch(() => "") };
+  if (typed.value !== "b" || typed.open) fail(ctx, `"b" typed in the find box: ${JSON.stringify(typed)}`);
+  else if (!got.rows || got.unit !== FX.unit) fail(ctx, `"b" from the map: ${JSON.stringify(got)}, want Browse at ${FX.unit}`);
+  else ok(`"b" from the map opens Browse at the map's level (${got.rows} rows of ${got.unit}); in the find box it is a letter`);
+  await page.keyboard.press("Control+k");
+  await page.waitForSelector("dialog.palette[open]");
+  await page.keyboard.type("Browse the values");
+  const item = await page.locator("dialog.palette .palette-item").first().innerText().catch(() => "");
+  if (!/Browse the values as a table/.test(item) || !/key B/.test(item)) fail(ctx, `Go to anything's Browse: ${JSON.stringify(item)}`);
+  else ok(`Go to anything lists it: ${item.replace(/\s+/g, " ")}`);
+  await page.keyboard.press("Escape");
+  if (errors.length) fail(ctx, `console errors with the Browse key: ${errors.join(" | ")}`);
+  await context.close();
+}
+
 async function settings(browser, ctx) {
   const { context, page, errors, act } = await newContext(browser, { width: 1400, height: 900 }, "light");
   const RULE = ".rail { outline: 3px solid rgb(1, 2, 3); }";
@@ -322,6 +352,7 @@ async function desktop(browser) {
   await ai(page, act, ctx);
   if (errors.length) fail(ctx, `console errors: ${errors.join(" | ")}`);
   await context.close();
+  await browseKey(browser, ctx);
   await settings(browser, ctx);
 
   // A blinded plan: Browse withholds the planned outcome.

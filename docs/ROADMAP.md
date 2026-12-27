@@ -198,6 +198,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
   through `withoutUserCss` and `userColours` in `web/src/settingsStore.ts` (the figure's colours, MapView's PNG copy).
   `web/scripts/verify_exports.cjs` (in `tools/ci/browser_checks.sh`) makes every export kind and fails on `--accent`,
   `var(--` or the colour a person's CSS gave the tokens.
+  Browse one key away: "b" in `App.tsx`'s page keys (`onKey`) and the palette's `do:browse`, opening `DataStart.browse`.
 - The sample (`anora demo FOLDER`): `src/anora/sample/country.py` draws the made-up country (4 provinces, 48
   districts, seed `SEED`) and its three datasets into the project's `made_up/`; `src/anora/sample/__init__.py` builds the
   project from them through the local provider and imports the datasets under `anora.author.fixed("sample")`; the
