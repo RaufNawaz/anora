@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "None: Anora's page, served by the sidecar on 127.0.0.1, is given no access to the shell's commands",
+  "description": "None: Anora's page, served by the sidecar on 127.0.0.1, is given no access to the shell's commands; the save dialog (tauri-plugin-dialog) and the system browser (tauri-plugin-opener) are called from the shell's Rust only (main.rs), never from the page",
   "windows": [],
   "permissions": []
 }

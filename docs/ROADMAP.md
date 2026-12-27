@@ -229,6 +229,15 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `sidecar/anora_sidecar.py` with python-build-standalone; `scripts/build.sh` for the bundles); what it measured and
   what failed is `docs/findings/door_b_spike.md`. The Linux half and the build tooling, not the task done: its check
   (the `.exe` on the Windows laptop, non-admin) and the `.dmg` are Rauf's.
+- Door B made usable (PLAN_1_0 0.5, DOORB-05): the webview's rules in `desktop/src-tauri/src/rules.rs` (what it may
+  show, what the system opens: `http`, `https` and `mailto`, the last a Call awaiting Rauf; where a download waits),
+  the manual's way back to the app in `manual/theme/main.html`, wired in `main.rs` (save dialogs, new windows, single instance);
+  `desktop/scripts/drive.py` checks them; the findings in `docs/findings/door_b_spike.md` (its 0.5 section). Remove
+  Anora's settings: `src/anora/userstate.py` (what Anora wrote in its settings folder, and the AI key), `POST
+  /api/settings/remove` in `server/user_routes.py`, the button in Settings' About (`web/src/Settings.tsx`), the Windows
+  uninstaller's box (`desktop/src-tauri/windows/hooks.nsh`, `English.nsh`; the sidecar's `--remove-settings`).
+  The installers' build by hand: `.github/workflows/desktop.yml` (Linux, Windows, macOS arm64 and x64, unsigned);
+  what the sidecar leaves out to fit 300 MB is in `desktop/scripts/build_sidecar.sh`.
 - Parent mapping (decision 18): `src/anora/ingest/recipe.py` (`parent_proposals`, `map_parent`, `unmap_parent`;
   each mapping one verdict with `by` and its rows in `matches/<key>.parents.json`, replayed by `_import`), the
   `mapped` argument of `match.py`'s `match_one`, the `/api/datasets/{key}/parents` routes in

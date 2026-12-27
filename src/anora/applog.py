@@ -49,9 +49,30 @@ def _versions() -> str:
     return "; ".join(out)
 
 
-def start(project_dir=None) -> Path | None:
+def _started() -> logging.LogRecord:
+    return logging.LogRecord(__name__, logging.INFO, __file__, 0, "started: %s", (_versions(),), None)
+
+
+class _File(RotatingFileHandler):
+    """The log file, which makes its folder when it opens it; with `head`, the versions line goes before its first."""
+    head = False
+
+    def _open(self):
+        Path(self.baseFilename).parent.mkdir(parents=True, exist_ok=True)
+        return super()._open()
+
+    def emit(self, record):
+        if self.head:
+            self.head = False
+            super().emit(_started())
+        super().emit(record)
+
+
+def start(project_dir=None, *, lazy: bool = False) -> Path | None:
     """Write warnings and errors of this process to the log file, beginning with the versions; once per process
-    (a later call only changes the project paths are written relative to). None when the folder cannot be made."""
+    (a later call only changes the project paths are written relative to). None when the folder cannot be made.
+    lazy: no folder, file or versions line until the first warning (the running server, after Anora's settings are
+    removed, anora.userstate)."""
     if project_dir is not None:
         _state["project"] = Path(project_dir).resolve()
     h = _state["handler"]
@@ -59,8 +80,9 @@ def start(project_dir=None) -> Path | None:
         return Path(h.baseFilename)
     p = path()
     try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        h = RotatingFileHandler(p, maxBytes=MAX_BYTES, backupCount=BACKUPS, encoding="utf-8", delay=True)
+        if not lazy:
+            p.parent.mkdir(parents=True, exist_ok=True)
+        h = _File(p, maxBytes=MAX_BYTES, backupCount=BACKUPS, encoding="utf-8", delay=True)
     except OSError:
         return None                       # a log file is a help, never a reason not to start
     h.setLevel(logging.WARNING)
@@ -70,7 +92,10 @@ def start(project_dir=None) -> Path | None:
     if root.level > logging.WARNING:
         root.setLevel(logging.WARNING)
     _state["handler"] = h
-    h.emit(logging.LogRecord(__name__, logging.INFO, __file__, 0, "started: %s", (_versions(),), None))
+    if lazy:
+        h.head = True
+    else:
+        h.emit(_started())
     return p
 
 

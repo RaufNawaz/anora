@@ -155,7 +155,8 @@ for s in $SCRIPTS; do
     verify_remove.cjs) args+=("$copy") ;;
     verify_settings_file.cjs)
       args=("$URL" "$dir/settings" "$copy" "$dir/shots")
-      export VERIFY_ANORA="$ANORA" VERIFY_AUX_PORT="$AUX_PORT" ;;
+      # its last step removes Anora's settings, the AI key too: keyring's "no backend" keeps the machine's own keychain
+      export VERIFY_ANORA="$ANORA" VERIFY_AUX_PORT="$AUX_PORT" PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring ;;
     verify_initials.cjs)
       mkdir -p "$dir/settings"
       rm -rf "$copy"
@@ -197,7 +198,7 @@ for s in $SCRIPTS; do
     fi
   fi
   stop
-  unset VERIFY_FAKE_AI VERIFY_FAKE_R VERIFY_ANORA VERIFY_AUX_PORT VERIFY_SESSION
+  unset VERIFY_FAKE_AI VERIFY_FAKE_R VERIFY_ANORA VERIFY_AUX_PORT VERIFY_SESSION PYTHON_KEYRING_BACKEND
   [ "$s" = verify_conjecture.cjs ] && unset VERIFY_INITIALS
   echo "::endgroup::"
   [ $ok = 1 ] || failed="$failed $s"

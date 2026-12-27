@@ -10,6 +10,9 @@
     PUT /api/settings   the fields to change, merged into settings.json (written whole; unknown fields dropped); the
                         same answer as GET. 422, in one sentence, for a value a known field cannot take. A change of
                         settings writes the settings folder, never the project, so a read-only project takes it
+    POST /api/settings/remove   Remove Anora's settings (anora.userstate: the settings folder's files Anora wrote and
+                        the AI key in the keychain): {"removed": [names], "key": bool, "folder": path}. 409 when the
+                        settings folder is inside the served project (nothing removed)
 
 The app asks once, before the first test is logged, when "asked" is false (web/src/Conjecture.tsx); Settings
 changes them. New ids take the initials ("rn-4"); logged ids never change (Rauf's decision 4).
@@ -21,7 +24,7 @@ from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, HTTPException
 
-from anora import userconf
+from anora import userconf, userstate
 from anora.analysis.log import LOG, _raw
 from anora.analysis.review import code_langs
 from anora.author import author
@@ -53,10 +56,10 @@ def add_user_routes(app: FastAPI, path: Path) -> None:
             raise HTTPException(422, detail=str(e)) from None
         return state()
 
-    add_settings_routes(app)
+    add_settings_routes(app, path)
 
 
-def add_settings_routes(app: FastAPI) -> None:
+def add_settings_routes(app: FastAPI, project: Path | None = None) -> None:
     """GET and PUT /api/settings (above): a project's app (add_user_routes) and the launcher's (anora.server.launcher)
     read and write the same file, so a page on any port shows the same settings."""
 
@@ -73,3 +76,11 @@ def add_settings_routes(app: FastAPI) -> None:
             return {"settings": userconf.set_page_settings(body), "stored": True}
         except ValueError as e:
             raise HTTPException(422, detail=str(e)) from None
+
+    @app.post("/api/settings/remove")
+    def remove_settings():
+        """Remove Anora's settings and the AI key; never a file Anora did not write, never in the project."""
+        try:
+            return userstate.remove(project)
+        except ValueError as e:
+            raise HTTPException(409, detail=str(e)) from None

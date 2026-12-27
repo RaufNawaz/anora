@@ -347,6 +347,7 @@ export const api = {
   // The person's initials for new test ids (src/anora/server/user_routes.py): asked once, set in Settings.
   user: () => get<User>(apiUrl("/api/user")),
   setUser: (initials: string) => send<User>("PUT", apiUrl("/api/user"), { initials }),
+  removeSettings: () => send<{ removed: string[]; key: boolean; folder: string }>("POST", apiUrl("/api/settings/remove")),
   report: (page: Record<string, string | boolean>) => send<{ text: string }>("POST", apiUrl("/api/report"), page),
   backup: () => get<Backup>(apiUrl("/api/backup")),
   runCode: (id: TestId, lang: Lang) => send<{ job: string }>("POST", apiUrl(`/api/analyses/${id}/run/${lang}`)),

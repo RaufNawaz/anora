@@ -3,7 +3,7 @@
 // POST /api/report) from what it knows and the renderer and settings this page sends (nothing else of the page: never
 // the AI key or the person's CSS); the whole text is shown here, read-only, before Save downloads it or Copy puts it on
 // the clipboard. Anora sends it nowhere: the person attaches it to an issue.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "./api";
 import { safe, shown, type Theme } from "./settingsStore";
 import "./report.css";
@@ -25,7 +25,7 @@ function webglRenderer(): string {
 }
 
 /** <AboutGroup>: the group as Settings shows it; theme is the theme the page shows. */
-export function AboutGroup(props: { theme: Theme; announce: (text: string) => void }) {
+export function AboutGroup(props: { theme: Theme; announce: (text: string) => void; children?: ReactNode }) {
   const [text, setText] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -93,6 +93,7 @@ export function AboutGroup(props: { theme: Theme; announce: (text: string) => vo
           <p className="note">Save writes {FILE} where your browser keeps downloads; attach it to an issue yourself.</p>
         </>
       )}
+      {props.children}
     </section>
   );
 }

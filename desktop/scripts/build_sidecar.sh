@@ -24,6 +24,8 @@ command -v uv >/dev/null || { echo "uv is needed (https://docs.astral.sh/uv/)" >
 [ -f "$root/manual/site/index.html" ] || {
   echo "the manual is not built: uv run --only-group docs mkdocs build --strict -f manual/mkdocs.yml" >&2; exit 1; }
 
+# the interpreter without its debug symbols (install_only_stripped; PBS_FLAVOR=install_only for the full one)
+export PBS_FLAVOR=${PBS_FLAVOR:-install_only_stripped}
 "$here/scripts/fetch_python.sh" "$target"
 stage="$here/build/sidecar"
 rm -rf "$stage" && mkdir -p "$stage"
@@ -60,10 +62,53 @@ pip=(uv pip install -q --target "$site" --python-platform "$target" --python-ver
 rm -rf "$site/bin"                  # console scripts written for --target: the shell runs anora_sidecar.py instead
 cp "$here/sidecar/anora_sidecar.py" "$stage/anora_sidecar.py"
 
-# compile ahead with an interpreter of the same version (a .pyc depends on the version, not the platform)
-py="$here/build/$(uname -m | sed 's/arm64/aarch64/')-$(uname -s | sed 's/Linux/unknown-linux-gnu/;s/Darwin/apple-darwin/')/python/bin/python3"
-[ -x "$py" ] || { "$here/scripts/fetch_python.sh" >/dev/null; }
+# What the app never runs is left out, so the Linux .deb fits the plan's 300 MB (PLAN_1_0 0.5 DOORB-05; what each part
+# saved is in docs/findings/door_b_spike.md, "Sizes"); SIDECAR_KEEP_ALL=1 keeps everything. drive.py on the built app
+# (the start screen, the sample, a test logged and its code downloaded) and the import check below cover what stays.
 case "$target" in *windows*) lib="$stage/python/Lib" ;; *) lib="$stage/python/lib/python3.12" ;; esac
+if [ -z "${SIDECAR_KEEP_ALL:-}" ]; then
+  # the interpreter's Tk (and Tcl), IDLE, turtle, 2to3, pydoc's topics, its test suite, ensurepip and pip (the app
+  # installs nothing), and its C headers and manual pages
+  rm -rf "$lib"/{idlelib,tkinter,turtledemo,turtle.py,ensurepip,lib2to3,pydoc_data,test} "$lib"/lib-dynload/_tkinter.* \
+    "$stage"/python/{include,share,tcl} "$stage"/python/lib/{tcl,tk,itcl,thread}[0-9]* "$stage"/python/lib/lib{tcl,tk}* \
+    "$stage"/python/DLLs/{_tkinter.*,tcl*.dll,tk*.dll} "$site"/pip "$site"/pip-*.dist-info
+  # every package's own tests
+  find "$site" -depth -type d \( -name tests -o -name test \) -exec rm -rf {} +
+  # pyarrow's Flight RPC and its S3, GCS, Azure and HDFS filesystems, which Anora never uses (local Parquet only;
+  # pyarrow.fs imports each only if it can), its C++ tests' module, and, on Linux, the two extra copies of each of its
+  # Python libraries under names nothing loads (its modules load libarrow_python*.so.<version>)
+  rm -f "$site"/pyarrow/{_flight,_s3fs,_gcsfs,_azurefs,_hdfs,_pyarrow_cpp_tests}.* \
+    "$site"/pyarrow/{lib,}arrow_{flight,s3,gcs,azure,python_flight}[.-]*
+  case "$target" in *linux*) rm -f "$site"/pyarrow/libarrow_python*.so "$site"/pyarrow/libarrow_python*.so.*.*.* ;; esac
+  # C and C++ headers, Cython sources and type stubs: for building against a package, never for running it
+  find "$site" -depth -type d -name include -exec rm -rf {} +
+  find "$site" -type f \( -name '*.pxd' -o -name '*.pyx' -o -name '*.pyi' -o -name '*.h' -o -name '*.hpp' \) -delete
+fi
+
+# compile ahead with an interpreter of the same version (a .pyc depends on the version, not the platform): this
+# machine's, as fetch_python.sh unpacks it
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) py="$here/build/x86_64-pc-windows-msvc/python/python.exe" ;;
+  *) py="$here/build/$(uname -m | sed 's/arm64/aarch64/')-$(uname -s | sed 's/Linux/unknown-linux-gnu/;s/Darwin/apple-darwin/')/python/bin/python3" ;;
+esac
+[ -x "$py" ] || { "$here/scripts/fetch_python.sh" >/dev/null; }
 "$py" -I -m compileall -q -j 0 --invalidation-mode unchecked-hash "$lib" >/dev/null || true   # a few test files
                                                                      # in the standard library do not compile; fine
+# the import check: built for this machine, the staged interpreter imports every module of Anora's and the packages it
+# loads only when asked (pyarrow's Parquet, dataset and filesystem modules, rasterio, pyogrio)
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) staged="$stage/python/python.exe" ;; *) staged="$stage/python/bin/python3" ;; esac
+if [ "$("$py" -I -c 'import sysconfig; print(sysconfig.get_platform())')" = \
+     "$("$staged" -I -c 'import sysconfig; print(sysconfig.get_platform())' 2>/dev/null || true)" ]; then
+  "$staged" -I -X utf8 -c '
+import importlib, pkgutil, anora
+bad = []
+for m in [i.name for i in pkgutil.walk_packages(anora.__path__, "anora.")] + ["pyarrow.parquet", "pyarrow.dataset",
+          "pyarrow.fs", "pyarrow.csv", "rasterio", "pyogrio", "geopandas", "scipy.stats", "statsmodels.api"]:
+    try:
+        importlib.import_module(m)
+    except Exception as e:
+        bad.append(f"{m}: {type(e).__name__}: {e}")
+print("import check:", "every module imports" if not bad else "FAILED\n" + "\n".join(bad))
+raise SystemExit(1 if bad else 0)'
+fi
 echo "sidecar for $target staged in $stage: $(du -sh "$stage" | cut -f1); $(basename "$wheel")"

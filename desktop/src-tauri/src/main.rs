@@ -13,20 +13,34 @@
 //! shell's page says so with the end of its error output, and that message stays: the slow-start notice is shown only
 //! while the sidecar is still starting (`Phase`). A line of its output that is not UTF-8 is decoded lossily, never taken
 //! as the end, so the pipes are drained for as long as the sidecar runs.
+//!
+//! What the webview may do (PLAN_1_0 0.5, door B; the rules and their tests in `rules.rs`): it shows only the start
+//! page and the sidecar's origin; an outside link opens in the system's browser (`tauri-plugin-opener`, called from
+//! here, never from the page); `target="_blank"` and `window.open` of Anora's own pages open in the same window. A
+//! download waits in the app's cache folder until the person picks its place in a save dialog
+//! (`tauri-plugin-dialog`, called from here), so nothing lands unasked in the working folder; cancelled, it is
+//! removed. Anora's page is given none of the shell's commands (capabilities/default.json grants nothing). A second
+//! launch focuses the first window (`tauri-plugin-single-instance`) instead of starting a second sidecar.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod rules;
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use std::sync::OnceLock;
 
-use tauri::webview::PageLoadEvent;
-use tauri::{Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use rules::Go;
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tauri_plugin_opener::OpenerExt;
 
 const STOP_SECONDS: u64 = 8;
 const READY_SECONDS: u64 = 120;
@@ -84,6 +98,108 @@ fn each_line(r: impl Read, mut each: impl FnMut(String)) {
 
 /// When the shell started, for the one timing line it writes (the start screen's page loaded, in ms).
 static STARTED: OnceLock<Instant> = OnceLock::new();
+
+/// The sidecar's port, once its one-time link is read: the origin the webview may show.
+static PORT: OnceLock<u16> = OnceLock::new();
+
+fn port() -> Option<u16> {
+    PORT.get().copied()
+}
+
+/// Downloads waiting for the person to pick their place (rules::waiting_place).
+struct Waiting {
+    dir: PathBuf,
+    next: AtomicU64,
+    by_url: Mutex<rules::Pending>,
+    last_folder: Mutex<Option<PathBuf>>,
+}
+
+/// Hand an address to the system (the browser, or the mail program for `mailto:`); its scheme and host are written
+/// to the shell's output, never its path.
+fn open_outside(app: &AppHandle, url: &Url) {
+    eprintln!("anora-desktop: opened outside the app: {}:{}", url.scheme(), url.host_str().unwrap_or(""));
+    if let Err(e) = app.opener().open_url(url.as_str(), None::<&str>) {
+        eprintln!("anora-desktop: the system could not open it: {e}");
+    }
+}
+
+/// A new window was asked for (target="_blank", window.open): Anora's own pages open in this window, outside
+/// addresses in the system's browser, anything else nowhere (rules::new_window).
+fn new_window(app: &AppHandle, url: Url) {
+    match rules::new_window(&url, port()) {
+        Go::Show => {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.navigate(url);
+                }
+            });
+        }
+        Go::Outside => open_outside(app, &url),
+        Go::Refuse => eprintln!("anora-desktop: refused a new window for a {}: address", url.scheme()),
+    }
+}
+
+/// The webview is about to download `url` to `proposed` (its suggestion): it goes to its waiting place instead.
+fn download_requested(w: &Waiting, url: &Url, proposed: &mut PathBuf) -> bool {
+    let place = rules::waiting_place(&w.dir, w.next.fetch_add(1, Ordering::Relaxed), proposed);
+    if let Some(folder) = place.parent() {
+        if let Err(e) = std::fs::create_dir_all(folder) {
+            eprintln!("anora-desktop: no folder for a download ({e}); not downloaded");
+            return false;
+        }
+    }
+    eprintln!("anora-desktop: download requested: {}", rules::suggested_name(&place));
+    w.by_url.lock().unwrap().add(url.as_str(), place.clone());
+    *proposed = place;
+    true
+}
+
+/// A download finished (or failed): ask where it goes, in a save dialog proposing its own name.
+fn download_finished(app: &AppHandle, w: &Arc<Waiting>, url: &Url, path: Option<PathBuf>, success: bool) {
+    let Some(waiting) = w.by_url.lock().unwrap().finish(url.as_str(), path) else { return };
+    let name = rules::suggested_name(&waiting);
+    if !success || !waiting.is_file() {
+        rules::drop_waiting(&waiting);
+        app.dialog()
+            .message(format!("{name} could not be downloaded. Try again; if it fails again, the server's log says why."))
+            .title("Anora")
+            .kind(MessageDialogKind::Error)
+            .show(|_| {});
+        return;
+    }
+    let mut dialog = app.dialog().file().set_title(format!("Save {name}")).set_file_name(&name);
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let folder = w.last_folder.lock().unwrap().clone().or_else(|| app.path().download_dir().ok());
+    if let Some(folder) = folder {
+        dialog = dialog.set_directory(folder);
+    }
+    let (app, w) = (app.clone(), w.clone());
+    dialog.save_file(move |chosen| {
+        let Some(chosen) = chosen.and_then(|c| c.into_path().ok()) else {
+            eprintln!("anora-desktop: download not saved: {name} (the dialog was cancelled)");
+            rules::drop_waiting(&waiting);
+            return;
+        };
+        match rules::deliver(&waiting, &chosen) {
+            Ok(()) => {
+                eprintln!("anora-desktop: download saved: {name}");
+                *w.last_folder.lock().unwrap() = chosen.parent().map(PathBuf::from);
+            }
+            Err(e) => {
+                rules::drop_waiting(&waiting);
+                app.dialog()
+                    .message(format!("Anora could not save {name} at {}: {e}. Download it again and pick another place.",
+                                     chosen.display()))
+                    .title("Anora")
+                    .kind(MessageDialogKind::Error)
+                    .show(|_| {});
+            }
+        }
+    });
+}
 
 /// The interpreter and the entry inside the bundled resource folder.
 fn sidecar_paths(resources: PathBuf) -> (PathBuf, PathBuf) {
@@ -181,6 +297,7 @@ fn start_sidecar(app: &tauri::App, window: WebviewWindow) -> Result<Child, Strin
             if *p == Phase::Starting {
                 if let Some(url) = one_time_link(&line) {
                     *p = Phase::Ready;
+                    let _ = PORT.set(url.port().unwrap_or(80)); // before navigating: the rule lets only it through
                     eprintln!("anora-desktop: start screen ready after {} ms", started.elapsed().as_millis());
                     let _ = w.navigate(url);
                     return;
@@ -223,10 +340,57 @@ fn stop_sidecar(app: &tauri::AppHandle) {
 fn main() {
     STARTED.get_or_init(Instant::now);
     let app = tauri::Builder::default()
+        // first, so a second launch stops before it starts a sidecar; it focuses the first launch's window
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            eprintln!("anora-desktop: a second launch; this window is brought forward");
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        // without its script for the page, which would catch every target="_blank" click and ask the shell over IPC,
+        // which Anora's page may not use: such a link is decided by on_new_window instead
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .setup(|app| {
+            let dir = app.path().app_cache_dir()?.join("downloads");
+            let _ = std::fs::remove_dir_all(&dir); // what a crash left waiting
+            let waiting = Arc::new(Waiting {
+                dir,
+                next: AtomicU64::new(1),
+                by_url: Mutex::new(rules::Pending::default()),
+                last_folder: Mutex::new(None),
+            });
+            let (nav, new, down) = (app.handle().clone(), app.handle().clone(), app.handle().clone());
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Anora")
                 .inner_size(1280.0, 860.0)
+                .on_navigation(move |url| match rules::navigation(url, port()) {
+                    Go::Show => true,
+                    Go::Outside => {
+                        open_outside(&nav, url);
+                        false
+                    }
+                    Go::Refuse => {
+                        eprintln!("anora-desktop: refused to show a {}: address", url.scheme());
+                        false
+                    }
+                })
+                .on_new_window(move |url, _| {
+                    new_window(&new, url);
+                    NewWindowResponse::Deny
+                })
+                .on_download(move |_, event| match event {
+                    DownloadEvent::Requested { url, destination } => download_requested(&waiting, &url, destination),
+                    DownloadEvent::Finished { url, path, success } => {
+                        let (app, w) = (down.clone(), waiting.clone());
+                        // after this callback returns: the dialog is shown from the main loop, never inside it
+                        std::thread::spawn(move || download_finished(&app, &w, &url, path, success));
+                        true
+                    }
+                    _ => true,
+                })
                 .on_page_load(|_, payload| {
                     let first = payload.url().host_str() == Some("127.0.0.1") && payload.url().path() == "/";
                     if first && payload.event() == PageLoadEvent::Finished {
@@ -288,6 +452,18 @@ mod tests {
         assert_eq!(on_slow(phase), None);
 
         assert_eq!(on_slow(Phase::Starting).map(|m| m.0), Some("Anora is slow to start"));
+    }
+
+    #[test]
+    fn the_start_page_has_a_strict_content_security_policy() {
+        // the shell's own page (desktop/src/index.html) needs its inline styles and nothing else; Anora's page brings
+        // its own policy from the server
+        let conf: tauri::utils::config::Config = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let csp = conf.app.security.csp.expect("a csp").to_string();
+        for want in ["default-src 'none'", "script-src 'self'", "base-uri 'none'", "form-action 'none'"] {
+            assert!(csp.contains(want), "{want} missing from {csp}");
+        }
+        assert!(!csp.contains("unsafe-eval") && !csp.contains("script-src 'self' 'unsafe-inline'"), "{csp}");
     }
 
     #[test]

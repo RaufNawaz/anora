@@ -3,6 +3,7 @@
 // second port itself, on the same settings folder, and opens the same project there (under /p/<id>/). Not part of the
 // build.
 //
+//   export PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring   # so the servers never reach your own keychain
 //   ANORA_SETTINGS_DIR=$(mktemp -d) anora open --project COPY --port 8850 --no-browser &
 //   VERIFY_LINK=<the one-time link it printed> VERIFY_ANORA=anora VERIFY_AUX_PORT=8790 \
 //     node web/scripts/verify_settings_file.cjs http://127.0.0.1:8850/ <settings folder> COPY <screenshot folder>
@@ -23,7 +24,11 @@
 // project beside itself as a second one, draws a column on the first port and sees the same project under the launcher
 // (another port) draw it, a column drawn in the second project there kept apart from the first's, and the browser's
 // old anora.layer moved once into a project that has its column (the key then removed), left alone by one that has
-// not. No page error.
+// not. Last, Remove Anora's settings in About (PLAN_1_0 0.5): asked first, "Keep them" removes nothing; "Remove them"
+// empties the settings folder of Anora's files (a file it did not write stays) and this browser's copy, and the page
+// shows the app's own settings, also after a reload. The removal takes the AI key from the server's keychain, so this
+// step runs only with PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring exported for the servers and this script
+// (tools/ci/browser_checks.sh exports it), and fails otherwise. No page error.
 const fs = require("node:fs");
 const token = require("./token.cjs");
 const path = require("node:path");
@@ -347,6 +352,50 @@ async function pick(page, k, v) {
     }
     await pv.screenshot({ path: path.join(shots, "launcher-column.png") });
     await v.close();
+
+    // Remove Anora's settings (PLAN_1_0 0.5, State and uninstall): About's button asks first; kept, nothing goes; then
+    // settings.json and the other files Anora wrote leave the settings folder and this browser's copy goes, the page
+    // shows the app's own settings, and a file Anora did not write stays, as does the project.
+    if (process.env.PYTHON_KEYRING_BACKEND !== "keyring.backends.fail.Keyring") {
+      fail("Remove Anora's settings not checked: it would take the AI key from this machine's own keychain; export "
+           + "PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring for the server and this script (the header)");
+    } else {
+      const mine = path.join(settingsDir, "notes.txt");
+      fs.writeFileSync(mine, "mine");
+      const projectBefore = fs.readdirSync(project).sort().join(",");
+      await pa.goto(url, { waitUntil: "domcontentloaded" });
+      await pa.waitForSelector(".level-btn");
+      await pick(pa, "theme", "dark");
+      await until("the theme picked before the removal is not in settings.json", () => file()?.theme === "dark");
+      const remove = pa.getByRole("button", { name: "Remove Anora's settings" });
+      await remove.scrollIntoViewIfNeeded();
+      await remove.click();
+      await pa.locator(".settings-ask").filter({ hasText: "AI key" }).getByRole("button", { name: "Keep them" }).click();
+      await pause(500);
+      if (file()?.theme !== "dark") fail(`"Keep them" removed the settings: ${JSON.stringify(file())}`);
+      else ok("Remove Anora's settings asks first, and \"Keep them\" removes nothing");
+      await remove.click();
+      await pa.getByRole("button", { name: "Remove them" }).click();
+      if (await until("Remove them did not remove settings.json", () => !fs.existsSync(FILE))) {
+        const said = await pa.locator(".settings-sheet [role=status]").innerText().catch(() => "");
+        const copy = await pa.evaluate(() => localStorage.getItem("anora.settings"));
+        const left = fs.readdirSync(settingsDir).sort();
+        if (!/Anora's settings are removed/.test(said) || copy !== null || await theme(pa) !== "light"
+            || left.join(",") !== "notes.txt" || fs.readFileSync(mine, "utf-8") !== "mine"
+            || fs.readdirSync(project).sort().join(",") !== projectBefore) {
+          fail(`after the removal: said ${JSON.stringify(said)}, browser copy ${copy}, theme ${await theme(pa)}, left ${left}`);
+        } else {
+          ok(`Remove them: settings.json, user.json and the logs leave the settings folder (left: ${left}), this browser's copy goes, the page shows the app's theme, the project is as it was`);
+        }
+        await pa.locator(".settings-sheet [role=status]").scrollIntoViewIfNeeded().catch(() => {});
+        await pa.screenshot({ path: path.join(shots, "removed.png") });
+        await pa.reload({ waitUntil: "domcontentloaded" });
+        await pa.waitForSelector(".level-btn");
+        await pause(1500);
+        if (await theme(pa) !== "light" || fs.existsSync(FILE)) fail(`after a reload: theme ${await theme(pa)}, settings.json ${fs.existsSync(FILE)}`);
+        else ok("after a reload the page still shows the app's own settings and writes no settings.json");
+      }
+    }
   } catch (e) {
     fail(`threw: ${e && e.stack || e}`);
   } finally {

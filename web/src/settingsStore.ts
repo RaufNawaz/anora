@@ -252,6 +252,22 @@ export function setSettings(patch: Partial<Settings>) {
   changed();
 }
 
+/** Remove Anora's settings (Settings, About; POST /api/settings/remove took settings.json away): this browser's copy,
+ * the changes the file had not taken and an older Anora's keys go too, and the page shows the app's own settings. */
+export function forgetSettings() {
+  try {
+    for (const k of [KEY, UNSENT_KEY, ...oldKeys()]) window.localStorage.removeItem(k);
+  } catch {
+    /* nothing kept in this browser */
+  }
+  saved = { ...DEFAULTS };
+  unsent = {};
+  pending = null;
+  moveLater = null;
+  moved = true;
+  changed();
+}
+
 /** The file has taken this browser's settings: the copy is marked and holds them all, and the old keys go. */
 function moveDone() {
   moved = true;
