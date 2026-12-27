@@ -292,6 +292,13 @@ def _runs(p: proj.Project) -> list[Path]:
     return sorted(d.glob("*.json")) if d.is_dir() else []
 
 
+def _agrees(run: dict) -> str:
+    """A recorded run's "agrees" cell: yes or no, naming the numbers near zero that agreed by the floor only."""
+    if not run.get("ok"):
+        return "no"
+    return f"yes ({jb.runlocal.floor_note(run['floor'])})" if run.get("floor") else "yes"
+
+
 # ---- writing -----------------------------------------------------------------------------------------
 
 def _text(path: Path, text: str) -> None:
@@ -703,9 +710,9 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
     runs = [json.loads(f.read_text(encoding="utf-8")) for f in _runs(p)]
     if runs:
         L += ["Runs of the generated code recorded on the exporting machine:", "",
-              "| test | program | ran | seconds | agrees to 1e-6 |", "|---|---|---|---|---|"]
+              f"| test | program | ran | seconds | agrees ({jb.runlocal.RULE}) |", "|---|---|---|---|---|"]
         L += [f"| {r.get('id')} | {LANG_NAME.get(r.get('lang'), r.get('lang'))} | {r.get('ran', NR)} | "
-              f"{_cell(r.get('seconds')) or NR} | {'yes' if r.get('ok') else 'no'} |" for r in runs]
+              f"{_cell(r.get('seconds')) or NR} | {_agrees(r)} |" for r in runs]
     else:
         L.append(f"Run time: {NR} (no test was run in Stata, R or Python on the exporting machine).")
         missing.append("run time")
@@ -737,7 +744,7 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
           "2. R: `cd code/r`, then `Rscript run_all.R`.",
           "3. Python: `pip install pandas numpy statsmodels`, then `python code/python/run_all.py`.",
           ("4. Compare each script's printed estimates with the comment block at its end (Anora's estimates); "
-          "Anora's own comparison is to a relative 1e-6.")]
+          "Anora's own comparison is to a relative 1e-6 or, for a value near zero, an absolute 1e-12.")]
     if "results" in pl.include and pl.log:
         L.append("5. `python results/verify_log.py` recomputes the hash chain of results/log.jsonl, the log as "
                  "Anora wrote it; `--anchor HASH` checks it against a hash recorded elsewhere (a commit, a "

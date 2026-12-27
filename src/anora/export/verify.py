@@ -217,7 +217,7 @@ def run_script(script: Path, entry: dict, lang: str, exe, timeout: float) -> dic
                 n, got = rl.parse_r(rl._run([str(exe), f.name], f.parent, timeout, "R"))
         except rl.RunError as e:
             return {"error": str(e).splitlines()[0]}
-        cmp = rl.compare(entry, {"n": n, "terms": got})
+        cmp = rl.compare(entry, {"n": n, "terms": got}, floor=rl.ABS)
         return {**cmp, "seconds": round(time.perf_counter() - t0, 1)}
 
 

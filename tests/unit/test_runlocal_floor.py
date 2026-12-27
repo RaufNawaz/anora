@@ -60,7 +60,7 @@ def test_the_rule():
 @pytest.mark.parametrize("name", CASES)
 def test_runlocal_compare(name):
     e, g, ok = CASES[name]
-    res = rl.compare(e, g)
+    res = rl.compare(e, g, floor=rl.ABS)
     assert res["ok"] is ok, res["problems"]
     if name == "near-zero constant":
         assert res["floor"] == ["constant b"]
@@ -120,10 +120,40 @@ def test_verify_package_pass_line_names_the_floor(tmp_path, monkeypatch):
     assert result == "FAIL" and "absolute 1e-12" in detail
 
 
+def test_the_floor_is_opt_in():
+    """compare's default is relative REL alone, as the parity test (tests/parity/test_codegen_run.py, registered at
+    REL=1e-6) calls it: the floor is the reruns' (jobs.run_local, anora verify), passed as floor=ABS."""
+    e, g, _ = CASES["near-zero constant"]
+    res = rl.compare(e, g)
+    assert not res["ok"] and res["floor"] == []
+    (p,) = res["problems"]
+    assert "relative 1e-6" in p and "absolute 1e-12" not in p
+    assert rl.compare(e, g, floor=rl.ABS)["ok"]
+
+
+def test_the_reruns_pass_the_floor():
+    """jobs.run_local and anora verify's run_script compare with floor=ABS."""
+    import inspect
+
+    from anora.analysis import jobs
+    from anora.export import verify as vf
+    for fn in (jobs.run_local, vf.run_script):
+        assert "floor=runlocal.ABS" in inspect.getsource(fn) or "floor=rl.ABS" in inspect.getsource(fn), fn
+
+
 def test_the_course_grading_uses_the_same_rule():
     from anora import course as cs
     assert cs._close(RUN_CONST, LOG_CONST, cs.TOL) and not cs._close(1e-10, 0.0, cs.TOL)
     assert not cs._close(0.5005, 0.5, cs.TOL) and cs._close(0.5 + 1e-8, 0.5, cs.TOL)
+
+
+@pytest.mark.parametrize("b, want, tol", [(2.0, 1.0, 0.5), (1.111, 1.0, 0.1), (1000.0, 1.0, 1.0), (1.0526, 1.0, 0.05)])
+def test_the_course_tolerance_is_relative_to_the_answer(b, want, tol):
+    """A lecturer's --tol is relative to the answer (docs/TEACHING.md), not to the larger of the two: a student further
+    from the answer does not get a looser test. The floor is added, nothing else."""
+    from anora import course as cs
+    assert not cs._close(b, want, tol)
+    assert cs._close(want * (1 + tol * 0.99), want, tol) and cs._close(want * (1 - tol * 0.99), want, tol)
 
 
 def test_the_docs_state_the_rule():
@@ -148,7 +178,8 @@ def test_anora_verify_and_the_referee_report_name_the_floor(tmp_path, monkeypatc
     monkeypatch.setattr(vf, "read_log_file", lambda p: log)
     monkeypatch.setattr(vf, "_program", lambda lang: ("python", None))
     runs = {3: got(), 4: got(const=0.25)}
-    monkeypatch.setattr(vf, "run_script", lambda s, e, lang, exe, t: {**rl.compare(e, runs[e["id"]]), "seconds": 0.1})
+    monkeypatch.setattr(vf, "run_script", lambda s, e, lang, exe, t: {**rl.compare(e, runs[e["id"]], floor=rl.ABS),
+                                                                         "seconds": 0.1})
     rows = vf.check_runs(root, ("python",), 60)
     assert [r["result"] for r in rows] == ["PASS", "PASS"]
     assert "constant b agrees within 1e-12 absolute" in rows[0]["detail"] and rows[0]["floor"] == ["constant b"]
@@ -157,3 +188,10 @@ def test_anora_verify_and_the_referee_report_name_the_floor(tmp_path, monkeypatc
     assert summary["result"] == "PASS"
     assert summary["detail"] == ("2 of 2 tests reproduce the log's N and estimates to a relative 1e-6 or absolute "
                                  "1e-12; #3: constant b agrees within 1e-12 absolute")
+
+
+def test_the_sample_study_names_a_floor_pass():
+    from anora.sample import study
+    line = study.reruns({3: {"ok": True, "floor": ["constant b"]}, 4: {"ok": True}})
+    assert line[3].startswith("Python agrees to 1e-6 (constant b agrees within 1e-12 absolute) · ")
+    assert line[4].startswith("Python agrees to 1e-6 · ")

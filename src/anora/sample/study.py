@@ -90,9 +90,11 @@ def reruns(runs: dict) -> dict[str, str]:
     """Each planned test's reruns in one line: Python as it came out; Stata and R "not run here" where the machine
     that ran `anora demo` has none, else not run by it (a person runs them)."""
     from anora.analysis.jobs import program
+    from anora.codegen import runlocal as rl
     out = {}
     for i, r in runs.items():
-        parts = ["Python agrees to 1e-6" if r.get("ok") else f"Python does not agree ({r.get('error') or 'the estimates differ'})"]
+        floor = f" ({rl.floor_note(r['floor'])})" if r.get("floor") else ""   # a value near zero, by the floor only
+        parts = [f"Python agrees to 1e-6{floor}" if r.get("ok") else f"Python does not agree ({r.get('error') or 'the estimates differ'})"]
         parts += [f"{name} not run here" if program(lang) is None else f"{name} not run by anora demo (`anora run {i} --lang {lang}`)"
                   for lang, name in LANGS[1:]]
         out[i] = " · ".join(parts)

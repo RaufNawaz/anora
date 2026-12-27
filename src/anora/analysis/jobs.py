@@ -400,7 +400,7 @@ def run_local(project_dir, ctx: Context, entry: dict, lang: str, timeout: float 
         else:
             if lang == "stata" and got.get("program"):
                 out["program"] = program_info(lang, exe, got["program"])
-            cmp = runlocal.compare(entry, got)
+            cmp = runlocal.compare(entry, got, floor=runlocal.ABS)
             _, want = runlocal.want(entry)
             labels = _labels(ctx, entry)
             rows = []

@@ -5,10 +5,11 @@ run_python / run_stata / run_r(entry, ctx, workdir) write the generated code int
 folder of its own: Stata writes its log beside the do-file), append a few lines that print N and
 each named term's coefficient and standard error at full precision, run it as a direct subprocess
 with a time limit that stops the whole process tree, and return {n, terms, seconds, log_tail}.
-compare(entry, got) checks every named term (constant, x1.., c1..; not the fixed-effect dummies)
+compare(entry, got, floor) checks every named term (constant, x1.., c1..; not the fixed-effect dummies)
 against the entry's b and seR (seC for classical SEs) by agree, and N exactly: a number agrees when within a
-relative REL or, failing that, an absolute ABS (Rauf, 27 December 2026: a value near zero, such as a constant at
-3.5e-16 against -2.9e-16, has no relative digits to agree in; the floor is no looser for anything else).
+relative REL or, failing that, an absolute floor. A rerun compared with the log passes floor=ABS (Rauf, 27 December
+2026: a value near zero, such as a constant at 3.5e-16 against -2.9e-16, has no relative digits to agree in; the floor
+is no looser for anything else); the default, 0, is relative REL alone, as the parity test compares.
 
 A failed run raises RunError carrying the end of the program's output.
 
@@ -90,12 +91,12 @@ def rel(a: float, b: float) -> float:
     return 0.0 if m == 0 else abs(a - b) / m
 
 
-def agree(a: float, b: float, tol: float = REL) -> str | None:
-    """How a rerun's a agrees with the log's b: "relative" (within a relative tol), else "absolute" (within ABS),
-    else None (they differ; a NaN agrees with nothing)."""
+def agree(a: float, b: float, tol: float = REL, floor: float = ABS) -> str | None:
+    """How a rerun's a agrees with the log's b: "relative" (within a relative tol), else "absolute" (within floor,
+    when it is above 0), else None (they differ; a NaN agrees with nothing)."""
     if rel(a, b) <= tol:
         return "relative"
-    return "absolute" if abs(a - b) <= ABS else None
+    return "absolute" if floor > 0 and abs(a - b) <= floor else None
 
 
 def floor_note(floor: list[str]) -> str:
@@ -103,32 +104,34 @@ def floor_note(floor: list[str]) -> str:
     return f"{', '.join(floor)} agree{'s' if len(floor) == 1 else ''} within {ABS:g} absolute" if floor else ""
 
 
-def compare(entry: dict, got: dict) -> dict:
-    """{"ok", "worst", "problems", "floor"}: got's n and terms (from a run_*) against the entry, by agree. worst is
-    the largest relative difference of the numbers the relative test judged; floor names those ("constant b") that
-    agreed by the absolute floor only."""
+def compare(entry: dict, got: dict, floor: float = 0.0) -> dict:
+    """{"ok", "worst", "problems", "floor"}: got's n and terms (from a run_*) against the entry, by agree with the
+    absolute floor given (a rerun's: ABS; 0, the default, is relative REL alone). worst is the largest relative
+    difference of the numbers the relative test judged; "floor" names those ("constant b") that agreed by the absolute
+    floor only."""
+    need = (f"relative {REL:g}" + (f" or absolute {floor:g}" if floor > 0 else "")).replace("e-0", "e-")
     want_n, w = want(entry)
     problems = []
     if got["n"] != want_n:
         problems.append(f"N = {got['n']}, the run used {want_n}")
     if set(got["terms"]) != set(w):
         problems.append(f"printed terms {sorted(got['terms'])}, expected {sorted(w)}")
-    worst, floor = 0.0, []
+    worst, floored = 0.0, []
     for nm, (wb, wse) in w.items():
         if nm not in got["terms"]:
             continue
         gb, gse = got["terms"][nm]
         for what, a, x in (("b", gb, wb), ("se", gse, wse)):
-            how = agree(a, x)
+            how = agree(a, x, floor=floor)
             if how == "absolute":
-                floor.append(f"{nm} {what}")
+                floored.append(f"{nm} {what}")
                 continue
             r = rel(a, x)
             worst = max(worst, r)
             if how is None:
                 problems.append(f"{nm} {what}: got {a!r}, expected {x!r} (relative difference {r:.3g}, absolute "
-                                f"difference {abs(a - x):.3g}; agreeing needs {RULE})")
-    return {"ok": not problems, "worst": worst, "problems": problems, "floor": floor}
+                                f"difference {abs(a - x):.3g}; agreeing needs {need})")
+    return {"ok": not problems, "worst": worst, "problems": problems, "floor": floored}
 
 
 def _number(lang: str, text: str) -> float:

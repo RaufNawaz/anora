@@ -346,3 +346,18 @@ def test_runs_in_the_package_name_versions_not_paths(built, tmp_path, monkeypatc
     got = json.loads((pkg / "results" / "runs" / "9_stata.json").read_text(encoding="utf-8"))
     assert got["program"] == {"name": "Stata", "version": "18", "edition": "SE"}
     assert got["log_tail"].startswith(f"~{os.sep}a.do") and got["error"].endswith(f"~{os.sep}x")
+
+
+def test_the_readme_states_the_rerun_rule(built, tmp_path):
+    """The README's run table and instruction 4 state the rerun rule (relative 1e-6 or, near zero, absolute 1e-12,
+    PLAN_1_0 RERUN-FLOOR), and a run that agreed by the floor says so instead of "agrees to 1e-6"."""
+    root, _ = built
+    copy = tmp_path / "p"
+    shutil.copytree(root, copy)
+    run = {"id": 9, "lang": "python", "ok": True, "floor": ["constant b"], "ran": "2026-12-27T00:00:00Z", "seconds": 1}
+    (copy / jb.RUNS / "9_python.json").write_text(json.dumps(run), encoding="utf-8")
+    readme = (build_package(copy, tmp_path / "pkg", include=("results",)) / "README.md").read_text(encoding="utf-8")
+    assert "agrees to 1e-6" not in readme and "comparison is to a relative 1e-6." not in readme
+    assert "| agrees (relative 1e-6 or absolute 1e-12) |" in readme
+    assert "| 9 | Python |" in readme and "| yes (constant b agrees within 1e-12 absolute) |" in readme
+    assert "a relative 1e-6 or, for a value near zero, an absolute 1e-12." in readme

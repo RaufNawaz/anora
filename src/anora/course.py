@@ -135,9 +135,10 @@ def _candidates(log: list[dict], t: dict, hidden: bool = False) -> list[tuple[di
 
 
 def _close(b, want: float, tol: float) -> bool:
-    """Within a relative tol of want or an absolute 1e-12 (a value near zero): the rerun rule, runlocal.agree."""
+    """Within a relative tol of want (the answer's magnitude, not the larger of the two) or the reruns' absolute
+    floor, runlocal.ABS (a value near zero)."""
     return (isinstance(b, (int, float)) and not isinstance(b, bool) and math.isfinite(b)
-            and rl.agree(b, want, tol) is not None)
+            and (abs(b - want) <= tol * abs(want) or abs(b - want) <= rl.ABS))
 
 
 def _g(b) -> str:
