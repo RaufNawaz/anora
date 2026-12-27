@@ -1,0 +1,213 @@
+# The door B spike (PLAN_1_0 0.3)
+
+*A Tauri 2 shell around python-build-standalone 3.12 with Anora's locked environment as a sidecar, in `desktop/`.
+It is a spike, not a product: every bundle is unsigned and every choice below is a Call, since decision 8 (Tauri,
+a per-user installer, paying for signing) is not ruled. Everything was measured in the Linux sandbox on 27 December
+2026 unless a line says otherwise. Nothing was run on macOS or Windows: the plan's check (the `.exe` installed and run
+on a non-admin account on the Windows laptop) and the `.dmg` are Rauf's, with the steps at the end.*
+
+## What was built
+
+| Piece | What it does |
+|---|---|
+| `desktop/scripts/fetch_python.sh` | python-build-standalone 3.12.16, release `20261215`, `install_only`; the SHA-256 of each target's archive pinned from the release's `SHA256SUMS` (Linux x64, Windows x64, macOS arm64 and x64; the `install_only_stripped` builds too) |
+| `desktop/scripts/build_sidecar.sh` | the sidecar in `desktop/build/sidecar/`: the interpreter; the repository's own wheel (`uv build --wheel`, with web/dist and manual/site inside, as `hatch_build.py` puts them); `uv export --frozen --extra geo --extra server` to a requirements file with hashes, installed with `uv pip install --require-hashes --target <site-packages> --python-platform <target>` (so the Windows and macOS sidecars are staged on Linux); every `.py` compiled ahead as unchecked-hash `.pyc` |
+| `desktop/sidecar/anora_sidecar.py` | the entry the shell runs: `anora start --no-browser --port 8750` (the next free port up to 8799 when taken), which prints the start screen's one-time link; it stops when its input closes |
+| `desktop/src-tauri/src/main.rs` | the shell: shows its own "Starting Anora" page, starts the sidecar (`python -I anora_sidecar.py`, input and output piped), reads its output to the one-time link and navigates its own webview there (never a browser, so the cookie `anora_<port>` lands in the webview); on the window's close it closes the sidecar's input, waits 8 s, then kills it; if the sidecar ends first, its page says so with the end of the error output |
+| `desktop/scripts/build.sh` | `linux` (.deb, AppImage), `windows` (NSIS `.exe`, cross-built on Linux), `macos` (.app, .dmg, on a Mac) |
+| `desktop/scripts/drive.py` | drives the built app through its webview with tauri-driver and WebKitWebDriver |
+| `desktop/scripts/measure.py` | sizes, start time, memory at idle, the close and the crash leaving no process |
+| `tests/unit/test_door_b_sidecar.py` | the sidecar entry prints a one-time link that sets the cookie, stops when its input closes, and moves up a port when 8750 is taken |
+
+Tools: Ubuntu 24.04.5, Rust 1.100.1, Tauri 2.13.1 (`@tauri-apps/cli` 2.13.1, wry 0.58.2), WebKitGTK 2.52.6
+(`libwebkit2gtk-4.1-0`), uv 0.11.32, Node 22.24.0, tauri-driver 2.2.0; for Windows, mingw-w64 GCC 13 and NSIS 3.09
+from apt.
+
+## Checks and results
+
+| Check | Result |
+|---|---|
+| `pytest tests/unit/test_door_b_sidecar.py -q` | 2 passed |
+| `build.sh linux` | built: `Anora_0.1.0_amd64.deb` and `Anora_0.1.0_amd64.AppImage`, unsigned |
+| `drive.py` on the built app under Xvfb (openbox as window manager), the release binary and then the AppImage | 10 ok, 0 failed, each time: the start screen loaded in the webview from the sidecar at `http://127.0.0.1:8750/` with the one-time code gone from the address; Open the sample wrote the sample and opened it at `/p/2d81f2981997/` with its map idle and the bundled basemap loaded; a test posted from the page (OLS, two of the sample's variables) finished `done`, is in `GET api/analyses` as `#root-1`, and the Test section's Log, opened from the rail, shows it. Screenshots at each step (WebDriver's) |
+| the `.deb` installed (`dpkg -i`) and started from `/usr/bin/anora-desktop` | starts (3 + 2 + 2 runs below); `dpkg -r` removes `/usr/lib/Anora` and leaves the user's state (below) |
+| the shell killed outright (SIGKILL, as a crash) with the start screen open, 3 times | 0 processes left each time, 0.46 to 0.51 s after the kill (the sidecar sees its input close) |
+| the window closed as a person closes it (`wmctrl -c`, the window manager's close), 13 times | 12 times 0 processes left after 0.51 to 0.56 s; **once** (the first start of the installed `.deb`) nothing closed in 30 s (shell, sidecar and both WebKit processes still running; `measure.py` killed them). Not reproduced in the next 12; cause not found |
+| the sidecar killed (SIGKILL) under a running shell | the window shows "Anora's server stopped / Close this window and open Anora again."; closing it leaves no process |
+| `build.sh windows` (cross-built on Linux) | see Windows below |
+| `.dmg` | not built: it needs macOS (steps below) |
+
+## Sizes
+
+| | Linux x64 | Windows x64 (staged on Linux) |
+|---|---|---|
+| Installer | `.deb` 338.3 MB (gzip); AppImage 416.7 MB | NSIS `.exe` **175.3 MB** (solid LZMA), unsigned |
+| Installed | 1,057 MB (`.deb` Installed-Size 1,032,614 KiB; `/usr/lib/Anora` 1,043 MB) | not installed |
+| Shell binary | 5.7 MB (`anora-desktop`, release, LTO, stripped) | 5.4 MB `anora-desktop.exe` + 0.16 MB `WebView2Loader.dll` |
+| Sidecar, unpacked | 1,041.7 MB, 21,353 files | 858.2 MB, 19,680 files |
+| the interpreter without site-packages | 117.9 MB | 148.0 MB (86.9 MB of it `.pdb` debug files) |
+| site-packages | 923.8 MB | 710.2 MB |
+| largest packages (with their bundled `.libs`) | pyarrow 196.8; scipy 139.0; rasterio 122.4; pyogrio 106.3; pandas 77.1; numpy 64.8; statsmodels 59.6; pyproj 35.4; anora 22.8; dukpy 17.4; cryptography 16.0; pip 11.6 (MB) | scipy 135.1; rasterio 99.1; pyarrow 96.8; pandas 72.6; pyogrio 71.2; statsmodels 57.7; numpy 54.0; pyproj 27.6; anora 22.8; dukpy 12.1; pip 11.6; shapely 6.7 (MB) |
+| the map (`anora/web`, web/dist) | 14.8 MB | the same |
+| the manual (`anora/manual`, manual/site) | 2.2 MB | the same |
+| compiled `.pyc` (all) | 137.5 MB | 136.0 MB |
+
+The plan's installer budget is 300 MB (the performance table, "Installer (door B)"); the `.deb` is 338 MB, over it.
+Where the size is, measured, not tried: rasterio and pyogrio each carry their own GDAL and PROJ (228 MB together on
+Linux); pyarrow is 197 MB on Linux; the `.pyc` files are 138 MB; pip (11.6 MB) ships with python-build-standalone and
+the app never runs it; the `install_only_stripped` interpreter unpacks to 91.6 MB against 199.4 MB (its
+`python3.12` is 21.2 MB against 49.4 MB), and on Windows the `.pdb` files are 86.9 MB. Which to drop is 0.5's.
+
+## Start time and memory (Linux, Xvfb, software rendering)
+
+The time is the shell's own line, from its `main` to the start screen's page loaded in the webview (the one-time
+link redeemed and `/` loaded), on a throwaway HOME.
+
+| | Median of 5 | Runs (ms) |
+|---|---|---|
+| Cold (the file cache dropped before each start, `echo 3 > /proc/sys/vm/drop_caches`) | **2,671 ms** | 2,702, 2,671, 2,485, 2,553, 2,697 |
+| Warm (the release binary) | 1,506 ms | 1,600, 1,500, 1,527, 1,506, 1,496 |
+| Warm (the installed `.deb`) | 1,585 ms (7 runs) | 1,668, 1,597, 1,584, 1,610, 1,549, 1,596, 1,575 |
+| The AppImage, warm | 1,711 ms (one run) | — |
+
+Two starts were much slower and are not in the table. The very first start of the freshly built release binary under
+tauri-driver took 14.7 s to the sidecar's ready line (16.6 s to the page); it was not reproduced in any of the 22
+starts after it, cold or warm, and its cause was not found. The AppImage in this sandbox has no FUSE, so it ran with
+`APPIMAGE_EXTRACT_AND_RUN=1`, which unpacks all 1.7 GB to `/tmp` before each start: about 15 s before the shell's
+`main` runs (16.5 s from the WebDriver session's start to the start screen, 1.7 s of it the shell's).
+
+Memory at idle, 10 s after the start screen loaded (proportional set size, PSS, of every process of the app):
+**621 MB** with the release binary (WebKitWebProcess 298, the sidecar's python 202, the shell 93, WebKitNetworkProcess
+28 MB); 610 to 634 MB with the installed `.deb`.
+
+## The webview: downloads, the clipboard and new windows (WebKitGTK)
+
+`web/src` has 17 elements or calls that download a file (`a[download]` of an object URL in Data, Report, Settings,
+ResultExtras, Course and `figure.ts`; `a[download]` of a server URL sent as an attachment in Export, Rounds,
+ResultExtras and the code downloads of `api.ts`), 7 `navigator.clipboard.writeText` calls (ResultCard, Paper, App,
+Report, Formula, Log, Plan), one `window.open` (the command palette's The manual) and four `target="_blank"` links
+(the manual from Report and StudyHome; a source's file and licence in Panels). `drive.py` clicked one of each kind:
+
+| Site | In the shell's webview |
+|---|---|
+| a blob download (`a[download]` of an object URL) | **no dialog, no notice**: WebKitGTK saved `door_b.csv` into the app's working folder. Run from a terminal that is wherever the terminal was; for the AppImage it was the AppImage's own temporary unpacked folder (`/tmp/appimage_extracted_…/usr/`), deleted when the app stops, so the file is lost; from a desktop launcher, the launcher's working folder (not tried) |
+| a server download (sent as an attachment) | the same: `anora_test_root-1.py` saved silently into the working folder |
+| `navigator.clipboard.writeText` from a click | works: the promise resolved and the system clipboard held the text (`xclip`) |
+| `window.open` of the manual | **blocked silently**: `window.open` returned `null`, no window opened, the page stayed |
+| an `a[target=_blank]` link | **nothing**: no window, the page stayed |
+
+So every download and every new-window link needs the shell's help in 0.5 (the save dialogs of the plan's Door B
+row; the manual and the sources' links opened in a window of the shell or in the system browser). The clipboard
+works on WebKitGTK; on WebView2 and WKWebView it was not tried. Also not done in the spike: the webview navigates to
+any address a plain link names (no `on_navigation` rule), so a link to an outside page in the same window would
+leave Anora with no way back but a restart.
+
+The page keeps its own Content-Security-Policy (the server sends it); the shell's `app.security.csp` in
+`tauri.conf.json` applies only to the shell's own "Starting Anora" page. The vision's "door B enforces it in the
+shell" is not done. Anora's page is given no access to the shell's commands (`capabilities/default.json` grants
+nothing, and no remote origin is listed).
+
+## Where the state goes (Linux, measured; Windows, read from the generated installer)
+
+| State | Linux | Windows |
+|---|---|---|
+| the app | `/usr/bin/anora-desktop`, `/usr/lib/Anora/` (`.deb`) | `%LOCALAPPDATA%\Anora` (the installer script: `StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCTNAME}"`, `RequestExecutionLevel user`) |
+| webview data (cookies, localStorage, cache) | `~/.local/share/org.anora.desktop/` (`storage/`, `cookies`, `WebKitCache/`, `CacheStorage/`, `hsts-storage.sqlite`; 3.4 MB after one start) | `%LOCALAPPDATA%\org.anora.desktop\` as far as known (WebView2's `EBWebView`), not seen |
+| Anora's settings folder (`anora.ai.settings.folder()`) | `~/.config/anora/` (`logs/` after one start) | `%APPDATA%\anora\` |
+| on uninstall | `dpkg -r` removed `/usr/lib/Anora` and `/usr/bin/anora-desktop`, and left both folders above | the uninstaller's "delete the application data" box removes `$APPDATA\org.anora.desktop` and `$LOCALAPPDATA\org.anora.desktop` (the identifier's folders), **not** `%APPDATA%\anora`, so the plan's "Remove Anora's settings, offered by the Windows uninstaller" needs its own uninstaller step (0.5, State and uninstall) |
+
+localStorage is kept per origin, so per port: the sidecar asks for 8750 first so settings survive a restart. When
+door A's `anora start` already holds 8750, door B gets 8751 and a second, empty set of settings (not tried: two
+copies of the shell at once, which would also start two sidecars; a single-instance rule is 0.5's).
+
+## Windows (cross-built on Linux; not run)
+
+`desktop/scripts/build.sh windows` built `Anora_0.1.0_x64-setup.exe`, **175.3 MB** (SHA-256
+`4e982f37e0ca0044917402a28b507c14d96ec9fbd711fa6efb2ca7eea7eabe55`, not kept: no binary is committed), in 10 min 34 s
+(makensis compressing 858 MB with solid LZMA took about 8 of them). The installer script Tauri generated says
+`INSTALLMODE "currentUser"`, `RequestExecutionLevel user`, installs to `$LOCALAPPDATA\Anora`, and fetches the
+WebView2 bootstrapper only if WebView2 is absent. The shell is `anora-desktop.exe` (5.4 MB) with `WebView2Loader.dll`;
+the sidecar is python-build-standalone's `x86_64-pc-windows-msvc` build with the Windows wheels of uv.lock's pins,
+installed on Linux by `uv pip install --python-platform x86_64-pc-windows-msvc`. Tauri warns that cross-platform
+bundling is experimental. The installer is below the plan's 300 MB budget where the Linux `.deb` (gzip) is above it:
+the Windows site-packages is 214 MB smaller (pyarrow's Windows wheel alone is 100 MB smaller) and NSIS compresses
+harder.
+
+Not done here, and why: the `.exe` cannot be run (no Windows); the MSVC route Tauri documents for cross-compiling
+(`cargo-xwin`, target `x86_64-pc-windows-msvc`) downloads Microsoft's CRT and SDK at its first build, and the sandbox
+cannot reach that host, so the shell was built for `x86_64-pc-windows-gnu` with mingw-w64 (Call), which needs
+`WebView2Loader.dll` beside the `.exe` (the installer carries it). The sidecar's `python.exe` is python-build-standalone's
+MSVC build either way.
+
+What the plan's check must look at on the Windows laptop, on a non-admin account (Rauf):
+
+1. Copy `Anora_0.1.0_x64-setup.exe` to the laptop; sign in as a standard (non-admin) user.
+2. Run it. SmartScreen will say "Windows protected your PC" (unsigned): More info, Run anyway; note the exact text
+   and whether Defender scans or quarantines anything (the sidecar's `python.exe`, `pythonw.exe` and the 19,680
+   files). The installer must not ask for an administrator (it requests user level); time it.
+3. Confirm it installed to `%LOCALAPPDATA%\Anora` and note its size (`Get-ChildItem -Recurse | Measure-Object
+   -Sum Length`).
+4. Start Anora from the Start menu, five times; each time note the seconds to the start screen (a stopwatch is
+   enough), and whether a console window flashes (the shell starts `python.exe` with `CREATE_NO_WINDOW`).
+   The WebView2 runtime: the installer downloads its bootstrapper if WebView2 is absent (`downloadBootstrapper`);
+   note whether it was needed and whether it asked for an administrator.
+5. Open the sample, run a test from New test, open the Log; try Export (a download: expect no dialog, see above),
+   copy a link (the clipboard), and The manual from the command palette (a new window: expect nothing).
+6. Close the window; in Task Manager, no `python.exe` may be left. Then start Anora and end `anora-desktop.exe` with
+   End task: `python.exe` must be gone within a few seconds.
+7. Task Manager's memory for `anora-desktop.exe`, `msedgewebview2.exe` and `python.exe` at idle.
+8. Note the folders in the state table above (`%LOCALAPPDATA%\org.anora.desktop`, `%APPDATA%\anora`); uninstall
+   from Settings, Apps, with and without the "delete the application data" box; note which folders remain.
+9. If time allows: the sample under `C:\Users\Müller` and in a OneDrive-synced Documents folder (the 0.5 row).
+
+## macOS (not built: it needs a Mac)
+
+On Rauf's Mac, in a clone with this branch:
+
+```
+xcode-select --install                                   # the compilers, if not there
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # Rust; then a new terminal
+(cd web && npm ci && npm run build)                      # web/dist
+uv run --only-group docs mkdocs build --strict -f manual/mkdocs.yml   # manual/site
+desktop/scripts/build.sh macos                           # the .app and the .dmg for this Mac (arm64)
+ls -l desktop/src-tauri/target/release/bundle/dmg/       # Anora_0.1.0_aarch64.dmg: note its size
+```
+
+For the Intel (x64) build on the same Mac: `rustup target add x86_64-apple-darwin`, then
+`desktop/scripts/build_sidecar.sh x86_64-apple-darwin` and, in `desktop/`, `npx tauri build --target
+x86_64-apple-darwin --bundles app,dmg` (build.sh does not do this one).
+
+Then: open the `.dmg`, drag Anora to Applications, open it. It is unsigned and not notarised, so Gatekeeper refuses
+it the first time: System Settings, Privacy & Security, Open Anyway (note the exact words; on older macOS, Control-
+click, Open). If it is killed at once ("killed: 9" when run from a terminal), the binaries need at least an ad-hoc
+signature: set `"bundle": {"macOS": {"signingIdentity": "-"}}` in `tauri.conf.json` and build again (not tried).
+Measure five starts with
+`/Applications/Anora.app/Contents/MacOS/anora-desktop 2>&1 | grep 'start screen loaded'` (Cmd-Q between runs);
+memory in Activity Monitor (anora-desktop, its WebContent process and python3); after Cmd-Q and after
+`kill -9` of `anora-desktop`, `pgrep -fl anora_sidecar` must print nothing. The webview data should be in
+`~/Library/WebKit/org.anora.desktop` and `~/Library/Caches/org.anora.desktop` (not seen); Anora's settings in
+`~/Library/Application Support/anora`. On macOS `build_sidecar.sh` keeps the interpreter's shared libraries, which it
+drops on Linux, since it did not check whether macOS's `python3.12` needs them.
+
+## What failed, or surprised, on the way
+
+- Tauri copies a resource folder with its symbolic links followed, so `bin/python`, `bin/python3` and
+  `lib/libpython3.12.so` each became a second copy (49 MB and 88 MB); `build_sidecar.sh` keeps the interpreter as
+  `bin/python3` alone and, on Linux, where `python3.12` is linked statically, leaves out `libpython3.12.so` and
+  `libpython3.so`.
+- One `build.sh linux` failed in the AppImage step ("failed to run linuxdeploy") while the sidecar still held those
+  shared libraries; with them left out it bundled. The cause was not isolated.
+- The AppImage is 78 MB larger than the `.deb` and, without FUSE, unpacks 1.7 GB on each start.
+- Downloads and new windows in the webview (above).
+- Cross-building Windows' MSVC shell needs Microsoft's SDK download (above); the gnu shell built.
+
+## Calls (decision 8 is not ruled)
+
+- Tauri 2; python-build-standalone 3.12.16 `install_only` (release 20261215), unstripped; the sidecar a plain resource
+  folder run by the shell, not Tauri's `externalBin` (which wants one binary, not an interpreter with its library).
+- The sidecar stops when its input closes (on every platform, no job object or process group needed); the shell
+  waits 8 s after closing it, then kills.
+- The first port 8750, so settings in localStorage survive a restart.
+- NSIS with `installMode` `currentUser`; the Windows shell built for `x86_64-pc-windows-gnu` (above).
+- Unsigned everywhere; the bundles' icons made from Anora's mark (`desktop/icon.svg`) at build time, not committed.
+- Every `.py` compiled ahead as unchecked-hash `.pyc`, since an installed app's folder may not be writable.

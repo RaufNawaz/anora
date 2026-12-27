@@ -225,6 +225,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   constraints file from `uv.lock` and `SHA256SUMS`, checks them with `tools/check_wheel.sh` and, run on a tag,
   attaches them to a draft release; `docs/INSTALL.md` is the one page a person follows with those three files. Both
   are A3's first draft, not A3 done: its check G2 has not been run and A2, A4b, A4c, A8 and A13 are outstanding.
+- Door B, the spike (PLAN_1_0 0.3): `desktop/` (a Tauri 2 shell, `src-tauri/src/main.rs`, running
+  `sidecar/anora_sidecar.py` with python-build-standalone; `scripts/build.sh` for the bundles); what it measured and
+  what failed is `docs/findings/door_b_spike.md`.
 - Parent mapping (decision 18): `src/anora/ingest/recipe.py` (`parent_proposals`, `map_parent`, `unmap_parent`;
   each mapping one verdict with `by` and its rows in `matches/<key>.parents.json`, replayed by `_import`), the
   `mapped` argument of `match.py`'s `match_one`, the `/api/datasets/{key}/parents` routes in

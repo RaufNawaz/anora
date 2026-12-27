@@ -1,0 +1,12 @@
+{
+  "name": "anora-desktop",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Door B spike: the Tauri 2 shell (PLAN_1_0 0.3; docs/findings/door_b_spike.md)",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

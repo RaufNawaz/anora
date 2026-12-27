@@ -1,0 +1,6 @@
+# door B's build outputs (desktop/scripts/build.sh): never committed
+build/
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/icons/

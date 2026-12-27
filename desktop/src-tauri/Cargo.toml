@@ -1,0 +1,17 @@
+[package]
+name = "anora-desktop"
+version = "0.1.0"
+description = "Door B spike: Anora's desktop shell (PLAN_1_0 0.3; docs/findings/door_b_spike.md)"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

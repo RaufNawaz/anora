@@ -1,0 +1,23 @@
+# desktop/: door B, the spike
+
+PLAN_1_0 0.3's door B spike: a Tauri 2 shell around python-build-standalone 3.12 with Anora's locked environment as
+a sidecar. It is a spike, not a product: unsigned, every choice a Call (decision 8 is not ruled). What it measured
+and what failed is in `docs/findings/door_b_spike.md`.
+
+| Path | What |
+|---|---|
+| `sidecar/anora_sidecar.py` | the entry the shell runs: `anora start --no-browser --port 8750` (the next free port when taken); stops when its input closes |
+| `src-tauri/` | the shell (`src/main.rs`): starts the sidecar, opens its one-time link in its own webview, stops it when the window closes |
+| `src/index.html` | the shell's own "Starting Anora" page, shown until the start screen is ready |
+| `scripts/fetch_python.sh` | python-build-standalone, its release tag and SHA-256 pinned |
+| `scripts/build_sidecar.sh` | the sidecar staged in `build/sidecar/`: the interpreter, the repository's wheel and uv.lock's pins (with hashes) |
+| `scripts/build.sh` | the bundles: `linux` (.deb, AppImage), `windows` (NSIS .exe, cross-built on Linux), `macos` (.app, .dmg, on a Mac) |
+| `scripts/drive.py` | drives the built shell through its webview (tauri-driver, Linux): start screen, the sample, a test |
+| `scripts/measure.py` | sizes, start time, memory at idle, the close leaving no process |
+| `icon.svg` | Anora's mark (web/src/Mark.tsx) for the bundles' icons, which build.sh makes |
+
+Build on Linux (Ubuntu 24.04): Tauri 2's prerequisites (`libwebkit2gtk-4.1-dev build-essential curl wget file
+libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev`), Rust (rustup), Node, uv; then build web/dist
+(`npm ci && npm run build` in web/) and the manual (`uv run --only-group docs mkdocs build --strict -f
+manual/mkdocs.yml`), and run `desktop/scripts/build.sh linux`. Nothing under `build/`, `node_modules/` or
+`src-tauri/{target,gen,icons}/` is committed.

@@ -1,0 +1,55 @@
+"""Door B's sidecar entry (PLAN_1_0 0.3, the door B spike; docs/findings/door_b_spike.md). The desktop shell runs it
+with the bundled python-build-standalone interpreter, `python -I anora_sidecar.py [--port N]`, its input and output
+piped. It runs `anora start --no-browser --port N` (anora.server.launcher), which prints one line holding the start
+screen's one-time link (anora.server.token); the shell reads that line and opens the link in its own webview, never in
+a browser, so the launch's cookie lands in the webview.
+
+The port: N, else 8750 as `anora start` asks for, taking the next free one up to 8799 when it is taken (anora.server
+.port). Call: a fixed first port rather than any free one, since the page's settings live in localStorage, which a
+webview keeps per origin, so a new port at each start would lose them (the vision's state table).
+
+Stopping: the shell never writes to the sidecar's input, and its end of the pipe closes when the shell goes away,
+whether its window was closed or it crashed or was killed. On that end of input the sidecar stops as Ctrl+C stops
+`anora start` (SIGINT, which uvicorn takes as a clean stop), and exits outright GRACE_SECONDS later if that has not
+finished, so no Python is left running without its window. This works the same on Windows, macOS and Linux, where a
+child is not stopped with its parent by default. Run from a terminal (input a terminal), it does not watch."""
+from __future__ import annotations
+
+import os
+import signal
+import sys
+import threading
+
+DEFAULT_PORT = 8750
+GRACE_SECONDS = 5.0
+
+
+def _stop_when_input_closes() -> None:
+    """Read the input to its end, then stop the server; exit outright if it has not stopped GRACE_SECONDS later."""
+    try:
+        while sys.stdin.buffer.read1(65536):
+            pass
+    except (OSError, ValueError):
+        pass
+    timer = threading.Timer(GRACE_SECONDS, os._exit, args=(0,))
+    timer.daemon = True
+    timer.start()
+    signal.raise_signal(signal.SIGINT)
+
+
+def main(argv: list[str]) -> int:
+    """Serve the start screen until the input closes (or Ctrl+C); argv: [--port N]."""
+    port = DEFAULT_PORT
+    if argv[:1] == ["--port"] and len(argv) == 2 and argv[1].isdigit():
+        port = int(argv[1])
+    elif argv:
+        print("usage: anora_sidecar.py [--port N]", file=sys.stderr)
+        return 2
+    if sys.stdin is not None and not sys.stdin.isatty():
+        threading.Thread(target=_stop_when_input_closes, daemon=True, name="anora-sidecar-parent").start()
+    from anora.cli import main as anora
+    return anora(["start", "--no-browser", "--port", str(port)])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

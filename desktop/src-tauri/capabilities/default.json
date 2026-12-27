@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "None: Anora's page, served by the sidecar on 127.0.0.1, is given no access to the shell's commands",
+  "windows": [],
+  "permissions": []
+}
