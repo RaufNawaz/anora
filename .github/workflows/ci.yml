@@ -14,8 +14,9 @@ on:
 permissions:
   contents: read
 
+# A push run checks only its own before..sha (F3): each has its own group, so none is cancelled while it waits.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

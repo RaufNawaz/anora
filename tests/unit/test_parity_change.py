@@ -144,3 +144,13 @@ def test_base_that_is_not_a_commit_is_an_error(repo):
 def test_without_a_base_is_an_error(repo):
     r = subprocess.run(["bash", str(SCRIPT)], cwd=repo, capture_output=True, text=True, check=False)
     assert r.returncode == 2
+
+
+def test_ci_push_runs_never_share_a_concurrency_group():
+    # GitHub cancels a run waiting in a concurrency group when a newer one queues. The step checks each push's own
+    # github.event.before..github.sha, so a cancelled push run's commits would never be checked: every push run
+    # gets its own group (its sha), and pull requests and manual runs keep theirs (the ref).
+    text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    block = text.split("\nconcurrency:\n", 1)[1].split("\n\n", 1)[0]
+    group = next(line for line in block.splitlines() if line.strip().startswith("group:"))
+    assert "github.event_name == 'push' && github.sha || github.ref" in group, group

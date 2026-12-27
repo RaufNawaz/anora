@@ -129,8 +129,11 @@ In the tree: `.github/CODEOWNERS` names Rauf (@raufnawaz) for `tests/parity/`, `
 `tests/parity/TOLERANCES.json` and no commit in `BASE..HEAD` has a message line starting `parity change:`;
 `ci.yml`'s python job runs it after the guard test, with the checkout's whole history, against the pull request's
 base branch, the push's previous `main` (`github.event.before`) or, run by hand, `origin/main`. A base that is not a
-commit there (a force push to `main`) is exit 2, red. `tests/unit/test_parity_change.py` builds a throwaway
-repository and branch for each case (the plan's "a throwaway branch goes red", done locally): 13 passed.
+commit there (a force push to `main`) is exit 2, red. A push run checks only its own `before..sha`, so each push
+run has its own concurrency group (its sha): in the shared group GitHub cancelled a run still waiting when a newer
+one queued, and the cancelled push's commits would never be checked. `tests/unit/test_parity_change.py` builds a
+throwaway repository and branch for each case (the plan's "a throwaway branch goes red", done locally), and one case
+checks that `ci.yml` gives each push run its own group: 14 passed.
 `actionlint` reports nothing on `ci.yml`; the workflow has not run on GitHub (it cannot run in this sandbox).
 
 On this branch against `origin/main` it is green, naming the four Pakistan goldens, both manifests and the 36
