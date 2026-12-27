@@ -356,7 +356,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
   wheel|desktop` writes `THIRD_PARTY_NOTICES.txt` and `sbom.cdx.json` into `build/licences/<target>/`, not committed);
   `THIRD_PARTY_NOTICES.md` stays the hand-written part (data, the manual's theme); `tests/unit/test_licences.py`, which
   also runs `check` in CI: a lockfile entry not in the inventory, or a strong-copyleft or unknown component not in
-  `tools/release/licence_allowlist.toml` with a reason, is red. The reading: docs/findings/licences.md.
+  `tools/release/licence_allowlist.toml` with a reason, is red. The reading: docs/findings/licences.md. The future
+  public repository's tree: `tools/release/public_tree.py` (`build OUT`: one commit through `git archive`, no history,
+  `tests/parity/pakistan/` and boundary or project data left out; `check DIR`: by path, content markers and the bytes
+  of every restricted file); it never runs `git init` or pushes; `tests/unit/test_public_tree.py`. `CONTRIBUTING.md`:
+  no outside contribution without a signed agreement.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

@@ -26,4 +26,4 @@ contributions in this sense. Changes made by the AI-assisted lanes that Rauf or 
   (docs/findings/licences.md).
 - **Data.** GADM's boundaries may not be redistributed, and the Pakistan fixtures under `tests/parity/pakistan/` embed
   data that must never be made public. Never commit a downloaded boundary file or data whose licence does not allow
-  publication.
+  publication; `tools/release/public_tree.py` builds the future public tree without them and checks it.

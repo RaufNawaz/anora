@@ -123,7 +123,12 @@ The desktop notices list every crate and every python-build-standalone target, a
   task in docs/PLAN_1_0.md); nothing here changes packaging.
 - The 33 libraries above: confirm and record. The allowlist carries each with its reason until then.
 - Data licences (GADM, OCHA, the Pakistan fixtures) are not dependencies: `tools/release/public_tree.py` keeps the
-  restricted ones out of a public tree, and the manual's licences page covers what a project downloads.
+  restricted ones out of a public tree (from this commit: 49 files of `tests/parity/pakistan/` left out, the check
+  clean), and the manual's licences page covers what a project downloads. The public tree still holds the code that
+  reads those fixtures (`tests/parity/*.py`, `tests/goldens.py`, `tests/unit/test_guard.py`) and CI's step that runs
+  the Pakistan goldens, which would fail there: the synthetic goldens and the public CI are the plan's goldens task
+  (A14, decision 9's second half). `design/concept-1.0/index.html` embeds OFL fonts, so the public tree needs the OFL
+  text beside it, or the file left out.
 - Route (c) needs the copyright in Anora's own code to be whole: Rauf's commits, the AI-assisted builds he directs,
   the code ported from the Shrines viewer (Rauf's repository: confirm he is its only author) and, from now on, any
   contribution under a signed agreement (CONTRIBUTING.md). Whether AI-written code carries copyright is unsettled law;
