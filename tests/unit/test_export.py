@@ -227,6 +227,24 @@ def test_a_redistributable_project_includes_its_geometry(tmp_path):
     assert "named by their unit_id" not in (out / "README.md").read_text(encoding="utf-8")   # OCHA: unchanged
 
 
+@pytest.mark.parametrize("redistributable", [True, False])
+def test_boundary_files_with_no_url_are_said_to_have_none(tmp_path, redistributable):
+    """Local boundary files record no URL: the README and the left-out reason say so, as the dataset branch does,
+    never "download it from not recorded", "the README gives its URL" or "raw downloads" (the audit's finding)."""
+    root = make(tmp_path / "p", redistributable=redistributable)
+    p = proj.load(root)
+    proj.write_sources(p, [s.__class__(**{**s.__dict__, "url": ""}) if not proj.is_dataset_source(s) else s
+                           for s in proj.read_sources(p)])
+    out = build_package(root, tmp_path / "pkg", include=("data",))
+    readme = (out / "README.md").read_text(encoding="utf-8")
+    for bad in ("download it from not recorded", "download not recorded", "gives its URL", "raw downloads",
+                "says how to fetch it"):
+        assert bad not in readme, bad
+    assert "its origin is not recorded; it was supplied by the project's user" in readme
+    left = [x for x in readme.splitlines() if x.startswith("- source file gadm41_XXX")]
+    assert len(left) == 1 and "its URL is not recorded" in left[0], left
+
+
 def test_cli_export(built, tmp_path, capsys):
     root, _ = built
     assert cli.main(["export", "--project", str(root), str(tmp_path / "out"), "--zip"]) == 0
