@@ -304,7 +304,7 @@ async function runOne(browser, size, theme, n) {
     } else ok(`residual map: classes ${JSON.stringify(counts)} in ${JSON.stringify(res.colours)}, ${res.noData} units hatched`);
     if (tokens.some((t) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(t.slice(i, i + 2), 16)); return r > g + 30 && b > g + 30; })) fail(ctx, `a violet in the diverging palette: ${tokens}`);
     const legend = (await page.locator(".legend").innerText()).replace(/\s+/g, " ");
-    const lmiss = ["Residual (SD)", "below −1.5", "−0.5 to 0.5", "above 1.5", "Not in the test", `Test #${id}`].filter((t) => !legend.includes(t));
+    const lmiss = ["Residual (SD)", "below −1.5", "−0.5 to 0.5", "above 1.5", "Not in the test", `Test #${id}: ${units.what ?? "(no what from GET /units)"}, over the residuals' standard deviation`].filter((t) => !legend.includes(t));
     if (lmiss.length) fail(ctx, `legend "${legend}" lacks ${JSON.stringify(lmiss)}`);
     else ok(`legend "${legend}"`);
     if (!(await toggle.getAttribute("aria-pressed") === "true")) fail(ctx, "the toggle is not pressed with the map on");

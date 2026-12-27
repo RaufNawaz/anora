@@ -104,6 +104,22 @@ def test_units_refitted_on_demand_leave_the_log_alone(client):
     assert c.get(f"/api/analyses/{i}/units").json()["std"] == u["std"] and log.read_bytes() == before
 
 
+def test_units_say_what_their_residual_is(client):
+    """The residual map's legend reads `what` from GET /units: observed minus fitted for OLS; for Poisson, the Pearson
+    residual the route serves, (observed - fitted) / sqrt(fitted) (the audit's finding: it said observed minus fitted
+    for every model)."""
+    _, c = client
+    u = c.get(f"/api/analyses/{run(c)}/units").json()
+    assert u["what"] == "observed minus fitted" and np.allclose(np.array(u["y"]) - u["fitted"], u["resid"])
+    pois = sp.spec(model="poisson", se="robust", y={"key": "n_shrines", "tf": "none"},
+                   x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[])
+    i = done(c, c.post("/api/conjectures", headers=W, json=pois))["id"]
+    u = c.get(f"/api/analyses/{i}/units").json()
+    y, f = np.array(u["y"]), np.array(u["fitted"])
+    assert np.allclose((y - f) / np.sqrt(f), u["resid"]) and not np.allclose(y - f, u["resid"])
+    assert u["what"] == "Pearson residuals, (observed − fitted) / √fitted"
+
+
 def test_log_adjust_over_the_bh_family(client):
     from statsmodels.stats.multitest import multipletests
     root, c = client
