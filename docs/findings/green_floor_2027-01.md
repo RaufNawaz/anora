@@ -105,6 +105,18 @@ passed 3 runs of 3, every one of its 13 scripts "all passed" each time (`verify.
 `verify_conjecture.cjs` "all passed (4 skipped)", R absent): 26 min 23 s for the three, about 9 min a run, of which
 `verify.cjs` takes 3.5 min. Not yet run on GitHub.
 
+## The wheel's size against its budget (A1, A2, decision 9; 27 December 2026)
+
+Built here as `.github/workflows/wheel.yml` builds it (`tools/release/write_build.py`, `tools/release/licences.py
+notices wheel`, then `tools/check_wheel.sh`, which runs `uv build --wheel`; uv 0.11.32, Node 22.24.0, Linux) at
+e034a4a: `anora-0.1.0.dev0-py3-none-any.whl` is **6,678,475 bytes (6.68 MB) against the 10 MB budget** (the plan's
+performance budgets, a Call), 413 files, 19.8 MB unpacked. Compressed, the map (`anora/web`, 173 files) is 4.84 MB,
+the manual (`anora/manual`, 38 files) 0.89 MB and the rest 0.89 MB, of which the third-party notices take 53,394
+bytes (303,166 unpacked), the SBOM 8,395 (125,160) and `_build.py` 187. Without the notices and SBOM it was
+6,616,320 bytes. check_wheel.sh passed on it: `anora 0.1.0-dev (commit e034a4a465a0, lock 3035f64390c2)`, the
+sample's log beginning with an "opened-by" event carrying that commit and lock whole, and the map and the manual
+served from the installed wheel. Not yet measured on a hosted runner: wheel.yml has not run on GitHub.
+
 ## Not measured
 
 The hosted runner's time per job and the monthly minutes: no run on GitHub yet. The daily run on `main` (`cron:
