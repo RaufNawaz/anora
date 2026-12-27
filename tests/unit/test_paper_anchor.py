@@ -273,6 +273,7 @@ def test_the_study_homes_backup_line(project, tmp_path):
     kept = fresh(project, tmp_path / "git", git=True)
     when, short = subprocess.run(["git", "log", "-1", "--format=%cI%x09%h"], cwd=kept, check=True, capture_output=True,
                                  text=True).stdout.strip().split("\t")
+    when = when[:-1] + "+00:00" if when.endswith("Z") else when   # newer git prints UTC as Z; Anora gives +00:00
     b = anchor.backup(kept)
     assert (b["git"], b["committed"], b["commit"], b["changed"]) == (True, when, short, False)
     assert b["text"] == (f"{anchor.BACKUP} Git last committed this folder on {when[:10]} at {when[11:16]} "
