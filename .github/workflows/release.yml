@@ -35,7 +35,8 @@ jobs:
             echo "the tag is $GITHUB_REF_NAME but src/anora/__init__.py says version '$v'" >&2; exit 1
           fi
           [ -f uv.lock ] || { echo "the release's constraints come from uv.lock, which is missing (PLAN_1_0 F1)" >&2; exit 1; }
-      # A2: the step that writes src/anora/_build.py (version, commit, uv.lock's hash) goes here, before the build.
+      - name: Which commit and uv.lock the wheel is built from (src/anora/_build.py, A2)
+        run: python3 tools/release/write_build.py
       - name: Wheel, constraints, SHA256SUMS
         run: |
           mkdir -p release

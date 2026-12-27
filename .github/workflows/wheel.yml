@@ -26,4 +26,6 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: The manual, which the wheel carries (hatch_build.py)
         run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
+      - name: Which commit and uv.lock the wheel is built from (src/anora/_build.py, A2)
+        run: python3 tools/release/write_build.py
       - run: tools/check_wheel.sh "$RUNNER_TEMP/wheel"

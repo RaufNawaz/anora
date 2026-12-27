@@ -13,6 +13,9 @@ port=${ANORA_CHECK_PORT:-8750}
 cd "$root"
 [ -f web/dist/index.html ] || { echo "web/dist is not built: run npm ci and npm run build in web/" >&2; exit 1; }
 [ -f manual/site/index.html ] || { echo "the manual is not built: uv run --only-group docs mkdocs build -f manual/mkdocs.yml" >&2; exit 1; }
+if [ -z "${ANORA_WHEEL:-}" ] && [ ! -f src/anora/_build.py ]; then   # A2: else the wheel says "from a checkout"
+  echo "src/anora/_build.py is not written: run tools/release/write_build.py (delete it after)" >&2; exit 1
+fi
 if [ -n "${ANORA_WHEEL:-}" ]; then
   whl=$(cd "$(dirname "$ANORA_WHEEL")" && pwd)/$(basename "$ANORA_WHEEL")
 else
@@ -31,6 +34,19 @@ if [ -z "${ANORA_CONSTRAINTS:-}" ]; then
 fi
 export UV_TOOL_DIR="$work/tools" UV_TOOL_BIN_DIR="$work/bin"
 uv tool install --python 3.12 "anora[geo,server] @ $whl" --constraints "$constraints"
+# A2: the installed anora names this checkout's version (as web/package.json and the wheel's metadata do), its commit
+# and its uv.lock, 12 hex each
+py="$work/tools/anora/bin/python"
+version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/anora/__init__.py)
+lock=$("$py" -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' uv.lock)
+commit=$(git rev-parse HEAD)
+want="anora $version (commit ${commit:0:12}, lock ${lock:0:12})"
+got=$("$work/bin/anora" --version)
+if [ "$got" != "$want" ] || ! grep -q "^  \"version\": \"$version\",$" web/package.json || ! "$py" -c \
+    'import anora, importlib.metadata as m; from packaging.version import Version as V; assert V(m.version("anora")) == V(anora.__version__)'; then
+  echo "the installed wheel says '$got' (metadata $("$py" -c 'import importlib.metadata as m; print(m.version("anora"))')); this checkout is '$want'" >&2
+  exit 1
+fi
 cd "$work"
 "$work/bin/anora" demo "$work/sample"
 if curl -s -o /dev/null "http://127.0.0.1:$port/"; then   # else another server's page could pass for this one's

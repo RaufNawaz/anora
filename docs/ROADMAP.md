@@ -156,6 +156,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   the CI project (`tools/ci/browser_checks.sh`, three times).
 - The version: `__version__` in `src/anora/__init__.py` (the wheel takes it; `web/package.json` repeats it;
   CHANGELOG.md heads with it); `src/anora/buildinfo.py` adds the commit and lock from the release job's `_build.py`.
+  `tools/release/write_build.py` writes that gitignored `src/anora/_build.py` (HEAD's 40 hex, uv.lock's SHA-256) in
+  `release.yml` and `wheel.yml` before the build; `tools/check_wheel.sh` holds the installed `anora --version` to them.
 - `src/anora/server/port.py`: the server's port (`bind_port`: 127.0.0.1, the asked port or the next free one up to
   8799, listening before `serve` prints its ready line).
 - `src/anora/applog.py`: Anora's own log file, `<settings folder>/logs/anora.log` (five of 1 MB; the versions at
