@@ -6,8 +6,11 @@ export interface AiConnection {
   provider: "anthropic" | "openai";
   model: string;
   base_url: string;
-  /** Where the key comes from: the settings file, the provider's environment variable, or none (a local model). */
-  key_from: "file" | "environment" | null;
+  /** Where the key comes from: the OS keychain, ai.json in the settings folder (a system with no keychain), the
+   * provider's environment variable, or none (a local model). */
+  key_from: "keychain" | "file" | "environment" | null;
+  /** The system's keychain by name ("the macOS Keychain", ...), or null when ai.json must hold a key. */
+  keychain: string | null;
   env: string;
   /** The researcher has read the notice for this provider and address. */
   noticed: boolean;
@@ -49,6 +52,8 @@ export interface AiGrant { kind: number; dataset: string | null; scope: "session
 
 export interface AiState {
   connection: AiConnection | null;
+  /** Where a key saved now goes: the system's keychain by name, or null for ai.json in the settings folder. */
+  keychain: string | null;
   providers: { key: AiConnection["provider"]; label: string; default_url: string; env: string }[];
   kinds: Record<string, { text: string; scopes: AiScope[] }>;
   grants: AiGrant[];

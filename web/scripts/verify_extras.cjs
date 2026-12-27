@@ -27,6 +27,7 @@
 // screen), light and dark, the phone is a reader (decision 12): a link to New test and one to the specification curve
 // each say they open on a larger screen (reader.cjs). Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const os = require("os");
@@ -92,7 +93,7 @@ const fn = (v, d = 3) => {
 async function api(method, p, body, raw) {
   const r = await fetch(new URL(p, url), {
     method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-    headers: { "X-Anora": "1", ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { "X-Anora": await token(url), ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${text}`);

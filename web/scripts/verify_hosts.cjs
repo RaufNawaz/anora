@@ -27,6 +27,7 @@
 // project with the fixture's two datasets imported (node web/scripts/fixture.cjs <server url>): the test is logged and
 // the package written into it. Exits 1 on any other host, naming each and what asked for it.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -49,7 +50,7 @@ const ok = (msg) => console.log(`  ok   ${msg}`);
 async function api(method, p, body) {
   const r = await fetch(new URL(p, url), {
     method, body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { "X-Anora": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { "X-Anora": await token(url), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   if (r.status >= 400) throw new Error(`${method} ${p}: ${r.status} ${text}`);
@@ -122,7 +123,8 @@ async function idle(page) {
     ok("OpenFreeMap not permitted (the bundled basemap)");
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     // The hexagons on, as Settings' "Hexagons: Always on" keeps them (PLAN_1_0 0.3): on software WebGL, as here, they
-    // start off, and their requests are this check's too.
+    // start off, and their requests are this check's too. In the settings file, and in the browser's first-paint copy.
+    await api("PUT", "/api/settings", { hexagons: "on" });
     await context.addInitScript(() => {
       const o = JSON.parse(localStorage.getItem("anora.settings") || "{}");
       if (o.hexagons !== "on") localStorage.setItem("anora.settings", JSON.stringify({ v: 1, ...o, hexagons: "on" }));

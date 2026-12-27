@@ -1,7 +1,9 @@
 """The optional AI's endpoints (a project only; anora.ai). Off until the researcher connects one; the key goes to
-the user's settings folder (anora.ai.settings) and is never sent back, only where it comes from.
+the OS keychain, or the user's settings folder where there is none (anora.ai.settings), and is never sent back, only
+where it comes from.
 
-    GET  /api/ai              {connection (null when none; never the key), providers, kinds, grants, steps, pending, busy}
+    GET  /api/ai              {connection (null when none; never the key), keychain (the name of the system's, or null),
+                              providers, kinds, grants, steps, pending, busy}
     POST /api/ai/connect      {provider, model, base_url?, key?}: key null keeps the stored one (or the environment's)
     POST /api/ai/disconnect   the settings file and the key deleted; the session's grants and the conversation end
     POST /api/ai/notice       the researcher has read the one sentence of what is sent to the provider
@@ -46,7 +48,7 @@ def add_ai_routes(app: FastAPI, project_dir) -> None:
     def state(code: int = 200):
         """Everything the panel shows, never the key."""
         s = need()
-        out = {"connection": settings.public(settings.load()),
+        out = {"connection": settings.public(settings.load()), "keychain": settings.keychain_label(),
                "providers": [{"key": p, "label": settings.LABEL[p], "default_url": settings.DEFAULT_URL[p],
                               "env": settings.ENV_KEYS[p]} for p in settings.PROVIDERS],
                "kinds": {k: {"text": t, "scopes": gr.scopes(k)} for k, t in gr.KINDS.items()},

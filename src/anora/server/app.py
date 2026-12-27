@@ -75,8 +75,9 @@ recipe changes (anora.analysis.jobs.ContextCache); each request works on its own
 
 Every request that is not GET or HEAD passes the write guard (WriteGuard): an Origin header, when
 present, must be this server's own (http://127.0.0.1:<port> or http://localhost:<port>); the header
-X-Anora: 1 is required (a page elsewhere cannot send it without a CORS preflight, which this server
-never grants); the body must state its length and be at most 200 MB. Browsers always send Origin
+X-Anora must hold this launch's token, which the served index.html carries (anora.server.token; a page elsewhere
+can neither read it nor send the header without a CORS preflight, which this server never grants); the body must
+state its length and be at most 200 MB. Browsers always send Origin
 with such requests, so an absent Origin is a program on this machine (curl, the tests), which could
 write to the project folder anyway.
 
@@ -134,6 +135,7 @@ from anora.frame.display import (  # noqa: F401 - re-exported for callers and te
 )
 from anora.frame.io import FILES, META_FILE, frame_meta, read_frame
 from anora.frame.model import Frame
+from anora.server import token as launch
 from anora.server.ai_routes import add_ai_routes
 from anora.server.analysis_more import add_more_analysis_routes, cached_context
 from anora.server.code_routes import add_code_routes
@@ -419,17 +421,19 @@ class HostGuard:
 MAX_BODY_BYTES = 200 * 1024 * 1024
 READ_METHODS = ("GET", "HEAD")
 READ_POSTS = ("/api/conjectures/check", "/api/formula/check", "/api/formula/preview", "/api/report")   # write nothing
-SETTINGS_WRITES = ("/api/ledger", "/api/network")   # write the settings folder, never the project (ledger_routes)
+SETTINGS_WRITES = ("/api/ledger", "/api/network", "/api/settings")   # the settings folder, never the project
 
 
 class WriteGuard:
     """Refuse a request that is not GET or HEAD unless it comes from this server's own page (see
-    the module's docstring): 403 for a foreign Origin or no X-Anora: 1, 411 for a body without a
-    length, 413 for one over `max_body` bytes."""
+    the module's docstring): 403 for a foreign Origin or an X-Anora that is not this launch's token, 411 for a body
+    without a length, 413 for one over `max_body` bytes."""
 
-    def __init__(self, app, max_body: int = MAX_BODY_BYTES, read_only: str | None = None):
-        """Wrap the ASGI app, refusing a body over max_body bytes, and every write with read_only when it is set."""
+    def __init__(self, app, max_body: int = MAX_BODY_BYTES, read_only: str | None = None, token: str | None = None):
+        """Wrap the ASGI app, refusing a body over max_body bytes, a write without the token (a new one when None),
+        and every write with read_only when it is set."""
         self.app = app
+        self.token = token or launch.new()
         self.max_body = max_body
         self.read_only = read_only          # a project saved by a newer Anora (PLAN_1_0 A15)
 
@@ -441,8 +445,8 @@ class WriteGuard:
         origin = h.get("origin")
         if origin is not None and origin.lower() not in own:
             return 403, f"refused: Origin {origin!r} is not this server's own page"
-        if h.get("x-anora") != "1":
-            return 403, "refused: a change needs the header X-Anora: 1"
+        if not launch.matches(h.get("x-anora"), self.token):
+            return 403, "refused: a change needs this launch's token in the header X-Anora (reload the page if Anora restarted)"
         length = h.get("content-length")
         if self.read_only and scope.get("path") not in READ_POSTS + SETTINGS_WRITES:
             return 409, self.read_only
@@ -819,7 +823,8 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
     return [tests.shutdown, runs.shutdown]
 
 
-def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BODY_BYTES) -> FastAPI:
+def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BODY_BYTES,
+               token: str | None = None) -> FastAPI:
     """The FastAPI app for a project folder (holding anora.toml) or a bare frame folder written by
     `write_frame`.
 
@@ -829,7 +834,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     computed on first request.
 
     web_dist: the built front end to serve at `/`; None looks for the package's `anora/web`, then the repository's
-    `web/dist`.
+    `web/dist`. token: the launch's token (anora.server.token), a new one when None.
     If the frame folder holds study_area.json, its contents are returned by /api/project as
     `study_area` (otherwise `study_area` is null).
     """
@@ -864,7 +869,9 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     # response against 0.003 s to send them as they are (measured with curl, 30 November 2026).
     app.add_middleware(LogErrors)          # a failing route is written to the log file (anora.applog)
     app.add_middleware(CacheControl)
-    app.add_middleware(WriteGuard, max_body=max_body, read_only=proj.read_only if proj is not None else None)
+    token = token or launch.new()
+    app.add_middleware(WriteGuard, max_body=max_body, read_only=proj.read_only if proj is not None else None,
+                       token=token)
     app.add_middleware(HostGuard)          # added last, so it runs first
 
     def need_level(level: int) -> None:
@@ -999,6 +1006,12 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
         (d for d in (PACKAGE_WEB_DIST, DEFAULT_WEB_DIST) if (d / "index.html").is_file()), DEFAULT_WEB_DIST)
     app.add_middleware(ContentSecurityPolicy, index=dist / "index.html")   # every response (anora.server.ledger_routes)
     if (dist / "index.html").is_file():
+        @app.get("/", response_class=HTMLResponse)
+        @app.get("/index.html", response_class=HTMLResponse)
+        def index_page(request: Request):
+            """The front end's page, carrying the launch's token, with its ETag (a rebuilt page is a new one)."""
+            page = launch.into_page((dist / "index.html").read_text(encoding="utf-8"), token)
+            return tagged_response(request, _tagged(page.encode("utf-8")), "text/html; charset=utf-8")
         app.mount("/", StaticFiles(directory=dist, html=True), name="web")
     else:
         @app.get("/", response_class=HTMLResponse)

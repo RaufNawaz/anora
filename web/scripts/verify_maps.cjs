@@ -21,6 +21,7 @@
 // light, an SVG and a PDF too (the key, the projection and the source line in them). No console
 // error, no sideways scroll. Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 //
 // With "offline" as a fourth argument it checks the basemap instead (PLAN_1_0 0.3 BASEMAP, decision
 // 11), on any project (it imports nothing), in light and dark, with every host but 127.0.0.1 refused:
@@ -153,7 +154,7 @@ const fmt = (v) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).
 async function ensureDataset() {
   const text = fs.readFileSync(FIXTURE, "utf8"), key = KEY, level = LEVEL;
   const at = (p) => new URL(p, url).href;
-  const H = { "X-Anora": "1" };
+  const H = { "X-Anora": await token(url) };
   {
     const have = await (await fetch(at("/api/datasets"))).json();
     if (have.some((d) => d.key === key && d.layer)) return "already imported";

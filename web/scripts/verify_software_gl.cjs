@@ -101,7 +101,8 @@ async function waitFor(page, what, fn, arg, ms = 15000) {
       // Turned on: saved as a setting, the line gone, the Hexagons button and the plain fill back, the hexagons drawn.
       await line(page).getByRole("button", { name: "Turn hexagons on" }).click();
       await waitFor(page, "the line stayed after the hexagons were turned on", () => !document.querySelector(".software-line"));
-      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("anora.settings") || "{}").hexagons);
+      await new Promise((r) => setTimeout(r, 500));      // the file's write
+      const saved = await page.evaluate(async () => (await (await fetch("api/settings")).json()).settings.hexagons);
       s = await mapState(page);
       if (saved !== "on" || !(await hexButton(page).count()) || !(s.fill > 0)) fail(`turned on: saved ${saved}, Hexagons button ${await hexButton(page).count()}, plain fill ${s.fill}`);
       else ok(`"Turn hexagons on" saves hexagons: "on"; the Hexagons button is back and the plain fill at ${s.fill}`);
@@ -138,6 +139,12 @@ async function waitFor(page, what, fn, arg, ms = 15000) {
       const safeAfter = { line: await line(safePage).count(), hex: await hexButton(safePage).count() };
       if (safeBefore.line !== 1 || safeBefore.hex || safeAfter.line || safeAfter.hex !== 1) fail(`safe mode: before ${JSON.stringify(safeBefore)}, after "Turn hexagons on" ${JSON.stringify(safeAfter)}`);
       else ok("safe mode: the line, and \"Turn hexagons on\" turns them on for the page (the line gone, the Hexagons button back)");
+      // An explicit change on the safe page is kept in the settings file (SPEC_SETTINGS Call 6); put back for the phone.
+      const kept = await safePage.evaluate(async () => (await (await fetch("api/settings")).json()).settings.hexagons);
+      if (kept !== "on") fail(`safe mode: "Turn hexagons on" left the settings file at ${kept}`);
+      else ok("safe mode: \"Turn hexagons on\" is kept in the settings file (an explicit change on that page)");
+      await safePage.evaluate(() => fetch("api/settings", { method: "PUT", body: JSON.stringify({ hexagons: "auto" }),
+        headers: { "X-Anora": document.querySelector('meta[name="anora-token"]')?.getAttribute("content") ?? "1", "Content-Type": "application/json" } }));
 
       // A phone: the line within the screen, without Browse (the phone's bar has no Data), no sideways scroll.
       const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();

@@ -18,6 +18,7 @@
 // "their covariance is singular", and Show anyway must put the p back. No console error but the blocked
 // basemap. Exits 1 on any failure.
 const { chromium } = require("playwright");
+const token = require("./token.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -43,7 +44,7 @@ const fp = (x) => (x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4));
   // The few dataset and the test on it, through the API.
   const F = FX.few;
   if (!F) throw new Error(`the fixture (${path.basename(FX.path)}) names no dataset with values at a few units (few)`);
-  const W = { headers: { "X-Anora": "1" } };
+  const W = { headers: { "X-Anora": await token(url) } };
   const call = async (method, p, data) => {
     const r = await page.request.fetch(`${url}${p}`, { method, ...W, ...(data === undefined ? {} : { data }) });
     if (!r.ok()) throw new Error(`${method} ${p}: ${r.status()} ${await r.text()}`);

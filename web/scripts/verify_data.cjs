@@ -327,6 +327,9 @@ async function runOne(browser, size, theme) {
       await checkMap("after a theme switch");
       await flip(theme);
       await idle(page, ctx);
+      // The theme back to the system's: the settings file keeps a choice for every later page (SPEC_SETTINGS Call 6).
+      await page.evaluate(() => fetch("api/settings", { method: "PUT", body: JSON.stringify({ theme: "system" }),
+        headers: { "X-Anora": document.querySelector('meta[name="anora-token"]')?.getAttribute("content") ?? "1", "Content-Type": "application/json" } }));
       // A lost WebGL context: MapLibre rebuilds its style; the choropleth and the hatch come back.
       const lost = await page.evaluate(async () => {
         const ext = document.querySelector(".maplibregl-canvas")?.getContext("webgl2")?.getExtension("WEBGL_lose_context");
@@ -539,7 +542,7 @@ async function runDrops(browser) {
     // --- the codebook edited in the app, and dataset health (PLAN_1_0 0.3) --------------------------------------
     const api = (method, p, body) => page.evaluate(async ([m, p, b]) => {
       const r = await fetch(p, { method: m, body: b === null ? undefined : JSON.stringify(b),
-        headers: { "X-Anora": "1", ...(b === null ? {} : { "Content-Type": "application/json" }) } });
+        headers: { "X-Anora": document.querySelector('meta[name="anora-token"]').getAttribute("content"), ...(b === null ? {} : { "Content-Type": "application/json" }) } });
       const t = await r.text();
       if (!r.ok) throw new Error(`${m} ${p}: ${r.status} ${t}`);
       return JSON.parse(t);

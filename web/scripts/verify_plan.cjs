@@ -15,6 +15,7 @@
 // (touch) a link to Plan says it opens on a larger screen (decision 12: the phone is a reader; reader.cjs). No console
 // error (403 from the blinding probe excepted), no sideways scroll.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const path = require("path");
@@ -45,7 +46,7 @@ const ok = (msg) => console.log(`  ok   ${msg}`);
 async function api(method, p, body, raw) {
   const r = await fetch(new URL(p, url), {
     method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-    headers: { "X-Anora": "1", ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { "X-Anora": await token(url), ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   return { status: r.status, body: text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text };

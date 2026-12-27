@@ -30,6 +30,7 @@
 // (verify_explore.cjs, verify_review.cjs, verify_rounds.cjs), with the fixture's verdicts, and the fixture's extra ones:
 //   VERIFY_FIXTURE=web/scripts/fixtures/testland.json node web/scripts/fixture.cjs <server url>
 const fs = require("fs");
+const token = require("./token.cjs");
 const path = require("path");
 
 const FILE = path.resolve(process.env.VERIFY_FIXTURE || path.join(__dirname, "fixtures", "pak-ocha.json"));
@@ -61,7 +62,7 @@ if (require.main === module) {
   const api = async (method, p, body, raw) => {
     const r = await fetch(new URL(p, url), {
       method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-      headers: { "X-Anora": "1", ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
+      headers: { "X-Anora": await token(url), ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
     });
     const text = await r.text();
     if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${text}`);

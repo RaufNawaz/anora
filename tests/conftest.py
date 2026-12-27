@@ -21,3 +21,31 @@ def _own_settings_folder_for_the_session(tmp_path_factory):
 def _own_settings_folder(tmp_path, monkeypatch):
     """Each test an empty settings folder of its own, so what one test writes there no other reads."""
     monkeypatch.setenv("ANORA_SETTINGS_DIR", str(tmp_path / "anora-settings"))
+
+
+@pytest.fixture(autouse=True)
+def _launch_token_is_one(monkeypatch):
+    """Every server a test makes takes "1" as its launch's token (anora.server.token.new; a real one is 43 random
+    characters, so never "1"), so a test's X-Anora: 1 is what its page would send; tests/unit/test_launch_token.py
+    puts the real one back and checks it."""
+    try:
+        from anora.server import token
+    except ImportError:          # no server extra installed: no server is made
+        return
+    monkeypatch.setattr(token, "new", lambda: "1")
+
+
+@pytest.fixture(autouse=True)
+def _no_keychain():
+    """No test reads or writes the person's own keychain (the AI's key, anora.ai.settings): each starts with keyring's
+    "no backend", as on headless Linux; tests/unit/test_ai_keychain.py sets an in-memory one."""
+    try:
+        import keyring
+        from keyring.backends import fail
+    except ImportError:          # keyring not installed: ai.json holds the key, as with no backend
+        yield
+        return
+    was = keyring.get_keyring()
+    keyring.set_keyring(fail.Keyring())
+    yield
+    keyring.set_keyring(was)

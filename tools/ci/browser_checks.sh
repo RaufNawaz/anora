@@ -27,11 +27,13 @@
 #     folder and an empty work folder, where it writes the sample and two studies from the sample's own boundaries.
 # verify_initials.cjs runs on `anora demo`'s sample (written in place of the copy, offline) with a throwaway settings
 # folder whose user.json does not exist yet, as its header asks.
-# verify_software_gl.cjs runs on the bare copy and imports nothing: what it saves is a setting in the browser.
+# verify_software_gl.cjs runs on the bare copy and imports nothing: what it saves is a setting.
 # verify_course.cjs runs on a student's project in place of the copy: `anora demo`'s sample (offline), a course with
 # one task from sample-1 and `anora course pack` of it; it is given the project's folder, whose log it edits.
 # verify_course_lecturer.cjs runs on the forking-paths lab's project in place of the copy (`anora course lab`, offline)
 # and a folder of zips tools/ci/course_zips.py hands in from it; it is given both folders.
+# verify_settings_file.cjs runs on the bare copy with the server's throwaway settings folder, which it reads, and starts
+#   `anora start` ($ANORA) on AUX_PORT itself, on the same folder, to open the copy there too.
 #
 # Environment: VERIFY_FIXTURE (default web/scripts/fixtures/testland.json), ANORA and PYTHON (default .venv/bin/anora
 # and .venv/bin/python, which `uv sync --locked` makes), PORT and AUX_PORT (default 8850, above the ports `anora open`
@@ -43,7 +45,7 @@ CHECKS="verify.cjs verify_a11y.cjs verify_hosts.cjs verify_workbench.cjs verify_
 verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify_maps.cjs
 verify_paper.cjs verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
 verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs verify_software_gl.cjs verify_report.cjs
-verify_course.cjs verify_course_lecturer.cjs"
+verify_course.cjs verify_course_lecturer.cjs verify_settings_file.cjs"
 
 if [ $# -lt 2 ]; then
   sed -n '4,6p' "$0" >&2
@@ -138,6 +140,9 @@ for s in $SCRIPTS; do
       probe=api/start
       args=("$URL" "$dir/work" "$dir/shots") ;;
     verify_remove.cjs) args+=("$copy") ;;
+    verify_settings_file.cjs)
+      args=("$URL" "$dir/settings" "$copy" "$dir/shots")
+      export VERIFY_ANORA="$ANORA" VERIFY_AUX_PORT="$AUX_PORT" ;;
     verify_initials.cjs)
       mkdir -p "$dir/settings"
       rm -rf "$copy"
@@ -179,7 +184,7 @@ for s in $SCRIPTS; do
     fi
   fi
   stop
-  unset VERIFY_FAKE_AI VERIFY_FAKE_R
+  unset VERIFY_FAKE_AI VERIFY_FAKE_R VERIFY_ANORA VERIFY_AUX_PORT
   [ "$s" = verify_conjecture.cjs ] && unset VERIFY_INITIALS
   echo "::endgroup::"
   [ $ok = 1 ] || failed="$failed $s"

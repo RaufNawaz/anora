@@ -63,7 +63,8 @@ keep the floating cards as a choice for those who want the map behind.
 | Reset and files | Reset appearance; reset layout; clear your CSS; export everything as one file; import such a file. |
 
 - Call: settings are kept in the browser's storage, as the theme and the last layer already are
-  (`web/src/theme.ts`, `Data.tsx`); export and import carry them to another computer. The header's
+  (`web/src/theme.ts`, `Data.tsx`); export and import carry them to another computer. (Replaced on 26 December 2026
+  by Rauf: Call 6, settings in a file in the settings folder.) The header's
   theme button stays and changes the same setting. (Changed by decision 12: the theme is in Settings and the palette;
   SPEC_NAVIGATION section 8.)
 - Call: a setting is applied by writing variables on the root element and one `data-` attribute per
@@ -85,7 +86,7 @@ pointing off the machine; it does not block it (it is the person's own choice on
 
 ## 5. Constraints
 
-- No change under `src/anora`; no new dependency (Monaco is already there; the browser's own colour
+- No change under `src/anora` (until Call 6, which adds the settings file and its route); no new dependency (Monaco is already there; the browser's own colour
   input is the picker).
 - The data palettes' tokens (`--data-*`, `--div-*`, `--biv-*`, `--cat-*`) get no control.
 - Light and dark each keep their own accent override, or the accent chosen in one fails in the other.
@@ -102,8 +103,62 @@ pointing off the machine; it does not block it (it is the person's own choice on
 
 ## 7. Calls for Rauf to check
 
-1. Settings live in the browser, per person, never in the project.
+1. Settings live in the browser, per person, never in the project. **Replaced on 26 December 2026 by Rauf: Call 6.**
 2. Docked panels are the default; floating is a setting.
 3. The map's data colours get no control (a person's CSS can still change them).
 4. Off-machine `url(` and `@import` in a person's CSS are warned about, not blocked.
 5. Themes as shareable files in a folder wait.
+6. **Settings live in a file, per person, never in the project** (Rauf, 26 December 2026, PLAN_1_0 0.4; replaces
+   Call 1). Built as follows.
+   - **Where.** `settings.json` in Anora's settings folder (`~/.config/anora`, `~/Library/Application Support/anora`
+     or `%APPDATA%\anora`; `ANORA_SETTINGS_DIR` in the tests), beside `user.json`, `recent.json`, `network.json` and
+     the logs, outside every project: `{"v": 1, "theme": ..., "accent": {"light", "dark"}, "css": ..., "widths":
+     {"<section>": 420 | 720}, "classes": ...}`. One file for every port's page, so the settings survive a port
+     change, and a project the launcher opens under `/p/<id>/` shares them with one `anora open` serves.
+   - **What.** Everything `web/src/settingsStore.ts` keeps: the Appearance, Layout and Basemap choices (theme,
+     accent, text, density, corners, font, motion, panels, rail, basemap source, hexagons), the person's CSS, each
+     rail section's panel width (the two snap widths, formerly `anora.panel.<id>`) and how the map's classes are cut
+     (formerly `anora.classes`). **Not in the file:** the column drawn on the map (`anora.layer`; open, Call 7), the
+     view, section, level and camera (in the address), and what a project already keeps in its own folder. The person's other files
+     stay as they were: the initials in `user.json`, the network opt-in in `network.json` (the page's
+     Content-Security-Policy needs it on the server), the AI connection in `ai.json` and its key in the OS keychain
+     (SPEC_WORKBENCH Call 17).
+   - **The route.** `GET /api/settings` answers `{"settings": what the file holds, "stored": bool}`; `PUT
+     /api/settings` takes the fields to change, merges them into the file (so a page on another port keeps its own
+     changes to the other fields), and writes it whole through a temporary file. Each field is checked against the
+     values the page offers (`anora.userconf.PAGE_CHOICES`, which a test holds equal to `CHOICES` and
+     `CLASS_METHODS`); unknown fields are dropped; a known field with a value it cannot take is a 422 in one sentence;
+     a hand-edited file is read for its valid fields. Served by a project's app and the launcher's alike; the write
+     guard applies, and a project opened read-only still takes it (it writes the settings folder, never the project).
+   - **The browser's copy.** `anora.settings` in the browser's storage is now only the first paint's copy, so
+     `index.html` paints the person's look before any request; the file is read as the page loads and is the
+     settings of record (a change made before it answers is kept over it). The copy is marked once the file holds
+     what it holds. A browser whose copy is unmarked holds settings an older Anora kept (`anora.settings`,
+     `anora.theme`, `anora.panel.<id>`, `anora.classes`): at its next load they are moved into the file under the
+     file's own fields (a field the file already names, or a panel's width for a section it names, keeps the file's
+     value; the others are written), and the old keys are removed only once the file has taken them. On a port the
+     browser has not seen, the first paint is the app's own look until the file answers.
+   - **A change the file does not take** is said in a toast with the server's sentence (after a restart: "reload the
+     page if Anora restarted"). It stays in the browser (`anora.settings.unsent`) and is sent again with the next
+     change or at the next load, over the file's value, unless the server refused the value itself (a 422), which is
+     not sent again. A `settings.json` that is there but cannot be read as one JSON object is refused a change, never
+     overwritten; one saved with a byte-order mark (Notepad) is read. The person's CSS is kept up to 200,000
+     characters (`MAX_CSS`, the same on the page and the server): longer CSS typed is neither saved nor applied, and an
+     import holding it is refused, each in one sentence.
+   - **Safe mode** keeps its meaning: `?safe` shows the app's own settings (the system's theme, hexagons at their
+     default); loading it never writes the file (no move from the browser either); a choice made on that page is an
+     explicit change and is written, carrying with it the move of an unmarked browser copy, the theme and the
+     hexagons then applying to that page as before.
+   - **Export and import** carry the same object, now with the widths and the classes.
+   - Checked by `tests/unit/test_settings_file.py` and `web/scripts/verify_settings_file.cjs` (an older browser's
+     settings moved into the file, at a normal load and with the first choice under `?safe`, under the file's fields
+     when it is there; a refused change said and sent again; a refused move keeping the old keys; an import with CSS
+     over the limit refused; a theme set on one port shown on another, on the launcher's start screen and in a
+     project it mounts; `?safe`).
+7. **Open, for Rauf: the column drawn on the map.** PLAN_1_0's row says the settings leave `localStorage`, and the
+   shipping audit (2.1) names `Data.tsx`'s shown layer among what a new port wipes; it was left out of the file by the
+   builder, not by Rauf. It stays in the browser's storage under one fixed key, `anora.layer`: one per origin, not per
+   project, so it is lost on a port change under `anora open` and shared by every project under the launcher (where
+   a layer another project named is not found and none is drawn). The address still carries it when a link names it.
+   To decide: move it into the file keyed by project (the launcher's id), keep it in the project's own unshared state,
+   or accept it as it is.

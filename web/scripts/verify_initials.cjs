@@ -10,8 +10,9 @@
 // "Z. Q." typed gives zq-1, whose `by` is the author slug (GET /api/user); no prompt for the second test (zq-2); the
 // sample's six ids unchanged; Settings' Test ids field showing zq; no page error.
 const { chromium } = require("playwright");
+const token = require("./token.cjs");
 const url = process.argv[2], shots = process.argv[3];
-const api = async (m, p, b) => (await fetch(new URL(p, url), { method: m, headers: { "X-Anora": "1", "Content-Type": "application/json" }, body: b && JSON.stringify(b) })).json();
+const api = async (m, p, b) => (await fetch(new URL(p, url), { method: m, headers: { "X-Anora": await token(url), "Content-Type": "application/json" }, body: b && JSON.stringify(b) })).json();
 const out = [];
 const ok = (c, m) => { out.push(`${c ? "ok  " : "FAIL"} ${m}`); if (!c) process.exitCode = 1; };
 async function fill(page) {

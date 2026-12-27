@@ -285,18 +285,22 @@ function get<T>(path: string, timeoutMs: number | null = REQUEST_LIMIT_MS): Prom
   return request<T>("GET", path, {}, timeoutMs);
 }
 
-/** A change: the server's write guard refuses any without X-Anora: 1 (a page on another site
- * cannot add that header without a preflight, which the server never grants). No time limit: a
- * large upload or a match against many units takes as long as it takes. */
+/** This launch's token, which the server writes into the page (src/anora/server/token.py): the write guard refuses a
+ * change whose X-Anora header is not it (a page on another site can neither read it nor add that header without a
+ * preflight, which the server never grants). Every change sends it: send below, and the few that call request. */
+export const WRITE_TOKEN = document.querySelector('meta[name="anora-token"]')?.getAttribute("content") ?? "";
+
+/** A change, with the launch's token. No time limit: a large upload or a match against many units takes as long as it
+ * takes. */
 function send<T>(method: "POST" | "PUT", path: string, body?: unknown, raw?: Blob): Promise<T> {
-  const headers: Record<string, string> = { "X-Anora": "1" };
+  const headers: Record<string, string> = { "X-Anora": WRITE_TOKEN };
   if (!raw && body !== undefined) headers["Content-Type"] = "application/json";
   return request<T>(method, path, { headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) }, null);
 }
 
 const REQUEST_LIMIT_MS = 60_000;
 
-/** Every server call by name: each method is one /api route; a change goes through send (the X-Anora guard). */
+/** Every server call by name: each method is one /api route; a change goes through send (the launch's token). */
 export const api = {
   project: () => get<Project>(apiUrl("/api/project")),
   units: (level: number) => get<UnitRow[]>(apiUrl(`/api/levels/${level}/units`)),

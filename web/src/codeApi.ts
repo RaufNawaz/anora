@@ -1,7 +1,7 @@
 // The Code view's calls (Code.tsx): every /api/code route of src/anora/server/code_routes.py, typed as
 // docs/PLAN_WORKBENCH_CONTRACT.md fixes them. Reads go through api.ts's get, changes through its send
-// (the X-Anora header the server's write guard asks for); DELETE, which send does not take, through its request.
-import { apiUrl, get, request, send } from "./api";
+// (the launch's token the server's write guard asks for); DELETE, which send does not take, through its request.
+import { apiUrl, get, request, send, WRITE_TOKEN } from "./api";
 
 export type CodeLanguage = "stata" | "r" | "python";
 
@@ -106,7 +106,7 @@ export const codeApi = {
   create: (path: string, unit: string | null) => send<CodeFile>("POST", apiUrl("/api/code/file"), { path, unit }),
   rename: (from: string, to: string) => send<{ path: string }>("POST", apiUrl("/api/code/rename"), { from, to }),
   /** The answer is 204, read as text (empty), not JSON. */
-  remove: (path: string) => request<string>("DELETE", apiUrl(`/api/code/file?path=${q(path)}`), { headers: { "X-Anora": "1" } }, null, true),
+  remove: (path: string) => request<string>("DELETE", apiUrl(`/api/code/file?path=${q(path)}`), { headers: { "X-Anora": WRITE_TOKEN } }, null, true),
   run: (path: string) => send<{ id: string }>("POST", apiUrl("/api/code/run"), { path }),
   runResult: (id: string) => get<CodeRun>(apiUrl(`/api/code/runs/${q(id)}`)),
   keep: (run: string, picks: Pick[]) => send<{ kept: string[] }>("POST", apiUrl("/api/code/keep"), { run, picks }),

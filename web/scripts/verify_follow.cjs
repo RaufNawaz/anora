@@ -20,6 +20,7 @@
 // classes unchanged); with the outcome blinded by the plan, the Result draws no layer, says the outcome is not drawn
 // and the Residuals toggle is disabled. No console error, no sideways scroll. Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 const fs = require("fs");
 const path = require("path");
 const FX = require("./fixture.cjs");
@@ -36,7 +37,7 @@ const fail = (m) => { failures.push(m); console.log(`  FAIL ${m}`); };
 
 async function api(method, p, body, raw) {
   const r = await fetch(new URL(p, url), { method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-    headers: { "X-Anora": "1", ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) } });
+    headers: { "X-Anora": await token(url), ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) } });
   const text = await r.text();
   if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${text}`);
   return JSON.parse(text);
@@ -206,10 +207,7 @@ async function waitFor(page, what, fn, arg, ms = 15000) {
     }
 
     // Panels floating over the map (Settings, Layout): Data open, every unit clear of its card.
-    await page.evaluate(() => {
-      const o = JSON.parse(localStorage.getItem("anora.settings") || "{}");
-      localStorage.setItem("anora.settings", JSON.stringify({ v: 1, ...o, panels: "floating" }));
-    });
+    await api("PUT", "/api/settings", { panels: "floating" });       // the settings file (SPEC_SETTINGS Call 6)
     await page.goto("about:blank");          // the address without a camera: the map opens fitted to the frame
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".level-btn");
@@ -232,10 +230,7 @@ async function waitFor(page, what, fn, arg, ms = 15000) {
     if (!clear?.n || clear.under || clear.out) fail(`floating panels, Data open: ${JSON.stringify(clear)} (units under the card, outside the map)`);
     else ok(`floating panels, Data open: all ${clear.n} units clear of the card (its edge at ${clear.card} of the ${clear.map} px map)`);
     await page.locator('.rail-item[data-section="data"]').click();
-    await page.evaluate(() => {
-      const o = JSON.parse(localStorage.getItem("anora.settings") || "{}");
-      localStorage.setItem("anora.settings", JSON.stringify({ ...o, panels: "docked" }));
-    });
+    await api("PUT", "/api/settings", { panels: "docked" });
     await page.goto("about:blank");
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".level-btn");
