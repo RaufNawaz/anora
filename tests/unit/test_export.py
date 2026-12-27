@@ -395,7 +395,7 @@ def test_the_readme_says_where_the_conley_centroids_are(built, tmp_path):
     assert README_CONLEY in readme
     assert readme.index(README_CONLEY) > readme.index("## Description of programs") > 0
     assert readme.index(README_CONLEY) < readme.index("## Instructions to replicators")
-    assert "lat` and `lon` for hexagons" not in readme   # no packaged test is at hexagons
+    assert "at hexagons, its `lat`" not in readme   # no packaged test is at hexagons
     assert not any("cent_lat" in f.read_text(encoding="utf-8").split("\n* The viewer's Conley SEs")[0]
                    for f in (out / "code" / "stata").glob("test_*.do"))   # as the note says: not in the data block
     # A log whose one test has no Conley SEs (no cutoffs; every run today has them, so it is written by hand, as the
@@ -410,3 +410,18 @@ def test_the_readme_says_where_the_conley_centroids_are(built, tmp_path):
     pkg = build_package(copy, tmp_path / "pkg", include=("code",))
     assert (pkg / "code" / "stata" / "test_1.do").is_file()
     assert "cent_lat" not in (pkg / "README.md").read_text(encoding="utf-8")
+
+
+def test_the_conley_note_puts_hexagons_lat_and_lon_on_the_unit_data():
+    """At hexagons the scripts' comment still names cent_lat and cent_lon (codegen.stata and codegen.r print them at
+    every unit); only the unit data CSV's columns differ (more.unit_csv writes h3, lat, lon), so the hexagon clause sits
+    on the unit data, as the Code view's note does, never on what the comment names (PLAN_1_0 CONLEYNOTE)."""
+    from types import SimpleNamespace
+
+    from anora.export.package import _conley_note
+    hexed = {"id": 2, "unit": "hex", "cuts": [100]}
+    note = _conley_note(SimpleNamespace(log=[{"id": 1, "unit": "district", "cuts": [100]}, hexed]), [1, 2])[1]
+    assert note == README_CONLEY.replace("unit data CSV of the test's level,",
+                                         "unit data CSV of the test's level (at hexagons, its `lat` and `lon` columns),")
+    assert "`cent_lon`, which" in note
+    assert _conley_note(SimpleNamespace(log=[hexed]), [1]) == []   # the hexagon test's code is not packaged

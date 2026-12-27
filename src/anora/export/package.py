@@ -803,10 +803,10 @@ def _conley_note(pl: Plan, code_ids: list) -> list[str]:
     es = [e for e in pl.log if e["id"] in code_ids and e.get("cuts")]
     if not es:
         return []
-    hexes = " (`lat` and `lon` for hexagons)" if any(e.get("unit") == "hex" for e in es) else ""
+    hexes = " (at hexagons, its `lat` and `lon` columns)" if any(e.get("unit") == "hex" for e in es) else ""
     return ["", ("Conley standard errors: the comment on them in the Stata and R scripts names the centroid columns "
-                 f"`cent_lat` and `cent_lon`{hexes}, which the scripts' own data does not carry. They are in the unit "
-                 "data CSV of the test's level, which is not included in this package; in Anora, \"Download the data "
+                 "`cent_lat` and `cent_lon`, which the scripts' own data does not carry. They are in the unit data CSV "
+                 f"of the test's level{hexes}, which is not included in this package; in Anora, \"Download the data "
                  "(CSV)\" under \"The result in full\" on the test's card writes it (`anora_test_<id>_<level>.csv`).")]
 
 
