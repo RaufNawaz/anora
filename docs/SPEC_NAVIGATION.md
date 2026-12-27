@@ -206,3 +206,25 @@ The tabs are addresses like every tab (`view=tasks`, `view=handin`, `view=course
 the view says so in one sentence. On a phone they open on a larger screen, as every editing view does (section 8).
 Checked by `web/scripts/verify_course.cjs` (a student's tabs) and `web/scripts/verify_course_lecturer.cjs` (Course,
 on the lab: make, task, pack, grade, debrief).
+
+## 10. The Study home (docs/VISION_1_0.md, "Study home")
+
+The vision: "Data opens here once a dataset exists: the frame (source, licence, whether it may travel, checks), each
+dataset's health line, the log, stale tests, the chain badge, and 'Back up this folder: git holds the recipes, not the
+data'." It is built as a tab of Data, never a section:
+
+- Call: Data's tabs are Home, Datasets (with Browse), Add data and Boundary years, Home first; its address is
+  `view=home` and the palette names it "Study home". Data opens on Home, as a section opens on its first tab; a project
+  with no dataset keeps opening on Add data, the drop zone (a Home asked for there shows Add data). Old `view=datasets`
+  links open Datasets as before.
+- Call: Home shows, each read from a route that already says it (`web/src/StudyHome.tsx`; no route added): the frame's
+  source (the provider, its version, the publishers named in sources.tsv and how many files are pinned), its licence
+  (or that anora.toml records none), whether it may travel (anora.toml's `redistributable`: GADM's never), and its
+  checks counted; one health line per dataset (Health.tsx's facts joined); the tests that ran on data changed since,
+  each with the datasets it reads; the log's count and its three latest tests with "Open the analysis log" (the Log
+  is not copied); the chain badge, its words kept at every width and its panel opening in the flow; the backup line,
+  moved here from the Datasets list.
+- On a phone Home, like the rest of Data, opens on a larger screen (section 8).
+
+Checked by `web/scripts/verify_data.cjs` (each fact against its route; none stale, then the test a codebook edit made
+stale; the log's link; at 720 px nothing scrolls sideways) and `verify_a11y.cjs` (Data's page is now Home).

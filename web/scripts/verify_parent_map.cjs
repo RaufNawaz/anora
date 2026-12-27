@@ -56,6 +56,7 @@ const text = async (loc) => (await loc.innerText()).replace(/\s+/g, " ").trim();
   await page.goto(url);
   await page.waitForSelector(".rail-item[data-section=data]", { timeout: 60000 });
   if (!(await page.locator("#section-panel[data-section=data]:not([hidden])").count())) await page.locator(".rail-item[data-section=data]").click();
+  await page.locator("[data-host=data] .cj-view", { hasText: "Datasets" }).click();     // Data opens on the Study home
   await page.locator("[data-host=data] article.dataset", { hasText: KEY }).getByRole("button", { name: "Review the matches" }).click();
   await page.waitForSelector("[data-host=data] .parent-map .parent-row", { timeout: 60000 });
 

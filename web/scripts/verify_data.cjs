@@ -32,10 +32,14 @@
 // and dataset health (0.3): the check's other imports of test_value discarded, a test logged on the raster and the
 // points, each card's health read (checks, modelled, keys, tests), the raster's codebook edited in its card (the form
 // names the test it will make stale), recorded in the recipe and shown on the column's button, the test then named
-// stale while the log keeps its entries and data id, and the edit undone through the API. The list carries the Study
-// home's backup line, as GET /api/backup gives it (PLAN_1_0 0.4).
-// At 390x844 (a touch screen), light and dark, the phone is a reader (decision 12): a link to each of Data's tabs says
-// it opens on a larger screen (reader.cjs). Exits 1 on any failure.
+// stale while the log keeps its entries and data id, and the edit undone through the API. Data opens on the Study home
+// once a dataset exists (docs/VISION_1_0.md): the frame's source, licence, whether it may travel and checks, a health
+// line per dataset, the log's count with a link that opens it, the tests run on data changed since (none, then the test
+// the codebook edit made stale), the chain badge and the backup line, each as its route gives it, and at 720 px wide
+// nothing in it scrolls sideways; the backup line (GET /api/backup, PLAN_1_0 0.4) is there and no longer on the list.
+// At 390x844 (a touch screen), light and dark, the phone is a reader (decision 12): a link to each of Data's tabs, the
+// Study home's included, says it opens on a larger screen, the page not scrolling sideways (reader.cjs). Exits 1 on
+// any failure.
 const launch = require("./launch.cjs");
 const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
@@ -348,13 +352,13 @@ async function runOne(browser, size, theme) {
       }
       // Esc inside the data sheet closes it and gives focus back to Data on the rail.
       await openSection(page, (l) => l.click(), "data");
-      await page.waitForSelector("[data-host=data] .dataset");
+      await page.waitForSelector("[data-host=data] .study-home");
       // The Study home's backup line (GET /api/backup): back up the folder, git holds the recipes, not the data.
       const backup = await page.evaluate(async () => (await (await fetch("/api/backup")).json()).text);
-      const line = await page.locator("[data-host=data] .backup-line").innerText({ timeout: 10000 }).catch(() => null);
+      const line = await page.locator("[data-host=data] .study-home .backup-line").innerText({ timeout: 10000 }).catch(() => null);
       if (line !== backup || !/git holds the recipes, not the data/.test(line ?? "")) fail(ctx, `backup line ${JSON.stringify(line)}, the server's ${JSON.stringify(backup)}`);
-      else ok(`the backup line: ${line}`);
-      await page.locator("[data-host=data] .dataset .link").first().focus();
+      else ok(`the backup line, on the Study home: ${line}`);
+      await page.locator("[data-host=data] .study-home button").first().focus();
       await page.keyboard.press("Escape");
       const after = await page.evaluate(() => ({ open: !document.querySelector("#section-panel").hidden, focus: document.activeElement?.closest(".rail-item")?.dataset.section }));
       if (after.open || after.focus !== "data") fail(ctx, `Esc in the data sheet: ${JSON.stringify(after)}`);
@@ -389,6 +393,86 @@ async function dropFile(page, ctx, file, selector) {
     const el = document.querySelector(sel === ".stage" ? ".map-drop" : sel) ?? document.querySelector(sel);
     el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: window.__verifyDrop }));
   }, selector);
+}
+
+const PROVIDER_LABEL = { gadm: "GADM", ocha: "OCHA COD-AB", local: "local files" };
+
+/** The Study home (docs/VISION_1_0.md, "Study home"), where Data opens once a dataset exists: the frame (its source,
+ * licence, whether it may travel, its checks), a health line per dataset, the log (a link to it), the tests run on data
+ * changed since, the chain badge and the backup line, each compared with the route it is read from. `staleId`: the
+ * test that must be named as run on data changed since (null: none may be). The first time, the log's link is followed
+ * and Data opened again; each time, at 720 px wide (the narrowest that shows Data: a phone shows that it opens on a
+ * larger screen, reader.cjs) the Study home fits its panel, nothing scrolling sideways. */
+async function studyHome(page, ctx, api, staleId) {
+  const home = page.locator("[data-host=data] .study-home");
+  if (!(await home.waitFor({ timeout: 30000 }).then(() => true, () => false))) return fail(ctx, "Data did not open on the Study home, with datasets in the project");
+  const [project, health, anchor, backup, checks, log] = await Promise.all(["/api/project", "/api/datasets/health",
+    "/api/paper/anchor", "/api/backup", "/api/checks", "/api/analyses"].map((p) => api("GET", p)));
+  await page.waitForFunction((n) => document.querySelectorAll("[data-host=data] .study-health > li").length === n
+    && document.querySelector("[data-host=data] .study-frame .study-checks") && document.querySelector("[data-host=data] .study-home .backup-line"),
+  health.datasets.length, { timeout: 30000 }).catch(() => {});
+  const text = async (sel) => (await home.locator(sel).first().innerText({ timeout: 10000 }).catch(() => "")).replace(/\s+/g, " ").trim();
+  // The frame: the provider, each publisher named, the licence (or that none is recorded), whether it may travel, checks.
+  const b = project.boundaries;
+  const frame = await text(".study-frame");
+  const rows = Array.isArray(checks) ? checks : checks.rows;
+  const n = (r) => rows.filter((x) => x.result === r).length;
+  const wants = [PROVIDER_LABEL[project.provider] ?? project.provider, ...new Set(b.sources.map((s) => s.publisher).filter(Boolean)),
+    b.licence || "Not recorded in anora.toml", b.redistributable ? "may be shared" : "may not be shared",
+    `${n("pass")} pass, ${n("warn")} warn, ${n("FAIL")} FAIL`];
+  const missing = wants.filter((w) => !frame.includes(w));
+  if (missing.length) fail(ctx, `the Study home's frame "${frame}" lacks ${JSON.stringify(missing)}`);
+  else ok(`the Study home's frame: "${frame.slice(0, 220)}${frame.length > 220 ? "…" : ""}"`);
+  // A health line per dataset, each naming its dataset and its checks as GET /api/datasets/health counts them.
+  const lines = await home.locator(".study-health > li").evaluateAll((ls) => ls.map((l) => ({ key: l.dataset.key, text: l.textContent.replace(/\s+/g, " ") })));
+  const bad = health.datasets.filter((h) => {
+    const l = lines.find((x) => x.key === h.key);
+    return !l || !l.text.includes(h.key) || (h.checks && !l.text.includes(`${h.checks.pass} pass, ${h.checks.warn} warn, ${h.checks.fail} FAIL`));
+  });
+  if (lines.length !== health.datasets.length || bad.length) fail(ctx, `health lines ${JSON.stringify(lines)} for ${health.datasets.map((h) => h.key)}`);
+  else ok(`a health line per dataset (${lines.length}): "${lines[0].text.slice(0, 120)}…"`);
+  // The tests run on data changed since.
+  const stale = await text(".study-stale");
+  if (staleId === null ? !/none ran on data changed since|No logged test/.test(stale) : !(stale.includes(String(staleId)) && /ran on data changed since/.test(stale))) {
+    fail(ctx, `the stale tests' line "${stale}" (want ${staleId === null ? "none" : staleId})`);
+  } else ok(`the stale tests' line: "${stale}"`);
+  // The log: how many tests, and a link to it (followed once).
+  const logText = await text(".study-log");
+  const nTests = log.entries.length;
+  if (!logText.includes(nTests === 1 ? "1 test" : `${nTests} tests`)) fail(ctx, `the log's line "${logText}" for ${nTests} tests`);
+  else ok(`the log's line: "${logText.slice(0, 160)}"`);
+  if (staleId === null) {
+    await home.locator(".study-log button", { hasText: "Open the analysis log" }).click();
+    const opened = await page.waitForSelector("#section-panel[data-section=test]:not([hidden]) [data-host=cj] .cj-log, [data-host=cj]:not([hidden]) .cj-log", { timeout: 30000 }).then(() => true, () => false);
+    if (!opened) fail(ctx, "the Study home's link did not open the analysis log");
+    else ok("the Study home's link opens the analysis log (Test, Analysis log)");
+    await openSection(page, (l) => l.click(), "data");
+    await home.waitFor({ timeout: 30000 }).catch(() => fail(ctx, "Data, opened again, is not on the Study home"));
+  }
+  // The chain badge, as GET /api/paper/anchor counts the log's lines.
+  const chain = await text(".chain-badge .chain-text");
+  if (anchor.lines ? !chain.includes(`${anchor.lines} lines`) : chain) fail(ctx, `the chain badge "${chain}" for a log of ${anchor.lines} lines`);
+  else ok(`the chain badge on the Study home: "${chain}"`);
+  // The backup line, moved here from the datasets' list.
+  const line = await text(".backup-line");
+  if (line !== backup.text) fail(ctx, `the Study home's backup line "${line}", the server's "${backup.text}"`);
+  else ok(`the Study home's backup line: "${line}"`);
+  if (await page.locator("[data-host=data] .datasets .backup-line").count()) fail(ctx, "the backup line is still on the datasets' list");
+  // At 720 px wide nothing in it scrolls sideways.
+  const was = page.viewportSize();
+  await page.setViewportSize({ width: 720, height: 900 });
+  await page.waitForTimeout(300);
+  const wide = await page.evaluate(() => {
+    const h = document.querySelector("[data-host=data] .study-home");
+    const box = h?.getBoundingClientRect();
+    const over = box ? [...h.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > box.right + 1).map((e) => e.className || e.tagName).slice(0, 5) : ["no study home"];
+    return { over, page: document.scrollingElement.scrollWidth > document.scrollingElement.clientWidth, self: h ? h.scrollWidth > h.clientWidth : true };
+  });
+  if (wide.over.length || wide.page || wide.self) fail(ctx, `at 720 px the Study home scrolls sideways: ${JSON.stringify(wide)}`);
+  else ok("at 720 px wide the Study home fits its panel; nothing scrolls sideways");
+  await shot(page, ctx, `study-home-720-${staleId === null ? "current" : "stale"}`);
+  await page.setViewportSize(was);
+  await shot(page, ctx, `study-home-${staleId === null ? "current" : "stale"}`);
 }
 
 /** The imported step's checks: none FAILs, and how many there are. */
@@ -567,6 +651,9 @@ async function runDrops(browser) {
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await idle(page, ctx);
     await openSection(page, (l) => l.click(), "data");
+    // Data opens on the Study home now that the project has datasets; the cards are under Datasets.
+    await studyHome(page, ctx, api, null);
+    await page.locator("[data-host=data] .cj-view", { hasText: "Datasets" }).click();
     const card = (k) => page.locator("[data-host=data] article.dataset").filter({ has: page.locator("h4", { hasText: new RegExp(`^${k}\\s`) }) });
     const healthOf = async (k) => (await card(k).locator(".health").innerText({ timeout: 30000 }).catch(() => "")).replace(/[ \t]+/g, " ");
     await page.waitForFunction(() => document.querySelectorAll("[data-host=data] .health").length >= 3, null, { timeout: 30000 }).catch(() => {});
@@ -600,6 +687,8 @@ async function runDrops(browser) {
       fail(ctx, `the log after the edit: ${logBefore.length} -> ${logAfter.length} entries, stale ${was?.stale} -> ${now?.stale}`);
     } else ok(`the log is not rewritten (${logAfter.length} entries, the test's data id ${now.dataId} kept); the Log marks it stale`);
     await shot(page, ctx, "codebook-health");
+    await page.locator("[data-host=data] .cj-view", { hasText: "Home" }).click();
+    await studyHome(page, ctx, api, logged);
     const back = await api("PUT", "/api/datasets/t_grid/codebook", { column: "t_grid_mean", fields: { label: "", unit: "", caveat: "", direction: "", rate: null } });
     if (!back.changed || back.stale?.length) fail(ctx, `the edit undone: ${JSON.stringify(back)}`);
     else ok("the edit undone: the recipe's bytes as before, so the test is current again");
@@ -623,7 +712,7 @@ async function runDrops(browser) {
       for (const theme of THEMES) {
         const ctx = `${size.name}-${theme}`;
         try {
-          await within(size.name === "phone" ? phoneReader(browser, url, size, theme, ["datasets", "add", "boundary"], { ok, fail, outDir, real: realErrors })
+          await within(size.name === "phone" ? phoneReader(browser, url, size, theme, ["home", "datasets", "add", "boundary"], { ok, fail, outDir, real: realErrors })
             : runOne(browser, size, theme), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
         } catch (e) {
           fail(ctx, e.message.split("\n")[0]);

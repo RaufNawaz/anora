@@ -191,6 +191,7 @@ async function code(page, act, ctx) {
 
 async function browse(page, act, ctx, blinded) {
   await openSection(page, act, "data");
+  await act(page.locator("[data-host=data] .cj-view", { hasText: "Datasets" }));     // Data opens on the Study home
   await page.waitForSelector("[data-host=data] .browse-all", { timeout: 30000 });
   await page.locator("[data-host=data] .browse-all").click();
   const sel = page.locator("[data-host=data] .browse-picks select");

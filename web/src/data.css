@@ -353,3 +353,23 @@
 .codebook-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .figure-true { margin-top: 10px; overflow: auto; max-height: 70vh; border: 1px solid var(--border); background: var(--surface); }
 .figure-true img { display: block; }
+
+/* The Study home (StudyHome.tsx): the frame, each dataset's health line, the log, the stale tests, the backup line. */
+.study-home > section { margin-bottom: 16px; }
+.study-home > section > h3 { display: block; margin-bottom: 6px; }
+.study-health { margin: 0 0 8px; font-size: var(--fs-sm); }
+.study-health > li { padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.study-health > li strong { font-weight: 600; }
+.study-stale { margin: 0; font-size: var(--fs-sm); }
+.study-stale.is-stale { color: var(--warn); font-weight: 600; }
+.study-latest { margin: 0 0 8px; font-size: var(--fs-sm); }
+.study-latest li { margin: 2px 0; overflow-wrap: anywhere; }
+.study-log .note { margin: 0 0 6px; }
+.study-log-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+/* The chain badge keeps its words here at every width, and its panel opens in the flow, inside the panel. */
+.study-home .chain-text { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+.study-home .chain-summary { width: auto; padding: 0 10px; }
+.study-home .chain-panel { position: static; width: auto; margin-top: 6px; }
+.study-home .chain-badge[open] { flex-basis: 100%; }
+/* Data's four tabs on one row at the panel's 420 px. */
+.data-sheet .cj-view { padding: 2px 9px; }

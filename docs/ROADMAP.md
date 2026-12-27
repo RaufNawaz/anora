@@ -197,6 +197,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
   recent projects in `recent.json` beside user.json (`anora.userconf`); cancellable jobs through `Jobs.submit(...,
   handle=True)` in `analysis/jobs.py`, a download's progress and mid-file stop through `anora.fetch.on_chunk`, the
   frame build's steps through `cli.build_project(p, step)`; `tests/unit/test_launcher.py`, `web/scripts/verify_start.cjs`.
+  New study's steps 2 and 3 (the level-0 parts and the label; each resolution's hexagons and map data before choosing):
+  `src/anora/server/study_steps.py` (`POST /api/start/parts` and `/api/start/hexagons`, the boundaries read held until
+  the build; `project.copy_sources` copies their files in), `tests/unit/test_study_steps.py`.
+  Verify a package (Anora's `verify_package.py` on a package's folder or .zip): `src/anora/server/package_check.py`
+  (`POST /api/start/verify`), `tests/unit/test_package_check.py`.
   The base path (decision 12): every API address in the front end through `apiUrl` in `web/src/api.ts`, guarded by
   `web/scripts/api.check.ts` (`npm run check:api`, CI's web job); Vite's `base: "./"` in `web/vite.config.ts`.
 - Initials in new ids (decision 4): `src/anora/userconf.py` keeps them in user.json in the settings folder;
@@ -314,8 +319,13 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `docs/TROUBLESHOOTING.md`, the page for each case (torn, edited, conflict markers, merge refusals, the bundle's);
   `tests/unit/test_log_repair.py`. The Study home's backup line: `backup` in `src/anora/analysis/anchor.py` (when git
   last committed the folder, or that it is not under version control, pointing at the troubleshooting page), served
-  as `GET /api/backup` in `server/paper_routes.py`, shown atop Data's dataset list (`BackupLine` in `web/src/Data.tsx`,
-  where the Study home will open; no Study home view yet); `test_paper_anchor.py`, `verify_data.cjs`.
+  as `GET /api/backup` in `server/paper_routes.py`, shown on the Study home (`BackupLine` in `web/src/StudyHome.tsx`);
+  `test_paper_anchor.py`, `verify_data.cjs`.
+- The Study home (docs/VISION_1_0.md; SPEC_NAVIGATION section 10): `web/src/StudyHome.tsx`, Data's Home tab (`home`
+  in `Data.tsx`'s `DATA_TABS` and App's `SECTIONS`), where Data opens once a dataset exists: the frame (GET
+  /api/project, /api/checks), each dataset's health line (`healthItems` in `Health.tsx`), the log's count and latest
+  tests with a link to it, the stale tests, `ChainBadge.tsx` and the backup line; no route of its own. Checked by
+  `web/scripts/verify_data.cjs` (`studyHome`).
 - The course in the rail (PLAN_1_0 0.4 COURSE-RAIL, decision 1): `src/anora/course.py` (`SEES`, the sentence the
   sheet starts with; `sheet`, `student`, `pack`: a student's project with `course_sheet.toml`; `hand_in`: the zip under
   `build/handin/`, verified first; `grade_folder` and `table`), `anora course pack` and `anora course handin`, the routes

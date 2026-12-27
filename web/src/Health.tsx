@@ -39,11 +39,8 @@ export function useHealth(datasets: Dataset[] | null) {
   return health;
 }
 
-/** The card's health: one short line per fact. */
-export function HealthLine(props: { health: DatasetHealth | undefined; staleError: string | null }) {
-  const h = props.health;
-  if (!h) return null;
-  if (h.error) return <p className="note health-error">Health cannot be read: {h.error}</p>;
+/** A dataset's health as facts, each [its class, its words]: the card lists them, the Study home joins them in a line. */
+export function healthItems(h: DatasetHealth, staleError: string | null): [string, string][] {
   const k = h.keys, c = h.checks, tests = h.tests ?? 0;
   const items: [string, string][] = [];
   if (k) items.push(["keys", `Keys: ${count(k.exact)} exact, ${count(k.confirmed)} confirmed, ${count(k.left_out)} left out, ${count(k.to_decide)} to decide (of ${count(k.rows)})`]);
@@ -53,9 +50,18 @@ export function HealthLine(props: { health: DatasetHealth | undefined; staleErro
   if (h.not_stated?.length) items.push(["not-stated", `Not stated whether modelled: ${h.not_stated.join(", ")}`]);
   const stale = h.stale;
   items.push(["tests", !tests ? "No logged test read it"
-    : stale === null || stale === undefined ? `${plural(tests, "logged test")} read it; ${props.staleError ?? "which tests are stale cannot be worked out"}`
+    : stale === null || stale === undefined ? `${plural(tests, "logged test")} read it; ${staleError ?? "which tests are stale cannot be worked out"}`
       : stale.length ? `${plural(tests, "logged test")} read it; ${count(stale.length)} ran on data changed since: ${stale.join(", ")}`
         : `${plural(tests, "logged test")} read it; none ran on data changed since`]);
+  return items;
+}
+
+/** The card's health: one short line per fact. */
+export function HealthLine(props: { health: DatasetHealth | undefined; staleError: string | null }) {
+  const h = props.health;
+  if (!h) return null;
+  if (h.error) return <p className="note health-error">Health cannot be read: {h.error}</p>;
+  const items = healthItems(h, props.staleError), stale = h.stale;
   return (
     <ul className="plain-list health" aria-label={`Health of ${h.key}`}>
       {items.map(([cls, text]) => <li key={cls} className={`health-${cls}${cls === "tests" && stale?.length ? " is-stale" : ""}`}>{text}</li>)}

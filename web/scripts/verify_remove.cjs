@@ -7,8 +7,8 @@
 //
 //   node web/scripts/verify_remove.cjs <server url> <screenshot folder> <the copy's folder>
 //
-// At 1400x900: opens Data; PENDING's card offers "Discard PENDING" and says Retire is not offered (no logged test
-// used it); the values dataset's offers "Retire <it>" and says Discard is not offered, naming the test. Discards
+// At 1400x900: opens Data, then its Datasets tab (Data opens on the Study home); PENDING's card offers "Discard
+// PENDING" and says Retire is not offered (no logged test used it); the values dataset's offers "Retire <it>" and says Discard is not offered, naming the test. Discards
 // PENDING: its card goes, the rail's dot clears, its files are in build/discarded/<date>/ and "Discarded" lists it;
 // Undo puts every file back byte-identical and the dot returns. Retires the values dataset: its card says retired,
 // its columns leave the map's Data picker, Browse all variables (decision 5, PLAN_1_0 LEFT-2), the Test form's
@@ -93,6 +93,7 @@ function files(root) {
   const dot = () => page.locator(".rail-item[data-section=data] .rail-mark-dot").count();
   const card = (k) => page.locator("[data-host=data] article.dataset", { has: page.locator("h4", { hasText: new RegExp(`^${k} `) }) });
   if (!(await page.locator("#section-panel[data-section=data]:not([hidden])").count())) await page.locator(".rail-item[data-section=data]").click();
+  await page.locator("[data-host=data] .cj-view", { hasText: "Datasets" }).click();     // Data opens on the Study home
   await card(PENDING).locator(".removal").waitFor({ timeout: 60000 });
 
   // --- each card offers the button that fits, and says why the other is not offered --------------------
