@@ -3,6 +3,7 @@ the sample as cancellable jobs, and a fetch cancelled mid-file leaving no folder
 boundary files, and the one download is anora.fetch's HTTP seam replaced."""
 from __future__ import annotations
 
+import shutil
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -188,6 +189,28 @@ def test_start_lists_recent_projects_found_and_not(client, built, tmp_path):
     assert second == {"path": str((tmp_path / "gone").resolve()), "opened": second["opened"], "found": False}
     r = client.post("/api/start/forget", json={"path": str(tmp_path / "gone")}, headers=W)
     assert [c["path"] for c in r.json()["recent"]] == [str(built)]
+
+
+def test_a_card_says_a_course_project_kind_read_from_the_folder(built):
+    """The branch audit (firstrun 6): the sample, its lab and a student's project share one name, so a card says what
+    the folder holds: a student's project (course_sheet.toml) or a course's lab or course (course/course.toml), with
+    the course's title; any other project says nothing."""
+    from anora import course
+    assert "kind" not in launcher.card({"path": str(built)})
+    course.new(built / course.FOLDER, "Week 3")
+    assert launcher.card({"path": str(built)})["kind"] == {"kind": "course", "title": "Week 3"}
+    c = course.load(built / course.FOLDER)
+    c["course"]["lab"] = "civic_index"
+    course.save(built / course.FOLDER, c)
+    assert launcher.card({"path": str(built)})["kind"] == {"kind": "lab", "title": "Week 3"}
+    (built / course.SHEET).write_text('[course]\ntitle = "Week 4"\n', encoding="utf-8")
+    assert launcher.card({"path": str(built)})["kind"] == {"kind": "student", "title": "Week 4"}
+    (built / course.SHEET).write_text("not toml [", encoding="utf-8")
+    try:
+        assert "kind" not in launcher.card({"path": str(built)})
+    finally:                                        # the module's project, as the other tests had it
+        (built / course.SHEET).unlink()
+        shutil.rmtree(built / course.FOLDER)
 
 
 def test_open_starts_the_project_and_remembers_it(client, built, opened, tmp_path):

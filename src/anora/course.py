@@ -340,6 +340,23 @@ def student(project_dir) -> dict | None:
     return s
 
 
+def kind(project_dir) -> dict | None:
+    """What a recent project's card on the start screen says it is (anora.server.launcher.card): a student's project
+    (its course_sheet.toml) or the project holding a course or a lab (its course folder), with the course's title as
+    the file gives it; None for any other project, or when that file cannot be read."""
+    folder = Path(project_dir)
+    try:
+        s = student(folder)
+        if s is not None:
+            return {"kind": "student", "title": str(s["course"].get("title", ""))}
+        if not (folder / FOLDER / COURSE).is_file():
+            return None
+        c = load(folder / FOLDER)
+    except (CourseError, OSError, AttributeError):
+        return None
+    return {"kind": "lab" if c.get("course", {}).get("lab") else "course", "title": str(c.get("course", {}).get("title", ""))}
+
+
 def _redistributable(p) -> bool:
     """Whether the project's boundary files may be passed on (anora.toml's [boundaries], from the source's licence)."""
     return bool(p.redistributable)

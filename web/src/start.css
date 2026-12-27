@@ -29,8 +29,11 @@
   stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .start-card-name { font-size: var(--fs-md); font-weight: 600; }
 .start-card-facts { font-size: var(--fs-sm); color: var(--text-muted); }
-.start-card-path { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-muted);
+.start-card-path { display: block; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-card-folder { color: var(--text); font-weight: 600; }
+.start-card-kind { font-size: var(--fs-sm); font-weight: 550; }
+.start-card-where { margin: 0; min-width: 0; }
 
 .start-status, .start-form { max-width: 760px; margin: 24px 0 0 calc(min(200px, 30%) + 32px); }
 .start-form { padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }

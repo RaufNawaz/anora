@@ -13,8 +13,10 @@ one, through `anora.server.port.bind_port`), with no project. The page is the bu
 - Recent projects: `recent.json` in the settings folder beside `user.json` (`anora.userconf`: `recent`,
   `add_recent`, `forget_recent`; at most 12, the latest first), never inside a project. Each card says only what
   the folder says: its name (the study area's label, else the country's), country, source, whether its frame is
-  built, how many tests its log holds, and its outline from `build/frame/display/level_0.geojson`. A folder that is
-  gone is "Not found", with "Remove from the list".
+  built, how many tests its log holds, and its outline from `build/frame/display/level_0.geojson`; whether it is a
+  student's project (its `course_sheet.toml`) or holds a course or a lab (its `course/course.toml`), with the course's
+  title (`anora.course.kind`); and the folder's own name before the path, which may be cut (copies of the sample
+  share its name). A folder that is gone is "Not found", with "Remove from the list".
 - Open a folder: a typed path (a page has no native folder dialog); a folder with no `anora.toml` is refused in one
   sentence; a project with no frame offers "Build the frame", a job.
 - Open the sample: `anora demo` (`anora.sample.build`, offline) into a new or empty folder the person names, as a job.
