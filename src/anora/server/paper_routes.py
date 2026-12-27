@@ -16,6 +16,8 @@
     GET /api/paper/anchor                     {lines, last, version, git, anchors, mailto} (anora.analysis.anchor.state)
     POST /api/paper/anchor {how: git|mail}    {event, state}: "Commit and record" (409 with the reason outside git or
                                               when git refuses) or the mailto: link opened; each an `anchored` event
+    GET /api/backup                           {git, committed, commit, changed, text}: the Study home's backup line
+                                              (anora.analysis.anchor.backup; read from git, nothing written)
 
 ids: comma-separated test ids (methods and numbers default to every test shown that ran). The text is
 the body (UTF-8); with download=1 it is an attachment named paper_<what>.<ext>. A .docx is always an
@@ -169,6 +171,13 @@ def add_paper_routes(app: FastAPI, project_dir) -> None:
         if not is_project:
             raise HTTPException(404, detail="the analysis log belongs to a project; this server is serving a frame folder")
         return anchor.state(root)
+
+    @app.get("/api/backup")
+    def get_backup():
+        """The Study home's backup line: when git last committed the folder, or that it is not under version control."""
+        if not is_project:
+            raise HTTPException(404, detail="the backup line belongs to a project; this server is serving a frame folder")
+        return anchor.backup(root)
 
     @app.post("/api/paper/anchor")
     def post_anchor(body: Annotated[Any, Body()]):

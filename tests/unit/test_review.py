@@ -210,3 +210,36 @@ def test_after_a_fast_forward_to_a_merge_someone_else_made_nothing_reads_as_rewr
     assert [t["id"] for t in r["tests"]] == ["rn-1"] and r["people"]["rn"]["tests"] == 1
     md = rv.to_md(r)
     assert "The analysis log was rewritten" not in md and "- test #rn-1, by rn" in md
+
+
+def test_an_r_using_co_author_sees_r_first(root):
+    """PLAN_1_0 0.4 Review after a pull, "R first for an R-using co-author": nothing records a person's language, so the
+    language of their own reruns and code runs in the log decides it. The reader whose reruns are mostly in R gets the
+    code views' order (GET /api/user's langs) with R first; anyone else Stata, R, Python, as before. The review's moved
+    adjusted p lines name no rerun: a rerun compares the test's own estimates, which the merge did not change."""
+    from fastapi.testclient import TestClient
+    from test_server_analysis import BASE
+
+    from anora.author import fixed
+    from anora.server.app import create_app
+    first = lg.read_log(root)[0]["id"]
+    with fixed("ab"):
+        for lang in ("r", "r", "stata"):                  # what jobs.run_local appends after a rerun
+            lg.append_event(root, {"event": "rerun", "of": first, "lang": lang, "version": None, "ok": True,
+                                   "worst": 0.0})
+        lg.run_and_log(root, project_context_for(root), sp.spec(x=[{"key": "population", "tf": "none", "sign": "+"}],
+                                                                c=[]))          # a larger p: the first one's moves
+    raw = lg._raw(root / lg.LOG)
+    assert rv.code_langs(raw, "ab") == ["r", "stata", "python"]
+    assert rv.code_langs(raw, "zz") == ["stata", "r", "python"]
+    stata = {"type": "event", "event": "code-run", "language": "stata", "by": "ab"}
+    assert rv.code_langs(raw + [stata], "ab") == ["stata", "r", "python"]          # 2 R, 2 Stata: a tie is not "mostly R"
+    assert rv.code_langs(raw + [stata] * 2, "ab") == ["stata", "r", "python"]      # 2 R, 3 Stata
+    with fixed("ab"):
+        out = rv.review(root, ref="HEAD")
+    assert [m for m in out["bh"]["moved"] if m["id"] == first]              # its adjusted p moved
+    line = next(x for x in rv.to_md(out).splitlines() if x.startswith(f"- {first} "))
+    assert line.endswith(" after") and "anora run" not in line, line      # a rerun does not check a moved adjusted p
+    for who, order in (("ab", ["r", "stata", "python"]), ("zz", ["stata", "r", "python"])):
+        with fixed(who), TestClient(create_app(root, web_dist=root / "nothing"), base_url=BASE) as c:
+            assert c.get("/api/user").json()["langs"] == order

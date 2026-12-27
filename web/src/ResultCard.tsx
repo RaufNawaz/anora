@@ -23,6 +23,16 @@ const LANGS: { lang: Lang; name: string }[] = [
   { lang: "python", name: "Python" },
 ];
 
+/** The languages in the person's order (GET /api/user's langs: R first for an R-using co-author), asked once a page. */
+let langsOnce: Promise<typeof LANGS> | null = null;
+function personLangs(): Promise<typeof LANGS> {
+  langsOnce ??= api.user().then((u) => {
+    const got = (u.langs ?? []).map((l) => LANGS.find((x) => x.lang === l)).filter((x) => x !== undefined);
+    return got.length === LANGS.length ? got : LANGS;
+  }, () => LANGS);
+  return langsOnce;
+}
+
 /** A finite number from the log, else null (the log writes NaN and the infinities as text). */
 export function num(v: Num | undefined): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -439,6 +449,7 @@ function Fragility(props: { e: Entry; names: string[]; cls: boolean; unitName: s
 function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: string) => void; onChanged: () => void }) {
   const { e } = props;
   const [lang, setLang] = useState<Lang>("stata");
+  const [langs, setLangs] = useState<typeof LANGS | null>(null);     // null until the person's order is known
   const [code, setCode] = useState<Partial<Record<Lang, string>>>({});
   const [codeError, setCodeError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -448,13 +459,24 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
     setCodeError(null);
   }, [e.id]);
   useEffect(() => {
-    if (e.stale || code[lang] !== undefined) return;
+    let stop = false;
+    void personLangs().then((ls) => {
+      if (stop) return;
+      setLangs(ls);
+      setLang(ls[0]?.lang ?? "stata");
+    });
+    return () => {
+      stop = true;
+    };
+  }, []);
+  useEffect(() => {
+    if (e.stale || !langs || code[lang] !== undefined) return;
     let stop = false;
     api.code(e.id, lang).then((t) => !stop && setCode((c) => ({ ...c, [lang]: t }))).catch((err) => !stop && setCodeError(String(err.message ?? err)));
     return () => {
       stop = true;
     };
-  }, [e.id, lang, e.stale, code]);
+  }, [e.id, lang, e.stale, code, langs]);
 
   const name = LANGS.find((l) => l.lang === lang)!.name;
   return (
@@ -468,7 +490,7 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
           <>
             <p className="note">Complete and self-contained: the data is inside the code. It ends with Anora's estimates, to compare.</p>
             <div className="cj-langs" role="group" aria-label="Language">
-              {LANGS.map((l) => (
+              {(langs ?? LANGS).map((l) => (
                 <button key={l.lang} type="button" className="cj-view" aria-pressed={lang === l.lang}
                   onClick={() => {
                     setLang(l.lang);
@@ -496,13 +518,13 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
           </>
         )}
       </section>
-      {!e.stale && <Runs e={e} tools={props.tools} announce={props.announce} onChanged={props.onChanged} />}
+      {!e.stale && <Runs e={e} langs={langs ?? LANGS} tools={props.tools} announce={props.announce} onChanged={props.onChanged} />}
     </>
   );
 }
 
 /** Running the code on this machine (POST /api/analyses/{id}/run/{lang}, a job) and its agreement with the log. */
-function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => void; onChanged: () => void }) {
+function Runs(props: { e: Entry; langs: typeof LANGS; tools: Tools | null; announce: (t: string) => void; onChanged: () => void }) {
   const { e, tools } = props;
   const [jobs, setJobs] = useState<Partial<Record<Lang, Job>>>({});
   const [errors, setErrors] = useState<Partial<Record<Lang, string>>>({});
@@ -565,7 +587,7 @@ function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => v
       <h3 id="cj-runs-title">Run it on this computer</h3>
       <p className="note">Runs the code above in Stata, R or Python here, in the background, one run at a time, with a
         limit of {tools?.timeout ?? 300} s, and compares every named coefficient and standard error with this result.</p>
-      {LANGS.map(({ lang, name }) => {
+      {props.langs.map(({ lang, name }) => {
         const j = jobs[lang];
         const busy = j && (j.state === "queued" || j.state === "running");
         const why = missing(lang);

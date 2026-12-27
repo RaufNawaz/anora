@@ -18,7 +18,8 @@
 // runs the test (answering the initials prompt first when this server's person was
 // never asked, PLAN_1_0 A9), and reads the card: the hypothesis and the expected sign shown before the numbers,
 // the booktabs table with its nine columns, the BH-adjusted p equal to the server's, the caveats
-// section, and no causal word anywhere but the code; opens the Stata, R and Python tabs (each
+// section, and no causal word anywhere but the code; the code's tabs in the person's order (GET /api/user's langs, R
+// first for an R-using co-author) with the first shown; opens the Stata, R and Python tabs (each
 // starts "Test #<id> from Anora"); runs the test in R and sees "R agrees to 1e-6" (a skip, named in the last line, where
 // /api/tools finds no Rscript; a failure where R is found but cannot run it); opens the log and
 // finds every visible test with its BH-adjusted p equal to the server's. No console error, no
@@ -267,6 +268,13 @@ async function runOne(browser, size, theme, n) {
     await shot(page, ctx, "card");
 
     // --- the code ----------------------------------------------------------------------------------
+    // The languages in the person's order (GET /api/user's langs: R first for an R-using co-author), the first shown.
+    const order = ((await api("GET", "/api/user")).langs ?? ["stata", "r", "python"]).map((l) => ({ stata: "Stata", r: "R", python: "Python" })[l]);
+    await page.waitForFunction((n) => new RegExp(`Test #${n} from Anora`).test(document.querySelector("[data-host=cj] .cj-code pre")?.textContent ?? ""), id, { timeout: 30000 }).catch(() => undefined);
+    const tabs = await page.locator("[data-host=cj] .cj-langs .cj-view").allInnerTexts();
+    const first = await page.locator("[data-host=cj] .cj-langs .cj-view[aria-pressed=true]").innerText().catch(() => "none");
+    if (tabs.join() !== order.join() || first !== order[0]) fail(ctx, `code tabs ${tabs.join(", ")} (${first} shown), the person's order ${order.join(", ")}`);
+    else ok(`code tabs in the person's order: ${tabs.join(", ")}, ${first} shown first`);
     for (const name of ["Stata", "R", "Python"]) {
       const tab = page.locator("[data-host=cj] .cj-langs .cj-view", { hasText: new RegExp(`^${name}$`) });
       await tab.focus();

@@ -64,6 +64,7 @@ from anora.server.app import (
     WriteGuard,
     create_app,
 )
+from anora.server.ledger_routes import ContentSecurityPolicy
 from anora.server.port import bind_port
 
 START_META = '<meta name="anora-start" content="1">'
@@ -427,7 +428,8 @@ def create_launcher(web_dist: Path | None = None, opener=None) -> FastAPI:
     app = FastAPI(title="Anora", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(CacheControl)
     app.add_middleware(WriteGuard)
-    app.add_middleware(HostGuard)          # added last, so it runs first
+    app.add_middleware(HostGuard)          # after the policy, the first to run
+    app.add_middleware(ContentSecurityPolicy, index=dist / "index.html")   # outermost: refusals carry it too
 
     def checked(fn, *args):
         """fn(*args), its ValueError the page's 422 sentence."""

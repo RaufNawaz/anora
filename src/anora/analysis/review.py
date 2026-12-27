@@ -15,6 +15,13 @@ side's lines can come before the old ones) it also says, per person, how many te
 lists each new test, struck through when it is hidden now, and each earlier test hidden since; and gives every
 Benjamini-Hochberg adjusted p the new lines moved ("sample-3: 0.118 before, 0.141 after"), with the family's size
 before and after and whose tests joined it.
+
+R first for an R-using co-author (PLAN_1_0 0.4; docs/VISION_1_0.md "An R-using co-author sees R first in code
+views"): nothing records a person's language (user.json holds only their initials), so the log's own record decides
+it: the reader (the author slug `by` records on this computer) is R-using when more of their own reruns ("rerun"
+events, F10) and code runs ("code-run") are in R than in either other language. code_langs gives the order: R, Stata,
+Python for them, Stata, R, Python (the code views' own) for anyone else; GET /api/user gives it to the code views.
+The review names no rerun: an adjusted p moves with its BH family, and `anora run` compares the test's own estimates.
 """
 from __future__ import annotations
 
@@ -29,6 +36,20 @@ from anora import project as proj
 from anora.analysis.log import LOG, _decode, _is_v2, aliases, read_lines
 from anora.analysis.verify_log import verify as verify_chain
 from anora.stats.run import _truthy, bh, head_p, hyp_key
+
+LANGS = ("stata", "r", "python")              # the code views' order (web/src/ResultCard.tsx)
+
+
+def code_langs(raw: list[dict], who: str) -> list[str]:
+    """The languages in the order who's code views show them: R first when more of who's own reruns and code runs in
+    the log (raw, as stored) are in R than in Stata and than in Python; LANGS otherwise (see the module's docstring)."""
+    n = dict.fromkeys(LANGS, 0)
+    for o in raw:
+        if o.get("type") == "event" and o.get("by") == who and o.get("event") in ("rerun", "code-run"):
+            lang = o.get("lang") if o.get("event") == "rerun" else o.get("language")
+            if lang in n:
+                n[lang] += 1
+    return ["r", "stata", "python"] if n["r"] > max(n["stata"], n["python"]) else list(LANGS)
 
 
 class ReviewError(proj.ProjectError):

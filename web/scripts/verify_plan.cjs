@@ -8,7 +8,8 @@
 // Setup through the API: imports the two made-up fixtures verify_conjecture.cjs uses and runs one test (before any plan).
 // At 1400x900, light: opens Plan from the rail; a draft; writes the title, authors and what is known,
 // turns outcome blinding on, adds the logged test's specification, saves; the blinding notice shows and the
-// server refuses a test on the planned outcome (403); seals (two clicks); the seal's hash is shown; runs the
+// server refuses a test on the planned outcome (403); the planned outcome drawn alone on the map (an address naming it)
+// is not drawn, its pill saying the plan is not sealed and offering no retry; seals (two clicks), and the pill goes; the seal's hash is shown; runs the
 // planned test; the log labels it "planned p1"; the report previews with p1; the OSF text downloads; a
 // changed title needs a reason and is recorded as an amendment. Then in dark the sealed plan renders, and at 390x844
 // (touch) a link to Plan says it opens on a larger screen (decision 12: the phone is a reader; reader.cjs). No console
@@ -139,6 +140,17 @@ async function flow(browser) {
   else ok("blinding on: noticed, and the server refuses a test on the outcome (403)");
   await shot(page, "draft");
 
+  // The blinded outcome on the map alone (an address naming it): the pill says why and offers no retry, which cannot
+  // help until the plan is sealed.
+  await page.goto(new URL(`#level=${LEVEL}&layer=${encodeURIComponent(FX.outcome.key)}:test_outcome&view=plan`, url).href);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector("[data-host=cj] .plan #plan-state", { timeout: 30000 });
+  const pill = page.locator(".pill", { hasText: "test_outcome" });
+  const said = await pill.innerText({ timeout: 30000 }).catch(() => "");
+  const retry = await pill.locator("button").count();
+  if (!/the plan is not sealed/.test(said) || !/blinded/.test(said) || retry) fail(ctx, `the blinded layer's pill: "${said}", ${retry} button(s)`);
+  else ok(`the blinded layer's pill gives the reason and no retry: "${said.trim()}"`);
+
   await act(panel.locator(".plan-seal"));
   await act(panel.locator(".plan-seal-confirm"));
   await panel.locator("#plan-state", { hasText: "Sealed" }).waitFor({ timeout: 30000 });
@@ -146,6 +158,8 @@ async function flow(browser) {
   if (!/[0-9a-f]{16}/.test(anchor)) fail(ctx, `no seal hash shown: ${anchor}`);
   else if (await panel.locator(".cj-refused", { hasText: "Outcome blinding on" }).count()) fail(ctx, "blinding still on after the seal");
   else ok(`sealed; anchor ${anchor.trim()}; blinding lifted`);
+  if (await page.locator(".pill", { hasText: "test_outcome" }).waitFor({ state: "detached", timeout: 15000 }).then(() => false, () => true)) fail(ctx, "the blinded layer's pill stayed after the seal");
+  else ok("the blinded layer's pill gone after the seal");
 
   await act(panel.locator(".plan-run"));
   await panel.locator(".plan-run", { hasText: "Every planned test has run" }).waitFor({ timeout: 300000 });

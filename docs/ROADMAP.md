@@ -101,6 +101,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `web/scripts/verify_paper.cjs` checks them in `tools/ci/browser_checks.sh`. pdflatex compiles the composed table
   in CI (`test_the_composed_table_compiles`); the row's check stays open until a composed table goes into Overleaf
   by hand. `web/src/order.ts` merges a table's row order into the project-wide one (`npm run check:order`).
+  The replication package carries the file byte for byte as `paper/labels.toml` (`export/package.py`, its manifest).
 - The paper anchors its log (PLAN_1_0 0.4): `src/anora/analysis/anchor.py` ("Commit and record": a git commit of
   `analyses/log.jsonl` alone, refused in one sentence outside git; the mailto: link; each an appended `anchored`
   event, which `nextchecks.place` gives the plate's Anchor line), served by `GET`/`POST /api/paper/anchor` in
@@ -240,7 +241,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `web/src/ledger.ts`; Settings' Network group in `web/src/Network.tsx`. Checked by `tests/unit/test_ledger.py`,
   `verify_hosts.cjs` (127.0.0.1 only; a fetch to example.org refused; R's packages absent, installed after a yes and
   present, with CI's stand-in R `tools/ci/fake_rscript.py`) and `verify_maps.cjs ... offline` (the policy on and off
-  with the choice).
+  with the choice). The start screen (`server/launcher.py`) carries the same policy through the same middleware
+  (`test_launcher.py`, `verify_start.cjs`).
 - The OS proxy settings, PAC included, and the OS trust store (PLAN_1_0 0.3): `src/anora/netsettings.py`
   (`proxy_for`, `ssl_context`, `session`; truststore and pypac, chosen in `docs/findings/proxy_and_trust_store.md`),
   used by `fetch.py` and `ai/providers.py`; on Linux by `tests/unit/test_netsettings.py`. Not done until the plan's
@@ -265,8 +267,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   merged). Open: a test id logged on both branches still stops git on `analyses/units/<id>.json` (add/add), resolved
   by hand as `docs/TROUBLESHOOTING.md` says.
 - Review after a pull (PLAN_1_0 REVIEW-AFTER-PULL): `after_pull` and `moved_p` in `src/anora/analysis/review.py`
-  (per person, new and hidden tests, each adjusted p moved; a merged log compared by line hash). Open: "R first for
-  an R-using co-author" (the code views' language order) is not built.
+  (per person, new and hidden tests, each adjusted p moved; a merged log compared by line hash). R first for an
+  R-using co-author: `code_langs` there (nothing records a language, so the reader's own reruns and code runs in the
+  log decide), `GET /api/user`'s `langs` ordering `ResultCard.tsx`'s code tabs and runs (`test_review.py`,
+  `verify_conjecture.cjs`).
 - The data bundle (PLAN_1_0 BUNDLE, decision 19): `src/anora/bundle.py` (`make`: the dataset files sources.tsv
   records under build/sources/datasets/ in a zip with `anora-bundle.json`, written outside the repository; `add`: each
   file checked against the receiving project's sources.tsv SHA-256, all or nothing; `_boundary`: the project's
@@ -280,8 +284,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - A broken chain (PLAN_1_0 LOG-REPAIR): `repair` in `src/anora/analysis/log.py` (`anora log repair`: a torn last line
   moved to `analyses/log.torn-<date>.jsonl`, the lines before it kept byte for byte; `RepairRefused` otherwise);
   `docs/TROUBLESHOOTING.md`, the page for each case (torn, edited, conflict markers, merge refusals, the bundle's);
-  `tests/unit/test_log_repair.py`. Open: the Study home's backup line waits for the Study home (no such view yet);
-  the backup advice is on the troubleshooting page only.
+  `tests/unit/test_log_repair.py`. The Study home's backup line: `backup` in `src/anora/analysis/anchor.py` (when git
+  last committed the folder, or that it is not under version control, pointing at the troubleshooting page), served
+  as `GET /api/backup` in `server/paper_routes.py`, shown atop Data's dataset list (`BackupLine` in `web/src/Data.tsx`,
+  where the Study home will open; no Study home view yet); `test_paper_anchor.py`, `verify_data.cjs`.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

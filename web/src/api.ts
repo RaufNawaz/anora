@@ -10,8 +10,11 @@ export interface LevelInfo {
   n_units: number;
 }
 
-/** GET /api/user: new test ids take the initials ("rn-4"); "asked" once the person has answered. */
-export interface User { initials: string | null; asked: boolean; author: string }
+/** GET /api/user: new test ids take the initials ("rn-4"); "asked" once the person has answered; langs: the code
+ *  views' order, R first when this person's own reruns are mostly in R (review.code_langs; absent from an older server). */
+export interface User { initials: string | null; asked: boolean; author: string; langs?: Lang[] }
+/** GET /api/backup: the Study home's backup line (anora.analysis.anchor.backup): when git last committed the folder. */
+export interface Backup { git: boolean | null; committed: string | null; commit: string | null; changed: boolean | null; text: string }
 
 export interface Project {
   country: string;
@@ -338,6 +341,7 @@ export const api = {
   user: () => get<User>(apiUrl("/api/user")),
   setUser: (initials: string) => send<User>("PUT", apiUrl("/api/user"), { initials }),
   report: (page: Record<string, string | boolean>) => send<{ text: string }>("POST", apiUrl("/api/report"), page),
+  backup: () => get<Backup>(apiUrl("/api/backup")),
   runCode: (id: TestId, lang: Lang) => send<{ job: string }>("POST", apiUrl(`/api/analyses/${id}/run/${lang}`)),
   // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
   residuals: (id: TestId) => get<Residuals>(apiUrl(`/api/analyses/${id}/units`)),

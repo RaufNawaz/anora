@@ -109,8 +109,13 @@ function storeLayer(v: Shown | null) {
  * name is a blinded variable, or the column is "value", its dataset's one variable, and the dataset's key is), and
  * the sentence said in place of its values, so the map never asks for what the server would refuse. */
 export function blindedColumn(blinded: string[], col: Shown): string | null {
-  const hit = blinded.includes(col.column) ? col.column : col.column === "value" && blinded.includes(col.key) ? col.key : null;
+  const hit = blindedName(blinded, col);
   return hit === null ? null : `${hit} is a planned outcome, blinded until the plan is sealed`;
+}
+
+/** The blinded variable a column is (blindedColumn's rule), or null. */
+export function blindedName(blinded: string[], col: Shown): string | null {
+  return blinded.includes(col.column) ? col.column : col.column === "value" && blinded.includes(col.key) ? col.key : null;
 }
 
 /** The project's datasets (listed once `ready`), the column chosen for the map, its values at its
@@ -189,6 +194,8 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   return {
     datasets, datasetsError, load, choose, choropleth, method, setMethod,
     layerError: shown ? layerError : null,
+    /** The blinded variable the one column drawn is, while the plan is not sealed: no retry can draw it. */
+    layerBlinded: shown && blinded ? blindedName(blinded, shown) : null,
     /** What is drawn: the choice, its dataset, and (once they arrive) its values and classes. */
     drawn: shown && dataset ? { shown, dataset, values, classes } : null,
   };
@@ -743,6 +750,7 @@ function DatasetList(props: {
   return (
     <section className="datasets" aria-labelledby="datasets-title">
       <h3 id="datasets-title">In this project <span className="count num">{count(props.datasets.length)}</span></h3>
+      <BackupLine />
       <button type="button" className="btn browse-all" onClick={() => props.onBrowse(null)}>Browse all variables</button>
       {props.datasets.map((d) => {
         const exact = (d.matches.exact_code ?? 0) + (d.matches.exact_name ?? 0);
@@ -783,6 +791,20 @@ function DatasetList(props: {
       {discarded}
     </section>
   );
+}
+
+/** The Study home's backup line (GET /api/backup; docs/VISION_1_0.md, Study home): back up this folder, git holds the
+ * recipes, not the data, and when git last committed it. Nothing is shown while it is read or when it cannot be. */
+function BackupLine() {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    let stop = false;
+    api.backup().then((b) => !stop && setText(b.text), () => undefined);
+    return () => {
+      stop = true;
+    };
+  }, []);
+  return text ? <p className="note backup-line">{text}</p> : null;
 }
 
 /** A column's first rows look like numbers (empty, NA and . are missing): a suggestion to tick it,

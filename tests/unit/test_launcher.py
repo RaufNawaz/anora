@@ -155,6 +155,23 @@ def test_the_page_is_marked_as_the_start_screen(client):
     assert client.get("/", headers={"Host": "evil.example"}).status_code == 400
 
 
+def test_every_launcher_response_carries_the_projects_policy(client, tmp_path):
+    """The start screen's pages carry the Content-Security-Policy project pages do (anora.server.ledger_routes, decision
+    11): connect-src and img-src 'self' plus only the hosts opted into in network.json."""
+    from anora import ledger
+    def every():
+        return [client.get("/"), client.get("/api/start"), client.get("/index.html"), client.get("/nothing-here"),
+                client.post("/api/start/open", json={"path": str(tmp_path)}),            # refused: no header
+                client.get("/", headers={"Host": "evil.example"}),                       # refused: another host
+                client.post("/api/start/forget", json={"path": "x"}, headers=W)]
+    for r in every():
+        assert r.headers.get("content-security-policy") == ledger.csp(), (r.request.url, r.status_code)
+        assert "connect-src 'self';" in r.headers["content-security-policy"]
+    ledger.grant("openfreemap", True, "Settings: Basemap, OpenFreeMap")
+    for r in every():
+        assert "connect-src 'self' https://tiles.openfreemap.org;" in r.headers["content-security-policy"]
+
+
 def test_writes_need_the_header(client, tmp_path):
     assert client.post("/api/start/open", json={"path": str(tmp_path)}).status_code == 403
 
