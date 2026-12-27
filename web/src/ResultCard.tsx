@@ -489,6 +489,13 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
         ) : (
           <>
             <p className="note">Complete and self-contained: the data is inside the code. It ends with Anora's estimates, to compare.</p>
+            {/* Beside the code, never in it: the Stata and R comment is the viewer's, held by the goldens (PLAN_1_0 CONLEYNOTE). */}
+            {(lang === "stata" || lang === "r") && (e.cuts ?? []).length > 0 && (
+              <p className="note cj-conley-note">The comment on Conley standard errors names the centroid columns <code>cent_lat</code> and{" "}
+                <code>cent_lon</code>, which the data in this code does not carry: they are in this level&rsquo;s unit data
+                {e.unit === "hex" ? <> (for hexagons, its <code>lat</code> and <code>lon</code> columns)</> : null}, which
+                &ldquo;Download the data (CSV)&rdquo; under &ldquo;The result in full&rdquo; writes.</p>
+            )}
             <div className="cj-langs" role="group" aria-label="Language">
               {(langs ?? LANGS).map((l) => (
                 <button key={l.lang} type="button" className="cj-view" aria-pressed={lang === l.lang}

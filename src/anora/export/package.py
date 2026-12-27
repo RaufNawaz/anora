@@ -740,6 +740,7 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
           for m in mains]
     if any(x["path"].startswith("workbench/") for x in man["included"]):
         L.append("| workbench/ | the project's own code folder as the researcher wrote it (code/ in the project) |")
+    L += _conley_note(pl, code_ids)
     L += ["", "Licence for the code: " + NR + ".", ""]
     missing.append("licence for the code")
     L += ["## Instructions to replicators", "",
@@ -792,6 +793,21 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
         if k not in pl.recipes:
             L.append(f"- codebook, dataset {k}: no recipe, so every field")
     return "\n".join(L) + "\n"
+
+
+def _conley_note(pl: Plan, code_ids: list) -> list[str]:
+    """The README's sentence beside the code on where the Conley centroids are, when a test whose code is packaged
+    has Conley SEs: the scripts' comment (the viewer's, held by the goldens) names cent_lat and cent_lon, which are
+    in the level's unit data CSV (anora.analysis.more.unit_csv), not in the scripts or the package (PLAN_1_0
+    CONLEYNOTE)."""
+    es = [e for e in pl.log if e["id"] in code_ids and e.get("cuts")]
+    if not es:
+        return []
+    hexes = " (at hexagons, its `lat` and `lon` columns)" if any(e.get("unit") == "hex" for e in es) else ""
+    return ["", ("Conley standard errors: the comment on them in the Stata and R scripts names the centroid columns "
+                 "`cent_lat` and `cent_lon`, which the scripts' own data does not carry. They are in the unit data CSV "
+                 f"of the test's level{hexes}, which is not included in this package; in Anora, \"Download the data "
+                 "(CSV)\" under \"The result in full\" on the test's card writes it (`anora_test_<id>_<level>.csv`).")]
 
 
 def _viewed(pl: Plan) -> str:
