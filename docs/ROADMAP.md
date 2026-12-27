@@ -270,6 +270,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   its parity with Stata and R stay fixed.
 - `PARITY.md`: every change to a golden or a tolerance, with its ruling (committed; each release's parity receipt,
   G1, adds a row); `tools/goldens/k1_leverage1.cjs` re-records the leverage-1 rows (decision 17).
+  `tools/release/parity_receipt.py --tag vX` runs `pytest tests/parity tests/unit` with a JUnit report (or reads one,
+  `--junit`), writes the receipt to `build/` and prints the row; it never edits PARITY.md; `tests/unit/test_parity_receipt.py`.
 - Re-recording the goldens (PLAN_1_0 A14): `tools/goldens/make_goldens.cjs` takes `PAGE`, `OUT`, `SPECS` and `CURVE`
   from the environment (unset: the Pakistan goldens); `tools/goldens/compare_goldens.py MANIFEST OUT` says how each
   re-recorded file differs (bytes, JSON text, leaves); `tests/unit/test_goldens_tools.py`.
