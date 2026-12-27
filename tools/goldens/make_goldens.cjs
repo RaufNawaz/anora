@@ -8,6 +8,12 @@
 //   cd tools/goldens && npm install && npx playwright install chromium   (once)
 //   node tools/goldens/make_goldens.cjs
 //
+// PAGE, OUT, SPECS and CURVE may be set in the environment (paths relative to the current folder; SPECS a module
+// like specs.cjs; CURVE the specification whose curve.json is recorded); unset, they are the defaults below, so the
+// command above records the Pakistan goldens. The synthetic goldens (PLAN_1_0 A14) set all four:
+//   PAGE=build/goldens/sample_page.html OUT=tests/parity/synthetic/golden \
+//     SPECS=tools/goldens/specs_sample.cjs CURVE=ols_district_two_x node tools/goldens/make_goldens.cjs
+//
 // Number encoding in every golden file: JSON has no NaN or Infinity, so a non-finite number is
 // written as the string "NaN", "Infinity" or "-Infinity". undefined is written as null.
 // Typed arrays are written as plain arrays. Every other value is as the page returned it.
@@ -17,9 +23,11 @@ const fs = require('fs');
 const zlib = require('zlib');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const PAGE = path.join(ROOT, 'tests/parity/pakistan/source/viewer_index.html');
-const OUT = path.join(ROOT, 'tests/parity/pakistan/golden');
-const SPECS = require('./specs.cjs');
+const env = (k, d) => (process.env[k] ? path.resolve(process.env[k]) : d);
+const PAGE = env('PAGE', path.join(ROOT, 'tests/parity/pakistan/source/viewer_index.html'));
+const OUT = env('OUT', path.join(ROOT, 'tests/parity/pakistan/golden'));
+const SPECS = require(env('SPECS', './specs.cjs'));
+const CURVE = 'golden-' + (process.env.CURVE || 'ols_tehsil_two_x');
 
 const write = (name, obj) => {
   const file = path.join(OUT, name);
@@ -261,12 +269,12 @@ const write = (name, obj) => {
   // ---- 7. specification curve for one test ---------------------------------------------------
   write(
     'curve.json',
-    await page.evaluate((entries) => {
-      const e = entries.find((x) => x.id === 'golden-ols_tehsil_two_x');
+    await page.evaluate(({ entries, CURVE }) => {
+      const e = entries.find((x) => x.id === CURVE);
       const dims = { c: true, u: true, tf: true, fe: true };
       const L = curveSpecs(e, dims);
       return enc({ entry: e.id, dims, curveSpecs: L, quickFit: L.map((s) => quickFit(s, 1)) });
-    }, entries),
+    }, { entries, CURVE }),
   );
 
   if (errors.length) {

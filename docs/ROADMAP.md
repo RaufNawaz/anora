@@ -261,6 +261,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   its parity with Stata and R stay fixed.
 - `PARITY.md`: every change to a golden or a tolerance, with its ruling (committed; each release's parity receipt,
   G1, adds a row); `tools/goldens/k1_leverage1.cjs` re-records the leverage-1 rows (decision 17).
+- Re-recording the goldens (PLAN_1_0 A14): `tools/goldens/make_goldens.cjs` takes `PAGE`, `OUT`, `SPECS` and `CURVE`
+  from the environment (unset: the Pakistan goldens); `tools/goldens/compare_goldens.py MANIFEST OUT` says how each
+  re-recorded file differs (bytes, JSON text, leaves); `tests/unit/test_goldens_tools.py`.
 - `src/anora/analysis/unit_names.py`: units named by id where the boundaries may not be redistributed (decision 16):
   `run_and_log` runs such a test on `ids_context`, the Log view (`GET /api/analyses`) names them again (`on_screen`).
 - The basemap (decision 11): Natural Earth 1:50m in `web/public/basemap/` (pinned in its `SOURCE.md`, rebuilt by
