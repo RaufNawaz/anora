@@ -1,0 +1,9 @@
+# Code owners (docs/PLAN_1_0.md F3, "The goldens guard"): a change to the recorded reference outputs, the tolerances,
+# the parity tests, the engine that reproduces them or the code generators is Rauf's to review. GitHub asks the owner
+# for a review on every pull request that touches these paths; it blocks the merge only where branch protection on
+# main requires a code owner's review, a repository setting (docs/findings/green_floor_2027-01.md). The later of two
+# matching lines wins, so keep the list free of overlapping patterns.
+/tests/parity/ @raufnawaz
+/tests/goldens.py @raufnawaz
+/src/anora/stats/run.py @raufnawaz
+/src/anora/codegen/ @raufnawaz

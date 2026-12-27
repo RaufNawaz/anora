@@ -39,6 +39,9 @@ now): `refuse_fe_district_at_hex` (the viewer refuses district fixed effects at 
 cos 30 degrees: 5 of 48 districts get other neighbours; Moran's I 0.3283 against 0.3276). Detail:
 `docs/findings/synthetic_goldens_2026-12.md`.
 
+**Before the guard.** The commit that added them, 3f0564a, has no line starting `parity change:`; it predates
+`tools/ci/parity_change.sh` (F3), so it is recorded here rather than rewritten.
+
 **Checks run** (Linux sandbox, 27 December 2026): `tests/parity -q` 881 passed, 29 skipped (no Stata), 2 xfailed;
 `test_synthetic.py` with `test_guard.py` 116 passed, 14 skipped, 2 xfailed. The 14 Stata runs are Rauf's (Windows).
 
@@ -121,6 +124,9 @@ not on this machine). For K1b, the same day: `test_robust.py -k fragility` (18 p
 not slow (110 passed), their cases and `test_project_context.py`'s and `test_codegen_run.py`'s for the four
 specifications (27 passed, 8 skipped for Stata and R), `tests/unit/test_guard.py` and
 `tests/unit/test_fragility_generic.py`.
+
+**Before the guard.** K1's commit 80d4019 has `parity change:` only after its `fix(stats): ` prefix, not at the
+start of a line; K1b's 614d87a has the line. Both predate `tools/ci/parity_change.sh` (F3); history is not rewritten.
 
 **Not affected.** The generated Stata, R and Python code computes no fragility (`src/anora/codegen/` has no Cook's
 D), so `stataCode`, `rCode` and `stataRequest` in these goldens are unchanged and the Stata and R parity runs
