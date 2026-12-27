@@ -299,3 +299,21 @@ def test_a_new_build_says_so_with_its_first_line_and_reading_writes_nothing(root
     assert [x.get("id") for x in lg.read_log(root)] == [v["id"] for v in view] + [e["id"]]
     capsys.readouterr()
     assert cli.main(["log", "verify", "--project", str(root)]) == 0
+
+
+def test_a_release_build_names_its_commit_and_lock_in_the_event(root, monkeypatch):
+    """PLAN_1_0 A12 with A2: the event's commit and lock are the release's anora/_build.py (write_build.py's COMMIT and
+    LOCK, whole), so a wheel's first append says which commit and uv.lock wrote from there on; a checkout's are null."""
+    import anora
+    monkeypatch.setitem(sys.modules, "anora._build", None)              # as in a checkout: no _build.py
+    monkeypatch.delattr(anora, "_build", raising=False)
+    assert {k: lg.build()[k] for k in ("commit", "lock")} == {"commit": None, "lock": None}
+    built = SimpleNamespace(COMMIT="0123456789abcdef0123456789abcdef01234567", LOCK="ab" * 32)
+    monkeypatch.setitem(sys.modules, "anora._build", built)
+    monkeypatch.setattr(anora, "_build", built, raising=False)
+    before = (root / lg.LOG).read_bytes() if (root / lg.LOG).exists() else b""
+    lg.run_and_log(root, project_context_for(root), sp.spec())
+    new = [json.loads(x) for x in (root / lg.LOG).read_bytes()[len(before):].decode("utf-8").splitlines()]
+    ev = [x for x in new if x.get("event") == "opened-by"]
+    assert len(ev) == 1 and (ev[0]["commit"], ev[0]["lock"]) == (built.COMMIT, built.LOCK)
+    assert verify(root / lg.LOG)[0] is True

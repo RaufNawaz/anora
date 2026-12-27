@@ -205,8 +205,8 @@ def _sealed(objs: list[dict], prev: str) -> str:
 
 
 def build() -> dict:
-    """This build of Anora: {"version", "commit", "lock"}; commit and lock (the first 12 hex of uv.lock's SHA-256)
-    come from anora/_build.py, which the release job writes, and are None from a checkout."""
+    """This build of Anora: {"version", "commit", "lock"}; commit and lock (HEAD's 40 hex and uv.lock's SHA-256)
+    come from anora/_build.py, which tools/release/write_build.py writes for a release, and are None from a checkout."""
     from anora import __version__
     try:
         from anora import _build  # type: ignore[attr-defined]

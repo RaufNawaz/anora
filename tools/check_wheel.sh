@@ -49,6 +49,18 @@ if [ "$got" != "$want" ] || ! grep -q "^  \"version\": \"$version\",$" web/packa
 fi
 cd "$work"
 "$work/bin/anora" demo "$work/sample"
+# A12: the demo's first append to its fresh log is preceded by an "opened-by" event naming this build, whole
+if ! "$py" - "$work/sample/analyses/log.jsonl" "$version" "$commit" "$lock" <<'PY'
+import json, sys
+log, *want = sys.argv[1:]
+lines = [json.loads(x) for x in open(log, encoding="utf-8")]
+ev = lines[1] if len(lines) > 1 else {}
+sys.exit(0 if ev.get("event") == "opened-by" and [ev.get(k) for k in ("version", "commit", "lock")] == want else 1)
+PY
+then
+  echo "the sample's log does not begin with an opened-by event naming $version, commit $commit, lock $lock:" >&2
+  head -n 2 "$work/sample/analyses/log.jsonl" >&2; exit 1
+fi
 if curl -s -o /dev/null "http://127.0.0.1:$port/"; then   # else another server's page could pass for this one's
   echo "port $port is in use: stop what serves it, or set ANORA_CHECK_PORT" >&2; exit 1
 fi
