@@ -28,6 +28,20 @@ interface Card {
   outline?: string | null;
   read_only?: string | null;
   problem?: string;
+  kind?: { kind: "student" | "lab" | "course"; title: string };
+}
+/** A course's project, as the folder says (anora.course.kind): copies of the sample share its name. */
+const KIND = { student: "A student's project", lab: "A course's lab", course: "A course's project" };
+const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+/** The folder's own name, then where it is: a card's path is cut at its end, so the name comes first. */
+function Where({ path, at }: { path: string; at?: boolean }) {
+  const name = folderName(path);
+  const parent = path.slice(0, path.lastIndexOf(name)).replace(/[\\/]+$/, "");
+  return (
+    <span className="start-card-path" title={path}>
+      {at ? "at " : ""}<span className="start-card-folder">{name}</span>{parent && ` in ${parent}`}
+    </span>
+  );
 }
 interface Provider { name: string; label: string; note: string }
 interface Shelf { version: string; recent: Card[]; providers: Provider[]; home: string }
@@ -135,22 +149,24 @@ function CardView({ c, onOpen, onForget }: { c: Card; onOpen: (path: string) => 
       <li className="start-card start-card-missing">
         <div className="start-outline" aria-hidden="true" />
         <p className="start-card-name">Not found</p>
-        <p className="start-card-path" title={c.path}>at {c.path}</p>
+        <p className="start-card-where"><Where path={c.path} at /></p>
         <button type="button" className="btn btn-small" onClick={() => onForget(c.path)}>Remove from the list</button>
       </li>
     );
   }
   const facts = [c.provider, c.country, c.built ? null : "frame not built", c.tests == null ? null : `${c.tests} test${c.tests === 1 ? "" : "s"}`]
     .filter(Boolean).join(" · ");
+  const kind = c.kind ? `${KIND[c.kind.kind]}${c.kind.title ? `: ${c.kind.title}` : ""}` : null;
   return (
     <li className="start-card">
-      <button type="button" className="start-card-open" onClick={() => onOpen(c.path)} aria-label={`Open ${c.name ?? c.path}`}>
+      <button type="button" className="start-card-open" onClick={() => onOpen(c.path)} aria-label={`Open ${c.name ?? "a project"}${kind ? `, ${kind}` : ""}, in the folder ${folderName(c.path)}`}>
         <svg className="start-outline" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
           {c.outline && <path d={c.outline} />}
         </svg>
         <span className="start-card-name">{c.name ?? "A project"}</span>
+        {kind && <span className="start-card-kind">{kind}</span>}
         <span className="start-card-facts">{c.problem ?? facts}</span>
-        <span className="start-card-path" title={c.path}>{c.path}</span>
+        <Where path={c.path} />
       </button>
       {c.problem && <button type="button" className="btn btn-small" onClick={() => onForget(c.path)}>Remove from the list</button>}
     </li>

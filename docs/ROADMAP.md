@@ -200,7 +200,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - The launcher (`anora start`, PLAN_1_0 0.2, decision 1; docs/SPEC_LAUNCHER.md): `src/anora/server/launcher.py` (the
   start screen's `/api/start` routes, the sample, New study and frame-build jobs, the chosen project's app mounted
   under `/p/<id>/` in the launcher's process by `ProjectMount`, one at a time), `web/src/Start.tsx` and `start.css` (drawn by `main.tsx` for the launcher's marked page);
-  recent projects in `recent.json` beside user.json (`anora.userconf`); cancellable jobs through `Jobs.submit(...,
+  recent projects in `recent.json` beside user.json (`anora.userconf`), a card's course kind from `anora.course.kind`; cancellable jobs through `Jobs.submit(...,
   handle=True)` in `analysis/jobs.py`, a download's progress and mid-file stop through `anora.fetch.on_chunk`, the
   frame build's steps through `cli.build_project(p, step)`; `tests/unit/test_launcher.py`, `web/scripts/verify_start.cjs`.
   New study's steps 2 and 3 (the level-0 parts and the label; each resolution's hexagons and map data before choosing):

@@ -15,7 +15,7 @@ A project folder holds:
 | `build/` | the boundaries, the built frame, your datasets in `build/sources/datasets/`, and the column the map shows (`build/view.json`) | **no**: it is in the project's `.gitignore` |
 
 Anora does not make a project a git repository; you may. Git then holds the recipes, the match decisions, the log, the plan and the paper, not the data. Back up the whole folder
-with your usual backup, `build/sources/` included. Data, in its Datasets tab, says whether the folder is under version
+with your usual backup, `build/sources/` included. Data, on its Home tab, says whether the folder is under version
 control and repeats this.
 
 What is not in a project, and not in its backup: Anora's settings folder (your initials, the page's settings such as

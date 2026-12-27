@@ -260,11 +260,13 @@ def test_the_anchor_routes(project, tmp_path):
 def test_the_study_homes_backup_line(project, tmp_path):
     """PLAN_1_0 0.4 "Backups and a broken chain: the Study home's backup line" (docs/VISION_1_0.md, Study home: "Back up
     this folder: git holds the recipes, not the data"): GET /api/backup gives the sentence and, in git, when git last
-    committed the folder; outside git, that it is not under version control, pointing at docs/TROUBLESHOOTING.md."""
+    committed the folder; outside git, that it is not under version control, pointing at the manual's Backups page
+    (an installed Anora ships the manual, not docs/: branch audit, firstrun 4)."""
     plain = fresh(project, tmp_path / "plain")
     b = anchor.backup(plain)
     assert (b["git"], b["committed"], b["commit"], b["changed"]) == (False, None, None, None)
-    assert b["text"] == f"{anchor.BACKUP} {anchor.NOT_VERSIONED}" and "docs/TROUBLESHOOTING.md" in b["text"]
+    assert b["text"] == f"{anchor.BACKUP} {anchor.NOT_VERSIONED}" and "the manual's Backups page" in b["text"]
+    assert "TROUBLESHOOTING" not in b["text"]
     assert "build/sources/" in b["text"] and "git holds the recipes, not the data" in b["text"]
     if GIT is None:
         pytest.skip("git is not installed")

@@ -18,7 +18,10 @@
 // ("Following: <id> / <outcome>"); its Residuals toggle draws the residuals (the diverging classes, one unit per fitted
 // unit) and, pressed again, the outcome; a unit clicked is an outline (the selection's line layers shown, the fill's
 // classes unchanged); with the outcome blinded by the plan, the Result draws no layer, says the outcome is not drawn
-// and the Residuals toggle is disabled. No console error, no sideways scroll. Exits 1 on any failure.
+// and the Residuals toggle is disabled. The header's levels: at 390 x 844 with the hexagons on (put in the settings file
+// and put back after), the pill's --pill-x and --pill-w are the pressed segment's offsetLeft and width once the Hexagons
+// segment has turned up; at 1440 x 900 and 1024 x 768 with Data open and a layer shown, the pressed level's box lies
+// inside the levels' box. No console error, no sideways scroll. Exits 1 on any failure.
 const launch = require("./launch.cjs");
 const token = require("./token.cjs");
 const fs = require("fs");
@@ -299,6 +302,47 @@ async function waitFor(page, what, fn, arg, ms = 15000) {
       await page.keyboard.press("Escape");
     }
     await page.screenshot({ path: path.join(outDir, "result.png") });
+
+    // The header's levels (audit of the 1.0 branch): on a phone with the hexagons on, whose segment turns up once the
+    // settings are read, the pill sits on the pressed level; at 1440 and 1024 with Data open and a layer shown, the
+    // pressed level lies inside the levels' box, however far they scroll. The hexagons setting is put back after.
+    const hexWas = (await api("GET", "/api/settings")).settings.hexagons ?? "auto";
+    await api("PUT", "/api/settings", { hexagons: "on" });
+    const levelsState = (p) => p.evaluate(() => {
+      const box = document.querySelector(".levels");
+      const b = box?.querySelector('.level-btn[aria-pressed="true"]');
+      if (!b) return null;
+      const r = box.getBoundingClientRect(), q = b.getBoundingClientRect();
+      return { pressed: b.textContent, left: b.offsetLeft, width: b.offsetWidth, pillX: box.style.getPropertyValue("--pill-x"),
+        pillW: box.style.getPropertyValue("--pill-w"), inside: q.left >= r.left - 0.5 && q.right <= r.right + 0.5,
+        box: [Math.round(r.left), Math.round(r.right)], btn: [Math.round(q.left), Math.round(q.right)], scrolls: box.scrollWidth > box.clientWidth,
+        hexagons: [...box.querySelectorAll(".level-btn")].some((x) => /^Hexagons/.test(x.textContent)) };
+    });
+    for (const [w, h, open] of [[390, 844, false], [1440, 900, true], [1024, 768, true]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: "light", deviceScaleFactor: 1 });
+      const p = await ctx.newPage();
+      await p.goto(`${url}#level=${W.level}${open ? "&view=home" : ""}`, { waitUntil: "domcontentloaded" });
+      await p.waitForSelector(".level-btn");
+      await idle(p);
+      if (open) {
+        const col = await p.evaluate(() => [...document.querySelectorAll(".data-pick select option")].map((o) => o.value).find((v) => v.includes("\u0000")));
+        if (col) await p.locator(".data-pick select").selectOption(col);
+        await waitFor(p, `${w} px: no layer shown`, () => /[#&]layer=(?!none)/.test(location.hash));
+        await idle(p);
+      } else {
+        await waitFor(p, "390 px: the Hexagons segment never turned up with the hexagons on", () => [...document.querySelectorAll(".level-btn")].some((x) => /^Hexagons/.test(x.textContent)), null, 30000);
+      }
+      await pause(600);
+      const st = await levelsState(p);
+      await p.screenshot({ path: path.join(outDir, `levels-${w}.png`) });
+      if (!st) fail(`${w} px: no pressed level`);
+      else if (!open && (st.pillX !== `${st.left}px` || st.pillW !== `${st.width}px`)) fail(`390 px, hexagons on: the pill at ${st.pillX} (${st.pillW} wide), the pressed "${st.pressed}" at ${st.left}px (${st.width}px)`);
+      else if (open && !st.inside) fail(`${w} px, Data open, a layer shown: the pressed "${st.pressed}" at x ${st.btn} outside the levels' box ${st.box}`);
+      else ok(open ? `${w} px, Data open, a layer shown: the pressed "${st.pressed}" inside the levels' box (${st.scrolls ? "they scroll" : "no scroll"})`
+        : `390 px, hexagons on: the pill on the pressed "${st.pressed}" (${st.pillX}, ${st.pillW} wide)`);
+      await ctx.close();
+    }
+    await api("PUT", "/api/settings", { hexagons: hexWas });
 
     // A blinded outcome is never drawn (a sealed plan lifts blinding: then there is nothing to check).
     if ((await api("GET", "/api/plan")).state.sealed) ok("the blinded outcome not checked: the project's plan is sealed, which lifts blinding");

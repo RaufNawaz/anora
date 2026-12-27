@@ -290,6 +290,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .level-btn[aria-pressed="true"] .n { color: var(--pill-text); }
 .levels:not([data-pill]) .level-btn[aria-pressed="true"] { background: var(--pill); }
 .level-btn:focus-visible { outline-offset: 1px; z-index: 2; }
+/* Levels scrolled past an edge: that edge fades (App.tsx sets data-more-start and data-more-end). */
+.levels[data-more-start] { mask-image: linear-gradient(to right, rgb(0 0 0 / 0.2), #000 28px); }
+.levels[data-more-end] { mask-image: linear-gradient(to left, rgb(0 0 0 / 0.2), #000 28px); }
+.levels[data-more-start][data-more-end] { mask-image: linear-gradient(to right, rgb(0 0 0 / 0.2), #000 28px, #000 calc(100% - 28px), rgb(0 0 0 / 0.2)); }
 
 .find { position: relative; display: flex; align-items: center; min-width: 0; flex: 0 1 260px; }
 .find::before {
@@ -405,6 +409,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
     scrollbar-width: none;
   }
   .level-btn { flex: none; }
+  /* A long level-0 name ends in an ellipsis before the levels have to scroll (the full name is its title). */
+  .level-btn[title] .level-name { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
   /* (Shrink weighted far above the levels' 1: the title and facts, then the find box, narrow to their least widths
      before the levels scroll.) */
   .top .rail-head { flex-shrink: 10000; }

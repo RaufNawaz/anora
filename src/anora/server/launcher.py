@@ -142,8 +142,8 @@ def outline(frame_dir: Path) -> str | None:
 
 def card(row: dict) -> dict:
     """What the start screen shows of one recent project: whether it is still there, its name (the study area's
-    label, else the country's), country, source, whether its frame is built, how many tests its log holds, and its
-    outline. Only what the folder says; nothing guessed."""
+    label, else the country's), country, source, whether its frame is built, how many tests its log holds, its
+    outline, and a course's project's kind (anora.course.kind). Only what the folder says; nothing guessed."""
     folder = Path(row["path"])
     out = {"path": row["path"], "opened": row.get("opened"), "found": False}
     if not (folder / proj.TOML_NAME).is_file():
@@ -153,6 +153,7 @@ def card(row: dict) -> dict:
     except LOAD_ERRORS as e:
         return {**out, "found": True, "problem": first_line(e)}
     from anora.analysis.log import read_log
+    from anora.course import kind as course_kind
     from anora.frame.io import META_FILE
     try:
         tests = len(read_log(folder))
@@ -160,7 +161,8 @@ def card(row: dict) -> dict:
         tests = None
     return {**out, "found": True, "name": p.study_area_label or p.country_name, "country": p.country,
             "provider": PROVIDER_LABELS.get(p.provider, p.provider), "built": (p.frame_dir / META_FILE).is_file(),
-            "tests": tests, "outline": outline(p.frame_dir), "read_only": p.read_only}
+            "tests": tests, "outline": outline(p.frame_dir), "read_only": p.read_only,
+            **({"kind": k} if (k := course_kind(folder)) else {})}
 
 
 # ---- the project, mounted under /p/<id>/ ---------------------------------------------------------------------------

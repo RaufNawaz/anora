@@ -23,6 +23,8 @@
 // is not empty; at H3 7 showing its progress and cancelled, leaving no folder; built from the three parts at H3 5 with
 // a label, its study area those parts and its frame the hexagons step 3 showed, and opened at an address of its own,
 // after which the sample's address serves none of its data (the page says it is not open and links to the start screen);
+// the recent cards each naming their folder whole and in their buttons' names, and the study, given a course folder,
+// saying "A course's project: Week 3";
 // Verify a package on the sample's package folder and on Export's .zip passing, and on a copy with one changed byte
 // failing its manifest naming the file, nothing opened or written; no page error, no host but 127.0.0.1; the start page and /api/start carry the Content-Security-Policy and nothing
 // on the start screen is refused by it.
@@ -409,6 +411,20 @@ function h3Cells(res, ids) {
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.locator(".start-card").nth(1).waitFor({ timeout: 30000 });
     ok((await page.locator(".start-card-name").allTextContents()).join("|").startsWith("Three provinces|Sample country"), "the new study heads the recent list, by its label");
+    // Each card names its folder whole (the path after it may be cut) and a screen reader hears it; a course's project
+    // says so with the course's title, read from its course folder (made here as `anora course new` makes it).
+    fs.mkdirSync(path.join(work, "study", "course"));
+    fs.writeFileSync(path.join(work, "study", "course", "course.toml"), '[course]\ntitle = "Week 3"\n');
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator(".start-card").nth(1).waitFor({ timeout: 30000 });
+    const cards = await page.evaluate(() => [...document.querySelectorAll(".start-card-open")].slice(0, 2).map((b) => {
+      const f = b.querySelector(".start-card-folder"), r = f?.getBoundingClientRect(), p = b.querySelector(".start-card-path").getBoundingClientRect();
+      return { folder: f?.textContent, whole: !!r && r.right <= p.right + 0.5, label: b.getAttribute("aria-label"), kind: b.querySelector(".start-card-kind")?.textContent ?? null };
+    }));
+    ok(cards[0]?.folder === "study" && cards[1]?.folder === "sample" && cards.every((c) => c.whole && c.label.endsWith(`in the folder ${c.folder}`)),
+      `each card names its folder whole, and in its name for a screen reader: ${JSON.stringify(cards.map((c) => c.label))}`);
+    ok(cards[0]?.kind === "A course's project: Week 3" && cards[1]?.kind === null, `a course's project says so with its title, the sample nothing: ${JSON.stringify(cards.map((c) => c.kind))}`);
+    await page.screenshot({ path: path.join(shots, "start-cards.png") });
   } catch (e) {
     ok(false, `stopped: ${e.message.split("\n")[0]}`);
     await page.screenshot({ path: path.join(shots, "start-stopped.png") }).catch(() => {});

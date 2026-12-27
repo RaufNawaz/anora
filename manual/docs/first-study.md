@@ -9,14 +9,21 @@ a time. Both make the same project folder.
 anora start
 ```
 
-opens the start screen in your browser. It offers **Open the sample**, **New study** and **Open a folder**, and under
-**Recent** the projects you opened from it (the list is kept in Anora's settings folder, never in a project; "Remove
-from the list" takes a project off it and leaves the folder alone). A project you open is shown at an address of its
-own, `http://127.0.0.1:8750/p/<id>/`, where `<id>` is the same for a folder every time, so a bookmark opens the same
-view again while the start screen has that project open (in the browser the start screen's one-time link opened:
+opens the start screen in your browser. It offers **Open the sample**, **New study**, **Open a folder** and **Verify a
+package**, and under **Recent** the projects you opened from it. The list is kept in Anora's settings folder, never in
+a project. Each card names its folder, and says when the folder is a student's project or holds a course or a lab. A
+card whose folder is gone, or cannot be read, offers "Remove from the list", which takes it off the list and leaves the
+folder alone. A project you open is shown at an address of its own, `http://127.0.0.1:8750/p/<id>/`, where `<id>` is
+the same for a folder every time, so a bookmark opens the same view again while the start screen has that project
+open (in the browser the start screen's one-time link opened:
 [Start here](index.md#the-commands-in-short)).
 
 **Open a folder** asks for the project's folder, the one holding `anora.toml`.
+
+**Verify a package** checks a replication package, its folder or its .zip, as a referee would: every file against the
+package's manifest, the analysis log's hash chain, and each logged test's Python script run again. It uses Anora's own
+copy of the package's `verify_package.py`, never the package's, and shows each check's PASS, FAIL or SKIP with its
+reason. Nothing is opened and nothing is written.
 
 ## Without the network: the sample
 
@@ -40,22 +47,31 @@ A study of your own can also start with no network, from boundary files you alre
 
 ## With the network: a real country
 
-**New study** has three steps.
+**New study** has four steps on one page. Each step, once done, folds to one line with **Change**.
 
 1. **Where.** The country, as its three-letter ISO code (PAK, IND, KEN), and where the boundaries come from:
     - **OCHA COD-AB**: OCHA's common operational boundaries, from HDX; needs the network.
     - **GADM**: fetched on this computer, never shared; needs the network. Read [Licences and GADM](licences.md)
       first.
-    - **local files**: boundary files on this computer (GeoPackage, shapefile, GeoJSON); no network.
-2. **Your files, coarsest first** (local files only): the country's name, then one file a level, each with its id and
-   name columns and, below the first, the column naming the unit above it ("the unit above that contains it" lets
-   Anora find it from the shapes). Tick "The first file is not the country" when the first file is provinces or
-   regions: the country is then made as the union of its units.
-3. **Hexagons and folder.** The H3 resolution (blank: the finest from 3 to 7 under the cell cap) and a new or empty
-   folder for the study. **Build the study** fetches the boundaries, builds the frame, runs its checks and opens the
-   study. A download shows its progress and can be cancelled; a study that fails or is cancelled leaves no folder
-   behind (or only the empty folder you gave it). If a frame check fails, the start screen says so and offers the
-   folder, so you can open it and see which.
+    - **local files**: boundary files on this computer (GeoPackage, shapefile, GeoJSON); no network. Under **Your
+      files, coarsest first** give the country's name, then one file a level, each with its id and name columns and,
+      below the first, the column naming the unit above it ("the unit above that contains it" lets Anora find it from
+      the shapes). Tick "The first file is not the country" when the first file is provinces or regions: the country
+      is then made as the union of its units.
+
+    **Read the boundaries** downloads them (or reads your files), with its progress and **Cancel**. Nothing is written
+    in a study folder yet.
+2. **Parts.** Every level-0 row of the boundaries read, with its id, the units under it and its area, each ticked:
+   nothing is dropped unless you untick it. The study is built from the rows ticked and everything under them. Here
+   too is the study's label (blank: the country's name). **Done** folds the step.
+3. **Hexagons.** A table of the H3 resolutions offered, each with its hexagons over the parts ticked (counted as the
+   frame will make them, or "about" when estimated), its mean cell and the map's data, an estimate. Pick one, or leave
+   **None chosen**: Anora then takes the finest from 3 to 7 under the cell cap. Unticking a part counts them again.
+4. **Build.** A new or empty folder for the study. **Build the study** copies the boundaries it downloaded into it
+   (your own files stay where they are, and the study reads them there, so keep them), builds the frame, runs its
+   checks and opens the study. A study that fails or is cancelled leaves no folder behind (or only the empty
+   folder you gave it). If a frame check fails, the start screen says so and offers the folder, so you can open it and
+   see which.
 
 From a terminal:
 

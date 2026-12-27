@@ -39,7 +39,8 @@
 //
 // Map checks (through the test hooks MapView puts on window: __anoraMapIdle, __anoraMapDebug):
 // every screenshot waits until the level's geometry is drawn and the map is idle; the attribution
-// control exists exactly once (also after a theme switch); at the finest level, levels 0 and 1 are
+// control exists exactly once (also after a theme switch), and neither it nor the header's facts has a stray space
+// (a boundary version left empty, as local files leave it); at the finest level, levels 0 and 1 are
 // drawn as context layers above the fine outlines; over the hexagons the parents sit above the
 // cells and the cells under the basemap's first place label; a hexagon selected at country zoom
 // gets the ring; and the hexagons at country zoom are not a mesh: see hexagonTone().
@@ -624,6 +625,10 @@ async function runOne(browser, size, theme) {
   const basemap = await page.evaluate(() => document.documentElement.dataset.basemap);
   const attribution = await page.locator(".maplibregl-ctrl-attrib").textContent().catch(() => null);
   ok(`basemap: ${basemap}; attribution: ${attribution ? JSON.stringify(attribution.trim()) : "none"}`);
+  // A project with no boundary version (local files) leaves no stray space in the credit or the header's facts.
+  const facts = await page.evaluate(() => [...document.querySelectorAll(".rail-head .meta span")].map((s) => s.textContent));
+  const stray = [(attribution ?? "").trim(), ...facts].filter((t) => / ,| {2}| $/.test(t));
+  if (stray.length) fail(ctx, `a stray space in the credit or the facts: ${JSON.stringify(stray)}`);
   const kind = await page.evaluate(() => window.__anoraMapDebug?.state().basemap?.kind ?? null);
   if (kind !== "bundled") fail(ctx, `the default basemap is ${kind}, want the bundled one`);
   const REQUIRED = kind === "style" ? "OpenFreeMap © OpenMapTiles Data from OpenStreetMap" : "Natural Earth";

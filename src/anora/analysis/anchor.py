@@ -36,7 +36,8 @@ NOT_GIT = ("This project is not in a git repository, so there is no commit to re
 
 BACKUP = "Back up this folder, build/sources/ included: git holds the recipes, not the data."
 NOT_VERSIONED = ("This folder is not under version control: back it up whole with your usual backup; "
-                 "docs/TROUBLESHOOTING.md says how, and what to do if the analysis log's chain breaks.")
+                 "the manual's Backups page (manual/backups/) says how, and what to do if the analysis log's chain "
+                 "breaks.")
 NO_GIT = "Anora could not run git, so it cannot say whether this folder is under version control."
 
 

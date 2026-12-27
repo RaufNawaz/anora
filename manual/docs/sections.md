@@ -19,13 +19,16 @@ among them ("The manual").
 
 ## Data
 
-Three tabs: **Datasets** (the project's datasets, each with its matches, checks and codebook; Browse shows the table),
-**Add data** (a CSV or Stata file, or lines: roads, rivers, rail) and **Boundary years** (old boundaries, a
-crosswalk, a table bridged). Every key in a dataset is matched to a unit exactly, or waits for you to confirm or leave
-it out: nothing is guessed. A dot on the rail's Data item means a dataset has keys to decide or failed a check.
+Four tabs: **Home** (the Study home), **Datasets** (the project's datasets, each with its matches, checks and
+codebook; Browse shows the table), **Add data** (a CSV or Stata file, or lines: roads, rivers, rail) and **Boundary
+years** (old boundaries, a crosswalk, a table bridged). Every key in a dataset is matched to a unit exactly, or waits
+for you to confirm or leave it out: nothing is guessed. A dot on the rail's Data item means a dataset has keys to
+decide or failed a check.
 
-The Datasets tab also says whether the project folder is under version control and what to back up (see
-[Backups](backups.md)).
+Data opens on Home once the project has a dataset (on Add data until then). Home shows the frame (its source, its
+licence, whether it may be passed on, its checks), one health line per dataset, the tests run on data changed since,
+the analysis log's count and latest tests with its chain, and the backup line: whether the project folder is under
+version control and what to back up (see [Backups](backups.md)).
 
 ## Explore
 
@@ -67,8 +70,8 @@ in Data.
 
 **Paper outputs** (tables and text for a paper, written from the analysis log and the project's recorded choices only:
 a results table, the "what was tried" appendix, a methods paragraph, numbers; LaTeX, Markdown or Word) and **Referee
-rounds** (requests, the tests that answer them, the response table). A course adds a tab here: **Course** for the
-lecturer, **Hand in** in a student's project (whose Test section also gains **Tasks**).
+rounds** (requests, the tests that answer them, the response table). Paper also has **Course**, where a course is
+made from logged tests and graded; in a student's project it has **Hand in** instead, and Test gains **Tasks**.
 
 ## AI, at the foot
 

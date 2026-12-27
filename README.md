@@ -26,7 +26,8 @@ To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teachi
 
 | Command | What it does |
 |---|---|
-| `anora new FOLDER --country ISO3` | a project: fetch the boundaries, build the frame and hexagons, run the checks |
+| `anora new FOLDER --country ISO3` | a project: fetch the boundaries and write anora.toml and sources.tsv |
+| `anora frame build --project FOLDER` | build the frame and hexagons, run the checks |
 | `anora open` | the app in the browser, on this machine only |
 | `anora data add FILE ...` | load a dataset onto the frame; every key matched or listed, never guessed |
 | `anora crosswalk add FILE ...` | old boundaries against the frame, to bridge tables keyed to them |
