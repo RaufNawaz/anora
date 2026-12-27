@@ -627,7 +627,11 @@ every parity change, to which each release receipt adds a row; the release job a
 draft; CI gains a nightly run on main. Later the same day: the 0.4 settings row is built as written, all three parts (settings in a file,
 a per-launch token, the AI key in the OS keychain), replacing SPEC_SETTINGS Call 1 and SPEC_WORKBENCH Call 10; the
 course tab and the forking-paths lab are the next lane (decision 1 as ruled); `CITATION.cff` stays with Rauf as
-its one author and no licence line until decision 9.
+its one author and no licence line until decision 9. On 27 December: reruns compare with the log by the relative test or an absolute
+floor of 1e-12, whichever passes (a constant near zero, 3.5e-16 against -2.9e-16, refused a correct hand-in; parity
+tolerances unchanged); the forking-paths lab gains about 20 made-up candidate regressors drawn independently of its
+null outcome, so chance hits come at their expected rate, with no seed picked to force one; old `anora open` addresses
+carry their view to the project picked on the start screen (SPEC_LAUNCHER).
 
 ## 0.2 to 0.5, in outline (March – September 2027)
 
