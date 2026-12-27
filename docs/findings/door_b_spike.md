@@ -36,6 +36,17 @@ Windows; on Windows and macOS the same Tauri events carry downloads (WebView2's 
 delegate) and new windows, but whether each behaves as on Linux (the waiting place, the name proposed, `target="_blank"`
 reaching `on_new_window`) is Rauf's to see: step 5 below.
 
+### State and uninstall
+
+| What | How | Checked |
+|---|---|---|
+| "Remove Anora's settings" in Settings, About | `POST /api/settings/remove` (`src/anora/server/user_routes.py`) runs `anora.userstate.remove`: the AI key out of the keychain, then the files Anora wrote in its settings folder, by name (`ai.json`, `ai_grants.json`, `user.json`, `recent.json`, `settings.json`, `network.json`, their half-written temporary files, `logs/anora.log` and its four rotations, `logs/ledger.jsonl` and its one), the app log closed first so its file can go on Windows; the folder is removed only when empty, so a file Anora did not write, or a project put there, stays; a settings folder inside the served project is refused. The page then drops its own copy (`settingsStore.forgetSettings`: `anora.settings`, the unsent changes, an older Anora's keys) and shows the app's own settings. Both doors | `test_remove_settings.py` 7 passed (red before the module and the route existed): everything named goes with the key and the folder, another program's keychain entry stays; a file Anora did not write and a folder in `logs/` stay; nothing removed when the folder is inside the project; the app log closed and its file removed; the route is a guarded write; the sidecar's `--remove-settings`. `verify_settings_file.cjs` (its last step): "Keep them" removes nothing, "Remove them" leaves only the planted `notes.txt` in the settings folder, this browser's copy is gone, the page and a reload show the app's theme, the project folder unchanged |
+| The Windows uninstaller offers it | Tauri's NSIS uninstall page has one box, unticked by default; `windows/English.nsh` (Tauri's English strings, copied) relabels it "Remove Anora's settings (never your projects)", and `windows/hooks.nsh` (`installerHooks`) runs, when it is ticked and before the files are deleted, the sidecar with `--remove-settings` (the same `anora.userstate`, so the Credential Manager entry goes too), then deletes the same file names in `%APPDATA%\anora` by hand in case the sidecar could not run, and `RMDir` (never `/r`) the folder. Ticked, Tauri itself removes `%APPDATA%\org.anora.desktop` and `%LOCALAPPDATA%\org.anora.desktop` (the webview data). The uninstaller never names a project folder | cross-built (`build.sh windows`, x86_64-pc-windows-gnu): the generated `installer.nsi` includes `hooks.nsh` and its English strings carry the new label; makensis compiled it (`Anora_0.1.0_x64-setup.exe`, 175.5 MB, its sidecar not yet trimmed). Found on the way: Tauri writes a byte-order mark in front of a custom language file, so one saved with its own mark has two, and makensis stops at line 1 ("Invalid command"); `English.nsh` is saved without one. Not run: no Windows here |
+| The webview data paths | Linux, seen: `~/.local/share/org.anora.desktop/` (`storage/`, `cookies`, `WebKitCache/`, `CacheStorage/`, `mediakeys/`, `hsts-storage.sqlite`) and `~/.cache/org.anora.desktop/downloads/` (a download waiting for its dialog); Anora's settings in `~/.config/anora/`. Windows and macOS, as Tauri's path documentation gives the app's folders (not seen): Windows `%LOCALAPPDATA%\org.anora.desktop\` (WebView2's `EBWebView`, the cache) and `%APPDATA%\org.anora.desktop\`; macOS `~/Library/WebKit/org.anora.desktop/`, `~/Library/Caches/org.anora.desktop/` and `~/Library/Application Support/org.anora.desktop/` | the Linux paths after `drive.py`'s run; the others are for Rauf's step 8 |
+
+The manual's Uninstall page says all of this to the person (`manual/docs/uninstall.md`). On macOS and Linux nothing
+removes Anora's settings at uninstall (no uninstaller runs): About's button does, before.
+
 ## What was built
 
 | Piece | What it does |
@@ -146,7 +157,7 @@ nothing, and no remote origin is listed).
 | the app | `/usr/bin/anora-desktop`, `/usr/lib/Anora/` (`.deb`) | `%LOCALAPPDATA%\Anora` (the installer script: `StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCTNAME}"`, `RequestExecutionLevel user`) |
 | webview data (cookies, localStorage, cache) | `~/.local/share/org.anora.desktop/` (`storage/`, `cookies`, `WebKitCache/`, `CacheStorage/`, `hsts-storage.sqlite`; 3.4 MB after one start) | `%LOCALAPPDATA%\org.anora.desktop\` as far as known (WebView2's `EBWebView`), not seen |
 | Anora's settings folder (`anora.ai.settings.folder()`) | `~/.config/anora/` (`logs/` after one start) | `%APPDATA%\anora\` |
-| on uninstall | `dpkg -r` removed `/usr/lib/Anora` and `/usr/bin/anora-desktop`, and left both folders above | the uninstaller's "delete the application data" box removes `$APPDATA\org.anora.desktop` and `$LOCALAPPDATA\org.anora.desktop` (the identifier's folders), **not** `%APPDATA%\anora`, so the plan's "Remove Anora's settings, offered by the Windows uninstaller" needs its own uninstaller step (0.5, State and uninstall) |
+| on uninstall | `dpkg -r` removed `/usr/lib/Anora` and `/usr/bin/anora-desktop`, and left both folders above | the uninstaller's "delete the application data" box removes `$APPDATA\org.anora.desktop` and `$LOCALAPPDATA\org.anora.desktop` (the identifier's folders), **not** `%APPDATA%\anora`, so the plan's "Remove Anora's settings, offered by the Windows uninstaller" needs its own uninstaller step (0.5, State and uninstall: done, above) |
 
 localStorage is kept per origin, so per port: the sidecar asks for 8750 first so settings survive a restart. When
 door A's `anora start` already holds 8750, door B gets 8751 and a second, empty set of settings (not tried: two
@@ -192,7 +203,9 @@ What the plan's check must look at on the Windows laptop, on a non-admin account
    End task: `python.exe` must be gone within a few seconds.
 7. Task Manager's memory for `anora-desktop.exe`, `msedgewebview2.exe` and `python.exe` at idle.
 8. Note the folders in the state table above (`%LOCALAPPDATA%\org.anora.desktop`, `%APPDATA%\anora`); uninstall
-   from Settings, Apps, with and without the "delete the application data" box; note which folders remain.
+   from Settings, Apps, with and without the box (since 0.5 "Remove Anora's settings (never your projects)"); note
+   which folders remain, whether the `anora` entry is gone from Credential Manager (with the box), and that a project
+   folder (the sample) is byte-identical before and after (`Get-FileHash -Algorithm SHA256` over its files).
 9. If time allows: the sample under `C:\Users\Müller` and in a OneDrive-synced Documents folder (the 0.5 row).
 
 ## macOS (not built: it needs a Mac)

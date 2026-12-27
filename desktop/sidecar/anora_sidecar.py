@@ -12,7 +12,11 @@ Stopping: the shell never writes to the sidecar's input, and its end of the pipe
 whether its window was closed or it crashed or was killed. On that end of input the sidecar stops as Ctrl+C stops
 `anora start` (SIGINT, which uvicorn takes as a clean stop), and exits outright GRACE_SECONDS later if that has not
 finished, so no Python is left running without its window. This works the same on Windows, macOS and Linux, where a
-child is not stopped with its parent by default. Run from a terminal (input a terminal), it does not watch."""
+child is not stopped with its parent by default. Run from a terminal (input a terminal), it does not watch.
+
+`anora_sidecar.py --remove-settings` removes Anora's settings instead (anora.userstate: the settings folder's files and
+the AI key in the keychain) and prints what it removed: the Windows uninstaller runs it when its "delete the
+application data" box is ticked (desktop/src-tauri/windows/hooks.nsh), before the sidecar itself is removed."""
 from __future__ import annotations
 
 import os
@@ -40,10 +44,16 @@ def _stop_when_input_closes() -> None:
 def main(argv: list[str]) -> int:
     """Serve the start screen until the input closes (or Ctrl+C); argv: [--port N]."""
     port = DEFAULT_PORT
+    if argv == ["--remove-settings"]:
+        from anora.userstate import remove
+        got = remove()
+        print(f"Anora's settings removed from {got['folder']}: {len(got['removed'])} files"
+              f"{', and the AI key from the keychain' if got['key'] else ''}")
+        return 0
     if argv[:1] == ["--port"] and len(argv) == 2 and argv[1].isdigit():
         port = int(argv[1])
     elif argv:
-        print("usage: anora_sidecar.py [--port N]", file=sys.stderr)
+        print("usage: anora_sidecar.py [--port N | --remove-settings]", file=sys.stderr)
         return 2
     if sys.stdin is not None and not sys.stdin.isatty():
         threading.Thread(target=_stop_when_input_closes, daemon=True, name="anora-sidecar-parent").start()

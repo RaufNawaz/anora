@@ -141,3 +141,6 @@
 .settings-ask p { margin-bottom: 8px; }
 .settings-ask code { white-space: nowrap; }
 .settings-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Remove Anora's settings says the folder it emptied, a long path that must wrap within the sheet. */
+.settings-sheet .note[role="status"] { overflow-wrap: anywhere; }

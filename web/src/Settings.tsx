@@ -6,7 +6,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import {
-  APPEARANCE, CHOICES, DEFAULTS, LAYOUT, MAX_CSS, contrast, cssTooLong, exportText, loadsFromAnotherSite, parseImport, safe, setSettings,
+  APPEARANCE, CHOICES, DEFAULTS, LAYOUT, MAX_CSS, contrast, cssTooLong, exportText, forgetSettings, loadsFromAnotherSite, parseImport, safe, setSettings,
   shown, useSettings,
   type ChoiceKey, type Settings, type Theme,
 } from "./settingsStore";
@@ -267,8 +267,56 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
         <p className="note">Export makes one file of every setting and your CSS, to import on another computer.</p>
       </section>
 
-      <AboutGroup theme={props.theme} announce={props.announce} />
+      <AboutGroup theme={props.theme} announce={props.announce}><RemoveSettings announce={props.announce} /></AboutGroup>
     </Sheet>
+  );
+}
+
+/** "Remove Anora's settings" (PLAN_1_0 0.5, State and uninstall; src/anora/userstate.py): what Anora keeps outside every
+ * project, and the AI key in the keychain, after a confirm; never a project. The Windows uninstaller offers the same. */
+function RemoveSettings(props: { announce: (text: string) => void }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+
+  async function run() {
+    setBusy(true);
+    try {
+      const got = await api.removeSettings();
+      forgetSettings();
+      const text = `Anora's settings are removed: ${plural(got.removed.length, "file")} from ${got.folder}`
+        + `${got.key ? ", and the AI key from the keychain" : ""}. Your projects are as they were.`;
+      setSaid(text);
+      props.announce(text);
+    } catch (e) {
+      setSaid(`Nothing was removed: ${(e as Error).message}.`);
+    } finally {
+      setBusy(false);
+      setAsking(false);
+    }
+  }
+
+  return (
+    <>
+      <p className="note">Remove Anora&apos;s settings takes away what Anora keeps outside your projects: these settings,
+        the AI&apos;s connection, its key in the keychain and its grants, your initials, the recent projects, the network
+        opt-ins, Anora&apos;s log and the network ledger. It never touches a project folder.</p>
+      <div className="settings-buttons">
+        <button type="button" className="btn" disabled={busy} onClick={() => { setSaid(null); setAsking(true); }}>
+          Remove Anora&apos;s settings</button>
+      </div>
+      {asking && (
+        <div className="settings-ask" role="alert">
+          <p>This removes Anora&apos;s settings, its log and the network ledger from this computer, and the AI key from
+            the keychain; Anora asks for your initials again before your next test. Your projects stay as they are.</p>
+          <div className="settings-buttons">
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run()}>Remove them</button>
+            <button type="button" className="btn" onClick={() => setAsking(false)}>Keep them</button>
+          </div>
+        </div>
+      )}
+      {said && <p className="note" role="status">{said}</p>}
+    </>
   );
 }
 

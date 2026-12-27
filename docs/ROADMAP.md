@@ -231,7 +231,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   (the `.exe` on the Windows laptop, non-admin) and the `.dmg` are Rauf's.
 - Door B made usable (PLAN_1_0 0.5, DOORB-05): the webview's rules in `desktop/src-tauri/src/rules.rs` (what it may
   show, what the system opens, where a download waits), wired in `main.rs` (save dialogs, new windows, single instance);
-  `desktop/scripts/drive.py` checks them; the findings in `docs/findings/door_b_spike.md` (its 0.5 section).
+  `desktop/scripts/drive.py` checks them; the findings in `docs/findings/door_b_spike.md` (its 0.5 section). Remove
+  Anora's settings: `src/anora/userstate.py` (what Anora wrote in its settings folder, and the AI key), `POST
+  /api/settings/remove` in `server/user_routes.py`, the button in Settings' About (`web/src/Settings.tsx`), the Windows
+  uninstaller's box (`desktop/src-tauri/windows/hooks.nsh`, `English.nsh`; the sidecar's `--remove-settings`).
 - Parent mapping (decision 18): `src/anora/ingest/recipe.py` (`parent_proposals`, `map_parent`, `unmap_parent`;
   each mapping one verdict with `by` and its rows in `matches/<key>.parents.json`, replayed by `_import`), the
   `mapped` argument of `match.py`'s `match_one`, the `/api/datasets/{key}/parents` routes in

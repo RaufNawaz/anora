@@ -6,9 +6,10 @@ signing is decided. What it measured and what failed is in `docs/findings/door_b
 
 | Path | What |
 |---|---|
-| `sidecar/anora_sidecar.py` | the entry the shell runs: `anora start --no-browser --port 8750` (the next free port when taken); stops when its input closes |
+| `sidecar/anora_sidecar.py` | the entry the shell runs: `anora start --no-browser --port 8750` (the next free port when taken); stops when its input closes; `--remove-settings` for the Windows uninstaller |
 | `src-tauri/` | the shell (`src/main.rs`): starts the sidecar, opens its one-time link in its own webview, stops it when the window closes; asks where each download goes (a save dialog), opens outside links in the system's browser, lets a second launch focus the first window |
 | `src-tauri/src/rules.rs` | the webview's rules, tested without a window: the addresses it may show (the start page, the sidecar's origin), the ones the system opens, where a download waits |
+| `src-tauri/windows/` | the Windows uninstaller's box, "Remove Anora's settings (never your projects)": `hooks.nsh` runs the sidecar's `--remove-settings` and removes the same files by hand; `English.nsh` is Tauri's English strings with that label |
 | `src/index.html` | the shell's own "Starting Anora" page, shown until the start screen is ready |
 | `scripts/fetch_python.sh` | python-build-standalone, its release tag and SHA-256 pinned |
 | `scripts/build_sidecar.sh` | the sidecar staged in `build/sidecar/`: the interpreter, the repository's wheel and uv.lock's pins (with hashes) |
