@@ -37,3 +37,11 @@ Anora is started from a terminal (Terminal on macOS, PowerShell on Windows). `an
 
 Both `anora start` and `anora open` serve Anora on this computer only (at `http://127.0.0.1:8750/` unless that port is
 taken); nothing is served to the network. Ctrl+C in the terminal window stops it.
+
+Each opens your browser with a one-time link, the address with `?once=` and a code after it, and prints that link in
+the terminal (with `--no-browser` it only prints it). The link works once, within two minutes: it gives that browser a
+key (a cookie) for this run of Anora, and then shows the page at its plain address. Only a page in a browser holding the
+key can change the project; anywhere else, another browser or another user of the computer, the page can only read.
+For a new link, press Enter in the terminal where Anora runs. On a computer others use, the link is briefly visible to
+them in the list of running programs; one who opened it first would take the key, and your browser would then say the
+link was used: stop Anora and start it again.

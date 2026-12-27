@@ -47,7 +47,7 @@ const ok = (msg) => console.log(`  ok   ${msg}`);
 async function must(method, p, body) {
   const r = await fetch(new URL(p, url), {
     method, body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { "X-Anora": await token(url), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { ...(await token(url)), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   if (r.status >= 400) throw new Error(`${method} ${p}: ${r.status} ${text}`);
@@ -182,7 +182,7 @@ async function importRates() {
     ...keys.map((k, i) => `${k},${(i * 7) % 13 + 1},${1000 + ((i * 997) % 5000)}`)].join("\n") + "\n";
   const file = path.join(outDir, "explore_rates.csv");
   fs.writeFileSync(file, csv);
-  const pre = await fetch(new URL(`/api/datasets?filename=explore_rates.csv`, url), { method: "POST", body: csv, headers: { "X-Anora": await token(url) } })
+  const pre = await fetch(new URL(`/api/datasets?filename=explore_rates.csv`, url), { method: "POST", body: csv, headers: { ...(await token(url)) } })
     .then((r) => r.json());
   await must("POST", "/api/datasets/explore_rates/match", { sha256: pre.sha256, filename: pre.filename, level: FX.level, key_column: FX.key_column,
     by: "name", columns: [{ name: "explore_events", count: true }, { name: "explore_population", population: true }] });

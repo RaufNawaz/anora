@@ -41,13 +41,14 @@ const ok = (m) => console.log(`  ok   ${m}`);
 const text = async (loc) => (await loc.innerText()).replace(/\s+/g, " ").trim();
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = token.browser(await chromium.launch());
+  await token.session(url);
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error" && !/openfreemap|Failed to load resource|ERR_|basemap|style/i.test(m.text())) errors.push(m.text()); });
   page.on("pageerror", (e) => errors.push(String(e)));
   // The dataset added through the API as a person would by hand, nothing decided.
-  const W = { headers: { "X-Anora": await token(url) } };
+  const W = { headers: { ...(await token(url)) } };
   const pre = await (await page.request.post(`${url}api/datasets?filename=${encodeURIComponent(path.basename(P.file))}`,
     { ...W, data: fs.readFileSync(P.file) })).json();
   const m = await page.request.post(`${url}api/datasets/${KEY}/match`, { ...W, data: { sha256: pre.sha256, filename: pre.filename,

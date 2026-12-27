@@ -90,14 +90,16 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `web/scripts/verify_settings_file.cjs` (a port change, the launcher, `?safe`, a refused change). Open: the column
   drawn on the map (`anora.layer` in `Data.tsx`) is still in the browser's storage, one key per origin (SPEC_SETTINGS
   Call 7, for Rauf).
-- The launch's token (PLAN_1_0 0.4 LAUNCH-TOKEN, in place of `X-Anora: 1`): `src/anora/server/token.py` (made at each
-  start, `anora open`'s in `create_app`, `anora start`'s in `create_launcher` and taken by the project it mounts: one
-  per process), written into the served index.html as `<meta name="anora-token">` (the index routes in `server/app.py`
-  and `server/launcher.py`) and checked by `WriteGuard`; the page sends it as `X-Anora` (`WRITE_TOKEN` in
-  `web/src/api.ts`; `vite.config.ts` copies it under `npm run dev`); the checks read it with `web/scripts/token.cjs`;
-  the unit tests' servers take "1" (`tests/conftest.py`), `tests/unit/test_launch_token.py` the real one. Open: the
-  token keeps out other sites' pages, not another user of the same machine, who gets it with one GET of the page, so
-  the shared-machine item (shipping audit 2.1) is not done; it needs the token handed out of band (for Rauf).
+- The launch's session (Rauf's ruling of 27 December, replacing PLAN_1_0 0.4 LAUNCH-TOKEN's token in the page):
+  `src/anora/server/token.py` (`Session`: a secret and one-time codes, made at each start, `anora open`'s in `serve`,
+  `anora start`'s in `serve_launcher` and taken by the project it mounts); the address opened and printed is a one-time
+  link (`?once=<code>`), which `WriteGuard` answers with the cookie `anora_<port>` (HttpOnly, SameSite=Strict, Path=/)
+  and a 303 to the same view; a change needs the cookie and `X-Anora: 1` (`WRITE_TOKEN` in `web/src/api.ts`); Enter in
+  the server's terminal prints a new link; `vite.config.ts` forwards the link under `npm run dev`; the checks get the
+  cookie from the printed link (`web/scripts/token.cjs`, `launch.cjs`, `tools/ci/browser_checks.sh`); the unit tests'
+  servers take every request as holding it (`tests/conftest.py`), `tests/unit/test_launch_token.py` the real check.
+  docs/SPEC_LAUNCHER.md says what it does not keep out (the link briefly in `ps`; other ports of 127.0.0.1 are sent
+  the cookie).
 - The AI's key (PLAN_1_0 0.4 KEYCHAIN; SPEC_WORKBENCH Call 17, replacing Call 10): in the OS keychain through `keyring`
   (the `ai` extra, brought by `server`; service `anora`, account `ai-key`), in `src/anora/ai/settings.py` (`keychain`,
   `_moved` for a key an older Anora left in `ai.json`); `ai.json` holds it only where no backend exists; the AI panel

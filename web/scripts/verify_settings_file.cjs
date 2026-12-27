@@ -38,8 +38,8 @@ const ok = (m) => console.log(`  ok  ${m}`);
 const fail = (m) => { failures.push(m); console.log(`  FAIL ${m}`); };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const file = () => { try { return JSON.parse(fs.readFileSync(FILE, "utf-8")); } catch { return null; } };
-/** The headers of a change from this script to the server at `base` (its launch's token, read from its page). */
-const W = async (base) => ({ "X-Anora": await token(base), "Content-Type": "application/json" });
+/** The headers of a change from this script to the server at `base` (X-Anora and its cookie, token.cjs). */
+const W = async (base) => ({ ...(await token(base)), "Content-Type": "application/json" });
 
 async function until(what, fn, ms = 15000) {
   for (const t0 = Date.now(); Date.now() - t0 < ms; await pause(100)) if (await fn()) return true;
@@ -124,10 +124,10 @@ async function pick(page, k, v) {
     // next load (it was dropped without a word, the file then putting the old value back at the reload).
     await pa.route("**/api/settings", (route) => (route.request().method() === "PUT"
       ? route.fulfill({ status: 403, contentType: "application/json",
-        body: JSON.stringify({ detail: "refused: a change needs this launch's token in the header X-Anora (reload the page if Anora restarted)" }) })
+        body: JSON.stringify({ detail: "refused: this page can only read, since this browser holds no key for this Anora; open the one-time link printed by `anora open` or `anora start` in its terminal (Enter there prints a new one)" }) })
       : route.continue()));
     await pick(pa, "text", "small");
-    if (await until("a refused change of settings is not said", async () => (await pa.locator(".toast", { hasText: "reload the page" }).count()) > 0, 5000)) {
+    if (await until("a refused change of settings is not said", async () => (await pa.locator(".toast", { hasText: "can only read" }).count()) > 0, 5000)) {
       ok("a refused change of settings is said in a toast with the server's sentence");
     }
     if (file()?.text !== "large") fail(`the refused change reached settings.json: ${JSON.stringify(file())}`);
@@ -201,6 +201,7 @@ async function pick(page, k, v) {
       try { return (await fetch(new URL("api/start", second))).ok; } catch { return false; }
     }, 60000);
     if (up) {
+      await token.link(said);        // the one-time link it printed, opened once: its cookie for this check's contexts
       const b = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: "dark" });
       const pb = await b.newPage();
       watch(pb);

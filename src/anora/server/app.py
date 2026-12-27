@@ -75,9 +75,9 @@ recipe changes (anora.analysis.jobs.ContextCache); each request works on its own
 
 Every request that is not GET or HEAD passes the write guard (WriteGuard): an Origin header, when
 present, must be this server's own (http://127.0.0.1:<port> or http://localhost:<port>); the header
-X-Anora must hold this launch's token, which the served index.html carries (anora.server.token; a page elsewhere
-can neither read it nor send the header without a CORS preflight, which this server never grants); the body must
-state its length and be at most 200 MB. Browsers always send Origin
+the request must carry this launch's cookie, which only the browser that opened the one-time link holds, and the
+header X-Anora: 1 (anora.server.token; a page elsewhere cannot send the header without a CORS preflight, which this
+server never grants); the body must state its length and be at most 200 MB. Browsers always send Origin
 with such requests, so an absent Origin is a program on this machine (curl, the tests), which could
 write to the project folder anyway.
 
@@ -427,14 +427,15 @@ SETTINGS_WRITES = ("/api/ledger", "/api/network", "/api/settings")   # the setti
 
 class WriteGuard:
     """Refuse a request that is not GET or HEAD unless it comes from this server's own page (see
-    the module's docstring): 403 for a foreign Origin or an X-Anora that is not this launch's token, 411 for a body
-    without a length, 413 for one over `max_body` bytes."""
+    the module's docstring): 403 for a foreign Origin, an X-Anora that is not 1 or no cookie of this launch's, 411 for
+    a body without a length, 413 for one over `max_body` bytes. It also answers the one-time link (anora.server.token)."""
 
-    def __init__(self, app, max_body: int = MAX_BODY_BYTES, read_only: str | None = None, token: str | None = None):
-        """Wrap the ASGI app, refusing a body over max_body bytes, a write without the token (a new one when None),
-        and every write with read_only when it is set."""
+    def __init__(self, app, max_body: int = MAX_BODY_BYTES, read_only: str | None = None,
+                 session: launch.Session | None = None):
+        """Wrap the ASGI app, refusing a body over max_body bytes, a write without the session's cookie (a new session
+        when None), and every write with read_only when it is set."""
         self.app = app
-        self.token = token or launch.new()
+        self.session = session or launch.Session()
         self.max_body = max_body
         self.read_only = read_only          # a project saved by a newer Anora (PLAN_1_0 A15)
 
@@ -446,8 +447,10 @@ class WriteGuard:
         origin = h.get("origin")
         if origin is not None and origin.lower() not in own:
             return 403, f"refused: Origin {origin!r} is not this server's own page"
-        if not launch.matches(h.get("x-anora"), self.token):
-            return 403, "refused: a change needs this launch's token in the header X-Anora (reload the page if Anora restarted)"
+        if not launch.matches(h.get("x-anora")):
+            return 403, "refused: a change needs the header X-Anora: 1, which Anora's own page sends"
+        if not self.session.holds(h.get("cookie"), server[1] if server else None):
+            return 403, launch.READ_ONLY
         length = h.get("content-length")
         if self.read_only and scope.get("path") not in READ_POSTS + SETTINGS_WRITES:
             return 409, self.read_only
@@ -460,7 +463,13 @@ class WriteGuard:
         return None
 
     async def __call__(self, scope, receive, send):
-        """Answer a write that refusal() refuses with its status; pass reads and other writes on."""
+        """Answer a write that refusal() refuses with its status, and the one-time link; pass the rest on."""
+        if scope["type"] == "http" and scope["method"] in READ_METHODS:
+            answer = launch.link_answer(self.session, scope)
+            if answer is not None:
+                await send({"type": "http.response.start", "status": answer[0], "headers": answer[1]})
+                await send({"type": "http.response.body", "body": answer[2]})
+                return
         if scope["type"] == "http" and scope["method"] not in READ_METHODS:
             refused = self.refusal(scope)
             if refused is not None:
@@ -825,7 +834,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
 
 
 def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BODY_BYTES,
-               token: str | None = None) -> FastAPI:
+               session: launch.Session | None = None) -> FastAPI:
     """The FastAPI app for a project folder (holding anora.toml) or a bare frame folder written by
     `write_frame`.
 
@@ -835,7 +844,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     computed on first request.
 
     web_dist: the built front end to serve at `/`; None looks for the package's `anora/web`, then the repository's
-    `web/dist`. token: the launch's token (anora.server.token), a new one when None.
+    `web/dist`. session: the launch's one-time link and cookie (anora.server.token), a new one when None.
     If the frame folder holds study_area.json, its contents are returned by /api/project as
     `study_area` (otherwise `study_area` is null).
     """
@@ -870,9 +879,8 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     # response against 0.003 s to send them as they are (measured with curl, 30 November 2026).
     app.add_middleware(LogErrors)          # a failing route is written to the log file (anora.applog)
     app.add_middleware(CacheControl)
-    token = token or launch.new()
     app.add_middleware(WriteGuard, max_body=max_body, read_only=proj.read_only if proj is not None else None,
-                       token=token)
+                       session=session)
     app.add_middleware(HostGuard)          # added last, so it runs first
 
     def need_level(level: int) -> None:
@@ -1011,8 +1019,8 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
         @app.get("/", response_class=HTMLResponse)
         @app.get("/index.html", response_class=HTMLResponse)
         def index_page(request: Request):
-            """The front end's page, carrying the launch's token, with its ETag (a rebuilt page is a new one)."""
-            page = launch.into_page((dist / "index.html").read_text(encoding="utf-8"), token)
+            """The front end's page, with its ETag (a rebuilt page is a new one); it carries no secret."""
+            page = (dist / "index.html").read_text(encoding="utf-8")
             return tagged_response(request, _tagged(page.encode("utf-8")), "text/html; charset=utf-8")
         app.mount("/", StaticFiles(directory=dist, html=True), name="web")
     else:
@@ -1033,12 +1041,14 @@ def serve(path, host: str = "127.0.0.1", port: int = DEFAULT_PORT, open_browser:
     if host not in ALLOWED_HOSTS:
         raise ValueError(f"the server binds 127.0.0.1 only; got host {host!r}")
     start_log(path)                 # the versions, then warnings and errors, in the log file (PLAN_1_0 A8)
-    app = create_app(Path(path), web_dist)
+    session = launch.Session()      # the one-time link and its cookie (anora.server.token)
+    app = create_app(Path(path), web_dist, session=session)
     sock = bind_port(port)          # bound and listening before the ready line (PLAN_1_0 A5)
     got = sock.getsockname()[1]
-    url = f"http://127.0.0.1:{got}/"
+    url = session.link(f"http://127.0.0.1:{got}/")
     moved = f"; port {port} is in use" if got != port else ""
-    print(f"Anora: serving {Path(path)} at {url} (Ctrl+C stops it){moved}", flush=True)
+    print(f"Anora: serving {Path(path)} at {url} (a one-time link; Ctrl+C stops it){moved}", flush=True)
+    launch.offer_new_links(session, f"http://127.0.0.1:{got}/")
     if open_browser:     # the socket is listening: the browser's request waits in its queue
         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
     uvicorn.Server(uvicorn.Config(app, log_level="warning")).run(sockets=[sock])

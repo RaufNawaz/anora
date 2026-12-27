@@ -1796,11 +1796,11 @@ def build_parser() -> argparse.ArgumentParser:
     ci.set_defaults(func=cmd_config_initials)
     o = with_project(sub.add_parser("open", help="start the local server on the frame"))
     o.add_argument("--port", type=int, default=None)
-    o.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    o.add_argument("--no-browser", action="store_true", help="do not open a browser; open the one-time link it prints")
     o.set_defaults(func=cmd_open)
     st = sub.add_parser("start", help="the start screen: recent projects, open a folder, the sample, New study")
     st.add_argument("--port", type=int, default=None)
-    st.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    st.add_argument("--no-browser", action="store_true", help="do not open a browser; open the one-time link it prints")
     st.set_defaults(func=cmd_start)
     return ap
 

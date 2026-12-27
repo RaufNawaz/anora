@@ -111,8 +111,7 @@ async function flipTheme(p) {
  * browser's copy is cleared. */
 async function resetSettings(p, patch) {
   await p.evaluate(async (body) => {
-    const token = document.querySelector('meta[name="anora-token"]')?.getAttribute("content") ?? "";
-    await fetch("api/settings", { method: "PUT", headers: { "X-Anora": token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    await fetch("api/settings", { method: "PUT", headers: { "X-Anora": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
     try { localStorage.clear(); } catch { /* */ }
   }, patch);
 }

@@ -144,7 +144,7 @@ async function waitFor(page, what, fn, arg, ms = 15000) {
       if (kept !== "on") fail(`safe mode: "Turn hexagons on" left the settings file at ${kept}`);
       else ok("safe mode: \"Turn hexagons on\" is kept in the settings file (an explicit change on that page)");
       await safePage.evaluate(() => fetch("api/settings", { method: "PUT", body: JSON.stringify({ hexagons: "auto" }),
-        headers: { "X-Anora": document.querySelector('meta[name="anora-token"]')?.getAttribute("content") ?? "1", "Content-Type": "application/json" } }));
+        headers: { "X-Anora": "1", "Content-Type": "application/json" } }));
 
       // A phone: the line within the screen, without Browse (the phone's bar has no Data), no sideways scroll.
       const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();

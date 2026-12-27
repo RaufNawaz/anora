@@ -42,7 +42,7 @@ const ok = (msg) => console.log(`  ok   ${msg}`);
 async function api(method, p, body, raw) {
   const r = await fetch(new URL(p, url), {
     method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-    headers: { "X-Anora": await token(url), ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { ...(await token(url)), ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   return { status: r.status, body: text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text };

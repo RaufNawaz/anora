@@ -1,26 +1,24 @@
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 
 // `npm run dev` serves the app on Vite's port and forwards /api to the Anora server, which must
 // be running on 127.0.0.1:8750 (the server refuses any other Host header, hence changeOrigin).
-// The page sends the server's launch token with every change (src/anora/server/token.py); under `npm run dev` the page is
-// Vite's, so it takes the token from the running server's own page.
-const anoraToken: Plugin = {
-  name: "anora-token",
-  apply: "serve",
-  async transformIndexHtml(html) {
-    try {
-      const meta = /<meta name="anora-token" content="[^"]*">/.exec(await (await fetch("http://127.0.0.1:8750/")).text());
-      return meta ? html.replace("<head>", `<head>\n    ${meta[0]}`) : html;
-    } catch {
-      return html;          // no server running: the page's changes are refused until it is
-    }
-  },
+// A change needs the cookie the server's one-time link gives a browser (src/anora/server/token.py): open the link the
+// server printed with Vite's port in place of 8750 (forwarded too, so the server sets its cookie and sends the browser on
+// to Vite's page), or open it as printed; browsers keep cookies per host, not per port, so Vite's page on 127.0.0.1
+// carries it either way. A change from Vite's own page is sent on with the server's Origin, which its write guard wants.
+const ANORA = "http://127.0.0.1:8750";
+const anora: ProxyOptions = {
+  target: ANORA,
+  changeOrigin: true,
+  configure: (proxy) => proxy.on("proxyReq", (out, req) => {
+    if (req.headers.origin === `http://${req.headers.host}`) out.setHeader("origin", ANORA);
+  }),
 };
 
 export default defineConfig({
-  plugins: [react(), anoraToken],
+  plugins: [react()],
   // Relative addresses for the scripts, styles, fonts and web/public files, so one build is served at the root of an
   // origin (`anora open`) and under the launcher's /p/<id>/ (docs/SPEC_LAUNCHER.md); src/api.ts's apiUrl does the same
   // for the API.
@@ -32,7 +30,8 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     proxy: {
-      "/api": { target: "http://127.0.0.1:8750", changeOrigin: true },
+      "/api": anora,
+      "^/[^?]*\\?(.*&)?once=": anora,       // the one-time link
     },
   },
   build: {

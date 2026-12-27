@@ -71,9 +71,18 @@ stop() {
 }
 trap stop EXIT
 
+# session LOG: the one-time link the server printed in LOG opened once (web/scripts/token.cjs), its cookie exported as
+# VERIFY_SESSION for fixture.cjs and the check, whose browser contexts take it (launch.cjs, token.browser): a check
+# gets its session as a person does, from the printed link, and from nothing else (src/anora/server/token.py).
+session() {
+  local link
+  link=$(grep -o "http://127.0.0.1:$PORT/?once=[A-Za-z0-9_-]*" "$1" | head -1)
+  VERIFY_SESSION=$(node web/scripts/token.cjs "$link") && export VERIFY_SESSION
+}
+
 # start COPY LOG [env ...]: anora open on COPY (or what serve names) at PORT, its output to LOG; 0 once it answers
-# within 60 s. A server already on PORT (a person's own Anora) is refused, and the copy's must say it serves at PORT
-# itself, so no check ever writes to a project that is not the copy.
+# within 60 s and its one-time link gave a session. A server already on PORT (a person's own Anora) is refused, and the
+# copy's must say it serves at PORT itself, so no check ever writes to a project that is not the copy.
 start() {
   local copy=$1 log=$2
   shift 2
@@ -85,7 +94,8 @@ start() {
   server=$!
   for _ in $(seq 1 120); do
     kill -0 "$server" 2>/dev/null || break
-    grep -qF " at $URL (" "$log" && curl -sf --noproxy 127.0.0.1 "${URL}$probe" > /dev/null && return 0
+    grep -qF " at ${URL}?once=" "$log" && curl -sf --noproxy 127.0.0.1 "${URL}$probe" > /dev/null && session "$log" &&
+      return 0
     sleep 0.5
   done
   echo "the server for $copy did not start:" >&2
@@ -184,7 +194,7 @@ for s in $SCRIPTS; do
     fi
   fi
   stop
-  unset VERIFY_FAKE_AI VERIFY_FAKE_R VERIFY_ANORA VERIFY_AUX_PORT
+  unset VERIFY_FAKE_AI VERIFY_FAKE_R VERIFY_ANORA VERIFY_AUX_PORT VERIFY_SESSION
   [ "$s" = verify_conjecture.cjs ] && unset VERIFY_INITIALS
   echo "::endgroup::"
   [ $ok = 1 ] || failed="$failed $s"
