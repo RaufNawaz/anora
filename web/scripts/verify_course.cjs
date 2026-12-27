@@ -11,6 +11,7 @@
 // log line is changed on disk, and Hand in refuses with the reason (the hash chain) and offers no zip; the Log's Hide
 // has the same sentence beside it. No console error but the refusal's 409.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");   // the server's launch token, which a change must carry
 const fs = require("fs");
 const path = require("path");
 
@@ -30,7 +31,7 @@ const check = (cond, yes, no) => (cond ? ok(yes) : fail(no));
 async function must(method, p, body) {
   const r = await fetch(new URL(p, url), {
     method, body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { "X-Anora": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { "X-Anora": await token(url), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   if (r.status >= 400) throw new Error(`${method} ${p}: ${r.status} ${text}`);
