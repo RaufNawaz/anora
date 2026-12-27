@@ -149,7 +149,8 @@ def _g(b) -> str:
 def grade_log(c: dict, log: list[dict], rerun=None) -> list[dict]:
     """Each task: {task, max, got, test, result: met / wrong / missing, detail}. rerun(spec) is the course
     project's own fit of a specification (anora.stats.run.run_spec); with it a test counts only when that fit
-    gives the answer and the logged estimate agrees with it, so a log's numbers are never taken on trust."""
+    gives the answer (within the task's tol) and the logged estimate agrees with it as a rerun must (runlocal's
+    relative REL or absolute ABS), so a log's numbers are never taken on trust."""
     rows = []
     for t in c["task"]:
         row = {"task": t["id"], "max": t.get("points", 1), "got": 0, "test": None}
@@ -178,10 +179,11 @@ def grade_log(c: dict, log: list[dict], rerun=None) -> list[dict]:
                 except Exception as err:  # noqa: BLE001 - a submitted specification the course project cannot fit
                     res = {"error": str(err)}
                 rb = None if res.get("error") else (_term(res, t) or {}).get("b")
-                if not _close(rb, x["b"], tol):
+                if not _close(rb, want, tol) or rl.agree(rb, x["b"]) is None:
                     got = _g(rb) if rb is not None else f"no estimate ({res.get('error') or 'no such term'})"
                     why = why or f"#{e['id']}: the log says b = {_g(x['b'])}, but its specification gives {got} on " \
-                                 "the course data"
+                                 "the course data" + ("" if _close(rb, want, tol) else
+                                                      f", not within a relative {tol:g} of the answer")
                     continue
             hit = (e, x)
             break
