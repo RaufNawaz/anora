@@ -119,7 +119,8 @@ async function restart() {
     await line.getByRole("button", { name: "Stop" }).click();
     const stopped = page.locator('.start-job-limited[data-state="stopped"]');
     await stopped.waitFor({ timeout: 10000 });
-    ok(/Stopped while waiting/.test(await stopped.innerText()) && await stopped.getByRole("button", { name: "Resume" }).isVisible()
+    const said = await stopped.innerText();
+    ok(/Stopped while waiting/.test(said) && !/Stopped: Stopped|\.\./.test(said) && await stopped.getByRole("button", { name: "Resume" }).isVisible()
       && await stopped.getByRole("button", { name: "Discard" }).isVisible(), "Stop: the job stopped, with Resume and Discard");
     await stopped.getByRole("button", { name: "Resume" }).click();
     ok(JSON.stringify(await readOut()) === JSON.stringify(ref), "Stop then Resume: the same parts and hexagons");

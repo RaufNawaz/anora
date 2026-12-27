@@ -123,6 +123,7 @@ class Jobs:
         self._lock = threading.Lock()
         self._jobs: dict[str, dict] = {}
         self._work: dict[str, tuple] = {}          # id -> (kind, fn, args, handle, checkpoint), to run it again
+        self._gen: dict[str, int] = {}             # id -> its latest run (resume adds one): an older run stops
         self._closed = False
         _QUEUES.add(self)
 
@@ -144,15 +145,17 @@ class Jobs:
                                   "cancel": False, "stop": False, "resume_at": None, "limit": None, "tries": 0,
                                   "resumable": False, "restarts": not (checkpoint and checkpoint.read().get("splittable"))}
             self._work[job_id] = (kind, fn, args, handle, checkpoint)
-        self._pool.submit(self._run, job_id)
+            self._gen[job_id] = gen = self._gen.get(job_id, -1) + 1
+        self._pool.submit(self._run, job_id, gen)
         return job_id
 
-    def _run(self, job_id: str) -> None:
+    def _run(self, job_id: str, gen: int = 0) -> None:
         """Run the job on the worker thread, recording its state, result or error; a limit that says when it ends
-        is waited out and the job run again, at most resume.AUTO_TRIES times."""
+        is waited out and the job run again, at most resume.AUTO_TRIES times. gen: the run submitted; one that a
+        resume has replaced, or a job that ended while it waited its turn, does nothing."""
         kind, fn, args, handle, cp = self._work[job_id]
         with self._lock:
-            if self._jobs[job_id]["state"] in ("cancelled", "stopped"):     # ended while it waited its turn
+            if self._gen[job_id] != gen or self._jobs[job_id]["state"] != "queued":
                 return
             self._jobs[job_id].update(state="running", started=time.time())
         if cp is not None:
@@ -182,7 +185,7 @@ class Jobs:
                           resume_at=time.time() + float(lim["wait"]), limit={**lim, "of": resume.AUTO_TRIES})
                 if cp is not None:                  # the server may stop during the wait
                     cp.stopped(lim["why"], _first(e))
-                if not self._wait(job_id, lim):
+                if not self._wait(job_id, lim, gen):
                     return
                 self._set(job_id, state="running", resume_at=None, error=None)
                 if cp is not None:
@@ -191,12 +194,15 @@ class Jobs:
                 self._ended(job_id, state="done", result=res)
                 return
 
-    def _wait(self, job_id: str, lim: dict) -> bool:
-        """Sleep until the job's resume_at; False (the job ended or stopped) when it is cancelled or stopped first."""
+    def _wait(self, job_id: str, lim: dict, gen: int = 0) -> bool:
+        """Sleep until the job's resume_at; False (the job ended or stopped) when it is cancelled or stopped first,
+        or stopped and resumed between two looks (the resumed run carries on, not this one)."""
         while True:
             with self._lock:
                 j = self._jobs[job_id]
                 cancel, stop, at = j["cancel"], j["stop"], j["resume_at"]
+                if self._gen[job_id] != gen:
+                    return False
             if cancel:
                 self._ended(job_id, state="cancelled")
                 return False
@@ -204,16 +210,19 @@ class Jobs:
                 if j["state"] != "stopped":
                     self._stopped(job_id, lim["why"], f"Stopped while waiting: {j['error']}", lim)
                 return False
+            if at is None:                          # stopped by Stop between two looks
+                return False
             if time.time() >= at:
                 return True
             time.sleep(min(0.1, max(0.0, at - time.time())))
 
     def _ended(self, job_id: str, **kw) -> None:
-        """The job is done, cancelled or failed: its record, and its checkpoint removed."""
-        self._set(job_id, finished=time.time(), resume_at=None, **kw)
+        """The job is done, cancelled or failed: its checkpoint removed, then its record (a status that says so finds
+        no checkpoint)."""
         cp = self._work[job_id][4]
         if cp is not None:
             cp.finish() if kw.get("state") == "done" else cp.discard()
+        self._set(job_id, finished=time.time(), resume_at=None, **kw)
 
     def _stopped(self, job_id: str, why: str, error: str, lim: dict | None = None) -> None:
         """The job stopped by a limit, the server or Stop: resumable, its checkpoint kept."""
@@ -257,7 +266,8 @@ class Jobs:
                 raise ValueError(f"Job {job_id} is {j['state']}; only a stopped job is resumed.")
             j.update(state="queued", cancel=False, stop=False, tries=0, error=None, limit=None, finished=None,
                      resumable=False, submitted=time.time())
-        self._pool.submit(self._run, job_id)
+            self._gen[job_id] = gen = self._gen[job_id] + 1
+        self._pool.submit(self._run, job_id, gen)
         return self.status(job_id)
 
     def status(self, job_id: str) -> dict | None:

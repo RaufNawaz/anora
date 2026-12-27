@@ -106,3 +106,14 @@ def test_the_network_dropping_is_waited_out(ai, monkeypatch):  # noqa: F811 - th
     s.transport = httpx.MockTransport(flaky)
     s.send("hello")
     assert s.state()["steps"][-1]["text"] == "back" and n["calls"] == 2
+
+
+@pytest.mark.parametrize("error", [httpx.ProxyError, httpx.UnsupportedProtocol, httpx.ConnectError])
+def test_a_proxy_that_refuses_or_an_address_httpx_cannot_use_is_never_asked_again(error):
+    def fail(req):
+        raise error("no", request=req)
+    p = lp.providers.make({"provider": "openai", "model": "m", "base_url": "http://localhost:1/v1", "key": None},
+                          transport=httpx.MockTransport(fail))
+    with pytest.raises(lp.providers.ProviderError) as e:
+        p.models()
+    assert resume.waits(resume.limit_of(e.value)) is (error is httpx.ConnectError)

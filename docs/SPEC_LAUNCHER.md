@@ -80,8 +80,8 @@ checkpoint and the Calls' numbers), `anora.analysis.jobs.Jobs` (waiting, Stop, R
 - **A limit** stops a job without anything being wrong with it: an HTTP 429 or 408 (from a download host or the AI's
   provider), the network dropping (no answer after the download's two immediate retries, `fetch.MAX_RETRIES`, or a
   file broken off mid-way), or the server stopping under it. Everything else is a failure and is never resumed: a
-  refusal (any other 4xx), a 5xx, a hash that does not match the pinned SHA-256 or the file's `.sha256`, a failed
-  check.
+  refusal (any other 4xx, or a proxy that refuses the host), a 5xx, a hash that does not match the pinned SHA-256 or
+  the file's `.sha256`, a failed check.
 - **Auto resume** only where the limit says when it ends: a 429 or 408 with `Retry-After` (seconds or an HTTP date)
   waits that long; a 408 without it and a dropped network wait `resume.NETWORK_WAIT_S` = 30 s; a 429 without
   `Retry-After` and a wait over `resume.MAX_WAIT_S` = 600 s are not waited out. At most `resume.AUTO_TRIES` = 3
@@ -234,7 +234,9 @@ swaps it for a cookie only that browser holds, and a page loaded without the coo
 
 - Checkpoints and Resume: New study's build (step 4) is not listed after a restart (step 1's boundaries are held in
   memory, not on disk); the specification curve, "every unit left out", grading a course's folder and writing a
-  package are not split or made jobs; the laptop sleeping was not tried (a socket dropped on waking is a dropped
+  package are not split or made jobs; a planned test, a run of the workbench's code (`code-run`), running a package's
+  code again (`rerun`), every unit left out, the specification curve, Verify a package and the sample have no
+  checkpoint, so a server that stops drops them and nothing lists them after the restart; the laptop sleeping was not tried (a socket dropped on waking is a dropped
   network); a read held in memory when the server is killed leaves its `files/` folder (no checkpoint.json) in the
   settings folder's `jobs/`, as a temporary folder was left before (docs/findings/resume_2026-12.md).
 

@@ -71,7 +71,8 @@ class Provider:
         except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:     # ValueError: a proxy httpx cannot use
             ledger.request(method, url, action, error=type(e).__name__)
             lim = {"why": "network", "wait": resume.NETWORK_WAIT_S, "status": None} \
-                if isinstance(e, httpx.TransportError) else None          # no answer, not a URL or proxy httpx refuses
+                if isinstance(e, httpx.TransportError) and not isinstance(e, (httpx.ProxyError, httpx.UnsupportedProtocol)) \
+                else None       # no answer; not a URL, a proxy that refuses or one httpx cannot use: never asked again
             raise ProviderError(f"could not reach {self.base}: {self._scrub(str(e))}", lim) from None
         ledger.request(method, url, action, status=r.status_code, sent=len(r.request.content), received=len(r.content))
         try:

@@ -7,7 +7,10 @@ The rules (docs/BUILD_GUIDE.md, "Two machines"; docs/BUILD_GUIDE_PHASE_1.md, P1)
   ETag or Last-Modified, kept in `<dest>.part.json`), a download that broke off keeps its `.part`, and the next call
   asks for the rest (`Range`, `If-Range`): a 206 continues it, a 200 (the file changed) starts again from byte 0, and
   the whole file is hashed at the end (PLAN_1_0 RESUME). A cancelled download, a refusal and a wrong hash keep none.
-- A 429 or 408 answer, a download that broke off and a host that could not be reached after the retries raise
+  One download of a file at a time: `<dest>.lock` is held while it checks dest and writes the part, so a second one
+  (another thread or process) waits, then finds the file whole.
+- A 429 or 408 answer (to a download, an API lookup or a size check), a download that broke off and a host that
+  could not be reached after the retries (not a proxy that refused it: a FetchError at once) raise
   `Limited`, a FetchError carrying `limit` (anora.resume): why ("rate" or "network"), how long to wait (Retry-After,
   else resume.NETWORK_WAIT_S for the network, else None) and the status; a job may wait and resume by itself.
 - Beside it, `<dest>.sha256` records the hash in the format `sha256sum` writes
@@ -34,6 +37,8 @@ import json
 import logging
 import os
 import tempfile
+import time
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -218,6 +223,10 @@ def _request_with_retries(method: str, url: str, dest: Path | None, *, stream: b
             _note(method, url, action, error=e)
             raise FetchError(f"Anora could not check the certificate of {host}: a proxy or security program may be "
                              f"in the way.\n{hint}", host=host, dest=dest, details=str(e)) from e
+        except requests.exceptions.ProxyError as e:     # a proxy that refuses the host is a refusal: not retried
+            _note(method, url, action, error=e)
+            raise FetchError(f"The proxy did not open a connection to {host}: it may block it.\n{hint}", host=host,
+                             dest=dest, details=str(e)) from e
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
             last = e
             _note(method, url, action, error=e)
@@ -231,12 +240,30 @@ def _request_with_retries(method: str, url: str, dest: Path | None, *, stream: b
                   wait=resume.NETWORK_WAIT_S, host=host, dest=dest, details=str(last)) from last
 
 
+def _limit(method: str, url: str, action: str, resp, dest: Path | None) -> None:
+    """Limited for a 429 or 408 answer (its Retry-After read), written to the ledger; nothing for any other."""
+    status = resp.status_code
+    if status not in (408, 429):
+        return
+    _note(method, url, action, resp, received=0)
+    resp.close()
+    wait = resume.retry_after(resp.headers.get("Retry-After"))
+    raise Limited(f"{_host(url)} answered HTTP {status} for {url} "
+                  f"({'too many requests' if status == 429 else 'it waited too long for the request'}"
+                  f"{f'; it says to wait {wait:g} s' if wait is not None else ''})."
+                  f"{f' {_by_hand(url, dest)}' if dest is not None else ''}",
+                  why="rate" if status == 429 else "network",
+                  wait=wait if wait is not None or status == 429 else resume.NETWORK_WAIT_S,
+                  host=_host(url), dest=dest, status=status)
+
+
 def get_json(url: str, params: dict | None = None) -> dict:
     """GET a JSON document (an API answer). The JSON is returned whatever the HTTP status, because
-    an API such as CKAN reports "not found" in a JSON body with status 404; a body that is not
-    JSON raises FetchError naming the host and status."""
+    an API such as CKAN reports "not found" in a JSON body with status 404, except a 429 or 408,
+    which raises Limited; a body that is not JSON raises FetchError naming the host and status."""
     action = ledger.cause("an API lookup (anora.fetch)")
     resp = _request_with_retries("GET", url, None, params=params, action=action)
+    _limit("GET", url, action, resp, None)
     _note("GET", url, action, resp, received=_body_size(resp))
     try:
         return resp.json()
@@ -246,9 +273,10 @@ def get_json(url: str, params: dict | None = None) -> dict:
 
 
 def head(url: str) -> tuple[int, int | None]:
-    """HTTP HEAD: (status, Content-Length or None). Network failures raise FetchError."""
+    """HTTP HEAD: (status, Content-Length or None). Network failures raise FetchError, a 429 or 408 Limited."""
     action = ledger.cause("a size check (anora.fetch)")
     resp = _request_with_retries("HEAD", url, None, action=action)
+    _limit("HEAD", url, action, resp, None)
     _note("HEAD", url, action, resp, received=0)
     size = resp.headers.get("Content-Length")
     return resp.status_code, int(size) if size and size.isdigit() else None
@@ -265,7 +293,12 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None) -> Dow
     """Fetch `url` to `dest` unless a verified copy is already there. See the module docstring."""
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
+    with _only_writer(dest):
+        return _download(url, dest, expected_sha256)
 
+
+def _download(url: str, dest: Path, expected_sha256: str | None) -> Download:
+    """download, with `<dest>.lock` held."""
     if dest.is_file():
         recorded = read_sidecar(dest)
         digest = sha256_file(dest)
@@ -290,17 +323,8 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None) -> Dow
     have, version = _partial(part, meta, url)
     asked = {"Range": f"bytes={have}-", "If-Range": version} if have else None
     resp = _request_with_retries("GET", url, dest, stream=True, action=action, headers=asked)
+    _limit("GET", url, action, resp, dest)
     status = resp.status_code
-    if status in (408, 429):
-        _note("GET", url, action, resp, received=0)
-        resp.close()
-        wait = resume.retry_after(resp.headers.get("Retry-After"))
-        raise Limited(f"{host} answered HTTP {status} for {url} "
-                      f"({'too many requests' if status == 429 else 'it waited too long for the request'}"
-                      f"{f'; it says to wait {wait:g} s' if wait is not None else ''}). {_by_hand(url, dest)}",
-                      why="rate" if status == 429 else "network",
-                      wait=wait if wait is not None or status == 429 else resume.NETWORK_WAIT_S,
-                      host=host, dest=dest, status=status)
     if status == 416 and have:                      # nothing after the part: it is whole, or not this file
         _note("GET", url, action, resp, received=0)
         resp.close()
@@ -317,7 +341,7 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None) -> Dow
             write_sidecar(dest, digest)
             return Download(url, dest, digest, _now(), have, reused=False)
         _drop(part, meta)
-        return download(url, dest, expected_sha256=expected_sha256)
+        return _download(url, dest, expected_sha256)
     resumed = status == 206 and have and _range_start(resp) == have
     if status != 200 and not resumed:
         _note("GET", url, action, resp, received=0)
@@ -374,6 +398,63 @@ def download(url: str, dest: Path, *, expected_sha256: str | None = None) -> Dow
         raise
     write_sidecar(dest, digest)
     return Download(url, dest, digest, _now(), size, reused=False)
+
+
+@contextmanager
+def _only_writer(dest: Path):
+    """Hold `<dest>.lock` (flock, msvcrt on Windows) while one download checks dest and reads and writes its .part:
+    another download of the same file, in this process or another, waits for it (then finds the file whole) and
+    never writes to a part this one holds. While it waits, on_chunk's hook is called (0 bytes), so a job may stop."""
+    path, hook = dest.with_name(dest.name + ".lock"), on_chunk.get()
+    while True:
+        f = path.open("a+b")
+        if _try_lock(f):
+            try:
+                if os.path.samestat(os.fstat(f.fileno()), os.stat(path)):
+                    break                           # not a file the last holder removed while this one waited
+            except OSError:
+                pass
+            _unlock(f)
+        f.close()
+        if hook is not None:
+            hook(dest.name, 0, None)
+        time.sleep(0.2)
+    try:
+        yield
+    finally:
+        if os.name != "nt":                         # removed while held: one waiting finds it gone and opens it anew
+            path.unlink(missing_ok=True)
+        _unlock(f)
+        f.close()
+        if os.name == "nt":                         # Windows refuses while another holds it open: left for that one
+            with suppress(OSError):
+                path.unlink(missing_ok=True)
+
+
+def _try_lock(f) -> bool:
+    """Take the whole-file lock on f without waiting; False when another holds it."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _unlock(f) -> None:
+    """Release _try_lock's lock."""
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
 def _drop(part: Path, meta: Path) -> None:

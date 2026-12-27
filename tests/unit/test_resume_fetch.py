@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from pathlib import Path
 
 import pytest
+import requests
 
 from anora import fetch, resume
+from anora.analysis import jobs as jb
+from anora.frame.providers import ocha
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("standin", ROOT / "tools" / "ci" / "standin.py")
@@ -134,3 +140,70 @@ def test_retry_after_reads_seconds_and_an_http_date():
     assert 85 <= resume.retry_after(later) <= 90
     assert resume.waits({"wait": 30}) and not resume.waits({"wait": None})
     assert not resume.waits({"wait": resume.MAX_WAIT_S + 1})
+
+
+def test_a_proxy_that_refuses_the_host_is_a_failure_at_once_never_waited_out(tmp_path, monkeypatch):
+    calls = []
+
+    def refused(*a, **k):
+        calls.append(a)
+        raise requests.exceptions.ProxyError("Unable to connect to proxy", OSError("Tunnel connection failed: 403"))
+    monkeypatch.setattr(fetch, "_http_request", refused)
+    with pytest.raises(fetch.FetchError) as e:
+        fetch.download("https://geodata.example.org/a.gpkg", tmp_path / "a.gpkg")
+    assert resume.limit_of(e.value) is None and len(calls) == 1 and "proxy" in str(e.value).splitlines()[0]
+    assert "403" in e.value.details and written(tmp_path) == []
+    q = jb.Jobs("test-proxy")
+    try:
+        job = q.submit("read", lambda h: fetch.get_json("https://data.example.org/api"), handle=True)
+        for _ in range(200):
+            if q.status(job)["state"] not in ("queued", "running"):
+                break
+            time.sleep(0.02)
+        j = q.status(job)
+        assert j["state"] == "failed" and j["tries"] == 0 and not j["resumable"]
+    finally:
+        q.shutdown()
+
+
+@pytest.mark.parametrize(("header", "wait"), [(5, 5.0), (None, None)])
+def test_a_429_on_an_api_lookup_or_a_size_check_is_a_limit_not_an_answer(host, header, wait):
+    host.files["/api"] = b'{"success": false, "error": {"message": "slow down"}}'
+    host.rate(2, retry_after=header)
+    with pytest.raises(fetch.Limited) as e:
+        fetch.get_json(host.url("/api"))
+    assert e.value.limit == {"why": "rate", "wait": wait, "status": 429} and "by hand" not in str(e.value)
+    with pytest.raises(fetch.Limited):
+        fetch.head(host.url("/a.gpkg"))
+    assert fetch.get_json(host.url("/api"))["success"] is False and fetch.head(host.url("/a.gpkg"))[0] == 200
+
+
+def test_an_ocha_record_met_by_a_429_is_waited_for_not_taken_as_no_dataset(host, monkeypatch):
+    monkeypatch.setattr(ocha, "API", host.url("/api"))
+    host.files["/api?id=cod-ab-xyz"] = json.dumps({"success": True, "result": {"name": "cod-ab-xyz"}}).encode()
+    p = ocha.OchaProvider()
+    host.rate(1, retry_after=3)
+    with pytest.raises(fetch.Limited) as e:
+        p.record("XYZ")
+    assert resume.waits(resume.limit_of(e.value)) and p._records == {}         # nothing remembered of a limit
+    assert p.record("XYZ") == ({"name": "cod-ab-xyz"}, "")
+
+
+def test_two_downloads_of_one_file_at_once_both_get_it_whole(tmp_path, host):
+    host.control(delay=0.02)
+    dest, got = tmp_path / "a.gpkg", {}
+
+    def go(n):
+        try:
+            got[n] = fetch.download(host.url("/a.gpkg"), dest).sha256
+        except Exception as e:  # noqa: BLE001 - the test reports it
+            got[n] = repr(e)
+    ts = [threading.Thread(target=go, args=(n,)) for n in range(2)]
+    ts[0].start()
+    time.sleep(0.05)
+    ts[1].start()
+    for t in ts:
+        t.join(20)
+    assert got == {0: DIGEST, 1: DIGEST} and dest.read_bytes() == DATA
+    assert written(tmp_path) == ["a.gpkg", "a.gpkg.sha256"]
+    assert [r[0] for r in host.requests] == ["GET"]                      # the second waited, then reused it

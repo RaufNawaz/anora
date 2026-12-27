@@ -109,6 +109,48 @@ def test_stop_during_the_wait_keeps_the_checkpoint_and_resume_continues(q, tmp_p
         q.resume(job)
 
 
+def test_a_queued_job_stopped_then_resumed_runs_once(q):
+    gate, runs = threading.Event(), []
+    q.submit("block", lambda h: gate.wait(5), handle=True)
+    wait_for(q, q.submit("probe", lambda h: None, handle=True), states=("queued",))
+    job = q.submit("read", lambda h: runs.append(1) or "once", handle=True)
+    assert q.stop(job)["state"] == "stopped" and q.resume(job)["state"] == "queued"
+    gate.set()
+    assert wait_for(q, job)["result"] == "once"
+    time.sleep(0.3)                                 # the first submission, still in the pool, does nothing
+    assert len(runs) == 1 and q.status(job)["state"] == "done"
+
+
+def test_stop_and_resume_between_two_looks_of_the_wait_runs_once_without_an_error(q, tmp_path, monkeypatch):
+    calls, errors, real_sleep, wait = [], [], time.sleep, jb.Jobs._wait
+
+    def fn(h):
+        calls.append(1)
+        if len(calls) == 1:
+            raise limited(30)
+        return "on"
+
+    def sleep(s):                                   # the worker's first sleep in the wait: Stop, then Resume
+        if threading.current_thread().name.startswith("anora-test-resume") and not calls[1:]:
+            calls.append("stopped")
+            q.stop("job1")
+            q.resume("job1")
+        real_sleep(s)
+
+    def spy(self, *a):
+        try:
+            return wait(self, *a)
+        except Exception as e:
+            errors.append(e)
+            raise
+    monkeypatch.setattr(jb.time, "sleep", sleep)
+    monkeypatch.setattr(jb.Jobs, "_wait", spy)
+    cp = cp_of(tmp_path)
+    job = q.submit("read", fn, handle=True, checkpoint=cp, job_id="job1")
+    j = wait_for(q, job)
+    assert j["result"] == "on" and calls == [1, "stopped", 1] and not errors and not cp.folder.exists()
+
+
 def test_the_server_stopping_stops_a_running_job_at_its_next_check_and_keeps_its_checkpoint(q, tmp_path):
     go = threading.Event()
 

@@ -105,6 +105,15 @@ const n0 = (x: number) => nf.format(Math.round(x));
 /** Bytes in words: "33 KB", "1.6 MB". */
 const size = (b: number) => (b < 1e6 ? `${n0(b / 1e3)} KB` : `${(b / 1e6).toFixed(1)} MB`);
 const sq = (km2: number) => (km2 < 10 ? `${km2.toFixed(1)} km²` : `${n0(km2)} km²`);
+/** A stopped job's line: the server's error says "Stopped ..." itself, a limit's does not; one full stop. */
+const stoppedText = (error: string | null | undefined) => {
+  const said = error ?? "Stopped before it finished.";
+  const line = /^Stopped\b/.test(said) ? said : `Stopped: ${said}`;
+  return /[.!?]$/.test(line) ? line : `${line}.`;
+};
+/** After Discard: step 1's files were in its checkpoint and went with it; a frame build's stay in build/sources/. */
+const discardedNote = (frameBuild: boolean) =>
+  frameBuild ? "Discarded. The files it had fetched stay in the project's build/sources/." : "Discarded: what it had fetched was removed.";
 const blankLevel = (): Level => ({ path: "", id_column: "", name_column: "", parent_column: "", name: "", columns: null, problem: null });
 
 /** A running job: what it is doing, a bar when its size is known, and Cancel; onEnd gets the job when it stops. A
@@ -146,7 +155,7 @@ function JobLine({ id, onEnd }: { id: string; onEnd: (j: Job) => void }) {
     return (
       <div className="start-job start-job-limited" aria-live="polite" ref={box} data-state={job.state}>
         <p className="start-job-text">{waiting ? waitingText(job.limit, job.wait, job.tries)
-          : `Stopped: ${job.error ?? "before it finished"}. ${job.restarts ? "Resume starts it again from its beginning." : "Resume continues from what it had finished."}`}</p>
+          : `${stoppedText(job.error)} ${job.restarts ? "Resume starts it again from its beginning." : "Resume continues from what it had finished."}`}</p>
         {waiting
           ? <button type="button" className="btn btn-small" onClick={() => void act("stop")}>Stop</button>
           : <>
@@ -287,7 +296,7 @@ export default function Start() {
     const kind = job?.kind;
     setJob(null);
     if (j.state === "discarded") {
-      setNote("Discarded: what it had fetched was removed."); load();
+      setNote(discardedNote(kind === "build")); load();
       return;
     }
     if (kind === "parts") {
@@ -337,7 +346,7 @@ export default function Start() {
     load();
   };
   const discardLeft = async (u: Unfinished) => {
-    try { await call(apiUrl(`/api/start/jobs/${u.id}/discard`), {}); setNote("Discarded: what it had fetched was removed."); }
+    try { await call(apiUrl(`/api/start/jobs/${u.id}/discard`), {}); setNote(discardedNote(u.kind === "frame-build")); }
     catch (e) { setError((e as Error).message); }
     load();
   };
