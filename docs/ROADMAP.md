@@ -351,6 +351,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `web/src/Course.tsx` (the class's curve drawn by `Curve.tsx`'s `CurveResult`); `tests/unit/test_course_lab.py` and
   `web/scripts/verify_course_lecturer.cjs` (the debrief). The lab's 20 made-up candidate regressors (PLAN_1_0
   LAB-NOISE): `LAB_CANDIDATES` and `make_lab_candidates` in `country.py`, a stream of its own per column, in the same file.
+- Third-party licences (decision 9, LICPREP): `tools/release/licences.py` (`inventory` reads every lockfile, the wheels'
+  bundled libraries and python-build-standalone's PYTHON.json into `tools/release/licences.json`, committed; `notices
+  wheel|desktop` writes `THIRD_PARTY_NOTICES.txt` and `sbom.cdx.json` into `build/licences/<target>/`, not committed);
+  `THIRD_PARTY_NOTICES.md` stays the hand-written part (data, the manual's theme); `tests/unit/test_licences.py`.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 
