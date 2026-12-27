@@ -159,13 +159,16 @@ def backup(root) -> dict:
         return {"git": False, "committed": None, "commit": None, "changed": None, "text": f"{BACKUP} {NOT_VERSIONED}"}
     try:
         last = _git(root, "log", "-1", "--format=%cI%x09%h", "--", ".").stdout.strip()
-        changed = bool(_git(root, "status", "--porcelain", "--", ".").stdout.strip())
+        st = _git(root, "status", "--porcelain", "--ignore-submodules=all", "--", ".")
+        changed = bool(st.stdout.strip()) if st.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
-        last, changed = "", False
+        last, changed, st = "", None, None
     if "\t" not in last:
         return {"git": True, "committed": None, "commit": None, "changed": changed,
                 "text": f"{BACKUP} Git holds no commit of this folder yet."}
     when, short = last.split("\t", 1)
+    since = ("; files have changed since." if changed else "." if changed is False else
+             f"; Anora could not tell whether files have changed since: git status said \"{_first(st)}\".")
     text = (f"{BACKUP} Git last committed this folder on {when[:10]} at {when[11:16]} ({when[19:] or 'UTC'}), "
-            f"commit {short}" + ("; files have changed since." if changed else "."))
+            f"commit {short}{since}")
     return {"git": True, "committed": when, "commit": short, "changed": changed, "text": text}

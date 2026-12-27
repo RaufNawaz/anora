@@ -306,6 +306,18 @@ def test_the_backup_line_when_git_cannot_run(project, tmp_path, monkeypatch):
     assert anchor.backup(kept)["git"] is None
 
 
+@pytest.mark.skipif(GIT is None, reason="git is not on PATH")
+def test_the_backup_line_when_git_status_fails(project, tmp_path):
+    """git status failing (here a damaged index) leaves whether files changed unknown: changed None and a sentence
+    saying so with git's complaint, never "matches its last commit" (review of the branch audit's gitrun)."""
+    kept = fresh(project, tmp_path / "git", git=True)
+    (kept / ".git" / "index").write_bytes(b"not an index")
+    b = anchor.backup(kept)
+    assert b["git"] is True and b["committed"] is not None and b["changed"] is None
+    assert b["text"].endswith("; Anora could not tell whether files have changed since: git status said "
+                              f"\"{anchor._first(anchor._git(kept, 'status', '--porcelain'))}\".")
+
+
 def test_citation_cff_cites_anora():
     text = (Path(__file__).resolve().parents[2] / "CITATION.cff").read_text(encoding="utf-8")
     assert text.startswith("cff-version: 1.2.0\n")
