@@ -6,6 +6,8 @@
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify.cjs http://127.0.0.1:8750/ /tmp/shots [label] [offline]
 // Start the server first (it serves web/dist, so run `npm run build` in web/ before):
 //   .venv/bin/anora open --project projects/<name> --port 8750 --no-browser
+// and give the check the one-time link it printed, within two minutes (web/scripts/token.cjs opens it once for the
+// cookie a change needs): VERIFY_LINK='http://127.0.0.1:8750/?once=...' node web/scripts/verify.cjs ...
 // The browser uses the real GPU (tools/perf/gpu_args.cjs); VERIFY_SOFTWARE_GL=1 runs it on
 // SwiftShader instead. VERIFY_ENGINE=webkit runs WebKit (web/scripts/launch.cjs; default chromium).
 // The engine and the renderer are printed first.
@@ -1834,6 +1836,8 @@ const SOFTWARE_RE = /swiftshader|llvmpipe|softpipe|basic render/i;
   // The engine is VERIFY_ENGINE's (launch.cjs, which prints it and the renderer first); the GPU flags are Chromium's.
   const browser = await launch({ gpu: !software });
   RENDERER = launch.renderer;
+  // Each pass changes the project (its column): without a session say how to get one, once, not in every pass.
+  try { await token.session(url); } catch (e) { console.log(`FAIL ${e.message}`); await browser.close(); process.exit(1); }
   try {
     contexts: for (const size of SIZES) {
       for (const theme of THEMES) {

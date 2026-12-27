@@ -12,7 +12,8 @@
 //                   does it with the link its server printed, then runs fixture.cjs and the check with it);
 //   VERIFY_LINK     a one-time link the server printed (`anora open --no-browser` prints it), opened here once: for a
 //                   single script run by hand;
-//   token.link(text) a one-time link in a server's printed output, for a server the check started itself.
+//   token.link(text) a one-time link in a server's printed output, for a server the check started itself;
+//   token.keep(url, pair) a cookie the check's own browser got by opening such a link (verify_settings_file does).
 const sessions = new Map();     // port -> "anora_<port>=<secret>"
 const contexts = new Set();     // every context token.browser made, to which a session learned later is added too
 
@@ -61,6 +62,9 @@ token.link = async (text) => {
 };
 
 token.session = session;
+
+/** Keep a cookie a check's own browser got from a link ("anora_<port>=<secret>") for the server at url. */
+token.keep = (url, pair) => learn(portOf(url), pair);
 
 /** The browser, its new contexts (and the pages it makes with their own) holding every session this check knows. */
 token.browser = (browser) => {

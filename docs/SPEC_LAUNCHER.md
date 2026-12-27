@@ -119,7 +119,9 @@ swaps it for a cookie only that browser holds, and a page loaded without the coo
 - The served page carries no secret (no `<meta name="anora-token">`); `web/src/api.ts`'s `WRITE_TOKEN` is the constant
   "1" and the cookie goes with each same-origin request by itself.
 - Call (Rauf asked for the smallest way to get a new link): pressing Enter in the terminal where Anora runs prints a
-  new one-time link (`token.offer_new_links`, only when the server's input is a terminal); a person at that terminal is
+  new one-time link (`token.offer_new_links`, only when the server's input is a terminal, and only while Anora is its
+  foreground job: `anora open &`, or Ctrl+Z then `bg`, would otherwise be stopped by the terminal); a person at that
+  terminal is
   the person who started Anora, so no route, file or command hands a link to anyone else. Stopping Anora and running
   `anora open` (or `anora start`) again also gives one. An `anora link` command was not added: it would need the
   running server to trust another process, through a file or a route, which is the problem this replaces.
@@ -130,7 +132,9 @@ swaps it for a cookie only that browser holds, and a page loaded without the coo
   and from nothing else. `tools/ci/browser_checks.sh` opens that link once (`node web/scripts/token.cjs <link>` prints
   the cookie) and gives the cookie to `fixture.cjs` and the check as `VERIFY_SESSION`; every browser context a check
   makes holds it (`launch.cjs`, `token.browser`); a check that starts a server itself reads its printed link
-  (`token.link`). A file written by the server for the checks was not chosen: a file only for tests is a second way
+  (`token.link`; `verify_settings_file.cjs` opens the launcher's in a browser, and a second browser on it); a check run
+  by hand is given the printed link as `VERIFY_LINK`, which it opens once.
+  A file written by the server for the checks was not chosen: a file only for tests is a second way
   in that real installs would carry. The unit tests' servers take every request as holding the cookie
   (`tests/conftest.py`); `tests/unit/test_launch_token.py` puts the real check back.
 - What it does not keep out, plainly: the one-time link is briefly on the command line of the browser the server

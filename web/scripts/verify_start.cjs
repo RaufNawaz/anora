@@ -5,7 +5,8 @@
 // on its own origin (docs/SPEC_LAUNCHER.md).
 //
 //   ANORA_SETTINGS_DIR=$(mktemp -d) anora start --port 8921 --no-browser &
-//   node web/scripts/verify_start.cjs http://127.0.0.1:8921/ <empty work folder> <screenshot folder>
+//   VERIFY_LINK=<the one-time link it printed> \
+//     node web/scripts/verify_start.cjs http://127.0.0.1:8921/ <empty work folder> <screenshot folder>
 //
 // Sees: the start screen (the mark, the serif wordmark, no recent project); a folder that holds no project refused in
 // one sentence; the sample cancelled while it is written leaving no folder; the sample written with its progress and

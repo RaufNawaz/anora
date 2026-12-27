@@ -3,8 +3,9 @@
 // exist yet: it logs two tests in the copy and writes user.json there. Never point it at your own settings folder.
 // It stands in for A9's named check (verify_conjecture.cjs with the prompt), which waits on F5's move to the sample.
 //
-//   ANORA_SETTINGS_DIR=$(mktemp -d) anora open --project COPY --port 8831
-//   node web/scripts/verify_initials.cjs http://127.0.0.1:8831/ <screenshot folder>
+//   ANORA_SETTINGS_DIR=$(mktemp -d) anora open --project COPY --port 8831 --no-browser
+//   VERIFY_LINK=<the one-time link it printed> \
+//     node web/scripts/verify_initials.cjs http://127.0.0.1:8831/ <screenshot folder>
 //
 // Sees: the one-field prompt when the first test is submitted, with nothing logged while it asks and focus in it;
 // "Z. Q." typed gives zq-1, whose `by` is the author slug (GET /api/user); no prompt for the second test (zq-2); the

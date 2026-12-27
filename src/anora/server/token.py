@@ -25,8 +25,11 @@ sent the cookie (browsers do not keep cookies apart by port). The secret and the
 the log or the problem report."""
 from __future__ import annotations
 
+import errno
 import hmac
+import os
 import secrets
+import signal
 import sys
 import threading
 import time
@@ -127,21 +130,54 @@ def link_answer(session: Session, scope) -> tuple[int, list[tuple[bytes, bytes]]
     return 303, [*headers, (b"content-length", b"0")], b""
 
 
-def offer_new_links(session: Session, url: str) -> None:
+def offer_new_links(session: Session, url: str) -> threading.Thread | None:
     """When the server runs in a terminal: each Enter typed there prints a new one-time link (a person at that terminal
-    is the person who started Anora); nothing when its input is not a terminal (a script, a background job)."""
+    is the person who started Anora); nothing when its input is not a terminal (a script). The terminal is read only
+    while the server is its foreground job: a background job (`anora open &`, or Ctrl+Z then `bg`) keeps the terminal
+    as its input, and reading it would stop the whole process, the server with it (SIGTTIN), so it waits instead."""
     if sys.stdin is None or not sys.stdin.isatty():
-        return
+        return None
+    if hasattr(signal, "SIGTTIN") and threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTTIN, signal.SIG_IGN)   # a read already waiting when the job is sent to the background
+                                                        # then fails (EIO) where it would stop the process
 
     def loop():
         while True:
+            ours = _foreground()
+            if ours is None:                            # the terminal is gone
+                return
+            if not ours:
+                time.sleep(1)
+                continue
             try:
                 line = sys.stdin.readline()
-            except (OSError, ValueError, EOFError):
+            except OSError as e:
+                if e.errno != errno.EIO or _foreground() is None:
+                    return
+                time.sleep(1)                           # sent to the background while it waited
+                continue
+            except (ValueError, EOFError):
                 return
             if not line:
                 return
             print(f"Anora: a new one-time link (good once, for {LINK_SECONDS // 60} minutes): {session.link(url)}",
                   flush=True)
 
-    threading.Thread(target=loop, daemon=True, name="anora-new-link").start()
+    thread = threading.Thread(target=loop, daemon=True, name="anora-new-link")
+    thread.start()
+    return thread
+
+
+def _foreground() -> bool | None:
+    """True when this process is its terminal's foreground job (always, where there is no job control: Windows, or an
+    input that is no real terminal), False while it is a background job, None when the terminal is gone."""
+    try:
+        fd = sys.stdin.fileno()
+    except (AttributeError, OSError, ValueError):
+        return True
+    if not hasattr(os, "tcgetpgrp"):
+        return True
+    try:
+        return os.tcgetpgrp(fd) == os.getpgrp()
+    except OSError:
+        return None

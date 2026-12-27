@@ -4,7 +4,7 @@
 // build.
 //
 //   ANORA_SETTINGS_DIR=$(mktemp -d) anora open --project COPY --port 8850 --no-browser &
-//   VERIFY_ANORA=anora VERIFY_AUX_PORT=8790 \
+//   VERIFY_LINK=<the one-time link it printed> VERIFY_ANORA=anora VERIFY_AUX_PORT=8790 \
 //     node web/scripts/verify_settings_file.cjs http://127.0.0.1:8850/ <settings folder> COPY <screenshot folder>
 //
 // Sees: a first page with nothing in this browser writes no settings.json; the settings an older Anora left in the
@@ -15,7 +15,10 @@
 // old keys kept until the next load moves them; a theme chosen on the first port is in the file, and the start screen
 // on the second port, a fresh browser, shows it, as does the project opened there under /p/<id>/ (with Data at the
 // width moved from the old key); a theme chosen there is the first port's after a reload; ?safe shows the system's
-// theme and leaves the file as it is until a theme is picked on that page. Then the column drawn on the map, the
+// theme and leaves the file as it is until a theme is picked on that page. The launcher's printed one-time link,
+// opened in a browser with ?safe and a hash, lands on the same address without the code, holding the cookie, and its
+// page can write; a second browser opening it is told the link was used, and its page's changes are refused. Then the
+// column drawn on the map, the
 // project's own (build/view.json; SPEC_SETTINGS Call 7): it imports the fixture's datasets (fixture.cjs), copies the
 // project beside itself as a second one, draws a column on the first port and sees the same project under the launcher
 // (another port) draw it, a column drawn in the second project there kept apart from the first's, and the browser's
@@ -206,7 +209,28 @@ async function pick(page, k, v) {
       try { return (await fetch(new URL("api/start", second))).ok; } catch { return false; }
     }, 60000);
     if (up) {
-      await token.link(said);        // the one-time link it printed, opened once: its cookie for this check's contexts
+      // The one-time link it printed, opened in a browser as a person does: the cookie set on the 303 (SameSite=Strict)
+      // is kept, the rest of the query and the hash too, and the page can then write; a second browser opening the
+      // same link is told it was used, and its page can only read. The cookie the first got is this check's.
+      const m = /http:\/\/\S+\?once=[A-Za-z0-9_-]+/.exec(said);
+      if (!m) throw new Error(`anora start printed no one-time link: ${said}`);
+      const link = m[0].replace("?once=", "?safe&once=") + "#level=2";
+      const put = (page) => page.evaluate(async () => (await fetch("api/settings", { method: "PUT",
+        headers: { "X-Anora": "1", "Content-Type": "application/json" }, body: JSON.stringify({ theme: "light" }) })).status);
+      const l1 = await browser.newContext(), p1 = await l1.newPage();
+      await p1.goto(link, { waitUntil: "domcontentloaded" });
+      const held = (await l1.cookies(second)).find((c) => c.name === `anora_${AUX}`);
+      if (p1.url() !== `${second}?safe#level=2` || !held) fail(`the printed link opened in a browser: at ${p1.url()}, cookie ${held ? "set" : "not set"}`);
+      else if (await put(p1) !== 200) fail("the page the printed link opened cannot write");
+      else ok(`the printed link opened in a browser lands on ${p1.url()} holding the cookie, and its page can write`);
+      const l2 = await browser.newContext(), p2 = await l2.newPage();
+      await p2.goto(link, { waitUntil: "domcontentloaded" });
+      const used = await p2.locator("h1").innerText().catch(() => "");
+      if (!/This one-time link was used/.test(used) || await put(p2) !== 403) fail(`a second browser opening the same link: "${used}"`);
+      else ok("a second browser opening the same link is told it was used, and its page's changes are refused");
+      await l2.close();
+      await l1.close();
+      if (held) await token.keep(second, `${held.name}=${held.value}`);    // for this check's own contexts and fetches
       const b = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: "dark" });
       const pb = await b.newPage();
       watch(pb);

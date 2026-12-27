@@ -9,7 +9,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
+import os
 import re
+import shutil
+import sys
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -171,3 +176,105 @@ def test_under_the_launcher_the_cookie_works_for_the_project_it_mounts(frame_dir
     with TestClient(launcher.create_launcher(dist), base_url=BASE) as again:
         r = again.put("/api/settings", headers={**W, "Cookie": f"anora_8750={s.secret}"}, json={"theme": "dark"})
         assert r.status_code == 403
+
+
+class _Terminal:
+    """A stand-in for a terminal's input: each readline gives the next line, then "" (the terminal closed)."""
+
+    def __init__(self, lines):
+        self.lines = list(lines)
+
+    def isatty(self):
+        return True
+
+    def readline(self):
+        return self.lines.pop(0) if self.lines else ""
+
+
+def test_enter_in_the_terminal_prints_a_new_one_time_link_and_a_script_gets_none(monkeypatch, capsys):
+    s = launch.Session()
+    monkeypatch.setattr(launch.sys, "stdin", _Terminal(["\n", "\n"]))
+    thread = launch.offer_new_links(s, "http://127.0.0.1:8750/")
+    thread.join(5)
+    links = re.findall(r"http://127\.0\.0\.1:8750/\?once=([A-Za-z0-9_-]+)", capsys.readouterr().out)
+    assert len(links) == 2 and links[0] != links[1] and all(s.redeem(c) for c in links)
+    monkeypatch.setattr(launch.sys, "stdin", io.StringIO("\n"))                # not a terminal: nothing is offered
+    assert launch.offer_new_links(s, "http://127.0.0.1:8750/") is None
+
+
+BEATING = """
+import sys, time
+from anora.server import token
+token.offer_new_links(token.Session(), "http://127.0.0.1:8750/")
+open(sys.argv[1], "w").write("ready")
+while True:
+    with open(sys.argv[1], "a") as f:
+        f.write(".")
+    time.sleep(0.1)
+"""
+
+
+@pytest.mark.skipif(not hasattr(os, "fork") or not shutil.which("bash"), reason="job control is POSIX's")
+def test_a_server_run_as_a_background_job_in_a_terminal_is_not_stopped_waiting_for_its_input(tmp_path):
+    """`anora open &` in an interactive shell, and Ctrl+Z then `bg`: the terminal stays the server's input, and reading
+    it from the background would stop the whole process (SIGTTIN), the server with it."""
+    import pty
+    import select
+    import signal
+    import warnings
+
+    beats = tmp_path / "beats"
+    script = tmp_path / "beating.py"
+    script.write_text(BEATING, encoding="utf-8")
+    with warnings.catch_warnings():                    # the child only execs: no lock of this process is taken
+        warnings.simplefilter("ignore", DeprecationWarning)
+        pid, fd = pty.fork()
+    if pid == 0:                                       # the child: an interactive shell, as a person's terminal runs
+        os.environ["PYTHONPATH"] = os.pathsep.join(sys.path)
+        os.execv(shutil.which("bash"), ["bash", "--norc", "--noprofile", "-i"])
+
+    def drain(seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if select.select([fd], [], [], 0.1)[0]:
+                try:
+                    os.read(fd, 4096)
+                except OSError:
+                    return
+
+    def beating() -> bool:
+        before = beats.read_text() if beats.exists() else ""
+        drain(1.5)
+        return before.startswith("ready") and len(beats.read_text()) > len(before)
+
+    def wait_ready():
+        end = time.monotonic() + 30
+        while not (beats.exists() and beats.read_text().startswith("ready")) and time.monotonic() < end:
+            drain(0.2)
+
+    run = f"{sys.executable} {script} {beats}"
+    try:
+        drain(1)
+        os.write(fd, f"{run} &\n".encode())            # started in the background
+        wait_ready()
+        assert beating(), "a background job reading the terminal was stopped"
+        os.write(fd, b"kill -9 %1\n")
+        drain(1)
+        beats.unlink()
+        os.write(fd, f"{run}\n".encode())              # started in the foreground, then Ctrl+Z, then bg
+        wait_ready()
+        assert beating()
+        os.write(fd, b"\x1a")
+        drain(1)
+        os.write(fd, b"bg\n")
+        drain(1)
+        assert beating(), "the job put in the background with Ctrl+Z and bg was stopped"
+        os.write(fd, b"fg\n")                          # back in the foreground, Enter still answers
+        drain(1)
+        assert beating()
+    finally:
+        os.write(fd, b"kill -9 %1; exit\n")
+        drain(1)
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+        os.close(fd)
