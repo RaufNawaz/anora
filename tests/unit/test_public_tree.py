@@ -62,7 +62,7 @@ def test_the_public_tree_has_no_history_and_no_restricted_file(tmp_path):
     n, left, findings = P.build(root, "HEAD", out)
     assert findings == []
     assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == [
-        "README.md", "design/concept-1.0/build/build.py", "src/anora/x.py", "tests/parity/test_x.py",
+        "PUBLIC_TREE", "README.md", "design/concept-1.0/build/build.py", "src/anora/x.py", "tests/parity/test_x.py",
         "web/public/basemap/land.geojson"]
     assert n == 5 and not (out / ".git").exists() and not (out / "tests" / "parity" / "pakistan").exists()
     assert sorted(x.split(":")[0] for x in left) == ["build/sources/gadm41_PAK_2.json", "data/pak.gpkg",
@@ -92,7 +92,7 @@ def test_a_git_folder_in_a_tree_is_a_finding(tmp_path):
     assert P.check(tmp_path / "t", {}) == [".git: a git folder (the public tree carries no history)"]
 
 
-@pytest.mark.skipif(not (REPO / "tests/parity/pakistan").is_dir(), reason="a public tree: nothing to leave out")
+@pytest.mark.skipif((REPO / "PUBLIC_TREE").is_file(), reason="a public tree: nothing to leave out")
 def test_this_repository_s_public_tree_is_clean(tmp_path):
     n, left, findings = P.build(REPO, "HEAD", tmp_path / "public")
     assert findings == []

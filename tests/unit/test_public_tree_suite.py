@@ -53,3 +53,9 @@ def test_the_public_tree_collects(tmp_path):
     assert "tests/parity/test_synthetic.py::test_goldens_unchanged" in text
     assert "tests/unit/test_guard.py::test_tolerances_unchanged" in text
     assert "tests/parity/test_run.py" not in text and "tests/parity/test_goldens_present.py" not in text
+    # without public_tree.py's marker the same tree is the private repository with the folder deleted (committed or
+    # not, git tracking it or not): the suite refuses to start, so the guard is never skipped there
+    (out / "PUBLIC_TREE").unlink()
+    r = subprocess.run([sys.executable, "-m", "pytest", "tests/unit/test_guard.py", "-q", "-p", "no:cacheprovider"],
+                       cwd=out, env=env, capture_output=True, text=True, timeout=600, check=False)
+    assert r.returncode == pytest.ExitCode.USAGE_ERROR and "tests/parity/pakistan/ is missing" in r.stderr, r.stderr

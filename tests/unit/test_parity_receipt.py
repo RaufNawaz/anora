@@ -119,3 +119,31 @@ def test_stata_and_r_versions_are_read(tmp_path, monkeypatch):
     monkeypatch.setenv("ANORA_STATA", str(tmp_path / "none"))
     monkeypatch.setenv("ANORA_RSCRIPT", str(tmp_path / "none"))
     assert (pr.stata_version(), pr.r_version()) == ("absent", "absent")
+
+
+@pytest.mark.parametrize("code, writes", [(4, False), (2, True), (5, True), (0, False)])
+def test_no_receipt_from_a_run_that_ended_early_or_left_no_report(tmp_path, monkeypatch, capsys, code, writes):
+    """A usage error (4, no report), an interruption (2, a partial report), nothing collected (5) or a report missing
+    after exit 0: no row, no receipt, pytest's code (or 1); a report left by an earlier run is never read as this run's."""
+    pr = _tool()
+    out = tmp_path / "receipt.md"
+    out.with_suffix(".junit.xml").write_text(JUNIT.replace("<failure message=\"no\"/>", ""), encoding="utf-8")
+
+    def run(junit, extra):
+        if writes:
+            junit.write_text('<testsuites><testsuite name="pytest"/></testsuites>', encoding="utf-8")
+        return code
+    monkeypatch.setattr(pr, "run_pytest", run)
+    assert pr.main(["--tag", "vX", "--out", str(out), "--", "--bogus"]) == (code or 1)
+    assert not out.exists() and capsys.readouterr().out == ""
+    assert writes or not out.with_suffix(".junit.xml").exists()          # the stale report was removed first
+
+
+def test_a_run_that_wrote_its_report_makes_the_receipt(tmp_path, monkeypatch, capsys):
+    pr = _tool()
+    out = tmp_path / "receipt.md"
+    monkeypatch.setattr(pr, "run_pytest", lambda junit, extra: junit.write_text(JUNIT, encoding="utf-8") and 1)
+    monkeypatch.setattr(pr, "stata_version", lambda: "absent")
+    monkeypatch.setattr(pr, "r_version", lambda: "absent")
+    assert pr.main(["--tag", "vX", "--out", str(out)]) == 1 and out.is_file()
+    assert "tests/parity: 4 files" in capsys.readouterr().out

@@ -210,8 +210,13 @@ def main(argv: list[str] | None = None) -> int:
     else:
         junit = out.with_suffix(".junit.xml")
         junit.parent.mkdir(parents=True, exist_ok=True)
-        run_pytest(junit, args.pytest_args)
+        junit.unlink(missing_ok=True)                   # an earlier run's report is never read as this run's
+        code = run_pytest(junit, args.pytest_args)
         command = shlex.join(["pytest", "-q", *SUITES, *args.pytest_args])
+        if code not in (0, 1) or not junit.is_file():   # usage error, interrupted, nothing collected, no report
+            print(f"no receipt: {command} exited {code}" + ("" if junit.is_file() else ", with no report"),
+                  file=sys.stderr)
+            return code or 1
     hashes = {k: sha256(ROOT, rel) for k, rel in HASHED.items()}
     res = results(junit)
     nums, stata, r = numerics(), stata_version(), r_version()

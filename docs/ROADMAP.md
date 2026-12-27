@@ -386,8 +386,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   of every restricted file); it never runs `git init` or pushes; `tests/unit/test_public_tree.py`. `CONTRIBUTING.md`:
   no outside contribution without a signed agreement.
 - The suite without the Pakistan goldens (PLAN_1_0 0.5, goldens in two places): `tests/conftest.py` (`PAKISTAN`,
-  `pakistan_modules`, `test_run_rules`) leaves out the parity modules that import `goldens` or `pk` when
-  `tests/parity/pakistan/` is absent and gives test_synthetic test_run's rules from test_run.py itself; ci.yml's
+  `pakistan_modules`, `test_run_rules`) leaves out the parity modules that import `goldens` or `pk` in a tree with
+  the `PUBLIC_TREE` file public_tree.py build writes (elsewhere a missing `tests/parity/pakistan/` is an error) and
+  gives test_synthetic test_run's rules from test_run.py itself; ci.yml's
   `public-tree` job runs the fast tests in the public tree; `tests/unit/test_public_tree_suite.py`.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)

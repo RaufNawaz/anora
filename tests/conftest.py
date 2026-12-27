@@ -1,6 +1,5 @@
 import ast
 import importlib.util
-import subprocess
 import sys
 import types
 from pathlib import Path
@@ -17,6 +16,7 @@ for p in (HERE, HERE / "parity"):
 # not collected, and test_synthetic, which imports test_run's rules, gets them read from test_run.py itself, as
 # tools/goldens/compare_goldens.py reads them. No file under tests/parity/ changes; tests/unit/test_public_tree_suite.py.
 PAKISTAN = (HERE / "parity" / "pakistan").is_dir()
+PUBLIC_TREE = (HERE.parent / "PUBLIC_TREE").is_file()      # public_tree.py build writes it; nothing else does
 
 
 def pakistan_modules() -> list[str]:
@@ -48,10 +48,9 @@ def test_run_rules() -> types.ModuleType:
 
 collect_ignore = []
 if not PAKISTAN:
-    tracked = subprocess.run(["git", "-C", str(HERE.parent), "ls-files", "tests/parity/pakistan"],
-                             capture_output=True, text=True, check=False).stdout if (HERE.parent / ".git").exists() else ""
-    if tracked.strip():          # the private repository with the folder deleted: never a silent skip of the guard
-        raise pytest.UsageError("tests/parity/pakistan/ is tracked in this repository but missing from the checkout")
+    if not PUBLIC_TREE:          # the private repository with the folder deleted, committed or not: never a silent skip
+        raise pytest.UsageError("tests/parity/pakistan/ is missing and this is not a public tree (no PUBLIC_TREE file, "
+                                "which tools/release/public_tree.py build writes)")
     collect_ignore = pakistan_modules()
     sys.modules.setdefault("test_run", test_run_rules())
 

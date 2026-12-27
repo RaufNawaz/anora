@@ -50,8 +50,8 @@ def read_manifest() -> dict[str, str]:
     return {name: h for h, name in rows}
 
 
-@pytest.mark.skipif(not MANIFEST.parent.is_dir(), reason="no tests/parity/pakistan/ (a public tree); tests/conftest.py "
-                    "refuses a checkout that tracks it and lacks it")
+@pytest.mark.skipif((TESTS.parent / "PUBLIC_TREE").is_file(), reason="a public tree (tools/release/public_tree.py's "
+                    "marker): no tests/parity/pakistan/; anywhere else a missing folder is red")
 def test_goldens_unchanged():
     got, want = golden_hashes(), read_manifest()
     assert got.keys() == want.keys(), f"golden files added or removed: {sorted(got.keys() ^ want.keys())}"
