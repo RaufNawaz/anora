@@ -5,8 +5,8 @@ every mount. The server's middleware (HostGuard, the Content-Security-Policy, th
 response; the build keeps to that policy (manual/mkdocs.yml: no inline script, nothing from another host).
 
 Which build: anora/manual inside an installed wheel (hatch_build.py puts manual/site there), else the checkout's
-manual/site. When neither holds an index.html (a developer's checkout before the build), /manual/ answers a short page
-saying how to build it.
+manual/site, looked for on each request, so a build made while Anora runs is served at the next reload. When neither
+holds an index.html (a developer's checkout before the build), /manual/ answers a short page saying how to build it.
 
     GET /manual          -> 307 to manual/ (relative, so /p/<id>/manual goes to /p/<id>/manual/)
     GET /manual/...      the built site's files (a missing one: the build's 404.html, status 404), or NOT_BUILT_PAGE
@@ -39,20 +39,28 @@ def manual_site() -> Path | None:
     return next((d for d in (PACKAGE_MANUAL, CHECKOUT_MANUAL) if (d / "index.html").is_file()), None)
 
 
+class _Manual:
+    """The ASGI app at /manual: the build manual_site() finds now (one StaticFiles per build), else NOT_BUILT_PAGE."""
+
+    def __init__(self) -> None:
+        self._static: dict[Path, StaticFiles] = {}
+
+    async def __call__(self, scope, receive, send) -> None:
+        site = manual_site()
+        if site is None:
+            await HTMLResponse(NOT_BUILT_PAGE)(scope, receive, send)
+            return
+        if site not in self._static:
+            self._static[site] = StaticFiles(directory=site, html=True)
+        await self._static[site](scope, receive, send)
+
+
 def add_manual(app: FastAPI) -> None:
     """Serve the manual at /manual/ (before the front end's mount at /, which takes every other path)."""
-    site = manual_site()
 
     @app.get("/manual", include_in_schema=False)
     def to_manual():
         """The manual's address with its last slash, so its relative links resolve."""
         return RedirectResponse("manual/", status_code=307)
 
-    if site is not None:
-        app.mount("/manual", StaticFiles(directory=site, html=True), name="manual")
-        return
-
-    @app.get("/manual/{rest:path}", response_class=HTMLResponse, include_in_schema=False)
-    def not_built(rest: str):
-        """A page saying how to build the manual."""
-        return NOT_BUILT_PAGE
+    app.mount("/manual", _Manual(), name="manual")

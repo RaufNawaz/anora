@@ -29,8 +29,11 @@ The Datasets tab also says whether the project folder is under version control a
 ## Explore
 
 "Look at a variable, or two against each other, before writing a conjecture. Nothing here is logged or tested."
-A distribution or a scatter at the level you choose, with the share of the variance between provinces. No p-value is
-given here.
+A distribution or a scatter at the level you choose, with the share of the variance between provinces; below it, on
+request, clusters and hot spots, Moran's I by distance, each group's spread, inequality, smoothed rates, a correlation
+matrix, every variable summarised, a gap split by Oaxaca-Blinder and how unevenly two counts are spread. The spatial
+checks give p-values (permutation, or pseudo, p for Moran's I and the local clusters; a normal p for Getis-Ord's G),
+but nothing here is a test of the plan or enters the analysis log.
 
 ## Plan
 

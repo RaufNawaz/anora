@@ -50,9 +50,10 @@ no network; the second opens it in your browser. [Your first study](first-study.
 Anora writes every test's code in Stata, R and Python, and can run it on this computer to check that the numbers
 agree. It finds the programs itself:
 
-- Stata: `/Applications/StataNow/StataMP.app` on macOS, `C:\Program Files\StataNow19\StataMP-64.exe` on Windows, else
-  `stata-mp` or `StataMP-64` on the PATH. Other versions and editions are not looked for yet: if yours is elsewhere,
-  set `ANORA_STATA` to the program's full path (then only that path is looked at).
+- Stata: Stata 16 to 19 in `/Applications/StataNow` or `/Applications/Stata` on macOS, and in
+  `C:\Program Files\StataNow19` ... `C:\Program Files\Stata16` on Windows, the newest version first and MP, SE, BE,
+  IC within one; else `stata-mp` or `StataMP-64` on the PATH. If yours is elsewhere, set `ANORA_STATA` to the
+  program's full path (then only that path is looked at).
 - R: `Rscript` on the PATH, else the newest `C:\Program Files\R\R-*\bin\Rscript.exe` on Windows or R's framework on
   macOS. If yours is elsewhere, set `ANORA_RSCRIPT` to Rscript's full path.
 

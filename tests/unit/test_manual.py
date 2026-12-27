@@ -84,6 +84,17 @@ def test_a_checkout_without_the_build_says_how_to_build_it(frame_dir, dist, unbu
         assert c.get("/manual", follow_redirects=False).headers["location"] == "manual/"
 
 
+def test_a_manual_built_while_anora_runs_is_served_on_reload(frame_dir, dist, unbuilt, tmp_path, monkeypatch):
+    """The not-built page says to build and reload: the reload must find the build, with no restart."""
+    with TestClient(create_app(frame_dir, web_dist=dist), base_url=BASE) as c:
+        assert "The manual is not built yet" in c.get("/manual/").text
+        s = tmp_path / "later" / "manual" / "site"
+        s.mkdir(parents=True)
+        (s / "index.html").write_text(f"<!doctype html><html><body>{HEADING}</body></html>", encoding="utf-8")
+        monkeypatch.setattr(manual, "CHECKOUT_MANUAL", s)
+        r = c.get("/manual/")
+        assert r.status_code == 200 and HEADING in r.text and has_policy(r)
+
 def test_anora_start_serves_the_manual_too(dist, site):
     with TestClient(launcher.create_launcher(dist, opener=lambda folder: "/p/0/"), base_url=BASE) as c:
         r = c.get("/manual/")
