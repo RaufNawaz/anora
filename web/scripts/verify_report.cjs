@@ -16,7 +16,7 @@
 // and asks no other host and no inline script of the policy; the palette (Ctrl+K) finds "The manual" and opens it too.
 // The manual must be built (manual/mkdocs.yml; CI builds it before this runs).
 const fs = require("fs");
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");   // VERIFY_ENGINE: chromium (default) or webkit
 const url = process.argv[2], shots = process.argv[3];
 const token = require("./token.cjs");   // the server's session: its cookie for this check's pages (token.browser)
 const get = async (p) => (await fetch(new URL(p, url))).json();
@@ -43,8 +43,7 @@ const holds = (text, name) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![
   const all = [...names].filter((n) => typeof n === "string" && n.trim().length >= 2);
   ok(datasets.length > 0 && all.length > 40, `the project has names to hide: ${datasets.length} datasets, ${all.length} names`);
 
-  const browser = token.browser(await chromium.launch());
-  await token.session(url);
+  const browser = await launch();   // the server's session for this check's pages (token.browser, token.session)
   // The browser's own words carry a dataset key and a unit's name, so the page's part of the report is redacted too.
   const finest = await get(`/api/levels/${project.levels[project.levels.length - 1].level}/units`);
   const planted = [datasets[0].key, finest[0].name];

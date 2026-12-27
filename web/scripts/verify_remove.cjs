@@ -15,7 +15,7 @@
 // outcome picker and Explore's (both opened before the retire, so their sheet is mounted already and must ask for
 // the variables again), the log's chain still verifies and the test's specification re-runs on it (POST
 // /api/analyses/rerun); Un-retire offers it again. No console error but the blocked basemap. Exits 1 on any failure.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");   // VERIFY_ENGINE: chromium (default) or webkit
 const token = require("./token.cjs");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -53,8 +53,7 @@ function files(root) {
 
 (async () => {
   Object.assign(W.headers, await token(url));
-  const browser = token.browser(await chromium.launch());
-  await token.session(url);
+  const browser = await launch();   // the server's session for this check's pages (token.browser, token.session)
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error" && !/openfreemap|Failed to load resource|ERR_|basemap|style/i.test(m.text())) errors.push(m.text()); });
