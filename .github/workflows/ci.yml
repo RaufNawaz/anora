@@ -68,7 +68,7 @@ jobs:
 
   audit:
     # npm audit has no ignore list: the findings judged unreachable are recorded, and this is red only when
-    # the audit says more than the record (F9). The plan's weekly run needs a schedule; until then, every run.
+    # the audit says more than the record (F9). Every run, and weekly with pip-audit in nightly.yml's audit job.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

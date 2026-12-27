@@ -149,6 +149,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   python job on the whole suite but Stata, R and network, its web job, and every browser check script that runs on
   the CI project (`tools/ci/browser_checks.sh`, three times); its `full` job (PLAN_1_0 0.5's matrix), macOS arm64 and Windows
   x64: the whole suite with R (sandwich, lmtest; no Stata on hosted runners) and the web build with its checks.
+  Its `wheel` job runs A1's `tools/check_wheel.sh` daily, and its `audit` job, weekly (Mondays), `npm audit` against
+  the record and `uvx pip-audit` on the constraints exported from `uv.lock`.
   `audit-baseline` line when a finding is fixed).
 - Removing data (decision 5): `src/anora/ingest/remove.py` (what holds a dataset, discard to `build/discarded/<date>/<key>/`
   with its Undo, the retired list `recipes/retired.tsv`, kept out of the recipe so data ids stay), its routes at the

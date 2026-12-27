@@ -136,6 +136,20 @@ a reason to keep Testland. A second full run (16 min 17 s, with other work loadi
 `verify_data.cjs` alone: ArrowUp in the match review read the focus at once and found the row below; run again on its
 own it passed twice, and the step now waits up to 5 s for the focus to move (same `ok(` count, 49), passing after.
 
+## The scheduled gates (PLAN_1_0 "Daily on main" and "Weekly", 27 December 2026)
+
+`nightly.yml` gains a second schedule, `41 4 * * 1` (Mondays), and two jobs. `wheel`, daily with the others: A1's
+`tools/check_wheel.sh` (the wheel with the map and the manual inside, installed as a uv tool into a fresh folder with
+the constraints file, `anora demo`, `anora open`, the page and `/manual/` served); here it passed (a 6,615,992-byte
+wheel, 173 files of the map and 38 of the manual). `audit`, on the Monday schedule only (the daily jobs skip it; a run
+by hand runs all): `npm audit --omit=dev` against `docs/findings/npm_audit_2027-01.md` (here: critical 0, high 9,
+moderate 4, each as recorded, "within the record") and `uvx pip-audit -r constraints.txt --no-deps --disable-pip` on
+the constraints the release ships (`uv export --locked --format requirements-txt --no-hashes --extra geo --extra
+server --no-emit-project`, release.yml's step; every line is pinned, so pip-audit asks PyPI's advisory data about
+each pin without installing anything): here, 62 pinned packages, "No known vulnerabilities found". The daily runs of every
+check three times on each engine are the browser job's (WebKit: docs/findings/webkit_2027-01.md). Neither schedule
+has run on GitHub.
+
 ## Not measured
 
 The hosted runner's time per job and the monthly minutes: no run on GitHub yet. The daily run on `main` (`cron:
