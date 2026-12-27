@@ -1,7 +1,8 @@
 //! Door B's shell (PLAN_1_0 0.3, the door B spike; docs/findings/door_b_spike.md).
 //!
 //! It starts the sidecar (python-build-standalone with Anora installed, bundled as the resource `sidecar/`) as
-//! `python -I sidecar/anora_sidecar.py`, shows its own "Starting Anora" page, reads the sidecar's output until the
+//! `python -I -X utf8 sidecar/anora_sidecar.py` (`-X utf8`, which isolated mode keeps, so its piped output is UTF-8 and
+//! not Windows' ANSI code page, where a folder or country name outside it would fail the build), shows its own "Starting Anora" page, reads the sidecar's output until the
 //! line holding the start screen's one-time link (`http://127.0.0.1:<port>/?once=<code>`, anora.server.token) and
 //! opens that link in its own webview, never in a browser, so the launch's cookie lands in the webview. The link is
 //! never written anywhere else (it is a one-time secret).
@@ -9,12 +10,14 @@
 //! Stopping: the sidecar stops when its input closes (desktop/sidecar/anora_sidecar.py). On the window's close the
 //! shell closes that pipe, waits up to STOP_SECONDS for the sidecar to stop and then kills it; if the shell itself
 //! crashes or is killed, the system closes the pipe and the sidecar stops on its own. If the sidecar ends first, the
-//! shell's page says so with the end of its error output.
+//! shell's page says so with the end of its error output, and that message stays: the slow-start notice is shown only
+//! while the sidecar is still starting (`Phase`). A line of its output that is not UTF-8 is decoded lossily, never taken
+//! as the end, so the pipes are drained for as long as the sidecar runs.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -30,6 +33,54 @@ const READY_SECONDS: u64 = 120;
 const TAIL_LINES: usize = 40;
 
 struct Sidecar(Mutex<Option<Child>>);
+
+/// Where the sidecar is, shared by the thread reading its output and the slow-start timer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Phase {
+    Starting,
+    Ready,
+    Ended,
+}
+
+/// What the page says when the sidecar's output ends, from the phase it had reached; the phase becomes Ended.
+fn on_end(phase: &mut Phase) -> (&'static str, &'static str) {
+    let was = std::mem::replace(phase, Phase::Ended);
+    if was == Phase::Ready {
+        ("Anora's server stopped", "Close this window and open Anora again.")
+    } else {
+        ("Anora could not start", "Its server stopped before the start screen was ready.")
+    }
+}
+
+/// What the page says READY_SECONDS after the start: something only while the sidecar is still starting, so a
+/// message saying it ended (with its error) is never replaced.
+fn on_slow(phase: Phase) -> Option<(&'static str, &'static str)> {
+    (phase == Phase::Starting).then_some(("Anora is slow to start", "Its server has not answered yet; it may still."))
+}
+
+/// Call `each` with every line of `r` to its end. A line that is not UTF-8 is decoded lossily rather than taken as the
+/// end, so the pipe is read until the sidecar closes it and the sidecar never blocks on a full pipe.
+fn each_line(r: impl Read, mut each: impl FnMut(String)) {
+    let mut r = BufReader::new(r);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match r.read_until(b'\n', &mut buf) {
+            Ok(0) => return,
+            Ok(_) => {
+                if buf.last() == Some(&b'\n') {
+                    buf.pop();
+                    if buf.last() == Some(&b'\r') {
+                        buf.pop();
+                    }
+                }
+                each(String::from_utf8_lossy(&buf).into_owned());
+            }
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => return,
+        }
+    }
+}
 
 /// When the shell started, for the one timing line it writes (the start screen's page loaded, in ms).
 static STARTED: OnceLock<Instant> = OnceLock::new();
@@ -90,7 +141,7 @@ fn start_sidecar(app: &tauri::App, window: WebviewWindow) -> Result<Child, Strin
     let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
     let (python, entry) = sidecar_paths(resources);
     let mut cmd = Command::new(&python);
-    cmd.arg("-I")
+    cmd.args(["-I", "-X", "utf8"])
         .arg(&entry)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -110,46 +161,45 @@ fn start_sidecar(app: &tauri::App, window: WebviewWindow) -> Result<Child, Strin
 
     let err_tail = tail.clone();
     std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+        each_line(stderr, |line| {
             eprintln!("sidecar: {line}");
             let mut t = err_tail.lock().unwrap();
             t.push_back(line);
             if t.len() > TAIL_LINES {
                 t.pop_front();
             }
-        }
+        });
     });
 
-    let ready = Arc::new(Mutex::new(false));
-    let ready_out = ready.clone();
+    let phase = Arc::new(Mutex::new(Phase::Starting));
+    let phase_out = phase.clone();
     let w = window.clone();
     std::thread::spawn(move || {
         // read every line to the end, so the sidecar never blocks on a full pipe
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            let mut r = ready_out.lock().unwrap();
-            if !*r {
+        each_line(stdout, |line| {
+            let mut p = phase_out.lock().unwrap();
+            if *p == Phase::Starting {
                 if let Some(url) = one_time_link(&line) {
-                    *r = true;
+                    *p = Phase::Ready;
                     eprintln!("anora-desktop: start screen ready after {} ms", started.elapsed().as_millis());
                     let _ = w.navigate(url);
-                    continue;
+                    return;
                 }
             }
             println!("sidecar: {line}");
-        }
+        });
         let detail = tail.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n");
-        if *ready_out.lock().unwrap() {
-            say(&w, "Anora's server stopped", "Close this window and open Anora again.", &detail);
-        } else {
-            say(&w, "Anora could not start", "Its server stopped before the start screen was ready.", &detail);
-        }
+        let mut p = phase_out.lock().unwrap(); // held while saying it, so the timer cannot write over it
+        let (title, what) = on_end(&mut p);
+        say(&w, title, what, &detail);
     });
 
     let w = window.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(READY_SECONDS));
-        if !*ready.lock().unwrap() {
-            say(&w, "Anora is slow to start", "Its server has not answered yet; it may still.", "");
+        let p = phase.lock().unwrap();
+        if let Some((title, what)) = on_slow(*p) {
+            say(&w, title, what, "");
         }
     });
     Ok(child)
@@ -200,4 +250,50 @@ fn main() {
             stop_sidecar(handle);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_that_is_not_utf8_neither_ends_the_reading_nor_is_dropped() {
+        // what Python writes to a pipe on Windows without -X utf8: cp1252, here "Müller" and "Côte"
+        let out: &[u8] = b"first\nProject C:\\Users\\M\xfcller\\study: C\xf4te d'Ivoire (CIV)\r\nlast\nno newline";
+        let mut lines = Vec::new();
+        each_line(out, |l| lines.push(l));
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        assert_eq!(lines[0], "first");
+        assert!(lines[1].starts_with("Project C:\\Users\\M") && lines[1].ends_with("d'Ivoire (CIV)"), "{lines:?}");
+        assert_eq!(&lines[2..], ["last", "no newline"]);
+    }
+
+    #[test]
+    fn utf8_lines_read_as_they_are() {
+        let mut lines = Vec::new();
+        each_line("Côte d'Ivoire\r\nМосква\n".as_bytes(), |l| lines.push(l));
+        assert_eq!(lines, ["Côte d'Ivoire", "Москва"]);
+    }
+
+    #[test]
+    fn the_slow_notice_never_replaces_the_message_that_the_server_ended() {
+        let mut phase = Phase::Starting;
+        assert_eq!(on_end(&mut phase).0, "Anora could not start");
+        assert_eq!(phase, Phase::Ended);
+        assert_eq!(on_slow(phase), None);
+
+        let mut phase = Phase::Ready;
+        assert_eq!(on_slow(phase), None);
+        assert_eq!(on_end(&mut phase).0, "Anora's server stopped");
+        assert_eq!(on_slow(phase), None);
+
+        assert_eq!(on_slow(Phase::Starting).map(|m| m.0), Some("Anora is slow to start"));
+    }
+
+    #[test]
+    fn the_one_time_link_is_found_in_its_line() {
+        let url = one_time_link("Anora: open http://127.0.0.1:8750/?once=abc_D-1 in this window").unwrap();
+        assert_eq!(url.port(), Some(8750));
+        assert_eq!(one_time_link("http://127.0.0.1:8750/ without a code"), None);
+    }
 }

@@ -6,6 +6,12 @@ a per-user installer, paying for signing) is not ruled. Everything was measured 
 2026 unless a line says otherwise. Nothing was run on macOS or Windows: the plan's check (the `.exe` installed and run
 on a non-admin account on the Windows laptop) and the `.dmg` are Rauf's, with the steps at the end.*
 
+**Status: open, waiting on Rauf (track R).** This is the Linux half and the build tooling, not the task done: the
+task's check has not passed. Before it is marked done, on the Windows laptop on a non-admin account, steps 1 to 9
+below, and on the Mac the `.dmg` built and opened; the Windows installed size, the start times there and the `.dmg`'s
+size written into this page. The bundles measured here were built before the review's two fixes to the shell (below);
+build the `.exe` again from this branch before running it.
+
 ## What was built
 
 | Piece | What it does |
@@ -13,7 +19,7 @@ on a non-admin account on the Windows laptop) and the `.dmg` are Rauf's, with th
 | `desktop/scripts/fetch_python.sh` | python-build-standalone 3.12.16, release `20261215`, `install_only`; the SHA-256 of each target's archive pinned from the release's `SHA256SUMS` (Linux x64, Windows x64, macOS arm64 and x64; the `install_only_stripped` builds too) |
 | `desktop/scripts/build_sidecar.sh` | the sidecar in `desktop/build/sidecar/`: the interpreter; the repository's own wheel (`uv build --wheel`, with web/dist and manual/site inside, as `hatch_build.py` puts them); `uv export --frozen --extra geo --extra server` to a requirements file with hashes, installed with `uv pip install --require-hashes --target <site-packages> --python-platform <target>` (so the Windows and macOS sidecars are staged on Linux); every `.py` compiled ahead as unchecked-hash `.pyc` |
 | `desktop/sidecar/anora_sidecar.py` | the entry the shell runs: `anora start --no-browser --port 8750` (the next free port up to 8799 when taken), which prints the start screen's one-time link; it stops when its input closes |
-| `desktop/src-tauri/src/main.rs` | the shell: shows its own "Starting Anora" page, starts the sidecar (`python -I anora_sidecar.py`, input and output piped), reads its output to the one-time link and navigates its own webview there (never a browser, so the cookie `anora_<port>` lands in the webview); on the window's close it closes the sidecar's input, waits 8 s, then kills it; if the sidecar ends first, its page says so with the end of the error output |
+| `desktop/src-tauri/src/main.rs` | the shell: shows its own "Starting Anora" page, starts the sidecar (`python -I -X utf8 anora_sidecar.py`, input and output piped), reads its output to the one-time link and navigates its own webview there (never a browser, so the cookie `anora_<port>` lands in the webview); on the window's close it closes the sidecar's input, waits 8 s, then kills it; if the sidecar ends first, its page says so with the end of the error output |
 | `desktop/scripts/build.sh` | `linux` (.deb, AppImage), `windows` (NSIS `.exe`, cross-built on Linux), `macos` (.app, .dmg, on a Mac) |
 | `desktop/scripts/drive.py` | drives the built app through its webview with tauri-driver and WebKitWebDriver |
 | `desktop/scripts/measure.py` | sizes, start time, memory at idle, the close and the crash leaving no process |
@@ -28,6 +34,7 @@ from apt.
 | Check | Result |
 |---|---|
 | `pytest tests/unit/test_door_b_sidecar.py -q` | 2 passed |
+| `cargo test` in `desktop/src-tauri` (after review) | 4 passed: a line of output that is not UTF-8 neither ends the reading nor is dropped; the slow-start notice never replaces the message that the server ended; the one-time link found in its line |
 | `build.sh linux` | built: `Anora_0.1.0_amd64.deb` and `Anora_0.1.0_amd64.AppImage`, unsigned |
 | `drive.py` on the built app under Xvfb (openbox as window manager), the release binary and then the AppImage | 10 ok, 0 failed, each time: the start screen loaded in the webview from the sidecar at `http://127.0.0.1:8750/` with the one-time code gone from the address; Open the sample wrote the sample and opened it at `/p/2d81f2981997/` with its map idle and the bundled basemap loaded; a test posted from the page (OLS, two of the sample's variables) finished `done`, is in `GET api/analyses` as `#root-1`, and the Test section's Log, opened from the rail, shows it. Screenshots at each step (WebDriver's) |
 | the `.deb` installed (`dpkg -i`) and started from `/usr/bin/anora-desktop` | starts (3 + 2 + 2 runs below); `dpkg -r` removes `/usr/lib/Anora` and leaves the user's state (below) |
@@ -200,6 +207,14 @@ drops on Linux, since it did not check whether macOS's `python3.12` needs them.
 - The AppImage is 78 MB larger than the `.deb` and, without FUSE, unpacks 1.7 GB on each start.
 - Downloads and new windows in the webview (above).
 - Cross-building Windows' MSVC shell needs Microsoft's SDK download (above); the gnu shell built.
+- Found in review, fixed, and checked on the Linux release binary with stand-in sidecars under Xvfb: (1) the shell
+  read the sidecar's output with Rust's `lines()`, which stops at the first line that is not UTF-8, so the page said
+  "Anora's server stopped" over a running server and the pipe was no longer drained. On Windows, Python writes a piped
+  stdout in the ANSI code page when `-I` is set (it ignores `PYTHONUTF8`), so a folder under `C:\Users\Müller` or
+  "Côte d'Ivoire" in `build_project`'s line would have done it, and a name outside the code page would have failed the
+  build. The interpreter now runs with `-X utf8` (kept in isolated mode) and the shell decodes each line lossily
+  (`each_line`). (2) The 120 s slow-start notice replaced "Anora could not start" and its error when the sidecar had
+  already ended; the notice now shows only while it is still starting (`Phase`). Not checked on Windows.
 
 ## Calls (decision 8 is not ruled)
 

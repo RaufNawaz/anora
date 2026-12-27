@@ -227,7 +227,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   are A3's first draft, not A3 done: its check G2 has not been run and A2, A4b, A4c, A8 and A13 are outstanding.
 - Door B, the spike (PLAN_1_0 0.3): `desktop/` (a Tauri 2 shell, `src-tauri/src/main.rs`, running
   `sidecar/anora_sidecar.py` with python-build-standalone; `scripts/build.sh` for the bundles); what it measured and
-  what failed is `docs/findings/door_b_spike.md`.
+  what failed is `docs/findings/door_b_spike.md`. The Linux half and the build tooling, not the task done: its check
+  (the `.exe` on the Windows laptop, non-admin) and the `.dmg` are Rauf's.
 - Parent mapping (decision 18): `src/anora/ingest/recipe.py` (`parent_proposals`, `map_parent`, `unmap_parent`;
   each mapping one verdict with `by` and its rows in `matches/<key>.parents.json`, replayed by `_import`), the
   `mapped` argument of `match.py`'s `match_one`, the `/api/datasets/{key}/parents` routes in

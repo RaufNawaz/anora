@@ -1,8 +1,8 @@
 """Door B's sidecar entry (PLAN_1_0 0.3, the door B spike; docs/findings/door_b_spike.md). The desktop shell runs it
-with the bundled python-build-standalone interpreter, `python -I anora_sidecar.py [--port N]`, its input and output
-piped. It runs `anora start --no-browser --port N` (anora.server.launcher), which prints one line holding the start
-screen's one-time link (anora.server.token); the shell reads that line and opens the link in its own webview, never in
-a browser, so the launch's cookie lands in the webview.
+with the bundled python-build-standalone interpreter, `python -I -X utf8 anora_sidecar.py [--port N]` (UTF-8 output,
+also on Windows), its input and output piped. It runs `anora start --no-browser --port N` (anora.server.launcher),
+which prints one line holding the start screen's one-time link (anora.server.token); the shell reads that line and
+opens the link in its own webview, never in a browser, so the launch's cookie lands in the webview.
 
 The port: N, else 8750 as `anora start` asks for, taking the next free one up to 8799 when it is taken (anora.server
 .port). Call: a fixed first port rather than any free one, since the page's settings live in localStorage, which a
