@@ -17,7 +17,7 @@
 // path. The policy lets the page reach no other host but an opted-in one, and only the basemap asks one: its style
 // (basemap.ts loadBasemap) and everything MapLibre loads for it (MapView's transformRequest, called on this thread for
 // each tile, sprite and glyph request, also those its workers then fetch). Their sizes are not shown to the page.
-import { apiUrl, request } from "./api";
+import { apiUrl, request, WRITE_TOKEN } from "./api";
 import { safe, setSettings, shown, subscribe, type Settings } from "./settingsStore";
 
 export interface LedgerLine {
@@ -32,7 +32,7 @@ export interface Ledger {
   path: string;
 }
 
-const W = { "X-Anora": "1", "Content-Type": "application/json" };
+const W = { "X-Anora": WRITE_TOKEN, "Content-Type": "application/json" };
 const FLUSH_MS = 30_000;
 const BLOCKED_EVERY_MS = 60_000;
 /** Set in this tab's session for the one reload a widening choice makes, so a server that does not keep the

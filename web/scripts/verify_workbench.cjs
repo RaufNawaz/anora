@@ -23,6 +23,7 @@
 // each say they open on a larger screen (decision 12: the phone is a reader; reader.cjs), without sideways scroll. No
 // console error. Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const path = require("path");
@@ -47,7 +48,7 @@ const ok = (msg) => console.log(`  ok   ${msg}`);
 async function api(method, p, body) {
   const r = await fetch(new URL(p, url), {
     method, body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { "X-Anora": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { "X-Anora": await token(url), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   if (r.status >= 400) throw new Error(`${method} ${p}: ${r.status} ${text}`);

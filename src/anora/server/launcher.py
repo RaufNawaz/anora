@@ -54,6 +54,7 @@ from anora import project as proj
 from anora.analysis.jobs import Handle, Jobs
 from anora.applog import start as start_log
 from anora.frame.providers import PROVIDER_LABELS, PROVIDER_NAMES
+from anora.server import token as launch
 from anora.server.app import (
     ALLOWED_HOSTS,
     DEFAULT_PORT,
@@ -199,10 +200,12 @@ class ProjectMount:
     WriteGuard, Content-Security-Policy and cache rules unchanged); /p/<id>/ of a project that is not open answers 404
     with NOT_OPEN (a page linking to the start screen, or JSON under api/), never another project's data."""
 
-    def __init__(self, web_dist: Path | None = None):
-        """Nothing open; web_dist the built front end each project's app serves (the launcher's own)."""
+    def __init__(self, web_dist: Path | None = None, token: str | None = None):
+        """Nothing open; web_dist the built front end each project's app serves (the launcher's own), token the
+        launcher's, which each project's app takes (anora.server.token: one per process)."""
         self._lock = threading.Lock()
         self.web_dist = web_dist
+        self.token = token
         self._open: tuple[str, object, object] | None = None      # (id, app, its lifespan's end)
 
     def open(self, folder: Path) -> str:
@@ -214,7 +217,7 @@ class ProjectMount:
             self._close()
             start_log(folder)             # the log file's paths relative to this project, as `anora open` does
             try:                          # any failure to read the project is the page's one sentence (a 422)
-                app = create_app(Path(folder).resolve(), self.web_dist)
+                app = create_app(Path(folder).resolve(), self.web_dist, token=self.token)
                 self._open = (pid, app, _enter(app))
             except Exception as e:  # a missing frame file, a bad table: each one sentence
                 raise ValueError(first_line(e) or type(e).__name__) from e
@@ -408,7 +411,8 @@ def create_launcher(web_dist: Path | None = None, opener=None) -> FastAPI:
     from anora.frame.io import META_FILE
     dist = Path(web_dist) if web_dist is not None else next(
         (d for d in (PACKAGE_WEB_DIST, DEFAULT_WEB_DIST) if (d / "index.html").is_file()), DEFAULT_WEB_DIST)
-    mount = ProjectMount(dist)
+    token = launch.new()                  # the launcher's, and the project's it mounts (anora.server.token)
+    mount = ProjectMount(dist, token)
     opener = opener or mount.open
     jobs = Jobs("start")
 
@@ -428,7 +432,7 @@ def create_launcher(web_dist: Path | None = None, opener=None) -> FastAPI:
 
     app = FastAPI(title="Anora", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(CacheControl)
-    app.add_middleware(WriteGuard)
+    app.add_middleware(WriteGuard, token=token)
     app.add_middleware(HostGuard)          # added last, so it runs first
 
     def checked(fn, *args):
@@ -530,7 +534,7 @@ def create_launcher(web_dist: Path | None = None, opener=None) -> FastAPI:
             html = (dist / "index.html").read_text(encoding="utf-8")
         except OSError:
             return NOT_BUILT_PAGE
-        return html.replace("<head>", "<head>\n    " + START_META, 1)
+        return launch.into_page(html.replace("<head>", "<head>\n    " + START_META, 1), token)
 
     app.mount("/p", mount, name="project")           # before the front end's files, which take every other path
     if (dist / "index.html").is_file():

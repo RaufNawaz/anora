@@ -16,6 +16,7 @@
 // the variables again), the log's chain still verifies and the test's specification re-runs on it (POST
 // /api/analyses/rerun); Un-retire offers it again. No console error but the blocked basemap. Exits 1 on any failure.
 const { chromium } = require("playwright");
+const token = require("./token.cjs");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
@@ -30,7 +31,8 @@ const failures = [];
 const fail = (m) => { failures.push(m); console.log(`  FAIL ${m}`); };
 const ok = (m) => console.log(`  ok   ${m}`);
 const text = async (loc) => (await loc.innerText()).replace(/\s+/g, " ").trim();
-const W = { headers: { "X-Anora": "1" } };
+/** A change's headers: the launch's token, read from the page once the check starts. */
+const W = { headers: { "X-Anora": "" } };
 const FX = require("./fixture.cjs");
 const PENDING = `${FX.values.key}_pending`;
 const VALUES = FX.values.key;
@@ -50,6 +52,7 @@ function files(root) {
 }
 
 (async () => {
+  W.headers["X-Anora"] = await token(url);
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors = [];

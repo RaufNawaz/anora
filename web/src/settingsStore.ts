@@ -12,7 +12,7 @@
 // the same stored object; this module keeps it in step from then on. Opened with ?safe in the
 // address, the page applies none of it, so a CSS rule that hides the way back can be undone.
 import { useSyncExternalStore } from "react";
-import { apiUrl } from "./api";
+import { apiUrl, WRITE_TOKEN } from "./api";
 import { CLASS_METHODS, type ClassMethod } from "./classes";
 import { luminance } from "./figure";
 
@@ -138,7 +138,7 @@ let writes: Promise<unknown> = Promise.resolve();
 
 function put(patch: Partial<Settings>) {
   writes = writes.then(() => fetch(apiUrl("/api/settings"), {
-    method: "PUT", headers: { "X-Anora": "1", "Content-Type": "application/json" }, body: JSON.stringify(patch),
+    method: "PUT", headers: { "X-Anora": WRITE_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(patch),
   })).catch(() => { /* not kept in the file (the server stopped): this browser's copy still has it */ });
   return writes;
 }

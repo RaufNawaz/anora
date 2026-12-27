@@ -43,7 +43,7 @@ async function mapDrawn(page) {
   return { drawn, basemap: await page.evaluate(() => document.documentElement.dataset.basemap) };
 }
 
-/** A test logged from the page itself (its own origin, X-Anora), on two of the project's variables; its job's end. */
+/** A test logged from the page itself (its own origin, the launch's token), on two of the project's variables; its job's end. */
 async function runTest(page) {
   return page.evaluate(async () => {
     const get = async (p) => (await fetch(p)).json();
@@ -55,7 +55,7 @@ async function runTest(page) {
     const spec = { statement: `Units with higher ${x.key} have higher ${y.key} (start)`, unit: u.key, y: { key: y.key, tf: "none" },
       x: [{ key: x.key, tf: "none", sign: "+" }], c: [], model: "ols", se: "hc1", fe: null, exposure: null, weights: "contig", k: 6,
       perms: 99, mperms: 99, seed: 11, places: null, composite: null };
-    const r = await fetch("api/conjectures", { method: "POST", headers: { "Content-Type": "application/json", "X-Anora": "1" }, body: JSON.stringify(spec) });
+    const r = await fetch("api/conjectures", { method: "POST", headers: { "Content-Type": "application/json", "X-Anora": document.querySelector('meta[name="anora-token"]').getAttribute("content") }, body: JSON.stringify(spec) });
     if (!r.ok) return { state: "failed", error: `${r.status} ${await r.text()}` };
     const { job } = await r.json();
     for (let i = 0; i < 400; i++) {

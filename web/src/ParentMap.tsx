@@ -6,7 +6,7 @@
 // names only; nothing is guessed, a value with no offer says so, and a name that is not exact still
 // takes its own Enter in the rows below. x passes over an offer here without recording anything.
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { apiUrl, get, request, send, type MatchRow } from "./api";
+import { apiUrl, get, request, send, WRITE_TOKEN, type MatchRow } from "./api";
 import { plural } from "./format";
 
 /** A unit one level up under which some of the value's keys are exact names, and those keys. */
@@ -24,7 +24,7 @@ export const parentsApi = {
   map: (key: string, sourceParent: string, unitId: string) =>
     send<ParentsChange & { verdict: ParentMapping; maps: ParentMapping[] }>("POST", route(key), { source_parent: sourceParent, unit_id: unitId }),
   unmap: (key: string, sourceParent: string) =>
-    request<ParentsChange & { maps: ParentMapping[] }>("DELETE", `${route(key)}?source_parent=${encodeURIComponent(sourceParent)}`, { headers: { "X-Anora": "1" } }),
+    request<ParentsChange & { maps: ParentMapping[] }>("DELETE", `${route(key)}?source_parent=${encodeURIComponent(sourceParent)}`, { headers: { "X-Anora": WRITE_TOKEN } }),
 };
 
 const quoted = (xs: string[]) => xs.map((x) => `“${x}”`).join(", ");

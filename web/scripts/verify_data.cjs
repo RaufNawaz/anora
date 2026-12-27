@@ -536,7 +536,7 @@ async function runDrops(browser) {
     // --- the codebook edited in the app, and dataset health (PLAN_1_0 0.3) --------------------------------------
     const api = (method, p, body) => page.evaluate(async ([m, p, b]) => {
       const r = await fetch(p, { method: m, body: b === null ? undefined : JSON.stringify(b),
-        headers: { "X-Anora": "1", ...(b === null ? {} : { "Content-Type": "application/json" }) } });
+        headers: { "X-Anora": document.querySelector('meta[name="anora-token"]').getAttribute("content"), ...(b === null ? {} : { "Content-Type": "application/json" }) } });
       const t = await r.text();
       if (!r.ok) throw new Error(`${m} ${p}: ${r.status} ${t}`);
       return JSON.parse(t);

@@ -5,7 +5,7 @@
 // Choosing a project mounts it under /p/<id>/ on the launcher and the page goes there (docs/SPEC_LAUNCHER.md); the
 // launcher's /api/start routes stay at its root, where this page is, so apiUrl leaves them there.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiUrl } from "./api";
+import { apiUrl, WRITE_TOKEN } from "./api";
 import { Mark } from "./Mark";
 import { useTheme } from "./theme";
 import "./start.css";
@@ -43,7 +43,7 @@ class Refused extends Error {
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(path, body === undefined ? undefined : {
-    method: "POST", headers: { "Content-Type": "application/json", "X-Anora": "1" }, body: JSON.stringify(body),
+    method: "POST", headers: { "Content-Type": "application/json", "X-Anora": WRITE_TOKEN }, body: JSON.stringify(body),
   });
   const got = await r.json().catch(() => ({}));
   if (!r.ok) throw new Refused(typeof got.detail === "string" ? got.detail : `The start screen answered HTTP ${r.status}.`, r.status);

@@ -13,6 +13,7 @@
 // (logged after the seal, not in the plan), last and outside the three, and not on A; a test opened after another
 // shows its own first three. No causal word, no console error. Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
@@ -34,7 +35,7 @@ const fail = (c, m) => { failures.push(`${c}: ${m}`); console.log(`  FAIL ${c}: 
 
 async function api(method, p, body) {
   const r = await fetch(new URL(p, url), { method, body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { "X-Anora": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) } });
+    headers: { "X-Anora": await token(url), ...(body === undefined ? {} : { "Content-Type": "application/json" }) } });
   const text = await r.text();
   if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${text}`);
   return JSON.parse(text);

@@ -29,6 +29,7 @@
 // tests' p withheld (the Next check asks a check once and never presses "Show anyway"). Screenshots of the plate light and dark. No causal word, no
 // console error, no sideways scroll. Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
@@ -49,7 +50,7 @@ const fail = (c, m) => { failures.push(`${c}: ${m}`); console.log(`  FAIL ${c}: 
 
 async function api(method, p, body, raw) {
   const r = await fetch(new URL(p, url), { method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-    headers: { "X-Anora": "1", ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) } });
+    headers: { "X-Anora": await token(url), ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) } });
   const text = await r.text();
   if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${text}`);
   return JSON.parse(text);

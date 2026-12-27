@@ -27,6 +27,7 @@
 // before the numbers, no causal word, no sideways scroll. Then (desktop, light) a test on the fixture's few units, too few for a p, run through the API: its card says that a test without a p joins no Benjamini-Hochberg family, and the log, beside its count of
 // distinct hypotheses, how many tests join none. Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const path = require("path");
@@ -91,7 +92,7 @@ const causal = (text) => text.replace(/fixed[ -]effects?/gi, "").match(CAUSAL)?.
 async function api(method, p, body, raw) {
   const r = await fetch(new URL(p, url), {
     method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-    headers: { "X-Anora": "1", ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { "X-Anora": await token(url), ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${text}`);

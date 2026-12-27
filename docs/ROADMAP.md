@@ -87,6 +87,12 @@ licences for replication; bundling boundary files whose licence forbids redistri
   paint (the browser's `anora.settings` is that paint's copy) and moves an older browser's settings into it once; the
   panels' widths (`Rail.tsx`) and the map's classes (`Data.tsx`) are settings now. `tests/unit/test_settings_file.py`,
   `web/scripts/verify_settings_file.cjs` (a port change, the launcher, `?safe`).
+- The launch's token (PLAN_1_0 0.4 LAUNCH-TOKEN, in place of `X-Anora: 1`): `src/anora/server/token.py` (made at each
+  start, `anora open`'s in `create_app`, `anora start`'s in `create_launcher` and taken by the project it mounts: one
+  per process), written into the served index.html as `<meta name="anora-token">` (the index routes in `server/app.py`
+  and `server/launcher.py`) and checked by `WriteGuard`; the page sends it as `X-Anora` (`WRITE_TOKEN` in
+  `web/src/api.ts`; `vite.config.ts` copies it under `npm run dev`); the checks read it with `web/scripts/token.cjs`;
+  the unit tests' servers take "1" (`tests/conftest.py`), `tests/unit/test_launch_token.py` the real one.
 - The identity, "Sheet" (decision 12): `web/src/tokens.css` (paper, ink, pencil blue, the ochre seal, light and dark,
   each pair's contrast written there; flat edges), `web/src/fonts.css` (Source Serif 4 and Geist Mono, latin, from
   the pinned `@fontsource-variable` packages), `web/src/Mark.tsx` (the seven-cell mark; `web/index.html`'s favicon is

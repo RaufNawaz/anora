@@ -28,6 +28,7 @@
 // a link to Paper outputs, to Add data (where lines are added) and to Boundary years each say they open on a larger
 // screen (reader.cjs). Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const path = require("path");
@@ -83,7 +84,7 @@ function within(promise, ms, what) {
 async function api(method, p, body, raw) {
   const r = await fetch(new URL(p, url), {
     method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-    headers: { "X-Anora": "1", ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { "X-Anora": await token(url), ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${text}`);

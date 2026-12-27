@@ -219,6 +219,16 @@ def test_the_route_returns_the_text_and_writes_nothing(built, tmp_path):
     assert sorted(p.relative_to(built) for p in built.rglob("*") if "build" not in p.parts) == before
 
 
+def test_the_report_never_holds_the_launchs_token(built, tmp_path, monkeypatch):
+    from anora.server import token as launch
+    tok = "zqtoken" + "Q" * 40
+    monkeypatch.setattr(launch, "new", lambda: tok)
+    with TestClient(create_app(built, web_dist=tmp_path), base_url=BASE) as c:
+        r = c.post("/api/report", json={**PAGE, "token": tok, "X-Anora": tok}, headers={"X-Anora": tok})
+    assert r.status_code == 200, r.text
+    assert tok not in r.json()["text"] and "zqtoken" not in r.json()["text"]
+
+
 def test_a_project_a_newer_anora_saved_answers_the_route(built, tmp_path):
     root = tmp_path / "newer"
     shutil.copytree(built, root, ignore=shutil.ignore_patterns("package"))

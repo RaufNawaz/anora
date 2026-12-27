@@ -334,8 +334,8 @@ def mounted(tmp_path, monkeypatch):
     apps = []
     real = launcher.create_app
 
-    def create_app(folder, web_dist=None):
-        app = real(folder, web_dist)
+    def create_app(folder, web_dist=None, **kw):
+        app = real(folder, web_dist, **kw)
         inner, rec = app.router.lifespan_context, {"folder": Path(folder), "ended": False}
 
         @asynccontextmanager

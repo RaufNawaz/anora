@@ -53,8 +53,10 @@ recent.json are unchanged.
   same address whenever the launcher runs; another folder another. It says nothing of the folder but that hash.
 - The mounted app sees itself at the root, exactly as under `anora open`: the launcher takes `/p/<id>` off the path
   (`root_path` empty), so no route module changes, and the project's own middleware applies to every answer under
-  the mount: the HostGuard, the WriteGuard (a change needs `X-Anora: 1` and the launcher's own Origin, which is the
-  page's), the Content-Security-Policy (`server/ledger_routes.py`, the served index.html's inline script by its hash),
+  the mount: the HostGuard, the WriteGuard (a change needs the launch's token in `X-Anora` and the launcher's own Origin, which
+  is the page's; PLAN_1_0 0.4 LAUNCH-TOKEN: the launcher makes one token as it starts and every project it mounts takes
+  it, one per process, since the start screen and the projects share one origin and a page there could read the
+  other's index.html; `anora.server.token`), the Content-Security-Policy (`server/ledger_routes.py`, the served index.html's inline script by its hash),
   the cache rules and the log of failing routes. `web/src/ledger.ts` works there unchanged: its calls go through
   `apiUrl`.
 - `/p/<id>` goes to `/p/<id>/` (307, the query kept). `/p/<id>/...` when that project is not the one open (another

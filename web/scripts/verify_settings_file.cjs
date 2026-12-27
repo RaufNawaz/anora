@@ -14,6 +14,7 @@
 // the width moved from the old key); a theme chosen there is the first port's after a reload; ?safe shows the
 // system's theme and leaves the file as it is until a theme is picked on that page. No page error.
 const fs = require("node:fs");
+const token = require("./token.cjs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const launch = require("./launch.cjs");
@@ -34,8 +35,8 @@ const ok = (m) => console.log(`  ok  ${m}`);
 const fail = (m) => { failures.push(m); console.log(`  FAIL ${m}`); };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const file = () => { try { return JSON.parse(fs.readFileSync(FILE, "utf-8")); } catch { return null; } };
-/** The headers of a change from this script (a program on this machine, as the tests are). */
-const W = async () => ({ "X-Anora": "1", "Content-Type": "application/json" });
+/** The headers of a change from this script to the server at `base` (its launch's token, read from its page). */
+const W = async (base) => ({ "X-Anora": await token(base), "Content-Type": "application/json" });
 
 async function until(what, fn, ms = 15000) {
   for (const t0 = Date.now(); Date.now() - t0 < ms; await pause(100)) if (await fn()) return true;
@@ -109,7 +110,7 @@ async function pick(page, k, v) {
       if (await until("the start screen on the second port does not show the file's theme (light)", async () => await theme(pb) === "light")) {
         ok("the start screen on another port, in a fresh browser set to dark, shows the file's theme (light)");
       }
-      const r = await fetch(new URL("api/start/open", second), { method: "POST", headers: await W(), body: JSON.stringify({ path: project }) });
+      const r = await fetch(new URL("api/start/open", second), { method: "POST", headers: await W(second), body: JSON.stringify({ path: project }) });
       const opened = r.ok ? await r.json() : null;
       if (!opened) fail(`the launcher did not open the project: ${r.status} ${await r.text()}`);
       else {

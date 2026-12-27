@@ -20,6 +20,7 @@
 // classes unchanged); with the outcome blinded by the plan, the Result draws no layer, says the outcome is not drawn
 // and the Residuals toggle is disabled. No console error, no sideways scroll. Exits 1 on any failure.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 const fs = require("fs");
 const path = require("path");
 const FX = require("./fixture.cjs");
@@ -36,7 +37,7 @@ const fail = (m) => { failures.push(m); console.log(`  FAIL ${m}`); };
 
 async function api(method, p, body, raw) {
   const r = await fetch(new URL(p, url), { method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-    headers: { "X-Anora": "1", ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) } });
+    headers: { "X-Anora": await token(url), ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) } });
   const text = await r.text();
   if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${text}`);
   return JSON.parse(text);
