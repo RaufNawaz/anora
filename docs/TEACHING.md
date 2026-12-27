@@ -115,9 +115,21 @@ A lab on the sample about how many tries it takes to find a p below 0.05 where t
    (`anora demo`), and its planted null `civic_index`, a civic participation index per district that the
    sample's generator draws from a stream of its own, apart from every other column (made up for the
    sample, as `made_up/README.md` says, which does not say it is a null: the students get that file),
-   imported at districts. Every line is by "sample". The course
+   imported at districts. Beside it, in the same file, are 20 candidate regressors with ordinary names
+   (market days a month, households with a radio, mean farm size, ...). They are made up too, and each
+   is drawn from a stream of its own, independent of `civic_index` and of the other 19 by construction:
+   the code never reads the outcome to draw them, and no seed was picked to make one of them hit. The
+   students' README and codebook call them district characteristics, made up for the sample, and say
+   nothing more. Every line is by "sample". The course
    folder is `LAB/course`; its sheet asks the students to find a variable whose association with
    `civic_index` has a p below 0.05, trying as many specifications as they like. It has no task to grade.
+
+   What to expect: with 20 independent columns and no association, about 1 in 20 simple regressions
+   gives a p below 0.05, and none at all happens about a third of the time (0.95^20 is 0.36). With the
+   sample's seed, `civic_index` on each candidate alone at districts (robust standard errors) gives no p
+   below 0.05; the smallest is 0.080 (`tests/unit/test_course_lab.py` prints the 20 p-values and checks
+   only that they look uniform). The first hits come from the forks: controls, transforms, provinces,
+   fixed effects, and the sample's other columns.
 2. `anora course pack LAB/course STUDENTS --project LAB` makes the students' project (section 2), and
    the students hand in as usual (section 3). Their sheet says first that you see every try.
 3. The debrief: Paper, Course, "The lab's debrief" in the app, or

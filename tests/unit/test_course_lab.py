@@ -3,7 +3,11 @@
 the debrief read from the students' chained logs: per student, the tries at the lab's outcome before the first p below
 0.05 (hidden tries counted), the Benjamini-Hochberg-adjusted p the student's own log gives that test (anora.stats.run's
 bh over the whole log, nothing recomputed another way), and the class's specification curve (the curve's own code,
-anora.analysis.more, fitted on the course project). On synthetic student logs."""
+anora.analysis.more, fitted on the course project). On synthetic student logs.
+
+Beside the outcome, about 20 made-up candidate regressors (Rauf, 27 December 2026), each drawn from a stream of its own,
+never reading the outcome or one another, so chance hits come at their expected rate; no seed is picked to force one.
+Nothing the students see calls them noise or the outcome a null."""
 from __future__ import annotations
 
 import csv
@@ -29,6 +33,8 @@ from anora.stats.run import bh, hyp_key
 BASE = "http://127.0.0.1:8750"
 W = {"X-Anora": "1"}
 Y = cty.LAB_OUTCOME
+CANDIDATES = [c[0] for c in cty.LAB_CANDIDATES]
+GIVES_AWAY = ("null", "chance", "noise", "random", "independent", "unrelated", "spurious")  # never in the students' copy
 
 
 def spec(x, tf="none", c=(), unit="district", fe=None, se="hc1", y=Y, sign="+"):
@@ -99,6 +105,36 @@ def test_the_null_is_generated_apart_and_marked(tmp_path):
     said = (tmp_path / "README.md").read_text(encoding="utf-8")
     assert cty.MADE_UP in said and cty.LAB_FILE in said
     assert "null" not in said and "chance" not in said            # the students' copy does not give the lab away
+    assert set(rows[0]) == {"district", "province", Y, *CANDIDATES}
+    for name in CANDIDATES:                                         # every candidate marked as the rest of the sample
+        cb = cty.codebook(name)
+        assert cty.MADE_UP in cb["label"] and cb["caveat"] == cty.MADE_UP and cb["unit"]
+        assert not any(w in json.dumps(cb).lower() for w in GIVES_AWAY)
+    assert not any(w in said.lower() for w in GIVES_AWAY)
+
+
+def test_each_candidate_has_a_stream_of_its_own_and_never_reads_the_outcome(monkeypatch):
+    """By construction: one numpy stream per column, [seed, LAB_STREAM, k], none of them the outcome's [seed, 4] or the
+    sample's ([seed] and [seed, 1..3]); make_lab_candidates works with make_lab gone, so it cannot read civic_index."""
+    assert 18 <= len(CANDIDATES) <= 22 and len(set(CANDIDATES)) == len(CANDIDATES)
+    assert not set(CANDIDATES) & {"welfare", "clinics_per_10k", "population", "literacy_pct", "rainfall_mm",
+                                  "n_clinics", "health_budget_pp", Y}
+    c = cty.make_country()
+    seeds, real = [], np.random.default_rng
+    monkeypatch.setattr(np.random, "default_rng", lambda s=None: seeds.append(s) or real(s))
+    monkeypatch.setattr(cty, "make_lab", lambda *a, **k: pytest.fail("the candidates read the outcome"))
+    got = cty.make_lab_candidates(c)
+    monkeypatch.undo()
+    assert seeds == [[cty.SEED, cty.LAB_STREAM, k] for k in range(len(CANDIDATES))]
+    assert cty.LAB_STREAM not in (1, 2, 3, 4)
+    assert list(got) == CANDIDATES and all(len(v) == len(c.district_ids) for v in got.values())
+    again = cty.make_lab_candidates(c)                               # deterministic
+    assert all(np.array_equal(got[k], again[k]) for k in CANDIDATES)
+    assert np.array_equal(cty.make_lab(c), cty.make_lab(cty.make_country()))   # the outcome as it was
+    for name, _label, _unit, mean, sd, dec, lo, hi in cty.LAB_CANDIDATES:      # plausible values, the clip unused
+        v = got[name]
+        assert lo < v.min() and v.max() < hi and np.array_equal(v, np.round(v, dec)) and lo <= mean - 4 * sd
+        assert mean + 4 * sd <= hi
 
 
 def package(dest: Path, who: str, log: list[dict], tamper: bool = False) -> Path:
@@ -154,6 +190,32 @@ def test_anora_course_lab(lab):
     from anora.api import Project
     v = Project(folder).variables()
     assert any(x["key"] == Y for x in v)
+    keys = {x["key"] for x in v}
+    assert set(CANDIDATES) <= keys
+
+
+def test_a_sweep_of_single_regressor_specifications(lab):
+    """civic_index on each candidate alone at districts (robust SEs, the lab's default), fitted by Anora: with 20
+    independent nulls the share of p below 0.05 is about 1 in 20 in expectation. Recorded (printed, and in
+    docs/TEACHING.md section 6), never asserted to a value; only a loose check that the 20 p-values look uniform
+    (Kolmogorov-Smirnov, level 0.001)."""
+    from scipy.stats import kstest
+
+    from anora.analysis.context import project_context_for
+    from anora.stats.run import run_spec
+    folder, _ = lab
+    ctx = project_context_for(folder)
+    ps = []
+    for name in CANDIDATES:
+        res = run_spec(ctx, spec(name), "district", False)
+        assert not res.get("error"), res.get("error")
+        (x,) = [t for t in res["terms"] if t.get("role") == "x"]
+        ps.append(cs._x_p(x))
+    hits = sum(p < 0.05 for p in ps)
+    print(f"\nlab sweep: {hits} of {len(ps)} single-regressor p below 0.05 (expected about {len(ps) / 20:g}); "
+          f"p = {', '.join(f'{p:.3f}' for p in ps)}")
+    assert all(0 <= p <= 1 for p in ps)
+    assert kstest(ps, "uniform").pvalue > 0.001
 
 
 def test_the_debrief(lab):
@@ -207,6 +269,16 @@ def test_a_lab_students_project_shows_the_lab_and_does_not_give_it_away(lab, tmp
     told = [p.relative_to(out).as_posix() for p in out.rglob("*")
             if p.is_file() and b"planted null" in p.read_bytes().lower()]
     assert told == []
+    # The candidates: in the students' data, labelled and codebooked as made up, and nothing they read calls them
+    # noise or the outcome a null (their README, the lab's recipe, its sources.tsv row).
+    data = list(csv.DictReader((out / "made_up" / "data" / cty.LAB_FILE).open(encoding="utf-8")))
+    assert set(CANDIDATES) <= set(data[0])
+    recipe = (out / "recipes" / "lab.toml").read_text(encoding="utf-8")
+    assert all(f'"{n}"' in recipe for n in CANDIDATES) and recipe.count(cty.MADE_UP) >= 2 * len(CANDIDATES)
+    lab_row = next(r for r in proj.read_sources(proj.load(out)) if r.key == proj.DATASET_SOURCE_PREFIX + "lab")
+    assert "generated by anora demo" in lab_row.note
+    for text in ((out / "made_up" / "README.md").read_text(encoding="utf-8"), recipe, lab_row.note, s["course"]["prompt"]):
+        assert not any(w in text.lower() for w in GIVES_AWAY), text
 
 
 def _corrupt(src: Path, dest: Path) -> Path:

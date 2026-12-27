@@ -301,7 +301,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `lab`, `tries`, `class_curve` (the curve's own `quick_fit` and `more._curve_of`) and `debrief` in
   `src/anora/course.py`, `anora course lab` and `anora course debrief`, `POST /api/course/debrief`, the debrief in
   `web/src/Course.tsx` (the class's curve drawn by `Curve.tsx`'s `CurveResult`); `tests/unit/test_course_lab.py` and
-  `web/scripts/verify_course_lecturer.cjs` (the debrief).
+  `web/scripts/verify_course_lecturer.cjs` (the debrief). The lab's 20 made-up candidate regressors (PLAN_1_0
+  LAB-NOISE): `LAB_CANDIDATES` and `make_lab_candidates` in `country.py`, a stream of its own per column, in the same file.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 

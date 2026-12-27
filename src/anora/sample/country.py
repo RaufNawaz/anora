@@ -16,7 +16,9 @@ Three datasets, every number drawn from the same seed:
   verdict that no person saw).
 - `clinics.csv`: one row per clinic, latitude and longitude, counted into every unit and hexagon.
 - `lab_civic.csv`, for the forking-paths lab only (`anora course lab`, anora.course): civic_index per district, a
-  planted null drawn from a stream of its own (make_lab), so the files above are as they were.
+  planted null drawn from a stream of its own (make_lab), so the files above are as they were, and beside it 20
+  made-up candidate regressors (LAB_CANDIDATES, make_lab_candidates), each from a stream of its own that reads
+  neither the outcome nor another column, so a hit among them comes by chance at its expected rate.
 
 Welfare is planted to rise with clinics per 10,000 and to carry a province effect and a spatially smooth
 part, so that residuals cluster in space; the planted coefficients are in PLANTED. Measured in the Linux sandbox
@@ -375,11 +377,39 @@ def write_files(folder: Path, seed: int = SEED) -> dict[str, Path]:
 
 LAB_OUTCOME = "civic_index"
 LAB_FILE = "lab_civic.csv"
+# The lab's made-up candidate regressors (Rauf, 27 December 2026): name, label, unit, mean, sd, decimals, lowest,
+# highest. Each is mean + sd * a standard normal from its own stream ([seed, LAB_STREAM, k]), rounded, the range a
+# guard that 4 sd never reach. Named as a district's characteristics, none implying anything about civic_index.
+LAB_STREAM = 5
+LAB_CANDIDATES = (
+    ("market_days", "Market days a month", "days a month", 8.0, 2.0, 0, 0, 31),
+    ("road_km_per_100km2", "Road length per 100 km²", "km per 100 km²", 22.0, 5.0, 1, 0, 100),
+    ("under_15_pct", "Population under 15", "percent of people", 38.0, 4.0, 1, 0, 100),
+    ("radio_pct", "Households with a radio", "percent of households", 55.0, 9.0, 1, 0, 100),
+    ("mobile_phone_pct", "Adults with a mobile phone", "percent of adults", 62.0, 8.0, 1, 0, 100),
+    ("town_pct", "Population living in towns", "percent of people", 24.0, 5.0, 1, 0, 100),
+    ("teachers_per_1k", "Primary teachers per 1,000 children", "teachers per 1,000 children", 21.0, 4.0, 1, 0, 100),
+    ("farm_size_ha", "Mean farm size", "hectares", 2.4, 0.5, 2, 0, 20),
+    ("cattle_per_hh", "Cattle per household", "head", 3.1, 0.7, 2, 0, 20),
+    ("bank_branches_10k", "Bank branches per 10,000 people", "branches per 10,000 people", 1.6, 0.35, 2, 0, 10),
+    ("piped_water_pct", "Households with piped water", "percent of households", 41.0, 9.0, 1, 0, 100),
+    ("aid_projects", "Aid projects under way", "projects", 12.0, 2.5, 0, 0, 100),
+    ("female_head_pct", "Female-headed households", "percent of households", 27.0, 5.0, 1, 0, 100),
+    ("household_size", "Mean household size", "people", 5.2, 0.6, 2, 1, 15),
+    ("secondary_school_pct", "Adults with secondary schooling", "percent of adults", 33.0, 7.0, 1, 0, 100),
+    ("born_elsewhere_pct", "Residents born in another district", "percent of residents", 18.0, 4.0, 1, 0, 100),
+    ("post_offices_10k", "Post offices per 10,000 people", "post offices per 10,000 people", 0.9, 0.2, 2, 0, 10),
+    ("electricity_pct", "Households with electricity", "percent of households", 48.0, 10.0, 1, 0, 100),
+    ("festival_days", "Public festival days a year", "days a year", 14.0, 3.0, 0, 0, 365),
+    ("newspaper_pct", "Adults who read a weekly newspaper", "percent of adults", 21.0, 5.0, 1, 0, 100),
+)
+LAB_NAMES = tuple(c[0] for c in LAB_CANDIDATES)
 LAB_README = f"""
 ## The forking-paths lab
 
 `data/{LAB_FILE}` (written by `anora course lab` only, not by `anora demo`): a civic participation index per
-district, keyed as `districts.xlsx` is, drawn by the sample's generator (seed {SEED}). It is {MADE_UP}.
+district, keyed as `districts.xlsx` is, drawn by the sample's generator (seed {SEED}), and beside it
+{len(LAB_CANDIDATES)} other district characteristics, each in the codebook with its unit. It is {MADE_UP}.
 """
 # How it was drawn (a planted null) is the lecturer's to tell, after the lab: this paragraph travels to the students'
 # project (anora.course.pack), so it does not say; docs/TEACHING.md section 6 does.
@@ -393,16 +423,30 @@ def make_lab(c: Country, seed: int = SEED) -> np.ndarray:
     return np.round(50 + 10 * rng.normal(size=len(c.district_ids)), 2)
 
 
+def make_lab_candidates(c: Country, seed: int = SEED) -> dict[str, np.ndarray]:
+    """The lab's candidate regressors per district (in Country order), {name: values} in LAB_CANDIDATES's order.
+    Each column is drawn from a stream of its own, [seed, LAB_STREAM, k], and never reads civic_index or another
+    column, so each is independent of the outcome and of the others by construction; no seed is chosen for a hit."""
+    out = {}
+    for k, (name, _label, _unit, mean, sd, dec, lo, hi) in enumerate(LAB_CANDIDATES):
+        z = np.random.default_rng([seed, LAB_STREAM, k]).normal(size=len(c.district_ids))
+        out[name] = np.round(np.clip(mean + sd * z, lo, hi), dec)
+    return out
+
+
 def write_lab_file(folder: Path, seed: int = SEED) -> Path:
     """Write data/lab_civic.csv under folder (made_up/ in the project) and add the lab's paragraph to its README.md;
     returns the file's path."""
     c = make_country(seed)
     v = make_lab(c, seed)
+    xs = make_lab_candidates(c, seed)
+    dec = {name: d for name, _l, _u, _m, _s, d, _lo, _hi in LAB_CANDIDATES}
     prov = [c.province_names[p] for p in c.district_parent]
     path = folder / "data" / LAB_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    _csv(path, ["district", "province", LAB_OUTCOME],
-         [[n, pv, float(x)] for n, pv, x in zip(c.district_names, prov, v, strict=True)])
+    _csv(path, ["district", "province", LAB_OUTCOME, *xs],
+         [[n, pv, float(x), *(float(xs[k][i]) if dec[k] else int(xs[k][i]) for k in xs)]
+          for i, (n, pv, x) in enumerate(zip(c.district_names, prov, v, strict=True))])
     readme = folder / "README.md"
     text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
     if LAB_README not in text:
@@ -423,6 +467,9 @@ CODEBOOK = {
     "health_budget_pp": {"label": f"Health budget per person ({MADE_UP})", "unit": "currency units a year",
                          "rate": True},
     LAB_OUTCOME: {"label": f"Civic participation index ({MADE_UP})", "unit": "index points"},
+    **{name: {"label": f"{label} ({MADE_UP})", "unit": unit,       # a percent or a "per" unit is a rate or share
+              **({"rate": True} if unit.startswith("percent") or " per " in unit else {})}
+       for name, label, unit, *_ in LAB_CANDIDATES},
 }
 
 
