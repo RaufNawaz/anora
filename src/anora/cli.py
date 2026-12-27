@@ -1822,7 +1822,7 @@ def main(argv: list[str] | None = None) -> int:
     except (UsageError, proj.ProjectError, ProviderUnavailable, FetchError, BoundaryValidationError,
             FileNotFoundError) as e:
         kind = {ProviderUnavailable: "provider unavailable", FetchError: "download failed",
-                BoundaryValidationError: "invalid boundaries"}.get(type(e), "error")
+                BoundaryValidationError: "invalid boundaries"}.get(FetchError if isinstance(e, FetchError) else type(e), "error")
         print(f"anora: {kind}: {e}", file=sys.stderr, flush=True)
         if getattr(args, "verbose", False) and getattr(e, "details", ""):   # PLAN_1_0 A6
             print(f"Details: {e.details}", file=sys.stderr, flush=True)

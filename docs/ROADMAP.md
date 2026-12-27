@@ -212,6 +212,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
   the build; `project.copy_sources` copies their files in), `tests/unit/test_study_steps.py`.
   Verify a package (Anora's `verify_package.py` on a package's folder or .zip): `src/anora/server/package_check.py`
   (`POST /api/start/verify`), `tests/unit/test_package_check.py`.
+  Checkpoints and Resume (PLAN_1_0 RESUME; docs/SPEC_LAUNCHER.md): `src/anora/resume.py` (the checkpoint, its Calls),
+  waiting, Stop and Resume in `analysis/jobs.py`, partial downloads in `fetch.py`, a project's tests and runs in
+  `server/resume_routes.py`; checkpoints under the settings folder's `jobs/` and a project's `build/jobs/`;
+  `web/src/Unfinished.tsx`, `resumeApi.ts`; `tests/unit/test_resume_*.py` against `tools/ci/standin.py`,
+  `web/scripts/verify_resume.cjs`.
   The base path (decision 12): every API address in the front end through `apiUrl` in `web/src/api.ts`, guarded by
   `web/scripts/api.check.ts` (`npm run check:api`, CI's web job); Vite's `base: "./"` in `web/vite.config.ts`.
 - Initials in new ids (decision 4): `src/anora/userconf.py` keeps them in user.json in the settings folder;

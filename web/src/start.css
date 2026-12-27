@@ -92,3 +92,12 @@
   .start-checks li { grid-template-columns: 4.5em minmax(0, 1fr); }
   .start-reason { grid-column: 1 / -1; }
 }
+
+/* Checkpoints and Resume (PLAN_1_0 RESUME): a job waiting out a limit or stopped, and the jobs a restart left. */
+.start-job-limited { display: flex; flex-wrap: wrap; align-items: center; }
+.start-job-limited .start-job-text { flex: 1 1 20rem; margin: 0; }
+.start-unfinished { margin-top: 24px; }
+.start-unfinished ul { list-style: none; margin: 0; padding: 0; }
+.start-unfinished li { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.start-unfinished li p { margin: 0 0 6px; }
+.start-unfinished li .btn + .btn { margin-left: 8px; }

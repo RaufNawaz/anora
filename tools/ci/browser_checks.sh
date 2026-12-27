@@ -25,7 +25,9 @@
 #     their names), and verify_check_viewed (whose copy is also a git repository with one commit, and which is given
 #     the copy's folder, whose log it reads);
 #   no project at all: verify_start, against `anora start` on PORT (its projects under its /p/<id>/) with a throwaway settings
-#     folder and an empty work folder, where it writes the sample and two studies from the sample's own boundaries.
+#     folder and an empty work folder, where it writes the sample and two studies from the sample's own boundaries;
+#     verify_resume, against `anora start` run through tools/ci/standin.py with GADM's address on its stand-in host on
+#     AUX_PORT, which the check tells to answer 429 and to end the server, then starts the server again itself.
 # verify_initials.cjs runs on `anora demo`'s sample (written in place of the copy, offline) with a throwaway settings
 # folder whose user.json does not exist yet, as its header asks.
 # verify_software_gl.cjs runs on the bare copy and imports nothing: what it saves is a setting.
@@ -47,7 +49,7 @@ CHECKS="verify.cjs verify_a11y.cjs verify_hosts.cjs verify_workbench.cjs verify_
 verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify_maps.cjs
 verify_paper.cjs verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
 verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs verify_software_gl.cjs verify_report.cjs
-verify_course.cjs verify_course_lecturer.cjs verify_settings_file.cjs verify_check_viewed.cjs"
+verify_course.cjs verify_course_lecturer.cjs verify_settings_file.cjs verify_check_viewed.cjs verify_resume.cjs"
 
 if [ $# -lt 2 ]; then
   sed -n '4,6p' "$0" >&2
@@ -92,7 +94,7 @@ start() {
     echo "port $PORT is in use: stop what serves it or set PORT" >&2
     return 1
   fi
-  env "$@" "$ANORA" "${serve[@]}" --port "$PORT" --no-browser > "$log" 2>&1 &
+  env "$@" "${prog[@]}" "${serve[@]}" --port "$PORT" --no-browser > "$log" 2>&1 &
   server=$!
   for _ in $(seq 1 120); do
     kill -0 "$server" 2>/dev/null || break
@@ -120,6 +122,7 @@ for s in $SCRIPTS; do
   env=(ANORA_SETTINGS_DIR="$dir/settings")
   args=("$URL" "$dir/shots")
   serve=(open --project "$copy")
+  prog=("$ANORA")
   probe=api/project
   case $s in
     verify_review.cjs | verify_check_viewed.cjs)
@@ -153,6 +156,14 @@ for s in $SCRIPTS; do
       probe=api/start
       args=("$URL" "$dir/work" "$dir/shots") ;;
     verify_remove.cjs) args+=("$copy") ;;
+    verify_resume.cjs)
+      mkdir -p "$dir/settings"
+      env=(ANORA_SETTINGS_DIR="$dir/settings")
+      prog=("$PYTHON" tools/ci/standin.py anora "$AUX_PORT" "$dir/gadm41_XYZ.gpkg")
+      serve=(start)
+      probe=api/start
+      export VERIFY_RESTART="$PYTHON tools/ci/standin.py anora $AUX_PORT $dir/gadm41_XYZ.gpkg start --port $PORT --no-browser"
+      args=("$URL" "$dir/work" "$dir/settings" "http://127.0.0.1:$AUX_PORT/" "$dir/shots") ;;
     verify_settings_file.cjs)
       args=("$URL" "$dir/settings" "$copy" "$dir/shots")
       # its last step removes Anora's settings, the AI key too: keyring's "no backend" keeps the machine's own keychain
@@ -198,7 +209,7 @@ for s in $SCRIPTS; do
     fi
   fi
   stop
-  unset VERIFY_FAKE_AI VERIFY_FAKE_R VERIFY_ANORA VERIFY_AUX_PORT VERIFY_SESSION PYTHON_KEYRING_BACKEND
+  unset VERIFY_FAKE_AI VERIFY_FAKE_R VERIFY_ANORA VERIFY_AUX_PORT VERIFY_SESSION PYTHON_KEYRING_BACKEND VERIFY_RESTART
   [ "$s" = verify_conjecture.cjs ] && unset VERIFY_INITIALS
   echo "::endgroup::"
   [ $ok = 1 ] || failed="$failed $s"

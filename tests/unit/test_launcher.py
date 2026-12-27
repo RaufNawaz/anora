@@ -648,7 +648,7 @@ def test_recent_json_takes_writes_from_several_threads(tmp_path):
     assert list(userconf.recent_path().parent.glob("*.tmp")) == []
 
 
-def test_stopping_the_launcher_cancels_its_running_job(tmp_path, monkeypatch):
+def test_stopping_the_launcher_stops_its_running_job(tmp_path, monkeypatch):
     first, go = threading.Event(), threading.Event()
     monkeypatch.setattr(fetch, "_http_request", lambda *a, **k: SlowResponse(first, go))
     monkeypatch.delenv("ANORA_CACHE_DIR", raising=False)
@@ -662,5 +662,5 @@ def test_stopping_the_launcher_cancels_its_running_job(tmp_path, monkeypatch):
         assert first.wait(10)
     go.set()                                        # the launcher has stopped; the download goes on to its next chunk
     st = run(jb.Jobs("probe"), job)
-    assert st["state"] == "cancelled"
-    assert not folder.exists()
+    assert st["state"] == "stopped"                 # PLAN_1_0 RESUME: stopped, not cancelled; a New study, which
+    assert not folder.exists()                      # cannot be split, still undoes what it wrote

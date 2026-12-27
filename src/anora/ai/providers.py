@@ -22,6 +22,9 @@ Each request is a line of the network ledger (anora.ledger): host, method, statu
 "AI: the list of models"; never the prompt, the reply, the path or the key. Requests go through the OS's proxy, a PAC
 file's choice included, and trust the OS's certificate store (anora.netsettings).
 
+A 429 or 408 answer, or no answer at all, is a ProviderError carrying `limit` (anora.resume; PLAN_1_0 RESUME), with
+Retry-After's seconds when the provider sent it: anora.ai.loop waits it out and asks again.
+
 A turn cut off at the token limit or refused carries no calls (their arguments may be cut short), and its tool
 requests are left out of raw so the next request is not refused for a call without a result.
 """
@@ -31,7 +34,7 @@ import json
 
 import httpx
 
-from anora import ledger, netsettings
+from anora import ledger, netsettings, resume
 from anora.ai import settings
 
 ANTHROPIC_VERSION = "2026-10-21"
@@ -40,7 +43,13 @@ TIMEOUT = httpx.Timeout(300.0, connect=10.0)     # a long turn of a large model 
 
 
 class ProviderError(RuntimeError):
-    """The provider could not be reached or answered with an error; the message never holds the key."""
+    """The provider could not be reached or answered with an error; the message never holds the key. limit: a 429 or
+    408 answer, or no answer (the network), as anora.resume reads it, so the turn may be asked again; else None."""
+
+    def __init__(self, message: str, limit: dict | None = None):
+        """The sentence, and the limit it is (anora.resume), if any."""
+        super().__init__(message)
+        self.limit = limit
 
 
 class Provider:
@@ -61,7 +70,9 @@ class Provider:
                 r = client.request(method, url, headers=self.headers(), json=body)
         except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:     # ValueError: a proxy httpx cannot use
             ledger.request(method, url, action, error=type(e).__name__)
-            raise ProviderError(f"could not reach {self.base}: {self._scrub(str(e))}") from None
+            lim = {"why": "network", "wait": resume.NETWORK_WAIT_S, "status": None} \
+                if isinstance(e, httpx.TransportError) else None          # no answer, not a URL or proxy httpx refuses
+            raise ProviderError(f"could not reach {self.base}: {self._scrub(str(e))}", lim) from None
         ledger.request(method, url, action, status=r.status_code, sent=len(r.request.content), received=len(r.content))
         try:
             data = r.json()
@@ -70,7 +81,11 @@ class Provider:
         if r.status_code >= 400:
             err = data.get("error") if isinstance(data, dict) else None
             msg = err.get("message") if isinstance(err, dict) else err if isinstance(err, str) else r.text[:300]
-            raise ProviderError(f"{self.base} answered {r.status_code}: {self._scrub(str(msg))}")
+            wait = resume.retry_after(r.headers.get("Retry-After"))
+            lim = {"why": "rate", "wait": wait, "status": 429} if r.status_code == 429 else {
+                "why": "network", "wait": resume.NETWORK_WAIT_S if wait is None else wait, "status": 408} \
+                if r.status_code == 408 else None
+            raise ProviderError(f"{self.base} answered {r.status_code}: {self._scrub(str(msg))}", lim)
         if not isinstance(data, dict):
             raise ProviderError(f"{self.base} did not answer with JSON")
         return data

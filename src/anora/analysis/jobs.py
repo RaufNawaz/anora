@@ -5,8 +5,14 @@ and running a logged test's generated code in Stata, R or Python on this machine
     jobs = Jobs("runs"); job_id = jobs.submit("run", fn, *args); jobs.status(job_id)
     job_id = jobs.submit("fetch", fn, *args, handle=True)   # fn(handle, *args): handle.progress(...) shown by
     jobs.cancel(job_id)                                      # status(); once cancelled, handle.check() stops it
+    jobs.stop(job_id); jobs.resume(job_id)                   # stopped with its checkpoint kept, and continued
     cache = ContextCache(project_dir); ctx, codebook = cache.get()     # a copy per call
     run_local(project_dir, ctx, entry, "r")                            # also saved in analyses/runs/
+
+A job stopped by a limit (anora.resume.limit_of: a 429, the network) waits and runs again by itself when the limit
+says when it ends, at most resume.AUTO_TRIES times (state "waiting", resume_at: when), else it is "stopped" with
+Resume; one the server stops (stop_all) or the person stops is "stopped" too. A job given a checkpoint
+(anora.resume.Checkpoint) has it removed once it is done, cancelled or failed, and kept while it is stopped.
 
 A composite specification writes into the Context (anora.stats.design.ensure_composite), so every
 caller gets its own copy; the copy shares the column lists, which nothing writes into.
@@ -29,7 +35,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from anora import applog
+from anora import applog, resume
 from anora.analysis.context import load_layers, project_context
 from anora.analysis.flags import care_order, flags
 from anora.analysis.log import _plain, append_event, data_id
@@ -56,6 +62,18 @@ class Cancelled(Exception):
     """A job stopped because the person cancelled it (Jobs.cancel): raised by Handle.check inside the job."""
 
 
+class Stopped(Cancelled):
+    """A job stopped by the server stopping or by Stop (Jobs.stop): it keeps its checkpoint and may be resumed."""
+
+    keeps_partial = True        # a download stopped mid-file keeps its .part (anora.fetch)
+
+
+def _first(e: BaseException) -> str:
+    """An exception's first line, or its type's name."""
+    text = str(e).strip()
+    return text.splitlines()[0] if text else type(e).__name__
+
+
 class Handle:
     """What a job submitted with handle=True is given first: progress() records where it is (status() shows it) and
     check() raises Cancelled once Jobs.cancel was called, so a job stops at its next check: a download between two
@@ -68,13 +86,24 @@ class Handle:
 
     @property
     def cancelled(self) -> bool:
-        """Jobs.cancel was called for this job."""
+        """Jobs.cancel or Jobs.stop was called for this job."""
         with self._jobs._lock:
-            return bool(self._jobs._jobs[self.id]["cancel"])
+            j = self._jobs._jobs[self.id]
+            return bool(j["cancel"] or j["stop"])
+
+    @property
+    def checkpoint(self) -> resume.Checkpoint | None:
+        """The job's checkpoint, when it was given one."""
+        return self._jobs._work[self.id][4]
 
     def check(self) -> None:
-        """Raise Cancelled when the job was cancelled; otherwise nothing."""
-        if self.cancelled:
+        """Raise Stopped when the job was stopped, Cancelled when it was cancelled; otherwise nothing."""
+        with self._jobs._lock:
+            j = self._jobs._jobs[self.id]
+            stop, cancel = j["stop"], j["cancel"]
+        if stop:
+            raise Stopped("stopped")
+        if cancel:
             raise Cancelled("cancelled")
 
     def progress(self, step: str, text: str, done: float | None = None, total: float | None = None) -> None:
@@ -93,6 +122,8 @@ class Jobs:
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"anora-{name}")
         self._lock = threading.Lock()
         self._jobs: dict[str, dict] = {}
+        self._work: dict[str, tuple] = {}          # id -> (kind, fn, args, handle, checkpoint), to run it again
+        self._closed = False
         _QUEUES.add(self)
 
     def _set(self, job_id: str, **kw) -> None:
@@ -100,39 +131,141 @@ class Jobs:
         with self._lock:
             self._jobs[job_id].update(kw)
 
-    def submit(self, kind: str, fn, *args, handle: bool = False) -> str:
+    def submit(self, kind: str, fn, *args, handle: bool = False, checkpoint: resume.Checkpoint | None = None,
+               job_id: str | None = None) -> str:
         """Queue fn(*args) and return the job's id; its return value becomes the job's result. With handle, fn is
-        called as fn(Handle, *args), and may be cancelled (Jobs.cancel)."""
-        job_id = uuid.uuid4().hex[:16]
+        called as fn(Handle, *args), and may be cancelled (Jobs.cancel), stopped (Jobs.stop) and wait out a limit by
+        itself. checkpoint: kept while the job is stopped, removed once it ends otherwise; job_id: the id to use
+        (a checkpoint's, when a job is started again after a restart)."""
+        job_id = job_id or uuid.uuid4().hex[:16]
         with self._lock:
             self._jobs[job_id] = {"id": job_id, "kind": kind, "state": "queued", "result": None, "error": None,
                                   "submitted": time.time(), "started": None, "finished": None, "progress": None,
-                                  "cancel": False}
-
-        def work():
-            """Run the job on the worker thread, recording its state, result or error."""
-            with self._lock:
-                if self._jobs[job_id]["state"] == "cancelled":     # cancelled while it waited its turn
-                    return
-                self._jobs[job_id].update(state="running", started=time.time())
-            try:
-                res = fn(Handle(self, job_id), *args) if handle else fn(*args)
-            except Cancelled:
-                self._set(job_id, state="cancelled", finished=time.time())
-            except Exception as e:  # noqa: BLE001 - whatever stops a job is its answer to the page
-                traceback.print_exc(file=sys.stderr)
-                applog.job_error(kind, e)
-                self._set(job_id, state="failed", error=str(e) or type(e).__name__, finished=time.time())
-            else:
-                self._set(job_id, state="done", result=res, finished=time.time())
-
-        self._pool.submit(work)
+                                  "cancel": False, "stop": False, "resume_at": None, "limit": None, "tries": 0,
+                                  "resumable": False, "restarts": not (checkpoint and checkpoint.read().get("splittable"))}
+            self._work[job_id] = (kind, fn, args, handle, checkpoint)
+        self._pool.submit(self._run, job_id)
         return job_id
 
+    def _run(self, job_id: str) -> None:
+        """Run the job on the worker thread, recording its state, result or error; a limit that says when it ends
+        is waited out and the job run again, at most resume.AUTO_TRIES times."""
+        kind, fn, args, handle, cp = self._work[job_id]
+        with self._lock:
+            if self._jobs[job_id]["state"] in ("cancelled", "stopped"):     # ended while it waited its turn
+                return
+            self._jobs[job_id].update(state="running", started=time.time())
+        if cp is not None:
+            cp.running()
+        while True:
+            try:
+                res = fn(Handle(self, job_id), *args) if handle else fn(*args)
+            except Stopped:
+                self._stopped(job_id, "stopped", "Stopped before it finished.")
+                return
+            except Cancelled:
+                self._ended(job_id, state="cancelled")
+                return
+            except Exception as e:  # noqa: BLE001 - whatever stops a job is its answer to the page
+                lim = resume.limit_of(e)
+                if lim is None:
+                    traceback.print_exc(file=sys.stderr)
+                    applog.job_error(kind, e)
+                    self._ended(job_id, state="failed", error=str(e) or type(e).__name__)
+                    return
+                with self._lock:
+                    tries = self._jobs[job_id]["tries"]
+                if not (handle and resume.waits(lim) and tries < resume.AUTO_TRIES):
+                    self._stopped(job_id, lim["why"], _first(e), lim)
+                    return
+                self._set(job_id, state="waiting", tries=tries + 1, error=_first(e),
+                          resume_at=time.time() + float(lim["wait"]), limit={**lim, "of": resume.AUTO_TRIES})
+                if cp is not None:                  # the server may stop during the wait
+                    cp.stopped(lim["why"], _first(e))
+                if not self._wait(job_id, lim):
+                    return
+                self._set(job_id, state="running", resume_at=None, error=None)
+                if cp is not None:
+                    cp.running()
+            else:
+                self._ended(job_id, state="done", result=res)
+                return
+
+    def _wait(self, job_id: str, lim: dict) -> bool:
+        """Sleep until the job's resume_at; False (the job ended or stopped) when it is cancelled or stopped first."""
+        while True:
+            with self._lock:
+                j = self._jobs[job_id]
+                cancel, stop, at = j["cancel"], j["stop"], j["resume_at"]
+            if cancel:
+                self._ended(job_id, state="cancelled")
+                return False
+            if stop:
+                if j["state"] != "stopped":
+                    self._stopped(job_id, lim["why"], f"Stopped while waiting: {j['error']}", lim)
+                return False
+            if time.time() >= at:
+                return True
+            time.sleep(min(0.1, max(0.0, at - time.time())))
+
+    def _ended(self, job_id: str, **kw) -> None:
+        """The job is done, cancelled or failed: its record, and its checkpoint removed."""
+        self._set(job_id, finished=time.time(), resume_at=None, **kw)
+        cp = self._work[job_id][4]
+        if cp is not None:
+            cp.finish() if kw.get("state") == "done" else cp.discard()
+
+    def _stopped(self, job_id: str, why: str, error: str, lim: dict | None = None) -> None:
+        """The job stopped by a limit, the server or Stop: resumable, its checkpoint kept."""
+        self._set(job_id, state="stopped", finished=time.time(), resume_at=None, error=error, resumable=True,
+                  limit=None if lim is None else {**lim, "of": resume.AUTO_TRIES})
+        cp = self._work[job_id][4]
+        if cp is not None:
+            cp.stopped(why, error)
+
+    def stop(self, job_id: str) -> dict | None:
+        """Stop a job and keep what it finished (its checkpoint): one waiting out a limit stops waiting, one queued
+        never starts, one running stops at its next Handle.check. Its status, or None when this queue has no such
+        job."""
+        with self._lock:
+            j = self._jobs.get(job_id)
+            if j is None:
+                return None
+            j["stop"] = True
+            state, lim, error = j["state"], j["limit"], j["error"]
+        if state == "queued":
+            self._stopped(job_id, "stopped", "Stopped before it started.")
+        elif state == "waiting":                    # at once, so the page's Stop answers "stopped"
+            self._stopped(job_id, lim["why"], f"Stopped while waiting: {error}", lim)
+        return self.status(job_id)
+
+    def stop_all(self) -> None:
+        """Jobs.stop for every job of this queue not yet ended (when the server stops): each keeps its checkpoint."""
+        with self._lock:
+            ids = [i for i, j in self._jobs.items() if j["state"] in ("queued", "running", "waiting")]
+        for i in ids:
+            self.stop(i)
+
+    def resume(self, job_id: str) -> dict | None:
+        """Run a stopped job again under its id, from its checkpoint (a job that cannot be split starts again from
+        its beginning). Its status; None when this queue has no such job; ValueError when it is not stopped."""
+        with self._lock:
+            j = self._jobs.get(job_id)
+            if j is None:
+                return None
+            if j["state"] != "stopped":
+                raise ValueError(f"Job {job_id} is {j['state']}; only a stopped job is resumed.")
+            j.update(state="queued", cancel=False, stop=False, tries=0, error=None, limit=None, finished=None,
+                     resumable=False, submitted=time.time())
+        self._pool.submit(self._run, job_id)
+        return self.status(job_id)
+
     def status(self, job_id: str) -> dict | None:
-        """A copy of the job's record with seconds run and jobs ahead of it, from any queue; None if unknown."""
+        """A copy of the job's record with seconds run, jobs ahead of it and seconds left to wait, from any queue; None
+        if unknown."""
         if job_id not in self._jobs:
-            other = next((q for q in list(_QUEUES) if job_id in q._jobs), None)
+            have = sorted((q for q in list(_QUEUES) if job_id in q._jobs), key=lambda q: q._closed)
+            other = have[0] if have else None
             return None if other is None else other.status(job_id)
         with self._lock:
             j = self._jobs.get(job_id)
@@ -144,18 +277,22 @@ class Jobs:
         j["seconds"] = None if j["started"] is None else round(end - j["started"], 1)
         # A queued job also waits for the one running now.
         j["ahead"] = ahead + (1 if j["state"] == "queued" and self._running() else 0)
+        # Seconds until a job waiting out a limit runs again: the page's countdown.
+        j["wait"] = None if j["resume_at"] is None else max(0.0, round(j["resume_at"] - time.time(), 1))
         return j
 
     def cancel(self, job_id: str) -> dict | None:
-        """Ask a job to stop: one still queued never starts; one running stops at its next Handle.check (a job
-        without a handle runs to its end). Its status, or None when this queue has no such job."""
+        """Ask a job to stop and undo: one still queued (or stopped) never starts again; one running stops at its
+        next Handle.check, one waiting out a limit at once (a job without a handle runs to its end). Its checkpoint
+        is removed. Its status, or None when this queue has no such job."""
         with self._lock:
             j = self._jobs.get(job_id)
             if j is None:
                 return None
             j["cancel"] = True
-            if j["state"] == "queued":
-                j.update(state="cancelled", finished=time.time())
+            ended = j["state"] in ("queued", "stopped")
+        if ended:                                   # one stopped is not running: cancelling it discards it
+            self._ended(job_id, state="cancelled")
         return self.status(job_id)
 
     def cancel_all(self) -> None:
@@ -166,12 +303,19 @@ class Jobs:
             self.cancel(i)
 
     def _running(self) -> bool:
-        """A job of this queue is running now."""
+        """A job of this queue is running now (or holds the worker waiting out a limit)."""
         with self._lock:
-            return any(x["state"] == "running" for x in self._jobs.values())
+            return any(x["state"] in ("running", "waiting") for x in self._jobs.values())
+
+    def live(self) -> set[str]:
+        """The ids of this queue's jobs not yet ended or stopped (their checkpoints are not unfinished ones)."""
+        with self._lock:
+            return {i for i, j in self._jobs.items() if j["state"] in ("queued", "running", "waiting")}
 
     def shutdown(self) -> None:
-        """Stop the worker without waiting; jobs not yet started are dropped."""
+        """Stop the worker without waiting; jobs not yet started are dropped. status() in another queue finds this
+        one's jobs only when no open queue has the id (a job resumed under its id in the next server is that one's)."""
+        self._closed = True
         self._pool.shutdown(wait=False, cancel_futures=True)
 
 

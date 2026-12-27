@@ -68,8 +68,59 @@ the seven checks): a step already running (building India's frame) finishes firs
 or failed leaves no folder, or the empty folder it was given, and checks the folder is still empty when it starts, so
 it never undoes another job's study; a frame build cancelled or failed removes the frame folder it made, so a frame
 whose checks never ran is not read as built. A frame build is refused for a project a newer Anora saved (PLAN_1_0
-A15), as `anora frame build` refuses it. Stopping the launcher cancels its jobs. An error is one sentence (a
-`FetchError`'s first line).
+A15), as `anora frame build` refuses it. Stopping the launcher stops its jobs (below): one with a checkpoint keeps
+it, the others undo what they wrote, as a cancel does. An error is one sentence (a `FetchError`'s first line).
+
+## Checkpoints and Resume (PLAN_1_0 RESUME; Rauf, 27 December 2026)
+
+What can stop each long job is mapped in docs/findings/resume_2026-12.md. The code is `src/anora/resume.py` (the
+checkpoint and the Calls' numbers), `anora.analysis.jobs.Jobs` (waiting, Stop, Resume), `anora.fetch.download`
+(partial files) and `src/anora/server/resume_routes.py` (a project's tests and runs). The Calls:
+
+- **A limit** stops a job without anything being wrong with it: an HTTP 429 or 408 (from a download host or the AI's
+  provider), the network dropping (no answer after the download's two immediate retries, `fetch.MAX_RETRIES`, or a
+  file broken off mid-way), or the server stopping under it. Everything else is a failure and is never resumed: a
+  refusal (any other 4xx), a 5xx, a hash that does not match the pinned SHA-256 or the file's `.sha256`, a failed
+  check.
+- **Auto resume** only where the limit says when it ends: a 429 or 408 with `Retry-After` (seconds or an HTTP date)
+  waits that long; a 408 without it and a dropped network wait `resume.NETWORK_WAIT_S` = 30 s; a 429 without
+  `Retry-After` and a wait over `resume.MAX_WAIT_S` = 600 s are not waited out. At most `resume.AUTO_TRIES` = 3
+  automatic resumes a job (counted again from each Resume); then, or when the limit does not say, the job is stopped
+  with Resume. While it waits, the job's state is `waiting` with `wait` (seconds left) and `limit` (`why`, `status`,
+  `of`: the tries), shown as "trying again in N s (try 1 of 3)" with Stop. Jobs that wait out limits: the start
+  screen's step 1 (`new-study-parts`), frame build, and New study's build (a whole-form POST that fetches), and a turn
+  of the AI (`anora.ai.loop`; its countdown and Stop in the AI panel, Resume asking the same turn again from the
+  conversation in memory, which is never written to the project). A test, a run in Stata, R or Python, the sample and
+  Verify a package meet no rate limit or network and do not wait.
+- **Checkpoints**: one folder per job, `checkpoint.json` in it (`{v, id, kind, args, steps, splittable, state, why,
+  error, created, updated}`). The start screen's jobs keep theirs in the settings folder's `jobs/<job id>/`
+  (`anora.ai.settings.folder()`), since they may have no project yet; a project's tests and runs in the project's
+  `build/jobs/<job id>/` (gitignored with `build/`). A job's folder is removed once it is done, cancelled or failed;
+  one stopped by a limit, by Stop or by the server stopping (or killed) stays until it is resumed to its end or
+  discarded. Anora never removes one by itself, however old.
+- **Splittable jobs** skip their finished steps when resumed. Step 1's read: each file fetched is a step, kept with
+  its `.sha256` in the checkpoint's `files/` and reused; a file broken off is kept as `<file>.part`, with
+  `<file>.part.json` naming the server's version of it (a strong ETag, else Last-Modified), and continued with `Range`
+  and `If-Range` where the server answers 206 (a 200, the file changed, starts again from byte 0; a server naming no
+  version keeps no part); the whole file is hashed at the end against the pinned SHA-256 when there is one, and a
+  wrong hash keeps nothing. Reading the parts and counting the hexagons is quick and done again. A frame build: its
+  downloads, as step 1's (into the project's `build/sources/`), then the frame built again from its start, never
+  half written. A resumed job's output is byte for byte an uninterrupted one's (`tests/unit/test_resume_launcher.py`
+  stops each at each of its steps).
+- **Jobs that cannot be split** start again from their beginning when resumed, and say so (the job's `restarts`): a
+  test and a run of a test's code (one estimate; one Stata or R process), and New study's build. A resumed test is
+  logged once, exactly as an uninterrupted one (one line, the same hash rules): its checkpoint counts the log's
+  entries when it is queued, and a test of the same specification logged past them (the server stopped after the line
+  was written) is its result, never logged twice; a resumed run counts its test's `rerun` events the same way. A
+  resumed job writes no half result of its own: the test's line is written in one append after its estimate is whole
+  (`anora.analysis.log`); only a process killed inside that one write leaves a torn last line, which was never
+  chained and which `anora log repair` moves aside, as before.
+- **After a restart**: the start screen lists its jobs left (`GET /api/start/unfinished`) under Unfinished, each with
+  Resume (`POST /api/start/jobs/{id}/resume`: queued again under its id from its checkpoint) and Discard (`POST
+  /api/start/jobs/{id}/discard`: its checkpoint's folder removed, nothing else); the project's Test section lists its
+  tests and runs left (`GET /api/unfinished`, `POST /api/jobs/{id}/resume`, `/discard`). A job of the running server
+  stopped by a limit or Stop shows Resume and Discard on its own line (`POST /api/start/jobs/{id}/stop` and
+  `/resume`). Every one of these writes goes through the write guard and the launch cookie.
 
 ## Opening a project: mounted under `/p/<id>/`
 
@@ -180,6 +231,12 @@ swaps it for a cookie only that browser holds, and a page loaded without the coo
   apart by port.
 
 ## Left
+
+- Checkpoints and Resume: New study's build (step 4) is not listed after a restart (step 1's boundaries are held in
+  memory, not on disk); the specification curve, "every unit left out", grading a course's folder and writing a
+  package are not split or made jobs; the laptop sleeping was not tried (a socket dropped on waking is a dropped
+  network); a read held in memory when the server is killed leaves its `files/` folder (no checkpoint.json) in the
+  settings folder's `jobs/`, as a temporary folder was left before (docs/findings/resume_2026-12.md).
 
 - An address under `/p/<id>/` after the launcher restarted
   says the project is not open, where it could offer to open the recent project whose id it is (a GET that mounts a

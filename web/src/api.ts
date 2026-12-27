@@ -476,7 +476,7 @@ export async function pollJob(id: string, onTick: (j: Job) => void, stop: () => 
     const j = await api.job(id);
     if (stop()) return null;
     onTick(j);
-    if (j.state === "done" || j.state === "failed") return j;
+    if (j.state !== "queued" && j.state !== "running" && j.state !== "waiting") return j;
     await new Promise((r) => setTimeout(r, 600));
   }
 }
@@ -1017,8 +1017,10 @@ export interface Analyses {
   chain?: { ok: boolean | null; report: string[]; last: string | null } | null;
 }
 export interface Job {
-  id: string; kind: string; state: "queued" | "running" | "done" | "failed";
+  id: string; kind: string; state: "queued" | "running" | "done" | "failed" | "waiting" | "stopped" | "cancelled";
   result: unknown; error: string | null; seconds: number | null; ahead: number;
+  /** Checkpoints and Resume (resumeApi.ts): a test or a run starts again from its beginning when resumed. */
+  restarts?: boolean;
 }
 export interface Tools {
   stata: { found: boolean; path: string | null; looked: string[] };

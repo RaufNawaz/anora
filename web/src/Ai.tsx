@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { aiApi, type AiCall, type AiPending, type AiScope, type AiState } from "./aiApi";
 import { capitalise } from "./format";
+import { waitingText } from "./resumeApi";
 import { Failure, Sheet, SheetHead, Skeleton } from "./Panels";
 import "./ai.css";
 
@@ -155,6 +156,18 @@ function Conversation(props: { s: AiState; working: boolean; act: Act }) {
         ))}
       </ol>
       {s.pending && <Ask p={s.pending} working={props.working || s.busy} act={props.act} />}
+      {s.waiting && (
+        <div className="ai-limit" role="status" aria-live="polite">
+          <p>{waitingText({ why: s.waiting.why, wait: s.waiting.wait, status: null, of: s.waiting.of }, s.waiting.wait, s.waiting.try)}</p>
+          <button type="button" className="btn btn-small" disabled={props.working} onClick={() => void props.act(aiApi.stop, "Stopped waiting. Resume asks the AI again.")}>Stop</button>
+        </div>
+      )}
+      {s.resumable && (
+        <div className="ai-limit">
+          <p>The AI's last answer was stopped by a limit. Resume asks it again, from the conversation as it is.</p>
+          <button type="button" className="btn btn-small" disabled={props.working} onClick={() => void props.act(aiApi.resume, "Asked again. The AI is answering.")}>Resume</button>
+        </div>
+      )}
       <form className="ai-send" onSubmit={submit}>
         <label className="visually-hidden" htmlFor="ai-text">Message to the AI</label>
         <textarea id="ai-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} disabled={blocked}

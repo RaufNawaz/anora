@@ -288,3 +288,10 @@
 @media (pointer: coarse) {
   .cj-form select, .cj-actions select, .cj-form textarea, .cj-form input[type="number"], .cj-form input[type="text"] { font-size: 16px; }
 }
+
+/* Checkpoints and Resume (Unfinished.tsx): the tests and runs a stopped server left, with Resume and Discard. */
+.cj-unfinished { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; margin: 0 0 16px; }
+.cj-unfinished h3 { font-size: 1em; margin: 0 0 4px; }
+.cj-unfinished-list { list-style: none; margin: 0; padding: 0; }
+.cj-unfinished-list li { padding: 4px 0; }
+.cj-unfinished-list p { margin: 0 0 4px; }

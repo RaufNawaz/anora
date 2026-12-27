@@ -31,6 +31,30 @@ graphics acceleration when available") and restart it; its `chrome://gpu` (or `e
 and why. To have the hexagons anyway, slow as they are, choose "Turn hexagons on" in that line, or Settings, Basemap,
 Hexagons: Always on.
 
+## A job stopped: too many requests, the network, or Anora stopped
+
+A download host (or the AI's provider) may answer "too many requests" (HTTP 429), the network may drop, or Anora may
+stop while a job runs: Ctrl+C, the window closed, the computer switched off. None of these means anything is wrong
+with the job, and Anora keeps what it had finished.
+
+- When the host says how long to wait (its `Retry-After`), or the network dropped, the job's line counts down
+  ("trying again in 12 s (try 1 of 3)") and tries again by itself, at most three times; Stop ends the wait. A network
+  that dropped is tried again after 30 seconds. A host that does not say how long, or asks for more than ten minutes,
+  is not waited for.
+- Then, or after Stop, the line shows **Resume** and **Discard**. Resume goes on from what was finished: files already
+  fetched are not fetched again, and a file broken off goes on from where it stopped when the host allows it, checked
+  against its SHA-256 at the end. Discard forgets the job.
+- After Anora starts again, a job left unfinished is listed with Resume and Discard: under Unfinished on the start
+  screen (reading a study's boundaries, building a frame), and at the head of Test in a project (a test, or a run in
+  Stata, R or Python). A test or a run cannot be split: Resume runs it again from its beginning, on the data as it is
+  then, and it is logged once, never twice.
+- A refusal (any other error from the host), a file whose hash is not the one recorded, or a failed check is not
+  resumed: the job fails and says why.
+
+What Anora keeps for Resume sits in `jobs/` in its settings folder (the start screen's jobs) and in the project's
+`build/jobs/` (its tests and runs), one folder a job. Anora never removes one by itself; Discard removes that folder
+and nothing else. Deleting such a folder by hand is the same as Discard.
+
 ## Stata or R is not found
 
 The result says where Anora looked. Set `ANORA_STATA` or `ANORA_RSCRIPT` to the program's full path, then start Anora

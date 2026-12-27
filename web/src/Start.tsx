@@ -12,6 +12,7 @@
 // launcher's /api/start routes stay at its root, where this page is, so apiUrl leaves them there.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiUrl, WRITE_TOKEN } from "./api";
+import { waitingText, when, whyStopped, type Limit, type Unfinished } from "./resumeApi";
 import { Mark } from "./Mark";
 import { useTheme } from "./theme";
 import "./start.css";
@@ -47,11 +48,18 @@ interface Provider { name: string; label: string; note: string }
 interface Shelf { version: string; recent: Card[]; providers: Provider[]; home: string }
 interface Job {
   id: string;
-  state: "queued" | "running" | "done" | "failed" | "cancelled";
+  /** waiting: a limit waited out before it runs again by itself; stopped: by a limit or Stop, with Resume; discarded:
+   * the page's own word for a stopped job whose checkpoint Discard removed (PLAN_1_0 RESUME). */
+  state: "queued" | "running" | "waiting" | "stopped" | "done" | "failed" | "cancelled" | "discarded";
   progress: { step: string; text: string; done: number | null; total: number | null } | null;
   result: ({ path: string; checks?: "pass" | "fail"; name?: string } & Partial<Read>) | null;
   error: string | null;
   ahead?: number;
+  wait?: number | null;
+  limit?: Limit | null;
+  tries?: number;
+  resumable?: boolean;
+  restarts?: boolean;
 }
 interface Level { path: string; id_column: string; name_column: string; parent_column: string; name: string; columns: string[] | null; problem: string | null }
 /** POST /api/start/hexagons, and the hexagons step 1 found over every part (study_steps.hexagons). */
@@ -99,10 +107,12 @@ const size = (b: number) => (b < 1e6 ? `${n0(b / 1e3)} KB` : `${(b / 1e6).toFixe
 const sq = (km2: number) => (km2 < 10 ? `${km2.toFixed(1)} km²` : `${n0(km2)} km²`);
 const blankLevel = (): Level => ({ path: "", id_column: "", name_column: "", parent_column: "", name: "", columns: null, problem: null });
 
-/** A running job: what it is doing, a bar when its size is known, and Cancel; onEnd gets the job when it stops. */
+/** A running job: what it is doing, a bar when its size is known, and Cancel; onEnd gets the job when it stops. A
+ * limit it waits out shows the countdown and Stop; stopped by a limit or Stop, it shows Resume and Discard. */
 function JobLine({ id, onEnd }: { id: string; onEnd: (j: Job) => void }) {
   const [job, setJob] = useState<Job | null>(null);
   const [asked, setAsked] = useState(false);
+  const [round, setRound] = useState(0);       // a new round of polling after Resume
   const end = useRef(onEnd);
   end.current = onEnd;
   const box = useRef<HTMLDivElement>(null);
@@ -115,15 +125,37 @@ function JobLine({ id, onEnd }: { id: string; onEnd: (j: Job) => void }) {
         const j = await call<Job>(apiUrl(`/api/start/jobs/${id}`));
         if (!live) return;
         setJob(j);
-        if (j.state === "queued" || j.state === "running") timer = window.setTimeout(poll, 250);
-        else end.current(j);
+        if (j.state === "queued" || j.state === "running" || j.state === "waiting") timer = window.setTimeout(poll, 250);
+        else if (!(j.state === "stopped" && j.resumable)) end.current(j);
       } catch (e) {
         if (live) end.current({ id, state: "failed", progress: null, result: null, error: (e as Error).message });
       }
     };
     void poll();
     return () => { live = false; window.clearTimeout(timer); };
-  }, [id]);
+  }, [id, round]);
+  const act = async (what: "stop" | "resume" | "discard") => {
+    try {
+      await call(apiUrl(`/api/start/jobs/${id}/${what}`), {});
+      if (what === "resume") { setAsked(false); setRound((r) => r + 1); }
+      if (what === "discard" && job) end.current({ ...job, state: "discarded" });
+    } catch (e) { end.current({ id, state: "failed", progress: null, result: null, error: (e as Error).message }); }
+  };
+  if (job?.state === "waiting" || job?.state === "stopped") {
+    const waiting = job.state === "waiting";
+    return (
+      <div className="start-job start-job-limited" aria-live="polite" ref={box} data-state={job.state}>
+        <p className="start-job-text">{waiting ? waitingText(job.limit, job.wait, job.tries)
+          : `Stopped: ${job.error ?? "before it finished"}. ${job.restarts ? "Resume starts it again from its beginning." : "Resume continues from what it had finished."}`}</p>
+        {waiting
+          ? <button type="button" className="btn btn-small" onClick={() => void act("stop")}>Stop</button>
+          : <>
+              <button type="button" className="btn btn-small btn-primary" onClick={() => void act("resume")}>Resume</button>
+              <button type="button" className="btn btn-small" onClick={() => void act("discard")}>Discard</button>
+            </>}
+      </div>
+    );
+  }
   const p = job?.progress;
   const sized = p && p.done != null && p.total ? p : null;
   const text = job?.state === "queued" ? `Waiting for ${job.ahead ?? 1} job${job.ahead === 1 ? "" : "s"} ahead of it`
@@ -180,6 +212,8 @@ export default function Start() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [job, setJob] = useState<{ id: string; kind: Kind } | null>(null);
+  // Jobs a limit or the start screen stopping left, with their checkpoints (PLAN_1_0 RESUME): Resume or Discard.
+  const [unfinished, setUnfinished] = useState<Unfinished[]>([]);
   const [unbuilt, setUnbuilt] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [folder, setFolder] = useState("");
@@ -224,6 +258,7 @@ export default function Start() {
 
   const load = useCallback(() => {
     call<Shelf>(apiUrl("/api/start")).then(setShelf, (e: Error) => setError(e.message));
+    call<{ jobs: Unfinished[] }>(apiUrl("/api/start/unfinished")).then((r) => setUnfinished(r.jobs), () => undefined);
   }, []);
   useEffect(load, [load]);
 
@@ -251,6 +286,10 @@ export default function Start() {
   const ended = (j: Job) => {
     const kind = job?.kind;
     setJob(null);
+    if (j.state === "discarded") {
+      setNote("Discarded: what it had fetched was removed."); load();
+      return;
+    }
     if (kind === "parts") {
       if (j.state === "done" && j.result?.study) {
         const r = j.result as unknown as Read;
@@ -288,6 +327,20 @@ export default function Start() {
     } catch (e) { setLevel(i, { columns: null, problem: (e as Error).message }); }
   };
   const choose = (p: Panel) => { setPanel((cur) => (cur === p ? null : p)); setError(null); setNote(null); };
+  /** Resume a job a restart left: step 1's read opens New study with its country and source; a frame build its line. */
+  const resumeLeft = async (u: Unfinished) => {
+    const spec = u.args.spec as { country?: string; provider?: string } | undefined;
+    if (u.kind === "new-study-parts") {
+      setPanel("new"); setRead(null); setCountry(spec?.country ?? ""); setProvider(spec?.provider ?? "local");
+    }
+    await start(u.kind === "frame-build" ? "build" : "parts", apiUrl(`/api/start/jobs/${u.id}/resume`), {});
+    load();
+  };
+  const discardLeft = async (u: Unfinished) => {
+    try { await call(apiUrl(`/api/start/jobs/${u.id}/discard`), {}); setNote("Discarded: what it had fetched was removed."); }
+    catch (e) { setError((e as Error).message); }
+    load();
+  };
   const busy = job !== null || asking;       // from the click on, so a double click asks for one job
   const home = shelf?.home ?? "";
   const sep = home.includes("\\") ? "\\" : "/";
@@ -312,6 +365,26 @@ export default function Start() {
           <ul className="start-cards">
             {shelf?.recent.map((c) => <CardView key={c.path} c={c} onOpen={(p) => void open(p)} onForget={(p) => void forget(p)} />)}
           </ul>
+          {unfinished.some((u) => u.id !== job?.id) && (
+            <section className="start-unfinished" aria-labelledby="start-unfinished">
+              <h2 id="start-unfinished" className="start-h2">Unfinished</h2>
+              <ul>
+                {unfinished.filter((u) => u.id !== job?.id).map((u) => {
+                  const spec = u.args.spec as { country?: string; provider?: string } | undefined;
+                  return (
+                    <li key={u.id} data-job={u.id} data-kind={u.kind}>
+                      <p><b>{u.kind === "frame-build" ? `Building the frame of ${String(u.args.path ?? "")}` : `Reading the boundaries of ${spec?.country ?? ""} (${shelf?.providers.find((p) => p.name === spec?.provider)?.label ?? spec?.provider ?? ""})`}</b>{" "}
+                        <span className="muted">stopped: {whyStopped(u.why)}{u.updated ? ` · ${when(u.updated)}` : ""}.{" "}
+                          {u.steps.includes("fetch") ? "Its files are fetched." : "The files fetched, and any part of one, are kept."}
+                          {u.kind === "frame-build" ? " The frame is built again from its start." : ""}</span></p>
+                      <button type="button" className="btn btn-small btn-primary" disabled={busy} onClick={() => void resumeLeft(u)}>Resume</button>
+                      <button type="button" className="btn btn-small" disabled={busy} onClick={() => void discardLeft(u)}>Discard</button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
         </section>
       </div>
 

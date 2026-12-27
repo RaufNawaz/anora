@@ -23,6 +23,7 @@ import type { ResidualMap } from "./ResultExtras";
 import type { KindsMap } from "./Crosswalk";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";
+import UnfinishedJobs from "./Unfinished";
 import { CourseTasks, CourseView, HandIn } from "./Course";
 import "./conjecture.css";
 
@@ -210,11 +211,12 @@ export function ConjectureSheet(props: {
       {v === "test" && !noData && (varsError
         ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
         : !vars ? <><p className="visually-hidden">Reading the project's variables.</p><Skeleton rows={5} /></>
-          : <ConjectureForm vars={vars} announce={props.announce}
+          : <><UnfinishedJobs announce={props.announce} onRan={(id) => { setFresh(id); void loadLog().then(() => open(id)); }} />
+            <ConjectureForm vars={vars} announce={props.announce}
             onRan={(id) => {
               setFresh(id);
               void loadLog().then(() => open(id));
-            }} />)}
+            }} /></>)}
       {v === "result" && entry && vars && log && (
         <ResultCard entry={entry} vars={vars} m={log.m} others={log.entries} tools={tools} fresh={fresh === entry.id}
           announce={props.announce} onChanged={() => void loadLog()} onOpen={(id) => { setFresh(null); open(id); }}
