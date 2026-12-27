@@ -18,7 +18,9 @@ one, through `anora.server.port.bind_port`), with no project. The page is the bu
 - Open a folder: a typed path (a page has no native folder dialog); a folder with no `anora.toml` is refused in one
   sentence; a project with no frame offers "Build the frame", a job.
 - Open the sample: `anora demo` (`anora.sample.build`, offline) into a new or empty folder the person names, as a job.
-- New study, four steps on one page as the vision draws them, each done step one line with Change:
+- New study, four steps on one page as the vision draws them, each done step one line with Change (step 1 once the
+  boundaries are read; steps 2 and 3 on their Done, step 2 as "3 of 4 ticked · label: ...", step 3 as the resolution,
+  its hexagons and its mean cell):
   1. Where: country (ISO code), source (the providers of `anora.frame.providers`: OCHA COD-AB, GADM, or the person's
      own files with a file, id, name and parent column and level name per level, the columns read from the file).
      "Read the boundaries" is a job (`POST /api/start/parts`, `src/anora/server/study_steps.py`): fetched into a
@@ -32,7 +34,9 @@ one, through `anora.server.port.bind_port`), with no project. The page is the bu
      centre lies in their union) up to 250,000 expected, above that the expected count marked "about"; the mean cell;
      and the map's data, an estimate stated as one (what `GET /api/grid` sends per hexagon: its id, its unit at each
      level, a flag); the draw time is not measured. Counted again (`POST /api/start/hexagons`) when a part is
-     ticked or unticked. "None chosen" leaves the resolution to the default for the parts, as a blank did.
+     ticked or unticked. "None chosen" leaves the resolution to the default for the parts, as a blank did; a resolution
+     chosen that the parts now ticked no longer offer goes back to "None chosen", and Build waits while the one chosen
+     is not shown.
   4. Build: a new or empty folder; then a job: the files read copied into the folder's build/sources/
      (`anora.project.copy_sources`), the project written with the parts ticked and the label (`anora.project.create`'s
      `level0`, `study_area_label`), the frame built and checked (`anora.cli.build_project`).
@@ -41,9 +45,14 @@ one, through `anora.server.port.bind_port`), with no project. The page is the bu
   `src/anora/server/package_check.py`) by Anora's own copy of the stdlib `verify_package.py` every package carries
   (`anora.export.verify_package`: the manifest, the log's hash chain, each logged test's Python script rerun where
   pandas is; the rule `anora verify` applies too), never the package's own, so a changed script in it fails its
-  manifest like any file. Each check's PASS, FAIL or SKIP and its reason, as the script prints them, then the lines
-  it prints after them. Nothing is opened or written: no project is mounted, the recent list is not touched, the
-  script runs in a temporary folder of its own and a .zip is unpacked in another; Cancel stops it.
+  manifest like any file. The chain row is Anora's own check of `results/log.jsonl` (`anora.analysis.verify_log`),
+  never the package's `results/verify_log.py`, which the script runs when the package's own manifest lists it as
+  unchanged: anyone can write that manifest again. With no anchor, an intact chain shows only that the log's lines
+  agree with one another, as the row says. Each check's PASS, FAIL or SKIP and its reason, as the script prints them
+  (the chain's as Anora's checker words it), then the lines it prints after them, the verdict line counting the
+  chain row shown. Nothing is opened or written: no project is mounted, the recent list is not touched; a .zip is
+  unpacked, and the script's own temporary folders made, in one temporary folder of the job's, removed afterwards,
+  a cancel included; Cancel kills the script and the reruns it started.
 
 ## Jobs, progress and Cancel
 

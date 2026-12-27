@@ -17,7 +17,8 @@
 // at that view; New study on local files in its steps (docs/VISION_1_0.md): step 1 read, collapsing to a line; step 2
 // listing the file's level-0 parts (the provinces), every one ticked; step 3 showing each resolution's hexagons before
 // choosing, as the job counted them and as h3-js counts them here, with the map data marked as an estimate and how;
-// a part unticked, the hexagons counted again over the three left; New study refused in one sentence for a folder that
+// a part unticked, the hexagons counted again over the three left; steps 2 and 3 each collapsing to a line with
+// Change; a resolution offered for three parts only dropped when the fourth is ticked again; New study refused in one sentence for a folder that
 // is not empty; at H3 7 showing its progress and cancelled, leaving no folder; built from the three parts at H3 5 with
 // a label, its study area those parts and its frame the hexagons step 3 showed, and opened at an address of its own,
 // after which the sample's address serves none of its data (the page says it is not open and links to the start screen);
@@ -95,7 +96,8 @@ async function watch(page, stop, ms = 180000) {
  * `country`: the provinces under a country level built from them (one level-0 part); else the provinces as level 0. */
 async function readStudy(page, { country = true } = {}) {
   const b = path.join(work, "sample", "made_up", "boundaries");
-  if (await page.locator(".start-done").count()) await page.locator(".start-done").getByRole("button", { name: "Change" }).click();
+  const where = page.locator('.start-done[data-step="1"]');
+  if (await where.count()) await where.getByRole("button", { name: "Change" }).click();
   await page.locator("#start-country").fill("XXX");
   await page.locator("input[name=provider][value=local]").check();
   await page.locator("#start-cname").fill("Checkland");
@@ -313,7 +315,7 @@ function h3Cells(res, ids) {
     const parts = await page.locator(".start-parts input[name=part]").evaluateAll((bs) => bs.map((b) => ({ id: b.value, on: b.checked, text: b.closest("label").textContent })));
     ok(parts.length === provinces.length && parts.every((p, i) => p.on && p.id === provinces[i].id && p.text.includes(provinces[i].name)),
       `step 2 lists the ${parts.length} level-0 parts of the file, every one ticked (${parts.map((p) => p.text.replace(/\s+/g, " ").trim()).join("; ")})`);
-    ok(await page.locator(".start-done").textContent().then((t) => /1 Where\s*Checkland \(XXX\) · local files · 4 level-0 parts read/.test(t)), "step 1 collapses to a line with Change");
+    ok(await page.locator('.start-done[data-step="1"]').textContent().then((t) => /1 Where\s*Checkland \(XXX\) · local files · 4 level-0 parts read/.test(t)), "step 1 collapses to a line with Change");
     // Step 3: each resolution's hexagons over every part, as the job counted them and as h3 counts them.
     const read = jobs.filter((j) => j?.result?.study).at(-1)?.result;
     const all = await shownCells(page);
@@ -335,6 +337,33 @@ function h3Cells(res, ids) {
       && three.rows.every((r) => r.cells < read.hexagons.rows.find((x) => x.res === r.res).cells),
     `unticking ${dropped} counts again over the three left, fewer at each resolution (${Object.entries(after3).map(([r, n]) => `${r}: ${n}`).join(", ")})`);
     page.off("response", onJob);
+    // Step 2 done: one line with Change, which opens it again.
+    await page.locator(".start-parts").getByRole("button", { name: "Done" }).click();
+    const line2 = (await page.locator('.start-done[data-step="2"] p').textContent()).replace(/\s+/g, " ");
+    ok(line2 === "2 Parts 3 of 4 ticked · label: Checkland", `step 2 collapses to a line with Change: "${line2}"`);
+    await page.locator('.start-done[data-step="2"]').getByRole("button", { name: "Change" }).click();
+    await page.locator(".start-parts").waitFor({ timeout: 10000 });
+    // Step 3 done at resolution 5: one line with the hexagons shown for it, and Change.
+    await page.locator('.start-hexagons input[name=h3][value="5"]').check();
+    await page.locator(".start-hexagons").getByRole("button", { name: "Done" }).click();
+    const line3 = (await page.locator('.start-done[data-step="3"] p').textContent()).replace(/\s+/g, " ");
+    ok(new RegExp(`^3 Hexagons resolution 5 · ${after3[5]} hexagons · [\\d,.]+ km² a cell$`).test(line3), `step 3 collapses to a line with Change: "${line3}"`);
+    await page.locator('.start-done[data-step="3"]').getByRole("button", { name: "Change" }).click();
+    await page.locator(".start-hex").waitFor({ timeout: 10000 });
+    // A finer resolution offered for the three parts only: ticking the fourth again drops the choice, not kept unseen.
+    const finer = Object.keys(after3).map(Number).filter((r) => !(r in all));
+    if (finer.length) {
+      const f = Math.max(...finer);
+      await page.locator(`.start-hexagons input[name=h3][value="${f}"]`).check();
+      await page.locator(`.start-parts input[name=part][value="${dropped}"]`).check();
+      await page.locator('.start-hexagons input[name=h3][value=""]:checked').waitFor({ timeout: 60000 });
+      ok(await page.locator(`.start-hexagons input[name=h3][value="${f}"]`).count() === 0,
+        `resolution ${f}, offered for three parts only, is no longer chosen once the fourth is ticked again ("None chosen" is)`);
+      const back = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/api/start/hexagons"), { timeout: 60000 });
+      await page.locator(`.start-parts input[name=part][value="${dropped}"]`).uncheck();
+      await back;
+      await page.locator(".start-hex").waitFor({ timeout: 60000 });
+    } else out.push("note no resolution here is offered for three parts and not for four: the drop of a choice was not exercised");
 
     // New study: refused in one sentence for a folder that is not empty.
     await chooseAndPlace(page, { h3: "", to: path.join(work, "sample") });

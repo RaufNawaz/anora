@@ -5,10 +5,12 @@ the package, the project or the recent list."""
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 from pathlib import Path
@@ -17,6 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from anora import sample
+from anora.analysis.jobs import Cancelled
 from anora.export import verify_package as vp
 from anora.server import launcher, package_check
 
@@ -134,6 +137,31 @@ def test_anoras_own_script_is_run_not_the_packages(client, pkg):
     assert res["rows"][0]["result"] == "FAIL" and "verify_package.py: changed" in res["rows"][0]["detail"]
 
 
+def test_the_packages_own_chain_checker_cannot_vouch_for_its_log(client, pkg):
+    """A broken chain, the package's results/verify_log.py made to say it is intact and the manifest written again to
+    match: the chain row is Anora's own check of the log, not the package's checker."""
+    log = pkg / "results" / "log.jsonl"
+    lines = log.read_text(encoding="utf-8").splitlines()
+    last = json.loads(lines[-1])
+    last["hash"] = "0" * 64
+    lines[-1] = json.dumps(last)
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (pkg / "results" / "verify_log.py").write_text("print('chain intact (forged)')\n", encoding="utf-8")
+    (pkg / "MANIFEST.sha256").write_text("".join(f"{h}  {f}\n" for f, h in tree(pkg).items() if f != "MANIFEST.sha256"),
+                                         encoding="utf-8")
+    res = verify(client, pkg)["result"]
+    rows = {r["check"]: r for r in res["rows"]}
+    assert rows["manifest"]["result"] == "PASS"
+    assert rows["chain"]["result"] == "FAIL" and rows["chain"]["detail"].startswith(f"broken at line {len(lines)}: ")
+    assert "forged" not in rows["chain"]["detail"]
+    assert res["code"] == 1 and res["summary"][0] == "Something failed: chain."
+
+
+def test_without_an_anchor_the_chain_says_what_it_does_not_prove(client, pkg):
+    chain = verify(client, pkg)["result"]["rows"][1]
+    assert chain["result"] == "PASS" and "proves nothing until its last hash is recorded outside" in chain["detail"]
+
+
 def test_refusals(client, tmp_path):
     def refused(body):
         r = client.post("/api/start/verify", json=body, headers=W)
@@ -156,9 +184,40 @@ def test_cancel_stops_the_script(client, tmp_path, monkeypatch):
     slow.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
     monkeypatch.setattr(package_check, "SCRIPT", slow)
     (tmp_path / "p").mkdir()
+    (tmp_path / "p" / "README.md").write_text("a package", encoding="utf-8")
     job = client.post("/api/start/verify", json={"path": str(tmp_path / "p")}, headers=W).json()["job"]
     t = time.time()
     while client.get(f"/api/start/jobs/{job}").json()["state"] != "running":
         time.sleep(0.05)
     client.post(f"/api/start/jobs/{job}/cancel", headers=W)
     assert wait(client, job, timeout=20)["state"] == "cancelled" and time.time() - t < 20
+
+
+def test_a_cancel_leaves_nothing_in_the_temporary_folder(pkg, tmp_path, monkeypatch):
+    """Cancelled while a script reruns, after the .zip was unpacked: nothing is left in the system's temporary folder
+    (the script is killed, so its own clean-up never runs)."""
+    zp = tmp_path / "package.zip"
+    with zipfile.ZipFile(zp, "w") as z:
+        for f in sorted(pkg.rglob("*")):
+            if f.is_file():
+                z.write(f, Path("package") / f.relative_to(pkg))
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    for k in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(k, str(temp))
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))
+
+    class Stop:
+        t = time.time()
+
+        def progress(self, *a, **k):
+            pass
+
+        def check(self):
+            if any(temp.rglob("verify-package-*")) or time.time() - self.t > 120:
+                raise Cancelled("cancelled")
+
+    with pytest.raises(Cancelled):
+        package_check.verify_job(Stop(), zp)
+    assert time.time() - Stop.t < 120, "no rerun was seen"
+    assert list(temp.iterdir()) == []

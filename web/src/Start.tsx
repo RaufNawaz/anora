@@ -4,7 +4,8 @@
 // form under the actions; the sample, New study and a frame build run as jobs with their progress and a Cancel. New
 // study is four steps (docs/VISION_1_0.md): Where, then the boundaries read (a job); Parts, the level-0 rows each
 // ticked and the study's label; Hexagons, each resolution offered with its count over the parts ticked and the map's
-// data, before one is chosen (src/anora/server/study_steps.py); Build. Verify a package runs Anora's own
+// data, before one is chosen (src/anora/server/study_steps.py); Build. Steps 1 to 3 each collapse to a line with
+// Change when done (step 1 once read, 2 and 3 on their Done). Verify a package runs Anora's own
 // verify_package.py on a replication package's folder or .zip (src/anora/server/package_check.py) and lists each
 // check's PASS, FAIL or SKIP with its reason; nothing is opened or written.
 // Choosing a project mounts it under /p/<id>/ on the launcher and the page goes there (docs/SPEC_LAUNCHER.md); the
@@ -178,6 +179,9 @@ export default function Start() {
   const [label, setLabel] = useState("");
   const [hexes, setHexes] = useState<Hexagons | null>(null);
   const [hexError, setHexError] = useState<string | null>(null);
+  // Steps 2 and 3 done: each then one line with Change (docs/VISION_1_0.md "New study").
+  const [partsDone, setPartsDone] = useState(false);
+  const [hexDone, setHexDone] = useState(false);
   const [pkg, setPkg] = useState("");
   const [verified, setVerified] = useState<Verified | null>(null);
   useEffect(() => {
@@ -193,6 +197,12 @@ export default function Start() {
     }, 250);
     return () => { live = false; window.clearTimeout(t); };
   }, [read, ticked]);
+  // A resolution no longer offered for the parts ticked (finer ones come and go with the area) is not kept.
+  useEffect(() => {
+    if (hexes && h3 && !hexes.rows.some((r) => String(r.res) === h3)) setH3("");
+  }, [hexes, h3]);
+  const h3Shown = h3 === "" || !!hexes?.rows.some((r) => String(r.res) === h3);
+  const chosen = hexes?.rows.find((r) => r.res === (h3 ? Number(h3) : hexes.default));
 
   const load = useCallback(() => {
     call<Shelf>(apiUrl("/api/start")).then(setShelf, (e: Error) => setError(e.message));
@@ -228,7 +238,7 @@ export default function Start() {
         const r = j.result as unknown as Read;
         setRead(r);
         setTicked(r.parts.map((p) => p.id));
-        setH3("");
+        setH3(""); setPartsDone(false); setHexDone(false);
       } else if (j.state === "cancelled") setNote("Cancelled; nothing was kept.");
       else setError(j.error ?? "The boundaries could not be read.");
       return;
@@ -299,7 +309,7 @@ export default function Start() {
 
       {panel === "verify" && (
         <form className="start-form" aria-label="Verify a package" onSubmit={(e) => { e.preventDefault(); setVerified(null); void start("verify", apiUrl("/api/start/verify"), { path: pkg }); }}>
-          <p className="note">Checks a replication package as a referee would, with the verify_package.py every package carries (Anora's own copy, not the package's): every file against its manifest, the log's hash chain, and each logged test's Python script rerun. Nothing is opened and nothing is written.</p>
+          <p className="note">Checks a replication package as a referee would, with the verify_package.py every package carries (Anora's own copy, not the package's): every file against its manifest, the log's hash chain (by Anora's own checker, not the package's), and each logged test's Python script rerun. With no hash recorded outside the package to check the log against, an intact chain shows only that its lines agree with one another. Nothing is opened and nothing is written.</p>
           <label htmlFor="start-verify">The package's folder or its .zip</label>
           <div className="start-row">
             <input id="start-verify" type="text" value={pkg} onChange={(e) => { setPkg(e.target.value); setVerified(null); }} placeholder={`${home}${sep}package.zip`} spellCheck={false} />
@@ -346,10 +356,10 @@ export default function Start() {
           }
         }}>
           {read ? (
-            <div className="start-step start-done">
+            <div className="start-step start-done" data-step="1">
               <p><b className="start-step-name">1 Where</b> {read.country_name} ({read.country}) · {shelf.providers.find((p) => p.name === read.provider)?.label ?? read.provider}
                 {" "}· {read.parts.length} level-0 {read.parts.length === 1 ? "part" : "parts"} read</p>
-              <button type="button" className="link" disabled={busy} onClick={() => { setRead(null); setHexes(null); }}>Change</button>
+              <button type="button" className="link" disabled={busy} onClick={() => { setRead(null); setHexes(null); setPartsDone(false); setHexDone(false); }}>Change</button>
             </div>
           ) : (
             <>
@@ -408,6 +418,12 @@ export default function Start() {
           )}
           {read && (
             <>
+              {partsDone ? (
+                <div className="start-step start-done" data-step="2">
+                  <p><b className="start-step-name">2 Parts</b> {ticked.length} of {read.parts.length} ticked · label: {label.trim() ? `${label.trim()} (yours)` : read.country_name}</p>
+                  <button type="button" className="link" disabled={busy} onClick={() => setPartsDone(false)}>Change</button>
+                </div>
+              ) : (
               <fieldset className="start-step start-parts">
                 <legend>2 Parts</legend>
                 <p className="note">The level-0 rows of the boundaries read, each ticked: nothing is dropped unless you untick it.
@@ -417,7 +433,7 @@ export default function Start() {
                   return (
                     <label key={p.id} className="start-choice">
                       <input type="checkbox" name="part" value={p.id} checked={ticked.includes(p.id)}
-                        onChange={(e) => setTicked((t) => read.parts.map((x) => x.id).filter((id) => (id === p.id ? e.target.checked : t.includes(id))))} />
+                        onChange={(e) => { setHexDone(false); setTicked((t) => read.parts.map((x) => x.id).filter((id) => (id === p.id ? e.target.checked : t.includes(id)))); }} />
                       <span><b>{p.name}</b> <span className="muted">{p.id} · {under ? `${n0(p.n_level1)} ${p.n_level1 === 1 ? under.name : under.name_plural}` : "no level under it"} · {sq(p.area_km2)}</span></span>
                     </label>
                   );
@@ -425,7 +441,15 @@ export default function Start() {
                 {!ticked.length && <p className="error" role="alert">Tick at least one part: a study needs one level-0 row or more.</p>}
                 <label htmlFor="start-label">The study's label (yours, recorded as yours in anora.toml; blank: {read.country_name})</label>
                 <input id="start-label" type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={read.country_name} />
+                <button type="button" className="btn btn-small" disabled={!ticked.length} onClick={() => setPartsDone(true)}>Done</button>
               </fieldset>
+              )}
+              {hexDone && chosen ? (
+                <div className="start-step start-done" data-step="3">
+                  <p><b className="start-step-name">3 Hexagons</b> resolution {chosen.res}{h3 ? "" : " (none chosen: the default)"} · {chosen.counted ? n0(chosen.cells) : `about ${n0(chosen.cells)}`} hexagons · {sq(chosen.mean_cell_km2)} a cell</p>
+                  <button type="button" className="link" disabled={busy} onClick={() => setHexDone(false)}>Change</button>
+                </div>
+              ) : (
               <fieldset className="start-step start-hexagons" aria-busy={!hexes && !!ticked.length}>
                 <legend>3 Hexagons</legend>
                 {hexError ? <p className="error" role="alert">{hexError}</p> : !hexes ? <p className="note" role="status">{ticked.length ? "Counting the hexagons over the parts ticked…" : "Tick a part to count its hexagons."}</p> : (
@@ -452,15 +476,17 @@ export default function Start() {
                     <p className="note start-hex-rule">Hexagons are counted as the frame will make them: the H3 cells whose centre lies in the parts ticked{hexes.rows.some((r) => !r.counted) ? `; "about" marks a count estimated, above ${n0(hexes.exact_max)} expected, as the area (${sq(hexes.area_km2)}) over H3's mean cell area` : ""}.
                       Map data is an estimate, not a measurement: {n0(hexes.bytes_per_hexagon)} bytes a hexagon, what the map fetches to draw it (its H3 id, its unit at each level, a flag).
                       How long a browser takes to draw them is not measured here. Without a choice Anora takes the finest resolution from 3 to 7 expected under {n0(hexes.cap)} hexagons.</p>
+                    <button type="button" className="btn btn-small" disabled={!chosen || !h3Shown} onClick={() => setHexDone(true)}>Done</button>
                   </>
                 )}
               </fieldset>
+              )}
               <fieldset className="start-step">
                 <legend>4 Build</legend>
                 <label htmlFor="start-to">A new or empty folder for the study</label>
                 <input id="start-to" type="text" value={studyTo} onChange={(e) => setStudyTo(e.target.value)} placeholder={`${home}${sep}my-study`} spellCheck={false} />
               </fieldset>
-              <button type="submit" className="btn btn-primary" disabled={busy || !ticked.length}>Build the study</button>
+              <button type="submit" className="btn btn-primary" disabled={busy || !ticked.length || !h3Shown}>Build the study</button>
             </>
           )}
         </form>
