@@ -28,7 +28,8 @@ one, through `anora.server.port.bind_port`), with no project. The page is the bu
      and let go (its folder removed) by a newer read, the build, or the launcher's end.
   2. Parts: every level-0 row of the boundaries read, with its id, the units under it and its area, each ticked
      (nothing is dropped by default), and the study's label (blank: the country's name; recorded as the person's in
-     anora.toml's `[study_area]`).
+     anora.toml's `[study_area]`). Local files with no country name typed give level 0's own name when it is one
+     row, else the code typed in step 1, never one row's name for a level 0 of several (provinces).
   3. Hexagons: for each resolution offered (3 to 7, the default's range, then each finer one expected under the cell
      cap), the hexagons over the parts ticked, counted exactly as the frame builder makes them (the H3 cells whose
      centre lies in their union) up to 250,000 expected, above that the expected count marked "about"; the mean cell;
