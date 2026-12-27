@@ -229,6 +229,21 @@ def test_the_report_never_holds_the_launchs_token(built, tmp_path, monkeypatch):
     assert tok not in r.json()["text"] and "zqtoken" not in r.json()["text"]
 
 
+def test_the_report_never_holds_the_ai_key_in_the_file_or_the_keychain(built):
+    from anora.ai import settings as st
+    st.save("openai", "m", "http://localhost:9/v1", "sk-zqkeyfile")           # no keychain here: ai.json holds it
+    assert "zqkeyfile" in (st.folder() / st.FILE).read_text(encoding="utf-8")
+    text = report.build(built)
+    assert "zqkeyfile" not in text
+    pytest.importorskip("keyring")
+    from test_ai_keychain import Memory, use
+    use(Memory())
+    st.save("openai", "m", "http://localhost:9/v1", "sk-zqkeychain")
+    assert st.load()["key_from"] == "keychain"
+    text = report.build(built)
+    assert "zqkeychain" not in text and "zqkeyfile" not in text
+
+
 def test_a_project_a_newer_anora_saved_answers_the_route(built, tmp_path):
     root = tmp_path / "newer"
     shutil.copytree(built, root, ignore=shutil.ignore_patterns("package"))

@@ -33,3 +33,19 @@ def _launch_token_is_one(monkeypatch):
     except ImportError:          # no server extra installed: no server is made
         return
     monkeypatch.setattr(token, "new", lambda: "1")
+
+
+@pytest.fixture(autouse=True)
+def _no_keychain():
+    """No test reads or writes the person's own keychain (the AI's key, anora.ai.settings): each starts with keyring's
+    "no backend", as on headless Linux; tests/unit/test_ai_keychain.py sets an in-memory one."""
+    try:
+        import keyring
+        from keyring.backends import fail
+    except ImportError:          # keyring not installed: ai.json holds the key, as with no backend
+        yield
+        return
+    was = keyring.get_keyring()
+    keyring.set_keyring(fail.Keyring())
+    yield
+    keyring.set_keyring(was)

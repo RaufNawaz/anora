@@ -122,8 +122,8 @@ pointing off the machine; it does not block it (it is the person's own choice on
      (`anora.layer`, which names one project's dataset and stays in that page's browser storage), the view, section,
      level and camera (in the address), and what a project already keeps in its own folder. The person's other files
      stay as they were: the initials in `user.json`, the network opt-in in `network.json` (the page's
-     Content-Security-Policy needs it on the server), the AI connection in `ai.json`
-     (SPEC_WORKBENCH section 7 D).
+     Content-Security-Policy needs it on the server), the AI connection in `ai.json` and its key in the OS keychain
+     (SPEC_WORKBENCH Call 17).
    - **The route.** `GET /api/settings` answers `{"settings": what the file holds, "stored": bool}`; `PUT
      /api/settings` takes the fields to change, merges them into the file (so a page on another port keeps its own
      changes to the other fields), and writes it whole through a temporary file. Each field is checked against the

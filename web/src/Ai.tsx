@@ -76,7 +76,7 @@ export function AiPanel(props: {
             : <>
               <div className="ai-conn">
                 <p><strong>{s.providers.find((p) => p.key === con.provider)?.label}</strong> at <code>{con.base_url}</code>, model <code>{con.model}</code>.
-                  {" "}{con.key_from === "file" ? "The key is in your settings folder." : con.key_from === "environment" ? `The key is read from ${con.env}.` : "No key."}</p>
+                  {" "}{con.key_from === "keychain" ? `The key is in ${con.keychain}.` : con.key_from === "file" ? `The key is in ai.json in your settings folder${con.keychain ? "" : " (this system has no keychain Anora can use)"}.` : con.key_from === "environment" ? `The key is read from ${con.env}.` : "No key."}</p>
                 <div className="cj-actions">
                   <button type="button" className="btn" disabled={working || s.busy} onClick={() => void act(aiApi.disconnect, "The AI is disconnected and its key deleted.")}>Disconnect</button>
                   {s.steps.length > 0 && <button type="button" className="btn" disabled={working || s.busy} onClick={() => void act(aiApi.clear)}>Start again</button>}
@@ -124,7 +124,7 @@ function Connect(props: { s: AiState; working: boolean; act: Act }) {
         placeholder={`blank: read ${p?.env ?? "the environment"}, or none for a local model`} /></label>
       <label>Model <input value={model} onChange={(e) => setModel(e.target.value)} required spellCheck={false}
         placeholder="as the provider names it" /></label>
-      <p className="note">The key is kept in your own settings folder, outside every project, and never shown again.</p>
+      <p className="note">The key is kept in {props.s.keychain ?? "ai.json in your own settings folder (this system has no keychain Anora can use)"}, outside every project, and never shown again.</p>
       <div className="cj-actions"><button type="submit" className="btn btn-primary" disabled={props.working || !model.trim()}>Connect</button></div>
     </form>
   );

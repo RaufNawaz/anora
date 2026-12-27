@@ -93,6 +93,12 @@ licences for replication; bundling boundary files whose licence forbids redistri
   and `server/launcher.py`) and checked by `WriteGuard`; the page sends it as `X-Anora` (`WRITE_TOKEN` in
   `web/src/api.ts`; `vite.config.ts` copies it under `npm run dev`); the checks read it with `web/scripts/token.cjs`;
   the unit tests' servers take "1" (`tests/conftest.py`), `tests/unit/test_launch_token.py` the real one.
+- The AI's key (PLAN_1_0 0.4 KEYCHAIN; SPEC_WORKBENCH Call 17, replacing Call 10): in the OS keychain through `keyring`
+  (the `ai` extra, brought by `server`; service `anora`, account `ai-key`), in `src/anora/ai/settings.py` (`keychain`,
+  `_moved` for a key an older Anora left in `ai.json`); `ai.json` holds it only where no backend exists; the AI panel
+  (`web/src/Ai.tsx`) names the place. `tests/unit/test_ai_keychain.py` on an in-memory backend (`tests/conftest.py`
+  gives every other test "no keychain"). Open: the real macOS Keychain, Windows Credential Manager and a Linux
+  desktop's Secret Service are untested (headless sandbox); to be tried on Rauf's Mac and the Windows laptop.
 - The identity, "Sheet" (decision 12): `web/src/tokens.css` (paper, ink, pencil blue, the ochre seal, light and dark,
   each pair's contrast written there; flat edges), `web/src/fonts.css` (Source Serif 4 and Geist Mono, latin, from
   the pinned `@fontsource-variable` packages), `web/src/Mark.tsx` (the seven-cell mark; `web/index.html`'s favicon is
