@@ -633,7 +633,9 @@ its one author and no licence line until decision 9. On 27 December: reruns comp
 floor of 1e-12, whichever passes (a constant near zero, 3.5e-16 against -2.9e-16, refused a correct hand-in; parity
 tolerances unchanged); the forking-paths lab gains about 20 made-up candidate regressors drawn independently of its
 null outcome, so chance hits come at their expected rate, with no seed picked to force one; old `anora open` addresses
-carry their view to the project picked on the start screen (SPEC_LAUNCHER).
+carry their view to the project picked on the start screen (SPEC_LAUNCHER). Also on 27 December: the launch token reaches the page
+through a one-time link the browser swaps for a cookie only it holds, so another user of the same computer cannot
+write to an open project; the map's drawn column is kept per project in `build/`, not in the browser.
 
 ## 0.2 to 0.5, in outline (March – September 2027)
 
