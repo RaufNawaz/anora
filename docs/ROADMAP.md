@@ -235,6 +235,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   Anora's settings: `src/anora/userstate.py` (what Anora wrote in its settings folder, and the AI key), `POST
   /api/settings/remove` in `server/user_routes.py`, the button in Settings' About (`web/src/Settings.tsx`), the Windows
   uninstaller's box (`desktop/src-tauri/windows/hooks.nsh`, `English.nsh`; the sidecar's `--remove-settings`).
+  The installers' build by hand: `.github/workflows/desktop.yml` (Linux, Windows, macOS arm64 and x64, unsigned);
+  what the sidecar leaves out to fit 300 MB is in `desktop/scripts/build_sidecar.sh`.
 - Parent mapping (decision 18): `src/anora/ingest/recipe.py` (`parent_proposals`, `map_parent`, `unmap_parent`;
   each mapping one verdict with `by` and its rows in `matches/<key>.parents.json`, replayed by `_import`), the
   `mapped` argument of `match.py`'s `match_one`, the `/api/datasets/{key}/parents` routes in

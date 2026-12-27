@@ -47,6 +47,64 @@ reaching `on_new_window`) is Rauf's to see: step 5 below.
 The manual's Uninstall page says all of this to the person (`manual/docs/uninstall.md`). On macOS and Linux nothing
 removes Anora's settings at uninstall (no uninstaller runs): About's button does, before.
 
+### The Linux `.deb` under 300 MB (`build_sidecar.sh`, `build.sh`)
+
+The plan's budget is 300 MB for the installer; this branch's `.deb`, built before any change here, was 339.4 MB
+(339,408,676 bytes). Each step below was measured on its own on the staged sidecar (a gzip -6 tar of
+`desktop/build/sidecar/`, which is close to what Tauri's gzip `.deb` carries), one after the other, so each line
+includes the ones above it:
+
+| Step (each one cumulative) | Sidecar unpacked | gzip tar | Saved |
+|---|---|---|---|
+| none (python-build-standalone `install_only`) | 1,041.8 MB, 20,313 files | 329.8 MB | |
+| the interpreter without its debug symbols (`install_only_stripped`, now `fetch_python.sh`'s default through `build_sidecar.sh`; `PBS_FLAVOR=install_only` for the full one) | 998.6 MB | 316.7 MB | 13.1 MB |
+| the interpreter's parts the app never runs: Tk and Tcl, IDLE, turtle, 2to3, pydoc's topics, its test suite, ensurepip, pip, the C headers and manual pages | 965.0 MB, 16,727 files | 304.1 MB | 12.6 MB |
+| every package's own `tests/` and `test/` folders | 845 MB, 10,763 files | 269.6 MB | 34.5 MB |
+| pyarrow's Flight RPC and its S3, GCS, Azure and HDFS filesystems (Anora reads local Parquet only; `pyarrow.fs` imports each only if it is there), its C++ tests' module, and on Linux the two extra copies of each of its Python libraries under names nothing loads | 759 MB | 239.5 MB | 30.1 MB |
+| C and C++ headers, Cython sources (`.pxd`, `.pyx`) and type stubs (`.pyi`) | 750.1 MB, 9,778 files | 237.8 MB | 1.7 MB |
+
+Then the bundles, built with every step (`build.sh linux`):
+
+| Bundle | Before | After |
+|---|---|---|
+| `.deb`, as Tauri writes it (gzip) | 339.4 MB | 245.9 MB |
+| `.deb`, written again by `build.sh` with xz at level 9 (`dpkg-deb -Zxz -z9`; dpkg reads xz since 1.15.6) | | **155.8 MB** (155,821,784 bytes) |
+| `.deb` Installed-Size | 1,032,614 KiB | 745,728 KiB (763.6 MB) |
+| AppImage (squashfs, not repacked) | 416.7 MB (the spike's) | 333.7 MB |
+
+Each step is a Call (what the app never runs is decided by reading the code, not by a rule in the plan). What covers
+it: `build_sidecar.sh` now ends with an import check when the sidecar is built for the machine it runs on (every
+module of Anora's, and pyarrow's Parquet, dataset, filesystem and CSV modules, rasterio, pyogrio, geopandas,
+scipy.stats, statsmodels.api): "import check: every module imports"; `drive.py` on the release binary with the
+trimmed sidecar: 39 ok, 0 failed, 2 seen; the `.deb` installed with `dpkg -i` (package `anora`), `drive.py` on
+`/usr/bin/anora-desktop`: 39 ok, 0 failed, 2 seen (the start screen at 2.1 s), then `dpkg -r anora` left nothing.
+`SIDECAR_KEEP_ALL=1` keeps everything. The AppImage is above the budget (333.7 MB), and the plan's budget names the
+installer: on Linux the `.deb` is the installer, the AppImage the portable copy (Call). The `.pyc` files are now
+70.0 MB of the sidecar; not dropping them, since the start time depends on them. The Windows installer with the same
+steps (cross-built here, `build.sh windows`): **122.5 MB** (122,505,598 bytes) against 175.5 MB, its sidecar 583.7 MB
+and 9,927 files against 858.2 MB and 19,680; the import check cannot run there (a Windows sidecar on Linux), so the
+Windows steps below are what check it.
+
+Found on the way: `drive.py`'s outside links (`https://example.org/...`) reached the stand-in browser and the webview
+stayed, but the sandbox's proxy saw two connections to `example.org` during the run: WebKitGTK seems to open a
+connection to a link's host before the navigation rule refuses it (its preconnect); no page was loaded in the
+webview. Not looked into further.
+
+### The release workflow (`.github/workflows/desktop.yml`)
+
+Built by hand only (`workflow_dispatch`: Run workflow), since each run is four long builds: the Linux `.deb` and
+AppImage on ubuntu-22.04 (the oldest supported runner, so the `.deb` asks for the oldest glibc), the Windows NSIS
+`.exe` on windows-latest with MSVC (`build.sh windows` builds natively there, not with mingw), and the macOS `.dmg` on
+macos-14 (Apple silicon) and macos-15-intel (the plan names macos-13, which GitHub has retired). Each job builds the
+map and the manual, runs `build.sh`, and keeps the installers with a `SHA256SUMS-<name>` file as the run's artifacts.
+Run from a `v*` tag ("Use workflow from" the tag), it also attaches them to that tag's draft release, which it makes
+if `release.yml` has not, and refuses a tag other than `v` + `__version__` and a release that is already published.
+Every installer is unsigned. Not run: the sandbox cannot run GitHub Actions; `actionlint` passes (exit 0, without
+shellcheck). For macOS on the bash 3.2 that comes with it, `fetch_python.sh` no longer uses an associative array (its
+pins unchanged) and checks with `shasum -a 256` where `sha256sum` is missing. A push of a tag does not start it (the
+lane's rule for workflows added here: pull requests, pushes to main and by hand only); to build on each tag, add
+`push: tags: ["v*"]` (Call).
+
 ## What was built
 
 | Piece | What it does |
@@ -55,7 +113,7 @@ removes Anora's settings at uninstall (no uninstaller runs): About's button does
 | `desktop/scripts/build_sidecar.sh` | the sidecar in `desktop/build/sidecar/`: the interpreter; the repository's own wheel (`uv build --wheel`, with web/dist and manual/site inside, as `hatch_build.py` puts them); `uv export --frozen --extra geo --extra server` to a requirements file with hashes, installed with `uv pip install --require-hashes --target <site-packages> --python-platform <target>` (so the Windows and macOS sidecars are staged on Linux); every `.py` compiled ahead as unchecked-hash `.pyc` |
 | `desktop/sidecar/anora_sidecar.py` | the entry the shell runs: `anora start --no-browser --port 8750` (the next free port up to 8799 when taken), which prints the start screen's one-time link; it stops when its input closes |
 | `desktop/src-tauri/src/main.rs` | the shell: shows its own "Starting Anora" page, starts the sidecar (`python -I -X utf8 anora_sidecar.py`, input and output piped), reads its output to the one-time link and navigates its own webview there (never a browser, so the cookie `anora_<port>` lands in the webview); on the window's close it closes the sidecar's input, waits 8 s, then kills it; if the sidecar ends first, its page says so with the end of the error output |
-| `desktop/scripts/build.sh` | `linux` (.deb, AppImage), `windows` (NSIS `.exe`, cross-built on Linux), `macos` (.app, .dmg, on a Mac) |
+| `desktop/scripts/build.sh` | `linux` (.deb, AppImage), `windows` (NSIS `.exe`, cross-built on Linux), `macos` (.app, .dmg, on a Mac); since 0.5 the `.deb` is written again with xz, and `windows` on Windows builds with MSVC |
 | `desktop/scripts/drive.py` | drives the built app through its webview with tauri-driver and WebKitWebDriver |
 | `desktop/scripts/measure.py` | sizes, start time, memory at idle, the close and the crash leaving no process |
 | `tests/unit/test_door_b_sidecar.py` | the sidecar entry prints a one-time link that sets the cookie, stops when its input closes, and moves up a port when 8750 is taken |
@@ -98,7 +156,8 @@ The plan's installer budget is 300 MB (the performance table, "Installer (door B
 Where the size is, measured, not tried: rasterio and pyogrio each carry their own GDAL and PROJ (228 MB together on
 Linux); pyarrow is 197 MB on Linux; the `.pyc` files are 138 MB; pip (11.6 MB) ships with python-build-standalone and
 the app never runs it; the `install_only_stripped` interpreter unpacks to 91.6 MB against 199.4 MB (its
-`python3.12` is 21.2 MB against 49.4 MB), and on Windows the `.pdb` files are 86.9 MB. Which to drop is 0.5's.
+`python3.12` is 21.2 MB against 49.4 MB), and on Windows the `.pdb` files are 86.9 MB. Which to drop is 0.5's: done
+in 0.5 (above, "The Linux `.deb` under 300 MB"); this table is the spike's.
 
 ## Start time and memory (Linux, Xvfb, software rendering)
 
@@ -165,7 +224,8 @@ copies of the shell at once, which would also start two sidecars; a single-insta
 
 ## Windows (cross-built on Linux; not run)
 
-`desktop/scripts/build.sh windows` built `Anora_0.1.0_x64-setup.exe`, **175.3 MB** (SHA-256
+(Since 0.5 the installer is 122.5 MB, the sidecar trimmed: above.) `desktop/scripts/build.sh windows` built
+`Anora_0.1.0_x64-setup.exe`, **175.3 MB** (SHA-256
 `4e982f37e0ca0044917402a28b507c14d96ec9fbd711fa6efb2ca7eea7eabe55`, not kept: no binary is committed), in 10 min 34 s
 (makensis compressing 858 MB with solid LZMA took about 8 of them). The installer script Tauri generated says
 `INSTALLMODE "currentUser"`, `RequestExecutionLevel user`, installs to `$LOCALAPPDATA\Anora`, and fetches the

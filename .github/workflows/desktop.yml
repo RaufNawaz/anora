@@ -1,0 +1,100 @@
+# Door B's installers (PLAN_1_0 0.5 DOORB-05; desktop/README.md; docs/findings/door_b_spike.md), by hand only (Run
+# workflow; never on a push or a pull request, since each run is four long builds): the Linux .deb and AppImage, the
+# per-user Windows NSIS .exe (MSVC), and the macOS .dmg for Apple silicon and for Intel, each built on its own system by
+# desktop/scripts/build.sh. All are UNSIGNED (decision 8, 27 December 2026: released on GitHub, unsigned until signing
+# is decided). Every run keeps them as its artifacts; run from a v* tag (Run workflow, "Use workflow from" the tag),
+# they are also attached to that tag's DRAFT release, made here if release.yml has not made it, and never to a
+# published one (it is published by hand). A tag other than "v" + __version__ fails at once.
+name: desktop
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  draft:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag agrees with the version, and its release is a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/anora/__init__.py)
+          if [ "$GITHUB_REF_NAME" != "v$v" ]; then
+            echo "the tag is $GITHUB_REF_NAME but src/anora/__init__.py says version '$v'" >&2; exit 1
+          fi
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft 2>/dev/null); then
+            [ "$draft" = true ] || { echo "$GITHUB_REF_NAME's release is published: nothing is attached to it" >&2; exit 1; }
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Anora $v" \
+              --notes "Install with docs/INSTALL.md. Built from $GITHUB_SHA. The desktop installers are unsigned."
+          fi
+
+  build:
+    needs: draft
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-22.04, system: linux }
+          - { name: windows-x64, os: windows-latest, system: windows }
+          - { name: macos-arm64, os: macos-14, system: macos }
+          # Intel: macos-13, which the plan names, is retired; macos-15-intel is GitHub's Intel image
+          - { name: macos-x64, os: macos-15-intel, system: macos }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Tauri's prerequisites (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+      - name: The map (web/dist), which the wheel carries
+        run: npm ci && npm run build
+        working-directory: web
+      - name: The manual (manual/site), which the wheel carries
+        run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
+      - name: The installers
+        run: desktop/scripts/build.sh ${{ matrix.system }}
+      - name: Collect them, with their SHA-256
+        run: |
+          mkdir -p out
+          find desktop/src-tauri/target -path '*/release/bundle/*' -type f \
+            \( -name '*.deb' -o -name '*.AppImage' -o -name '*-setup.exe' -o -name '*.dmg' \) -not -name 'rw.*' \
+            -exec cp {} out/ \;
+          ls out/* >/dev/null
+          cd out
+          for f in *; do mv "$f" "${f// /_}"; done
+          if command -v sha256sum >/dev/null; then sha256sum -- * > "SHA256SUMS-${{ matrix.name }}"
+          else shasum -a 256 -- * > "SHA256SUMS-${{ matrix.name }}"; fi
+          cat "SHA256SUMS-${{ matrix.name }}"; ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anora-desktop-${{ matrix.name }}
+          path: out/
+      - name: Attach them to the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" out/* --clobber

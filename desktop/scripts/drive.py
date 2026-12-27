@@ -84,6 +84,16 @@ def until(cond, seconds: float = 15) -> bool:
     return False
 
 
+def ours(pattern: str, home: str) -> int:
+    """How many running processes match pattern and have this run's HOME (wherever the app is installed)."""
+    pids = subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True, check=False).stdout.split()
+    count = 0
+    for pid in pids:
+        with contextlib.suppress(OSError):
+            count += f"HOME={home}".encode() in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    return count
+
+
 def call(method: str, path: str, body: dict | None = None, timeout: float = 120):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(DRIVER + path, data=data, method=method, headers={"Content-Type": "application/json"})
@@ -326,8 +336,7 @@ def main(app: str, work: Path, shots: Path) -> int:
         found(f"navigator.clipboard.writeText from a click: {seen.get('clip')}")
 
         second = subprocess.run([app], capture_output=True, text=True, timeout=60, env=env, cwd=cwd, check=False)
-        sidecars = subprocess.run(["pgrep", "-fc", f"{Path(app).parent}.*anora_sidecar.py"], capture_output=True,
-                                  text=True, check=False).stdout.strip()
+        sidecars = str(ours("anora_sidecar.py", env["HOME"]))
         ok(second.returncode == 0 and "a second launch" in driver_err.read_text(encoding="utf-8", errors="replace"),
            f"a second launch exited ({second.returncode}) and the first window was brought forward")
         ok(sidecars == "1", f"one sidecar runs after the second launch ({sidecars})")

@@ -12,8 +12,8 @@ signing is decided. What it measured and what failed is in `docs/findings/door_b
 | `src-tauri/windows/` | the Windows uninstaller's box, "Remove Anora's settings (never your projects)": `hooks.nsh` runs the sidecar's `--remove-settings` and removes the same files by hand; `English.nsh` is Tauri's English strings with that label |
 | `src/index.html` | the shell's own "Starting Anora" page, shown until the start screen is ready |
 | `scripts/fetch_python.sh` | python-build-standalone, its release tag and SHA-256 pinned |
-| `scripts/build_sidecar.sh` | the sidecar staged in `build/sidecar/`: the interpreter, the repository's wheel and uv.lock's pins (with hashes) |
-| `scripts/build.sh` | the bundles: `linux` (.deb, AppImage), `windows` (NSIS .exe, cross-built on Linux), `macos` (.app, .dmg, on a Mac) |
+| `scripts/build_sidecar.sh` | the sidecar staged in `build/sidecar/`: the interpreter, the repository's wheel and uv.lock's pins (with hashes), less what the app never runs (`SIDECAR_KEEP_ALL=1` keeps it), then an import check |
+| `scripts/build.sh` | the bundles: `linux` (.deb written with xz, AppImage), `windows` (NSIS .exe, with MSVC on Windows or cross-built on Linux), `macos` (.app, .dmg, on a Mac); `.github/workflows/desktop.yml` runs it on each system, by hand |
 | `scripts/drive.py` | drives the built shell through its webview (tauri-driver, Linux): start screen, the sample, a test; the save dialog (xdotool), outside and new-window links, a second launch, the start page's CSP |
 | `scripts/measure.py` | sizes, start time, memory at idle, the close leaving no process |
 | `icon.svg` | Anora's mark (web/src/Mark.tsx) for the bundles' icons, which build.sh makes |
