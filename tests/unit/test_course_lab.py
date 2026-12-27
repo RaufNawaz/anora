@@ -196,7 +196,8 @@ def test_anora_course_lab(lab):
 
 def test_a_sweep_of_single_regressor_specifications(lab):
     """civic_index on each candidate alone at districts (robust SEs, the lab's default), fitted by Anora: with 20
-    independent nulls the share of p below 0.05 is about 1 in 20 in expectation. Recorded (printed, and in
+    independent nulls the share of p below 0.05 is about 1 in 20 in expectation. The headline p (the debrief's) and
+    the robust p (the class curve's) recorded (printed, and in
     docs/TEACHING.md section 6), never asserted to a value; only a loose check that the 20 p-values look uniform
     (Kolmogorov-Smirnov, level 0.001)."""
     from scipy.stats import kstest
@@ -205,15 +206,17 @@ def test_a_sweep_of_single_regressor_specifications(lab):
     from anora.stats.run import run_spec
     folder, _ = lab
     ctx = project_context_for(folder)
-    ps = []
+    ps, robust = [], []
     for name in CANDIDATES:
         res = run_spec(ctx, spec(name), "district", False)
         assert not res.get("error"), res.get("error")
         (x,) = [t for t in res["terms"] if t.get("role") == "x"]
         ps.append(cs._x_p(x))
+        robust.append(x["pR"])
     hits = sum(p < 0.05 for p in ps)
-    print(f"\nlab sweep: {hits} of {len(ps)} single-regressor p below 0.05 (expected about {len(ps) / 20:g}); "
-          f"p = {', '.join(f'{p:.3f}' for p in ps)}")
+    print(f"\nlab sweep: {hits} of {len(ps)} single-regressor headline p below 0.05, {sum(p < 0.05 for p in robust)} robust "
+          f"(expected about {len(ps) / 20:g}); "
+          f"headline p = {', '.join(f'{p:.3f}' for p in ps)}; robust p = {', '.join(f'{p:.3f}' for p in robust)}")
     assert all(0 <= p <= 1 for p in ps)
     assert kstest(ps, "uniform").pvalue > 0.001
 
