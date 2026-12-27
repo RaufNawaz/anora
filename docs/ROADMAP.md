@@ -195,7 +195,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - The voice (PLAN_1_0 0.4): a form's one sentence and its "Why" in `web/src/Why.tsx` (`Lead`); what would make a refused
   test possible in `web/src/refusal.ts`, held to `valid_spec`'s messages by `web/scripts/voice.check.ts` (`check:voice`).
   Settings' CSS box and its tokens sit under "Advanced: your CSS" (`web/src/Settings.tsx`); exports ignore user CSS
-  through `withoutUserCss` and `userColours` in `web/src/settingsStore.ts` (the figure's colours, MapView's PNG copy).
+  through `withoutUserCss` in `web/src/settingsStore.ts` (the figure's colours; MapView's PNG copy repaints under it).
   `web/scripts/verify_exports.cjs` (in `tools/ci/browser_checks.sh`) makes every export kind and fails on `--accent`,
   `var(--` or the colour a person's CSS gave the tokens.
   Browse one key away: "b" in `App.tsx`'s page keys (`onKey`) and the palette's `do:browse`, opening `DataStart.browse`.

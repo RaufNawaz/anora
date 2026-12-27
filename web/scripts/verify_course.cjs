@@ -96,6 +96,19 @@ const tabs = async (page) => (await page.locator("[data-host=cj] .cj-view").allI
     const box = page.locator("[data-host=cj] .course-handin");
     await box.waitFor({ timeout: 30000 });
     check((await box.innerText()).includes(SEES), "Hand in repeats the sentence", "Hand in does not say the lecturer sees every try");
+    // The voice (VISION_1_0): one sentence before the button, the rest behind "Why" (aria-expanded).
+    const lead = async () => box.evaluate((el) => {
+      const p = el.querySelector("p.lead");
+      const b = p?.querySelector("button.why");
+      const rest = b && document.getElementById(b.getAttribute("aria-controls"));
+      return { text: p?.textContent.trim(), expanded: b?.getAttribute("aria-expanded"), shown: !!rest && !rest.hidden && rest.textContent };
+    });
+    const lead0 = await lead();
+    await box.locator("p.lead button.why").click();
+    const lead1 = await lead();
+    check(lead0.text === "Hand in builds this project's replication package and its zip, then checks the zip. Why" && lead0.expanded === "false"
+      && !lead0.shown && lead1.expanded === "true" && /not handed in, and the reason is shown/.test(lead1.shown || ""),
+    `Hand in: "${lead0.text}" before the button, the rest behind Why`, `Hand in's preamble and Why: ${JSON.stringify([lead0, lead1])}`);
 
     const id = await runTest();
     ok(`test #${id} run`);

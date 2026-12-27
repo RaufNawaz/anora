@@ -727,7 +727,7 @@ export function DataSheet(props: {
 
         {step.kind === "browse" && (
           <>
-            <BrowseTable key={step.dataset ?? ""} dataset={step.dataset} level={step.level} announce={props.announce}
+            <BrowseTable key={`${step.dataset ?? ""}:${step.level ?? ""}`} dataset={step.dataset} level={step.level} announce={props.announce}
               onSelect={(id, lv) => props.onSelectUnit?.(id, lv)} />
             <div className="data-actions">
               <button type="button" className="btn" onClick={() => setStep({ kind: "start" })}>Back to the datasets</button>

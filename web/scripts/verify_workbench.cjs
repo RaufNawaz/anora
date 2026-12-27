@@ -233,24 +233,34 @@ async function browse(page, act, ctx, blinded) {
   await shot(page, "browse");
 }
 
-/** Browse one key away (PLAN_1_0, Accessibility): "b" from the map opens Browse at the map's level; typed in the find
- * box it is a letter; Go to anything lists it with its key. */
+/** Browse one key away (PLAN_1_0, Accessibility): "b" from the map opens Browse at the map's level, the coarser one
+ * (FX.fe: Browse's own start is the finest) and then, after Esc and another level, that one; typed in the find box it
+ * is a letter; Go to anything lists it with its key. */
 async function browseKey(browser, ctx) {
   const { context, page, errors } = await newContext(browser, { width: 1400, height: 900 }, "light");
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.waitForSelector(".rail-item[data-section=data]", { timeout: 60000 });
-  await page.locator(`.level-btn:has-text("${FX.unit_label}")`).first().click();
+  await page.locator(`.level-btn:has-text("${FX.fe_label}")`).first().click();
   await page.keyboard.press("/");
   await page.keyboard.type("b");
   const typed = { value: await page.locator(".find input").inputValue(), open: await page.locator("[data-host=data] .browse-table").count() };
   await page.keyboard.press("Escape");
-  await page.evaluate(() => document.activeElement?.blur());
-  await page.keyboard.press("b");
-  await page.waitForSelector("[data-host=data] .browse-table tbody tr", { timeout: 30000 }).catch(() => {});
-  const got = { rows: await page.locator("[data-host=data] .browse-table tbody tr").count(), unit: await page.locator("[data-host=data] .browse-picks select").inputValue().catch(() => "") };
+  /** "b" pressed with the map's level `label`: the rows Browse shows and the unit it is at. */
+  const browseAt = async (label, unit) => {
+    await page.locator(`.level-btn:has-text("${label}")`).first().click();
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("b");
+    await page.waitForFunction((u) => document.querySelector("[data-host=data] .browse-picks select")?.value === u
+      && document.querySelector("[data-host=data] .browse-table tbody tr"), unit, { timeout: 30000 }).catch(() => {});
+    return { rows: await page.locator("[data-host=data] .browse-table tbody tr").count(), unit: await page.locator("[data-host=data] .browse-picks select").inputValue().catch(() => "") };
+  };
+  const coarse = await browseAt(FX.fe_label, FX.fe);
+  await page.keyboard.press("Escape");
+  const fine = await browseAt(FX.unit_label, FX.unit);
   if (typed.value !== "b" || typed.open) fail(ctx, `"b" typed in the find box: ${JSON.stringify(typed)}`);
-  else if (!got.rows || got.unit !== FX.unit) fail(ctx, `"b" from the map: ${JSON.stringify(got)}, want Browse at ${FX.unit}`);
-  else ok(`"b" from the map opens Browse at the map's level (${got.rows} rows of ${got.unit}); in the find box it is a letter`);
+  else if (!coarse.rows || coarse.unit !== FX.fe) fail(ctx, `"b" from the map at ${FX.fe_label}: ${JSON.stringify(coarse)}, want Browse at ${FX.fe}`);
+  else if (!fine.rows || fine.unit !== FX.unit) fail(ctx, `"b" again, after Esc, at ${FX.unit_label}: ${JSON.stringify(fine)}, want Browse at ${FX.unit}`);
+  else ok(`"b" from the map opens Browse at the map's level (${coarse.rows} rows of ${coarse.unit}; after Esc, ${fine.rows} rows of ${fine.unit}); in the find box it is a letter`);
   await page.keyboard.press("Control+k");
   await page.waitForSelector("dialog.palette[open]");
   await page.keyboard.type("Browse the values");

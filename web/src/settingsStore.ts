@@ -366,25 +366,6 @@ export function withoutUserCss<T>(fn: () => T): T {
   }
 }
 
-/** Each colour the person's CSS gives a token, with the app's own colour for it: for a copy of something already
- * painted (the map's style for a PNG figure). A colour another token has without their CSS is left alone (which of
- * the two it came from cannot be told). */
-export function userColours(): Map<string, string> {
-  const read = () => {
-    const cs = getComputedStyle(document.documentElement);
-    return new Map([...cs].filter((p) => p.startsWith("--")).map((p) => [p, cs.getPropertyValue(p).trim()]));
-  };
-  const on = read();
-  const off = withoutUserCss(read);
-  const kept = new Set([...on].filter(([p, v]) => off.get(p) === v).map(([, v]) => v));
-  const out = new Map<string, string>();
-  for (const [p, v] of on) {
-    const was = off.get(p);
-    if (was && was !== v && /^(#|rgb|hsl)/.test(v) && !kept.has(v) && !out.has(v)) out.set(v, was);
-  }
-  return out;
-}
-
 /** One file of every setting, to carry to another computer. */
 export function exportText(): string {
   return JSON.stringify({ anora: "settings", v: VERSION, ...saved }, null, 2);

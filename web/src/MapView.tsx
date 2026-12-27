@@ -51,7 +51,7 @@ import {
   restrain, STYLE_WAIT_MS, styleCache, type BasemapParts, type BasemapSource,
 } from "./basemap";
 import { countRequest } from "./ledger";
-import { userColours, useSettings } from "./settingsStore";
+import { useSettings, withoutUserCss } from "./settingsStore";
 import { installMapDebug, installMapIdle } from "./mapDebug";
 
 const SRC_RING = "anora-ring";
@@ -214,15 +214,12 @@ function composeStyle(parts: BasemapParts): StyleSpecification {
 
 // --- tokens -----------------------------------------------------------------------------------
 
-/** A copy of a style with each colour the person's CSS gave (swap: theirs to the app's) put back, in every layer's paint
- * and the expressions inside it: a PNG figure ignores user CSS. deck.gl's hexagons keep the colours they were drawn in. */
-function appColours<T extends { layers: unknown[] }>(style: T, swap: Map<string, string>): T {
-  if (!swap.size) return style;
-  const back = (v: unknown): unknown => (typeof v === "string" ? swap.get(v) ?? v : Array.isArray(v) ? v.map(back) : v);
-  return { ...style, layers: style.layers.map((l) => {
-    const p = (l as { paint?: Record<string, unknown> }).paint;
-    return p ? { ...(l as object), paint: Object.fromEntries(Object.entries(p).map(([k, v]) => [k, back(v)])) } : l;
-  }) };
+/** The basemap `p` built again from the tokens as they read now: under withoutUserCss, the app's own colours, which a
+ * PNG figure's copy of the map takes token by token (a PNG figure ignores user CSS). */
+function partsAgain(p: BasemapParts): BasemapParts {
+  const raw = styleCache[p.theme];
+  if (p.kind === "style") return typeof raw === "object" ? restrain(raw, p.theme) : p;
+  return p.kind === "bundled" ? bundledParts(p.theme) : plainParts(p.theme, p.below.some((l) => l.id === "anora-coast"));
 }
 
 function cssNum(name: string, fallback: number): number {
@@ -237,6 +234,18 @@ function rgb(name: string, alpha: number): [number, number, number, number] {
   const n = parseInt(full, 16);
   if (!Number.isFinite(n) || full.length !== 6) return [128, 128, 128, alpha];
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255, alpha];
+}
+
+/** The hexagon layers' colours from the tokens, by layer id (a PNG figure reads them under withoutUserCss). The cells'
+ * tint is a little stronger than a unit's fill, since there are no outlines to carry the area at country zoom (light
+ * 0.12, dark 0.24). */
+function cellColours(lineAlpha: number) {
+  const op = cssNum("--map-fill-opacity", 0.07);
+  return {
+    cells: { getFillColor: rgb("--map-fill", Math.round(255 * Math.min(0.24, Math.max(op * 1.5, 0.12)))), getLineColor: rgb("--map-line", lineAlpha), highlightColor: rgb("--map-fill", 150) },
+    "cell-selected-casing": { getLineColor: rgb("--map-select-casing", 255) },
+    "cell-selected": { getLineColor: rgb("--map-select", 255) },
+  };
 }
 
 // --- line weights -----------------------------------------------------------------------------
@@ -526,23 +535,34 @@ export default function MapView(p: Props) {
       Object.assign(box.style, { position: "fixed", left: "-100000px", top: "0", width: `${w}px`, height: `${h}px`, pointerEvents: "none" });
       document.body.append(box);
       // A second map on a copy of the style, so the one on screen never moves or blinks; only
-      // this copy keeps its drawing buffer, so its frame can be read once it is drawn.
+      // this copy keeps its drawing buffer, so its frame can be read once it is drawn. A PNG figure ignores user CSS:
+      // the copy's colours, the hatch's and the hexagons' are read again, token by token, with the person's CSS and
+      // accent set aside (withoutUserCss).
+      const [hatch, cells] = withoutUserCss(() => [hatchImage(), cellColours(alphaKept.current)] as const);
       const m = new MlMap({
-        container: box, style: appColours(map.getStyle(), userColours()), interactive: false, attributionControl: false, fadeDuration: 0, transformRequest: countRequest,
+        container: box, style: map.getStyle(), interactive: false, attributionControl: false, fadeDuration: 0, transformRequest: countRequest,
         pixelRatio: ratio, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
         bounds: [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]], fitBoundsOptions: { padding: 0 },
       });
+      const once = (ev: "style.load" | "idle") => new Promise<void>((resolve) => {
+        const t = window.setTimeout(resolve, 30000);
+        m.once(ev, () => { window.clearTimeout(t); resolve(); });
+      });
       try {
         m.on("styleimagemissing", (e) => {
-          if (e.id === HATCH && !m.hasImage(HATCH)) m.addImage(HATCH, hatchImage(), { pixelRatio: 2 });
+          if (e.id === HATCH && !m.hasImage(HATCH)) m.addImage(HATCH, hatch, { pixelRatio: 2 });
         });
         patchTransform(m);
         // The hexagons: deck.gl's layers cloned onto the copy (custom layers are not in a style).
-        if (deckLayers.current.length) m.addControl(new MapboxOverlay({ interleaved: true, layers: deckLayers.current.map((l) => l.clone({})) }));
-        await new Promise<void>((resolve) => {
-          const t = window.setTimeout(resolve, 30000);
-          m.once("idle", () => { window.clearTimeout(t); resolve(); });
+        if (deckLayers.current.length) {
+          m.addControl(new MapboxOverlay({ interleaved: true, layers: deckLayers.current.map((l) => l.clone((cells as Record<string, object>)[l.id] ?? {})) }));
+        }
+        await once("style.load");
+        withoutUserCss(() => {
+          if (applied.current) applyBasemap(m, applied.current, partsAgain(applied.current));
+          paintFrame(m);
         });
+        await once("idle");
         await new Promise<void>((resolve) => { m.once("render", () => resolve()); m.triggerRepaint(); });
         const out = document.createElement("canvas");
         const src = m.getCanvas();
@@ -1440,11 +1460,7 @@ export default function MapView(p: Props) {
       }
       return;
     }
-    // The cells' tint: a little stronger than a unit's fill, since there are no outlines to carry
-    // the area at country zoom (light 0.12, dark 0.24).
-    const op = cssNum("--map-fill-opacity", 0.07);
-    const fill = rgb("--map-fill", Math.round(255 * Math.min(0.24, Math.max(op * 1.5, 0.12))));
-    const line = rgb("--map-line", lineAlpha);
+    const colour = cellColours(lineAlpha);
     const selected = isHex && cellSelected ? [cellSelected] : [];
     const layers = [
       new H3HexagonLayer<number, { beforeId?: string }>({
@@ -1459,13 +1475,13 @@ export default function MapView(p: Props) {
         highPrecision: true,
         filled: true,
         stroked: lineAlpha > 0,
-        getFillColor: fill,
-        getLineColor: line,
+        getFillColor: colour.cells.getFillColor,
+        getLineColor: colour.cells.getLineColor,
         lineWidthUnits: "pixels",
         getLineWidth: 1,
         pickable: true,
         autoHighlight: true,
-        highlightColor: rgb("--map-fill", 150),
+        highlightColor: colour.cells.highlightColor,
         updateTriggers: { getFillColor: [styleVersion], getLineColor: [styleVersion, lineAlpha] },
         onHover: (info: PickingInfo<number>) => {
           const cur = latest.current;
@@ -1484,7 +1500,7 @@ export default function MapView(p: Props) {
         data: selected,
         getHexagon: (d) => d,
         extruded: false, filled: false, stroked: true,
-        getLineColor: rgb("--map-select-casing", 255),
+        getLineColor: colour["cell-selected-casing"].getLineColor,
         lineWidthUnits: "pixels", getLineWidth: selCasingW,
         updateTriggers: { getLineColor: [styleVersion], getLineWidth: selCasingW },
       }),
@@ -1494,7 +1510,7 @@ export default function MapView(p: Props) {
         data: selected,
         getHexagon: (d) => d,
         extruded: false, filled: false, stroked: true,
-        getLineColor: rgb("--map-select", 255),
+        getLineColor: colour["cell-selected"].getLineColor,
         lineWidthUnits: "pixels", getLineWidth: selLineW,
         updateTriggers: { getLineColor: [styleVersion], getLineWidth: selLineW },
       }),

@@ -12,6 +12,7 @@ import { count } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import { Markdown } from "./Paper";
 import { fn, fp } from "./ResultCard";
+import { Lead } from "./Why";
 import "./course.css";
 
 /** GET /api/course, asked once per page (a pack or a new course changes it: refreshed by the view that made it). */
@@ -119,9 +120,9 @@ export function HandIn(props: { announce: (t: string) => void }) {
     <section className="course-handin" aria-labelledby="course-handin-title">
       <h3 id="course-handin-title">Hand in: {s.title}</h3>
       <p className="course-sees">{s.sees}</p>
-      <p className="note">Hand in builds this project's replication package and its zip, then checks the zip in a clean
-        folder with its own verify_package.py: every file against its manifest, the analysis log's hash chain, and the
-        Python scripts against the log. A zip that does not verify is not handed in, and the reason is shown.</p>
+      <Lead why={<>The zip is checked in a clean folder with its own verify_package.py: every file against its manifest,
+        the analysis log's hash chain, and the Python scripts against the log. A zip that does not verify is not handed
+        in, and the reason is shown.</>}>Hand in builds this project's replication package and its zip, then checks the zip.</Lead>
       <div className="cj-actions" role="group" aria-label="Hand in">
         <button type="button" className="btn btn-small course-handin-go" onClick={() => void go()} disabled={busy} aria-busy={busy}>
           <PackageCheck size={14} aria-hidden="true" /> {busy ? "Building and checking…" : "Hand in"}</button>

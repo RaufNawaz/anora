@@ -8,18 +8,21 @@
 // Playwright is not a dependency of web/: point NODE_PATH at a node_modules that has it.
 //
 // Setup, through the API: imports the fixture's values and outcome and runs one test; then writes the person's settings
-// (PUT /api/settings, the settings folder, never the project) with an accent and a CSS that turns every token a figure
-// reads (the page, the text, the land, the lines, the frame, the no-data grey, the plain fill, the residual map's
-// five classes) to one colour, SENTINEL, and checks the page shows it. Then at 1400 x 900, light and dark, with the
-// test's residual map drawn at the fixture's level, every export kind is made and its bytes read:
-//   the map's figure as PNG (also drawn into a canvas: no pixel within 2 of SENTINEL), SVG and PDF, as the figure
-//     sheet saves them;
+// (PUT /api/settings, the settings folder, never the project) with an accent, the hexagons on, and a CSS that turns
+// every token a figure reads (the page, the text, the land, the lines, the frame, the no-data grey, the plain fill, the
+// residual map's five classes) to a magenta of its own (SENTINELS, one of them the named colour deeppink, which two
+// tokens share), and checks the page shows it. Then at 1400 x 900, light and dark, with the test's residual map drawn
+// at the fixture's level, every export kind is made and its bytes read:
+//   the map's figure as PNG, SVG and PDF, as the figure sheet saves them; the PNG also drawn into a canvas, where no
+//     pixel may lean to magenta (red and blue both well above green: the anti-aliased edges of a line in the person's
+//     colour too, which no colour of the app's palette does), each class the map draws must be there in the app's
+//     own colour, and the figure must be the one drawn with the person's CSS set aside; the same PNG of the hexagons;
 //   every format of every Paper output the test allows (results table, coefficient plot, summary statistics,
 //     correlations, quantile regressions, spatial models, specification checks, appendix, methods paragraph, numbers:
 //     LaTeX, LaTeX document, Markdown, Word, CSV, SVG), from the links the Export menus give;
 //   the analysis log as CSV, Markdown and JSON, and the replication package (POST /api/export, its zip).
-// A Word file or a zip is read entry by entry (stored or deflated). Each fails if "--accent", "var(--" or SENTINEL
-// (as #rrggbb, or as a PDF's three fractions) is in it. The settings are put back at the end. No console error.
+// A Word file or a zip is read entry by entry (stored or deflated). Each fails if "--accent", "var(--" or a sentinel
+// (as #rrggbb or a name, or as a PDF's three fractions) is in it. The settings are put back at the end. No console error.
 // Exits 1 on any failure.
 const launch = require("./launch.cjs");
 const token = require("./token.cjs");
@@ -36,13 +39,19 @@ fs.mkdirSync(outDir, { recursive: true });
 const FX = require("./fixture.cjs");
 const BASEMAP_HOST = "tiles.openfreemap.org";
 const THEMES = ["light", "dark"];
-const SENTINEL = "#f0109e";
-const RGB = [240, 16, 158];
-const PDF_SENTINEL = RGB.map((v) => String(Math.round((v / 255) * 100) / 100)).join(" ");      // figure.ts's f2
 const TOKENS = ["--surface", "--text", "--text-muted", "--map-plain", "--map-line", "--map-fill", "--border-strong",
   "--data-none", "--div-1", "--div-2", "--div-3", "--div-4", "--div-5"];
+// A magenta per token (no colour of the app's palette leans to magenta), and the named colour deeppink for two: a CSS
+// colour need not be #rrggbb, and two tokens may share one.
+const NAMED = { "--map-line": "deeppink", "--div-3": "deeppink" };
+const SENTINELS = Object.fromEntries(TOKENS.map((t, i) => [t, NAMED[t]
+  ?? `#f0${(0x10 + 2 * i).toString(16).padStart(2, "0")}${(0x9e + 3 * i).toString(16)}`]));
+const SENTINEL = SENTINELS["--surface"];          // the accent too (Settings takes only #rrggbb for it)
+const rgbOf = (c) => (c === "deeppink" ? [255, 20, 147] : [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+const f2 = (c) => rgbOf(c).map((v) => String(Math.round((v / 255) * 100) / 100)).join(" ");     // figure.ts's f2
+const BAD = [...new Set(Object.values(SENTINELS).flatMap((c) => [c, f2(c)]))];
 // After the app's styles and more specific than :root[data-theme="dark"], so it wins in both themes.
-const CSS = `html:root[data-theme] { ${TOKENS.map((t) => `${t}: ${SENTINEL};`).join(" ")} }`;
+const CSS = `html:root[data-theme] { ${TOKENS.map((t) => `${t}: ${SENTINELS[t]};`).join(" ")} }`;
 const failures = [];
 
 function fail(ctx, msg) {
@@ -97,8 +106,8 @@ async function setup() {
     await new Promise((r) => setTimeout(r, 500));
   }
   before = (await api("GET", "/api/settings")).settings;
-  await api("PUT", "/api/settings", { css: CSS, accent: { light: SENTINEL, dark: SENTINEL } });
-  ok(`test #${test} run; the person's CSS turns ${TOKENS.length} tokens to ${SENTINEL}, and the accent too`);
+  await api("PUT", "/api/settings", { css: CSS, accent: { light: SENTINEL, dark: SENTINEL }, hexagons: "on" });
+  ok(`test #${test} run; the person's CSS turns ${TOKENS.length} tokens to magentas (${Object.values(SENTINELS).join(", ")}), and the accent to ${SENTINEL}`);
 }
 
 /** The entries of a zip (a Word file is one), each inflated: [name, bytes]. */
@@ -128,7 +137,7 @@ function styling(name, buf) {
   const found = [];
   for (const [n, b] of parts) {
     const s = b.toString("latin1").toLowerCase();
-    for (const bad of ["--accent", "var(--", SENTINEL, PDF_SENTINEL]) if (s.includes(bad)) found.push(`${n} holds "${bad}"`);
+    for (const bad of ["--accent", "var(--", ...BAD]) if (s.includes(bad)) found.push(`${n} holds "${bad}"`);
   }
   return found;
 }
@@ -136,6 +145,73 @@ function styling(name, buf) {
 async function download(page, click) {
   const [d] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), click()]);
   return { name: d.suggestedFilename(), bytes: fs.readFileSync(await d.path()) };
+}
+
+/** The figure sheet's PNG previewed and drawn into a canvas, in the page: [pixels leaning to magenta, of how many, and
+ * per token in `classes` the pixels within 48 of its colour as the app has it]. `off` draws it with the person's CSS and
+ * accent set aside (put back after); `keep` keeps the pixels to compare the next call's with (how many differ by more
+ * than 12 in a channel). */
+async function pngPixels(page, classes, off, keep) {
+  // The person's CSS and accent set aside (true) or put back (false): what withoutUserCss does, from outside.
+  const was = await page.evaluate((o) => {
+    window.__exportsAside = (on) => {
+      const style = document.getElementById("anora-user-css");
+      const root = document.documentElement;
+      if (style) style.disabled = on;
+      if (on) {
+        window.__exportsAccent = root.style.getPropertyValue("--accent");
+        root.style.removeProperty("--accent");
+      } else if (window.__exportsAccent) root.style.setProperty("--accent", window.__exportsAccent);
+    };
+    if (o) window.__exportsAside(true);
+    return document.querySelector(".figure-true img")?.src ?? null;
+  }, off);
+  await page.locator(".figure-sheet .figure-preview").click();
+  await page.waitForFunction((w) => {
+    const img = document.querySelector(".figure-true img");
+    return img && img.src !== w && img.complete && img.naturalWidth > 0;
+  }, was, { timeout: 60000 });
+  return page.locator(".figure-true img").evaluate(async (img, a) => {
+    await img.decode();
+    const root = document.documentElement;
+    if (!a.off) window.__exportsAside(true);
+    const want = a.classes.map((t) => {
+      const h = getComputedStyle(root).getPropertyValue(t).trim().replace("#", "");
+      return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    });
+    window.__exportsAside(false);
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let magenta = 0, differ = 0;
+    const near = want.map(() => 0);
+    const ref = window.__exportsRef;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], gr = d[i + 1], b = d[i + 2];
+      if (r - gr >= 60 && b - gr >= 40) magenta++;
+      want.forEach((w, k) => { if (Math.hypot(r - w[0], gr - w[1], b - w[2]) <= 48) near[k]++; });
+      if (ref && (Math.abs(r - ref[i]) > 12 || Math.abs(gr - ref[i + 1]) > 12 || Math.abs(b - ref[i + 2]) > 12)) differ++;
+    }
+    window.__exportsRef = a.keep ? d : null;
+    return { magenta, of: d.length / 4, near, differ: ref && ref.length === d.length ? differ : ref ? d.length / 4 : null };
+  }, { classes, off, keep });
+}
+
+/** The PNG in the figure sheet judged: none of it leaning to magenta, each class there, and the same as drawn without the
+ * person's CSS. */
+async function judgePng(page, ctx, what, classes) {
+  const on = await pngPixels(page, classes, false, true);
+  if (on.magenta) fail(ctx, `${what} has ${on.magenta} of ${on.of} pixels leaning to magenta, the person's colours`);
+  else ok(`${what}: none of its ${on.of} pixels leaning to magenta`);
+  const missing = classes.filter((_, k) => on.near[k] < 200);
+  if (missing.length) fail(ctx, `${what}: the classes ${missing.join(", ")} are not there in the app's colours (${JSON.stringify(on.near)} pixels)`);
+  else if (classes.length) ok(`${what}: each of its ${classes.length} classes in the app's colour (${on.near.join(", ")} pixels)`);
+  const off = await pngPixels(page, [], true, false);
+  if (off.differ === null || off.differ > on.of / 200) fail(ctx, `${what}: ${off.differ} of its pixels differ from the figure drawn with the person's CSS set aside`);
+  else ok(`${what}: the same as drawn with the person's CSS set aside (${off.differ} pixels differ by more than 12)`);
 }
 
 async function runOne(browser, theme) {
@@ -177,26 +253,26 @@ async function runOne(browser, theme) {
       const f = await download(page, () => page.locator(".figure-sheet .figure-go").click());
       judge(f.name, f.bytes);
     }
-    // The PNG drawn: no pixel of the person's colour (the map's land, lines and classes, the page around it).
+    // The PNG drawn: no pixel leaning to magenta (the map's land, lines, hatch and classes, the page around it), each
+    // class the map draws there in the app's own colour, and the same figure as with the person's CSS set aside.
+    const ch = await page.evaluate(() => window.__anoraMapDebug?.state().choropleth);
+    const classes = ch ? ch.steps.filter((_, i) => ch.counts[i] > 0).map((st) => `--${ch.palette}-${st}`) : [];
     await page.locator(".figure-sheet input[name=fig-format][value=png]").check();
-    await page.locator(".figure-sheet .figure-preview").click();
-    await page.locator(".figure-true img").waitFor({ timeout: 60000 });
-    const px = await page.locator(".figure-true img").evaluate(async (img, rgb) => {
-      await img.decode();
-      const c = document.createElement("canvas");
-      c.width = img.naturalWidth;
-      c.height = img.naturalHeight;
-      const g = c.getContext("2d");
-      g.drawImage(img, 0, 0);
-      const d = g.getImageData(0, 0, c.width, c.height).data;
-      let hits = 0;
-      for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - rgb[0]) <= 2 && Math.abs(d[i + 1] - rgb[1]) <= 2 && Math.abs(d[i + 2] - rgb[2]) <= 2) hits++;
-      return { hits, of: d.length / 4 };
-    }, RGB);
-    if (px.hits) fail(ctx, `the PNG figure has ${px.hits} of ${px.of} pixels in the person's colour`);
-    else ok(`the PNG figure: none of its ${px.of} pixels in the person's colour`);
+    await judgePng(page, ctx, "the PNG figure", classes);
     await page.screenshot({ path: path.join(outDir, `exports-${ctx}-figure.png`) });
+    // The hexagons' PNG (deck.gl draws them, not MapLibre).
     await page.locator(".figure-sheet button[aria-label='Close the figure sheet']").click();
+    await page.locator(".level-btn", { hasText: "Hexagons" }).first().click();
+    await page.waitForFunction(() => window.__anoraMapDebug?.state().cells?.visible, null, { timeout: 30000 })
+      .catch(() => fail(ctx, "the hexagons were never drawn"));
+    await page.locator(".map-tool", { hasText: "Figure" }).click();
+    await page.waitForSelector(".figure-sheet");
+    await page.locator(".figure-sheet input[name=fig-format][value=png]").check();
+    judge("hexagons.png", (await download(page, () => page.locator(".figure-sheet .figure-go").click())).bytes);
+    await judgePng(page, ctx, "the hexagons' PNG figure", []);
+    await page.screenshot({ path: path.join(outDir, `exports-${ctx}-hexagons.png`) });
+    await page.locator(".figure-sheet button[aria-label='Close the figure sheet']").click();
+    await page.locator(`.level-btn:has-text("${FX.unit_label}")`).first().click().catch(() => {});
 
     // Every Paper output's every format, from its Export menu's links.
     await page.locator(".rail-item[data-section=paper]").click();
@@ -250,7 +326,7 @@ async function runOne(browser, theme) {
     }
   } finally {
     await browser.close();
-    await api("PUT", "/api/settings", { css: before?.css ?? "", accent: before?.accent ?? { light: null, dark: null } }).catch(() => {});
+    await api("PUT", "/api/settings", { css: before?.css ?? "", accent: before?.accent ?? { light: null, dark: null }, hexagons: before?.hexagons ?? "auto" }).catch(() => {});
   }
   console.log(`\n${failures.length ? `${failures.length} FAILURE(S)` : "all passed"}; screenshots in ${outDir}`);
   for (const f of failures) console.log(`  ${f}`);

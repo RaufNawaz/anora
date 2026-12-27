@@ -4,7 +4,7 @@
 // metadata (a PNG's tEXt Comment, an SVG's <metadata>, a PDF's Subject): the log's last line hash when drawn, and the
 // test the map follows when the source names one; "Preview at true size" draws the same file at its printed width.
 // Every colour is the app's own: the person's CSS and accent are set aside while they are read (withoutUserCss), and
-// the PNG's map is drawn from a copy of the map's style with the colours their CSS gave put back (MapView's render).
+// the PNG's map is a copy of the map, its colours, hatch and hexagons read again under it (MapView's render).
 import { useEffect, useMemo, useState, type Ref, type RefObject } from "react";
 import { Eye, ImageDown } from "lucide-react";
 import { api } from "./api";
