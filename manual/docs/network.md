@@ -60,6 +60,7 @@ opened.
 
 ## The AI
 
-The AI is optional and off until you connect one. Its key is kept in your settings folder (`ai.json`), never in a
-project, and is never shown again. Nothing is sent to it without your grant for that kind of access, and each request
+The AI is optional and off until you connect one. Its key is kept in your system's keychain (the macOS Keychain or
+Windows Credential Manager), or in your settings folder (`ai.json`) where the system has none; never in a project,
+and it is never shown again. The AI section says which holds it. Nothing is sent to it without your grant for that kind of access, and each request
 it makes is a ledger line without the prompt or the key.

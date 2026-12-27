@@ -18,9 +18,9 @@ Anora does not make a project a git repository; you may. Git then holds the reci
 with your usual backup, `build/sources/` included. Data, in its Datasets tab, says whether the folder is under version
 control and repeats this.
 
-What is not in a project, and not in its backup: Anora's settings folder (your initials, the AI's key, the network
-ledger and Anora's own log; see [Uninstall](uninstall.md)), and the settings of the page (theme, text size, your CSS),
-which this browser keeps. Settings, Reset and files, **Export** makes one file of the page's settings and your CSS, to
+What is not in a project, and not in its backup: Anora's settings folder (your initials, the page's settings such as
+theme, text size and your CSS, the network ledger and Anora's own log; see [Uninstall](uninstall.md)), and the AI's
+key, which is in your system's keychain where it has one. Settings, Reset and files, **Export** makes one file of the page's settings and your CSS, to
 keep or to import on another computer.
 
 ## A co-author's copy

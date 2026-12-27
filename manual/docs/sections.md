@@ -73,7 +73,8 @@ lecturer, **Hand in** in a student's project (whose Test section also gains **Ta
 
 "Anora works fully without an AI." The AI is optional and off by default: connect one with your own key (Anthropic, or
 an OpenAI-compatible server, including a model on this computer). Nothing is sent to it without your grant for that
-kind of access. The key is kept in your own settings folder, outside every project. What it sends is in the
+kind of access. The key is kept in your system's keychain, or in your own settings folder where the system has none, outside every
+project. What it sends is in the
 [network ledger](network.md).
 
 ## Settings, at the foot
