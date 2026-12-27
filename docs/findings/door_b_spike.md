@@ -7,10 +7,34 @@ a per-user installer, paying for signing) is not ruled. Everything was measured 
 on a non-admin account on the Windows laptop) and the `.dmg` are Rauf's, with the steps at the end.*
 
 **Status: open, waiting on Rauf (track R).** This is the Linux half and the build tooling, not the task done: the
-task's check has not passed. Before it is marked done, on the Windows laptop on a non-admin account, steps 1 to 9
+task's check has not passed. 0.5's work on the shell (DOORB-05, the next section) is done on Linux and waits on the
+same machines. Before it is marked done, on the Windows laptop on a non-admin account, steps 1 to 9
 below, and on the Mac the `.dmg` built and opened; the Windows installed size, the start times there and the `.dmg`'s
 size written into this page. The bundles measured here were built before the review's two fixes to the shell (below);
 build the `.exe` again from this branch before running it.
+
+## 0.5: door B made usable (DOORB-05, 27 December 2026)
+
+Decision 8 is ruled (27 December): build it, released on GitHub, unsigned until signing is decided. What 0.5's two
+rows ("Door B", "State and uninstall") ask that a Linux sandbox can do is done here and checked on Linux; nothing was
+run on Windows or macOS (the steps for Rauf's machines are below and in the spike's lists).
+
+### The webview's rules (the shell, `desktop/src-tauri/src/main.rs` and `rules.rs`)
+
+| Rule | How | Checked (Linux, `drive.py` under Xvfb) |
+|---|---|---|
+| A download lands where the person picks, never silently in the working folder | `on_download`: the webview's download goes to a waiting place in the app's cache (`<app cache>/downloads/<n>/<the page's file name>`, emptied at each start); when it finishes, the shell opens a save dialog (`tauri-plugin-dialog`, from Rust, after the callback has returned) proposing the page's file name, in the folder last picked (at first the system's Downloads); the file is moved there, or removed when the dialog is cancelled. One mechanism for both kinds of site: a blob (`a[download]` of an object URL: Data, Report, Settings, ResultExtras, Course, `figure.ts`) and a server URL sent as an attachment (Export, Rounds, ResultExtras, the code downloads of `api.ts`). The page is unchanged and has no shell command; door A (the browser) is unchanged | a blob, a blob the page revokes at once (as Settings' export and the Report do), and the test's Python code from the server each opened the real GTK save dialog titled "Save <the page's name>"; the name typed into it (xdotool) is where the file landed, byte for byte; a cancelled dialog left the file nowhere; nothing in the working folder, nothing left waiting |
+| `target="_blank"` and `window.open` | `on_new_window`: Anora's own pages (the manual) open in the same window; an `http(s)` address elsewhere in the system's browser (`tauri-plugin-opener`, from Rust); anything else nowhere. The opener plugin's own script for the page, which catches every `target="_blank"` click and asks the shell over IPC (which Anora's page may not use, so the click did nothing), is turned off (`open_js_links_on_click(false)`) | the manual from a `target="_blank"` link and from `window.open` opened in the same window, with no second window; an outside link, an outside `target="_blank"` link and an outside `window.open` each reached the system's browser (a stand-in `$BROWSER` that writes what it is given) and the webview stayed |
+| The navigation rule | `on_navigation`: the webview shows only the shell's start page (`tauri://localhost`, `http://tauri.localhost` on Windows) and the sidecar's origin (`http://127.0.0.1:<port>`, known once its one-time link is read, and that origin's `blob:` addresses); an `http`, `https` or `mailto` address elsewhere goes to the system (the chain badge's `mailto:` link opens a draft in the mail program: a Call, since the plan scopes the opener to `http(s)` and the badge needs it), every other address is refused | a plain link to an outside page: the system's browser, the webview stayed; a `file:` link: refused, nothing opened; `cargo test` (the rule's cases: another port, `localhost` for `127.0.0.1`, `data:`, `javascript:`, `about:blank`, a foreign `blob:`) |
+| The start page's CSP | `tauri.conf.json`'s `app.security.csp`, which Tauri sends with its own page only: `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'` (the page needs its inline styles and nothing else; the shell's messages are written by the shell, which a CSP does not govern). Anora's page keeps the policy its server sends | `drive.py` navigates to the start page and an inline script is refused; `cargo test` reads the policy |
+| One instance | `tauri-plugin-single-instance` (D-Bus on Linux), registered first: a second launch exits before it starts a sidecar and the first window is brought forward | a second launch exited 0; one sidecar ran; the first window still showed the project |
+
+Found on the way: WebKitGTK's save dialog adds the saved file to GTK's recently used list
+(`~/.local/share/recently-used.xbel`), as every GTK application's does; the clipboard (`navigator.clipboard.writeText`)
+still works. Not checked: WebView2 and WKWebView. `cargo check --target x86_64-pc-windows-gnu` compiles the shell for
+Windows; on Windows and macOS the same Tauri events carry downloads (WebView2's `DownloadStarting`, WKWebView's download
+delegate) and new windows, but whether each behaves as on Linux (the waiting place, the name proposed, `target="_blank"`
+reaching `on_new_window`) is Rauf's to see: step 5 below.
 
 ## What was built
 
@@ -104,14 +128,15 @@ Report, Formula, Log, Plan), one `window.open` (the command palette's The manual
 | an `a[target=_blank]` link | **nothing**: no window, the page stayed |
 
 So every download and every new-window link needs the shell's help in 0.5 (the save dialogs of the plan's Door B
-row; the manual and the sources' links opened in a window of the shell or in the system browser). The clipboard
+row; the manual and the sources' links opened in a window of the shell or in the system browser). Done in 0.5: the
+section above. The clipboard
 works on WebKitGTK; on WebView2 and WKWebView it was not tried. Also not done in the spike: the webview navigates to
 any address a plain link names (no `on_navigation` rule), so a link to an outside page in the same window would
-leave Anora with no way back but a restart.
+leave Anora with no way back but a restart (0.5's navigation rule, above).
 
 The page keeps its own Content-Security-Policy (the server sends it); the shell's `app.security.csp` in
 `tauri.conf.json` applies only to the shell's own "Starting Anora" page. The vision's "door B enforces it in the
-shell" is not done. Anora's page is given no access to the shell's commands (`capabilities/default.json` grants
+shell" is not done (in 0.5 the shell's policy is strict for its own page and checked; Anora's page keeps the server's). Anora's page is given no access to the shell's commands (`capabilities/default.json` grants
 nothing, and no remote origin is listed).
 
 ## Where the state goes (Linux, measured; Windows, read from the generated installer)
@@ -125,7 +150,7 @@ nothing, and no remote origin is listed).
 
 localStorage is kept per origin, so per port: the sidecar asks for 8750 first so settings survive a restart. When
 door A's `anora start` already holds 8750, door B gets 8751 and a second, empty set of settings (not tried: two
-copies of the shell at once, which would also start two sidecars; a single-instance rule is 0.5's).
+copies of the shell at once, which would also start two sidecars; a single-instance rule is 0.5's, done above).
 
 ## Windows (cross-built on Linux; not run)
 
@@ -158,8 +183,11 @@ What the plan's check must look at on the Windows laptop, on a non-admin account
    enough), and whether a console window flashes (the shell starts `python.exe` with `CREATE_NO_WINDOW`).
    The WebView2 runtime: the installer downloads its bootstrapper if WebView2 is absent (`downloadBootstrapper`);
    note whether it was needed and whether it asked for an administrator.
-5. Open the sample, run a test from New test, open the Log; try Export (a download: expect no dialog, see above),
-   copy a link (the clipboard), and The manual from the command palette (a new window: expect nothing).
+5. Open the sample, run a test from New test, open the Log; try Export (a download: since 0.5, a save dialog
+   proposing `<name>.zip`; the file lands where you pick, and Cancel leaves it nowhere), copy a link (the clipboard),
+   The manual from the command palette and from Settings, About (both open the manual in the same window), a source's
+   licence link in Data's panel (the system's browser opens it); start Anora a second time (the first window comes
+   forward, no second `python.exe`).
 6. Close the window; in Task Manager, no `python.exe` may be left. Then start Anora and end `anora-desktop.exe` with
    End task: `python.exe` must be gone within a few seconds.
 7. Task Manager's memory for `anora-desktop.exe`, `msedgewebview2.exe` and `python.exe` at idle.

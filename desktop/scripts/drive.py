@@ -1,22 +1,31 @@
 #!/usr/bin/env python3
-"""Drive the built desktop shell through its own webview (PLAN_1_0 0.3 spike; docs/findings/door_b_spike.md), with
-tauri-driver (`cargo install tauri-driver`) and WebKitWebDriver (Debian/Ubuntu: webkit2gtk-driver) on Linux:
+"""Drive the built desktop shell through its own webview (PLAN_1_0 0.3 spike, 0.5 door B; docs/findings/door_b_spike.md),
+with tauri-driver (`cargo install tauri-driver`) and WebKitWebDriver (Debian/Ubuntu: webkit2gtk-driver) on Linux,
+under an X server with a window manager and a D-Bus session (the single-instance rule uses it), and xdotool for the
+save dialog:
 
-    python3 desktop/scripts/drive.py APP_BINARY EMPTY_WORK_FOLDER SCREENSHOT_FOLDER
+    dbus-run-session -- python3 desktop/scripts/drive.py APP_BINARY EMPTY_WORK_FOLDER SCREENSHOT_FOLDER
 
-It starts tauri-driver itself (on port 4444) with WORK/app_cwd as the app's working folder, where WebKitGTK saves a
-download when the shell names no folder for it; the sample is written to WORK/sample.
+(DISPLAY set, e.g. `Xvfb :77 & openbox &`). It starts tauri-driver itself (on port 4444) with WORK/app_cwd as the
+app's working folder, HOME as WORK/home (so the app's cache, webview data and Anora's settings are WORK's) and
+BROWSER as a stand-in that writes each address it is given to WORK/browser.txt; the sample is written to WORK/sample.
 
-It sees: the shell's start screen loaded in its webview from the sidecar (127.0.0.1, the one-time link redeemed: the
-page holds the launch's cookie, so its writes are accepted); Open the sample written into the work folder and opened
-at /p/<id>/ with its map drawn; a test logged from the page itself and finished; then what the webview does with the
-app's download, clipboard and new-window sites (Export's .zip link, a blob download, navigator.clipboard, the
-manual's window.open), reported as found, never as passing. A screenshot at each step. Stdlib only."""
+It checks: the shell's start screen loaded in its webview from the sidecar (127.0.0.1, the one-time link redeemed);
+Open the sample written and opened at /p/<id>/ with its map drawn; a test logged from the page itself and finished,
+and the Test section's Log showing it. Then door B's rules (0.5): a blob download and a server download (sent as an
+attachment) each open the shell's save dialog proposing the page's file name, and the file lands where the dialog
+was told (typed into the real GTK dialog with xdotool), never in the working folder; a blob whose address the page
+revokes at once (as Settings' export and the Report do) still saves; a cancelled dialog leaves no file anywhere; an
+outside link, an outside target=_blank link and an outside window.open go to the system's browser and leave the
+webview where it was; the manual from target=_blank and window.open opens in the same window; a file: address is
+refused; a second launch exits and starts no second sidecar; the start page refuses an inline script (its CSP). The
+clipboard is reported as found. A screenshot at each step. Stdlib only."""
 from __future__ import annotations
 
 import base64
 import contextlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -37,6 +46,42 @@ def ok(cond: bool, msg: str) -> None:
 
 def found(msg: str) -> None:
     out.append(f"seen {msg}")
+
+
+def xdo(*args: str, timeout: float = 30) -> str:
+    """xdotool's output ("" when it failed or timed out)."""
+    try:
+        return subprocess.run(["xdotool", *args], capture_output=True, text=True, timeout=timeout,
+                              check=False).stdout.strip()
+    except subprocess.TimeoutExpired:
+        return ""
+
+
+def answer_save_dialog(title: str, path: Path | None) -> bool:
+    """Wait for the shell's save dialog titled `title`, then type `path` into its name field and press Enter, or
+    press Escape when path is None. False when no such window appeared in 30 s."""
+    win = xdo("search", "--sync", "--onlyvisible", "--name", f"^{title}$").splitlines()
+    if not win:
+        return False
+    xdo("windowactivate", "--sync", win[0], timeout=10)
+    time.sleep(0.7)
+    if path is None:
+        xdo("key", "--clearmodifiers", "Escape")
+    else:
+        xdo("key", "--clearmodifiers", "ctrl+a")
+        xdo("type", "--delay", "15", str(path))
+        time.sleep(0.3)
+        xdo("key", "--clearmodifiers", "Return")
+    return True
+
+
+def until(cond, seconds: float = 15) -> bool:
+    t = time.monotonic()
+    while time.monotonic() - t < seconds:
+        if cond():
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def call(method: str, path: str, body: dict | None = None, timeout: float = 120):
@@ -107,29 +152,50 @@ RUN_TEST = """const done = arguments[arguments.length - 1]; (async () => {
   }
   return {state: 'failed', error: 'not finished'};
 })().then(done, (e) => done({state: 'failed', error: String(e)}));"""
-SITES = """window.__doorb = {}; const box = document.createElement('div');
+SITES = """window.__doorb = {}; const box = document.createElement('div'); box.id = 'doorb-box';
   box.style = 'position:fixed;top:0;left:0;z-index:99999;background:#fff';
-  const blob = document.createElement('a'); blob.id = 'doorb-blob'; blob.textContent = 'blob';
-  blob.href = URL.createObjectURL(new Blob(['a,b\\n1,2\\n'], {type: 'text/csv'})); blob.download = 'door_b.csv';
-  const server = document.createElement('a'); server.id = 'doorb-server'; server.textContent = 'server';
-  server.href = arguments[0]; server.download = '';
-  const clip = document.createElement('button'); clip.id = 'doorb-clip'; clip.textContent = 'clip';
-  clip.onclick = () => { if (!navigator.clipboard) { window.__doorb.clip = 'navigator.clipboard is undefined'; return; }
+  const add = (tag, id, props) => { const e = Object.assign(document.createElement(tag), {id, textContent: id}, props);
+    box.append(e, ' '); return e; };
+  add('a', 'doorb-blob', {href: URL.createObjectURL(new Blob(['a,b\\n1,2\\n'], {type: 'text/csv'})),
+    download: 'door_b.csv'});
+  add('a', 'doorb-cancel', {href: URL.createObjectURL(new Blob(['x\\n'], {type: 'text/csv'})),
+    download: 'door_b_cancelled.csv'});
+  add('button', 'doorb-revoked', {onclick: () => {   // as Settings' export and the Report save: revoked at once
+    const url = URL.createObjectURL(new Blob(['{"v": 1}'], {type: 'application/json'}));
+    const a = document.createElement('a'); a.href = url; a.download = 'door_b_revoked.json'; a.click();
+    URL.revokeObjectURL(url); }});
+  add('a', 'doorb-server', {href: arguments[0], download: ''});
+  add('a', 'doorb-out', {href: 'https://example.org/anora-door-b/same-window'});
+  add('a', 'doorb-out-blank', {href: 'https://example.org/anora-door-b/blank', target: '_blank', rel: 'noreferrer'});
+  add('button', 'doorb-out-open', {onclick: () => {
+    window.__doorb.outOpen = String(window.open('https://example.org/anora-door-b/open', '_blank')); }});
+  add('a', 'doorb-file', {href: 'file:///etc/hostname'});
+  add('a', 'doorb-blank', {href: 'manual/', target: '_blank', rel: 'noopener'});
+  add('button', 'doorb-open', {onclick: () => {
+    window.__doorb.open = String(window.open(new URL('manual/', document.baseURI).href, '_blank', 'noopener')); }});
+  add('button', 'doorb-clip', {onclick: () => {
+    if (!navigator.clipboard) { window.__doorb.clip = 'navigator.clipboard is undefined'; return; }
     navigator.clipboard.writeText('anora door B').then(() => { window.__doorb.clip = 'resolved'; },
-      (e) => { window.__doorb.clip = 'refused: ' + e; }); };
-  const open = document.createElement('button'); open.id = 'doorb-open'; open.textContent = 'open';
-  open.onclick = () => { const w = window.open(new URL('manual/', document.baseURI).href, '_blank', 'noopener');
-    window.__doorb.open = String(w); };
-  const blank = document.createElement('a'); blank.id = 'doorb-blank'; blank.textContent = 'blank';
-  blank.href = 'manual/'; blank.target = '_blank'; blank.rel = 'noopener';
-  box.append(blob, ' ', server, ' ', clip, ' ', open, ' ', blank); document.body.appendChild(box);"""
+      (e) => { window.__doorb.clip = 'refused: ' + e; }); }});
+  document.body.appendChild(box);"""
 
 
 def main(app: str, work: Path, shots: Path) -> int:
-    cwd = work / "app_cwd"
-    cwd.mkdir(parents=True, exist_ok=True)
-    shots.mkdir(parents=True, exist_ok=True)
-    driver = subprocess.Popen([shutil.which("tauri-driver") or "tauri-driver", "--port", "4444"], cwd=cwd)
+    cwd, home = work / "app_cwd", work / "home"
+    for d in (cwd, home, shots):
+        d.mkdir(parents=True, exist_ok=True)
+    browser_log = work / "browser.txt"
+    stand_in = work / "browser.sh"
+    stand_in.write_text(f'#!/bin/sh\nprintf "%s\\n" "$1" >> "{browser_log}"\n', encoding="utf-8")
+    stand_in.chmod(0o755)
+    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
+           "XDG_CACHE_HOME": str(home / ".cache"), "XDG_DATA_HOME": str(home / ".local" / "share"),
+           "BROWSER": str(stand_in)}
+    for k in ("XDG_CURRENT_DESKTOP", "DESKTOP_SESSION", "KDE_FULL_SESSION", "GNOME_DESKTOP_SESSION_ID"):
+        env.pop(k, None)                    # so xdg-open hands addresses to $BROWSER
+    driver_err = work / "driver.err"
+    driver = subprocess.Popen([shutil.which("tauri-driver") or "tauri-driver", "--port", "4444"], cwd=cwd, env=env,
+                              stderr=driver_err.open("w"))
     for _ in range(50):
         try:
             call("GET", "/status", timeout=2)
@@ -183,34 +249,96 @@ def main(app: str, work: Path, shots: Path) -> int:
         time.sleep(1)
         s.shot(shots / "4_test_section.png")
 
-        # what the webview does with downloads, the clipboard and new windows, each from a real click (WebDriver's
-        # element click, which carries the user's gesture as a person's click does): found, not judged
-        before = s.url()
+        # door B's rules, each from a real click (WebDriver's element click, which carries the user's gesture as a
+        # person's click does)
+        project = s.url()
         handles = len(s.s("GET", "/window/handles"))
-        s.js(SITES, f"api/analyses/{logged}/code/python?download=1")
-        for name in ("doorb-blob", "doorb-server", "doorb-clip", "doorb-open", "doorb-blank"):
+        sites = f"api/analyses/{logged}/code/python?download=1"
+        s.js(SITES, sites)
+        saved, waiting = work / "saved", home / ".cache" / "org.anora.desktop" / "downloads"
+        saved.mkdir(exist_ok=True)
+
+        def click(name: str) -> None:
             el = s.s("POST", "/element", {"using": "css selector", "value": f"#{name}"})
             s.s("POST", f"/element/{next(iter(el.values()))}/click", {})
-            time.sleep(2)
-        seen = s.js("return window.__doorb")
+
+        def waiting_files() -> list[str]:
+            return sorted(str(p.relative_to(waiting)) for p in waiting.rglob("*") if p.is_file()) if waiting.is_dir() \
+                else []
+
+        for name, file, want in (("doorb-blob", "door_b.csv", "a,b\n1,2\n"),
+                                 ("doorb-revoked", "door_b_revoked.json", '{"v": 1}'),
+                                 ("doorb-server", f"anora_test_{logged}.py", None)):
+            click(name)
+            picked = saved / f"picked_{file}"
+            asked = answer_save_dialog(f"Save {file}", picked)
+            ok(asked, f"{name}: the shell's save dialog opened, titled 'Save {file}' (the page's file name)")
+            got = until(picked.is_file) and picked.read_text(encoding="utf-8")
+            ok(bool(got) and (want is None or got == want),
+               f"{name}: the file landed where the dialog was told ({picked.name}, {len(got or '')} characters"
+               f"{'' if want is None else ', as the page made it'})")
+            ok(until(lambda: not waiting_files(), 5), f"{name}: nothing left waiting in the app's cache "
+                                                      f"({waiting_files()})")
+        click("doorb-cancel")
+        ok(answer_save_dialog("Save door_b_cancelled.csv", None), "doorb-cancel: the save dialog opened; Escape")
+        ok(until(lambda: not waiting_files(), 5) and not list(saved.glob("*cancelled*")),
+           f"doorb-cancel: a cancelled dialog leaves the file nowhere (waiting: {waiting_files()})")
+        ok(sorted(p.name for p in cwd.iterdir()) == [], f"no download landed in the app's working folder "
+                                                         f"({sorted(p.name for p in cwd.iterdir())})")
+        ok(s.url() == project, "the page stayed at its address through the downloads")
+        s.shot(shots / "5_after_downloads.png")
+
+        def browser() -> list[str]:
+            return browser_log.read_text(encoding="utf-8").split() if browser_log.is_file() else []
+
+        for name, addr in (("doorb-out", "https://example.org/anora-door-b/same-window"),
+                           ("doorb-out-blank", "https://example.org/anora-door-b/blank"),
+                           ("doorb-out-open", "https://example.org/anora-door-b/open")):
+            click(name)
+            ok(until(lambda a=addr: a in browser(), 10), f"{name}: the system's browser was given {addr}")
+            ok(s.url() == project, f"{name}: the webview stayed at its address ({s.url()})")
+        click("doorb-file")
+        time.sleep(2)
+        ok(s.url() == project and "file:" not in " ".join(browser()), "a file: address is refused: the webview "
+                                                                       "stayed and nothing was opened")
+        ok(len(s.s("GET", "/window/handles")) == handles, "no window was opened by any of them")
+
+        for name in ("doorb-blank", "doorb-open"):
+            if s.url() != project:
+                s.s("POST", "/url", {"url": project})
+                s.wait("return !!document.querySelector('.stage')", 60)
+                s.js(SITES, sites)
+            click(name)
+            went = s.wait("return location.pathname.endsWith('/manual/') && location.href", 20)
+            ok(bool(went), f"{name}: the manual opened in the same window ({went})")
+            ok(len(s.s("GET", "/window/handles")) == handles, f"{name}: no second window")
+        s.shot(shots / "6_manual_same_window.png")
+        s.s("POST", "/url", {"url": project})
+        s.wait("return !!document.querySelector('.stage')", 60)
+        s.js(SITES, sites)
+        click("doorb-clip")
+        time.sleep(1)
+        seen = s.js("return window.__doorb") or {}
         if shutil.which("xclip"):
             got = subprocess.run(["xclip", "-o", "-selection", "clipboard"], capture_output=True, text=True, timeout=10,
                                  check=False)
             seen["clip"] = f"{seen.get('clip')}; the system clipboard holds {got.stdout!r}"
-        files = sorted(p.name for p in cwd.iterdir())
-        found(f"a blob download (a[download] of an object URL, as Data's CSV and the figures save): "
-              f"files in the app's working folder afterwards: {files}; the page stayed at its address: "
-              f"{s.url() == before}")
-        found("a server download (a[download] of api/analyses/<id>/code/python?download=1, sent as an attachment, "
-              "as Export's .zip and the reports): see the files above")
         found(f"navigator.clipboard.writeText from a click: {seen.get('clip')}")
-        found(f"window.open of the manual from a click (the command palette's The manual): windows before {handles}, "
-              f"after {len(s.s('GET', '/window/handles'))}; window.open returned {seen.get('open')}; the page "
-              f"stayed at its address: {s.url() == before}")
-        found(f"an a[target=_blank] link to the manual from a click (the Report's and the study home's manual "
-              f"links): windows after all clicks {len(s.s('GET', '/window/handles'))}; the page's address after: "
-              f"{s.url()}")
-        s.shot(shots / "5_after_sites.png")
+
+        second = subprocess.run([app], capture_output=True, text=True, timeout=60, env=env, cwd=cwd, check=False)
+        sidecars = subprocess.run(["pgrep", "-fc", f"{Path(app).parent}.*anora_sidecar.py"], capture_output=True,
+                                  text=True, check=False).stdout.strip()
+        ok(second.returncode == 0 and "a second launch" in driver_err.read_text(encoding="utf-8", errors="replace"),
+           f"a second launch exited ({second.returncode}) and the first window was brought forward")
+        ok(sidecars == "1", f"one sidecar runs after the second launch ({sidecars})")
+        ok(s.url() == project, "the first window still shows the project")
+
+        s.s("POST", "/url", {"url": "tauri://localhost/index.html"})
+        csp = s.wait("return location.protocol === 'tauri:' && document.getElementById('title') && (() => { "
+                     "const e = document.createElement('script'); e.textContent = 'window.__inline = 1'; "
+                     "document.head.append(e); return window.__inline === 1 ? 'ran' : 'refused'; })()", 20)
+        ok(csp == "refused", f"the shell's start page refuses an inline script (its CSP): {csp}")
+        s.shot(shots / "7_start_page.png")
     finally:
         s.close()
         driver.terminate()

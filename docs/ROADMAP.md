@@ -229,6 +229,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `sidecar/anora_sidecar.py` with python-build-standalone; `scripts/build.sh` for the bundles); what it measured and
   what failed is `docs/findings/door_b_spike.md`. The Linux half and the build tooling, not the task done: its check
   (the `.exe` on the Windows laptop, non-admin) and the `.dmg` are Rauf's.
+- Door B made usable (PLAN_1_0 0.5, DOORB-05): the webview's rules in `desktop/src-tauri/src/rules.rs` (what it may
+  show, what the system opens, where a download waits), wired in `main.rs` (save dialogs, new windows, single instance);
+  `desktop/scripts/drive.py` checks them; the findings in `docs/findings/door_b_spike.md` (its 0.5 section).
 - Parent mapping (decision 18): `src/anora/ingest/recipe.py` (`parent_proposals`, `map_parent`, `unmap_parent`;
   each mapping one verdict with `by` and its rows in `matches/<key>.parents.json`, replayed by `_import`), the
   `mapped` argument of `match.py`'s `match_one`, the `/api/datasets/{key}/parents` routes in
