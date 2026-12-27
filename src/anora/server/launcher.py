@@ -28,6 +28,11 @@ Routes (JSON; behind the same HostGuard and WriteGuard as a project's server, an
     POST /api/start/jobs/{id}/cancel
                                    the job stops at its next check (a download between two chunks); a New study or
                                    sample cancelled, or failed, leaves no folder (or the empty folder it was given)
+    POST /api/start/jobs/{id}/stop, /resume, /discard
+                                   Checkpoints and Resume (PLAN_1_0 RESUME; docs/SPEC_LAUNCHER.md): stop keeps what
+                                   the job finished; resume continues a stopped job, or one a restart left (its
+                                   checkpoint); discard removes its checkpoint's folder only
+    GET  /api/start/unfinished     {jobs: the checkpoints in the settings folder's jobs/ of jobs not running now}
     *    /p/<id>/...               the open project's own routes and page (ProjectMount); /p/<id> goes to /p/<id>/; a
                                    project not open answers 404 with NOT_OPEN
     GET  /manual/                  the manual (anora.server.manual), as `anora open` serves it
@@ -54,7 +59,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from anora import __version__, fetch, userconf
+from anora import __version__, fetch, resume, userconf
 from anora import project as proj
 from anora.analysis.jobs import Handle, Jobs
 from anora.applog import start as start_log
@@ -406,8 +411,15 @@ def build_job(h: Handle, folder: Path) -> dict:
         raise proj.ProjectError(f"The frame of {folder} is already built; open it.")
     existed = p.frame_dir.exists()
     token = fetch.on_chunk.set(lambda name, done, total: h.progress("fetch", f"Fetching {name}", done, total))
+
+    def step(text: str) -> None:
+        """The build's step shown; the boundaries are in hand once the frame is being built (the checkpoint's
+        "fetch": a resumed build reuses them by their .sha256, then builds the frame from its start)."""
+        if h.checkpoint is not None and not text.startswith("Reading the boundaries"):
+            h.checkpoint.done("fetch")
+        h.progress("frame", text)
     try:
-        code = cli.build_project(p, step=lambda text: h.progress("frame", text))
+        code = cli.build_project(p, step=step)
     except BaseException:
         if not existed:
             shutil.rmtree(p.frame_dir, ignore_errors=True)
@@ -417,6 +429,72 @@ def build_job(h: Handle, folder: Path) -> dict:
     finally:
         fetch.on_chunk.reset(token)
     return {"path": str(folder), "checks": "pass" if code == cli.EXIT_OK else "fail"}
+
+
+# ---- Checkpoints and Resume (PLAN_1_0 RESUME) ----------------------------------------------------------------------
+
+# The start screen's jobs that keep a checkpoint, and how each starts again from its arguments: step 1's read (each file
+# fetched is a step) and a frame build (its downloads, then the build from its start).
+RESUMABLE = {"new-study-parts": lambda a: (study_steps.read_job, a["spec"]),
+             "frame-build": lambda a: (build_job, Path(a["path"]))}
+
+
+def _args(kind: str, arg) -> dict:
+    """What a checkpoint keeps to start the job again: step 1's form, or the project's folder."""
+    return {"spec": arg} if kind == "new-study-parts" else {"path": str(arg)}
+
+
+def submit_checkpointed(jobs: Jobs, kind: str, fn, arg, job_id: str | None = None) -> str:
+    """Queue fn(handle, arg) with a checkpoint in the settings folder's jobs/<id>/ (anora.resume), so a limit or the
+    start screen stopping leaves it resumable, after a restart too. job_id: a checkpoint's, to start it again."""
+    import uuid
+    job_id = job_id or uuid.uuid4().hex[:16]
+    cp = resume.find(resume.settings_jobs(), job_id) or resume.Checkpoint.new(
+        resume.settings_jobs(), job_id, kind, _args(kind, arg), splittable=True)
+    return jobs.submit(kind, fn, arg, handle=True, checkpoint=cp, job_id=job_id)
+
+
+def add_resume_routes(app, jobs: Jobs, status_of) -> None:
+    """GET /api/start/unfinished and POST /api/start/jobs/{id}/stop, /resume and /discard (see the module's
+    docstring)."""
+
+    @app.get("/api/start/unfinished")
+    def unfinished():
+        """The jobs stopped by a limit or by the start screen stopping, with their checkpoints, oldest first."""
+        return {"jobs": [c.view() for c in resume.unfinished(resume.settings_jobs(), live=jobs.live())
+                         if c.read().get("kind") in RESUMABLE]}
+
+    @app.post("/api/start/jobs/{job_id}/stop")
+    def stop(job_id: str):
+        """Stop the job and keep what it finished: one waiting out a limit stops waiting."""
+        return status_of(job_id, jobs.stop(job_id))
+
+    @app.post("/api/start/jobs/{job_id}/resume")
+    def resume_(job_id: str):
+        """Continue a stopped job from its checkpoint; one a restart left is queued again under its id."""
+        try:
+            got = jobs.resume(job_id)               # a job of this run, stopped
+        except ValueError as e:
+            raise HTTPException(409, first_line(e)) from None
+        if got is not None:
+            return {"job": job_id, **status_of(job_id, got)}
+        cp = resume.find(resume.settings_jobs(), job_id)
+        if cp is None or cp.read().get("kind") not in RESUMABLE:
+            raise HTTPException(404, f"No unfinished job {job_id} to resume.")
+        kind = cp.read()["kind"]
+        fn, arg = RESUMABLE[kind](cp.read()["args"])
+        return {"job": submit_checkpointed(jobs, kind, fn, arg, job_id)}
+
+    @app.post("/api/start/jobs/{job_id}/discard")
+    def discard(job_id: str):
+        """Remove a stopped job's checkpoint folder (and nothing else); a job still running is refused."""
+        if job_id in jobs.live():
+            raise HTTPException(409, "The job is still running; stop or cancel it first.")
+        jobs.cancel(job_id)                         # a stopped job of this run: cancelled, its checkpoint removed
+        cp = resume.find(resume.settings_jobs(), job_id)
+        if cp is not None:
+            cp.discard()
+        return {"discarded": job_id}
 
 
 # ---- the app -------------------------------------------------------------------------------------------------------
@@ -445,9 +523,9 @@ def create_launcher(web_dist: Path | None = None, opener=None, session: launch.S
     jobs = Jobs("start")
 
     def stop():
-        """On shutdown: every job cancelled (a running one stops at its next check and undoes what it wrote), the
-        job queue, and the open project unmounted (its own job queues stopped)."""
-        jobs.cancel_all()
+        """On shutdown: every job stopped (a running one stops at its next check: one with a checkpoint keeps it,
+        the others undo what they wrote), the job queue, and the open project unmounted (its own job queues stopped)."""
+        jobs.stop_all()                 # a job with a checkpoint keeps it, for Resume after the restart
         jobs.shutdown()
         mount.close()
         study_steps.release()
@@ -540,7 +618,7 @@ def create_launcher(web_dist: Path | None = None, opener=None, session: launch.S
             raise HTTPException(422, first_line(p.read_only))
         if (p.frame_dir / META_FILE).is_file():
             raise HTTPException(409, f"The frame of {folder} is already built; open it.")
-        return {"job": jobs.submit("frame-build", build_job, folder, handle=True)}
+        return {"job": submit_checkpointed(jobs, "frame-build", build_job, folder)}
 
     def status_of(job_id: str, got: dict | None) -> dict:
         """A job's status for the page: its error as one sentence."""
@@ -557,6 +635,8 @@ def create_launcher(web_dist: Path | None = None, opener=None, session: launch.S
     def cancel(job_id: str):
         """Stop the job at its next check."""
         return status_of(job_id, jobs.cancel(job_id))
+
+    add_resume_routes(app, jobs, status_of)
 
     add_settings_routes(app)                         # the page's settings, the same file as every project's
 

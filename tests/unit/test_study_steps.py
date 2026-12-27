@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from shapely.geometry import box, mapping
 
-from anora import fetch
+from anora import fetch, resume
 from anora import project as proj
 from anora.frame.grid import DEFAULT_CELL_CAP, expected_cells
 from anora.frame.providers.local import LocalLevel, LocalProvider
@@ -232,33 +232,39 @@ def remote(tmp_path, monkeypatch):
 
 
 def test_a_providers_files_are_read_into_the_launchers_folder_then_copied_into_the_study(client, tmp_path, remote):
-    pr, made = remote
-    r = wait(client, client.post("/api/start/parts", json={"country": "XXX", "provider": "gadm"}, headers=W)
-             .json()["job"])
+    pr, _ = remote
+    job = client.post("/api/start/parts", json={"country": "XXX", "provider": "gadm"}, headers=W).json()["job"]
+    r = wait(client, job)
     assert r["state"] == "done", r["error"]
-    assert pr.calls == [made / "anora-new-study-1"] and not (tmp_path / "s").exists()
+    ours = resume.settings_jobs() / job                      # its checkpoint's folder (PLAN_1_0 RESUME)
+    assert pr.calls == [ours / "files"] and not (tmp_path / "s").exists()
+    assert not (ours / resume.FILE).exists()                 # done: the checkpoint gone, the files held
     folder = tmp_path / "s"
     st = wait(client, client.post("/api/start/new", json={"study": r["result"]["study"], "level0": ["P0"],
                                                           "folder": str(folder)}, headers=W).json()["job"])
     assert st["state"] == "done", st["error"]
     # Fetched once; the frame build then reads the copy in the study's build/sources/, as `anora frame build` does.
-    assert pr.calls == [made / "anora-new-study-1", folder.resolve() / "build" / "sources"]
+    assert pr.calls == [ours / "files", folder.resolve() / "build" / "sources"]
     assert (folder / "build" / "sources" / "gadm" / "boundaries.gpkg").is_file()
     rows = proj.read_sources(proj.load(folder))
     assert [Path(s.path).resolve() for s in rows] == [(folder / "build" / "sources" / "gadm" / "boundaries.gpkg").resolve()]
-    assert not (made / "anora-new-study-1").exists()                # let go once built
+    assert not (ours / "files").exists()                     # let go once built
 
 
 def test_boundaries_let_go_replaced_or_failing_leave_no_folder_of_the_launchers(client, tmp_path, remote, monkeypatch):
-    _, made = remote
     parts = {"country": "XXX", "provider": "gadm"}
-    r = wait(client, client.post("/api/start/parts", json=parts, headers=W).json()["job"])
-    assert (made / "anora-new-study-1").is_dir()
+
+    def held_folders():
+        return sorted(d.name for d in resume.settings_jobs().iterdir()) if resume.settings_jobs().is_dir() else []
+    job = client.post("/api/start/parts", json=parts, headers=W).json()["job"]
+    r = wait(client, job)
+    assert (resume.settings_jobs() / job / "files").is_dir()
     study_steps.release(r["result"]["study"])
-    assert not (made / "anora-new-study-1").exists()
+    assert held_folders() == []
     one = wait(client, client.post("/api/start/parts", json=parts, headers=W).json()["job"])["result"]["study"]
-    two = wait(client, client.post("/api/start/parts", json=parts, headers=W).json()["job"])["result"]["study"]
-    assert [d.name for d in made.iterdir()] == ["anora-new-study-2"]          # the second read let the first go
+    job2 = client.post("/api/start/parts", json=parts, headers=W).json()["job"]
+    two = wait(client, job2)["result"]["study"]
+    assert held_folders() == [job2]                                   # the second read let the first go
     with pytest.raises(ValueError, match="no longer held"):
         study_steps.held(one)
     assert study_steps.held(two).cache.is_dir()
@@ -266,4 +272,4 @@ def test_boundaries_let_go_replaced_or_failing_leave_no_folder_of_the_launchers(
     monkeypatch.setattr(study_steps.proj, "level0_rows", lambda bs: (_ for _ in ()).throw(ValueError("unreadable")))
     st = wait(client, client.post("/api/start/parts", json=parts, headers=W).json()["job"])
     assert st["state"] == "failed" and st["error"] == "unreadable"
-    assert list(made.iterdir()) == []
+    assert held_folders() == []

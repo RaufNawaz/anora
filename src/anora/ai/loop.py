@@ -7,13 +7,20 @@ The conversation is kept in memory only: prompts and replies are never written t
 provider starts it again and ends the session's grants (the notice is shown again too; anora.ai.settings).
 Editing code (kind 6) shows the diff and running code (kind 7) shows the file, with what changed since the
 researcher last saw it, every time.
+
+A model turn stopped by a limit (a 429, a 408, the network: providers.ProviderError.limit) is asked again by itself
+after the wait the limit names, at most resume.AUTO_TRIES times, with the countdown in state()["waiting"] and Stop
+(stop_wait); otherwise, or once stopped, the conversation is resumable: resume() asks the same turn again. It is the
+conversation in memory that is resumed; nothing is written to the project (PLAN_1_0 RESUME).
 """
 from __future__ import annotations
 
 import difflib
 import threading
+import time
 from pathlib import Path
 
+from anora import resume
 from anora.ai import grants as gr
 from anora.ai import providers, record, settings, tools
 
@@ -55,6 +62,9 @@ class Session:
         self.results: list[dict] = []        # and the results of those that were
         self.pending: dict | None = None
         self.seen: dict[str, str] = {}       # code file -> its text when the researcher last saw it
+        self.waiting: dict | None = None     # a limit being waited out: {until, why, try, of}
+        self.resumable = False               # a turn stopped by a limit: resume() asks it again
+        self.stopping = False
 
     def state(self) -> dict:
         """The conversation as the page shows it: what each call sent back cut to SHOWN characters (the provider had
@@ -62,7 +72,11 @@ class Session:
         def cut(c: dict) -> dict:
             return {**c, "sent": c["sent"][:SHOWN] + "…"} if c["sent"] and len(c["sent"]) > SHOWN else c
         steps = [{**s, "calls": [cut(c) for c in s["calls"]]} if s.get("calls") else s for s in self.steps]
-        return {"steps": steps, "pending": self.pending, "busy": self.busy}
+        w = self.waiting
+        waiting = None if w is None else {"wait": max(0.0, round(w["until"] - time.time(), 1)), "why": w["why"],
+                                          "try": w["try"], "of": w["of"]}
+        return {"steps": steps, "pending": self.pending, "busy": self.busy, "waiting": waiting,
+                "resumable": self.resumable and not self.busy}
 
     def _cfg(self) -> dict:
         """The connection; a new provider or address ends the session's grants and the conversation."""
@@ -91,7 +105,46 @@ class Session:
                 raise AiError("answer the AI's request first")
             self.turns.append({"role": "user", "text": text})
             self.steps.append({"role": "user", "text": text})
+            self.resumable = False
             self._go(lambda: self._advance(cfg), wait)
+
+    def resume(self, wait: bool = True) -> None:
+        """Ask again the model turn a limit stopped, from the conversation as it is (PLAN_1_0 RESUME)."""
+        with self.lock:
+            self.idle()
+            cfg = self._cfg()
+            if not self.resumable:
+                raise AiError("there is no stopped turn to resume")
+            self.resumable = False
+            self._go(lambda: self._advance(cfg), wait)
+
+    def stop_wait(self) -> None:
+        """Stop waiting out a limit: the turn is not asked again until resume()."""
+        if self.waiting is not None:
+            self.stopping = True
+
+    def _chat(self, provider) -> dict:
+        """One model turn; a limit that says when it ends is waited out (self.waiting) and the turn asked again, at
+        most resume.AUTO_TRIES times; else, or when stopped, the ProviderError, the conversation resumable."""
+        tries = 0
+        while True:
+            try:
+                return provider.chat(SYSTEM, self.turns, [t.schema() for t in tools.TOOLS.values()])
+            except providers.ProviderError as e:
+                if not (resume.waits(e.limit) and tries < resume.AUTO_TRIES):
+                    self.resumable = e.limit is not None
+                    raise
+                tries += 1
+                self.waiting = {"until": time.time() + float(e.limit["wait"]), "why": e.limit["why"], "try": tries,
+                                "of": resume.AUTO_TRIES}
+                try:
+                    while time.time() < self.waiting["until"] and not self.stopping:
+                        time.sleep(0.1)
+                finally:
+                    stopped, self.waiting, self.stopping = self.stopping, None, False
+                if stopped:
+                    self.resumable = True
+                    raise providers.ProviderError(f"Stopped while waiting: {e}", e.limit) from None
 
     def answer(self, choice: str, wait: bool = True) -> None:
         """The researcher's answer to the pending request: "refuse", or a scope ("once", "session", "always")
@@ -161,7 +214,7 @@ class Session:
                 return
             rounds += 1
             try:
-                reply = provider.chat(SYSTEM, self.turns, [t.schema() for t in tools.TOOLS.values()])
+                reply = self._chat(provider)
             except providers.ProviderError as e:
                 self.steps.append({"role": "note", "text": str(e)})
                 raise

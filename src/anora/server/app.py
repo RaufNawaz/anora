@@ -135,6 +135,7 @@ from anora.frame.display import (  # noqa: F401 - re-exported for callers and te
 )
 from anora.frame.io import FILES, META_FILE, frame_meta, read_frame
 from anora.frame.model import Frame
+from anora.server import resume_routes
 from anora.server import token as launch
 from anora.server.ai_routes import add_ai_routes
 from anora.server.analysis_more import add_more_analysis_routes, cached_context
@@ -747,15 +748,20 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         if msg is not None:
             raise HTTPException(422, detail=msg)
 
+        return {"job": start_test({"spec": spec, "entries": len(read_log(proj.folder))})}
+
+    def start_test(args: dict, job_id: str | None = None) -> str:
+        """Queue the test of args["spec"] with a checkpoint (anora.server.resume_routes); job_id: resumed after a
+        restart, when a test of that specification logged since args["entries"] is its result, not logged again."""
         def work():
             """Run and log the test in the worker, on the data as it is when the job starts."""
+            e = resume_routes.logged_since(proj.folder, args["spec"], args["entries"]) if job_id else None
             c, _ = cache.get()
-            e = run_and_log(proj.folder, c, spec)
+            e = e or run_and_log(proj.folder, c, args["spec"])
             if "refused" in e:       # refused at run time: the job fails with the message
                 raise ValueError(e["refused"])
             return {"id": e["id"], "error": e.get("error")}
-
-        return {"job": tests.submit("test", work)}
+        return resume_routes.submit(tests, proj.folder, "test", work, args, job_id)
 
     @app.get("/api/jobs/{job_id}")
     def job(job_id: str):
@@ -828,9 +834,21 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         """Queue a local run of the generated code, compared with the logged estimates."""
         if lang not in jb.LANGS:
             raise HTTPException(404, detail=f"cannot run {lang!r}; the languages are stata, r and python")
-        e, ctx = runnable(id_)
-        return {"job": runs.submit(f"run:{lang}", jb.run_local, proj.folder, ctx, e, lang)}
+        return {"job": start_run({"id": id_, "lang": lang, "runs": resume_routes.runs_logged(proj.folder, id_, lang)})}
 
+    def start_run(args: dict, job_id: str | None = None) -> str:
+        """Queue a run with a checkpoint; resumed (job_id), it is not run again when its rerun event was logged."""
+        id_, lang = args["id"], args["lang"]
+        e, ctx = runnable(id_)
+        def work():
+            """The run, unless a resumed one was logged before the server stopped."""
+            if job_id and resume_routes.runs_logged(proj.folder, id_, lang) > args["runs"]:
+                return jb.read_runs(proj.folder, e["id"]).get(lang)
+            return jb.run_local(proj.folder, ctx, e, lang)
+        return resume_routes.submit(runs, proj.folder, f"run:{lang}", work, args, job_id)
+
+    if proj is not None:                    # Checkpoints and Resume (PLAN_1_0 RESUME): a project's, never a frame's
+        resume_routes.add_resume_routes(app, proj.folder, [tests, runs], {"test": start_test, "run": start_run})
     return [tests.shutdown, runs.shutdown]
 
 

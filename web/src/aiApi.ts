@@ -61,6 +61,10 @@ export interface AiState {
   pending: AiPending | null;
   /** The model or a tool is still running: poll. */
   busy: boolean;
+  /** A limit (a 429, the network) being waited out before the turn is asked again: seconds left, of how many tries. */
+  waiting?: { wait: number; why: "rate" | "network"; try: number; of: number } | null;
+  /** A turn a limit stopped: Resume asks it again (PLAN_1_0 RESUME). */
+  resumable?: boolean;
 }
 
 export interface AiConnect { provider: string; model: string; base_url: string | null; key: string | null }
@@ -75,4 +79,6 @@ export const aiApi = {
   answer: (choice: AiScope | "refuse") => send<AiState>("POST", apiUrl("/api/ai/answer"), { choice }),
   revoke: (kind: number, dataset: string | null) => send<AiState>("POST", apiUrl("/api/ai/revoke"), { kind, dataset }),
   clear: () => send<AiState>("POST", apiUrl("/api/ai/clear")),
+  resume: () => send<AiState>("POST", apiUrl("/api/ai/resume")),
+  stop: () => send<AiState>("POST", apiUrl("/api/ai/stop")),
 };

@@ -39,9 +39,9 @@ import h3
 import shapely
 from fastapi import Body, HTTPException
 
-from anora import fetch
+from anora import fetch, resume
 from anora import project as proj
-from anora.analysis.jobs import Handle
+from anora.analysis.jobs import Handle, Stopped
 from anora.frame.grid import (
     DEFAULT_CELL_CAP,
     MAX_DEFAULT_RES,
@@ -77,6 +77,8 @@ def _let_go(st: Staged) -> None:
     """Remove the folder the boundaries were fetched into, when it is the launcher's own."""
     if st.ours and st.cache is not None:
         shutil.rmtree(st.cache, ignore_errors=True)
+        if st.cache.parent.parent == resume.settings_jobs():   # files/ of a finished job's checkpoint folder
+            shutil.rmtree(st.cache.parent, ignore_errors=True)
 
 
 def hold(st: Staged) -> str:
@@ -167,35 +169,50 @@ def hexagons(bs: BoundarySet, level0, cap: int = DEFAULT_CELL_CAP) -> dict:
 def read_job(h: Handle, spec: dict) -> dict:
     """Step 1's job: the boundaries fetched (a download shows its bytes and stops mid-file when cancelled) into the
     launcher's own folder or $ANORA_CACHE_DIR, read, and held; their level-0 parts and the hexagons over all of them.
-    Cancelled or failed, the launcher's folder is removed."""
+    Cancelled or failed, the launcher's folder is removed. With a checkpoint (anora.resume; PLAN_1_0 RESUME) the
+    launcher's folder is files/ in the checkpoint's, kept when a limit or the server stops the job, so Resume finds the
+    files fetched (reused by their .sha256) and a partial one (continued by Range); the parts and the hexagons are read
+    again, which is quick."""
     from anora.server import launcher
-    cache, ours = None, False
+    cache, ours, cp = None, False, h.checkpoint
     token = fetch.on_chunk.set(lambda name, done, total: h.progress("fetch", f"Fetching {name}", done, total))
     try:
         h.progress("fetch", "Asking for the boundaries")
         provider, local = launcher._provider(spec)
         if local is None:
             cache = proj.cache_dir_from_env()
-            if cache is None:
+            if cache is None and cp is not None:
+                cache, ours = cp.folder / "files", True
+                cache.mkdir(parents=True, exist_ok=True)
+            elif cache is None:
                 cache, ours = Path(tempfile.mkdtemp(prefix="anora-new-study-")), True
             bs = provider.fetch(spec["country"], cache)
         else:
             bs = provider.fetch(spec["country"], None)
+        if cp is not None:
+            cp.done("fetch")
         h.progress("parts", f"Reading the level-0 parts of {bs.country_name}")
         parts = proj.level0_rows(bs)
         h.progress("hexagons", "Counting the hexagons")
         hexes = hexagons(bs, [p["id"] for p in parts])
         h.check()
-    except BaseException:
-        if ours:
+    except BaseException as e:
+        if ours and not resumable(e):
             shutil.rmtree(cache, ignore_errors=True)
         raise
     finally:
         fetch.on_chunk.reset(token)
+    if cp is not None:
+        cp.handed_on = ours                 # the files stay, held, once checkpoint.json goes (resume.Checkpoint.finish)
     study = hold(Staged(bs=bs, local=local, provider=provider.name, country=spec["country"], cache=cache, ours=ours))
     return {"study": study, "country": bs.country, "country_name": bs.country_name, "provider": provider.name,
             "levels": [{"level": lv.level, "name": lv.name, "name_plural": lv.name_plural} for lv in bs.levels],
             "parts": parts, "hexagons": hexes}
+
+
+def resumable(e: BaseException) -> bool:
+    """A job stopped by the server or Stop, or by a limit: what it fetched is kept for Resume."""
+    return isinstance(e, Stopped) or resume.limit_of(e) is not None
 
 
 def chosen(body: dict) -> dict:
@@ -227,7 +244,7 @@ def add_routes(app, jobs, checked) -> None:
     def parts(body: Annotated[dict | None, Body()] = None):
         """A job reading the boundaries, for New study's steps 2 and 3."""
         spec = checked(launcher.study_spec, body, False)
-        return {"job": jobs.submit("new-study-parts", read_job, spec, handle=True)}
+        return {"job": launcher.submit_checkpointed(jobs, "new-study-parts", read_job, spec)}
 
     @app.post("/api/start/hexagons")
     def hexes(body: Annotated[dict | None, Body()] = None):
