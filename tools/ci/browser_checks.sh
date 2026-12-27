@@ -22,7 +22,8 @@
 #     folder), verify_hosts (the server's four proxy variables pointing at tools/ci/record_proxy.py on AUX_PORT,
 #     and its R the stand-in tools/ci/fake_rscript.py, its packages absent until the check says yes) and
 #     verify_remove (given the copy's folder, whose files it compares) and verify_report (whose report must hold none of
-#     their names);
+#     their names), and verify_check_viewed (whose copy is also a git repository with one commit, and which is given
+#     the copy's folder, whose log it reads);
 #   no project at all: verify_start, against `anora start` on PORT (its projects under its /p/<id>/) with a throwaway settings
 #     folder and an empty work folder, where it writes the sample and two studies from the sample's own boundaries.
 # verify_initials.cjs runs on `anora demo`'s sample (written in place of the copy, offline) with a throwaway settings
@@ -46,7 +47,7 @@ CHECKS="verify.cjs verify_a11y.cjs verify_hosts.cjs verify_workbench.cjs verify_
 verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify_maps.cjs
 verify_paper.cjs verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
 verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs verify_software_gl.cjs verify_report.cjs
-verify_course.cjs verify_course_lecturer.cjs verify_settings_file.cjs"
+verify_course.cjs verify_course_lecturer.cjs verify_settings_file.cjs verify_check_viewed.cjs"
 
 if [ $# -lt 2 ]; then
   sed -n '4,6p' "$0" >&2
@@ -121,9 +122,10 @@ for s in $SCRIPTS; do
   serve=(open --project "$copy")
   probe=api/project
   case $s in
-    verify_review.cjs)
+    verify_review.cjs | verify_check_viewed.cjs)
       git -C "$copy" init -q && git -C "$copy" add -A &&
-        git -C "$copy" -c user.name=ci -c user.email=ci@invalid commit -qm "the CI project" ;;
+        git -C "$copy" -c user.name=ci -c user.email=ci@invalid commit -qm "the CI project"
+      [ "$s" = verify_check_viewed.cjs ] && args+=("$copy") ;;
     verify_paper.cjs)
       git -C "$copy" init -q && git -C "$copy" config user.name ci && git -C "$copy" config user.email ci@invalid &&
         git -C "$copy" add -A && git -C "$copy" commit -qm "the CI project" ;;
@@ -183,7 +185,7 @@ for s in $SCRIPTS; do
     line="the server did not start"
   else
     case $s in
-      verify.cjs | verify_a11y.cjs | verify_explore.cjs | verify_rounds.cjs | verify_review.cjs | verify_workbench.cjs | verify_hosts.cjs | verify_remove.cjs | verify_report.cjs)
+      verify.cjs | verify_a11y.cjs | verify_explore.cjs | verify_rounds.cjs | verify_review.cjs | verify_workbench.cjs | verify_hosts.cjs | verify_remove.cjs | verify_report.cjs | verify_check_viewed.cjs)
         node web/scripts/fixture.cjs "$URL" || { ok=0; line="fixture.cjs could not import the fixture's datasets"; } ;;
     esac
     if [ $ok = 1 ]; then

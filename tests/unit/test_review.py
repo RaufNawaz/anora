@@ -146,9 +146,9 @@ def test_after_a_three_person_merge_on_the_sample_each_moved_p_is_listed(tmp_pat
     r = rv.review(root, ref=seen)
     assert r["chain"][0] and r["diverged"] is None
     people = r["people"]
-    assert people["sk"] == {"tests": 2, "hidden": 2, "shown": 0, "verdicts": 1, "other": 0}
+    assert people["sk"] == {"tests": 2, "hidden": 2, "shown": 0, "verdicts": 1, "other": 0, "checks": 0}
     assert people["ab"]["tests"] == 1 and people["lab"] == {"tests": 0, "hidden": 0, "shown": 0, "verdicts": 0,
-                                                             "other": 2}            # the two merge lines, by git's user
+                                                             "other": 2, "checks": 0}  # the merge lines, by git's user
     assert [(t["id"], t["hidden"]) for t in r["tests"]] == [("sk-1", False), ("sk-2", True), ("ab-1", False)]
     assert r["hidden_since"] == ["sample-1"]
     a, b = bh(then), bh(lg.read_log(root))

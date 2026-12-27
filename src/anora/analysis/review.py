@@ -14,7 +14,8 @@ After a pull (PLAN_1_0 REVIEW-AFTER-PULL; a merged log, anora.analysis.merge, is
 side's lines can come before the old ones) it also says, per person, how many tests, hides and verdicts they added;
 lists each new test, struck through when it is hidden now, and each earlier test hidden since; and gives every
 Benjamini-Hochberg adjusted p the new lines moved ("sample-3: 0.118 before, 0.141 after"), with the family's size
-before and after and whose tests joined it.
+before and after and whose tests joined it. Checks opened (check-viewed lines, decision 7) are counted apart, never
+as tests.
 
 R first for an R-using co-author (PLAN_1_0 0.4; docs/VISION_1_0.md "An R-using co-author sees R first in code
 views"): nothing records a person's language (user.json holds only their initials), so the log's own record decides
@@ -163,14 +164,16 @@ def review(project_dir, *, ref: str | None = None, since: str | None = None) -> 
 
 def after_pull(old: list[dict], new: list[dict], added: list[dict], verdicts: list[dict]) -> dict:
     """What a pull brought, from the log's lines then and now (as stored) and review()'s added lines and verdicts:
-    {people: {by: {tests, hidden, shown, verdicts, other}}, tests: [{id, logged, by, hidden}], hidden_since: [ids],
+    {people: {by: {tests, hidden, shown, verdicts, other, checks}}, tests: [{id, logged, by, hidden}],
+    hidden_since: [ids],
     bh: {before, after, moved: [{id, term, before, after}], joined: {by: tests}}}."""
     alias = aliases(new)
     views = {json.dumps(v.get("id")): v for v in read_lines(new)}
     people: dict[str, dict] = {}
 
     def count(by, what):
-        row = people.setdefault(by or "not recorded", {"tests": 0, "hidden": 0, "shown": 0, "verdicts": 0, "other": 0})
+        row = people.setdefault(by or "not recorded", {"tests": 0, "hidden": 0, "shown": 0, "verdicts": 0, "other": 0,
+                                                       "checks": 0})     # checks: opened, never tests (decision 7)
         row[what] += 1
     tests = []
     for o in added:
@@ -183,6 +186,8 @@ def after_pull(old: list[dict], new: list[dict], added: list[dict], verdicts: li
             count(o.get("by"), "tests")
         elif o.get("event") == "hide":
             count(o.get("by"), "hidden" if o.get("hidden") else "shown")
+        elif o.get("event") == "check-viewed":
+            count(o.get("by"), "checks")
         else:
             count(o.get("by"), "other")
     for v in verdicts:
@@ -247,6 +252,9 @@ def _line_text(o: dict) -> tuple[str, str]:
     ev = o.get("event")
     if ev == "hide":
         return f"{'hid' if o.get('hidden') else 'showed'} #{o.get('of')}", ""
+    if ev == "check-viewed":
+        args = " ".join(f"{k}={v}" for k, v in (o.get("params") or {}).items())
+        return f"opened check {o.get('check')} of #{o.get('of')}", f"{args} (result SHA-256 {o.get('sha256')})".lstrip()
     if ev in ("plan-sealed", "plan-amended"):
         return ev, f"plan SHA-256 {o.get('plan_sha256')}" + (f"; reason: {o.get('reason')}" if o.get("reason") else "")
     if ev == "merge":
@@ -293,10 +301,12 @@ def _after_pull_md(r: dict) -> list[str]:
     """The sheet's after-a-pull part: by person, the new and hidden tests, the adjusted p the new lines moved."""
     L = []
     if r.get("people") and r["diverged"] is None:
-        L += ["## By person", "", "| person | new tests | hid | showed | match verdicts | other lines |",
-              "|---|---|---|---|---|---|"]
-        L += [f"| {by} | {c['tests']} | {c['hidden']} | {c['shown']} | {c['verdicts']} | {c['other']} |"
+        L += ["## By person", "",
+              "| person | new tests | hid | showed | match verdicts | other lines | checks opened |",
+              "|---|---|---|---|---|---|---|"]
+        L += [f"| {by} | {c['tests']} | {c['hidden']} | {c['shown']} | {c['verdicts']} | {c['other']} | {c['checks']} |"
               for by, c in sorted(r["people"].items())]
+        L += ["", "Checks opened are on-demand checks looked at (decision 7): never tests, never in the adjustment."]
         L.append("")
     if r.get("tests") or r.get("hidden_since"):
         L += ["## New and hidden tests", ""]

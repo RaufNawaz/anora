@@ -755,7 +755,7 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
     if "results" in pl.include and pl.log:
         L.append("5. `python results/verify_log.py` recomputes the hash chain of results/log.jsonl, the log as "
                  "Anora wrote it; `--anchor HASH` checks it against a hash recorded elsewhere (a commit, a "
-                 "registry), without which an intact chain proves nothing.")
+                 "registry), without which an intact chain proves nothing." + _viewed(pl))
     L.append(f"{6 if 'results' in pl.include and pl.log else 5}. `sha256sum -c MANIFEST.sha256` (macOS: `shasum -a 256 -c "
              "MANIFEST.sha256`) checks that no file changed since the export. `anora verify <this folder or its .zip>` "
              "does that, the chain, the plan and every script in every language installed, and writes a report.")
@@ -792,6 +792,16 @@ def _readme(pl: Plan, out: Path, man: dict, b: dict | None, views: list[dict], c
         if k not in pl.recipes:
             L.append(f"- codebook, dataset {k}: no recipe, so every field")
     return "\n".join(L) + "\n"
+
+
+def _viewed(pl: Plan) -> str:
+    """The README's words on the log's check-viewed lines (decision 7; anora.analysis.checkview), when it has any."""
+    from anora.analysis.checkview import KIND
+    from anora.analysis.log import events
+    k = len(events(pl.p.folder, KIND))
+    return (f" Besides tests and their events, the log holds {k} `{KIND}` line{'' if k == 1 else 's'}: an on-demand "
+            "check opened in Anora (its name, the test, its parameters and the SHA-256 of its result), recorded and "
+            "never a test or in the Benjamini-Hochberg family." if k else "")
 
 
 # ---- the package ------------------------------------------------------------------------------------

@@ -28,7 +28,8 @@ PLAN_WIDTHS = (".08", ".06", ".08", ".13", ".11", ".13", ".08", ".08", ".07", ".
 def disclosure(pp: c.Paper) -> str:
     """The fixed sentence: N tests, M distinct hypotheses, H hidden (anora.stats.run.bh's m and hidden), A of the N
     run by an AI (log entries whose "via" is "ai:<provider>/<model>", anora.ai), and R runs of code files (the log's
-    code-run events, anora.workbench.run), which are outside the adjustment."""
+    code-run events, anora.workbench.run), which are outside the adjustment; and the checks opened, when there are
+    any."""
     from anora.workbench.run import count
     n, m, h, r = len(pp.log), pp.bh["m"], pp.bh["hidden"], count(pp.root)
     a = sum(str(e.get("via") or "").startswith("ai:") for e in pp.log)
@@ -37,7 +38,17 @@ def disclosure(pp: c.Paper) -> str:
             f"{'remains' if h == 1 else 'remain'} in the multiple-testing adjustment. An AI ran {a} of the "
             f"{c.count(n, 'test')}. We also ran code files "
             f"{c.count(r, 'time')}; each run is logged, but none is in the adjustment, because what a hand-written "
-            "script tests cannot be read from it.")
+            "script tests cannot be read from it." + _opened(pp))
+
+
+def _opened(pp: c.Paper) -> str:
+    """The disclosure's sentence on checks opened (check-viewed events, decision 7; anora.analysis.checkview), only
+    when the log holds any, so a log without them reads as it did."""
+    from anora.analysis.checkview import KIND
+    from anora.analysis.log import events
+    k = len(events(pp.root, KIND))
+    return (f" We opened {c.count(k, 'on-demand check')}; each opening is logged, none is a test, and none is in the "
+            "adjustment." if k else "")
 
 
 def _curves(pp: c.Paper) -> list[dict]:

@@ -304,6 +304,9 @@ export function AllChecks(props: { rows: CheckRow[]; questions: string[]; open: 
   return (
     <details className="plate-all" open={props.open} onToggle={(ev) => props.onToggle((ev.currentTarget as HTMLDetailsElement).open)}>
       <summary><span className="plate-all-title">All checks</span> <span className="muted">({count(apply)} apply of {count(props.rows.length)})</span></summary>
+      {/* decision 7: opening a check is recorded (src/anora/analysis/checkview.py), and the reader is told so here */}
+      <p className="note plate-all-note">Opening a check writes one line to the analysis log: the check, its settings and
+        the SHA-256 of what it shows. Review counts it under checks opened; it is never a test and changes no p-value.</p>
       {props.questions.map((q, g) => {
         const rows = props.rows.filter((r) => r.group === g).sort((a, b) => Number(a.why !== null) - Number(b.why !== null));   // those that apply first
         if (!rows.length) return null;

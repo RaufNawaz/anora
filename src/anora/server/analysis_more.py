@@ -144,6 +144,8 @@
 A test that did not run, or whose data changed since, is refused with 409 by every per-test endpoint. A check on a
 test whose fit has fewer than 10 residual degrees of freedom (n - k, or G - 1 when clustered) answers with its
 p-values null and p_rule {df, min_df, withheld, text, values} (decision 2; anora.analysis.more.withhold_p).
+A check that answers appends one check-viewed line to the log (its name, the test, its arguments and the SHA-256 of
+the answer; once per result per server session; decision 7, anora.analysis.checkview), never a test or a statistic.
 Jobs run one at a time on their own queue; GET /api/jobs/{id} reports them.
 """
 from __future__ import annotations
@@ -159,8 +161,8 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from anora.analysis import checkview, more, nextchecks, registry, unit_names
 from anora.analysis import jobs as jb
-from anora.analysis import more, nextchecks, registry, unit_names
 from anora.analysis.log import parse_id, read_log
 from anora.stats.curve import curve_specs
 from anora.stats.run import valid_spec
@@ -193,11 +195,12 @@ def cached_context(cache: jb.ContextCache | None):
         raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
 
 
-def check_route(c: registry.Check, current, refit):
+def check_route(c: registry.Check, current, refit, viewed: checkview.Viewed | None = None):
     """The route of check c (GET /api/analyses/{id}/<c.key>): its declared route arguments as query parameters (int
     and float as such, the rest as text; a list comma-joined), c.pre's checks of them, the test read by current() (and
     compare's other test, which must be current too), c.post's checks, then refit with more.<c.fn>. A BadArg is a
-    422; FastAPI reads the arguments from the function's __signature__."""
+    422; FastAPI reads the arguments from the function's __signature__. A result shown is recorded by `viewed` (a
+    check-viewed line, decision 7: anora.analysis.checkview) with the arguments as asked."""
     ps = [p for p in c.params if p.route]
     sig = [inspect.Parameter("id_", inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=str)]
     for p in ps:
@@ -211,6 +214,7 @@ def check_route(c: registry.Check, current, refit):
         try:
             if c.pre:
                 c.pre(kw)
+            asked = {p.name: kw[p.name] for p in ps}
             e, ctx = current(id_)
             if c.other:
                 kw[c.other.name], _ = current(kw[c.other.name])
@@ -218,7 +222,10 @@ def check_route(c: registry.Check, current, refit):
                 c.post(id_, e, kw)
         except registry.BadArg as err:
             raise HTTPException(422, detail=str(err)) from None
-        return refit(id_, e, ctx, getattr(more, c.fn), *(kw[p.name] for p in ps), name=c.fn)
+        out = refit(id_, e, ctx, getattr(more, c.fn), *(kw[p.name] for p in ps), name=c.fn)
+        if viewed is not None:
+            viewed.shown(e["id"], c.key, asked, out.body)
+        return out
 
     route.__signature__ = inspect.Signature(sig)
     route.__name__, route.__doc__ = c.key.replace("-", "_"), c.help
@@ -329,8 +336,9 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     # Every on-demand check's route, from its declaration (anora.analysis.registry): its arguments as query
     # parameters, the declaration's own checks of them (422), the test (and compare's other test) read by current().
+    viewed = checkview.Viewed(project_dir) if project_dir is not None else None   # this session's check-viewed lines
     for c in registry.CHECKS:
-        app.get(f"/api/analyses/{{id_}}/{c.key}", name=c.key)(check_route(c, current, refit))
+        app.get(f"/api/analyses/{{id_}}/{c.key}", name=c.key)(check_route(c, current, refit, viewed))
 
     @app.get("/api/analyses/{id_}/lag-code")
     def lag_code(id_: str, method: str = "gm", download: bool = False):

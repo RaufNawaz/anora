@@ -53,7 +53,10 @@ Four tabs: **New test**, **Result**, **Curve** and **Log**.
 - **New test**: write the conjecture in words, choose the unit of analysis, the outcome, and each explanatory
   variable with the sign you expect, then run it. Every run is kept in the analysis log, earlier versions included,
   and counted in the Benjamini–Hochberg adjustment, hidden ones too.
-- **Result**: the test shown, with its estimates and the code that reproduces them in Stata, R and Python.
+- **Result**: the test shown, with its estimates and the code that reproduces them in Stata, R and Python. Opening one
+  of its checks writes one line to the analysis log (the check, its settings and the SHA-256 of what it showed), so the
+  log says what a result was looked at with as well as what was tested. It is counted under "checks opened" in Review,
+  never as a test, and changes no p-value.
 - **Curve**: the specification curve of the test shown.
 - **Log**: every test run, in order. The number on the rail's Test item is the count of tests in the log.
 
