@@ -135,6 +135,9 @@ def test_hand_in_verifies_first_and_refuses_a_tampered_log(built, packed, tmp_pa
     with pytest.raises(cs.CourseError, match="hash chain") as why:
         cs.hand_in(folder)
     assert "line" in str(why.value) and "not handed in" in str(why.value)
+    # An installed Anora ships the manual, not docs/ (branch audit, firstrun 4): the refusal points there and at the CLI.
+    assert "TROUBLESHOOTING" not in str(why.value) and "manual's Troubleshooting page" in str(why.value)
+    assert "anora log verify" in str(why.value)
     assert sorted((folder / "build" / "handin").glob("*.zip")) == before
     with pytest.raises(cs.CourseError, match="not a student"):
         cs.hand_in(built[0])

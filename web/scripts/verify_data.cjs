@@ -36,7 +36,8 @@
 // once a dataset exists (docs/VISION_1_0.md): the frame's source, licence, whether it may travel and checks, a health
 // line per dataset, the log's count with a link that opens it, the tests run on data changed since (none, then the test
 // the codebook edit made stale), the chain badge and the backup line, each as its route gives it, and at 720 px wide
-// nothing in it scrolls sideways; the backup line (GET /api/backup, PLAN_1_0 0.4) is there and no longer on the list.
+// nothing in it scrolls sideways; the backup line (GET /api/backup, PLAN_1_0 0.4) is there and no longer on the list,
+// with the manual's Backups page linked under it (manual/backups/, relative to the page; never docs/TROUBLESHOOTING.md).
 // At 390x844 (a touch screen), light and dark, the phone is a reader (decision 12): a link to each of Data's tabs, the
 // Study home's included, says it opens on a larger screen, the page not scrolling sideways (reader.cjs). Exits 1 on
 // any failure.
@@ -458,6 +459,13 @@ async function studyHome(page, ctx, api, staleId) {
   if (line !== backup.text) fail(ctx, `the Study home's backup line "${line}", the server's "${backup.text}"`);
   else ok(`the Study home's backup line: "${line}"`);
   if (await page.locator("[data-host=data] .datasets .backup-line").count()) fail(ctx, "the backup line is still on the datasets' list");
+  // Under it, the manual's Backups page Anora serves (relative to the page), not docs/, which an installed Anora lacks.
+  const manual = await page.evaluate(() => {
+    const a = document.querySelector("[data-host=data] .study-home a.backup-manual");
+    return a && { href: a.href, base: new URL("manual/backups/", document.baseURI).href };
+  });
+  if (!manual || manual.href !== manual.base || /TROUBLESHOOTING/.test(line)) fail(ctx, `the manual's Backups link ${JSON.stringify(manual)}, the line "${line}"`);
+  else ok(`the manual's Backups page linked under the line: ${manual.href}`);
   // At 720 px wide nothing in it scrolls sideways.
   const was = page.viewportSize();
   await page.setViewportSize({ width: 720, height: 900 });

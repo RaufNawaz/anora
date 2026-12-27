@@ -436,8 +436,9 @@ def hand_in(project_dir, name: str | None = None) -> dict:
     ok, said = verify_log.verify(log)
     if not ok:
         raise CourseError(f"the analysis log's hash chain does not verify ({said[0]}), so the zip was not handed in. "
-                          "A line was changed after Anora wrote it: restore analyses/log.jsonl from your last copy "
-                          "(docs/TROUBLESHOOTING.md)")
+                          "A line was changed after Anora wrote it: restore analyses/log.jsonl from your last copy; "
+                          "`anora log verify` names the line, and the manual's Troubleshooting page "
+                          "(manual/troubleshooting/) says what to do")
     base = root / HANDIN
     name = name or _stamp()
     k = 1

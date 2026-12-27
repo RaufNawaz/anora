@@ -109,10 +109,16 @@ function LogLine(props: { log: Read<Analyses>; announce: (t: string) => void; on
 }
 
 /** The Study home's backup line (GET /api/backup; docs/VISION_1_0.md, Study home): back up this folder, git holds the
- * recipes, not the data, and when git last committed it. Nothing is shown while it is read or when it cannot be. */
+ * recipes, not the data, and when git last committed it, then the manual's Backups page (served at manual/, relative to
+ * the page, so under /p/<id>/ too). Nothing is shown while it is read or when it cannot be. */
 function BackupLine() {
   const b = useRead<Backup>(api.backup);
-  return b && "ok" in b ? <p className="note backup-line">{b.ok.text}</p> : null;
+  return b && "ok" in b ? (
+    <>
+      <p className="note backup-line">{b.ok.text}</p>
+      <p className="note"><a className="link backup-manual" href="manual/backups/" target="_blank" rel="noopener">The manual's Backups page</a></p>
+    </>
+  ) : null;
 }
 
 export function StudyHome(props: { datasets: Dataset[]; announce: (t: string) => void; onLog: () => void }) {
