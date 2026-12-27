@@ -418,7 +418,7 @@ class HostGuard:
 MAX_BODY_BYTES = 200 * 1024 * 1024
 READ_METHODS = ("GET", "HEAD")
 READ_POSTS = ("/api/conjectures/check", "/api/formula/check", "/api/formula/preview", "/api/report")   # write nothing
-SETTINGS_WRITES = ("/api/ledger", "/api/network")   # write the settings folder, never the project (ledger_routes)
+SETTINGS_WRITES = ("/api/ledger", "/api/network", "/api/settings")   # the settings folder, never the project
 
 
 class WriteGuard:

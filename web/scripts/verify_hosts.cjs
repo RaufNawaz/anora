@@ -122,7 +122,8 @@ async function idle(page) {
     ok("OpenFreeMap not permitted (the bundled basemap)");
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     // The hexagons on, as Settings' "Hexagons: Always on" keeps them (PLAN_1_0 0.3): on software WebGL, as here, they
-    // start off, and their requests are this check's too.
+    // start off, and their requests are this check's too. In the settings file, and in the browser's first-paint copy.
+    await api("PUT", "/api/settings", { hexagons: "on" });
     await context.addInitScript(() => {
       const o = JSON.parse(localStorage.getItem("anora.settings") || "{}");
       if (o.hexagons !== "on") localStorage.setItem("anora.settings", JSON.stringify({ v: 1, ...o, hexagons: "on" }));

@@ -326,6 +326,9 @@ async function runOne(browser, size, theme) {
       await checkMap("after a theme switch");
       await flip(theme);
       await idle(page, ctx);
+      // The theme back to the system's: the settings file keeps a choice for every later page (SPEC_SETTINGS Call 6).
+      await page.evaluate(() => fetch("api/settings", { method: "PUT", body: JSON.stringify({ theme: "system" }),
+        headers: { "X-Anora": document.querySelector('meta[name="anora-token"]')?.getAttribute("content") ?? "1", "Content-Type": "application/json" } }));
       // A lost WebGL context: MapLibre rebuilds its style; the choropleth and the hatch come back.
       const lost = await page.evaluate(async () => {
         const ext = document.querySelector(".maplibregl-canvas")?.getContext("webgl2")?.getExtension("WEBGL_lose_context");

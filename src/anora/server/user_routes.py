@@ -1,8 +1,13 @@
-"""The person's own settings (anora.userconf, user.json outside every project):
+"""The person's own settings (anora.userconf, user.json and settings.json outside every project):
 
     GET /api/user       {"initials": "rn" or null, "asked": bool, "author": the author slug `by` records}
     PUT /api/user       {"initials": "RN"} ("" for none: the app then does not ask again); the same answer as GET.
                         422 for initials that are not 1 to 6 letters, or "sample" (the sample's ids name no person)
+
+    GET /api/settings   {"settings": the page's settings settings.json holds (only its valid fields), "stored": bool}
+    PUT /api/settings   the fields to change, merged into settings.json (written whole; unknown fields dropped); the
+                        same answer as GET. 422, in one sentence, for a value a known field cannot take. A change of
+                        settings writes the settings folder, never the project, so a read-only project takes it
 
 The app asks once, before the first test is logged, when "asked" is false (web/src/Conjecture.tsx); Settings
 changes them. New ids take the initials ("rn-4"); logged ids never change (Rauf's decision 4).
@@ -40,3 +45,24 @@ def add_user_routes(app: FastAPI, path: Path) -> None:
         except ValueError as e:
             raise HTTPException(422, detail=str(e)) from None
         return state()
+
+    add_settings_routes(app)
+
+
+def add_settings_routes(app: FastAPI) -> None:
+    """GET and PUT /api/settings (above): a project's app (add_user_routes) and the launcher's (anora.server.launcher)
+    read and write the same file, so a page on any port shows the same settings."""
+
+    @app.get("/api/settings")
+    def get_settings():
+        """The page's settings as settings.json holds them, and whether it is there."""
+        held, stored = userconf.page_settings()
+        return {"settings": held, "stored": stored}
+
+    @app.put("/api/settings")
+    def put_settings(body: Annotated[Any, Body()] = None):
+        """Change the settings the body names."""
+        try:
+            return {"settings": userconf.set_page_settings(body), "stored": True}
+        except ValueError as e:
+            raise HTTPException(422, detail=str(e)) from None

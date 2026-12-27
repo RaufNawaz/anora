@@ -81,6 +81,12 @@ licences for replication; bundling boundary files whose licence forbids redistri
   and applies them as data- attributes and `--accent` on the root plus the user's CSS in `<style id="anora-user-css">`;
   `settings.css` turns the attributes into tokens; `Settings.tsx` is the rail's Settings section; the script in
   `web/index.html` applies the same before the first paint; `?safe` in the address applies neither.
+- The settings file (PLAN_1_0 0.4; SPEC_SETTINGS Call 6, replacing Call 1): `<settings folder>/settings.json` through
+  `anora.userconf` (`PAGE_CHOICES`, `check_settings`, `set_page_settings`) and GET and PUT `/api/settings`
+  (`server/user_routes.py`, on a project's server and the launcher's); `settingsStore.ts` reads it after the first
+  paint (the browser's `anora.settings` is that paint's copy) and moves an older browser's settings into it once; the
+  panels' widths (`Rail.tsx`) and the map's classes (`Data.tsx`) are settings now. `tests/unit/test_settings_file.py`,
+  `web/scripts/verify_settings_file.cjs` (a port change, the launcher, `?safe`).
 - The identity, "Sheet" (decision 12): `web/src/tokens.css` (paper, ink, pencil blue, the ochre seal, light and dark,
   each pair's contrast written there; flat edges), `web/src/fonts.css` (Source Serif 4 and Geist Mono, latin, from
   the pinned `@fontsource-variable` packages), `web/src/Mark.tsx` (the seven-cell mark; `web/index.html`'s favicon is

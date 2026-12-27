@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiUrl } from "./api";
 import { Mark } from "./Mark";
+import { useTheme } from "./theme";
 import "./start.css";
 
 interface Card {
@@ -130,6 +131,7 @@ function CardView({ c, onOpen, onForget }: { c: Card; onOpen: (path: string) => 
 }
 
 export default function Start() {
+  useTheme();          // the settings file's theme, as a project's page (it arrives after the first paint's copy)
   const [shelf, setShelf] = useState<Shelf | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const [error, setError] = useState<string | null>(null);

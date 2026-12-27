@@ -107,6 +107,16 @@ async function flipTheme(p) {
   await p.keyboard.press("Enter");
 }
 
+/** Put settings back for the next run: the settings file keeps them for every page (SPEC_SETTINGS Call 6), and this
+ * browser's copy is cleared. */
+async function resetSettings(p, patch) {
+  await p.evaluate(async (body) => {
+    const token = document.querySelector('meta[name="anora-token"]')?.getAttribute("content") ?? "1";
+    await fetch("api/settings", { method: "PUT", headers: { "X-Anora": token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    try { localStorage.clear(); } catch { /* */ }
+  }, patch);
+}
+
 const [url, outDir, label = "run", mode = ""] = process.argv.slice(2);
 // "offline": every request to OpenFreeMap's host is refused, as on a machine with no network (the
 // bundled basemap must still load).
@@ -1586,7 +1596,7 @@ async function runOne(browser, size, theme) {
     const kept = await page.evaluate(() => document.documentElement.dataset.theme);
     if (flipped.bg === before || kept !== flipped.t) fail(ctx, `theme toggle: ${before} -> ${JSON.stringify(flipped)}, after reload ${kept}`);
     else ok(`theme toggle: ${before} -> ${flipped.bg} (${flipped.t}), kept after reload`);
-    await page.evaluate(() => { try { localStorage.clear(); } catch { /* */ } });
+    await resetSettings(page, { theme: "system" });
   }
 
   // Council 2, item 14: a phone held sideways (844 x 390, touch): no meta line, the level tabs and
@@ -1712,7 +1722,7 @@ async function extraDesktop(context, ctx, project) {
       if (seen.join() !== "420,720,420,420,720" || code.edge || Math.abs(code.w - 0.6 * code.win) > 2) fail(ctx, `the column snap: Data ${seen.join(" -> ")} px; Code ${JSON.stringify(code)}`);
       else ok(`Data snaps ${seen.join(" -> ")} px; Code opens at ${code.w} of ${code.win} px with no edge`);
       await page.locator('.rail-item[data-section="code"]').click();
-      await page.evaluate(() => { try { localStorage.clear(); } catch { /* */ } });
+      await resetSettings(page, { widths: {} });
     }
 
     // Council 2, item 13: below 1024 px one sheet at a time (at 760 px, opening the checks closes

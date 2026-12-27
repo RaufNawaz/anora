@@ -17,6 +17,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Link2, Lock, MonitorSmartphone, X, type LucideIcon } from "lucide-react";
 import { Mark } from "./Mark";
+import { setSettings, useSettings } from "./settingsStore";
 import type { Snap } from "./sheet";
 import "./rail.css";
 
@@ -53,31 +54,12 @@ export interface RailSection {
 
 /** The two widths a panel snaps to (decision 12, in place of SPEC_NAVIGATION's drag-resize), in px. */
 export const SNAP_WIDTHS = [420, 720] as const;
-/** Each section's chosen width, remembered across reloads (guarded: storage can throw). */
-const WIDTH_KEY = "anora.panel.";
 /** A pointer that moves less than this (px) between press and release pressed the edge: the other width. */
 const DRAG_SLOP = 6;
 
 /** The stop nearer to `px` (a width remembered from the drag-resize, before the snap, lands on one). */
 const nearest = (px: number) => (Math.abs(px - SNAP_WIDTHS[0]) <= Math.abs(px - SNAP_WIDTHS[1]) ? SNAP_WIDTHS[0] : SNAP_WIDTHS[1]);
 const snaps = (s: RailSection) => SNAP_WIDTHS.some((w) => s.width === `${w}px`);
-
-function storedWidth(id: string): number | null {
-  try {
-    const v = Number(window.localStorage.getItem(WIDTH_KEY + id));
-    return v > 0 ? nearest(v) : null;
-  } catch {
-    return null;
-  }
-}
-
-function storeWidth(id: string, px: number) {
-  try {
-    window.localStorage.setItem(WIDTH_KEY + id, String(px));
-  } catch {
-    /* not remembered; the width still holds on this page */
-  }
-}
 
 /** A phone: below 720 px, where the rail is a bar and Anora a reader (app.css and rail.css break there too). */
 const NARROW = "(max-width: 719px)";
@@ -153,9 +135,8 @@ export function Rail(props: {
   // Hosts mounted so far: a sheet is made the first time its section opens, then kept.
   const [seen, setSeen] = useState<string[]>([]);
   if (host && !seen.includes(host)) setSeen([...seen, host]);
-  // Each section's remembered width (420 or 720), read from storage once.
-  const [widths, setWidths] = useState<Record<string, number>>(() =>
-    Object.fromEntries(props.sections.flatMap((s) => { const w = snaps(s) ? storedWidth(s.id) : null; return w ? [[s.id, w]] : []; })));
+  // Each section's chosen width (420 or 720), a setting (settingsStore.ts: the settings file), so it is kept everywhere.
+  const widths = useSettings().widths;
   /** The item that takes Tab: the one last focused, else the open one, else the first. */
   const [cursor, setCursor] = useState<string | null>(null);
   /** The phone's item last pressed: of two items on one view (Log and Review), the one pressed is current. */
@@ -218,8 +199,7 @@ export function Rail(props: {
     if (!open) return;
     // Set here as well as by the render: a drag wrote the property itself, which React does not know to undo.
     panel.current?.style.setProperty("--panel-w", `${w}px`);
-    setWidths((ws) => ({ ...ws, [open.id]: w }));
-    storeWidth(open.id, w);
+    setSettings({ widths: { ...widths, [open.id]: w } });
   }
   const other = (w: number | null) => (w === SNAP_WIDTHS[1] ? SNAP_WIDTHS[0] : SNAP_WIDTHS[1]);
 

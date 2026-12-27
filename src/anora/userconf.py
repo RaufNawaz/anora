@@ -11,6 +11,15 @@ before the first test is logged write it; anora.author.prefix reads it. Logged i
 recent.json beside it lists the projects the start screen opened (anora.server.launcher), the latest first:
 
     [{"path": "/home/rn/shrines", "opened": "2027-03-01T09:12:00Z"}, ...]     at most MAX_RECENT
+
+settings.json beside them holds the page's settings (web/src/settingsStore.ts; docs/SPEC_SETTINGS.md Call 6), one
+file for every port's page, `anora open`'s and the launcher's alike, read and written through GET and PUT
+/api/settings (anora.server.user_routes):
+
+    {"v": 1, "theme": "dark", "text": "large", "accent": {"light": "#1f6feb", "dark": null}, "css": "...",
+     "widths": {"data": 720}, "classes": "jenks", ...}
+
+Only the fields of PAGE_CHOICES, accent, css and widths, each with a value it can take; the others the page's defaults.
 """
 from __future__ import annotations
 
@@ -80,6 +89,7 @@ def set_initials(text) -> str:
 
 
 _RECENT_LOCK = threading.Lock()     # add_recent runs on the job worker and on request threads at once
+_SETTINGS_LOCK = threading.Lock()   # two pages' changes, each merged into the file as it is
 
 
 def _write(p: Path, obj) -> None:
@@ -127,3 +137,92 @@ def forget_recent(folder) -> list[dict]:
         rows = [r for r in recent() if r["path"] not in (key, str(folder))]
         _write(recent_path(), rows)
     return rows
+
+
+# ---- the page's settings -------------------------------------------------------------------------------------------
+
+SETTINGS_FILE = "settings.json"
+SETTINGS_VERSION = 1
+# Each choice and the values it takes: settingsStore.ts's CHOICES, and classes.ts's CLASS_METHODS for how the map's
+# classes are cut (test_settings_file checks they agree).
+PAGE_CHOICES = {
+    "theme": ("light", "dark", "system"),
+    "text": ("small", "medium", "large"),
+    "density": ("comfortable", "compact"),
+    "corners": ("square", "rounded"),
+    "font": ("app", "system", "serif"),
+    "motion": ("on", "reduced"),
+    "panels": ("docked", "floating"),
+    "rail": ("labels", "icons"),
+    "basemapSource": ("bundled", "openfreemap", "none"),
+    "hexagons": ("auto", "on"),
+    "classes": ("quantile", "equal", "jenks", "sd", "box", "percentile"),
+}
+WIDTHS = (420, 720)                 # Rail.tsx's SNAP_WIDTHS: a section's panel takes one of the two
+MAX_CSS = 200_000                   # characters of the person's own CSS
+_HEX = re.compile(r"#[0-9a-fA-F]{6}")
+_SECTION = re.compile(r"[a-z][a-z0-9-]{0,39}")
+
+
+def settings_path() -> Path:
+    """settings.json in the settings folder (not created here)."""
+    return path().with_name(SETTINGS_FILE)
+
+
+def check_settings(body) -> dict:
+    """The known fields of body, each checked; ValueError with the one sentence the page shows for a value a known
+    field cannot take. Unknown fields (and "v") are dropped."""
+    if not isinstance(body, dict):
+        raise ValueError("the settings are one JSON object, such as {\"theme\": \"dark\"}")  # noqa: TRY004
+    out: dict = {}
+    for k, values in PAGE_CHOICES.items():
+        if k in body:
+            if body[k] not in values:
+                raise ValueError(f"{k} is one of {', '.join(values)}, not {body[k]!r}")
+            out[k] = body[k]
+    if "accent" in body:
+        a = body["accent"]
+        if not isinstance(a, dict) or any(a.get(t) is not None and not (isinstance(a.get(t), str)
+                                                                         and _HEX.fullmatch(a[t]))
+                                          for t in ("light", "dark")):
+            raise ValueError('accent is {"light": "#rrggbb" or null, "dark": "#rrggbb" or null}')
+        out["accent"] = {t: a.get(t) for t in ("light", "dark")}
+    if "css" in body:
+        if not isinstance(body["css"], str) or len(body["css"]) > MAX_CSS:
+            raise ValueError(f"css is text of at most {MAX_CSS:,} characters")
+        out["css"] = body["css"]
+    if "widths" in body:
+        w = body["widths"]
+        if (not isinstance(w, dict) or len(w) > 40
+                or any(not _SECTION.fullmatch(str(s)) or v not in WIDTHS or isinstance(v, bool) for s, v in w.items())):
+            raise ValueError(f"widths names each section's panel width, {WIDTHS[0]} or {WIDTHS[1]}, such as "
+                             f'{{"data": {WIDTHS[1]}}}')
+        out["widths"] = dict(w)
+    return out
+
+
+def page_settings() -> tuple[dict, bool]:
+    """(the settings settings.json holds, each field that is valid; whether the file is there and readable)."""
+    try:
+        got = json.loads(settings_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}, False
+    if not isinstance(got, dict):
+        return {}, False
+    out = {}
+    for k, v in got.items():          # a hand-edited value the page cannot take is left out, the rest kept
+        try:
+            out.update(check_settings({k: v}))
+        except ValueError:
+            pass
+    return out, True
+
+
+def set_page_settings(body) -> dict:
+    """Merge the fields body names (checked by check_settings) into settings.json, written whole; what it then holds."""
+    new = check_settings(body)
+    with _SETTINGS_LOCK:
+        held, _ = page_settings()
+        merged = {**held, **new}
+        _write(settings_path(), {"v": SETTINGS_VERSION, **merged})
+    return merged

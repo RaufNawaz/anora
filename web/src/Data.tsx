@@ -29,6 +29,7 @@ import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "
 import { FileDrop, formatName, ReadAgain, READINGS, refusal, type FilePreview, type Reading } from "./DropZone";
 import { toast } from "./Toasts";
 import { classify, classNote, CLASS_METHODS, placeName, type ClassMethod, type Classes } from "./classes";
+import { setSettings, useSettings } from "./settingsStore";
 import "./data.css";
 
 /** How many units the "another unit" search lists when the text fits several. */
@@ -82,17 +83,6 @@ function storedLayer(): Shown | null {
     return v && typeof v.key === "string" && typeof v.column === "string" ? v : null;
   } catch {
     return null;
-  }
-}
-
-/** How the map's classes are cut, remembered across reloads (guarded: storage can throw). */
-const METHOD_KEY = "anora.classes";
-function storedMethod(): ClassMethod {
-  try {
-    const v = window.localStorage.getItem(METHOD_KEY);
-    return CLASS_METHODS.some((m) => m.value === v) ? v as ClassMethod : "quantile";
-  } catch {
-    return "quantile";
   }
 }
 
@@ -167,11 +157,10 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   }, [shown, datasets, dataset, blindKey]);
 
   const values = shown && layer && layer.key === shown.key && layer.column === shown.column ? layer.values : null;
-  const [method, setMethodState] = useState<ClassMethod>(storedMethod);
-  const setMethod = useCallback((m: ClassMethod) => {
-    setMethodState(m);
-    try { window.localStorage.setItem(METHOD_KEY, m); } catch { /* this page only */ }
-  }, []);
+  // How the map's classes are cut: a setting (settingsStore.ts), kept for every project; the column drawn (LAYER_KEY)
+  // names a dataset of this project, so it stays in this browser (docs/SPEC_SETTINGS.md Call 6).
+  const method = useSettings().classes;
+  const setMethod = useCallback((m: ClassMethod) => setSettings({ classes: m }), []);
   const classes = useMemo(() => (values ? classify(values, method) : null), [values, method]);
   const choropleth: Choropleth | null = useMemo(() => (classes && dataset
     ? { level: dataset.level, steps: classes.steps, units: classes.units, noData: classes.noData, palette: classes.palette }

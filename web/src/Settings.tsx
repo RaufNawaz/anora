@@ -1,6 +1,6 @@
 // The Settings section (docs/SPEC_SETTINGS.md), at the foot of the rail under AI: how the app looks, the
 // layout, the person's own CSS with the names to write it against, and resets and a file to carry it
-// all to another computer. The settings are the browser's (settingsStore.ts), never the project's; every
+// all to another computer. The settings are the person's, in the settings folder (settingsStore.ts), never the project's; every
 // control changes the page at once. In safe mode (?safe) the controls still save, and nothing but the
 // theme is applied, so a CSS rule that hid the way back can be undone here.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -144,7 +144,7 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
   const safeAddress = `${window.location.origin}${window.location.pathname}?safe`;
   return (
     <Sheet className="settings-sheet" labelledBy="settings-title" size={props.size}
-      head={<SheetHead kicker="Yours, in this browser only" title="Settings" titleId="settings-title" size={props.size}
+      head={<SheetHead kicker="Yours, on this computer only" title="Settings" titleId="settings-title" size={props.size}
         closeLabel="Close the settings" onClose={props.onClose} what="settings" />}>
       {safe && (
         <p className="settings-ask">Safe mode: changes here are saved, but only a theme picked here applies until Anora is
@@ -238,7 +238,7 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
             button: "Reset layout", run: () => replace(pick(LAYOUT), "Layout reset to the app's own."),
           })}>Reset layout</button>
           <button type="button" className="btn" disabled={!s.css} onClick={() => setAsk({
-            text: `This deletes your CSS (${plural(lines, "line")}) from this browser. Export first to keep a copy.`,
+            text: `This deletes your CSS (${plural(lines, "line")}) from your settings. Export first to keep a copy.`,
             button: "Clear your CSS", run: () => replace({ css: "" }, "Your CSS is cleared."),
           })}>Clear your CSS</button>
           <button type="button" className="btn" onClick={exportFile}>Export</button>

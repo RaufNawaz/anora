@@ -12,6 +12,7 @@ Routes (JSON; behind the same HostGuard and WriteGuard as a project's server, an
     POST /api/start/open           {path}: the folder's project mounted (or kept, when it is the one open) ->
                                    {url: "/p/<id>/"}; 404 when the folder holds no project, 409 when its frame is
                                    not built
+    GET, PUT /api/settings         the page's settings in the settings folder (anora.server.user_routes), as a project's
     POST /api/start/forget         {path}: off the recent list (the folder is not touched) -> {recent}
     POST /api/start/columns        {path}: a boundary file's columns and feature count, for New study's pickers
     POST /api/start/sample         {folder}: a job writing the sample (`anora demo`, offline) into the folder
@@ -65,6 +66,7 @@ from anora.server.app import (
     create_app,
 )
 from anora.server.port import bind_port
+from anora.server.user_routes import add_settings_routes
 
 START_META = '<meta name="anora-start" content="1">'
 ISO3 = re.compile(r"[A-Za-z]{3}")
@@ -518,6 +520,8 @@ def create_launcher(web_dist: Path | None = None, opener=None) -> FastAPI:
     def cancel(job_id: str):
         """Stop the job at its next check."""
         return status_of(job_id, jobs.cancel(job_id))
+
+    add_settings_routes(app)                         # the page's settings, the same file as every project's
 
     @app.get("/", response_class=HTMLResponse)
     def index():
