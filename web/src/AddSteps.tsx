@@ -6,6 +6,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { count, plural } from "./format";
 import { formatName, type FilePreview } from "./DropZone";
+import { Lead } from "./Why";
 
 // --- points ------------------------------------------------------------------------------------------------
 
@@ -124,9 +125,9 @@ export function RasterStep(props: {
         <div><dt>Format</dt><dd>{formatName(p.format)}</dd></div>
         <div><dt>Size on disk</dt><dd className="num">{count(p.size)} bytes</dd></div>
       </dl>
-      <p className="note">A raster is placed on every unit of every level and on every hexagon: each cell weighted by the
-        share of its area inside the unit. It is never resampled. A raster that does not cover the study area fails
-        the import's checks.</p>
+      <Lead why={<>Each cell is weighted by the share of its area inside the unit. It is never resampled. A raster that
+        does not cover the study area fails the import's checks.</>}>A raster is placed on every unit of every level and
+        on every hexagon.</Lead>
       <div className="field">
         <label htmlFor="raster-key">Name in this project</label>
         <input id="raster-key" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off" />

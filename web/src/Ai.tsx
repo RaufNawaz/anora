@@ -7,6 +7,7 @@ import { aiApi, type AiCall, type AiPending, type AiScope, type AiState } from "
 import { capitalise } from "./format";
 import { Failure, Sheet, SheetHead, Skeleton } from "./Panels";
 import "./ai.css";
+import { Lead } from "./Why";
 
 /** How often the panel asks again while the AI is answering. */
 const POLL_MS = 700;
@@ -113,8 +114,8 @@ function Connect(props: { s: AiState; working: boolean; act: Act }) {
   }
   return (
     <form className="ai-form" onSubmit={submit}>
-      <p className="note">Anora works fully without an AI. Connect one with your own key; nothing is sent to it without your
-        grant for that kind of access.</p>
+      <Lead why={<>Connect one with your own key; nothing is sent to it without your grant for that kind of
+        access.</>}>Anora works fully without an AI.</Lead>
       <label>Provider
         <select value={provider} onChange={(e) => setProvider(e.target.value as typeof provider)}>
           {props.s.providers.map((x) => <option key={x.key} value={x.key}>{x.key === "openai" ? "OpenAI-compatible (OpenAI, other servers, a model on this computer)" : x.label}</option>)}
