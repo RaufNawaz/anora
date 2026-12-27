@@ -117,7 +117,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `tools/ci/audit_compare.cjs` holds `npm audit` to the triage in docs/findings/npm_audit_2027-01.md (lower its
   `audit-baseline` line when a finding is fixed). `.github/workflows/nightly.yml`, nightly on `main` only: F2's
   python job on the whole suite but Stata, R and network, its web job, and every browser check script that runs on
-  the CI project (its `SCRIPTS`: `verify.cjs` until F5).
+  the CI project (its `SCRIPTS`: `verify.cjs` until F5); its `full` job (PLAN_1_0 0.5's matrix), macOS arm64 and Windows
+  x64: the whole suite with R (sandwich, lmtest; no Stata on hosted runners) and the web build with its checks.
   `audit-baseline` line when a finding is fixed).
 - Removing data (decision 5): `src/anora/ingest/remove.py` (what holds a dataset, discard to `build/discarded/<date>/<key>/`
   with its Undo, the retired list `recipes/retired.tsv`, kept out of the recipe so data ids stay), its routes at the
@@ -279,8 +280,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - The problem report (PLAN_1_0 0.5, "Save a problem report"): `src/anora/report.py` (`build`, `Redactor`: the home
   folder `~`, the project folder `<project>`, each name the project holds a typed placeholder), `anora report`,
   `POST /api/report` in `src/anora/server/report_routes.py` (a read-only project's write guard passes it,
-  `READ_POSTS`), Settings > About in `web/src/Report.tsx`; `tests/unit/test_report.py` and `verify_report.cjs`. Open: the
-  same 0.5 row's nightly matrix is not built.
+  `READ_POSTS`), Settings > About in `web/src/Report.tsx`; `tests/unit/test_report.py` and `verify_report.cjs`.
 - The manual (PLAN_1_0 0.5 MANUAL): `manual/docs/*.md` and `manual/mkdocs.yml` (theme changes for the page's CSP in
   `manual/theme/`); `uv run --only-group docs mkdocs build --strict -f manual/mkdocs.yml` writes `manual/site`, which
   `hatch_build.py` puts in the wheel as `anora/manual`; served at `/manual/` by `src/anora/server/manual.py` (`anora
