@@ -581,8 +581,9 @@ def _spec_key(s: dict) -> str:
 def class_curve(ctx, outcome: str, specs: list[dict]) -> tuple[dict, dict]:
     """The class's specification curve: each distinct specification the class tried at the lab's outcome fitted on
     the course project by the curve's own code (anora.stats.curve.quick_fit for its first explanatory variable,
-    anora.analysis.more's p rule and sorting), no sign predicted and none marked as tested. Returns (curve, entry),
-    entry the stand-in test the curve view reads its rows from (every control the class used)."""
+    anora.analysis.more's p rule and sorting), no sign compared (each try's is its own variable's: the summary says
+    so) and none marked as tested. Returns (curve, entry), entry the stand-in test the curve view reads its rows from
+    (every control the class used)."""
     import time
 
     from anora.analysis import more
@@ -606,7 +607,8 @@ def class_curve(ctx, outcome: str, specs: list[dict]) -> tuple[dict, dict]:
                                                    "sign": None}]}}
     dims = {"c": bool(controls), "u": True, "tf": True, "fe": True}
     c = more._curve_of(ctx, entry, dims, 0, specs, [{**r, "p": None} if i in few else r for i, r in enumerate(res)],
-                       time.perf_counter() - t0, few)
+                       time.perf_counter() - t0, few, "Signs are not compared across the class's tries, each of its own "
+                       "variable")
     return c, entry
 
 

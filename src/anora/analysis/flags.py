@@ -237,7 +237,7 @@ def flags(entry: dict, ctx=None, codebook: dict | None = None) -> list[dict]:
             if moves:
                 nm, b, r = moves[0]
                 more = len(moves) - 1
-                tail = f"; {more} other check{'s' if more > 1 else ''} move it by more than half as well" if more else ""
+                tail = f"; {more} other check{'s move' if more > 1 else ' moves'} it by more than half as well" if more else ""
                 add("big_move", NOTE, f"Without {nm} the estimate moves from {fn(t['b'], 3)} to {fn(b, 3)} "
                                       f"({'+' if r > 0 else ''}{_round(100 * r)}%){tail}.")
             lev = F["lev"]

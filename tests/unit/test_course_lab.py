@@ -236,9 +236,19 @@ def test_the_debrief(lab):
     assert all(isinstance(x["std"], float) and not x["as_tested"] for x in cur["items"])
     assert {x["spec"]["x"][0]["key"] for x in cur["items"]} == {"clinics_per_10k", "population", "welfare"}
     assert d["entry"]["spec"]["c"] == [{"key": "population", "tf": "log1p"}] and cur["dims"]["c"]
-    assert "No sign was predicted" in cur["summary"]["text"]
+    # Each try states its own variable's sign (the test form asks for one): the class's curve compares none, and says so
+    # rather than "No sign was predicted" (the audit's finding).
+    assert "No sign was predicted" not in cur["summary"]["text"]
+    assert "Signs are not compared across the class's tries, each of its own variable;" in cur["summary"]["text"]
     words = json.dumps(d).lower()
     assert not any(w in words for w in (" cause", "effect of", "leads to", "impact"))
+
+
+def test_a_class_curve_of_one_specification_says_one(lab):
+    from anora.analysis.context import project_context_for
+    folder, _ = lab
+    cur, _ = cs.class_curve(project_context_for(folder), Y, [spec("festival_days")])
+    assert cur["summary"]["text"].startswith("1 specification estimated, in "), cur["summary"]["text"]
 
 
 def test_the_debrief_route_and_cli(lab, tmp_path, capsys):
