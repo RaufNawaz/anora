@@ -62,7 +62,7 @@ function boundaryCredit(project: Project, provider: string): string {
   const b = project.boundaries;
   const terms = !b ? "" : !b.redistributable ? ", not for redistribution"
     : `, ${b.licence.match(/\(([^()]+)\)\s*$/)?.[1] ?? b.licence}`;
-  return `Boundaries: ${provider} ${project.version}${terms}`;
+  return `Boundaries: ${[provider, project.version].filter(Boolean).join(" ")}${terms}`;
 }
 
 const PROVIDER_LABEL: Record<string, string> = { gadm: "GADM", ocha: "OCHA COD-AB", local: "local files" };
@@ -1159,17 +1159,34 @@ export default function App() {
       box.style.setProperty("--pill-y", `${b.offsetTop}px`);
       box.style.setProperty("--pill-w", `${b.offsetWidth}px`);
       box.style.setProperty("--pill-h", `${b.offsetHeight}px`);
+      // The pressed level kept in sight when the levels scroll sideways (the nearest edge; never the page).
+      const pad = 24;
+      if (b.offsetLeft < box.scrollLeft + pad) box.scrollLeft = b.offsetLeft - pad;
+      else if (b.offsetLeft + b.offsetWidth > box.scrollLeft + box.clientWidth - pad) box.scrollLeft = b.offsetLeft + b.offsetWidth - box.clientWidth + pad;
+      edges();
       // Placed at once the first time; it slides from then on.
       if (box.dataset.pill === undefined) {
         box.dataset.pill = "";
         requestAnimationFrame(() => requestAnimationFrame(() => { box.dataset.slide = ""; }));
       }
     };
+    // Which edges have levels scrolled past them, for the fade that says so (app.css).
+    const edges = () => {
+      box.toggleAttribute("data-more-start", box.scrollLeft > 1);
+      box.toggleAttribute("data-more-end", box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
+    };
     place();
+    // A segment moves without the box changing size (the Hexagons segment turning up once the settings are read, a
+    // name wrapping on a phone): each segment is watched too, and the box's children.
     const ro = new ResizeObserver(place);
-    ro.observe(box);
-    return () => ro.disconnect();
-  }, [shell, level, project]);
+    const watch = () => { ro.disconnect(); ro.observe(box); box.querySelectorAll(".level-btn").forEach((b) => ro.observe(b)); };
+    watch();
+    const mo = new MutationObserver(() => { watch(); place(); });
+    mo.observe(box, { childList: true, subtree: true, characterData: true });
+    box.addEventListener("scroll", edges, { passive: true });
+    void document.fonts?.ready.then(place);
+    return () => { ro.disconnect(); mo.disconnect(); box.removeEventListener("scroll", edges); };
+  }, [shell, level, project, hexOff]);
 
   // --- hexagon helpers ------------------------------------------------------------------------
   const cellIndex = useMemo(() => {
@@ -1446,7 +1463,7 @@ export default function App() {
   // About this frame, at every size (a phone or a short touch screen hides the line). ("H3 resolution 7" is kept on one line.)
   const facts = [
     project.country,
-    `Boundaries: ${provider} ${project.version}`,
+    `Boundaries: ${[provider, project.version].filter(Boolean).join(" ")}`,
     `Hexagons: H3 resolution ${project.grid.h3_res}`,
     ...(studyArea ? [studyArea] : []),
   ];
@@ -1601,7 +1618,7 @@ export default function App() {
               : count(l.n_units);
             return (
               <button key={l.level} type="button" className="level-btn" aria-pressed={level === l.level}
-                onClick={() => switchLevel(l.level)}>
+                title={l.level === 0 ? tabText(0) : undefined} onClick={() => switchLevel(l.level)}>
                 <span className="level-name">{tabText(l.level)}</span>
                 {n && <span className="n num">{n}</span>}
               </button>

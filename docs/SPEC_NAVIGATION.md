@@ -153,7 +153,9 @@ cut at the width the line leaves them (all of them in its tooltip and, at every 
 link and figure keep their words from 1600 px and are icons below (their names stay for a screen reader). Below 1280 px
 the find box is its magnifier until it is focused or holds words (its name stays for a screen reader), the palette's
 button its icon, and the name in the chip ends in an ellipsis past 6 em while its verdict stays whole; the levels give
-way last, scrolling sideways inside themselves when the line is full, never the page; the find box's and the data
+way last, scrolling sideways inside themselves when the line is full, never the page (a long level-0 name ends in an
+ellipsis past 12 em first, its full name its tooltip; the pressed level is scrolled into sight, and an edge with levels
+past it fades); the find box's and the data
 picker's words are never cut. On a phone the line is rows: the head and the chip, the levels, find, the data and the
 map's tools. Call: the facts' line, the tooltip and the checks panel in place of the header's second line.
 
