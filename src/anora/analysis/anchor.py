@@ -168,6 +168,8 @@ def backup(root) -> dict:
         return {"git": True, "committed": None, "commit": None, "changed": changed,
                 "text": f"{BACKUP} Git holds no commit of this folder yet."}
     when, short = last.split("\t", 1)
+    if when.endswith("Z"):                                  # newer git prints UTC as Z in %cI, older as +00:00
+        when = when[:-1] + "+00:00"
     since = ("; files have changed since." if changed else "." if changed is False else
              f"; Anora could not tell whether files have changed since: git status said \"{_first(st)}\".")
     text = (f"{BACKUP} Git last committed this folder on {when[:10]} at {when[11:16]} ({when[19:] or 'UTC'}), "

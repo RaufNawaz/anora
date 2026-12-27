@@ -257,13 +257,23 @@ export function apiUrl(path: string): string {
 /** A request to the server. A failure is thrown as an Error whose message is for the reader: the
  * server's own detail, or its status, or SERVER_DID_NOT_ANSWER; never the request path, which is
  * written to the console instead. */
+/** True once the page is being left (a reload, another project, the start screen): the browser then cancels the
+ * requests still in flight, and their "Failed to fetch" is the page closing, not a server that did not answer, so it
+ * is not written to the console. */
+let leaving = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => { leaving = true; });
+  window.addEventListener("beforeunload", () => { leaving = true; });
+  window.addEventListener("pageshow", () => { leaving = false; });
+}
+
 export async function request<T>(method: string, path: string, init: RequestInit = {}, timeoutMs: number | null = REQUEST_LIMIT_MS, asText = false): Promise<T> {
   let r: Response;
   try {
     // A time limit, so a stalled answer ends in a message and "Try again" makes a new request.
     r = await fetch(path, { ...init, method, headers: { Accept: "application/json", ...init.headers }, signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined });
   } catch (e) {
-    console.error(`${method} ${path} failed:`, e);
+    if (!leaving) console.error(`${method} ${path} failed:`, e);
     if ((e as Error).name === "TimeoutError") throw new Error(`the server took more than ${timeoutMs! / 1000} s to answer; try again`);
     throw new Error(SERVER_DID_NOT_ANSWER);
   }

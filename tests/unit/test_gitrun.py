@@ -157,3 +157,19 @@ def test_a_submodules_own_filter_does_not_run(tmp_path):
     assert sorted(p.name for p in marks.iterdir()) == []
     subprocess.run(["git", "status", "--porcelain"], cwd=sup, capture_output=True, check=False)
     assert (marks / "subfilter").exists()                         # plain git does run it
+
+
+def test_the_backup_line_reads_utc_the_same_whatever_gits_version(tmp_path, monkeypatch):
+    """Newer git prints a UTC commit time in %cI as ...Z, older git as ...+00:00 (CI's runner and this sandbox
+    differ): the backup line gives +00:00 either way, so the Study home reads the same on both."""
+    import subprocess as sp
+
+    from anora.analysis import anchor
+    answers = {"rev-parse": "true\n", "log": "2026-12-23T04:26:40Z\tabc1234\n", "status": ""}
+
+    def fake(root, *args):
+        return sp.CompletedProcess(args, 0, answers[args[0]], "")
+    monkeypatch.setattr(anchor, "_git", fake)
+    b = anchor.backup(tmp_path)
+    assert b["committed"] == "2026-12-23T04:26:40+00:00"
+    assert "(+00:00)" in b["text"] and b["changed"] is False
