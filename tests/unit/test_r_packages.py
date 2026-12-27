@@ -24,7 +24,7 @@ from anora.server.app import create_app
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the fake Rscript is a POSIX script")
 
-WANT = ('R is missing sandwich, lmtest. Anora installs nothing. To install them yourself, run in R: '
+WANT = ('R is missing sandwich, lmtest. Anora installs nothing without your yes. To install them yourself, run in R: '
         'install.packages(c("sandwich", "lmtest"))')
 FAKE = """#!{python}
 import json, sys
@@ -95,6 +95,6 @@ def test_the_tools_route_lists_the_two_as_missing(root, fake_r):
 
 
 def test_the_refusal_for_one_package():
-    assert runlocal.r_refusal(("lmtest",)) == ('R is missing lmtest. Anora installs nothing. To install it yourself, '
+    assert runlocal.r_refusal(("lmtest",)) == ('R is missing lmtest. Anora installs nothing without your yes. To install it yourself, '
                                                'run in R: install.packages("lmtest")')
     assert os.linesep not in runlocal.r_refusal(("a", "b"))

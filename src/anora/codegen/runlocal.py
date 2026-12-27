@@ -246,13 +246,13 @@ def r_missing(rscript: str, packages: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def r_refusal(missing) -> str:
-    """The refusal when R lacks packages the code loads (PLAN_1_0 A13): what is missing, that Anora installs nothing,
+    """The refusal when R lacks packages the code loads (PLAN_1_0 A13): what is missing, that Anora installs nothing without a yes,
     and the line that installs them, for the person to run in R."""
     names = list(missing)
     them = "them" if len(names) > 1 else "it"
     quoted = [json.dumps(p) for p in names]
     call = f"c({', '.join(quoted)})" if len(quoted) > 1 else quoted[0]
-    return (f"R is missing {', '.join(names)}. Anora installs nothing. To install {them} yourself, run in R: "
+    return (f"R is missing {', '.join(names)}. Anora installs nothing without your yes. To install {them} yourself, run in R: "
             f"install.packages({call})")
 
 
