@@ -61,3 +61,15 @@
   .start-actions { flex-direction: row; flex-wrap: wrap; }
   .start-status, .start-form { margin-left: 0; }
 }
+
+/* New study's steps 2 and 3 (study_steps.py): a step done is one line with Change; the parts; the hexagons' table. */
+.start-done { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.start-done p { margin: 0; }
+.start-step-name { font-family: var(--font-serif); font-size: var(--fs-md); margin-right: 8px; }
+.start-files { margin-top: 8px; }
+.start-hex { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.start-hex th { text-align: left; font-weight: 550; color: var(--text-muted); border-bottom: 1px solid var(--border); padding: 4px 6px; }
+.start-hex td { border-bottom: 1px solid var(--border); padding: 2px 6px; }
+.start-hex .num { text-align: right; font-variant-numeric: tabular-nums; }
+.start-form .start-hex .start-choice { margin: 2px 0; }
+.start-hex-rule { margin-top: 8px; }

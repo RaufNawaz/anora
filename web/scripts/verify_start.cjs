@@ -14,9 +14,13 @@
 // download link (an address the server sends) under the prefix and answering; back
 // on the start screen, the sample listed as a recent project with its outline, and its card opening the same address;
 // the start screen opened with a view in its address (one from before the launcher) saying so, and the sample opening
-// at that view; New study refused in one sentence for a folder that is not empty; New study on local files at H3 8
-// showing its progress and cancelled, leaving no folder; New study built and opened at an address of its own, after
-// which the sample's address serves none of its data (the page says it is not open and links to the start screen);
+// at that view; New study on local files in its steps (docs/VISION_1_0.md): step 1 read, collapsing to a line; step 2
+// listing the file's level-0 parts (the provinces), every one ticked; step 3 showing each resolution's hexagons before
+// choosing, as the job counted them and as h3-js counts them here, with the map data marked as an estimate and how;
+// a part unticked, the hexagons counted again over the three left; New study refused in one sentence for a folder that
+// is not empty; at H3 7 showing its progress and cancelled, leaving no folder; built from the three parts at H3 5 with
+// a label, its study area those parts and its frame the hexagons step 3 showed, and opened at an address of its own,
+// after which the sample's address serves none of its data (the page says it is not open and links to the start screen);
 // no page error, no host but 127.0.0.1; the start page and /api/start carry the Content-Security-Policy and nothing
 // on the start screen is refused by it.
 const fs = require("node:fs");
@@ -81,11 +85,15 @@ async function watch(page, stop, ms = 180000) {
   return [...seen];
 }
 
-async function fillStudy(page, { h3, to }) {
+/** New study's step 1 on the sample's own boundary files, then Read the boundaries: the parts (step 2) once read.
+ * `country`: the provinces under a country level built from them (one level-0 part); else the provinces as level 0. */
+async function readStudy(page, { country = true } = {}) {
   const b = path.join(work, "sample", "made_up", "boundaries");
+  if (await page.locator(".start-done").count()) await page.locator(".start-done").getByRole("button", { name: "Change" }).click();
   await page.locator("#start-country").fill("XXX");
   await page.locator("input[name=provider][value=local]").check();
   await page.locator("#start-cname").fill("Checkland");
+  await page.locator(".start-files > .start-choice input[type=checkbox]").setChecked(country);
   for (const [i, file, cols] of [[0, "provinces.geojson", ["province_id", "province", ""]], [1, "districts.geojson", ["district_id", "district", "province_id"]]]) {
     if (await page.locator(".start-level").count() <= i) await page.getByRole("button", { name: "Add a level" }).click();
     const lv = page.locator(".start-level").nth(i);
@@ -97,8 +105,34 @@ async function fillStudy(page, { h3, to }) {
     for (let k = 0; k < 3; k++) await lv.locator("select").nth(k).selectOption(cols[k]);
     await lv.locator(".start-cols input[type=text]").fill(i ? "district" : "province");
   }
-  await page.locator("#start-h3").fill(h3);
+  await page.getByRole("button", { name: "Read the boundaries" }).click();
+  await page.locator(".start-parts").waitFor({ timeout: 120000 });
+  await page.locator(".start-hex").waitFor({ timeout: 60000 });
+}
+
+/** Steps 3 and 4: a resolution chosen ("" for none: the default) and the folder. */
+async function chooseAndPlace(page, { h3, to }) {
+  await page.locator(`.start-hexagons input[name=h3][value="${h3}"]`).check();
   await page.locator("#start-to").fill(to);
+}
+
+/** The hexagons' table as shown: {res: cells}. */
+async function shownCells(page) {
+  return Object.fromEntries(await page.locator(".start-hex tbody tr[data-res]").evaluateAll((rows) => rows.map((r) => [
+    Number(r.dataset.res), r.querySelector(".start-hex-cells").textContent])));
+}
+
+/** H3's own count (h3-js, independent of the server) of the cells whose centre is in the named provinces of the
+ * sample's boundary file. */
+function h3Cells(res, ids) {
+  const h3 = require("h3-js");
+  const gj = JSON.parse(fs.readFileSync(path.join(work, "sample", "made_up", "boundaries", "provinces.geojson"), "utf8"));
+  const cells = new Set();
+  for (const f of gj.features.filter((x) => ids.includes(String(x.properties.province_id)))) {
+    const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
+    for (const p of polys) for (const c of h3.polygonToCells(p, res, true)) cells.add(c);
+  }
+  return cells.size;
 }
 
 (async () => {
@@ -208,28 +242,62 @@ async function fillStudy(page, { h3, to }) {
     const first = await page.locator(".level-btn").first().getAttribute("aria-pressed");
     ok(pageBase(page.url()) === sampleUrl && /#level=0\b/.test(page.url()) && first === "true", `the sample opens at that view, level 0 shown (${page.url()})`);
 
-    // New study: refused in one sentence for a folder that is not empty.
+    // New study, step 1 then 2: the boundaries read, their level-0 parts listed, each ticked.
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "New study" }).click();
-    await fillStudy(page, { h3: "", to: path.join(work, "sample") });
+    const jobs = [];
+    const onJob = async (r) => { if (/\/api\/start\/(jobs\/|hexagons$)/.test(new URL(r.url()).pathname)) jobs.push(await r.json().catch(() => null)); };
+    page.on("response", onJob);
+    await readStudy(page, { country: false });
+    const provinces = JSON.parse(fs.readFileSync(path.join(work, "sample", "made_up", "boundaries", "provinces.geojson"), "utf8"))
+      .features.map((f) => ({ id: String(f.properties.province_id), name: f.properties.province }));
+    const parts = await page.locator(".start-parts input[name=part]").evaluateAll((bs) => bs.map((b) => ({ id: b.value, on: b.checked, text: b.closest("label").textContent })));
+    ok(parts.length === provinces.length && parts.every((p, i) => p.on && p.id === provinces[i].id && p.text.includes(provinces[i].name)),
+      `step 2 lists the ${parts.length} level-0 parts of the file, every one ticked (${parts.map((p) => p.text.replace(/\s+/g, " ").trim()).join("; ")})`);
+    ok(await page.locator(".start-done").textContent().then((t) => /1 Where\s*Checkland \(XXX\) · local files · 4 level-0 parts read/.test(t)), "step 1 collapses to a line with Change");
+    // Step 3: each resolution's hexagons over every part, as the job counted them and as h3 counts them.
+    const read = jobs.filter((j) => j?.result?.study).at(-1)?.result;
+    const all = await shownCells(page);
+    const fmt = (n) => new Intl.NumberFormat("en-US").format(n);
+    ok(!!read && read.hexagons.rows.every((r) => all[r.res] === (r.counted ? fmt(r.cells) : `about ${fmt(r.cells)}`))
+      && read.hexagons.rows.every((r) => !r.counted || r.cells === h3Cells(r.res, provinces.map((p) => p.id))),
+    `step 3 shows each resolution's hexagons before choosing, h3's own count (${Object.entries(all).map(([r, n]) => `${r}: ${n}`).join(", ")})`);
+    const rule = await page.locator(".start-hex-rule").textContent();
+    ok(/Map data is an estimate, not a measurement: \d+ bytes a hexagon/.test(rule) && /not measured here/.test(rule), `the draw cost says it is estimated, and how: "${rule.replace(/\s+/g, " ").slice(0, 140)}…"`);
+    await page.screenshot({ path: path.join(shots, "start-new-study-parts.png"), fullPage: true });
+    // Untick one part: the hexagons are counted again over the three left.
+    const dropped = provinces[provinces.length - 1].id, rest = provinces.slice(0, -1).map((p) => p.id);
+    const recount = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/api/start/hexagons"), { timeout: 60000 });
+    await page.locator(`.start-parts input[name=part][value="${dropped}"]`).uncheck();
+    const three = await (await recount).json();
+    await page.locator(".start-hex").waitFor({ timeout: 60000 });
+    const after3 = await shownCells(page);
+    ok(three.rows.every((r) => after3[r.res] === (r.counted ? fmt(r.cells) : `about ${fmt(r.cells)}`) && (!r.counted || r.cells === h3Cells(r.res, rest)))
+      && three.rows.every((r) => r.cells < read.hexagons.rows.find((x) => x.res === r.res).cells),
+    `unticking ${dropped} counts again over the three left, fewer at each resolution (${Object.entries(after3).map(([r, n]) => `${r}: ${n}`).join(", ")})`);
+    page.off("response", onJob);
+
+    // New study: refused in one sentence for a folder that is not empty.
+    await chooseAndPlace(page, { h3: "", to: path.join(work, "sample") });
     await page.getByRole("button", { name: "Build the study" }).click();
     const full = await page.locator(".start-status [role=alert]").textContent({ timeout: 10000 });
     ok(/is not empty; the study goes into a new or empty folder, so nothing of yours is changed\.$/.test(full) && !full.includes("\n"), `a folder that is not empty refused in one sentence: ${full}`);
 
-    // New study on local files at H3 8: its progress shown, then cancelled, leaving no folder.
+    // New study at H3 7 (its finest offered): its progress shown, then cancelled, leaving no folder.
     const gone = path.join(work, "study-cancelled");
-    await fillStudy(page, { h3: "8", to: gone });
+    await chooseAndPlace(page, { h3: "7", to: gone });
     await page.getByRole("button", { name: "Build the study" }).click();
     const steps = await watch(page, async () => /Building the frame/.test(await page.locator(".start-job-text").textContent({ timeout: 200 }).catch(() => "")), 60000);
-    ok(steps.some((t) => /Building the frame at H3 resolution 8/.test(t)), `New study shows its progress (${steps.join(" / ")})`);
+    ok(steps.some((t) => /Building the frame at H3 resolution 7/.test(t)), `New study shows its progress (${steps.join(" / ")})`);
     ok(await page.locator(".start-job [role=progressbar]").count() === 1, "with a progress bar");
     await page.screenshot({ path: path.join(shots, "start-new-study-progress.png") });
     await page.locator(".start-job").getByRole("button", { name: "Cancel" }).click();
     await page.getByText("Cancelled; nothing was kept.").waitFor({ timeout: 120000 });
     ok(!fs.existsSync(gone), "New study cancelled leaves no folder");
 
-    // New study built and opened.
-    await fillStudy(page, { h3: "", to: path.join(work, "study") });
+    // New study built from the three parts ticked, at resolution 5, with a label, and opened.
+    await page.locator("#start-label").fill("Three provinces");
+    await chooseAndPlace(page, { h3: "5", to: path.join(work, "study") });
     await page.getByRole("button", { name: "Build the study" }).click();
     await page.waitForURL(away, { timeout: 180000 });
     await page.waitForSelector(".rail-item", { timeout: 60000 });
@@ -237,6 +305,10 @@ async function fillStudy(page, { h3, to }) {
     const made = await (await fetch(new URL("api/project", studyUrl))).json();
     ok(mountedAt(studyUrl) && studyUrl !== sampleUrl && made.country_name === "Checkland" && made.provider === "local",
       `New study opens its project at ${studyUrl} (${made.country_name}, ${made.provider})`);
+    const sa = made.study_area ?? {};
+    ok(JSON.stringify(sa.level0_included?.map((r) => r.id)) === JSON.stringify(rest) && JSON.stringify(sa.level0_excluded?.map((r) => r.id)) === JSON.stringify([dropped])
+      && sa.label === "Three provinces", `built from the parts ticked only: ${rest.join(", ")} in, ${dropped} out, labelled "${sa.label}"`);
+    ok(made.grid.h3_res === 5 && fmt(made.grid.n_cells) === after3[5], `its frame has the hexagons step 3 showed at resolution 5 (${fmt(made.grid.n_cells)})`);
     // The sample's address, with another project open: none of its data, a page that says so and leads to the start screen.
     const left = await fetch(new URL("api/project", sampleUrl));
     ok(left.status === 404 && !(await left.text()).includes("Sample country"), `the sample's address no longer serves its data (${left.status})`);
@@ -247,7 +319,7 @@ async function fillStudy(page, { h3, to }) {
     ok(new URL(page.url()).pathname === "/", "and leads to the start screen");
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.locator(".start-card").nth(1).waitFor({ timeout: 30000 });
-    ok((await page.locator(".start-card-name").allTextContents()).join("|").startsWith("Checkland|Sample country"), "the new study heads the recent list");
+    ok((await page.locator(".start-card-name").allTextContents()).join("|").startsWith("Three provinces|Sample country"), "the new study heads the recent list, by its label");
   } catch (e) {
     ok(false, `stopped: ${e.message.split("\n")[0]}`);
     await page.screenshot({ path: path.join(shots, "start-stopped.png") }).catch(() => {});

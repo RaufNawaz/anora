@@ -1,7 +1,10 @@
 // The start screen ("the shelf", docs/VISION_1_0.md; PLAN_1_0 0.2): drawn when the page comes from `anora start`
 // (src/anora/server/launcher.py marks its index.html with <meta name="anora-start">), never inside a project. The
 // recent projects as cards, each drawing its own study area; Open the sample, New study and Open a folder, each a
-// form under the actions; the sample, New study and a frame build run as jobs with their progress and a Cancel.
+// form under the actions; the sample, New study and a frame build run as jobs with their progress and a Cancel. New
+// study is four steps (docs/VISION_1_0.md): Where, then the boundaries read (a job); Parts, the level-0 rows each
+// ticked and the study's label; Hexagons, each resolution offered with its count over the parts ticked and the map's
+// data, before one is chosen (src/anora/server/study_steps.py); Build.
 // Choosing a project mounts it under /p/<id>/ on the launcher and the page goes there (docs/SPEC_LAUNCHER.md); the
 // launcher's /api/start routes stay at its root, where this page is, so apiUrl leaves them there.
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -28,11 +31,23 @@ interface Job {
   id: string;
   state: "queued" | "running" | "done" | "failed" | "cancelled";
   progress: { step: string; text: string; done: number | null; total: number | null } | null;
-  result: { path: string; checks?: "pass" | "fail"; name?: string } | null;
+  result: ({ path: string; checks?: "pass" | "fail"; name?: string } & Partial<Read>) | null;
   error: string | null;
   ahead?: number;
 }
 interface Level { path: string; id_column: string; name_column: string; parent_column: string; name: string; columns: string[] | null; problem: string | null }
+/** POST /api/start/hexagons, and the hexagons step 1 found over every part (study_steps.hexagons). */
+interface Hexagons {
+  area_km2: number; default: number; cap: number; bytes_per_hexagon: number; exact_max: number;
+  rows: { res: number; cells: number; counted: boolean; mean_cell_km2: number; map_bytes: number }[];
+}
+/** What step 1's job read (study_steps.read_job). */
+interface Read {
+  study: string; country: string; country_name: string; provider: string;
+  levels: { level: number; name: string; name_plural: string }[];
+  parts: { id: string; name: string; n_level1: number; area_km2: number }[];
+  hexagons: Hexagons;
+}
 
 type Panel = "sample" | "new" | "folder" | null;
 
@@ -55,6 +70,11 @@ const VIEW = `${window.location.search}${window.location.hash}`;
 const HELD_VIEW = /[?&#](?!safe(&|$))[^=&#]+/.test(VIEW);
 
 const MB = (n: number) => (n / 1e6).toFixed(1);
+const nf = new Intl.NumberFormat("en-US");
+const n0 = (x: number) => nf.format(Math.round(x));
+/** Bytes in words: "33 KB", "1.6 MB". */
+const size = (b: number) => (b < 1e6 ? `${n0(b / 1e3)} KB` : `${(b / 1e6).toFixed(1)} MB`);
+const sq = (km2: number) => (km2 < 10 ? `${km2.toFixed(1)} km²` : `${n0(km2)} km²`);
 const blankLevel = (): Level => ({ path: "", id_column: "", name_column: "", parent_column: "", name: "", columns: null, problem: null });
 
 /** A running job: what it is doing, a bar when its size is known, and Cancel; onEnd gets the job when it stops. */
@@ -134,7 +154,7 @@ export default function Start() {
   const [panel, setPanel] = useState<Panel>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [job, setJob] = useState<{ id: string; kind: "sample" | "new" | "build" } | null>(null);
+  const [job, setJob] = useState<{ id: string; kind: "sample" | "new" | "build" | "parts" } | null>(null);
   const [unbuilt, setUnbuilt] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [folder, setFolder] = useState("");
@@ -146,6 +166,25 @@ export default function Start() {
   const [h3, setH3] = useState("");
   const [studyTo, setStudyTo] = useState("");
   const [levels, setLevels] = useState<Level[]>([blankLevel()]);
+  // Steps 2 and 3: the boundaries read, the parts ticked (every one at first), the label, the hexagons over the parts.
+  const [read, setRead] = useState<Read | null>(null);
+  const [ticked, setTicked] = useState<string[]>([]);
+  const [label, setLabel] = useState("");
+  const [hexes, setHexes] = useState<Hexagons | null>(null);
+  const [hexError, setHexError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!read) return;
+    setHexError(null);
+    if (!ticked.length) { setHexes(null); return; }
+    if (ticked.length === read.parts.length) { setHexes(read.hexagons); return; }
+    let live = true;
+    setHexes(null);
+    const t = window.setTimeout(() => {
+      call<Hexagons>(apiUrl("/api/start/hexagons"), { study: read.study, level0: ticked })
+        .then((h) => live && setHexes(h), (e: Error) => live && setHexError(e.message));
+    }, 250);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [read, ticked]);
 
   const load = useCallback(() => {
     call<Shelf>(apiUrl("/api/start")).then(setShelf, (e: Error) => setError(e.message));
@@ -166,7 +205,7 @@ export default function Start() {
     const got = await call<{ recent: Card[] }>(apiUrl("/api/start/forget"), { path });
     setShelf((s) => (s ? { ...s, recent: got.recent } : s));
   };
-  const start = async (kind: "sample" | "new" | "build", path: string, body: unknown) => {
+  const start = async (kind: "sample" | "new" | "build" | "parts", path: string, body: unknown) => {
     setError(null); setNote(null); setAsking(true);
     try {
       const got = await call<{ job: string }>(path, body);
@@ -176,6 +215,16 @@ export default function Start() {
   const ended = (j: Job) => {
     const kind = job?.kind;
     setJob(null);
+    if (kind === "parts") {
+      if (j.state === "done" && j.result?.study) {
+        const r = j.result as unknown as Read;
+        setRead(r);
+        setTicked(r.parts.map((p) => p.id));
+        setH3("");
+      } else if (j.state === "cancelled") setNote("Cancelled; nothing was kept.");
+      else setError(j.error ?? "The boundaries could not be read.");
+      return;
+    }
     load();
     if (j.state === "done" && j.result) {
       if (j.result.checks === "fail") {
@@ -247,68 +296,133 @@ export default function Start() {
       {panel === "new" && shelf && (
         <form className="start-form" aria-label="New study" onSubmit={(e) => {
           e.preventDefault();
-          void start("new", apiUrl("/api/start/new"), {
-            folder: studyTo, country, provider, h3: h3 || null, add_country_level: addCountry, country_name: countryName,
-            levels: levels.map(({ path, id_column, name_column, parent_column, name }) => ({ path, id_column, name_column, parent_column, name })),
-          });
+          if (!read) {
+            void start("parts", apiUrl("/api/start/parts"), {
+              country, provider, add_country_level: addCountry, country_name: countryName,
+              levels: levels.map(({ path, id_column, name_column, parent_column, name }) => ({ path, id_column, name_column, parent_column, name })),
+            });
+          } else {
+            void start("new", apiUrl("/api/start/new"), { study: read.study, level0: ticked, label, h3: h3 || null, folder: studyTo });
+          }
         }}>
-          <fieldset className="start-step">
-            <legend>1 Where</legend>
-            <label htmlFor="start-country">Country, as its three-letter ISO code</label>
-            <input id="start-country" type="text" value={country} maxLength={3} onChange={(e) => setCountry(e.target.value.toUpperCase())} placeholder="PAK" spellCheck={false} />
-            <p className="start-label" id="start-source">Where the boundaries come from</p>
-            <div role="radiogroup" aria-labelledby="start-source">
-              {shelf.providers.map((p) => (
-                <label key={p.name} className="start-choice">
-                  <input type="radio" name="provider" value={p.name} checked={provider === p.name} onChange={() => setProvider(p.name)} />
-                  <span><b>{p.label}</b> <span className="muted">{p.note}</span></span>
-                </label>
-              ))}
+          {read ? (
+            <div className="start-step start-done">
+              <p><b className="start-step-name">1 Where</b> {read.country_name} ({read.country}) · {shelf.providers.find((p) => p.name === read.provider)?.label ?? read.provider}
+                {" "}· {read.parts.length} level-0 {read.parts.length === 1 ? "part" : "parts"} read</p>
+              <button type="button" className="link" disabled={busy} onClick={() => { setRead(null); setHexes(null); }}>Change</button>
             </div>
-          </fieldset>
-          {provider === "local" && (
-            <fieldset className="start-step">
-              <legend>2 Your files, coarsest first</legend>
-              <label htmlFor="start-cname">The country's name</label>
-              <input id="start-cname" type="text" value={countryName} onChange={(e) => setCountryName(e.target.value)} />
-              <label className="start-choice">
-                <input type="checkbox" checked={addCountry} onChange={(e) => setAddCountry(e.target.checked)} />
-                <span>The first file is not the country: add the country as the union of its units</span>
-              </label>
-              {levels.map((l, i) => (
-                <div className="start-level" key={i} role="group" aria-label={`Level ${i + 1}`}>
-                  <label htmlFor={`start-l${i}-path`}>Level {i + 1}: the file</label>
-                  <input id={`start-l${i}-path`} type="text" value={l.path} spellCheck={false} placeholder={`${home}${sep}boundaries${sep}districts.gpkg`}
-                    onChange={(e) => setLevel(i, { path: e.target.value, columns: null })} onBlur={(e) => void readColumns(i, e.target.value)} />
-                  {l.problem && <p className="error" role="alert">{l.problem}</p>}
-                  {l.columns && (
-                    <div className="start-cols">
-                      {([["id_column", "Id column"], ["name_column", "Name column"], ["parent_column", "Parent id column"]] as const).map(([k, label]) => (
-                        <label key={k}>{label}
-                          <select value={l[k]} onChange={(e) => setLevel(i, { [k]: e.target.value })}>
-                            <option value="">{k === "parent_column" ? "none (the top level)" : "choose"}</option>
-                            {k === "parent_column" && <option value="<containment>">the unit above that contains it</option>}
-                            {l.columns!.map((c) => <option key={c} value={c}>{c}</option>)}
-                          </select>
-                        </label>
-                      ))}
-                      <label>Level name<input type="text" value={l.name} placeholder="district" onChange={(e) => setLevel(i, { name: e.target.value })} /></label>
-                    </div>
-                  )}
-                  {levels.length > 1 && <button type="button" className="link" onClick={() => setLevels((ls) => ls.filter((_, k) => k !== i))}>Remove level {i + 1}</button>}
+          ) : (
+            <>
+              <fieldset className="start-step">
+                <legend>1 Where</legend>
+                <label htmlFor="start-country">Country, as its three-letter ISO code</label>
+                <input id="start-country" type="text" value={country} maxLength={3} onChange={(e) => setCountry(e.target.value.toUpperCase())} placeholder="PAK" spellCheck={false} />
+                <p className="start-label" id="start-source">Where the boundaries come from</p>
+                <div role="radiogroup" aria-labelledby="start-source">
+                  {shelf.providers.map((p) => (
+                    <label key={p.name} className="start-choice">
+                      <input type="radio" name="provider" value={p.name} checked={provider === p.name} onChange={() => setProvider(p.name)} />
+                      <span><b>{p.label}</b> <span className="muted">{p.note}</span></span>
+                    </label>
+                  ))}
                 </div>
-              ))}
-              <button type="button" className="btn btn-small" onClick={() => setLevels((ls) => [...ls, blankLevel()])}>Add a level</button>
-            </fieldset>
+                {provider === "local" && (
+                  <div className="start-files" role="group" aria-label="Your files, coarsest first">
+                    <p className="start-label">Your files, coarsest first</p>
+                    <label htmlFor="start-cname">The country's name</label>
+                    <input id="start-cname" type="text" value={countryName} onChange={(e) => setCountryName(e.target.value)} />
+                    <label className="start-choice">
+                      <input type="checkbox" checked={addCountry} onChange={(e) => setAddCountry(e.target.checked)} />
+                      <span>The first file is not the country: add the country as the union of its units</span>
+                    </label>
+                    {levels.map((l, i) => (
+                      <div className="start-level" key={i} role="group" aria-label={`Level ${i + 1}`}>
+                        <label htmlFor={`start-l${i}-path`}>Level {i + 1}: the file</label>
+                        <input id={`start-l${i}-path`} type="text" value={l.path} spellCheck={false} placeholder={`${home}${sep}boundaries${sep}districts.gpkg`}
+                          onChange={(e) => setLevel(i, { path: e.target.value, columns: null })} onBlur={(e) => void readColumns(i, e.target.value)} />
+                        {l.problem && <p className="error" role="alert">{l.problem}</p>}
+                        {l.columns && (
+                          <div className="start-cols">
+                            {([["id_column", "Id column"], ["name_column", "Name column"], ["parent_column", "Parent id column"]] as const).map(([k, text]) => (
+                              <label key={k}>{text}
+                                <select value={l[k]} onChange={(e) => setLevel(i, { [k]: e.target.value })}>
+                                  <option value="">{k === "parent_column" ? "none (the top level)" : "choose"}</option>
+                                  {k === "parent_column" && <option value="<containment>">the unit above that contains it</option>}
+                                  {l.columns!.map((c) => <option key={c} value={c}>{c}</option>)}
+                                </select>
+                              </label>
+                            ))}
+                            <label>Level name<input type="text" value={l.name} placeholder="district" onChange={(e) => setLevel(i, { name: e.target.value })} /></label>
+                          </div>
+                        )}
+                        {levels.length > 1 && <button type="button" className="link" onClick={() => setLevels((ls) => ls.filter((_, k) => k !== i))}>Remove level {i + 1}</button>}
+                      </div>
+                    ))}
+                    <button type="button" className="btn btn-small" onClick={() => setLevels((ls) => [...ls, blankLevel()])}>Add a level</button>
+                  </div>
+                )}
+              </fieldset>
+              <button type="submit" className="btn btn-primary" disabled={busy}>Read the boundaries</button>
+              <p className="note">Steps 2 to 4 follow once they are read: the parts, the hexagons, the folder.</p>
+            </>
           )}
-          <fieldset className="start-step">
-            <legend>{provider === "local" ? "3" : "2"} Hexagons and folder</legend>
-            <label htmlFor="start-h3">H3 resolution (blank: the finest from 3 to 7 under the cell cap)</label>
-            <input id="start-h3" type="number" min={1} max={15} value={h3} onChange={(e) => setH3(e.target.value)} />
-            <label htmlFor="start-to">A new or empty folder for the study</label>
-            <input id="start-to" type="text" value={studyTo} onChange={(e) => setStudyTo(e.target.value)} placeholder={`${home}${sep}my-study`} spellCheck={false} />
-          </fieldset>
-          <button type="submit" className="btn btn-primary" disabled={busy}>Build the study</button>
+          {read && (
+            <>
+              <fieldset className="start-step start-parts">
+                <legend>2 Parts</legend>
+                <p className="note">The level-0 rows of the boundaries read, each ticked: nothing is dropped unless you untick it.
+                  The study is built from the rows ticked and everything under them.</p>
+                {read.parts.map((p) => {
+                  const under = read.levels[1];
+                  return (
+                    <label key={p.id} className="start-choice">
+                      <input type="checkbox" name="part" value={p.id} checked={ticked.includes(p.id)}
+                        onChange={(e) => setTicked((t) => read.parts.map((x) => x.id).filter((id) => (id === p.id ? e.target.checked : t.includes(id))))} />
+                      <span><b>{p.name}</b> <span className="muted">{p.id} · {under ? `${n0(p.n_level1)} ${p.n_level1 === 1 ? under.name : under.name_plural}` : "no level under it"} · {sq(p.area_km2)}</span></span>
+                    </label>
+                  );
+                })}
+                {!ticked.length && <p className="error" role="alert">Tick at least one part: a study needs one level-0 row or more.</p>}
+                <label htmlFor="start-label">The study's label (yours, recorded as yours in anora.toml; blank: {read.country_name})</label>
+                <input id="start-label" type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={read.country_name} />
+              </fieldset>
+              <fieldset className="start-step start-hexagons" aria-busy={!hexes && !!ticked.length}>
+                <legend>3 Hexagons</legend>
+                {hexError ? <p className="error" role="alert">{hexError}</p> : !hexes ? <p className="note" role="status">{ticked.length ? "Counting the hexagons over the parts ticked…" : "Tick a part to count its hexagons."}</p> : (
+                  <>
+                    <table className="start-hex">
+                      <caption className="visually-hidden">The H3 resolutions offered, each with its hexagons over the parts ticked</caption>
+                      <thead><tr><th scope="col">Resolution</th><th scope="col" className="num">Hexagons</th><th scope="col" className="num">Mean cell</th><th scope="col" className="num">Map data (estimated)</th></tr></thead>
+                      <tbody>
+                        <tr>
+                          <td colSpan={4}><label className="start-choice"><input type="radio" name="h3" value="" checked={h3 === ""} onChange={() => setH3("")} />
+                            <span>None chosen: Anora's default for the parts ticked, resolution {hexes.default}</span></label></td>
+                        </tr>
+                        {hexes.rows.map((r) => (
+                          <tr key={r.res} data-res={r.res}>
+                            <td><label className="start-choice"><input type="radio" name="h3" value={r.res} checked={h3 === String(r.res)} onChange={() => setH3(String(r.res))} />
+                              <span>{r.res}{r.res === hexes.default ? " (the default)" : ""}</span></label></td>
+                            <td className="num start-hex-cells">{r.counted ? n0(r.cells) : `about ${n0(r.cells)}`}</td>
+                            <td className="num">{sq(r.mean_cell_km2)}</td>
+                            <td className="num">{size(r.map_bytes)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className="note start-hex-rule">Hexagons are counted as the frame will make them: the H3 cells whose centre lies in the parts ticked{hexes.rows.some((r) => !r.counted) ? `; "about" marks a count estimated, above ${n0(hexes.exact_max)} expected, as the area (${sq(hexes.area_km2)}) over H3's mean cell area` : ""}.
+                      Map data is an estimate, not a measurement: {n0(hexes.bytes_per_hexagon)} bytes a hexagon, what the map fetches to draw it (its H3 id, its unit at each level, a flag).
+                      How long a browser takes to draw them is not measured here. Without a choice Anora takes the finest resolution from 3 to 7 expected under {n0(hexes.cap)} hexagons.</p>
+                  </>
+                )}
+              </fieldset>
+              <fieldset className="start-step">
+                <legend>4 Build</legend>
+                <label htmlFor="start-to">A new or empty folder for the study</label>
+                <input id="start-to" type="text" value={studyTo} onChange={(e) => setStudyTo(e.target.value)} placeholder={`${home}${sep}my-study`} spellCheck={false} />
+              </fieldset>
+              <button type="submit" className="btn btn-primary" disabled={busy || !ticked.length}>Build the study</button>
+            </>
+          )}
         </form>
       )}
       {(error || note || job) && (

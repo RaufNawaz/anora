@@ -16,7 +16,10 @@ Routes (JSON; behind the same HostGuard and WriteGuard as a project's server, an
     POST /api/start/columns        {path}: a boundary file's columns and feature count, for New study's pickers
     POST /api/start/sample         {folder}: a job writing the sample (`anora demo`, offline) into the folder
     POST /api/start/new            {folder, country, provider, h3?, levels?, add_country_level?, country_name?}:
-                                   a job fetching the boundaries, creating the project and building its frame
+                                   a job fetching the boundaries, creating the project and building its frame; or
+                                   {folder, study, level0, label?, h3?}: from the boundaries POST /api/start/parts read
+    POST /api/start/parts, /api/start/hexagons
+                                   New study's steps 2 and 3: the level-0 parts and the hexagons (study_steps)
     POST /api/start/build          {path}: a job building the frame of a project that has none
     GET  /api/start/jobs/{id}      {state: queued | running | done | failed | cancelled, progress: {step, text, done,
                                    total}, result, error: one sentence}
@@ -53,6 +56,7 @@ from anora import project as proj
 from anora.analysis.jobs import Handle, Jobs
 from anora.applog import start as start_log
 from anora.frame.providers import PROVIDER_LABELS, PROVIDER_NAMES
+from anora.server import study_steps
 from anora.server.app import (
     ALLOWED_HOSTS,
     DEFAULT_PORT,
@@ -284,21 +288,29 @@ def _undo(folder: Path, existed: bool) -> None:
             child.unlink(missing_ok=True)
 
 
-def study_spec(body) -> dict:
-    """New study's form, checked before any job starts: ValueError with one sentence for the first thing wrong."""
+def _h3(h3) -> int | None:
+    """New study's H3 resolution: None when blank; ValueError unless a whole number from 1 to 15."""
+    if h3 not in (None, "") and (not str(h3).isdigit() or not 1 <= int(h3) <= 15):
+        raise ValueError(f"H3 resolution {h3} is not a whole number from 1 to 15.")
+    return None if h3 in (None, "") else int(h3)
+
+
+def study_spec(body, folder: bool = True) -> dict:
+    """New study's form, checked before any job starts: ValueError with one sentence for the first thing wrong.
+    folder False: step 1's form, for reading the boundaries (no folder, no H3); a body naming a `study` (boundaries
+    already read): the folder, the H3 resolution and study_steps.chosen."""
     if not isinstance(body, dict):
         raise ValueError("New study takes a JSON object.")  # noqa: TRY004 - one error type, its sentence shown
-    folder = _folder(body.get("folder"))
+    folder = _folder(body.get("folder")) if folder else None
+    if body.get("study") is not None:
+        return {"folder": folder, "h3": _h3(body.get("h3")), **study_steps.chosen(body)}
     provider = str(body.get("provider") or "").strip().lower()
     if provider not in PROVIDER_NAMES:
         raise ValueError(f"Choose where the boundaries come from: {', '.join(PROVIDER_LABELS[p] for p in PROVIDER_NAMES)}.")
     country = str(body.get("country") or "").strip().upper()
     if not ISO3.fullmatch(country):
         raise ValueError(f"{country or 'The country'} is not a three-letter ISO code (such as PAK).")
-    h3 = body.get("h3")
-    if h3 not in (None, "") and (not str(h3).isdigit() or not 1 <= int(h3) <= 15):
-        raise ValueError(f"H3 resolution {h3} is not a whole number from 1 to 15.")
-    spec = {"folder": folder, "provider": provider, "country": country, "h3": None if h3 in (None, "") else int(h3)}
+    spec = {"folder": folder, "provider": provider, "country": country, "h3": _h3(body.get("h3"))}
     if provider != "local":
         return spec
     levels = body.get("levels") or []
@@ -329,19 +341,25 @@ def _provider(spec: dict):
 
 def new_study(h: Handle, spec: dict) -> dict:
     """The New study job: fetch the boundaries into the folder (a download shows its bytes and stops mid-file when
-    cancelled), write the project, build its frame and run the checks (cli.build_project, stopping between steps).
-    Cancelled or failed, it leaves no folder, or the empty folder it was given."""
+    cancelled), or copy in those step 1 read (spec["staged"]), write the project with the level-0 parts chosen and its
+    label, build its frame and run the checks (cli.build_project, stopping between steps). Cancelled or failed, it
+    leaves no folder, or the empty folder it was given."""
     from anora import cli
     folder = _folder(str(spec["folder"]))   # again: an earlier job may have filled it since the form was checked
     existed = folder.exists()               # and empty, so undoing empties only what this job wrote
     token = fetch.on_chunk.set(lambda name, done, total: h.progress("fetch", f"Fetching {name}", done, total))
     try:
-        h.progress("fetch", "Asking for the boundaries")
-        provider, local = _provider(spec)
-        bs = proj.fetch_boundaries(provider.name, spec["country"], folder / "build" / "sources", provider=provider,
-                                   cache_dir=None if local is not None else proj.cache_dir_from_env())
+        if spec.get("staged") is not None:
+            h.progress("fetch", "Copying the boundaries read into the study")
+            bs, local = study_steps.into(spec["staged"], folder / "build" / "sources"), spec["staged"].local
+        else:
+            h.progress("fetch", "Asking for the boundaries")
+            provider, local = _provider(spec)
+            bs = proj.fetch_boundaries(provider.name, spec["country"], folder / "build" / "sources", provider=provider,
+                                       cache_dir=None if local is not None else proj.cache_dir_from_env())
         h.progress("create", f"Writing the project for {bs.country_name}")
-        p = proj.create(folder, bs, h3_res=spec["h3"], local=local)
+        p = proj.create(folder, bs, h3_res=spec["h3"], local=local, level0=spec.get("level0"),
+                        study_area_label=spec.get("label", ""))
         code = cli.build_project(p, step=lambda text: h.progress("frame", text))
     except BaseException:
         _undo(folder, existed)
@@ -349,7 +367,10 @@ def new_study(h: Handle, spec: dict) -> dict:
     finally:
         fetch.on_chunk.reset(token)
     userconf.add_recent(folder)
-    return {"path": str(folder), "name": p.country_name, "checks": "pass" if code == cli.EXIT_OK else "fail"}
+    if spec.get("token"):
+        study_steps.release(spec["token"])
+    return {"path": str(folder), "name": p.study_area_label or p.country_name,
+            "checks": "pass" if code == cli.EXIT_OK else "fail"}
 
 
 def sample_job(h: Handle, folder: Path) -> dict:
@@ -417,6 +438,7 @@ def create_launcher(web_dist: Path | None = None, opener=None) -> FastAPI:
         jobs.cancel_all()
         jobs.shutdown()
         mount.close()
+        study_steps.release()
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -490,6 +512,8 @@ def create_launcher(web_dist: Path | None = None, opener=None) -> FastAPI:
         """A job making a new study: fetch, project, frame, checks."""
         spec = checked(study_spec, body)
         return {"job": jobs.submit("new-study", new_study, spec, handle=True)}
+
+    study_steps.add_routes(app, jobs, checked)
 
     @app.post("/api/start/build")
     def build(body: Annotated[dict | None, Body()] = None):

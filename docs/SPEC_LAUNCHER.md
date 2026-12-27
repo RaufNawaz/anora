@@ -18,11 +18,25 @@ one, through `anora.server.port.bind_port`), with no project. The page is the bu
 - Open a folder: a typed path (a page has no native folder dialog); a folder with no `anora.toml` is refused in one
   sentence; a project with no frame offers "Build the frame", a job.
 - Open the sample: `anora demo` (`anora.sample.build`, offline) into a new or empty folder the person names, as a job.
-- New study: country (ISO code), source (the providers of `anora.frame.providers`: OCHA COD-AB, GADM, or the
-  person's own files with a file, id, name and parent column and level name per level, the columns read from the
-  file), an H3 resolution (blank: the default for the area), and a new or empty folder. Then a job: the boundaries
-  fetched into the folder (`anora.project.fetch_boundaries`), the project written (`anora.project.create`), the frame
-  built and checked (`anora.cli.build_project`).
+- New study, four steps on one page as the vision draws them, each done step one line with Change:
+  1. Where: country (ISO code), source (the providers of `anora.frame.providers`: OCHA COD-AB, GADM, or the person's
+     own files with a file, id, name and parent column and level name per level, the columns read from the file).
+     "Read the boundaries" is a job (`POST /api/start/parts`, `src/anora/server/study_steps.py`): fetched into a
+     folder of the launcher's own (or `$ANORA_CACHE_DIR`), never the study's, and read; only the latest read is held,
+     and let go (its folder removed) by a newer read, the build, or the launcher's end.
+  2. Parts: every level-0 row of the boundaries read, with its id, the units under it and its area, each ticked
+     (nothing is dropped by default), and the study's label (blank: the country's name; recorded as the person's in
+     anora.toml's `[study_area]`).
+  3. Hexagons: for each resolution offered (3 to 7, the default's range, then each finer one expected under the cell
+     cap), the hexagons over the parts ticked, counted exactly as the frame builder makes them (the H3 cells whose
+     centre lies in their union) up to 250,000 expected, above that the expected count marked "about"; the mean cell;
+     and the map's data, an estimate stated as one (what `GET /api/grid` sends per hexagon: its id, its unit at each
+     level, a flag); the draw time is not measured. Counted again (`POST /api/start/hexagons`) when a part is
+     ticked or unticked. "None chosen" leaves the resolution to the default for the parts, as a blank did.
+  4. Build: a new or empty folder; then a job: the files read copied into the folder's build/sources/
+     (`anora.project.copy_sources`), the project written with the parts ticked and the label (`anora.project.create`'s
+     `level0`, `study_area_label`), the frame built and checked (`anora.cli.build_project`).
+  `POST /api/start/new` with the whole form and no `study` still builds in one job, every part kept.
 
 ## Jobs, progress and Cancel
 
@@ -92,8 +106,10 @@ project opened" was rejected: it could show one project's view on another withou
 - `NOT_BUILT_PAGE` (`server/app.py`) links to `/api/project` at the root, which under the mount is the launcher's; it
   is shown only when the front end is not built.
 - "Verify a package" and "Check for updates" on the start screen; first-run questions (theme, updates).
-- New study's steps 2 and 3 as the vision draws them (choosing level-0 parts and their label; the hexagon count
-  and draw cost shown before choosing): today the study area is every level-0 row, and H3 is typed or left blank.
+- New study's step 3 offers the resolutions listed and "none chosen" (the default), no longer a typed one; the draw
+  cost is the map's bytes, estimated by a stated rule: how long a browser takes to draw the hexagons was not
+  measured (it needs the target machines). Steps 2 and 3 on the OCHA and GADM paths were checked here only with a
+  stand-in provider (`tests/unit/test_study_steps.py`).
 - Own files first when offline (the page does not yet know it is offline).
 - The OCHA and GADM paths of New study were checked here only with the HTTP seam replaced (`tests/unit/
   test_launcher.py`): this sandbox reaches neither host.

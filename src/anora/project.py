@@ -576,6 +576,14 @@ def fetch_boundaries(provider_name: str, country: str, sources_dir: Path, *, pro
         return p.fetch(country, sources_dir)
     cache_dir = Path(cache_dir)
     bs = p.fetch(country, cache_dir)
+    copy_sources(bs, cache_dir, sources_dir, provider_name, country)
+    return bs
+
+
+def copy_sources(bs: BoundarySet, cache_dir: Path, sources_dir: Path, provider_name: str, country: str) -> None:
+    """Copy the source files `bs` fetched into `cache_dir` into `sources_dir` (each with its sidecar, OCHA's saved
+    record beside its download), pointing each SourceFile at its copy; a file outside `cache_dir` is left where it is."""
+    cache_dir, sources_dir = Path(cache_dir), Path(sources_dir)
     for s in bs.sources:
         src = Path(s.path)
         try:
@@ -589,7 +597,6 @@ def fetch_boundaries(provider_name: str, country: str, sources_dir: Path, *, pro
             rec = src.parent / _ocha_record_name(country)
             if rec.is_file():
                 shutil.copyfile(rec, dest.parent / rec.name)
-    return bs
 
 
 def _offline_ocha(project: Project):
