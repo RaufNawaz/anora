@@ -95,19 +95,19 @@ def test_a14_same_within_tolerance_and_left_out_pass(tmp_path, monkeypatch, caps
     cg, counts, _, status, argv = _a14(tmp_path, {
         "same.json": ({"a": 1.5, "s": "NaN"}, {"a": 1.5, "s": "NaN"}),
         "text.json.gz": ({"a": [1, 2]}, {"a": [1, 2]}),
-        "est.json": ({"b": [7, 1000.0]}, {"b": [7, 1000.0 * (1 + 3e-12)]}),
-        "floor.json": ({"b": 0.1 + 0.2}, {"b": 0.3}),                           # below the estimate rule's floor
-        "dist.json.gz": ({"wald": {"p": 2e-9}}, {"wald": {"p": 3e-9}}),          # 1e-6 absolute: a distribution's p
+        "specs/est.json.gz": ({"b": [7, 1000.0]}, {"b": [7, 1000.0 * (1 + 3e-12)]}),
+        "specs/floor.json.gz": ({"b": 0.1 + 0.2}, {"b": 0.3}),                  # below the estimate rule's floor
+        "specs/dist.json.gz": ({"wald": {"p": 2e-9}}, {"wald": {"p": 3e-9}}),    # 1e-6 absolute: a distribution's p
         "specs/index.json": ([{"name": "a", "n": 9, "seconds": 0.1}], [{"name": "a", "n": 9, "seconds": 0.4}]),
         K1_FILE: ({"runSpec": {"frag": frag, "b": [2.0]}, "entry": {"frag": frag}},
                   {"runSpec": {"frag": moved, "b": [2.0 * (1 + 1e-12)]}, "entry": {"frag": moved}}),
     }, monkeypatch)
     assert status["same.json"] == status["text.json.gz"] == "same"
-    assert status["est.json"] == ("within tolerance (largest relative difference 3e-12 at .b[1]; test_run's record: "
+    assert status["specs/est.json.gz"] == ("within tolerance (largest relative difference 3e-12 at .b[1]; test_run's record: "
                                   "an estimate's 3e-12 relative at .b[1])")
-    assert status["floor.json"] == ("within tolerance (largest relative difference 1.85e-16 at .b; test_run's record: "
+    assert status["specs/floor.json.gz"] == ("within tolerance (largest relative difference 1.85e-16 at .b; test_run's record: "
                                     "none, every difference inside the estimate rule's absolute floor)")
-    assert status["dist.json.gz"] == ("within tolerance (largest relative difference 0.333 at .wald.p; test_run's "
+    assert status["specs/dist.json.gz"] == ("within tolerance (largest relative difference 0.333 at .wald.p; test_run's "
                                       "record: a distribution-derived value's 1e-09 absolute at .wald.p)")
     assert status["specs/index.json"] == "left out by the rule: [*].seconds (1 leaf)"
     assert status[K1_FILE].startswith("left out by the rule: .entry.frag.lev (2 leaves), .entry.frag.top (2 leaves), "
@@ -122,11 +122,11 @@ def test_a14_same_within_tolerance_and_left_out_pass(tmp_path, monkeypatch, caps
 def test_a14_any_difference_outside_the_rule_is_red(tmp_path, monkeypatch):
     frag = {"top": {"id": "B", "D": 5.1}, "lopo": [1.5]}
     cg, counts, lines, status, argv = _a14(tmp_path, {
-        "est.json": ({"b": 1.0}, {"b": 1.0 + 1e-8}),                              # an estimate beyond relative 1e-9
-        "count.json": ({"n": 135}, {"n": 136}),
-        "placebo.json": ({"placebo": {"pN": 0.05}}, {"placebo": {"pN": 0.0500001}}),   # exact, not 1e-6
-        "text.json": ({"name": "Islamabad"}, {"name": "Hyderabad"}),
-        "keys.json": ({"a": 1}, {"a": 1, "b": 2}),
+        "specs/est.json.gz": ({"b": 1.0}, {"b": 1.0 + 1e-8}),                     # an estimate beyond relative 1e-9
+        "specs/count.json.gz": ({"n": 135}, {"n": 136}),
+        "specs/placebo.json.gz": ({"placebo": {"pN": 0.05}}, {"placebo": {"pN": 0.0500001}}),   # exact, not 1e-6
+        "specs/text.json.gz": ({"name": "Islamabad"}, {"name": "Hyderabad"}),
+        "specs/keys.json.gz": ({"a": 1}, {"a": 1, "b": 2}),
         "specs/index.json": ([{"name": "a", "seconds": 0.1}], [{"name": "b", "seconds": 0.1}]),
         K1_FILE: ({"runSpec": {"frag": frag}}, {"runSpec": {"frag": {**frag, "lopo": [1.6]}}}),   # not top or lev
         "specs/other.json.gz": ({"runSpec": {"frag": frag}}, {"runSpec": {"frag": {**frag, "top": {"id": "C",
@@ -140,6 +140,92 @@ def test_a14_any_difference_outside_the_rule_is_red(tmp_path, monkeypatch):
     assert any(".placebo.pN: 0.0500001 != 0.05 (exact)" in x for x in lines)
     assert any(".runSpec.frag.lopo[0]" in x for x in lines) and any(".runSpec.frag.top.id" in x for x in lines)
     assert cg.main(argv) == 1
+
+
+def test_a14_judges_the_other_files_by_their_own_tests_rules(tmp_path, monkeypatch):
+    """Outside specs/, each leaf is held by the parity test that reads it, not by test_run's rules: exact where that
+    test is exact or reads it as data (test_conley's KM, test_rng's draws, test_project_context's centroids, inputs),
+    test_dist's ABS, test_curve's and test_models' tolerances where they compare with one (review of A14)."""
+    prim = {"mulberry32_seed_20261030_first50": [0.5, 0.25], "pval_t": [{"t": 1.5, "df": 10, "p": 0.16}],
+            "f_sf": [{"x": 1.0, "d1": 2, "d2": 3, "p": 0.4956475}], "crit_normal": 1.96,
+            "fitOLS": {"X": [[1.0, 1.0]], "y": [1.0, 2.0], "output": {"b": [1.5], "df": 1}},
+            "pctRanks": {"input": [3.0, 1.0], "output": [1.0, 0.0]}}
+    curve = {"entry": "golden-a", "curveSpecs": [{"x": 0.5}],
+             "quickFit": [{"b": 41.9, "se": 2.6, "p": 4.7e-41, "n": 298, "std": 0.7, "lo": 0.61, "hi": 0.78}]}
+    bh = {"m": 1, "adjusted": [{"entry": "golden-a", "pH": 0.5, "bh": 0.65}]}
+    cent = {"centroids": [[71.5, 30.25]], "contiguity": [[]]}
+
+    def moved(obj, **at):
+        o = json.loads(json.dumps(obj))
+        for path, f in at.items():
+            *head, last = [int(k) if k.isdigit() else k for k in path.split("__")]
+            node = o
+            for k in head:
+                node = node[k]
+            node[last] = f(node[last])
+        return o
+
+    _, counts, lines, status, _ = _a14(tmp_path / "green", {
+        "primitives.json": (prim, moved(prim, pval_t__0__p=lambda v: v + 5e-8, f_sf__0__p=lambda v: v + 1e-8,
+                                        crit_normal=lambda v: v + 5e-7, fitOLS__output__b__0=lambda v: v * (1 + 3e-12),
+                                        pctRanks__output__0=lambda v: v * (1 + 3e-12))),
+        "curve.json": (curve, moved(curve, quickFit__0__p=lambda v: v + 1e-8, quickFit__0__b=lambda v: v * (1 + 3e-12))),
+        "bh.json": (bh, moved(bh, adjusted__0__bh=lambda v: v * (1 + 3e-12))),
+        "geometry/hex.json.gz": (cent, moved(cent, centroids__0__0=lambda v: v * (1 + 1e-12))),
+    }, monkeypatch)
+    assert counts == {"within tolerance": 4}, lines
+    assert "held by test_corr.test_pct_ranks, test_dist.ABS, test_models.check" in status["primitives.json"]
+    assert status["curve.json"].endswith("held by test_curve.test_quick_fit)")
+    assert status["bh.json"].endswith("held by test_run.test_bh)")
+    assert status["geometry/hex.json.gz"].endswith("held by test_geometry.test_centroid_hex)")
+
+    tables = {"ids": ["A", "B"], "columns": {"pf": [0.0322594706347118, None]}}
+    _, counts, lines, status, _ = _a14(tmp_path / "red", {
+        "meta.json": ({"KM": 111.32, "CUTS": [50]}, {"KM": 111.32 * (1 + 1e-11), "CUTS": [50]}),
+        "primitives.json": (prim, moved(prim, mulberry32_seed_20261030_first50__0=lambda v: v + 1e-11,
+                                        pval_t__0__p=lambda v: v + 2e-6, pval_t__0__t=lambda v: v * (1 + 1e-12),
+                                        fitOLS__output__df=lambda v: v + 1)),
+        "curve.json": (curve, moved(curve, curveSpecs__0__x=lambda v: v * (1 + 1e-12),
+                                    quickFit__0__p=lambda v: v + 2e-6)),
+        "bh.json": (bh, moved(bh, adjusted__0__pH=lambda v: v * (1 + 1e-12))),
+        "geometry/district.json.gz": (cent, moved(cent, centroids__0__0=lambda v: v * (1 + 1e-10))),
+        "tables/district.json.gz": (tables, moved(tables, columns__pf__0=lambda v: v * (1 + 1e-15))),
+    }, monkeypatch)
+    assert counts == {"differs": 6}, lines
+    for leaf in (".KM", ".mulberry32_seed_20261030_first50[0]", ".pval_t[0].t", ".fitOLS.output.df",
+                 ".curveSpecs[0].x", ".adjusted[0].pH", ".centroids[0][0]", ".columns.pf[0]"):
+        assert any(x.startswith(f"    {leaf}: ") and x.endswith("(must be the same)") for x in lines), leaf
+    assert any(x.startswith("    .pval_t[0].p: ") and x.endswith("(test_dist.ABS: relative 0, absolute 1e-06)")
+               for x in lines)
+    assert any(x.startswith("    .quickFit[0].p: ") and "(test_curve.test_quick_fit: relative 1e-06" in x for x in lines)
+
+
+def test_a14_reads_each_files_tolerance_from_its_test():
+    """The tolerances the other files are held to are those tests' own, as TOLERANCES.json lists them."""
+    cg = _tool("compare_goldens")
+    goldens = cg.judging_rules().__globals__["goldens"]
+    rule = cg.file_rules(goldens)
+    tols = {f: {float(x.split("=")[1]) for x in v}
+            for f, v in json.loads((ROOT / "tests" / "parity" / "TOLERANCES.json").read_text(encoding="utf-8")).items()}
+    defaults = tols["goldens.py"]
+    for name, path, test, needs in [
+            ("primitives.json", ["pval_t", 0, "p"], "test_dist.py", "abs"),
+            ("primitives.json", ["crit_normal"], "test_dist.py", "abs"),
+            ("curve.json", ["quickFit", 0, "lo"], "test_curve.py", "both"),
+            ("curve.json", ["quickFit", 0, "se"], "test_curve.py", "rel"),
+            ("bh.json", ["adjusted", 0, "bh"], "test_run.py", "rel")]:
+        where, r, a = rule(name, path)
+        assert where.startswith(test.removesuffix(".py"))
+        assert (r in tols[test]) if needs in ("rel", "both") else r == 0
+        assert (a in tols[test]) if needs in ("abs", "both") else a in defaults
+    for name, path in [("primitives.json", ["fitOLS", "output", "b", 0]), ("primitives.json", ["lsq", "output", "b"]),
+                       ("geometry/hex.json.gz", ["centroids", 0, 0])]:
+        assert rule(name, path)[1:] == (max(defaults), min(defaults))              # goldens.assert_close's defaults
+    for name, path in [("meta.json", ["KM"]), ("primitives.json", ["mulberry32_seed_20261030_first50", 0]),
+                       ("primitives.json", ["fitOLS", "output", "G"]), ("primitives.json", ["pval_t", 0, "t"]),
+                       ("curve.json", ["quickFit", 0, "n"]), ("curve.json", ["curveSpecs", 0, "x"]),
+                       ("geometry/district.json.gz", ["centroids", 0, 0]), ("tables/hex.json.gz", ["columns", "a", 0])]:
+        assert rule(name, path) is None, (name, path)
 
 
 def test_a14_judges_with_test_run_rules_and_the_guarded_tolerances():
@@ -187,3 +273,10 @@ def test_a14_on_the_pakistan_goldens(tmp_path):
     counts, lines = cg.compare_a14(cg.PAKISTAN, tmp_path)
     assert counts == {"same": len(names) - 1, "differs": 1}
     assert f"{name}: differs" in lines and any(".runSpec.terms[1].b:" in x for x in lines)
+    meta = json.loads((golden / "meta.json").read_text(encoding="utf-8"))
+    meta["KM"] *= 1 + 1e-11                                    # exact in test_conley: rel=0, abs_=0
+    (tmp_path / "meta.json").unlink()
+    (tmp_path / "meta.json").write_text(json.dumps(meta) + "\n", encoding="utf-8")
+    counts, lines = cg.compare_a14(cg.PAKISTAN, tmp_path)
+    assert counts == {"same": len(names) - 2, "differs": 2}
+    assert "meta.json: differs" in lines and any(x.startswith("    .KM: ") for x in lines)

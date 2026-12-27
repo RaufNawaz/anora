@@ -10,15 +10,23 @@ is judged: a difference is reported, never fixed. Standard library only, in both
 
 With --rule a14, the check Rauf ruled for A14 on 27 December 2026 ("compare the text": docs/PLAN_1_0.md A14,
 PARITY.md's 27 December entry), on tests/parity/pakistan/GOLDEN.sha256 only: every file it lists is compared as
-decompressed JSON within the existing tolerances, judged leaf by leaf by test_run._judge, the rules the parity tests
-hold the goldens to (read from tests/parity/test_run.py, and refused when a tolerance there differs from
-tests/parity/TOLERANCES.json; none is restated here). Left out, and only these: specs/index.json's `seconds` column
-(the recording's timing) and the `frag.top` and `frag.lev` leaves (at runSpec.frag and entry.frag) of the four files
-K1 spliced (PARITY.md's 26 December entry). Each file is: same (the same JSON text), within tolerance (the largest
-relative difference among the numbers that moved, then test_run's own record of the largest differences, as its
-test_report_max_diff prints them: relative in an estimate where the relative rule governs, absolute in a
-distribution-derived value), left out by the rule (which leaves), or differs (the judge's reason for each leaf, up
-to 20). The exit status is 1 on any file that differs or is missing.
+decompressed JSON within the existing tolerances, each leaf judged by the rule of the parity test that reads it, none
+restated here (each is read from the test's own file, and nothing is judged when a tolerance in tests/parity differs
+from tests/parity/TOLERANCES.json). specs/*.json.gz: test_run._judge, the rules test_run holds runSpec and hidden to,
+on every leaf of the file. The 15 other files: a leaf a test compares with a tolerance is held to that tolerance
+(primitives.json's distribution values to test_dist's ABS; its fits, least squares, inverse, percentile ranks and
+Spearman outputs to the assert_close of test_models, test_linalg and test_corr, test_models' EXACT keys exactly;
+curve.json's quickFit to test_curve's two tolerances; bh.json's bh to test_bh's; the hexagon centroids to
+test_centroid_hex's); every other leaf must be the same, as the tests that read it with == require or as the data
+the tests start from (meta.json, the rng and shuffle draws, curveSpecs, the polygon units' centroids, which
+test_project_context compares exactly, contiguity, the tables, the polygons, every input). Left out, and only these:
+specs/index.json's `seconds` column (the recording's timing) and the `frag.top` and `frag.lev` leaves (at
+runSpec.frag and entry.frag) of the four files K1 spliced (PARITY.md's 26 December entry). Each file is: same (the
+same JSON text), within tolerance (the largest relative difference among the numbers that moved, then, in specs/,
+test_run's own record of the largest differences, as its test_report_max_diff prints them: relative in an estimate
+where the relative rule governs, absolute in a distribution-derived value; elsewhere the tests whose tolerances
+held them), left out by the rule (which leaves), or differs (the reason for each leaf, up to 20). The exit status is
+1 on any file that differs or is missing.
 
 Usage, from the repository root:
     python tools/goldens/compare_goldens.py tests/parity/pakistan/GOLDEN.sha256 OUT
@@ -31,6 +39,7 @@ import ast
 import gzip
 import hashlib
 import importlib.util
+import inspect
 import json
 import math
 import sys
@@ -141,6 +150,68 @@ def judging_rules():
     return ns["_judge"]
 
 
+def _test_file(test: str):
+    return ast.parse((TESTS / "parity" / test).read_text(encoding="utf-8"))
+
+
+def _constant(test: str, name: str):
+    """A module-level constant of tests/parity/<test>, as written there."""
+    for n in _test_file(test).body:
+        if isinstance(n, ast.Assign) and any(getattr(t, "id", None) == name for t in n.targets):
+            return ast.literal_eval(n.value)
+    raise SystemExit(f"tests/parity/{test} no longer defines {name}: nothing judged")
+
+
+def _tolerance(goldens, test: str, func: str, key: str | None = None) -> tuple[str, float, float]:
+    """(where, rel, abs_) of the one goldens.close or goldens.assert_close call in tests/parity/<test>'s <func>, inside
+    the loop over a tuple holding `key` when one is given; the callee's defaults fill what the call leaves out."""
+    fn = [n for n in ast.walk(_test_file(test)) if isinstance(n, ast.FunctionDef) and n.name == func]
+    scope = [f for n in fn for f in ast.walk(n) if isinstance(f, ast.For) and isinstance(f.iter, ast.Tuple)
+             and key in [getattr(e, "value", None) for e in f.iter.elts]] if key else fn
+    calls = [c for n in scope for c in ast.walk(n) if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+             and c.func.attr in ("close", "assert_close") and getattr(c.func.value, "id", None) == "goldens"]
+    if len(calls) != 1:
+        raise SystemExit(f"tests/parity/{test}'s {func} no longer holds {key or 'its values'} with one goldens.close "
+                         "or assert_close call: nothing judged")
+    tol = {k: p.default for k, p in inspect.signature(getattr(goldens, calls[0].func.attr)).parameters.items()
+           if k in ("rel", "abs_")}
+    tol.update({k.arg: ast.literal_eval(k.value) for k in calls[0].keywords if k.arg in tol})
+    return f"{test.removesuffix('.py')}.{func}", tol["rel"], tol["abs_"]
+
+
+def file_rules(goldens):
+    """rule(name, path) for a leaf of a file outside specs/: (where, rel, abs_) when a parity test compares it with a
+    tolerance, read from that test; None when it must be the same (the module's docstring)."""
+    dist = ("test_dist.ABS", 0.0, _constant("test_dist.py", "ABS"))
+    out = {"pctRanks": _tolerance(goldens, "test_corr.py", "test_pct_ranks"),
+           "spearman": _tolerance(goldens, "test_corr.py", "test_spearman"),
+           "lsq": _tolerance(goldens, "test_linalg.py", "test_lsq_primitive"),
+           "invSmall": _tolerance(goldens, "test_linalg.py", "test_inv_small_primitive"),
+           **dict.fromkeys(("fitOLS", "fitOLS_clustered", "fitPoisson", "fitPoisson_offset"),
+                           _tolerance(goldens, "test_models.py", "check"))}
+    exact = _constant("test_models.py", "EXACT")
+    quick = {k: _tolerance(goldens, "test_curve.py", "test_quick_fit", k) for k in ("b", "se", "std", "p", "lo", "hi")}
+    bh = _tolerance(goldens, "test_run.py", "test_bh")
+    hex_centroids = _tolerance(goldens, "test_geometry.py", "test_centroid_hex")
+
+    def rule(name: str, path: list):
+        top, last = (path[0] if path else None), (path[-1] if path else None)
+        if name == "primitives.json":
+            if (top in ("pval_t", "pval_normal", "chisq_sf", "f_sf") and last == "p" or top == "crit_t" and last == "q"
+                    or path == ["crit_normal"]):
+                return dist
+            if top in out and path[1:2] == ["output"] and not (top.startswith("fit") and path[2:3] and path[2] in exact):
+                return out[top]
+        if name == "curve.json" and top == "quickFit" and len(path) == 3:
+            return quick.get(last)
+        if name == "bh.json" and top == "adjusted" and last == "bh":
+            return bh
+        if name == "geometry/hex.json.gz" and top == "centroids":
+            return hex_centroids
+        return None
+    return rule
+
+
 def _walk(want, got, path: list, parents: list):
     """(path, parents, recorded, re-recorded) for every leaf, or node of another shape, whose JSON differs."""
     if isinstance(want, dict) and isinstance(got, dict) and set(want) == set(got):
@@ -166,35 +237,51 @@ def compare_a14(manifest: Path, out: Path) -> tuple[dict[str, int], list[str]]:
     judge = judging_rules()
     seen = judge.__globals__["_SEEN"]                   # test_run's own record of the largest differences it judged
     fresh = dict(seen)
-    decode = judge.__globals__["goldens"]._decode       # "NaN" and "Infinity" back to numbers, as the tests read them
+    goldens = judge.__globals__["goldens"]
+    decode = goldens._decode                            # "NaN" and "Infinity" back to numbers, as the tests read them
+    rule = file_rules(goldens)
     golden = manifest.parent / "golden"
     rows = (x.split("  ", 1) for x in manifest.read_text(encoding="utf-8").splitlines() if x.strip())
     counts: dict[str, int] = {}
     lines = []
     for want_hash, name in rows:
         p, detail = out / name, []
+        spec = name.startswith("specs/") and name.endswith(".json.gz")
         if not p.is_file():
             status = "differs (missing)"
         elif hashlib.sha256(p.read_bytes()).hexdigest() == want_hash or _text(p) == _text(golden / name):
             status = "same"
         else:
             left: dict[str, int] = {}
-            bad, moved = [], []
+            bad, moved, held = [], [], set()
             seen.update(fresh)
             for path, parents, w, g in _walk(json.loads(_text(golden / name)), json.loads(_text(p)), [], []):
                 if (pat := _left_out(name, path)) is not None:
                     left[pat] = left.get(pat, 0) + 1
                     continue
-                try:
-                    judge(decode(g), decode(w), path, parents)
-                except AssertionError as e:
-                    bad.append(str(e))
-                moved.append((rel(w, g) or 0.0, "".join(f"[{k}]" if isinstance(k, int) else f".{k}" for k in path)))
-            rec = [f"an estimate's {seen['rel']:.3g} relative at {seen['rel_at']}"] * bool(seen["rel"]) + \
-                  [f"a distribution-derived value's {seen['abs']:.3g} absolute at {seen['abs_at']}"] * bool(seen["abs"])
-            big = (f"largest relative difference {max(moved)[0]:.3g} at {max(moved)[1]}; test_run's record: "
-                   + (", ".join(rec) or "none, every difference inside the estimate rule's absolute floor")
-                   if moved else "")
+                where = "".join(f"[{k}]" if isinstance(k, int) else f".{k}" for k in path)
+                if spec:
+                    try:
+                        judge(decode(g), decode(w), path, parents)
+                    except AssertionError as e:
+                        bad.append(str(e))
+                else:
+                    r, gd, wd = rule(name, path), decode(g), decode(w)
+                    if r is None or rel(gd, wd) is None:
+                        bad.append(f"{where}: {g!r} != {w!r} (must be the same)")
+                    elif not goldens.close(gd, wd, r[1], r[2]):
+                        bad.append(f"{where}: {g!r} != {w!r} ({r[0]}: relative {r[1]:g}, absolute {r[2]:g})")
+                    else:
+                        held.add(r[0])
+                moved.append((rel(w, g) or 0.0, where))
+            if spec:
+                rec = [f"an estimate's {seen['rel']:.3g} relative at {seen['rel_at']}"] * bool(seen["rel"]) + \
+                      [f"a distribution-derived value's {seen['abs']:.3g} absolute at {seen['abs_at']}"] * bool(seen["abs"])
+                rec_text = "test_run's record: " + (", ".join(rec) or
+                                                    "none, every difference inside the estimate rule's absolute floor")
+            else:
+                rec_text = "held by " + ", ".join(sorted(held))
+            big = f"largest relative difference {max(moved)[0]:.3g} at {max(moved)[1]}; {rec_text}" if moved else ""
             if bad:
                 status = "differs"
                 detail = [f"    {x}" for x in bad[:20]]
