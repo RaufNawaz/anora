@@ -4,7 +4,7 @@
 # Usage: tools/check_wheel.sh [WORK_DIR]; ANORA_CHECK_PORT picks the port (default 8750); ANORA_WHEEL and
 # ANORA_CONSTRAINTS check files already built (the release's) instead of building them. Needs uv, curl, a built
 # web/dist and a built manual (manual/site), whose first page /manual/ must serve. Leaves the checkout unchanged:
-# without uv.lock, a copy of pyproject.toml is locked in WORK_DIR.
+# without uv.lock, a copy of pyproject.toml is locked in WORK_DIR, and the src/anora/_build.py it writes is removed.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=${1:-$(mktemp -d)}
@@ -13,13 +13,15 @@ port=${ANORA_CHECK_PORT:-8750}
 cd "$root"
 [ -f web/dist/index.html ] || { echo "web/dist is not built: run npm ci and npm run build in web/" >&2; exit 1; }
 [ -f manual/site/index.html ] || { echo "the manual is not built: uv run --only-group docs mkdocs build -f manual/mkdocs.yml" >&2; exit 1; }
-if [ -z "${ANORA_WHEEL:-}" ] && [ ! -f src/anora/_build.py ]; then   # A2: else the wheel says "from a checkout"
-  echo "src/anora/_build.py is not written: run tools/release/write_build.py (delete it after)" >&2; exit 1
-fi
 if [ -n "${ANORA_WHEEL:-}" ]; then
   whl=$(cd "$(dirname "$ANORA_WHEEL")" && pwd)/$(basename "$ANORA_WHEEL")
 else
+  written=""   # A2: else the wheel says "from a checkout". One written here is removed after, or this checkout
+  if [ ! -f src/anora/_build.py ]; then   # would report itself as that build; one already there (CI's) stays
+    written="$root/src/anora/_build.py" && trap 'rm -f "$written"' EXIT && python3 tools/release/write_build.py
+  fi
   uv build --wheel -o "$work/dist"
+  if [ -n "$written" ]; then rm -f "$written" && trap - EXIT; fi
   whl=$(ls "$work"/dist/anora-*-py3-none-any.whl)
 fi
 constraints=${ANORA_CONSTRAINTS:-$work/dist/constraints.txt}

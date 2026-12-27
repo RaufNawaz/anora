@@ -60,3 +60,20 @@ def test_the_default_place_is_the_gitignored_artifact():
     spec.loader.exec_module(mod)
     assert mod.OUT == Path("src/anora/_build.py")
     assert "src/anora/_build.py" in (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_a_tree_inside_another_repository_names_no_commit(tmp_path):
+    """A copied or unpacked tree with no .git of its own, sitting inside another repository: `git rev-parse HEAD`
+    there answers with the outer repository's HEAD, which the wheel was not built from. It refuses and writes nothing."""
+    outer, inner = tmp_path / "outer", tmp_path / "outer" / "inner"
+    inner.mkdir(parents=True)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run(git + ["init", "-q", str(outer)], check=True)
+    subprocess.run(git + ["-C", str(outer), "commit", "-q", "--allow-empty", "-m", "outer"], check=True)
+    (inner / "uv.lock").write_text("lock\n", encoding="utf-8")
+    out = tmp_path / "_build.py"
+    r = subprocess.run([sys.executable, str(TOOL), "--root", str(inner), "--out", str(out)],
+                       capture_output=True, text=True, check=False)
+    assert r.returncode != 0 and "not the top of a git checkout" in r.stderr
+    assert not out.exists()

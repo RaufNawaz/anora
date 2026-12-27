@@ -8,7 +8,8 @@
 project's log is preceded by an "opened-by" event carrying both (A12). The file is gitignored and listed in
 pyproject's [tool.hatch.build] artifacts, so it reaches the wheel; a checkout without it says "from a checkout".
 .github/workflows/release.yml and wheel.yml run this before the wheel is built; tools/check_wheel.sh checks what the
-installed wheel prints. Delete the file after a local build, or the checkout reports itself as that build.
+installed wheel prints, writing the file for its own build and removing it after. Delete one written by hand after a
+local build, or the checkout reports itself as that build.
 Standard library only.
 """
 from __future__ import annotations
@@ -29,6 +30,9 @@ def values(root: Path) -> dict[str, str]:
     lock = root / "uv.lock"
     if not lock.is_file():
         raise SystemExit(f"{lock} is missing: a release names the uv.lock it was built from (PLAN_1_0 F1)")
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=root, capture_output=True, text=True, check=False)
+    if top.returncode != 0 or Path(top.stdout.strip()).resolve() != root.resolve():   # else another repository's HEAD
+        raise SystemExit(f"{root} is not the top of a git checkout: its commit cannot be named")
     r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, check=False)
     commit = r.stdout.strip()
     if r.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", commit):
