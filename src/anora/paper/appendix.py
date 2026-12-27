@@ -47,7 +47,8 @@ def _opened(pp: c.Paper) -> str:
     from anora.analysis.checkview import KIND
     from anora.analysis.log import events
     k = len(events(pp.root, KIND))
-    return (f" We opened {c.count(k, 'on-demand check')}; each opening is logged, none is a test, and none is in the "
+    return (f" The log records {c.count(k, 'on-demand check')} opened in Anora's app (one line per result shown in a "
+            "session; checks run from the command line or Python are not recorded); none is a test, and none is in the "
             "adjustment." if k else "")
 
 

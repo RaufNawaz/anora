@@ -25,10 +25,12 @@ from anora.analysis import log as lg
 from anora.analysis import review as rv
 from anora.analysis.verify_log import check, verify
 from anora.author import fixed
+from anora.server import token as launch
 from anora.server.app import create_app
 from anora.stats.run import bh
 
 OLD = Path(__file__).parent / "log_before_check_viewed.jsonl"
+REAL_HOLDS = launch.Session.holds       # taken before tests/conftest.py's fixture opens every server to the tests
 # The fixture's chain as verify_log reported it before check-viewed existed (generated at e157304).
 OLD_INTACT = "intact: 7 lines, last hash 5359ac76afd624ca19d925f7e163954297e39721c5fb5264d2180d09f0e0c069"
 
@@ -227,6 +229,47 @@ def test_opening_a_check_in_the_app_writes_one_line_per_result(client):
     assert len(views(root)) == 3
 
 
+def test_a_check_opened_without_this_launchs_key_or_from_another_page_is_served_but_not_recorded(built, tmp_path,
+                                                                                                monkeypatch):
+    """A GET passes the write guard untouched, so the route records only a request that would pass it as a write: this
+    launch's cookie, an Origin (when sent) that is the server's own, a Sec-Fetch-Site (when sent) of same-origin. A
+    browser with no key, another program or OS user, and another site's page are served the check and write nothing."""
+    root = tmp_path / "p"
+    shutil.copytree(built, root)
+    session = launch.Session()
+    with TestClient(create_app(root, web_dist=tmp_path, session=session), base_url=BASE) as c:
+        i = run(c)
+        monkeypatch.setattr(launch.Session, "holds", REAL_HOLDS)
+        key = {"Cookie": f"{launch.cookie_name(8750)}={session.secret}"}
+        assert c.post(f"/api/analyses/{i}/hide", headers={"X-Anora": "1", "Origin": "http://evil.example"}).status_code == 403
+        for q, h in ((0.1, {}), (0.2, {"Origin": "http://evil.example"}), (0.3, {**key, "Origin": "http://evil.example"}),
+                     (0.4, {**key, "Sec-Fetch-Site": "cross-site"}), (0.6, {**key, "Sec-Fetch-Site": "same-site"}),
+                     (0.7, {"Cookie": f"{launch.cookie_name(8750)}=not-the-secret"})):
+            r = c.get(f"/api/analyses/{i}/quantile?q={q}", headers=h)
+            assert r.status_code == 200, (q, r.text)
+        assert views(root) == []
+        # this launch's page: the cookie, its own Origin or none, Sec-Fetch-Site same-origin or none
+        assert c.get(f"/api/analyses/{i}/quantile?q=0.5", headers=key).status_code == 200
+        assert c.get(f"/api/analyses/{i}/quantile?q=0.25", headers={**key, "Origin": "http://127.0.0.1:8750",
+                                                                    "Sec-Fetch-Site": "same-origin"}).status_code == 200
+        assert [v["params"] for v in views(root)] == [{"q": 0.5}, {"q": 0.25}]
+
+
+def test_a_project_mounted_again_in_the_same_launch_does_not_write_the_same_result_twice(built, tmp_path):
+    """`anora start` builds a new app each time a project is mounted after another (launcher.ProjectMount.open) with the
+    launch's one Session: what that launch has recorded is kept across the remount; a new launch records again."""
+    root = tmp_path / "p"
+    shutil.copytree(built, root)
+    session = launch.Session()
+    with TestClient(create_app(root, web_dist=tmp_path, session=session), base_url=BASE) as c:
+        i = run(c)
+        assert c.get(f"/api/analyses/{i}/huber").status_code == 200 and len(views(root)) == 1
+    with TestClient(create_app(root.parent / "p", web_dist=tmp_path, session=session), base_url=BASE) as c:
+        assert c.get(f"/api/analyses/{i}/huber").status_code == 200 and len(views(root)) == 1
+    with TestClient(create_app(root, web_dist=tmp_path, session=launch.Session()), base_url=BASE) as c:
+        assert c.get(f"/api/analyses/{i}/huber").status_code == 200 and len(views(root)) == 2
+
+
 # ---- what Anora says it records ---------------------------------------------------------------------------------
 
 def test_the_package_readme_and_the_appendix_name_it(built, tmp_path):
@@ -241,7 +284,10 @@ def test_the_package_readme_and_the_appendix_name_it(built, tmp_path):
     assert "check" not in plain                                    # a log with no such line: the sentence as before
     cv.Viewed(root).opened(e["id"], "huber", {}, {"a": 1})
     assert appendix.disclosure(pc.load(root)).startswith(plain)
-    assert "opened 1 on-demand check" in appendix.disclosure(pc.load(root))
+    said = appendix.disclosure(pc.load(root))
+    # what the log holds, never a completeness it does not record (re-openings in a session, `anora check`, Python)
+    assert "The log records 1 on-demand check opened in Anora's app (one line per result shown in a session" in said
+    assert "checks run from the command line or Python are not recorded" in said and "We opened" not in said
     out = build_package(root, tmp_path / "pkg", include=("results",))
     readme = (out / "README.md").read_text(encoding="utf-8")
     assert "holds 1 `check-viewed` line:" in readme

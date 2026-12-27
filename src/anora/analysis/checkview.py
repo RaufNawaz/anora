@@ -16,10 +16,14 @@ it, as a hide event's is, so a merge's alias carries it (anora.analysis.merge).
 
 Call (decision 7's rule for "once"): one line per opening of a given result. The same check of the same test with the
 same parameters and the same result SHA-256 is written once per server session (one `anora open` or `anora start`
-run); a different parameter, test or result (changed data, another build) is another line, and so is the same result
-opened again after Anora is started again. Not written: a check that was refused (4xx), a project saved by a newer
-Anora (read-only), and a v1 log, which opening a check never upgrades. Checks asked through `anora check` or the Python
-API are not recorded in the beta: the decision is about what a person opens in the app.
+run: the launch's Session, anora.server.token, keeps what it recorded per project folder, so a project `anora start`
+mounts again after another is not written twice, `for_launch`); a different parameter, test or result (changed data,
+another build) is another line, and so is the same result opened again after Anora is started again. Not written: a
+check that was refused (4xx), a request that would not pass the write guard as a change (no cookie of this launch's, an
+Origin that is not the server's own, a Sec-Fetch-Site that is not same-origin: served, never recorded, since a GET is
+not guarded and the line carries the researcher's name; anora.server.analysis_more.check_route), a project saved by a
+newer Anora (read-only), and a v1 log, which opening a check never upgrades. Checks asked through `anora check` or the
+Python API are not recorded in the beta: the decision is about what a person opens in the app.
 """
 from __future__ import annotations
 
@@ -27,6 +31,7 @@ import hashlib
 import json
 import sys
 import threading
+import weakref
 from pathlib import Path
 
 from anora.analysis.log import _plain, append_event, log_format
@@ -83,6 +88,21 @@ class Viewed:
         except (ValueError, OSError) as err:
             print(f"anora: check {check} of test #{of} was shown but not recorded in the analysis log: {err}",
                   file=sys.stderr, flush=True)
+
+
+_LAUNCHES: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()     # a launch's Session -> {folder: Viewed}
+_LAUNCHES_LOCK = threading.Lock()
+
+
+def for_launch(session, project_dir) -> Viewed:
+    """The check-viewed memory of this launch (its anora.server.token.Session) for this project folder, made once, so an
+    app built again for the same project in the same launch (the launcher's remount) reuses it."""
+    folder = str(Path(project_dir).resolve())
+    with _LAUNCHES_LOCK:
+        mine = _LAUNCHES.setdefault(session, {})
+        if folder not in mine:
+            mine[folder] = Viewed(project_dir)
+        return mine[folder]
 
 
 def counts(raw: list[dict]) -> dict[str, int]:

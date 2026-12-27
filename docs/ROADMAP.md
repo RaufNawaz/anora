@@ -311,7 +311,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   log decide), `GET /api/user`'s `langs` ordering `ResultCard.tsx`'s code tabs and runs (`test_review.py`,
   `verify_conjecture.cjs`).
 - Opening a check is recorded (decision 7, CHECKVIEW): `src/anora/analysis/checkview.py` (`Viewed`: a `check-viewed`
-  event per result per server session, written by `check_route` in `server/analysis_more.py`); counted in Review
+  event per result per launch and project, `for_launch`, written by `check_route` in `server/analysis_more.py` when
+  `recordable`, i.e. the request would pass the write guard); counted in Review
   (`after_pull`), named by the package README and the appendix; `test_check_viewed.py`, `verify_check_viewed.cjs`.
 - The data bundle (PLAN_1_0 BUNDLE, decision 19): `src/anora/bundle.py` (`make`: the dataset files sources.tsv
   records under build/sources/datasets/ in a zip with `anora-bundle.json`, written outside the repository; `add`: each

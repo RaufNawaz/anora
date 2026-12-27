@@ -145,7 +145,8 @@ A test that did not run, or whose data changed since, is refused with 409 by eve
 test whose fit has fewer than 10 residual degrees of freedom (n - k, or G - 1 when clustered) answers with its
 p-values null and p_rule {df, min_df, withheld, text, values} (decision 2; anora.analysis.more.withhold_p).
 A check that answers appends one check-viewed line to the log (its name, the test, its arguments and the SHA-256 of
-the answer; once per result per server session; decision 7, anora.analysis.checkview), never a test or a statistic.
+the answer; once per result per server session; decision 7, anora.analysis.checkview), never a test or a statistic,
+when the request would pass the write guard as a change (recordable); any other caller is served it and nothing written.
 Jobs run one at a time on their own queue; GET /api/jobs/{id} reports them.
 """
 from __future__ import annotations
@@ -195,14 +196,33 @@ def cached_context(cache: jb.ContextCache | None):
         raise HTTPException(400, detail=f"the project's data could not be read: {e}") from None
 
 
-def check_route(c: registry.Check, current, refit, viewed: checkview.Viewed | None = None):
+def recordable(request: Request, session) -> bool:
+    """True when a check's GET would pass the write guard as a change (anora.server.app.WriteGuard), X-Anora aside,
+    which the page's reads do not send: this launch's cookie (session.holds), an Origin, when sent, that is the
+    server's own, and a Sec-Fetch-Site, when sent, of same-origin. A GET is never guarded, so without this a browser
+    with no key, another program or OS user, or another site's page could append check-viewed lines in the
+    researcher's name (decision 7; anora.analysis.checkview)."""
+    from anora.server.app import ALLOWED_HOSTS
+    server = request.scope.get("server")
+    port = server[1] if server else None
+    origin = request.headers.get("origin")
+    if origin is not None and origin.lower() not in {f"http://{h}:{port}" for h in ALLOWED_HOSTS}:
+        return False
+    if request.headers.get("sec-fetch-site", "same-origin") != "same-origin":
+        return False
+    return session is not None and session.holds(request.headers.get("cookie"), port)
+
+
+def check_route(c: registry.Check, current, refit, viewed: checkview.Viewed | None = None, session=None):
     """The route of check c (GET /api/analyses/{id}/<c.key>): its declared route arguments as query parameters (int
     and float as such, the rest as text; a list comma-joined), c.pre's checks of them, the test read by current() (and
     compare's other test, which must be current too), c.post's checks, then refit with more.<c.fn>. A BadArg is a
     422; FastAPI reads the arguments from the function's __signature__. A result shown is recorded by `viewed` (a
-    check-viewed line, decision 7: anora.analysis.checkview) with the arguments as asked."""
+    check-viewed line, decision 7: anora.analysis.checkview) with the arguments as asked, when the request is
+    recordable with the launch's session."""
     ps = [p for p in c.params if p.route]
-    sig = [inspect.Parameter("id_", inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=str)]
+    sig = [inspect.Parameter("id_", inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=str),
+           inspect.Parameter("request_", inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=Request)]
     for p in ps:
         t = {"int": int, "float": float}.get(p.kind, str)
         t = t | None if p.default is None else t
@@ -210,7 +230,7 @@ def check_route(c: registry.Check, current, refit, viewed: checkview.Viewed | No
                                      if p.alias else t, default=inspect.Parameter.empty if p.default is registry.REQUIRED
                                      else p.default))
 
-    def route(id_: str, **kw):
+    def route(id_: str, request_: Request, **kw):
         try:
             if c.pre:
                 c.pre(kw)
@@ -223,7 +243,7 @@ def check_route(c: registry.Check, current, refit, viewed: checkview.Viewed | No
         except registry.BadArg as err:
             raise HTTPException(422, detail=str(err)) from None
         out = refit(id_, e, ctx, getattr(more, c.fn), *(kw[p.name] for p in ps), name=c.fn)
-        if viewed is not None:
+        if viewed is not None and recordable(request_, session):
             viewed.shown(e["id"], c.key, asked, out.body)
         return out
 
@@ -336,9 +356,10 @@ def add_more_analysis_routes(app: FastAPI, project_dir) -> list[Callable[[], Non
 
     # Every on-demand check's route, from its declaration (anora.analysis.registry): its arguments as query
     # parameters, the declaration's own checks of them (422), the test (and compare's other test) read by current().
-    viewed = checkview.Viewed(project_dir) if project_dir is not None else None   # this session's check-viewed lines
+    session = getattr(app.state, "session", None)        # the launch's (anora.server.token), which keeps what it recorded
+    viewed = checkview.for_launch(session, project_dir) if project_dir is not None and session is not None else None
     for c in registry.CHECKS:
-        app.get(f"/api/analyses/{{id_}}/{c.key}", name=c.key)(check_route(c, current, refit, viewed))
+        app.get(f"/api/analyses/{{id_}}/{c.key}", name=c.key)(check_route(c, current, refit, viewed, session))
 
     @app.get("/api/analyses/{id_}/lag-code")
     def lag_code(id_: str, method: str = "gm", download: bool = False):

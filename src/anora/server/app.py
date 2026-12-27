@@ -880,6 +880,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     # response against 0.003 s to send them as they are (measured with curl, 30 November 2026).
     app.add_middleware(LogErrors)          # a failing route is written to the log file (anora.applog)
     app.add_middleware(CacheControl)
+    session = app.state.session = session or launch.Session()   # the guard's; check routes ask it too
     app.add_middleware(WriteGuard, max_body=max_body, read_only=proj.read_only if proj is not None else None,
                        session=session)
     app.add_middleware(HostGuard)          # added last, so it runs first

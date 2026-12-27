@@ -235,9 +235,11 @@ What the researcher sees:
   the result as shown, as canonical JSON (`sha256`). No statistic is written and nothing a test shows
   changes: no p-value, no Benjamini-Hochberg family, no Tries (`read_log` folds only `hide`). Why: so
   the log says which checks a result was looked at with, not only which tests were run. Call: once per
-  result, i.e. the same check, test, arguments and SHA-256 are written once per server session; a
-  refused check, a read-only project and a v1 log get no line; checks asked through `anora check` or
-  the Python API are not recorded in the beta. Review counts them per person as "checks opened"; the
+  result, i.e. the same check, test, arguments and SHA-256 are written once per server session (the
+  launch's, kept per project folder, so `anora start` mounting a project again writes nothing new); a
+  refused check, a request that would not pass the write guard as a change (no cookie of this launch's,
+  another site's Origin or Sec-Fetch-Site: served, not recorded), a read-only project and a v1 log get
+  no line; checks asked through `anora check` or the Python API are not recorded in the beta. Review counts them per person as "checks opened"; the
   replication package's README and the appendix's disclosure name them when there are any
   (`src/anora/analysis/checkview.py`). The verifier needs no change: it checks every line's hash and
   `prev` whatever its kind, so the log format stays as it is.
