@@ -354,3 +354,18 @@ def test_the_check_runs_from_the_command_line_offline(tmp_path):
                        capture_output=True, text=True, check=False)
     assert r.returncode == 0, r.stderr
     assert "licence check: 0 problems" in r.stdout
+
+
+# ---- the copyright stays whole until decision 9 opens the repository (LICPREP 4) -----------------------------------
+def test_no_licence_is_chosen_and_outside_contributions_wait_for_an_agreement():
+    """Rauf's ruling (27 December 2026): the licence is chosen when the repository opens. Until then no LICENSE file,
+    no licence field or classifier, no licence line in CITATION.cff; CONTRIBUTING.md says a signed agreement comes
+    first. When decision 9 picks a licence, this test is replaced by one that holds the tree to it."""
+    import tomllib
+    assert not [p.name for p in REPO.iterdir() if p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING"))]
+    project = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]
+    assert "license" not in project and "license-files" not in project
+    assert not [c for c in project.get("classifiers", []) if c.startswith("License ::")]
+    assert not [line for line in (REPO / "CITATION.cff").read_text().splitlines() if line.startswith("license")]
+    text = (REPO / "CONTRIBUTING.md").read_text()
+    assert "signed contributor agreement" in text and "relicense" in text
