@@ -23,16 +23,19 @@ def _own_settings_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("ANORA_SETTINGS_DIR", str(tmp_path / "anora-settings"))
 
 
-@pytest.fixture(autouse=True)
-def _launch_token_is_one(monkeypatch):
+@pytest.fixture(autouse=True, scope="session")
+def _launch_token_is_one():
     """Every server a test makes takes "1" as its launch's token (anora.server.token.new; a real one is 43 random
     characters, so never "1"), so a test's X-Anora: 1 is what its page would send; tests/unit/test_launch_token.py
-    puts the real one back and checks it."""
+    puts the real one back and checks it. For the whole session, so a module's fixture that makes a server has it too."""
     try:
         from anora.server import token
     except ImportError:          # no server extra installed: no server is made
+        yield
         return
-    monkeypatch.setattr(token, "new", lambda: "1")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(token, "new", lambda: "1")
+        yield
 
 
 @pytest.fixture(autouse=True)
