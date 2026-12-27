@@ -154,6 +154,7 @@ from anora.server.report_routes import add_report_routes
 from anora.server.review_routes import add_review_routes
 from anora.server.rounds_routes import add_rounds_routes
 from anora.server.user_routes import add_user_routes
+from anora.server.view_routes import add_view_routes
 
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 DEFAULT_PORT = 8750
@@ -1008,6 +1009,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     add_formula_routes(app, proj.folder if proj is not None else None)
     add_ai_routes(app, proj.folder if proj is not None else None)
     add_user_routes(app, path)
+    add_view_routes(app, proj)      # the column drawn on the map, in build/view.json
     add_ledger_routes(app)
     add_report_routes(app, path)
     add_manual(app)                 # the manual at /manual/ (anora.server.manual), before the front end's mount

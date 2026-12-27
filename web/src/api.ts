@@ -316,6 +316,9 @@ export const api = {
       Array.isArray(r) ? r : r.rows,
     ),
   datasets: () => get<ListedDataset[]>(apiUrl("/api/datasets")),
+  // The column this project draws on the map, in its build/view.json (server/view_routes.py).
+  view: () => get<{ layer: { key: string; column: string } | null; stored: boolean }>(apiUrl("/api/view")),
+  setView: (layer: { key: string; column: string } | null) => send<{ layer: { key: string; column: string } | null; stored: boolean }>("PUT", apiUrl("/api/view"), { layer }),
   // ingest_routes' layer: any kind at any level it has (a table only at its own), unlike /api/layers.
   layer: (key: string, column: string, level: number) =>
     get<Record<string, number | null>>(apiUrl(`/api/datasets/${encodeURIComponent(key)}/layer/${encodeURIComponent(column)}?level=${level}`)),

@@ -15,11 +15,16 @@
 // old keys kept until the next load moves them; a theme chosen on the first port is in the file, and the start screen
 // on the second port, a fresh browser, shows it, as does the project opened there under /p/<id>/ (with Data at the
 // width moved from the old key); a theme chosen there is the first port's after a reload; ?safe shows the system's
-// theme and leaves the file as it is until a theme is picked on that page. No page error.
+// theme and leaves the file as it is until a theme is picked on that page. Then the column drawn on the map, the
+// project's own (build/view.json; SPEC_SETTINGS Call 7): it imports the fixture's datasets (fixture.cjs), copies the
+// project beside itself as a second one, draws a column on the first port and sees the same project under the launcher
+// (another port) draw it, a column drawn in the second project there kept apart from the first's, and the browser's
+// old anora.layer moved once into a project that has its column (the key then removed), left alone by one that has
+// not. No page error.
 const fs = require("node:fs");
 const token = require("./token.cjs");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, execFileSync } = require("node:child_process");
 const launch = require("./launch.cjs");
 
 const [url, settingsDir, project, shots] = process.argv.slice(2);
@@ -250,6 +255,74 @@ async function pick(page, k, v) {
     else if (file()?.text !== textBefore) fail(`picking a theme under ?safe changed more than the theme: ${JSON.stringify(file())}`);
     else ok("a theme picked under ?safe is kept (light), and nothing else of the file changed");
     await pa.screenshot({ path: path.join(shots, "safe.png") });
+
+    // The column drawn on the map is the project's (build/view.json), on any port and under the launcher.
+    execFileSync(process.execPath, [path.join(__dirname, "fixture.cjs"), url],
+      { stdio: "inherit", env: { ...process.env, VERIFY_SESSION: await token.session(url) } });
+    const fx = require("./fixture.cjs");
+    const X = `${fx.values.key}\u0000test_value`, Y = `${fx.outcome.key}\u0000test_outcome`;
+    const two = `${project.replace(/[\\/]+$/, "")}-two`;
+    fs.rmSync(two, { recursive: true, force: true });
+    fs.cpSync(project, two, { recursive: true });
+    const viewOf = (folder) => { try { return JSON.parse(fs.readFileSync(path.join(folder, "build", "view.json"), "utf-8")); } catch { return null; } };
+    fs.rmSync(path.join(two, "build", "view.json"), { force: true });
+    const drawn = (page) => page.locator(".data-pick select").inputValue();
+    const choose = async (page, v) => {
+      await page.waitForSelector(".data-pick select", { timeout: 60000 });
+      await page.locator(".data-pick select").selectOption(v);
+    };
+    const openThere = async (folder) => {
+      await pv.goto("about:blank");          // off the project open there first: opening another unmounts it
+      const r = await fetch(new URL("api/start/open", second), { method: "POST", headers: await W(second), body: JSON.stringify({ path: folder }) });
+      if (!r.ok) throw new Error(`the launcher did not open ${folder}: ${r.status} ${await r.text()}`);
+      return new URL((await r.json()).url, second).href;
+    };
+    const shows = async (page, address, want, what) => {
+      await page.goto(address, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(".data-pick select", { timeout: 60000 });
+      return until(what, async () => await drawn(page) === want);
+    };
+    await pa.goto(url, { waitUntil: "domcontentloaded" });
+    await choose(pa, X);
+    if (await until("the column drawn on the first port is not in the project's build/view.json", () => viewOf(project)?.layer?.column === "test_value")) {
+      ok(`a column drawn on the first port is kept in the project's build/view.json (${JSON.stringify(viewOf(project).layer)})`);
+    }
+    const v = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: "light" });
+    const pv = await v.newPage();
+    watch(pv);
+    if (await shows(pv, await openThere(project), X, "the project under the launcher does not draw the column drawn on the first port")) {
+      ok("the same project under the launcher (another port, a fresh browser) draws the column drawn on the first port");
+    }
+    await pv.goto(await openThere(two), { waitUntil: "domcontentloaded" });
+    await choose(pv, Y);
+    await until("the column drawn in the second project is not in its build/view.json", () => viewOf(two)?.layer?.column === "test_outcome");
+    const firstAgain = await shows(pv, await openThere(project), X, "the first project under the launcher lost its column to the second's");
+    const twoAgain = await shows(pv, await openThere(two), Y, "the second project under the launcher does not draw its own column");
+    if (firstAgain && twoAgain && viewOf(project)?.layer?.column === "test_value") {
+      ok("two projects under the launcher keep their own columns (test_value and test_outcome), each in its build/view.json");
+    }
+    // The browser's old key: moved once into a project that has its column, then removed; kept by one that has not.
+    await pv.evaluate(() => localStorage.setItem("anora.layer", JSON.stringify({ key: "nope", column: "nothing" })));
+    fs.rmSync(path.join(two, "build", "view.json"), { force: true });
+    await pv.goto(pv.url().split("#")[0], { waitUntil: "domcontentloaded" });    // the address, without the column it names
+    await pv.waitForSelector(".data-pick select", { timeout: 60000 });
+    if (await until("a project without the old key's column did not answer it", () => viewOf(two) !== null)) {
+      const left = await pv.evaluate(() => localStorage.getItem("anora.layer"));
+      if (viewOf(two).layer !== null || left === null || await drawn(pv) !== "") fail(`an old key naming a column the project has not: ${JSON.stringify(viewOf(two))}, key ${left}, drawn ${JSON.stringify(await drawn(pv))}`);
+      else ok("the browser's old anora.layer naming a column the project has not is not moved there, and stays in the browser");
+    }
+    fs.rmSync(path.join(project, "build", "view.json"), { force: true });
+    await pa.evaluate((k) => localStorage.setItem("anora.layer", JSON.stringify({ key: k, column: "test_outcome" })), fx.outcome.key);
+    await pa.goto(url, { waitUntil: "domcontentloaded" });
+    await pa.waitForSelector(".data-pick select", { timeout: 60000 });
+    if (await until("the browser's old anora.layer was not moved into the project", () => viewOf(project)?.layer?.column === "test_outcome")) {
+      const left = await pa.evaluate(() => localStorage.getItem("anora.layer"));
+      await until("the moved column is not drawn", async () => await drawn(pa) === Y);
+      if (left !== null) fail(`the old key stays after the move: ${left}`);
+      else ok("the browser's old anora.layer naming a column the project has is moved into its build/view.json, drawn, and the key removed");
+    }
+    await pv.screenshot({ path: path.join(shots, "launcher-column.png") });
+    await v.close();
   } catch (e) {
     fail(`threw: ${e && e.stack || e}`);
   } finally {

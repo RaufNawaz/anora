@@ -73,13 +73,15 @@ export function columnTitle(c: Codebook | undefined, name: string): string {
 
 // --- the column on the map ----------------------------------------------------------------------
 
-/** The dataset column on the map, remembered across reloads (guarded: storage can throw). */
-const LAYER_KEY = "anora.layer";
+/** The dataset column on the map, kept in the project (build/view.json through GET and PUT /api/view, so each project
+ * reopens on its own column on any port and under the launcher: SPEC_SETTINGS Call 7). The browser's old key, one per
+ * origin, is moved once into the first project opened that has its column, then removed (guarded: storage can throw). */
+const OLD_LAYER_KEY = "anora.layer";
 export type Shown = { key: string; column: string };
 
-function storedLayer(): Shown | null {
+function oldLayer(): Shown | null {
   try {
-    const v = JSON.parse(window.localStorage.getItem(LAYER_KEY) ?? "null") as Shown | null;
+    const v = JSON.parse(window.localStorage.getItem(OLD_LAYER_KEY) ?? "null") as Shown | null;
     return v && typeof v.key === "string" && typeof v.column === "string" ? v : null;
   } catch {
     return null;
@@ -87,12 +89,7 @@ function storedLayer(): Shown | null {
 }
 
 function storeLayer(v: Shown | null) {
-  try {
-    if (v) window.localStorage.setItem(LAYER_KEY, JSON.stringify(v));
-    else window.localStorage.removeItem(LAYER_KEY);
-  } catch {
-    /* not remembered; the choice still applies to this page */
-  }
+  api.setView(v).catch(() => { /* not kept (a read-only project or page); the choice still applies to this page */ });
 }
 
 /** Whether the plan's outcome blinding withholds this column (the server's rule, server/plan_routes.py: the column's
@@ -121,8 +118,10 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   const datasets: Dataset[] | null = useMemo(() => listed?.map((d) => (d.level !== null ? d as Dataset
     : { ...d, level: typeof d.options?.level === "number" ? d.options.level : everyLevel })) ?? null, [listed, everyLevel]);
   const [datasetsError, setDatasetsError] = useState<string | null>(null);
-  // A link that names the column (or none) wins over the one remembered.
-  const [shown, setShown] = useState<Shown | null>(() => (fromAddress !== undefined ? fromAddress : storedLayer()));
+  // A link that names the column (or none) wins over the one the project keeps, and so does a choice made before it
+  // answers.
+  const [shown, setShown] = useState<Shown | null>(() => (fromAddress !== undefined ? fromAddress : null));
+  const chosen = useRef(fromAddress !== undefined);
   const [layer, setLayer] = useState<(Shown & { values: Record<string, number | null> }) | null>(null);
   const [layerError, setLayerError] = useState<string | null>(null);
 
@@ -133,14 +132,32 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   useEffect(() => {
     if (ready) load();
   }, [ready, load]);
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    api.view().then(async (v) => {
+      let kept = v.layer;
+      const old = oldLayer();
+      if (!v.stored && old) {      // the browser's old key, once per project: moved where the project has its column
+        const moved = await api.setView(old).catch(() => null);
+        if (moved?.layer) {
+          kept = moved.layer;
+          try { window.localStorage.removeItem(OLD_LAYER_KEY); } catch { /* */ }
+        }
+      }
+      if (!cancelled && !chosen.current && kept) setShown(kept);
+    }).catch(() => { /* none kept: none drawn */ });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready]);
 
   const dataset = shown ? datasets?.find((d) => d.key === shown.key && d.layer && d.columns.some((c) => c.name === shown.column)) ?? null : null;
   const blindKey = blinded?.join("\u0001") ?? null;
   useEffect(() => {
     if (!shown || !datasets || blinded === null) return;
     if (!dataset) {
-      setShown(null);
-      storeLayer(null);
+      setShown(null);              // the server drops a column the project no longer has when it reads build/view.json
       return;
     }
     let cancelled = false;
@@ -162,8 +179,8 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   }, [shown, datasets, dataset, blindKey]);
 
   const values = shown && layer && layer.key === shown.key && layer.column === shown.column ? layer.values : null;
-  // How the map's classes are cut: a setting (settingsStore.ts), kept for every project. The column drawn (LAYER_KEY)
-  // stays in this browser's storage, one key per origin, not per project: open (docs/SPEC_SETTINGS.md Call 7).
+  // How the map's classes are cut: a setting (settingsStore.ts), kept for every project; the column drawn is the
+  // project's own (build/view.json, above).
   const method = useSettings().classes;
   const setMethod = useCallback((m: ClassMethod) => setSettings({ classes: m }), []);
   const classes = useMemo(() => (values ? classify(values, method) : null), [values, method]);
@@ -175,6 +192,7 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   function choose(key: string | null, column = ""): Dataset | null {
     const d = datasets?.find((x) => x.key === key) ?? null;
     const next = key && d ? { key, column } : null;
+    chosen.current = true;
     setShown(next);
     storeLayer(next);
     return d;

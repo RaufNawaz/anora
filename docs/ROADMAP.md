@@ -87,9 +87,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   paint (the browser's `anora.settings` is that paint's copy, `anora.settings.unsent` the changes the file has not
   taken) and moves an older browser's settings into it once, under the file's fields; the panels' widths (`Rail.tsx`)
   and the map's classes (`Data.tsx`) are settings now. `tests/unit/test_settings_file.py`,
-  `web/scripts/verify_settings_file.cjs` (a port change, the launcher, `?safe`, a refused change). Open: the column
-  drawn on the map (`anora.layer` in `Data.tsx`) is still in the browser's storage, one key per origin (SPEC_SETTINGS
-  Call 7, for Rauf).
+  `web/scripts/verify_settings_file.cjs` (a port change, the launcher, `?safe`, a refused change). The column drawn
+  on the map is the project's (SPEC_SETTINGS Call 7, Rauf, 27 December): `build/view.json` through GET and PUT
+  `/api/view` (`server/view_routes.py`), read by `useDataLayer` in `Data.tsx`, which moves the browser's old
+  `anora.layer` once; `tests/unit/test_view_route.py`, the last step of `verify_settings_file.cjs`.
 - The launch's session (Rauf's ruling of 27 December, replacing PLAN_1_0 0.4 LAUNCH-TOKEN's token in the page):
   `src/anora/server/token.py` (`Session`: a secret and one-time codes, made at each start, `anora open`'s in `serve`,
   `anora start`'s in `serve_launcher` and taken by the project it mounts); the address opened and printed is a one-time

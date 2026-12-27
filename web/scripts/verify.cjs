@@ -80,6 +80,7 @@
 // it opens on a larger screen with Copy link and keeps its address, and Review opens the log's
 // review sheet.
 const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 // From web/node_modules (this script sits in web/scripts): the hexagon under a tapped point.
 const h3 = require("h3-js");
 const fs = require("fs");
@@ -609,6 +610,9 @@ async function runOne(browser, size, theme) {
   const act = (locator) => (phone ? locator.tap() : locator.click());
 
   const shots = [];
+  // Each pass opens on no column: the column drawn is the project's (build/view.json, SPEC_SETTINGS Call 7), and a pass
+  // before may have drawn one (a result draws its outcome).
+  await fetch(new URL("api/view", url), { method: "PUT", headers: { ...(await token(url)), "Content-Type": "application/json" }, body: JSON.stringify({ layer: null }) });
   await closeOpenedSection(page, page.goto(url, { waitUntil: "domcontentloaded" }));
   await page.waitForSelector(".level-btn", { timeout: 30000 });
   await page.waitForSelector(".maplibregl-canvas");

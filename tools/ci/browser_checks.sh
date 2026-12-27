@@ -33,7 +33,8 @@
 # verify_course_lecturer.cjs runs on the forking-paths lab's project in place of the copy (`anora course lab`, offline)
 # and a folder of zips tools/ci/course_zips.py hands in from it; it is given both folders.
 # verify_settings_file.cjs runs on the bare copy with the server's throwaway settings folder, which it reads, and starts
-#   `anora start` ($ANORA) on AUX_PORT itself, on the same folder, to open the copy there too.
+#   `anora start` ($ANORA) on AUX_PORT itself, on the same folder, to open the copy there too; its last step imports
+#   the fixture's datasets itself and copies the copy beside it (project-two), a second project for the launcher.
 #
 # Environment: VERIFY_FIXTURE (default web/scripts/fixtures/testland.json), ANORA and PYTHON (default .venv/bin/anora
 # and .venv/bin/python, which `uv sync --locked` makes), PORT and AUX_PORT (default 8850, above the ports `anora open`

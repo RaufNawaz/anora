@@ -82,7 +82,7 @@ ROUTE_WORDS = {"add-to-main", "adjust", "ai", "amend", "analyses", "anchor", "an
                "numbers", "oaxaca", "open", "paper", "plan", "power", "preview", "project", "quantiles", "r", "rates",
                "rename", "report", "requests", "rerun", "review", "revoke", "rounds", "rows", "run", "run-all",
                "sample", "scale", "seal", "segregation", "settings", "spatial", "start", "state", "submit", "sumstats", "table",
-               "tools", "tree", "usage", "user", "variables", "weights"}
+               "tools", "tree", "usage", "user", "variables", "view", "weights"}
 _ROUTE_RX = [re.compile("".join(f"(?P<{x}>[^/]+?)" if x and i % 2 else re.escape(x)
                                 for i, x in enumerate(re.split(r"\{(\w+)\}", t)))) for t in ROUTES]
 # Anora's own folder and file names in a project (a path under <project>/ keeps them), and the kind of a name in each.
