@@ -20,10 +20,10 @@ among them ("The manual").
 ## Data
 
 Four tabs: **Home** (the Study home), **Datasets** (the project's datasets, each with its matches, checks and
-codebook; Browse shows the table), **Add data** (a CSV or Stata file, or lines: roads, rivers, rail) and **Boundary
-years** (old boundaries, a crosswalk, a table bridged). Every key in a dataset is matched to a unit exactly, or waits
-for you to confirm or leave it out: nothing is guessed. A dot on the rail's Data item means a dataset has keys to
-decide or failed a check.
+codebook; Browse shows the table, and `B` opens it from the map), **Add data** (a CSV or Stata file, or lines: roads,
+rivers, rail) and **Boundary years** (old boundaries, a crosswalk, a table bridged). Every key in a dataset is
+matched to a unit exactly, or waits for you to confirm or leave it out: nothing is guessed. A dot on the rail's Data
+item means a dataset has keys to decide or failed a check.
 
 Data opens on Home once the project has a dataset (on Add data until then). Home shows the frame (its source, its
 licence, whether it may be passed on, its checks), one health line per dataset, the tests run on data changed since,
@@ -87,13 +87,29 @@ project. What it sends is in the
 ## Settings, at the foot
 
 Appearance (theme, accent colour, text size, density, corners, font, motion), Layout, Test ids (your initials, which
-new test ids take), Basemap, Network (the [ledger](network.md)), Your CSS, Reset and files (export your settings to
+new test ids take), Basemap, Network (the [ledger](network.md)), **Advanced: your CSS** (shut until you open it: a box
+for your own CSS and the names of the app's tokens and classes to write it against; exports ignore it, so a figure
+is drawn in the app's own colours), Reset and files (export your settings to
 another computer, or import them), and About, which has this manual and **Save a problem report** (see
 [Troubleshooting](troubleshooting.md#reporting-a-problem)).
 
 If a setting or your own CSS hides something you need, open the page's address with `?safe` added after the path
-(`http://127.0.0.1:8750/?safe` under `anora open`; Your CSS shows the exact address): there neither your settings nor
+(`http://127.0.0.1:8750/?safe` under `anora open`; Advanced: your CSS shows the exact address): there neither your settings nor
 your CSS apply, and Settings still works.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| Ctrl+K (Cmd+K on a Mac) | **Go to anything**: a level, a place, a column or an action, by typing |
+| `/` | The find box |
+| `B` | **Browse**: every variable at the level on the map as a table, one row per unit, so the map can be read as text. Not while typing in a field, nor inside an open section |
+| Esc | Closes what has focus: a section, the unit's card, the frame checks, the figure or export sheet; in the find box it clears the box |
+| Arrow keys, Home, End | Move along the rail; on the map, pan it |
+| Enter or Space, on the map | Selects the unit under the cross in the middle of the map |
+| Enter, on a key waiting in Data | Confirms that key's first suggestion; Delete or X leaves it out; the arrow keys move between keys |
+
+Go to anything lists Browse too ("Browse the values as a table").
 
 ## On a phone
 

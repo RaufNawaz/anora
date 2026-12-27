@@ -349,6 +349,23 @@ export function applySettings() {
   if (style.textContent !== s.css) style.textContent = s.css;
 }
 
+/** fn run with the person's CSS and accent set aside, so the tokens it reads are the app's own: exports ignore user CSS
+ * (docs/VISION_1_0.md, "Progressive disclosure", a Call). Synchronous, so the page is never painted without them. */
+export function withoutUserCss<T>(fn: () => T): T {
+  const style = document.getElementById("anora-user-css") as HTMLStyleElement | null;
+  const root = document.documentElement;
+  const accent = root.style.getPropertyValue("--accent");
+  const was = style?.disabled ?? false;
+  if (style) style.disabled = true;
+  if (accent) root.style.removeProperty("--accent");
+  try {
+    return fn();
+  } finally {
+    if (style) style.disabled = was;
+    if (accent) root.style.setProperty("--accent", accent);
+  }
+}
+
 /** One file of every setting, to carry to another computer. */
 export function exportText(): string {
   return JSON.stringify({ anora: "settings", v: VERSION, ...saved }, null, 2);

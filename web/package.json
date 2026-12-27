@@ -12,6 +12,7 @@
     "check:sheet": "node scripts/sheet.check.ts",
     "check:order": "node scripts/order.check.ts",
     "check:api": "node scripts/api.check.ts",
+    "check:voice": "node scripts/voice.check.ts",
     "preview": "vite preview"
   },
   "dependencies": {

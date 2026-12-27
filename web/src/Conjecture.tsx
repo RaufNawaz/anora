@@ -1,7 +1,8 @@
 // "Test a conjecture" (the Shrines viewer's panel, viewer_index.html 1034-1092 and 4595-4932): the
 // sheet with three views (the form, the latest result, the analysis log) and the form itself. The
 // server validates and runs every specification (src/anora/analysis); this file only builds the
-// specification, shows the server's refusal as it is written, and asks after the background job.
+// specification, shows the server's refusal as it is written with what would make it possible (refusal.ts), and asks
+// after the background job.
 //
 // The owner's rules: the expected sign of every explanatory variable is chosen before the run and
 // restated above the result; every run is logged and counted in Benjamini-Hochberg; results are
@@ -10,6 +11,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { api, pollJob, type Analyses, type CjVariable, type Dataset, type Job, type Sign, type Spec, type SpecVar, type Tools, type TestId, type User, type Variables } from "./api";
 import { InitialsField } from "./Initials";
+import { remedy } from "./refusal";
+import { Lead } from "./Why";
 import { CurveView } from "./Curve";
 import { capitalise, count, plural } from "./format";
 import Log from "./Log";
@@ -421,10 +424,10 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
 
   return (
     <form className="cj-form" onSubmit={submit} aria-describedby="cj-about">
-      <p id="cj-about" className="note">An exploratory specification log. Write the conjecture and the sign you expect
+      <Lead id="cj-about" why={<>An exploratory specification log. Write the conjecture and the sign you expect
         before you run it; every run is kept in the log, earlier versions included, and counted in the
         Benjamini–Hochberg adjustment, hidden ones too. Treat a result as exploratory unless the specification was
-        written down elsewhere before you looked at the data.</p>
+        written down elsewhere before you looked at the data.</>}>Every run is logged and counted.</Lead>
 
       <div className="field">
         <label htmlFor="cj-statement">The conjecture, in words</label>
@@ -586,7 +589,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
         {busy && job && <p className="note">{job.state === "queued" ? `Queued${job.ahead ? ` (${job.ahead} ahead)` : ""}.` : `Running: ${job.seconds ?? 0} s.`}
           {spec.unit === "hex" ? " Hexagon-level tests take minutes." : ""}</p>}
         {!busy && todo.length > 0 && <p className="note">Still to do: {todo.join("; ")}.</p>}
-        {!busy && refused && <p className="cj-refused"><span className="ref-label">Cannot run:</span> {refused}.</p>}
+        {!busy && refused && <p className="cj-refused"><span className="ref-label">Cannot run:</span> {refused}.{remedy(refused) ? ` ${remedy(refused)}.` : ""}</p>}
         {!busy && !todo.length && !refused && !checking && (
           <p className="note">Ready: {sent.y ? termName(label(sent.y.key), sent.y.tf) : ""} on {sent.x.map((x) => `${termName(label(x.key), x.tf)} (${x.sign === "0" ? "no prediction" : x.sign === "+" ? "+" : "−"})`).join(", ")}{sent.c.length ? `, with ${sent.c.length} control${sent.c.length === 1 ? "" : "s"}` : ""}, {unit?.plural}.</p>
         )}

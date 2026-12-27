@@ -16,8 +16,9 @@
 // printed; opens the formula box, types a formula, sees it typeset, its preview's histogram and the line of code,
 // inserts the line, saves and runs, and keeps the new variable with a label (the server lists it); makes a note and sees
 // its Markdown and its $...$ typeset in the preview. Browse: every variable at the fixture's level, sorted by test_value
-// (ascending, and the values in order), filtered by a unit's name (one row). Settings: a text size and a CSS rule apply
-// at once; with ?safe neither does and the safe-mode notice shows; without it both apply again. AI: connects to the stub
+// (ascending, and the values in order), filtered by a unit's name (one row); "b" from the map opens it at the map's
+// level, "b" in the find box is a letter, and Go to anything lists it with its key. Settings: a text size applies at once; the
+// tokens and the CSS box are behind "Advanced: your CSS" (aria-expanded), shut until opened; a CSS rule applies at once; with ?safe neither does and the safe-mode notice shows; without it both apply again. AI: connects to the stub
 // (no key), reads the notice, sends a message; the stub's call of the variables tool is asked for and allowed once; the
 // stub's reply names the characters sent back; disconnects. Then a blinded plan is saved through the API and Browse
 // withholds test_outcome (no values, no sort). At 390x844 (touch), dark: a link to the Code view and one to the AI panel
@@ -232,6 +233,45 @@ async function browse(page, act, ctx, blinded) {
   await shot(page, "browse");
 }
 
+/** Browse one key away (PLAN_1_0, Accessibility): "b" from the map opens Browse at the map's level, the coarser one
+ * (FX.fe: Browse's own start is the finest) and then, after Esc and another level, that one; typed in the find box it
+ * is a letter; Go to anything lists it with its key. */
+async function browseKey(browser, ctx) {
+  const { context, page, errors } = await newContext(browser, { width: 1400, height: 900 }, "light");
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector(".rail-item[data-section=data]", { timeout: 60000 });
+  await page.locator(`.level-btn:has-text("${FX.fe_label}")`).first().click();
+  await page.keyboard.press("/");
+  await page.keyboard.type("b");
+  const typed = { value: await page.locator(".find input").inputValue(), open: await page.locator("[data-host=data] .browse-table").count() };
+  await page.keyboard.press("Escape");
+  /** "b" pressed with the map's level `label`: the rows Browse shows and the unit it is at. */
+  const browseAt = async (label, unit) => {
+    await page.locator(`.level-btn:has-text("${label}")`).first().click();
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("b");
+    await page.waitForFunction((u) => document.querySelector("[data-host=data] .browse-picks select")?.value === u
+      && document.querySelector("[data-host=data] .browse-table tbody tr"), unit, { timeout: 30000 }).catch(() => {});
+    return { rows: await page.locator("[data-host=data] .browse-table tbody tr").count(), unit: await page.locator("[data-host=data] .browse-picks select").inputValue().catch(() => "") };
+  };
+  const coarse = await browseAt(FX.fe_label, FX.fe);
+  await page.keyboard.press("Escape");
+  const fine = await browseAt(FX.unit_label, FX.unit);
+  if (typed.value !== "b" || typed.open) fail(ctx, `"b" typed in the find box: ${JSON.stringify(typed)}`);
+  else if (!coarse.rows || coarse.unit !== FX.fe) fail(ctx, `"b" from the map at ${FX.fe_label}: ${JSON.stringify(coarse)}, want Browse at ${FX.fe}`);
+  else if (!fine.rows || fine.unit !== FX.unit) fail(ctx, `"b" again, after Esc, at ${FX.unit_label}: ${JSON.stringify(fine)}, want Browse at ${FX.unit}`);
+  else ok(`"b" from the map opens Browse at the map's level (${coarse.rows} rows of ${coarse.unit}; after Esc, ${fine.rows} rows of ${fine.unit}); in the find box it is a letter`);
+  await page.keyboard.press("Control+k");
+  await page.waitForSelector("dialog.palette[open]");
+  await page.keyboard.type("Browse the values");
+  const item = await page.locator("dialog.palette .palette-item").first().innerText().catch(() => "");
+  if (!/Browse the values as a table/.test(item) || !/key B/.test(item)) fail(ctx, `Go to anything's Browse: ${JSON.stringify(item)}`);
+  else ok(`Go to anything lists it: ${item.replace(/\s+/g, " ")}`);
+  await page.keyboard.press("Escape");
+  if (errors.length) fail(ctx, `console errors with the Browse key: ${errors.join(" | ")}`);
+  await context.close();
+}
+
 async function settings(browser, ctx) {
   const { context, page, errors, act } = await newContext(browser, { width: 1400, height: 900 }, "light");
   const RULE = ".rail { outline: 3px solid rgb(1, 2, 3); }";
@@ -243,6 +283,14 @@ async function settings(browser, ctx) {
   const text = await page.evaluate(() => document.documentElement.dataset.text);
   if (text !== "large") fail(ctx, `the text size "Large" set data-text=${text}`);
   else ok("Settings: Large text applies at once (data-text=large)");
+  // The tokens (and the CSS box) behind "Advanced: your CSS" (PLAN_1_0 0.4), shut until asked.
+  const advanced = page.locator(".settings-sheet button.settings-disclose", { hasText: "Advanced: your CSS" });
+  const shut = { expanded: await advanced.getAttribute("aria-expanded"), names: await page.locator(".settings-sheet .settings-names").count() };
+  await advanced.click();
+  await page.locator(".settings-sheet .settings-names li").first().waitFor({ timeout: 30000 }).catch(() => {});
+  const open = { expanded: await advanced.getAttribute("aria-expanded"), names: await page.locator(".settings-sheet .settings-names li").count() };
+  if (shut.expanded !== "false" || shut.names || open.expanded !== "true" || open.names < 100) fail(ctx, `Advanced: your CSS: shut ${JSON.stringify(shut)}, open ${JSON.stringify(open)}`);
+  else ok(`Settings: the ${open.names} tokens and class names are behind "Advanced: your CSS" (aria-expanded), shut until asked`);
   await page.locator(".settings-sheet .settings-css .view-lines").click();
   await page.keyboard.insertText(RULE);
   await page.waitForFunction(() => /rgb\(1, 2, 3\)/.test(getComputedStyle(document.querySelector(".rail")).outlineColor), null, { timeout: 10000 })
@@ -314,6 +362,7 @@ async function desktop(browser) {
   await ai(page, act, ctx);
   if (errors.length) fail(ctx, `console errors: ${errors.join(" | ")}`);
   await context.close();
+  await browseKey(browser, ctx);
   await settings(browser, ctx);
 
   // A blinded plan: Browse withholds the planned outcome.

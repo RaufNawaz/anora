@@ -13,6 +13,7 @@ import type { FigureKey } from "./Maps";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Skeleton } from "./Panels";
 import "./outputs.css";
+import { Lead } from "./Why";
 
 type Row = NonNullable<Crosswalk["rows"]>[number];
 type Run = <T>(what: string, fn: () => Promise<T>) => Promise<T | null>;
@@ -394,9 +395,9 @@ function BridgeForm(props: {
   }
   return (
     <form className="data-form" onSubmit={submit}>
-      <p className="note">{p.filename}: {plural(p.n_rows, "row")}, keyed by the old units of {props.xw.key}. Its keys are
-        matched to the old units (exact matches taken, every other key confirmed one by one), then each value is moved
-        onto the {props.xw.level_name} units by the shares of the pieces.{d && <> {d.found} The import reads it so.</>}</p>
+      <Lead why={<>Its keys are matched to the old units (exact matches taken, every other key confirmed one by one),
+        then each value is moved onto the {props.xw.level_name} units by the shares of the pieces.{d && <> {d.found} The
+        import reads it so.</>}</>}>{p.filename}: {plural(p.n_rows, "row")}, keyed by the old units of {props.xw.key}.</Lead>
       <div className="field">
         <label htmlFor="br-key">Name in this project</label>
         <input id="br-key" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off" />

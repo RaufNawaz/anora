@@ -10,11 +10,12 @@
 # naming every script that failed (or whose server did not start), else 0.
 #
 # How each copy is prepared, from the scripts' headers:
-#   bare (nothing imported): the eleven that import their own datasets: verify_care, verify_conjecture (with a
+#   bare (nothing imported): the thirteen that import their own datasets: verify_care, verify_conjecture (with a
 #     throwaway settings folder, so it meets the initials prompt and answers VERIFY_INITIALS, default zq), verify_data,
 #     verify_extras, verify_maps, verify_paper (whose copy is also a git repository with one commit and its own
 #     committer, for "Commit and record"), verify_paper_lines_crosswalk, verify_plan, verify_plate, verify_p_rule
-#     (the fixture's few units), verify_parent_map (the fixture's parents file) and verify_follow;
+#     (the fixture's few units), verify_parent_map (the fixture's parents file), verify_follow and verify_exports
+#     (which writes the person's CSS into its throwaway settings folder, and puts it back);
 #   the fixture's datasets imported first (`node web/scripts/fixture.cjs <url>`): verify.cjs and verify_a11y (so the
 #     toolbar's Data picker and the datasets' pages are on what they measure and scan; axe_baseline.json was recorded
 #     on a project with datasets), verify_explore, verify_rounds, verify_review (whose copy is also a git
@@ -47,7 +48,7 @@ CHECKS="verify.cjs verify_a11y.cjs verify_hosts.cjs verify_workbench.cjs verify_
 verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify_maps.cjs
 verify_paper.cjs verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
 verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs verify_software_gl.cjs verify_report.cjs
-verify_course.cjs verify_course_lecturer.cjs verify_settings_file.cjs verify_check_viewed.cjs"
+verify_course.cjs verify_course_lecturer.cjs verify_settings_file.cjs verify_check_viewed.cjs verify_exports.cjs"
 
 if [ $# -lt 2 ]; then
   sed -n '4,6p' "$0" >&2

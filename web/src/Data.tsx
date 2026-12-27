@@ -351,16 +351,16 @@ type Step =
 export type DataTab = "home" | "datasets" | "add" | "boundary";
 
 /** What the rail, the palette, an address or the map's drop zone asks of the data sheet: a tab, and a file to add
- * (dropped on the map); `n` makes each new. */
-export interface DataStart { step: DataTab; n: number; file?: File }
+ * (dropped on the map) or Browse (the key "b"); `n` makes each new. */
+export interface DataStart { step: DataTab; n: number; file?: File; /** Browse every variable, starting at this level (null: the finest). */ browse?: number | null }
 
 const DATA_TABS: { tab: DataTab; text: string }[] = [
   { tab: "home", text: "Home" }, { tab: "datasets", text: "Datasets" }, { tab: "add", text: "Add data" }, { tab: "boundary", text: "Boundary years" },
 ];
 
 /** A tab's first step; Data opens on the Study home (Add data instead while the project has no dataset). */
-const stepOf = (t: DataTab | undefined): Step => (t === "boundary" ? { kind: "boundary", preview: null } : t === "add" ? { kind: "add" }
-  : t === "datasets" ? { kind: "start" } : { kind: "home" });
+const stepOf = (t: DataTab | undefined, browse?: number | null): Step => (browse !== undefined ? { kind: "browse", dataset: null, level: browse }
+  : t === "boundary" ? { kind: "boundary", preview: null } : t === "add" ? { kind: "add" } : t === "datasets" ? { kind: "start" } : { kind: "home" });
 
 /** Only a table's matches can be reviewed from its pinned file (lines have none; a bridged
  * table's are matched again from Boundary years). */
@@ -480,9 +480,9 @@ export function DataSheet(props: {
   /** Open the analysis log (App), from the Study home. */
   onLog?: () => void;
 }) {
-  const [step, setStep] = useState<Step>(stepOf(props.start?.step));
+  const [step, setStep] = useState<Step>(stepOf(props.start?.step, props.start?.browse));
   useEffect(() => {
-    if (props.start) setStep(stepOf(props.start.step));
+    if (props.start) setStep(stepOf(props.start.step, props.start.browse));
     if (props.start?.file) void upload(props.start.file);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.start?.n]);
@@ -727,7 +727,7 @@ export function DataSheet(props: {
 
         {step.kind === "browse" && (
           <>
-            <BrowseTable key={step.dataset ?? ""} dataset={step.dataset} level={step.level} announce={props.announce}
+            <BrowseTable key={`${step.dataset ?? ""}:${step.level ?? ""}`} dataset={step.dataset} level={step.level} announce={props.announce}
               onSelect={(id, lv) => props.onSelectUnit?.(id, lv)} />
             <div className="data-actions">
               <button type="button" className="btn" onClick={() => setStep({ kind: "start" })}>Back to the datasets</button>

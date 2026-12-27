@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiUrl, WRITE_TOKEN } from "./api";
 import { Mark } from "./Mark";
 import { useTheme } from "./theme";
+import { Lead } from "./Why";
 import "./start.css";
 
 interface Card {
@@ -327,7 +328,7 @@ export default function Start() {
 
       {panel === "verify" && (
         <form className="start-form" aria-label="Verify a package" onSubmit={(e) => { e.preventDefault(); setVerified(null); void start("verify", apiUrl("/api/start/verify"), { path: pkg }); }}>
-          <p className="note">Checks a replication package as a referee would, with the verify_package.py every package carries (Anora's own copy, not the package's): every file against its manifest, the log's hash chain (by Anora's own checker, not the package's), and each logged test's Python script rerun. With no hash recorded outside the package to check the log against, an intact chain shows only that its lines agree with one another. Nothing is opened and nothing is written.</p>
+          <Lead why={<>It uses the verify_package.py every package carries (Anora's own copy, not the package's): every file against its manifest, the log's hash chain (by Anora's own checker, not the package's), and each logged test's Python script rerun. With no hash recorded outside the package to check the log against, an intact chain shows only that its lines agree with one another. Nothing is opened and nothing is written.</>}>Checks a replication package as a referee would.</Lead>
           <label htmlFor="start-verify">The package's folder or its .zip</label>
           <div className="start-row">
             <input id="start-verify" type="text" value={pkg} onChange={(e) => { setPkg(e.target.value); setVerified(null); }} placeholder={`${home}${sep}package.zip`} spellCheck={false} />

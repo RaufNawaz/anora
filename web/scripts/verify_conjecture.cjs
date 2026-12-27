@@ -14,7 +14,8 @@
 // and its outcome CSV (a made-up outcome for the same districts), unless the copy
 // has them already. Then at 1400x900, light and dark: opens
 // Test from the rail, fills the form by keyboard (the statement, the outcome, the
-// explanatory variable and its expected sign), sees the server's refusal while the sign is missing,
+// explanatory variable and its expected sign; the preamble one sentence, "Every run is logged and counted.", with the
+// rest behind "Why"), sees the server's refusal while the sign is missing with what would make it possible,
 // runs the test (answering the initials prompt first when this server's person was
 // never asked, PLAN_1_0 A9), and reads the card: the hypothesis and the expected sign shown before the numbers,
 // the booktabs table with its nine columns, the BH-adjusted p equal to the server's, the caveats
@@ -199,6 +200,19 @@ async function runOne(browser, size, theme, n) {
     const focus = await page.evaluate(() => document.activeElement?.id);
     if (focus !== "cj-title") fail(ctx, `opening Conjectures put focus on ${focus}, not the sheet's title`);
     else ok("Conjectures open; focus on its title");
+    // The voice (VISION_1_0): one sentence before the first control, the rest behind "Why" (aria-expanded).
+    const lead = async () => page.evaluate(() => {
+      const p = document.querySelector("#cj-about");
+      const b = p?.querySelector("button.why");
+      const rest = b && document.getElementById(b.getAttribute("aria-controls"));
+      return { text: p?.textContent.trim(), expanded: b?.getAttribute("aria-expanded"), shown: !!rest && !rest.hidden && rest.textContent };
+    });
+    const lead0 = await lead();
+    await page.locator("#cj-about button.why").click();
+    const lead1 = await lead();
+    if (lead0.text !== "Every run is logged and counted. Why" || lead0.expanded !== "false" || lead0.shown) fail(ctx, `the preamble before Why: ${JSON.stringify(lead0)}`);
+    else if (lead1.expanded !== "true" || !/Benjamini–Hochberg/.test(lead1.shown || "")) fail(ctx, `Why did not show the rest: ${JSON.stringify(lead1)}`);
+    else ok(`the preamble: "${lead0.text}"; Why (aria-expanded) shows the rest`);
     await page.locator("#cj-statement").focus();
     await page.keyboard.type(statement);
     await typeSelect(page, "#cj-unit", FX.unit_label);
@@ -207,8 +221,8 @@ async function runOne(browser, size, theme, n) {
     await typeSelect(page, "#cj-add-x", X);
     if ((await page.locator("#cj-x-sign-0").count()) !== 1) fail(ctx, "the explanatory variable was not added by keyboard");
     // Before the sign: the server refuses, in the viewer's words, and nothing can be run.
-    await page.waitForFunction(() => /an expected sign is missing/.test(document.querySelector("#cj-validity")?.textContent ?? ""), null, { timeout: 15000 })
-      .then(() => ok("the server's refusal shown: an expected sign is missing"), () => fail(ctx, `no refusal before the sign: ${lastStep}`));
+    await page.waitForFunction(() => /an expected sign is missing\. Choose the expected sign of each explanatory variable\./.test(document.querySelector("#cj-validity")?.textContent ?? ""), null, { timeout: 15000 })
+      .then(() => ok("the server's refusal shown with what would make it possible: an expected sign is missing. Choose the expected sign..."), () => fail(ctx, `no refusal before the sign: ${lastStep}`));
     if (!(await page.locator(".cj-form button[type=submit]").isDisabled())) fail(ctx, "Record and test enabled with no expected sign");
     await page.locator("#cj-x-sign-0").focus();
     await page.keyboard.press("ArrowDown");          // the first sign after the placeholder: "+ positive"

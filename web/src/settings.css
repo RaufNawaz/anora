@@ -89,6 +89,10 @@
 
 .settings-group { margin-bottom: 20px; }
 .settings-group h3 { margin: 0 0 8px; font-size: var(--fs-md); font-weight: 650; }
+/* "Advanced: your CSS": the heading is the button that opens the CSS box and the names (the tokens) under it. */
+.settings-disclose { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-h); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.settings-disclose::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+.settings-disclose[aria-expanded="true"]::before { transform: rotate(45deg); }
 /* The Network group's ledger (Network.tsx): a table that scrolls sideways inside the group, never the sheet. */
 .settings-ledger-facts { margin: 0 0 8px; padding-left: 18px; font-size: var(--fs-sm); }
 .settings-ledger-wrap { overflow: auto; max-height: 320px; margin: 6px 0; border: 1px solid var(--border); border-radius: var(--radius); }

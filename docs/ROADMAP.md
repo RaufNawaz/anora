@@ -196,6 +196,13 @@ licences for replication; bundling boundary files whose licence forbids redistri
   to which test and why not); Next checks by the fixed table in `src/anora/analysis/nextchecks.py` (`RULES`, decision
   3's thresholds), served with the receipt's log line and rerun events at `GET /api/analyses/{id}/plate`
   (`server/analysis_more.py`); `web/scripts/verify_plate.cjs`.
+- The voice (PLAN_1_0 0.4): a form's one sentence and its "Why" in `web/src/Why.tsx` (`Lead`); what would make a refused
+  test possible in `web/src/refusal.ts`, held to `valid_spec`'s messages by `web/scripts/voice.check.ts` (`check:voice`).
+  Settings' CSS box and its tokens sit under "Advanced: your CSS" (`web/src/Settings.tsx`); exports ignore user CSS
+  through `withoutUserCss` in `web/src/settingsStore.ts` (the figure's colours; MapView's PNG copy repaints under it).
+  `web/scripts/verify_exports.cjs` (in `tools/ci/browser_checks.sh`) makes every export kind and fails on `--accent`,
+  `var(--` or the colour a person's CSS gave the tokens.
+  Browse one key away: "b" in `App.tsx`'s page keys (`onKey`) and the palette's `do:browse`, opening `DataStart.browse`.
 - The sample (`anora demo FOLDER`): `src/anora/sample/country.py` draws the made-up country (4 provinces, 48
   districts, seed `SEED`) and its three datasets into the project's `made_up/`; `src/anora/sample/__init__.py` builds the
   project from them through the local provider and imports the datasets under `anora.author.fixed("sample")`; the

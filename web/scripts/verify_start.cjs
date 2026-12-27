@@ -271,6 +271,19 @@ function h3Cells(res, ids) {
     fs.writeFileSync(exported, zipBytes);
     const builtSums = sums(built);
     await page.getByRole("button", { name: "Verify a package" }).click();
+    // The voice (VISION_1_0): one sentence before the form's first control, the rest behind "Why" (aria-expanded).
+    const lead = async () => page.evaluate(() => {
+      const p = document.querySelector("form[aria-label='Verify a package'] p.lead");
+      const b = p?.querySelector("button.why");
+      const rest = b && document.getElementById(b.getAttribute("aria-controls"));
+      return { text: p?.textContent.trim(), expanded: b?.getAttribute("aria-expanded"), shown: !!rest && !rest.hidden && rest.textContent };
+    });
+    const lead0 = await lead();
+    await page.locator("form[aria-label='Verify a package'] button.why").click();
+    const lead1 = await lead();
+    ok(lead0.text === "Checks a replication package as a referee would. Why" && lead0.expanded === "false" && !lead0.shown
+      && lead1.expanded === "true" && /Nothing is opened and nothing is written/.test(lead1.shown || ""),
+      `Verify a package: "${lead0.text}" before the first control, the rest behind Why (${JSON.stringify([lead0.expanded, lead1.expanded])})`);
     const verifyOne = async (p) => {
       await page.locator("#start-verify").fill(p);
       await page.getByRole("button", { name: "Verify", exact: true }).click();
