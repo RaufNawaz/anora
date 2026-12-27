@@ -1,5 +1,6 @@
 // The Settings section (docs/SPEC_SETTINGS.md), at the foot of the rail under AI: how the app looks, the
-// layout, the person's own CSS with the names to write it against, and resets and a file to carry it
+// layout, the person's own CSS with the names to write it against (shut under "Advanced: your CSS" until asked,
+// PLAN_1_0 0.4), and resets and a file to carry it
 // all to another computer. The settings are the person's, in the settings folder (settingsStore.ts), never the project's; every
 // control changes the page at once. In safe mode (?safe) the controls still save, and nothing but the
 // theme is applied, so a CSS rule that hid the way back can be undone here.
@@ -89,6 +90,8 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
   const timer = useRef(0);
   const file = useRef<HTMLInputElement>(null);
   const [user, setUser] = useState<User | null | undefined>(undefined);     // null: a server without /api/user
+  /** "Advanced: your CSS" open: the CSS box and the names to write it against (the tokens), shut until asked. */
+  const [advanced, setAdvanced] = useState(false);
 
   // After the page has taken a change (App applies a theme in its own layout effect, after this one's would run).
   useEffect(() => setLive(readLive()), [s, props.theme]);
@@ -204,17 +207,21 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
       <NetworkGroup />
 
       <section className="settings-group" aria-labelledby="settings-css-title">
-        <h3 id="settings-css-title">Your CSS</h3>
+        <h3 id="settings-css-title"><button type="button" className="settings-disclose" aria-expanded={advanced}
+          aria-controls="settings-css-body" onClick={() => setAdvanced((a) => !a)}>Advanced: your CSS</button></h3>
+        <p className="note">{lines ? `Your CSS: ${plural(lines, "line")}, applied over the app's own. ` : ""}Exports ignore
+          it: a figure is drawn in the app's own colours.</p>
+        {loadsFromAnotherSite(s.css) && (
+          <p className="settings-warn" role="status">This CSS loads something from another site (a url( or an @import): that
+            site will learn each time Anora is opened.</p>
+        )}
+        <div id="settings-css-body" hidden={!advanced}>{advanced && <>
         <p className="note">Rules apply as you type, after a short pause, over the app's own. If a rule hides something you
           need, open <code>{safeAddress}</code>: there neither your settings nor your CSS apply, and this section still works.</p>
         <Suspense fallback={<Skeleton rows={4} />}>
           <CssEditor key={boxKey} initial={s.css} label="Your CSS" onChange={typed} insert={insert} />
         </Suspense>
         {cssLong && <p className="settings-warn" role="status">{cssLong}</p>}
-        {loadsFromAnotherSite(s.css) && (
-          <p className="settings-warn" role="status">This CSS loads something from another site (a url( or an @import): that
-            site will learn each time Anora is opened.</p>
-        )}
         <div className="settings-names">
           <label className="visually-hidden" htmlFor="settings-find">Find a token or a class name</label>
           <input id="settings-find" type="search" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false}
@@ -229,6 +236,7 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
             ))}
           </ul>
         </div>
+        </>}</div>
       </section>
 
       <section className="settings-group" aria-labelledby="settings-files">

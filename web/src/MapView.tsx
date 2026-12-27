@@ -51,7 +51,7 @@ import {
   restrain, STYLE_WAIT_MS, styleCache, type BasemapParts, type BasemapSource,
 } from "./basemap";
 import { countRequest } from "./ledger";
-import { useSettings } from "./settingsStore";
+import { userColours, useSettings } from "./settingsStore";
 import { installMapDebug, installMapIdle } from "./mapDebug";
 
 const SRC_RING = "anora-ring";
@@ -213,6 +213,17 @@ function composeStyle(parts: BasemapParts): StyleSpecification {
 }
 
 // --- tokens -----------------------------------------------------------------------------------
+
+/** A copy of a style with each colour the person's CSS gave (swap: theirs to the app's) put back, in every layer's paint
+ * and the expressions inside it: a PNG figure ignores user CSS. deck.gl's hexagons keep the colours they were drawn in. */
+function appColours<T extends { layers: unknown[] }>(style: T, swap: Map<string, string>): T {
+  if (!swap.size) return style;
+  const back = (v: unknown): unknown => (typeof v === "string" ? swap.get(v) ?? v : Array.isArray(v) ? v.map(back) : v);
+  return { ...style, layers: style.layers.map((l) => {
+    const p = (l as { paint?: Record<string, unknown> }).paint;
+    return p ? { ...(l as object), paint: Object.fromEntries(Object.entries(p).map(([k, v]) => [k, back(v)])) } : l;
+  }) };
+}
 
 function cssNum(name: string, fallback: number): number {
   const raw = cssVar(name);
@@ -517,7 +528,7 @@ export default function MapView(p: Props) {
       // A second map on a copy of the style, so the one on screen never moves or blinks; only
       // this copy keeps its drawing buffer, so its frame can be read once it is drawn.
       const m = new MlMap({
-        container: box, style: map.getStyle(), interactive: false, attributionControl: false, fadeDuration: 0, transformRequest: countRequest,
+        container: box, style: appColours(map.getStyle(), userColours()), interactive: false, attributionControl: false, fadeDuration: 0, transformRequest: countRequest,
         pixelRatio: ratio, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
         bounds: [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]], fitBoundsOptions: { padding: 0 },
       });

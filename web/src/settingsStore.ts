@@ -349,6 +349,42 @@ export function applySettings() {
   if (style.textContent !== s.css) style.textContent = s.css;
 }
 
+/** fn run with the person's CSS and accent set aside, so the tokens it reads are the app's own: exports ignore user CSS
+ * (docs/VISION_1_0.md, "Progressive disclosure", a Call). Synchronous, so the page is never painted without them. */
+export function withoutUserCss<T>(fn: () => T): T {
+  const style = document.getElementById("anora-user-css") as HTMLStyleElement | null;
+  const root = document.documentElement;
+  const accent = root.style.getPropertyValue("--accent");
+  const was = style?.disabled ?? false;
+  if (style) style.disabled = true;
+  if (accent) root.style.removeProperty("--accent");
+  try {
+    return fn();
+  } finally {
+    if (style) style.disabled = was;
+    if (accent) root.style.setProperty("--accent", accent);
+  }
+}
+
+/** Each colour the person's CSS gives a token, with the app's own colour for it: for a copy of something already
+ * painted (the map's style for a PNG figure). A colour another token has without their CSS is left alone (which of
+ * the two it came from cannot be told). */
+export function userColours(): Map<string, string> {
+  const read = () => {
+    const cs = getComputedStyle(document.documentElement);
+    return new Map([...cs].filter((p) => p.startsWith("--")).map((p) => [p, cs.getPropertyValue(p).trim()]));
+  };
+  const on = read();
+  const off = withoutUserCss(read);
+  const kept = new Set([...on].filter(([p, v]) => off.get(p) === v).map(([, v]) => v));
+  const out = new Map<string, string>();
+  for (const [p, v] of on) {
+    const was = off.get(p);
+    if (was && was !== v && /^(#|rgb|hsl)/.test(v) && !kept.has(v) && !out.has(v)) out.set(v, was);
+  }
+  return out;
+}
+
 /** One file of every setting, to carry to another computer. */
 export function exportText(): string {
   return JSON.stringify({ anora: "settings", v: VERSION, ...saved }, null, 2);

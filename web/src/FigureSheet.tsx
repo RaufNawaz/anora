@@ -3,6 +3,8 @@
 // and licence line composed in (figure.ts lays it out and writes it). Each file names the analysis log in its
 // metadata (a PNG's tEXt Comment, an SVG's <metadata>, a PDF's Subject): the log's last line hash when drawn, and the
 // test the map follows when the source names one; "Preview at true size" draws the same file at its printed width.
+// Every colour is the app's own: the person's CSS and accent are set aside while they are read (withoutUserCss), and
+// the PNG's map is drawn from a copy of the map's style with the colours their CSS gave put back (MapView's render).
 import { useEffect, useMemo, useState, type Ref, type RefObject } from "react";
 import { Eye, ImageDown } from "lucide-react";
 import { api } from "./api";
@@ -12,6 +14,7 @@ import { capitalise } from "./format";
 import type { MapHandle } from "./MapView";
 import type { FigureKey } from "./Maps";
 import { Failure, Sheet, SheetHead, type SheetSize } from "./Panels";
+import { withoutUserCss } from "./settingsStore";
 import { toast } from "./Toasts";
 
 const PRINT_DPI = 300;
@@ -61,15 +64,15 @@ export async function exportFigure(src: FigureSource, format: Format, preset: Pr
 export async function drawFigure(src: FigureSource, format: Format, preset: Preset, dpi: number, meta?: string): Promise<Drawn> {
   const v = src.map.current?.view();
   if (!v) throw new Error("the map is not ready");
-  const c = colours();
-  const [w, s, e, n] = v.bounds;
-  const aspect = (mercY(n) - mercY(s)) / (e - w);
+  // The app's own colours: exports ignore the person's CSS and accent.
   // shortcut: SVG and PDF draw a level's units only, not the hexagons (tens of thousands of cells)
   // nor the basemap; draw the cells as merged class areas if a vector hexagon figure is asked for.
-  const vector = format === "png" ? null : src.vector();
+  const { c, key, vector } = withoutUserCss(() => ({ c: colours(), key: src.figureKey(), vector: format === "png" ? null : src.vector() }));
+  const [w, s, e, n] = v.bounds;
+  const aspect = (mercY(n) - mercY(s)) / (e - w);
   if (format !== "png" && !vector) throw new Error("the hexagons are drawn in PNG only");
   const credit = format === "png" ? v.credit || src.boundaries : `${src.boundaries}. Vector figure: units only, no basemap`;
-  const L = layout(preset, aspect, src.figureKey(), [`${PROJECTION}.`, credit], c);
+  const L = layout(preset, aspect, key, [`${PROJECTION}.`, credit], c);
   const file = `${src.name}-${preset.id}.${format}`;
   const title = `${src.name}: map`;
   if (format === "png") {

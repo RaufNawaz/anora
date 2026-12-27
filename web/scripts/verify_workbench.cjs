@@ -16,8 +16,8 @@
 // printed; opens the formula box, types a formula, sees it typeset, its preview's histogram and the line of code,
 // inserts the line, saves and runs, and keeps the new variable with a label (the server lists it); makes a note and sees
 // its Markdown and its $...$ typeset in the preview. Browse: every variable at the fixture's level, sorted by test_value
-// (ascending, and the values in order), filtered by a unit's name (one row). Settings: a text size and a CSS rule apply
-// at once; with ?safe neither does and the safe-mode notice shows; without it both apply again. AI: connects to the stub
+// (ascending, and the values in order), filtered by a unit's name (one row). Settings: a text size applies at once; the
+// tokens and the CSS box are behind "Advanced: your CSS" (aria-expanded), shut until opened; a CSS rule applies at once; with ?safe neither does and the safe-mode notice shows; without it both apply again. AI: connects to the stub
 // (no key), reads the notice, sends a message; the stub's call of the variables tool is asked for and allowed once; the
 // stub's reply names the characters sent back; disconnects. Then a blinded plan is saved through the API and Browse
 // withholds test_outcome (no values, no sort). At 390x844 (touch), dark: a link to the Code view and one to the AI panel
@@ -243,6 +243,14 @@ async function settings(browser, ctx) {
   const text = await page.evaluate(() => document.documentElement.dataset.text);
   if (text !== "large") fail(ctx, `the text size "Large" set data-text=${text}`);
   else ok("Settings: Large text applies at once (data-text=large)");
+  // The tokens (and the CSS box) behind "Advanced: your CSS" (PLAN_1_0 0.4), shut until asked.
+  const advanced = page.locator(".settings-sheet button.settings-disclose", { hasText: "Advanced: your CSS" });
+  const shut = { expanded: await advanced.getAttribute("aria-expanded"), names: await page.locator(".settings-sheet .settings-names").count() };
+  await advanced.click();
+  await page.locator(".settings-sheet .settings-names li").first().waitFor({ timeout: 30000 }).catch(() => {});
+  const open = { expanded: await advanced.getAttribute("aria-expanded"), names: await page.locator(".settings-sheet .settings-names li").count() };
+  if (shut.expanded !== "false" || shut.names || open.expanded !== "true" || open.names < 100) fail(ctx, `Advanced: your CSS: shut ${JSON.stringify(shut)}, open ${JSON.stringify(open)}`);
+  else ok(`Settings: the ${open.names} tokens and class names are behind "Advanced: your CSS" (aria-expanded), shut until asked`);
   await page.locator(".settings-sheet .settings-css .view-lines").click();
   await page.keyboard.insertText(RULE);
   await page.waitForFunction(() => /rgb\(1, 2, 3\)/.test(getComputedStyle(document.querySelector(".rail")).outlineColor), null, { timeout: 10000 })

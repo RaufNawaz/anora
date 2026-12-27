@@ -87,12 +87,14 @@ project. What it sends is in the
 ## Settings, at the foot
 
 Appearance (theme, accent colour, text size, density, corners, font, motion), Layout, Test ids (your initials, which
-new test ids take), Basemap, Network (the [ledger](network.md)), Your CSS, Reset and files (export your settings to
+new test ids take), Basemap, Network (the [ledger](network.md)), **Advanced: your CSS** (shut until you open it: a box
+for your own CSS and the names of the app's tokens and classes to write it against; exports ignore it, so a figure
+is drawn in the app's own colours), Reset and files (export your settings to
 another computer, or import them), and About, which has this manual and **Save a problem report** (see
 [Troubleshooting](troubleshooting.md#reporting-a-problem)).
 
 If a setting or your own CSS hides something you need, open the page's address with `?safe` added after the path
-(`http://127.0.0.1:8750/?safe` under `anora open`; Your CSS shows the exact address): there neither your settings nor
+(`http://127.0.0.1:8750/?safe` under `anora open`; Advanced: your CSS shows the exact address): there neither your settings nor
 your CSS apply, and Settings still works.
 
 ## On a phone

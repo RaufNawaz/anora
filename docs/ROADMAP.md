@@ -194,6 +194,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   (`server/analysis_more.py`); `web/scripts/verify_plate.cjs`.
 - The voice (PLAN_1_0 0.4): a form's one sentence and its "Why" in `web/src/Why.tsx` (`Lead`); what would make a refused
   test possible in `web/src/refusal.ts`, held to `valid_spec`'s messages by `web/scripts/voice.check.ts` (`check:voice`).
+  Settings' CSS box and its tokens sit under "Advanced: your CSS" (`web/src/Settings.tsx`); exports ignore user CSS
+  through `withoutUserCss` and `userColours` in `web/src/settingsStore.ts` (the figure's colours, MapView's PNG copy).
 - The sample (`anora demo FOLDER`): `src/anora/sample/country.py` draws the made-up country (4 provinces, 48
   districts, seed `SEED`) and its three datasets into the project's `made_up/`; `src/anora/sample/__init__.py` builds the
   project from them through the local provider and imports the datasets under `anora.author.fixed("sample")`; the
