@@ -66,7 +66,7 @@ MAX_WALKED = 20_000
 # kind of each parameter's value; a parameter of no kind (a route's own word, a format, a language, a level, a job id)
 # is Anora's own. Only a route the app has can fail, so an {act} is one of its words.
 ROUTES = ("/api/analyses/export.{fmt}", "/api/analyses/{test}/{act}", "/api/analyses/{test}/{act}/{lang}",
-          "/api/code/runs/{job}", "/api/crosswalks/{dataset}", "/api/datasets/{dataset}",
+          "/api/code/runs/{job}", "/api/course/handin/{file}.zip", "/api/crosswalks/{dataset}", "/api/datasets/{dataset}",
           "/api/datasets/{dataset}/{act}", "/api/datasets/{dataset}/layer/{variable}", "/api/export/{file}.referee.md",
           "/api/export/{file}.zip", "/api/jobs/{job}", "/api/layers/{dataset}/{variable}", "/api/levels/{level}/{act}",
           "/api/rounds/requests/{job}/answer", "/api/start/jobs/{job}", "/api/start/jobs/{job}/cancel",
@@ -74,9 +74,9 @@ ROUTES = ("/api/analyses/export.{fmt}", "/api/analyses/{test}/{act}", "/api/anal
 ROUTE_LITERALS = {"/api/datasets/health", "/api/datasets/usage", "/api/analyses/adjust", "/api/analyses/checks",
                   "/api/analyses/rerun"}                  # routes without parameters that a template above would take
 # The parts of the routes without parameters.
-ROUTE_WORDS = {"add-to-main", "adjust", "ai", "amend", "analyses", "anchor", "answer", "appendix", "build", "bygroup",
+ROUTE_WORDS = {"add-to-main", "adjust", "ai", "amend", "analyses", "anchor", "answer", "appendix", "backup", "build", "bygroup",
                "check", "checks", "clear", "close", "clusters", "code", "coefplot", "columns", "conjectures",
-               "connect", "correlations", "correlogram", "crosswalks", "datasets", "describe", "disconnect", "explore",
+               "connect", "correlations", "correlogram", "course", "crosswalks", "debrief", "grade", "handin", "pack", "task", "datasets", "describe", "disconnect", "explore",
                "export", "file", "forget", "formula", "grid", "health", "inequality", "install", "keep", "labels",
                "language", "ledger", "lisa", "manifest", "message", "methods", "models", "network", "new", "notice",
                "numbers", "oaxaca", "open", "paper", "plan", "power", "preview", "project", "quantiles", "r", "rates",

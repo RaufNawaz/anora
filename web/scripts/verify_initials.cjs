@@ -52,7 +52,8 @@ async function fill(page) {
   ok(id === "zq-1", `the test is logged as ${id} (want zq-1)`);
   const e = (await api("GET", "/api/analyses")).entries.find((x) => x.id === id);
   ok(e && e.by === me.author, `its by is ${e && e.by}, the author slug`);
-  ok(JSON.stringify(await api("GET", "/api/user")) === JSON.stringify({ initials: "zq", asked: true, author: me.author }), "user.json holds zq");
+  const u = await api("GET", "/api/user");   // also the code views' language order (langs), which is not user.json's
+  ok(JSON.stringify({ initials: u.initials, asked: u.asked, author: u.author }) === JSON.stringify({ initials: "zq", asked: true, author: me.author }), "user.json holds zq");
   // A second test: no prompt.
   await page.locator("[data-host=cj] button", { hasText: /^New test$/ }).first().click();
   await fill(page);
