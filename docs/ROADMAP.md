@@ -280,7 +280,12 @@ licences for replication; bundling boundary files whose licence forbids redistri
   folder `~`, the project folder `<project>`, each name the project holds a typed placeholder), `anora report`,
   `POST /api/report` in `src/anora/server/report_routes.py` (a read-only project's write guard passes it,
   `READ_POSTS`), Settings > About in `web/src/Report.tsx`; `tests/unit/test_report.py` and `verify_report.cjs`. Open: the
-  same 0.5 row's nightly matrix and manual v1 are not built.
+  same 0.5 row's nightly matrix is not built.
+- The manual (PLAN_1_0 0.5 MANUAL): `manual/docs/*.md` and `manual/mkdocs.yml` (theme changes for the page's CSP in
+  `manual/theme/`); `uv run --only-group docs mkdocs build --strict -f manual/mkdocs.yml` writes `manual/site`, which
+  `hatch_build.py` puts in the wheel as `anora/manual`; served at `/manual/` by `src/anora/server/manual.py` (`anora
+  open`, `anora start`, `/p/<id>/manual/`); linked from Settings > About (`Report.tsx`) and the palette ("The manual");
+  `tests/unit/test_manual.py`, `verify_report.cjs`, `tools/check_wheel.sh`.
 - A broken chain (PLAN_1_0 LOG-REPAIR): `repair` in `src/anora/analysis/log.py` (`anora log repair`: a torn last line
   moved to `analyses/log.torn-<date>.jsonl`, the lines before it kept byte for byte; `RepairRefused` otherwise);
   `docs/TROUBLESHOOTING.md`, the page for each case (torn, edited, conflict markers, merge refusals, the bundle's);

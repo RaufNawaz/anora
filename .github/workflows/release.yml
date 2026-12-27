@@ -26,6 +26,8 @@ jobs:
       - run: npm run build
         working-directory: web
       - uses: astral-sh/setup-uv@v6
+      - name: The manual, which the wheel carries (hatch_build.py)
+        run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
       - name: Version, and the tag agrees with it
         run: |
           v=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/anora/__init__.py)   # pyproject's version is dynamic (A2)

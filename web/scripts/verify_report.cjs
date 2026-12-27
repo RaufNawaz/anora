@@ -10,7 +10,11 @@
 // agent carries replaced by placeholders; no dataset key, column, file or label, no unit name
 // or id and no variable of the project in it (each read from the server's own /api/datasets, /api/variables and
 // /api/levels/<n>/units), and placeholders where they were; Save downloads exactly the text shown, Copy puts it on
-// the clipboard; nothing of the AI settings; no page error.
+// the clipboard; nothing of the AI settings; no page error. Then the manual (PLAN_1_0 0.5 MANUAL; anora.server.manual):
+// About's "The manual" opens manual/ under the page's own address in a new tab, which finds the manual's heading, carries
+// the page's security policy, searches offline (the search box finds the network ledger's page), goes to a second page,
+// and asks no other host and no inline script of the policy; the palette (Ctrl+K) finds "The manual" and opens it too.
+// The manual must be built (manual/mkdocs.yml; CI builds it before this runs).
 const fs = require("fs");
 const { chromium } = require("playwright");
 const url = process.argv[2], shots = process.argv[3];
@@ -84,6 +88,56 @@ const holds = (text, name) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![
   await page.waitForTimeout(300);
   ok(await page.evaluate(() => navigator.clipboard.readText()) === text, "Copy puts the same text on the clipboard");
   ok(errors.length === 0, `no page error ${errors.join("; ")}`);
+
+  // The manual, from About: a new tab at manual/ under this page's address.
+  const origin = new URL(url).origin;
+  const manualUrl = new URL("manual/", url).href;
+  const elsewhere = [], refused = [], manualErrors = [];
+  const watch = (p) => {
+    p.on("request", (r) => { const u = new URL(r.url()); if (/^https?:$/.test(u.protocol) && u.origin !== origin) elsewhere.push(r.url()); });
+    p.on("console", (m) => { if (/Content Security Policy|Refused to/i.test(m.text())) refused.push(m.text()); });
+    p.on("pageerror", (e) => manualErrors.push(e.message));
+  };
+  const link = about.locator("a", { hasText: "The manual" });
+  ok(await link.count() === 1 && new URL(await link.getAttribute("href"), page.url()).href === manualUrl,
+    `About links to the manual at ${manualUrl}`);
+  const [tab] = await Promise.all([context.waitForEvent("page"), link.click()]);
+  watch(tab);
+  const res = await tab.waitForEvent("load").then(() => fetch(manualUrl), () => null);
+  ok(tab.url() === manualUrl, `the manual opens in a new tab at ${tab.url()}`);
+  const h1 = tab.locator("h1", { hasText: "Anora's manual" });
+  ok(await h1.waitFor({ timeout: 10000 }).then(() => true, () => false), "the manual's first page has its heading");
+  ok(res !== null && /default-src 'self'/.test(res.headers.get("content-security-policy") ?? ""),
+    "the manual carries the page's security policy");
+  // Search, offline: the index and its worker come from this server.
+  await tab.locator("a[data-bs-target='#mkdocs_search_modal']").first().click();
+  const hit = tab.locator("#mkdocs-search-results a", { hasText: "What leaves this computer" });
+  let found = false;      // the search reads key presses, and its index is built a moment after the page loads
+  for (let i = 0; i < 10 && !found; i++) {
+    await tab.locator("#mkdocs-search-query").fill("");
+    await tab.locator("#mkdocs-search-query").pressSequentially("ledger");
+    found = await hit.first().waitFor({ timeout: 1000 }).then(() => true, () => false);
+  }
+  ok(found, "the manual's search finds the ledger's page");
+  await hit.first().click();
+  ok(await tab.locator("h1", { hasText: "What leaves this computer" }).waitFor({ timeout: 10000 }).then(() => true, () => false),
+    `a search result opens its page (${tab.url()})`);
+  await tab.screenshot({ path: `${shots}/manual.png` });
+  // The palette finds it too.
+  await page.bringToFront();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+k");
+  await page.locator(".palette input").fill("manual");
+  const entry = page.locator(".palette-item", { hasText: "The manual" });
+  ok(await entry.count() === 1, "the palette finds The manual");
+  const [tab2] = await Promise.all([context.waitForEvent("page"), entry.click()]);
+  watch(tab2);
+  await tab2.waitForLoadState("load");
+  ok(tab2.url() === manualUrl && await tab2.locator("h1", { hasText: "Anora's manual" }).count() === 1,
+    `the palette opens the manual (${tab2.url()})`);
+  ok(elsewhere.length === 0, `the manual asks no other host${elsewhere.length ? ": " + elsewhere.slice(0, 5).join(", ") : ""}`);
+  ok(refused.length === 0, `the policy refuses nothing on the manual's pages${refused.length ? ": " + refused[0] : ""}`);
+  ok(manualErrors.length === 0, `no page error on the manual's pages ${manualErrors.join("; ")}`);
   console.log(out.join("\n"));
   const failed = out.filter((l) => l.startsWith("FAIL")).length;
   console.log(failed ? `${failed} failed` : "all passed");       // the line tools/ci/browser_checks.sh reports

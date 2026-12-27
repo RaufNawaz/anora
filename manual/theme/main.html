@@ -1,0 +1,22 @@
+{#- Anora's changes to the built-in "mkdocs" theme (manual/mkdocs.yml). The page is served under Anora's
+    Content-Security-Policy (src/anora/ledger.py, csp), which allows scripts from this server only and no inline one, so
+    the theme's inline script (the page's base URL and the keyboard shortcuts) is a file that reads them from its own
+    tag. Nothing is loaded from another host: no analytics, no highlight.js from a CDN, no link out in the footer. -#}
+{% extends "base.html" %}
+
+{%- block libs %}{% endblock %}
+{%- block analytics %}{% endblock %}
+
+{%- block footer %}
+            <hr>
+            <p>Anora serves this manual from this computer; nothing on these pages loads from another one. Built with MkDocs.</p>
+{%- endblock %}
+
+{%- block scripts %}
+        <script src="{{ 'js/bootstrap.bundle.min.js'|url }}"></script>
+        <script src="{{ 'js/page_data.js'|url }}" data-base-url="{{ base_url }}" data-shortcuts='{{ config.theme.shortcuts|tojson }}'></script>
+        <script src="{{ 'js/base.js'|url }}"></script>
+        {%- for script in config.extra_javascript %}
+        {{ script|script_tag }}
+        {%- endfor %}
+{%- endblock %}

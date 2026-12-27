@@ -144,6 +144,7 @@ from anora.server.export_routes import add_export_routes
 from anora.server.formula_routes import add_formula_routes
 from anora.server.ingest_routes import add_ingest_routes, project_or_404
 from anora.server.ledger_routes import ContentSecurityPolicy, add_ledger_routes
+from anora.server.manual import add_manual
 from anora.server.paper_routes import add_paper_routes
 from anora.server.plan_routes import add_plan_routes, spec_keys
 from anora.server.port import bind_port
@@ -994,6 +995,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     add_user_routes(app, path)
     add_ledger_routes(app)
     add_report_routes(app, path)
+    add_manual(app)                 # the manual at /manual/ (anora.server.manual), before the front end's mount
 
     dist = Path(web_dist) if web_dist is not None else next(
         (d for d in (PACKAGE_WEB_DIST, DEFAULT_WEB_DIST) if (d / "index.html").is_file()), DEFAULT_WEB_DIST)

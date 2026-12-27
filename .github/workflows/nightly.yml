@@ -32,6 +32,8 @@ jobs:
         run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
       - name: Lint
         run: uv run --locked ruff check src tests
+      - name: The manual, with --strict (a broken link fails it; manual/mkdocs.yml)
+        run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
       - name: The whole suite but Stata, R and network (the slow hexagon goldens included)
         run: uv run --locked pytest -q -m "not stata and not rlang and not network"
       - name: Goldens guard
@@ -79,6 +81,8 @@ jobs:
           npm run --prefix web build
       - name: Install from the lock
         run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
+      - name: The manual (verify_report.cjs opens it from Settings, About)
+        run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
       - name: Playwright and Chromium
         run: |
           npm ci --prefix tools/browser
