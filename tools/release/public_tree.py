@@ -7,7 +7,8 @@ the Pakistan fixtures are in the history. This builds that tree and checks it; i
 runs `git init` and never pushes:
 
   build OUT [--rev HEAD]   the files of one commit (`git archive`), no history, with every restricted file left out,
-                           written into OUT (a new or empty folder); then `check` on the result, red on any finding
+                           written into OUT (a new or empty folder), with a PUBLIC_TREE file at its top that marks
+                           it as one; then `check` on the result, red on any finding
   check DIR [--rev HEAD]   scan a folder for restricted files: by path, by content markers, and by the SHA-256 of every
                            restricted file at that commit (a copy under another name is still caught)
 
@@ -52,6 +53,7 @@ GADM_FILE = re.compile(rb"gadm(?:36|41)_[A-Z]{3}", re.IGNORECASE)
 GADM_HEADER = re.compile(rb"\bGID_0\b")
 GADM_HEADER_TOO = re.compile(rb"\b(?:NAME_0|GID_1)\b")
 MANY_IDS = 25
+MARKER = "PUBLIC_TREE"     # written at the top of every tree build makes; the suite leaves out the Pakistan goldens by it
 
 
 def restricted(path: str) -> str | None:
@@ -142,6 +144,9 @@ def build(root: Path, rev: str, out: Path) -> tuple[int, list[str], list[str]]:
     for d in sorted(out.rglob("*"), reverse=True):      # folders emptied by what was left out
         if d.is_dir() and not any(d.iterdir()):
             d.rmdir()
+    (out / MARKER).write_text(f"A public tree of {rev}, written by tools/release/public_tree.py build: no "
+                              "tests/parity/pakistan/ (tests/conftest.py reads this file; without it a missing folder "
+                              "is an error).\n", encoding="utf-8")
     return n, left, check(out, hashes)
 
 

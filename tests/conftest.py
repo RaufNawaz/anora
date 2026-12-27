@@ -1,4 +1,7 @@
+import ast
+import importlib.util
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -7,6 +10,49 @@ import pytest
 HERE = Path(__file__).resolve().parent
 for p in (HERE, HERE / "parity"):
     sys.path.insert(0, str(p))
+
+# The Pakistan goldens are in the private repository only; a public tree (tools/release/public_tree.py) has no
+# tests/parity/pakistan/ (docs/PLAN_1_0.md 0.5, "Goldens in two places"). There the parity modules that read them are
+# not collected, and test_synthetic, which imports test_run's rules, gets them read from test_run.py itself, as
+# tools/goldens/compare_goldens.py reads them. No file under tests/parity/ changes; tests/unit/test_public_tree_suite.py.
+PAKISTAN = (HERE / "parity" / "pakistan").is_dir()
+PUBLIC_TREE = (HERE.parent / "PUBLIC_TREE").is_file()      # public_tree.py build writes it; nothing else does
+
+
+def pakistan_modules() -> list[str]:
+    """The modules under tests/parity/ that import goldens or pk (both read tests/parity/pakistan/golden/)."""
+    out = []
+    for f in sorted((HERE / "parity").glob("*.py")):
+        body = ast.parse(f.read_text(encoding="utf-8")).body
+        names = {a.name.split(".")[0] for n in body if isinstance(n, ast.Import) for a in n.names}
+        names |= {n.module.split(".")[0] for n in body if isinstance(n, ast.ImportFrom) and n.module}
+        if names & {"goldens", "pk"}:
+            out.append(f"parity/{f.name}")
+    return out
+
+
+def test_run_rules() -> types.ModuleType:
+    """A stand-in test_run holding only its judging functions (compare_goldens.judging_rules: run from test_run.py,
+    after test_guard's tolerances are checked against TOLERANCES.json), for a tree without the Pakistan goldens."""
+    spec = importlib.util.spec_from_file_location("_compare_goldens", HERE.parent / "tools/goldens/compare_goldens.py")
+    cg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cg)
+    try:
+        judge = cg.judging_rules()
+    except SystemExit as e:
+        raise pytest.UsageError(str(e)) from None
+    mod = types.ModuleType("test_run", "test_run's judging rules only (tests/conftest.py, no Pakistan goldens)")
+    mod._judge = judge
+    return mod
+
+
+collect_ignore = []
+if not PAKISTAN:
+    if not PUBLIC_TREE:          # the private repository with the folder deleted, committed or not: never a silent skip
+        raise pytest.UsageError("tests/parity/pakistan/ is missing and this is not a public tree (no PUBLIC_TREE file, "
+                                "which tools/release/public_tree.py build writes)")
+    collect_ignore = pakistan_modules()
+    sys.modules.setdefault("test_run", test_run_rules())
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -274,6 +274,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   its parity with Stata and R stay fixed.
 - `PARITY.md`: every change to a golden or a tolerance, with its ruling (committed; each release's parity receipt,
   G1, adds a row); `tools/goldens/k1_leverage1.cjs` re-records the leverage-1 rows (decision 17).
+  `tools/release/parity_receipt.py --tag vX` runs `pytest tests/parity tests/unit` with a JUnit report (or reads one,
+  `--junit`), writes the receipt to `build/` and prints the row; it never edits PARITY.md; `tests/unit/test_parity_receipt.py`.
 - Re-recording the goldens (PLAN_1_0 A14): `tools/goldens/make_goldens.cjs` takes `PAGE`, `OUT`, `SPECS` and `CURVE`
   from the environment (unset: the Pakistan goldens); `tools/goldens/compare_goldens.py MANIFEST OUT` says how each
   re-recorded file differs (bytes, JSON text, leaves); `tests/unit/test_goldens_tools.py`.
@@ -389,6 +391,11 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `tests/parity/pakistan/` and boundary or project data left out; `check DIR`: by path, content markers and the bytes
   of every restricted file); it never runs `git init` or pushes; `tests/unit/test_public_tree.py`. `CONTRIBUTING.md`:
   no outside contribution without a signed agreement.
+- The suite without the Pakistan goldens (PLAN_1_0 0.5, goldens in two places): `tests/conftest.py` (`PAKISTAN`,
+  `pakistan_modules`, `test_run_rules`) leaves out the parity modules that import `goldens` or `pk` in a tree with
+  the `PUBLIC_TREE` file public_tree.py build writes (elsewhere a missing `tests/parity/pakistan/` is an error) and
+  gives test_synthetic test_run's rules from test_run.py itself; ci.yml's
+  `public-tree` job runs the fast tests in the public tree; `tests/unit/test_public_tree_suite.py`.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 
