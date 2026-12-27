@@ -1,6 +1,6 @@
-<!-- PLAN_1_0 A3, first draft: check G2 (the collaborator installs alone from this page) not run; A2, A4b, A4c,
-A8 and A13 outstanding. The three files come from the release that .github/workflows/release.yml drafts when a v*
-tag is pushed (a draft only, by Rauf's ruling of 26 December 2026; it is published by hand). -->
+<!-- PLAN_1_0 A3: check G2 (the collaborator installs alone from this page) not run. The three files come from the
+release that .github/workflows/release.yml drafts when a v* tag is pushed (a draft only, by Rauf's ruling of 26
+December 2026; it is published by hand). -->
 # Installing Anora
 
 *For the alpha (0.1): Rauf and one collaborator, macOS or Windows, no administrator rights needed. The commands
@@ -88,7 +88,10 @@ Copy the whole window's text, from the command you typed to the end, and send it
 projects, the network ledger) are kept outside your projects, in `~/Library/Application Support/anora` on macOS and
 `%APPDATA%\anora` on Windows. The AI's key is in your system's keychain (in that folder's `ai.json` only where the
 system has none).
-<!-- A8: the log file, <settings folder>/logs/anora.log, is named here once it exists. -->
+Anora also keeps a log file of its own, `<settings folder>/logs/anora.log`: `~/Library/Application Support/anora/logs/anora.log`
+on macOS and `%APPDATA%\anora\logs\anora.log` on Windows (older ones beside it, `anora.log.1` to `anora.log.4`).
+It holds the versions Anora started with and each warning and error, with where in the code it happened, and
+never a value of your data; send it too.
 
 ### The map says it is drawn in software
 
