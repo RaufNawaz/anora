@@ -300,3 +300,57 @@ def test_what_the_inventory_says_the_sidecar_leaves_out_the_sidecar_leaves_out(t
     assert got["_dbm (x86_64-unknown-linux-gnu)"]["ships"] == ["none"]
     assert got["_ssl (x86_64-unknown-linux-gnu)"]["ships"] == ["desktop"]
     assert "math (x86_64-unknown-linux-gnu)" not in got          # CPython's own code, under CPython's licence
+
+
+# ---- the check CI runs (LICPREP 3) ---------------------------------------------------------------------------------
+def test_the_repository_passes_its_own_licence_check():
+    problems, _ = L.check(REPO)
+    assert problems == []
+
+
+def _checked(tmp_path: Path, allow: str = "") -> tuple[Path, list[str]]:
+    root, _site, inv = _fixture(tmp_path)
+    (root / "tools" / "release").mkdir(parents=True)
+    (root / L.INVENTORY).write_text(json.dumps(inv))
+    (root / L.ALLOWLIST).write_text(allow)
+    return root, L.check(root)[0]
+
+
+def test_a_new_dependency_is_red_until_its_licence_is_read_and_a_strong_or_unknown_one_until_allowlisted(tmp_path):
+    # the fixture's own unknowns (mkdocs, not installed; the vcruntime asset) need their reasons first
+    reasons = ('[[allow]]\necosystem = "pypi"\nname = "mkdocs"\nreason = "build only"\n'
+               '[[allow]]\necosystem = "pbs"\nname = "vcruntime140 (x86_64-pc-windows-msvc)"\nreason = "Microsoft"\n')
+    root, problems = _checked(tmp_path, reasons)
+    assert problems == []
+    # a GPL package enters web's lock: not in the inventory, so red, whatever it is
+    lock = json.loads((root / "web" / "package-lock.json").read_text())
+    lock["packages"]["node_modules/gpl-thing"] = {"version": "1.0.0", "license": "GPL-3.0-only"}
+    (root / "web" / "package-lock.json").write_text(json.dumps(lock))
+    problems = L.check(root)[0]
+    assert len(problems) == 1 and "npm gpl-thing 1.0.0: in a lockfile but not in" in problems[0]
+    # read into the inventory: strong copyleft, so red until allowlisted with a reason
+    inv = L.inventory(root, site=tmp_path / "site", network=False, cargo=False, pbs_json=[],
+                      old=json.loads((root / L.INVENTORY).read_text()))
+    (root / L.INVENTORY).write_text(json.dumps(inv))
+    problems = L.check(root)[0]
+    assert len(problems) == 1 and "npm gpl-thing: strong (GPL-3.0-only" in problems[0]
+    (root / L.ALLOWLIST).write_text(reasons + '[[allow]]\necosystem = "npm"\nname = "gpl-thing"\nreason = ""\n')
+    assert L.check(root)[0] == ["npm gpl-thing: allowlisted with no reason"]
+    (root / L.ALLOWLIST).write_text(reasons + '[[allow]]\necosystem = "npm"\nname = "gpl-thing"\n'
+                                    'reason = "a dev tool only; never shipped"\n')
+    assert L.check(root)[0] == []
+    # an allowlist entry for something no longer there is red too, so the list stays true
+    del lock["packages"]["node_modules/gpl-thing"]
+    (root / "web" / "package-lock.json").write_text(json.dumps(lock))
+    inv["components"] = [c for c in inv["components"] if c["name"] != "gpl-thing"]
+    (root / L.INVENTORY).write_text(json.dumps(inv))
+    assert L.check(root)[0] == [f"npm gpl-thing: in {L.ALLOWLIST} but not in the inventory; remove the entry"]
+
+
+def test_the_check_runs_from_the_command_line_offline(tmp_path):
+    import subprocess
+    import sys
+    r = subprocess.run([sys.executable, "-I", str(REPO / "tools" / "release" / "licences.py"), "check"],
+                       capture_output=True, text=True, check=False)
+    assert r.returncode == 0, r.stderr
+    assert "licence check: 0 problems" in r.stdout

@@ -1,0 +1,179 @@
+# Components whose licence is strong copyleft or unknown, each with the reason it is accepted for now (PLAN_1_0
+# decision 9, LICPREP; docs/findings/licences.md). tools/release/licences.py check, run by tests/unit/test_licences.py
+# in CI, is red for any such component not listed here, for an entry with no reason and for an entry for nothing.
+# A reason says what was checked and what is left; it never states a licence as read when it was not.
+
+[[allow]]
+ecosystem = "native"
+name = "pyogrio/libgdal"
+reason = """Bundled in pyogrio's Linux wheel (libgdal-253d08a6.so.38.3.12.4), built with vcpkg with its dependencies compiled in: its exported symbols include GEOS (statically linked; upstream GEOS is LGPL-2.1), PROJ, OpenSSL, curl, SQLite and libxml2; the wheel states no licence for the file. Upstream GDAL is MIT. To confirm from pyogrio's vcpkg manifest before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "pyproj/libcurl"
+reason = """Bundled in pyproj's Linux wheel (libcurl-27c1359b.so.4.8.0); the wheel's licence files state no licence for it. Upstream, curl: the curl licence (MIT-style): published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "pyproj/libnghttp2"
+reason = """Bundled in pyproj's Linux wheel (libnghttp2-d2324274.so.14.29.5); the wheel's licence files state no licence for it. Upstream, nghttp2: MIT: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "pyproj/libsqlite3"
+reason = """Bundled in pyproj's Linux wheel (libsqlite3-59ea7a87.so.3.53.4); the wheel's licence files state no licence for it. Upstream, SQLite: public domain: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "pyproj/libtiff"
+reason = """Bundled in pyproj's Linux wheel (libtiff-7452557f.so.6.3.0); the wheel's licence files state no licence for it. Upstream, libtiff: the libtiff licence (BSD-style): published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libLerc"
+reason = """Bundled in rasterio's Linux wheel (libLerc-17aa7e54.so.4); the wheel's licence files state no licence for it. Upstream, LERC: Apache-2.0: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libaec"
+reason = """Bundled in rasterio's Linux wheel (libaec-20f18167.so.0.1.7); the wheel's licence files state no licence for it. Upstream, libaec: BSD-2-Clause: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libblosc"
+reason = """Bundled in rasterio's Linux wheel (libblosc-2bdcfb88.so.1.21.6); the wheel's licence files state no licence for it. Upstream, c-blosc: BSD-3-Clause: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libcrypto"
+reason = """Bundled in rasterio's Linux wheel (libcrypto-3e935f69.so.3); the wheel's licence files state no licence for it. Upstream, OpenSSL 3: Apache-2.0: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libcurl"
+reason = """Bundled in rasterio's Linux wheel (libcurl-1b090cdb.so.4.8.0); the wheel's licence files state no licence for it. Upstream, curl: the curl licence (MIT-style): published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libdeflate"
+reason = """Bundled in rasterio's Linux wheel (libdeflate-61867c2b.so.0); the wheel's licence files state no licence for it. Upstream, libdeflate: MIT: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libgdal"
+reason = """Bundled in rasterio's Linux wheel (libgdal-61394b7a.so.38.3.12.2); the wheel's licence files state no licence for it. Upstream, GDAL: MIT (rasterio/gdal_data/LICENSE.TXT is GDAL's own licence file): published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libgeos"
+reason = """Bundled in rasterio's Linux wheel (libgeos-3ec8fbdb.so.3.14.1); the wheel's licence files state no licence for it. Upstream, GEOS: LGPL-2.1, as shapely's LICENSE_GEOS states for the same library: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libgeos_c"
+reason = """Bundled in rasterio's Linux wheel (libgeos_c-0be36666.so.1.20.5); the wheel's licence files state no licence for it. Upstream, GEOS's C API: LGPL-2.1, as shapely's LICENSE_GEOS states for the same library: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libgif"
+reason = """Bundled in rasterio's Linux wheel (libgif-27d51287.so.7.2.0); the wheel's licence files state no licence for it. Upstream, giflib: MIT: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libhdf5"
+reason = """Bundled in rasterio's Linux wheel (libhdf5-307ef779.so.320.2.0); the wheel's licence files state no licence for it. Upstream, HDF5: its own BSD-style licence: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libhdf5_hl"
+reason = """Bundled in rasterio's Linux wheel (libhdf5_hl-1f0804b7.so.320.0.3); the wheel's licence files state no licence for it. Upstream, HDF5: its own BSD-style licence: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libjpeg"
+reason = """Bundled in rasterio's Linux wheel (libjpeg-845ffad7.so.8.3.2); the wheel's licence files state no licence for it. Upstream, libjpeg-turbo: IJG, BSD-3-Clause and Zlib: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libjson-c"
+reason = """Bundled in rasterio's Linux wheel (libjson-c-11896cf8.so.5.4.0); the wheel's licence files state no licence for it. Upstream, json-c: MIT: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/liblzma"
+reason = """Bundled in rasterio's Linux wheel (liblzma-0493143e.so.5.8.3); the wheel's licence files state no licence for it. Upstream, xz: 0BSD: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libnetcdf"
+reason = """Bundled in rasterio's Linux wheel (libnetcdf-120a7e99.so.22); the wheel's licence files state no licence for it. Upstream, netCDF-C: BSD-3-Clause: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libnghttp2"
+reason = """Bundled in rasterio's Linux wheel (libnghttp2-3f1aa529.so.14.29.4); the wheel's licence files state no licence for it. Upstream, nghttp2: MIT: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libopenjp2"
+reason = """Bundled in rasterio's Linux wheel (libopenjp2-41d0985a.so.2.5.4); the wheel's licence files state no licence for it. Upstream, OpenJPEG: BSD-2-Clause: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libpcre2-8"
+reason = """Bundled in rasterio's Linux wheel (libpcre2-8-f7de90d5.so.0.15.0); the wheel's licence files state no licence for it. Upstream, PCRE2: BSD-3-Clause with its exception: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libpng16"
+reason = """Bundled in rasterio's Linux wheel (libpng16-7033bb8d.so.16.58.0); the wheel's licence files state no licence for it. Upstream, libpng: libpng-2.0: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libproj"
+reason = """Bundled in rasterio's Linux wheel (libproj-00dfde79.so.25.9.8.1); the wheel's licence files state no licence for it. Upstream, PROJ: MIT (pyproj's LICENSE_proj): published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libsharpyuv"
+reason = """Bundled in rasterio's Linux wheel (libsharpyuv-83be2868.so.0.1.2); the wheel's licence files state no licence for it. Upstream, libwebp's sharpyuv: BSD-3-Clause: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libsqlite3"
+reason = """Bundled in rasterio's Linux wheel (libsqlite3-92e655b6.so.3.53.1); the wheel's licence files state no licence for it. Upstream, SQLite: public domain: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libssl"
+reason = """Bundled in rasterio's Linux wheel (libssl-2559e99e.so.3); the wheel's licence files state no licence for it. Upstream, OpenSSL 3: Apache-2.0: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libsz"
+reason = """Bundled in rasterio's Linux wheel (libsz-9fbed1a9.so.2.0.1); the wheel's licence files state no licence for it. Upstream, libaec's szip API: BSD-2-Clause: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libtiff"
+reason = """Bundled in rasterio's Linux wheel (libtiff-cb5bec6f.so.6.2.0); the wheel's licence files state no licence for it. Upstream, libtiff: the libtiff licence (BSD-style): published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libwebp"
+reason = """Bundled in rasterio's Linux wheel (libwebp-4aaa3d40.so.7.2.0); the wheel's licence files state no licence for it. Upstream, libwebp: BSD-3-Clause: published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "native"
+name = "rasterio/libzstd"
+reason = """Bundled in rasterio's Linux wheel (libzstd-9a32f660.so.1.5.7); the wheel's licence files state no licence for it. Upstream, zstd: BSD-3-Clause OR GPL-2.0 (the BSD side taken): published by the project, not read from the wheel. To confirm before a release."""
+
+[[allow]]
+ecosystem = "pbs"
+name = "_dbm (x86_64-unknown-linux-gnu)"
+reason = """Berkeley DB 6.0.19 under the Sleepycat licence, linked into python-build-standalone's Linux _dbm. Shipped nowhere: desktop/scripts/build_sidecar.sh deletes _dbm.* (LEFT_OUT); nothing Anora runs imports dbm.ndbm or shelve."""
+
+[[allow]]
+ecosystem = "pbs"
+name = "vcruntime140 (x86_64-pc-windows-msvc)"
+reason = """Microsoft's Visual C++ runtime in python-build-standalone's Windows archive (seen in its file list; PYTHON.json gives no licence): redistributable under the Visual Studio licence's terms for distributable code, as python.org's installer ships it. Belongs to the interpreter, not Anora's code. Its terms to be read and named in the notices before a Windows release."""
