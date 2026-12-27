@@ -7,10 +7,18 @@
 ; Windows Credential Manager), then the same file names by hand in case it could not run. Only those names: a file
 ; Anora did not write stays, and then so does the folder (RMDir without /r removes only an empty one), so a project
 ; folder is never touched. Not run on an update.
+;
+; Tauri runs this hook before its own check that Anora is not running, which may end the uninstall (Cancel), so the
+; same check comes first here: nothing is removed while Anora runs, nor from an Anora the person then keeps. Anora's
+; window first, which closes the sidecar's input so it stops by itself (desktop/sidecar/anora_sidecar.py), then the
+; sidecar's own python.exe, which holds logs\anora.log open, should it still run.
 
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+    Sleep 1000
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\sidecar\python\python.exe" "${PRODUCTNAME}"
     DetailPrint "Removing Anora's settings"
     nsExec::ExecToLog '"$INSTDIR\sidecar\python\python.exe" -I -X utf8 "$INSTDIR\sidecar\anora_sidecar.py" --remove-settings'
     Pop $0

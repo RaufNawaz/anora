@@ -14,7 +14,8 @@ project, or anything else, put in the settings folder is never touched; the sett
 project is refused outright. Settings' About ("Remove Anora's settings", POST /api/settings/remove,
 anora.server.user_routes) and the Windows uninstaller (its "delete the application data" box runs the sidecar with
 --remove-settings, desktop/sidecar/anora_sidecar.py) call remove(). The app log is closed first, so its file can be
-removed where an open file cannot be (Windows); the next start writes a new one.
+removed where an open file cannot be (Windows); in a running server it starts again, making its folder and file only
+at the next warning (the uninstaller's run never started it).
 """
 from __future__ import annotations
 
@@ -57,6 +58,7 @@ def remove(project_dir=None) -> dict:
         except Exception:  # noqa: BLE001 - a locked keychain: _drop still tries
             key = False
         settings._drop(kr)
+    running, project = applog._state["handler"] is not None, applog._state["project"]
     applog.stop()
     removed = []
     for p in written(folder) if folder.is_dir() else []:
@@ -70,4 +72,6 @@ def remove(project_dir=None) -> dict:
             d.rmdir()                       # only when empty
         except OSError:
             pass
+    if running:                             # the server goes on: its log starts again at its next warning
+        applog.start(project, lazy=True)
     return {"removed": removed, "key": key, "folder": str(folder)}

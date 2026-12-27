@@ -8,6 +8,7 @@
 //! opens it (the browser, or the mail program for the chain badge's `mailto:` link, which only opens a draft). Every
 //! other address is refused.
 
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
 use tauri::Url;
@@ -97,6 +98,39 @@ pub fn waiting_place(dir: &Path, n: u64, proposed: &Path) -> PathBuf {
     dir.join(n.to_string()).join(suggested_name(proposed))
 }
 
+/// Downloads under way, by address, each address's in the order they were asked for. A finished download names its
+/// waiting place on Windows and Linux, but on macOS only its address (wry gives WKWebView's path as empty), so two of
+/// the same address at once (a double click on a server link) are matched in turn, never one in place of the other.
+#[derive(Default)]
+pub struct Pending(HashMap<String, VecDeque<PathBuf>>);
+
+impl Pending {
+    pub fn add(&mut self, url: &str, place: PathBuf) {
+        self.0.entry(url.to_string()).or_default().push_back(place);
+    }
+
+    /// The waiting place of a download of `url` that finished: `path` when the webview gives it (and that place is no
+    /// longer waiting), else the oldest still waiting for `url`; None when none is.
+    pub fn finish(&mut self, url: &str, path: Option<PathBuf>) -> Option<PathBuf> {
+        let queue = self.0.get_mut(url);
+        let got = match (path, queue) {
+            (Some(p), Some(q)) => {
+                if let Some(i) = q.iter().position(|x| *x == p) {
+                    q.remove(i);
+                }
+                Some(p)
+            }
+            (Some(p), None) => Some(p),
+            (None, Some(q)) => q.pop_front(),
+            (None, None) => None,
+        };
+        if self.0.get(url).is_some_and(|q| q.is_empty()) {
+            self.0.remove(url);
+        }
+        got
+    }
+}
+
 /// Move a finished download from where it waited to the place the person picked (a copy when the two are on
 /// different drives), then remove its waiting folder.
 pub fn deliver(waiting: &Path, chosen: &Path) -> std::io::Result<()> {
@@ -172,6 +206,28 @@ mod tests {
         assert_eq!(waiting_place(dir, 5, Path::new("")), Path::new("/w/5/download"));
         assert_eq!(waiting_place(dir, 6, Path::new("/")), Path::new("/w/6/download"));
         assert_eq!(waiting_place(dir, 7, Path::new("..")), Path::new("/w/7/download"));
+    }
+
+    #[test]
+    fn two_downloads_of_one_address_finish_each_with_its_own_place() {
+        let (a, b, c) = (PathBuf::from("/w/1/t.md"), PathBuf::from("/w/2/t.md"), PathBuf::from("/w/3/x.csv"));
+        let url = "http://127.0.0.1:8750/api/rounds/r1/markdown";
+        // macOS: no path, so in the order asked
+        let mut p = Pending::default();
+        p.add(url, a.clone());
+        p.add(url, b.clone());
+        p.add("http://127.0.0.1:8750/x.csv", c.clone());
+        assert_eq!(p.finish(url, None), Some(a.clone()));
+        assert_eq!(p.finish(url, None), Some(b.clone()));
+        assert_eq!(p.finish(url, None), None);
+        assert_eq!(p.finish("http://127.0.0.1:8750/x.csv", None), Some(c));
+        assert!(p.0.is_empty());
+        // Windows and Linux: the path the webview gives, whatever the order
+        p.add(url, a.clone());
+        p.add(url, b.clone());
+        assert_eq!(p.finish(url, Some(b.clone())), Some(b));
+        assert_eq!(p.finish(url, None), Some(a));
+        assert!(p.0.is_empty());
     }
 
     #[test]

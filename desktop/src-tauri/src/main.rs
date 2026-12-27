@@ -26,7 +26,7 @@
 
 mod rules;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -110,7 +110,7 @@ fn port() -> Option<u16> {
 struct Waiting {
     dir: PathBuf,
     next: AtomicU64,
-    by_url: Mutex<HashMap<String, PathBuf>>,
+    by_url: Mutex<rules::Pending>,
     last_folder: Mutex<Option<PathBuf>>,
 }
 
@@ -150,15 +150,14 @@ fn download_requested(w: &Waiting, url: &Url, proposed: &mut PathBuf) -> bool {
         }
     }
     eprintln!("anora-desktop: download requested: {}", rules::suggested_name(&place));
-    w.by_url.lock().unwrap().insert(url.to_string(), place.clone());
+    w.by_url.lock().unwrap().add(url.as_str(), place.clone());
     *proposed = place;
     true
 }
 
 /// A download finished (or failed): ask where it goes, in a save dialog proposing its own name.
 fn download_finished(app: &AppHandle, w: &Arc<Waiting>, url: &Url, path: Option<PathBuf>, success: bool) {
-    let known = w.by_url.lock().unwrap().remove(url.as_str());
-    let Some(waiting) = path.or(known) else { return };
+    let Some(waiting) = w.by_url.lock().unwrap().finish(url.as_str(), path) else { return };
     let name = rules::suggested_name(&waiting);
     if !success || !waiting.is_file() {
         rules::drop_waiting(&waiting);
@@ -360,7 +359,7 @@ fn main() {
             let waiting = Arc::new(Waiting {
                 dir,
                 next: AtomicU64::new(1),
-                by_url: Mutex::new(HashMap::new()),
+                by_url: Mutex::new(rules::Pending::default()),
                 last_folder: Mutex::new(None),
             });
             let (nav, new, down) = (app.handle().clone(), app.handle().clone(), app.handle().clone());

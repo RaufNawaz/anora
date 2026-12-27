@@ -3,6 +3,7 @@
 // second port itself, on the same settings folder, and opens the same project there (under /p/<id>/). Not part of the
 // build.
 //
+//   export PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring   # so the servers never reach your own keychain
 //   ANORA_SETTINGS_DIR=$(mktemp -d) anora open --project COPY --port 8850 --no-browser &
 //   VERIFY_LINK=<the one-time link it printed> VERIFY_ANORA=anora VERIFY_AUX_PORT=8790 \
 //     node web/scripts/verify_settings_file.cjs http://127.0.0.1:8850/ <settings folder> COPY <screenshot folder>
@@ -25,7 +26,9 @@
 // old anora.layer moved once into a project that has its column (the key then removed), left alone by one that has
 // not. Last, Remove Anora's settings in About (PLAN_1_0 0.5): asked first, "Keep them" removes nothing; "Remove them"
 // empties the settings folder of Anora's files (a file it did not write stays) and this browser's copy, and the page
-// shows the app's own settings, also after a reload. No page error.
+// shows the app's own settings, also after a reload. The removal takes the AI key from the server's keychain, so this
+// step runs only with PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring exported for the servers and this script
+// (tools/ci/browser_checks.sh exports it), and fails otherwise. No page error.
 const fs = require("node:fs");
 const token = require("./token.cjs");
 const path = require("node:path");
@@ -353,7 +356,10 @@ async function pick(page, k, v) {
     // Remove Anora's settings (PLAN_1_0 0.5, State and uninstall): About's button asks first; kept, nothing goes; then
     // settings.json and the other files Anora wrote leave the settings folder and this browser's copy goes, the page
     // shows the app's own settings, and a file Anora did not write stays, as does the project.
-    {
+    if (process.env.PYTHON_KEYRING_BACKEND !== "keyring.backends.fail.Keyring") {
+      fail("Remove Anora's settings not checked: it would take the AI key from this machine's own keychain; export "
+           + "PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring for the server and this script (the header)");
+    } else {
       const mine = path.join(settingsDir, "notes.txt");
       fs.writeFileSync(mine, "mine");
       const projectBefore = fs.readdirSync(project).sort().join(",");

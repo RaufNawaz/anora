@@ -5,6 +5,7 @@ the AI key in the OS keychain, and nothing else: a file Anora did not write stay
 project folder (anora.userstate, POST /api/settings/remove)."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -110,9 +111,33 @@ def test_the_app_log_is_closed_first_so_its_file_can_go(folder, monkeypatch):
         assert applog.start() == folder / "logs" / "anora.log"
         assert (folder / "logs" / "anora.log").is_file()
         userstate.remove()
-        assert applog._state["handler"] is None and not folder.exists()
+        assert not folder.exists()
     finally:
         applog.stop()
+
+
+def test_the_running_server_logs_again_after_the_removal_but_writes_nothing_until_then(folder, monkeypatch):
+    monkeypatch.setattr(st, "keychain", lambda: None)
+    project = folder.parent / "study"
+    try:
+        applog.start(project)
+        userstate.remove()
+        assert not folder.exists()                     # no folder, no file, no versions line until something fails
+        try:
+            raise RuntimeError("a value from the data")
+        except RuntimeError as e:
+            applog.route_error("GET", "/api/x", e)
+        text = (folder / "logs" / "anora.log").read_text(encoding="utf-8")
+        assert "started: Anora" in text.splitlines()[0] and "GET /api/x failed: RuntimeError" in text
+        assert applog._state["project"] == project.resolve()
+    finally:
+        applog.stop()
+
+
+def test_the_uninstaller_s_removal_starts_no_log(folder, monkeypatch):
+    monkeypatch.setattr(st, "keychain", lambda: None)
+    userstate.remove()
+    assert applog._state["handler"] is None and not folder.exists()
 
 
 def test_the_route_is_a_guarded_write_and_removes(folder, chain, tmp_path):
@@ -129,11 +154,47 @@ def test_the_route_is_a_guarded_write_and_removes(folder, chain, tmp_path):
     assert not folder.exists() and not userconf.settings_path().exists()
 
 
-def test_the_sidecar_removes_them_for_the_windows_uninstaller(folder):
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), st.ENV_DIR: str(folder)}
+KEYCHAIN_FILE = """
+import json, os
+from keyring.backend import KeyringBackend
+from keyring.errors import PasswordDeleteError
+
+
+class Keyring(KeyringBackend):
+    priority = 1
+
+    def _all(self):
+        with open(os.environ["FAKE_KEYCHAIN"], encoding="utf-8") as f:
+            return json.load(f)
+
+    def get_password(self, service, username):
+        return self._all().get(f"{service}/{username}")
+
+    def set_password(self, service, username, password):
+        raise NotImplementedError
+
+    def delete_password(self, service, username):
+        held = self._all()
+        if held.pop(f"{service}/{username}", None) is None:
+            raise PasswordDeleteError("not there")
+        with open(os.environ["FAKE_KEYCHAIN"], "w", encoding="utf-8") as f:
+            json.dump(held, f)
+"""
+
+
+def test_the_sidecar_removes_them_for_the_windows_uninstaller(folder, tmp_path):
+    # The child process is out of conftest's reach: it is given a stand-in keychain (a file) through keyring's own
+    # PYTHON_KEYRING_BACKEND, so it never touches the keychain of the machine running the tests
+    (tmp_path / "fake_keychain.py").write_text(KEYCHAIN_FILE, encoding="utf-8")
+    held = tmp_path / "keychain.json"
+    held.write_text(json.dumps({f"{st.SERVICE}/{st.ACCOUNT}": "sk-secret", "other-app/token": "theirs"}),
+                    encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), str(tmp_path)]), st.ENV_DIR: str(folder),
+           "PYTHON_KEYRING_BACKEND": "fake_keychain.Keyring", "FAKE_KEYCHAIN": str(held)}
     # -I as the shell runs it would drop PYTHONPATH, which the test needs to find this checkout's anora
     r = subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "desktop" / "sidecar" / "anora_sidecar.py"),
                         "--remove-settings"], env=env, capture_output=True, text=True, timeout=120, check=False)
     assert r.returncode == 0, r.stderr
-    assert "Anora's settings removed" in r.stdout
+    assert "Anora's settings removed" in r.stdout and "and the AI key from the keychain" in r.stdout
     assert not folder.exists()
+    assert json.loads(held.read_text(encoding="utf-8")) == {"other-app/token": "theirs"}

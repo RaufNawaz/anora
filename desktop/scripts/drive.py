@@ -17,7 +17,8 @@ attachment) each open the shell's save dialog proposing the page's file name, an
 was told (typed into the real GTK dialog with xdotool), never in the working folder; a blob whose address the page
 revokes at once (as Settings' export and the Report do) still saves; a cancelled dialog leaves no file anywhere; an
 outside link, an outside target=_blank link and an outside window.open go to the system's browser and leave the
-webview where it was; the manual from target=_blank and window.open opens in the same window; a file: address is
+webview where it was; the manual from target=_blank and window.open opens in the same window, and its "Back to
+Anora" link leads back to the project; a file: address is
 refused; a second launch exits and starts no second sidecar; the start page refuses an inline script (its CSP). The
 clipboard is reported as found. A screenshot at each step. Stdlib only."""
 from __future__ import annotations
@@ -314,18 +315,19 @@ def main(app: str, work: Path, shots: Path) -> int:
         ok(len(s.s("GET", "/window/handles")) == handles, "no window was opened by any of them")
 
         for name in ("doorb-blank", "doorb-open"):
-            if s.url() != project:
-                s.s("POST", "/url", {"url": project})
-                s.wait("return !!document.querySelector('.stage')", 60)
-                s.js(SITES, sites)
             click(name)
             went = s.wait("return location.pathname.endsWith('/manual/') && location.href", 20)
             ok(bool(went), f"{name}: the manual opened in the same window ({went})")
             ok(len(s.s("GET", "/window/handles")) == handles, f"{name}: no second window")
-        s.shot(shots / "6_manual_same_window.png")
-        s.s("POST", "/url", {"url": project})
-        s.wait("return !!document.querySelector('.stage')", 60)
-        s.js(SITES, sites)
+            if name == "doorb-blank":
+                s.shot(shots / "6_manual_same_window.png")
+            # the way back a person has: the manual's own "Back to Anora" link (manual/theme/main.html)
+            el = s.s("POST", "/element", {"using": "link text", "value": "Back to Anora"})
+            s.s("POST", f"/element/{next(iter(el.values()))}/click", {})
+            back = s.wait("return !!document.querySelector('.stage') && location.href", 60)
+            ok(str(back).split("#")[0] == project.split("#")[0],   # the map writes its own state in the hash
+               f"{name}: the manual's Back to Anora link led back to the project ({back})")
+            s.js(SITES, sites)
         click("doorb-clip")
         time.sleep(1)
         seen = s.js("return window.__doorb") or {}
@@ -340,7 +342,7 @@ def main(app: str, work: Path, shots: Path) -> int:
         ok(second.returncode == 0 and "a second launch" in driver_err.read_text(encoding="utf-8", errors="replace"),
            f"a second launch exited ({second.returncode}) and the first window was brought forward")
         ok(sidecars == "1", f"one sidecar runs after the second launch ({sidecars})")
-        ok(s.url() == project, "the first window still shows the project")
+        ok(s.url().split("#")[0] == project.split("#")[0], "the first window still shows the project")
 
         s.s("POST", "/url", {"url": "tauri://localhost/index.html"})
         csp = s.wait("return location.protocol === 'tauri:' && document.getElementById('title') && (() => { "

@@ -80,7 +80,7 @@ ROUTE_WORDS = {"add-to-main", "adjust", "ai", "amend", "analyses", "anchor", "an
                "export", "file", "forget", "formula", "grid", "health", "inequality", "install", "keep", "labels",
                "language", "ledger", "lisa", "manifest", "message", "methods", "models", "network", "new", "notice",
                "numbers", "oaxaca", "open", "paper", "plan", "power", "preview", "project", "quantiles", "r", "rates",
-               "rename", "report", "requests", "rerun", "review", "revoke", "rounds", "rows", "run", "run-all",
+               "remove", "rename", "report", "requests", "rerun", "review", "revoke", "rounds", "rows", "run", "run-all",
                "sample", "scale", "seal", "segregation", "settings", "spatial", "start", "state", "submit", "sumstats", "table",
                "tools", "tree", "usage", "user", "variables", "view", "weights"}
 _ROUTE_RX = [re.compile("".join(f"(?P<{x}>[^/]+?)" if x and i % 2 else re.escape(x)

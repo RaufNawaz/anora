@@ -133,3 +133,18 @@ def test_the_built_manual_loads_nothing_from_another_host_and_has_no_inline_scri
     for css in SITE.rglob("*.css"):
         assert not re.search(r"""url\(\s*["']?(https?:)?//""", css.read_text(encoding="utf-8")), css
         assert "@import" not in css.read_text(encoding="utf-8"), css
+
+
+@pytest.mark.skipif(not (SITE / "index.html").is_file(), reason="the manual is not built (manual/mkdocs.yml)")
+def test_every_page_of_the_manual_leads_back_to_anora():
+    """Door B opens the manual in Anora's own window, which has no back button: each page links back to the app, the
+    address the manual is served under (/manual/, or /p/<id>/manual/ for the launcher's open project)."""
+    from urllib.parse import urljoin
+    for page in sorted(SITE.rglob("*.html")):
+        if page.name == "404.html":                     # stands alone (manual/theme/404.html)
+            continue
+        found = re.findall(r'<a [^>]*href="([^"]+)"[^>]*>Back to Anora</a>', page.read_text(encoding="utf-8"))
+        at = page.relative_to(SITE).parent.as_posix()
+        for mount in ("http://127.0.0.1:8750/", "http://127.0.0.1:8750/p/2d81f2981997/"):
+            url = urljoin(mount, "manual/" + ("" if at == "." else at + "/"))
+            assert [urljoin(url, f) for f in found] == [mount], (page, found)
