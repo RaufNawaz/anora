@@ -16,8 +16,9 @@ docs/PLAN_WORKBENCH_CONTRACT.md):
     POST   /run-all                                             202 {ids}: each main file in turn
 
 Errors are {"detail"}: 400 a bad request (a path outside code/ or the project included), 404 no such file or run,
-409 a conflict, 403 a run result while the plan blinds a variable its file names. The write guard (X-Anora: 1 and
-the page's own Origin) covers every route that is not GET, as it does the whole server.
+409 a conflict, 403 a run result while the plan blinds a variable its file names. The write guard (the launch's
+token in X-Anora, anora.server.token, and the page's own Origin) covers every route that is not GET, as it does the
+whole server.
 """
 from __future__ import annotations
 
