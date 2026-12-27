@@ -5,20 +5,46 @@ For every file the manifest lists (sha256sum's format, as tests/parity/pakistan/
 re-recorded file has the manifest's SHA-256 (byte for byte); if not, whether its JSON text is the same (a .gz file
 holds the same text in other bytes: the gzip header names the operating system and zlib builds deflate differently);
 if not, the leaves that differ: how many, the largest relative difference among numbers, and every leaf that differs
-by more than --last-bit (default relative 1e-11, well above a last-bit move) or is not a number. Nothing is judged
-here: a difference is reported, never fixed. Standard library only.
+by more than --last-bit (default relative 1e-11, well above a last-bit move) or is not a number. In this mode nothing
+is judged: a difference is reported, never fixed. Standard library only, in both modes.
+
+With --rule a14, the check Rauf ruled for A14 on 27 December 2026 ("compare the text": docs/PLAN_1_0.md A14,
+PARITY.md's 27 December entry), on tests/parity/pakistan/GOLDEN.sha256 only: every file it lists is compared as
+decompressed JSON within the existing tolerances, judged leaf by leaf by test_run._judge, the rules the parity tests
+hold the goldens to (read from tests/parity/test_run.py, and refused when a tolerance there differs from
+tests/parity/TOLERANCES.json; none is restated here). Left out, and only these: specs/index.json's `seconds` column
+(the recording's timing) and the `frag.top` and `frag.lev` leaves (at runSpec.frag and entry.frag) of the four files
+K1 spliced (PARITY.md's 26 December entry). Each file is: same (the same JSON text), within tolerance (the largest
+relative difference among the numbers that moved, then test_run's own record of the largest differences, as its
+test_report_max_diff prints them: relative in an estimate where the relative rule governs, absolute in a
+distribution-derived value), left out by the rule (which leaves), or differs (the judge's reason for each leaf, up
+to 20). The exit status is 1 on any file that differs or is missing.
 
 Usage, from the repository root:
     python tools/goldens/compare_goldens.py tests/parity/pakistan/GOLDEN.sha256 OUT
+    python tools/goldens/compare_goldens.py tests/parity/pakistan/GOLDEN.sha256 OUT --rule a14
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import gzip
 import hashlib
+import importlib.util
 import json
+import math
 import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TESTS = ROOT / "tests"
+PAKISTAN = TESTS / "parity" / "pakistan" / "GOLDEN.sha256"
+# Rule a14's left-out leaves (PARITY.md, 26 and 27 December 2026): a path's prefix, None standing for any list index.
+K1_SPLICED = ("ols_district_fe_province", "ols_tehsil_fe_province_cl_district", "ols_tehsil_fe_district",
+              "poisson_district_fe_province")
+A14_LEFT_OUT = {"specs/index.json": [(None, "seconds")],
+                **{f"specs/{n}.json.gz": [(at, "frag", row) for at in ("runSpec", "entry") for row in ("top", "lev")]
+                   for n in K1_SPLICED}}
 
 
 def _text(p: Path) -> bytes:
@@ -86,12 +112,122 @@ def compare(manifest: Path, out: Path, last_bit: float = 1e-11) -> tuple[dict[st
     return counts, lines
 
 
+def _module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def judging_rules():
+    """test_run._judge, run from tests/parity/test_run.py itself, once the guard's tolerances match TOLERANCES.json.
+
+    test_run.py is not imported whole: at import it loads the Pakistan goldens and Anora's engine, which a public tree
+    or a machine without Anora lacks. Only its judging functions and the two names they read are run, from the file,
+    with tests/goldens.py's close(); so no rule or tolerance is copied here, and a change there is a change here."""
+    guard = _module("_cg_guard", TESTS / "unit" / "test_guard.py")
+    if guard.tolerances() != json.loads(guard.TOLS.read_text(encoding="utf-8")):
+        raise SystemExit("a tolerance in tests/parity differs from TOLERANCES.json (test_guard is red): nothing judged")
+    path = TESTS / "parity" / "test_run.py"
+    want = {"_rule", "_fmt", "_judge", "_DIST", "_SEEN"}
+    keep = [n for n in ast.parse(path.read_text(encoding="utf-8")).body
+            if isinstance(n, ast.FunctionDef) and n.name in want
+            or isinstance(n, ast.Assign) and any(getattr(t, "id", None) in want for t in n.targets)]
+    found = {getattr(n, "name", None) or n.targets[0].id for n in keep}
+    if found != want:
+        raise SystemExit(f"tests/parity/test_run.py no longer defines {sorted(want - found)}: nothing judged")
+    ns = {"math": math, "goldens": _module("_cg_goldens", TESTS / "goldens.py")}
+    exec(compile(ast.Module(keep, type_ignores=[]), str(path), "exec"), ns)    # noqa: S102 (the repository's own file)
+    return ns["_judge"]
+
+
+def _walk(want, got, path: list, parents: list):
+    """(path, parents, recorded, re-recorded) for every leaf, or node of another shape, whose JSON differs."""
+    if isinstance(want, dict) and isinstance(got, dict) and set(want) == set(got):
+        for k in want:
+            yield from _walk(want[k], got[k], path + [k], parents + [want])
+    elif isinstance(want, list) and isinstance(got, list) and len(want) == len(got):
+        for i, (w, g) in enumerate(zip(want, got)):
+            yield from _walk(w, g, path + [i], parents + [want])
+    elif want != got or type(want) is not type(got):
+        yield path, parents, want, got
+
+
+def _left_out(name: str, path: list) -> str | None:
+    """The rule's pattern a leaf falls under in this file, written as a path, or None."""
+    for pat in A14_LEFT_OUT.get(name, ()):
+        if len(path) >= len(pat) and all(q == k if q is not None else isinstance(k, int) for q, k in zip(pat, path)):
+            return "".join(f".{q}" if q is not None else "[*]" for q in pat)
+    return None
+
+
+def compare_a14(manifest: Path, out: Path) -> tuple[dict[str, int], list[str]]:
+    """({status: count}, report lines) under rule a14 (the module's docstring)."""
+    judge = judging_rules()
+    seen = judge.__globals__["_SEEN"]                   # test_run's own record of the largest differences it judged
+    fresh = dict(seen)
+    decode = judge.__globals__["goldens"]._decode       # "NaN" and "Infinity" back to numbers, as the tests read them
+    golden = manifest.parent / "golden"
+    rows = (x.split("  ", 1) for x in manifest.read_text(encoding="utf-8").splitlines() if x.strip())
+    counts: dict[str, int] = {}
+    lines = []
+    for want_hash, name in rows:
+        p, detail = out / name, []
+        if not p.is_file():
+            status = "differs (missing)"
+        elif hashlib.sha256(p.read_bytes()).hexdigest() == want_hash or _text(p) == _text(golden / name):
+            status = "same"
+        else:
+            left: dict[str, int] = {}
+            bad, moved = [], []
+            seen.update(fresh)
+            for path, parents, w, g in _walk(json.loads(_text(golden / name)), json.loads(_text(p)), [], []):
+                if (pat := _left_out(name, path)) is not None:
+                    left[pat] = left.get(pat, 0) + 1
+                    continue
+                try:
+                    judge(decode(g), decode(w), path, parents)
+                except AssertionError as e:
+                    bad.append(str(e))
+                moved.append((rel(w, g) or 0.0, "".join(f"[{k}]" if isinstance(k, int) else f".{k}" for k in path)))
+            rec = [f"an estimate's {seen['rel']:.3g} relative at {seen['rel_at']}"] * bool(seen["rel"]) + \
+                  [f"a distribution-derived value's {seen['abs']:.3g} absolute at {seen['abs_at']}"] * bool(seen["abs"])
+            big = (f"largest relative difference {max(moved)[0]:.3g} at {max(moved)[1]}; test_run's record: "
+                   + (", ".join(rec) or "none, every difference inside the estimate rule's absolute floor")
+                   if moved else "")
+            if bad:
+                status = "differs"
+                detail = [f"    {x}" for x in bad[:20]]
+                detail += [f"    ... and {len(bad) - 20} more"] if len(bad) > 20 else []
+            elif left:
+                status = "left out by the rule: " + ", ".join(
+                    f"{k} ({n} leaf)" if n == 1 else f"{k} ({n} leaves)" for k, n in sorted(left.items()))
+                status += f"; the rest within tolerance ({big})" if moved else ""
+            else:
+                status = f"within tolerance ({big})"
+        key = status.split(" (")[0].split(":")[0]
+        counts[key] = counts.get(key, 0) + 1
+        lines += [f"{name}: {status}", *detail]
+    return counts, lines
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("manifest", type=Path, help="a GOLDEN.sha256, beside the golden/ folder it lists")
     ap.add_argument("out", type=Path, help="the folder make_goldens.cjs wrote (its OUT)")
     ap.add_argument("--last-bit", type=float, default=1e-11)
+    ap.add_argument("--rule", choices=["a14"], help="a14: Rauf's ruling of 27 December 2026 (the docstring)")
     a = ap.parse_args(argv)
+    if a.rule == "a14":
+        if a.manifest.resolve() != PAKISTAN.resolve():
+            raise SystemExit(f"rule a14 is the check of the Pakistan goldens ({PAKISTAN.relative_to(ROOT)}): its "
+                             "left-out leaves name the files K1 spliced there")
+        counts, lines = compare_a14(a.manifest, a.out)
+        print("\n".join(lines))
+        print("compare goldens, rule a14: " + ", ".join(f"{counts[s]} {s}" for s in
+                                                       ("same", "within tolerance", "left out by the rule", "differs")
+                                                       if s in counts))
+        return 1 if "differs" in counts else 0
     counts, lines = compare(a.manifest, a.out, a.last_bit)
     print("\n".join(lines))
     print("compare goldens: " + ", ".join(f"{n} {s}" for s, n in sorted(counts.items(), key=lambda x: -x[1])))
