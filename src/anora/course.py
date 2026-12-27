@@ -351,10 +351,10 @@ def kind(project_dir) -> dict | None:
             return {"kind": "student", "title": str(s["course"].get("title", ""))}
         if not (folder / FOLDER / COURSE).is_file():
             return None
-        c = load(folder / FOLDER)
-    except (CourseError, OSError, AttributeError):
-        return None
-    return {"kind": "lab" if c.get("course", {}).get("lab") else "course", "title": str(c.get("course", {}).get("title", ""))}
+        c = load(folder / FOLDER).get("course", {})
+        return {"kind": "lab" if c.get("lab") else "course", "title": str(c.get("title", ""))}
+    except (CourseError, OSError, ValueError, AttributeError, TypeError):   # ValueError: not UTF-8; the others: a
+        return None                                                          # course key that is not a table
 
 
 def _redistributable(p) -> bool:

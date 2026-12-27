@@ -191,7 +191,7 @@ def test_start_lists_recent_projects_found_and_not(client, built, tmp_path):
     assert [c["path"] for c in r.json()["recent"]] == [str(built)]
 
 
-def test_a_card_says_a_course_project_kind_read_from_the_folder(built):
+def test_a_card_says_a_course_project_kind_read_from_the_folder(built, client):
     """The branch audit (firstrun 6): the sample, its lab and a student's project share one name, so a card says what
     the folder holds: a student's project (course_sheet.toml) or a course's lab or course (course/course.toml), with
     the course's title; any other project says nothing."""
@@ -208,8 +208,18 @@ def test_a_card_says_a_course_project_kind_read_from_the_folder(built):
     (built / course.SHEET).write_text("not toml [", encoding="utf-8")
     try:
         assert "kind" not in launcher.card({"path": str(built)})
-    finally:                                        # the module's project, as the other tests had it
+        (built / course.SHEET).write_bytes(b'[course]\ntitle = "\xe9"\n')     # not UTF-8 (a cp1252 editor's)
+        assert "kind" not in launcher.card({"path": str(built)})
         (built / course.SHEET).unlink()
+        (built / course.FOLDER / course.COURSE).write_text('course = "x"\n', encoding="utf-8")
+        assert "kind" not in launcher.card({"path": str(built)})
+        (built / course.FOLDER / course.COURSE).write_bytes(b'[course]\ntitle = "\xff"\n')
+        assert "kind" not in launcher.card({"path": str(built)})
+        userconf.add_recent(built)                  # one such card never takes down the start screen's list
+        r = client.get("/api/start")
+        assert r.status_code == 200 and str(built) in [c["path"] for c in r.json()["recent"]]
+    finally:                                        # the module's project, as the other tests had it
+        (built / course.SHEET).unlink(missing_ok=True)
         shutil.rmtree(built / course.FOLDER)
 
 

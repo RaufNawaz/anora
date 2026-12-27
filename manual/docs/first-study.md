@@ -66,8 +66,9 @@ A study of your own can also start with no network, from boundary files you alre
 3. **Hexagons.** A table of the H3 resolutions offered, each with its hexagons over the parts ticked (counted as the
    frame will make them, or "about" when estimated), its mean cell and the map's data, an estimate. Pick one, or leave
    **None chosen**: Anora then takes the finest from 3 to 7 under the cell cap. Unticking a part counts them again.
-4. **Build.** A new or empty folder for the study. **Build the study** copies the files read into it, builds the frame,
-   runs its checks and opens the study. A study that fails or is cancelled leaves no folder behind (or only the empty
+4. **Build.** A new or empty folder for the study. **Build the study** copies the boundaries it downloaded into it
+   (your own files stay where they are, and the study reads them there, so keep them), builds the frame, runs its
+   checks and opens the study. A study that fails or is cancelled leaves no folder behind (or only the empty
    folder you gave it). If a frame check fails, the start screen says so and offers the folder, so you can open it and
    see which.
 
