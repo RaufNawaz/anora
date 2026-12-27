@@ -41,6 +41,10 @@
 # checks in NO_PLAN write a plan of their own, which the sample's sealed plan refuses for good, so they get a
 # copy of it, with NO_PLAN_FIXTURE (default web/scripts/fixtures/testland.json; docs/findings/green_floor_2027-01.md).
 #
+# VERIFY_ENGINES (default VERIFY_ENGINE, else chromium) names the engines to run every script on, one after another
+# ("chromium webkit": every script on Chromium, then every one on WebKit; web/scripts/launch.cjs reads VERIFY_ENGINE);
+# an engine but Chromium writes its folders as <script>.<engine> and names itself in the summary.
+#
 # Environment: VERIFY_FIXTURE (default web/scripts/fixtures/sample.json), ANORA and PYTHON (default .venv/bin/anora
 # and .venv/bin/python, which `uv sync --locked` makes), PORT and AUX_PORT (default 8850, above the ports `anora open`
 # moves on to when its own is taken, and 8790), and the checks' own (NODE_PATH, VERIFY_SOFTWARE_GL, VERIFY_ENGINE).
@@ -64,6 +68,8 @@ shift 2
 SCRIPTS=${*:-$CHECKS}
 FIXTURE=${VERIFY_FIXTURE:-web/scripts/fixtures/sample.json}
 NO_PLAN_BASE=${NO_PLAN_BASE:+$(cd "$NO_PLAN_BASE" && pwd)}
+RUNS=""
+for engine in ${VERIFY_ENGINES:-${VERIFY_ENGINE:-chromium}}; do for s in $SCRIPTS; do RUNS="$RUNS $engine:$s"; done; done
 ANORA=${ANORA:-.venv/bin/anora}
 PYTHON=${PYTHON:-.venv/bin/python}
 PORT=${PORT:-8850}
@@ -113,8 +119,12 @@ start() {
 
 failed=""
 summary=""
-for s in $SCRIPTS; do
+for run in $RUNS; do
+  engine=${run%%:*} s=${run#*:}
+  export VERIFY_ENGINE=$engine
   name=${s%.cjs}
+  label=$s
+  [ "$engine" = chromium ] || { name="$name.$engine"; label="$s ($engine)"; }
   dir="$OUT/$name"
   rm -rf "$dir"
   mkdir -p "$dir"
@@ -126,7 +136,7 @@ for s in $SCRIPTS; do
     export VERIFY_FIXTURE=${NO_PLAN_FIXTURE:-web/scripts/fixtures/testland.json}
   fi
   cp -r "$base" "$copy"
-  echo "::group::$s"
+  echo "::group::$label"
   # Every server a throwaway settings folder: the page writes there (the basemap's grant, the network ledger).
   mkdir -p "$dir/settings"
   env=(ANORA_SETTINGS_DIR="$dir/settings")
@@ -213,8 +223,8 @@ for s in $SCRIPTS; do
   unset VERIFY_FAKE_AI VERIFY_FAKE_R VERIFY_ANORA VERIFY_AUX_PORT VERIFY_SESSION PYTHON_KEYRING_BACKEND
   [ "$s" = verify_conjecture.cjs ] && unset VERIFY_INITIALS
   echo "::endgroup::"
-  [ $ok = 1 ] || failed="$failed $s"
-  summary="$summary$s: $line"$'\n'
+  [ $ok = 1 ] || failed="$failed $label"
+  summary="$summary$label: $line"$'\n'
 done
 
 printf '\n%s' "$summary"

@@ -2,9 +2,9 @@
 # whole suite that line 81 leaves to the nightly). F2's three jobs, the python one widened to the whole suite a runner
 # can run: python (the lock, lint, every test but the Stata, R and network ones, slow hexagon goldens included, and
 # the goldens guard), web (typecheck, map classes, build) and browser (every browser check script that runs on the CI
-# project, the sample, each on a fresh copy with its own server, three times, red if any run is: tools/ci/browser_checks.sh,
-# whose header lists them). PLAN_1_0's 0.5 matrix adds full (macOS arm64 and Windows x64): the whole suite with R, and
-# the web build and its checks (below, with what is not yet verified).
+# project, the sample, on Chromium then WebKit, each on a fresh copy with its own server, three times, red if any run
+# is: tools/ci/browser_checks.sh, whose header lists them). PLAN_1_0's 0.5 matrix adds full (macOS arm64 and Windows
+# x64): the whole suite with R, and the web build and its checks (below, with what is not yet verified).
 # A schedule runs on the default branch, main; a run by hand runs only from main.
 name: nightly
 
@@ -122,7 +122,7 @@ jobs:
   browser:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 300
     env:
       PORT: "8850"
       PROJECT: /tmp/ci/sample
@@ -148,19 +148,20 @@ jobs:
         run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
       - name: The manual (verify_report.cjs opens it from Settings, About)
         run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
-      - name: Playwright and Chromium
+      - name: Playwright, Chromium and WebKit
         run: |
           npm ci --prefix tools/browser
-          npx --prefix tools/browser playwright install --with-deps chromium
+          npx --prefix tools/browser playwright install --with-deps chromium webkit
       - name: The CI project, anora demo's sample; Testland for the four checks that write a plan of their own
         run: |
           uv run --locked anora demo "$PROJECT"
           uv run --locked python tools/ci/make_ci_project.py "$NO_PLAN_BASE"
-      - name: The browser checks under SwiftShader, 3 of 3 (each run on fresh copies)
+      - name: The browser checks on Chromium (SwiftShader), then WebKit, 3 of 3 (each run on fresh copies)
         env:
           NODE_PATH: tools/browser/node_modules
           VERIFY_SOFTWARE_GL: "1"
           VERIFY_FIXTURE: web/scripts/fixtures/sample.json
+          VERIFY_ENGINES: chromium webkit
         run: |
           failed=""
           for i in 1 2 3; do
