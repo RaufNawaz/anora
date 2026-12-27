@@ -82,6 +82,10 @@ def test_a_wheel_built_with_build_file_holds_it(tmp_path):
     shutil.copytree(REPO / "src" / "anora", tmp_path / "src" / "anora",
                     ignore=shutil.ignore_patterns("__pycache__", "_build.py"))
     (tmp_path / "src" / "anora" / "_build.py").write_text('COMMIT = "0" * 40\nLOCK = "a" * 64\n', encoding="utf-8")
+    notices = tmp_path / "build" / "licences" / "wheel"         # tools/release/licences.py notices wheel
+    notices.mkdir(parents=True)
+    for name in ("THIRD_PARTY_NOTICES.txt", "sbom.cdx.json"):
+        (notices / name).write_text(name, encoding="utf-8")
     r = subprocess.run(["uv", "build", "--wheel", "--out-dir", str(tmp_path / "out"), str(tmp_path)],
                        capture_output=True, text=True, check=False)
     assert r.returncode == 0, r.stderr
@@ -90,3 +94,4 @@ def test_a_wheel_built_with_build_file_holds_it(tmp_path):
     assert "anora/_build.py" in names
     assert "anora/web/index.html" in names
     assert "anora/manual/index.html" in names
+    assert {"anora/THIRD_PARTY_NOTICES.txt", "anora/sbom.cdx.json"} <= set(names)

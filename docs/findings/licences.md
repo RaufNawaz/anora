@@ -119,8 +119,12 @@ The desktop notices list every crate and every python-build-standalone target, a
 - The wheels for Windows and macOS were not inspected: delvewheel's DLLs and delocate's dylibs may differ from Linux's.
   Run `inventory` against each staged sidecar (`--site desktop/build/sidecar/python/...`) on those machines, or on
   the release runners.
-- The release job does not yet call `notices` or put the files in the wheel and the installers (the 0.5 licence
-  task in docs/PLAN_1_0.md); nothing here changes packaging.
+- The wheel carries them since 27 December 2026: `release.yml` and `wheel.yml` run `notices wheel` (in the locked
+  environment with the geo and server extras) before the build, `hatch_build.py` puts the two files in as
+  `anora/THIRD_PARTY_NOTICES.txt` and `anora/sbom.cdx.json`, and `tools/check_wheel.sh` refuses a wheel without them
+  or with another version's. Not `--strict`: the wheel's 24 missing texts above would stop every build until they
+  are supplied. The installers (`notices desktop` in `desktop.yml`) and the 24 texts are still to do (the 0.5
+  licence task in docs/PLAN_1_0.md).
 - The 33 libraries above: confirm and record. The allowlist carries each with its reason until then.
 - Data licences (GADM, OCHA, the Pakistan fixtures) are not dependencies: `tools/release/public_tree.py` keeps the
   restricted ones out of a public tree (from this commit: 49 files of `tests/parity/pakistan/` left out, the check

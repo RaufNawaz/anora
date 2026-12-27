@@ -158,6 +158,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   the CI project (`tools/ci/browser_checks.sh`, three times).
 - The version: `__version__` in `src/anora/__init__.py` (the wheel takes it; `web/package.json` repeats it;
   CHANGELOG.md heads with it); `src/anora/buildinfo.py` adds the commit and lock from the release job's `_build.py`.
+  `tools/release/write_build.py` writes that gitignored `src/anora/_build.py` (HEAD's 40 hex, uv.lock's SHA-256) in
+  `release.yml` and `wheel.yml` before the build; `tools/check_wheel.sh` holds the installed `anora --version` to them.
 - `src/anora/server/port.py`: the server's port (`bind_port`: 127.0.0.1, the asked port or the next free one up to
   8799, listening before `serve` prints its ready line).
 - `src/anora/applog.py`: Anora's own log file, `<settings folder>/logs/anora.log` (five of 1 MB; the versions at
@@ -226,7 +228,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - A release: `.github/workflows/release.yml` (on a pushed `v*` tag, or by hand) builds the wheel, the
   constraints file from `uv.lock` and `SHA256SUMS`, checks them with `tools/check_wheel.sh` and, run on a tag,
   attaches them to a draft release; `docs/INSTALL.md` is the one page a person follows with those three files. Both
-  are A3's first draft, not A3 done: its check G2 has not been run and A2, A4b, A4c, A8 and A13 are outstanding.
+  are A3 but for its check, G2, which has not been run.
 - Door B, the spike (PLAN_1_0 0.3): `desktop/` (a Tauri 2 shell, `src-tauri/src/main.rs`, running
   `sidecar/anora_sidecar.py` with python-build-standalone; `scripts/build.sh` for the bundles); what it measured and
   what failed is `docs/findings/door_b_spike.md`. The Linux half and the build tooling, not the task done: its check
@@ -378,6 +380,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - Third-party licences (decision 9, LICPREP): `tools/release/licences.py` (`inventory` reads every lockfile, the wheels'
   bundled libraries and python-build-standalone's PYTHON.json into `tools/release/licences.json`, committed; `notices
   wheel|desktop` writes `THIRD_PARTY_NOTICES.txt` and `sbom.cdx.json` into `build/licences/<target>/`, not committed);
+  `release.yml` and `wheel.yml` run `notices wheel` before the build, `hatch_build.py` puts both files in the wheel as
+  `anora/THIRD_PARTY_NOTICES.txt` and `anora/sbom.cdx.json`, and `tools/check_wheel.sh` refuses a wheel without them;
   `THIRD_PARTY_NOTICES.md` stays the hand-written part (data, the manual's theme); `tests/unit/test_licences.py`, which
   also runs `check` in CI: a lockfile entry or version not in the inventory, or a strong-copyleft or unknown component not in
   `tools/release/licence_allowlist.toml` with a reason, is red. The reading: docs/findings/licences.md. The future
