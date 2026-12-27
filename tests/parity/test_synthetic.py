@@ -105,15 +105,38 @@ def test_goldens_unchanged():
     assert not (changed := sorted(k for k in got if got[k] != want[k])), f"golden files changed: {changed}"
 
 
-def test_no_restricted_data():
+@cache
+def _public_tree():
     import importlib.util
     spec = importlib.util.spec_from_file_location("public_tree", HERE.parents[1] / "tools/release/public_tree.py")
     pt = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pt)
+    # The hash rule `public_tree.py check` applies: a copy of a restricted file (primitives.json, which does not depend
+    # on the data, comes out byte for byte Pakistan's from the Mac that recorded those). No git, no restricted files.
+    hashes = pt.restricted_hashes(pt.REPO, "HEAD") if (pt.REPO / ".git").exists() else {}
+    return pt, hashes
+
+
+def _restricted_findings(where: str, data: bytes) -> list[str]:
+    pt, hashes = _public_tree()
+    found = [why] if (why := pt.restricted(where)) else []
+    if data and (src := hashes.get(hashlib.sha256(data).hexdigest())):
+        found.append(f"the same bytes as {src}")
+    return found + pt.markers(where, gzip.decompress(data) if where.endswith(".gz") else data)
+
+
+def test_no_restricted_data():
     for f in sorted(p for p in (HERE / "synthetic").rglob("*") if p.is_file()):
         where = f.relative_to(HERE.parents[1]).as_posix()
-        assert pt.restricted(where) is None, where
-        assert pt.markers(where, gzip.decompress(f.read_bytes()) if f.suffix == ".gz" else f.read_bytes()) == [], where
+        assert _restricted_findings(where, f.read_bytes()) == [], where
+
+
+def test_no_restricted_data_catches_a_copy():
+    src = HERE / "pakistan" / "golden" / "primitives.json"
+    if not src.exists():
+        pytest.skip("no Pakistan goldens in this tree")
+    found = _restricted_findings("tests/parity/synthetic/golden/primitives.json", src.read_bytes())
+    assert found == ["the same bytes as tests/parity/pakistan/golden/primitives.json"]
 
 
 # ---- the sample, read two ways ----------------------------------------------------------------------------------------

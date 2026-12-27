@@ -30,7 +30,7 @@ The same files as `tests/parity/pakistan/golden/` (docs/BUILD_GUIDE.md section 2
 `specs/` (20 files and `index.json`, whose `seconds` column is the recording's timing), `bh.json`, `curve.json`. The
 tehsil files are empty: the sample has three levels. The data are the sample's, made up and released under CC0 1.0 (src/anora/sample); they
 hold no Pakistan or GADM data (`tools/release/public_tree.py check` finds no restricted file here, and the parity
-test runs its markers on every file).
+test runs its path, hash and marker rules on every file).
 
 ## Not yet
 
@@ -38,5 +38,7 @@ test runs its markers on every file).
   `pytest tests/parity/test_synthetic.py -m "stata or rlang"` (the generated Python and R, R 4.3.3, passed in the
   sandbox; Stata is not there).
 - A re-recording on the Mac with the pinned Playwright, compared with `tools/goldens/compare_goldens.py
-  tests/parity/synthetic/GOLDEN.sha256 OUT`.
+  tests/parity/synthetic/GOLDEN.sha256 OUT`. Its `primitives.json` would be byte for byte Pakistan's (it does not
+  depend on the data), a copy of a restricted file by `public_tree.py`'s hash rule, and `test_no_restricted_data`
+  turns red on it: keep the Mac's other files and leave `primitives.json` out (a parity change).
 - F3's CI step and CODEOWNERS entry, which the plan has cover this `GOLDEN.sha256` too.

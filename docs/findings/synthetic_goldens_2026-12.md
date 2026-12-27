@@ -12,7 +12,9 @@ reproduces all fourteen estimated ones whole, under the existing rules, with two
 limits: the sample has one variable at hexagons and no tehsils, so these goldens test no hexagon estimate and no
 fourth level; and a stranger can run the comparison only once the judging rules no longer import the Pakistan
 goldens, and can re-record only with the viewer's code, which today lives beside Pakistan's data. **Status: on the
-lane branch for Rauf's review as code owner (F3); Rauf rules on the route before 0.5 (decision 9, risk 16).**
+lane branch for Rauf's review as code owner (F3); Rauf rules on the route before 0.5 (decision 9, risk 16). The
+finding is delivered; the task's named check (step 1) is open, and cannot pass as written on any machine until Rauf
+rules on it (step 1, item 4 below).**
 
 ## What was built
 
@@ -150,6 +152,11 @@ specification has leverage above 0.38). The Pakistan goldens cover all of these,
   change). The lab's additions (LAB-NOISE) did not touch what they read.
 - **The recording machine shows in the bytes.** These were recorded on Linux with Chromium 1243; a re-recording on
   the Mac with the pinned Playwright gives other gzip bytes and may move the last bits (step 1).
+- **`primitives.json` would collide.** It does not depend on the data (mulberry32, fixed matrices, jStat). Pakistan's,
+  re-recorded here with the defaults, has the same SHA-256 as the synthetic one, so on the Mac that recorded
+  Pakistan's the two files would be byte for byte equal: `public_tree.py check` calls that a copy of a restricted file.
+  `test_no_restricted_data` applies the same hash rule and turns red on it. No synthetic test reads the file; if
+  the Mac's recording is kept, it is left out (a parity change).
 
 ## What is left for Rauf, on his machines
 
@@ -165,7 +172,9 @@ specification has leverage above 0.38). The Pakistan goldens cover all of these,
    whether the synthetic goldens are kept as recorded here or replaced by the Mac's (either way a parity change).
 4. Rule on the route (decision 9, risk 16): whether the synthetic goldens are the public repository's, whether a
    data-free copy of the viewer's code is published so they can be re-recorded, and whether the guard's manifests
-   hash the decompressed text.
+   hash the decompressed text. And rule on step 1's check, which is open: re-run it on the Mac with Playwright
+   1.61.1, or revise it (for example, compare the decompressed JSON text, leave out `index.json`'s `seconds` column
+   and the K1-spliced `frag.top` and `frag.lev` leaves). That ruling is a parity decision, not a lane edit.
 5. When F3 lands, its CI step and CODEOWNERS entry cover `tests/parity/synthetic/GOLDEN.sha256`. Until then
    `test_synthetic.py::test_goldens_unchanged` holds the manifest, and the test runs in CI's python job (fast set,
    about 35 s with the sample's build and the 14 Python runs).
