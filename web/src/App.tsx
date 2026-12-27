@@ -141,6 +141,7 @@ const SECTIONS: Omit<RailSection, "panel" | "mark">[] = [
   {
     id: "data", label: "Data", icon: Database, width: "420px", hint: "the datasets, adding one, boundary years",
     tabs: [
+      { id: "home", label: "Study home", hint: "the frame, each dataset's health, the log, stale tests, backups" },
       { id: "datasets", label: "Datasets", hint: "the project's datasets; browse their tables" },
       { id: "add", label: "Add data", hint: "a CSV or Stata file, or lines: roads, rivers, rail" },
       { id: "boundary", label: "Boundary years", hint: "old boundaries, a crosswalk, a table bridged" },
@@ -1507,7 +1508,7 @@ export default function App() {
         onShow={(k, c) => showLayer(k, c)} onClose={closeSection} announce={announce}
         start={dataStart} kindsShown={kinds?.key ?? null} onKinds={showKinds} onTab={onDataTab}
         onSelectUnit={(id, lv) => (lv === null ? goToCell(id) : goToUnit(id, lv))}
-        onFormula={(line, unit) => { setCodeLine({ line, unit }); openSection("code"); }} />
+        onFormula={(line, unit) => { setCodeLine({ line, unit }); openSection("code"); }} onLog={() => openView("log")} />
     ),
     cj: (
       <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce}

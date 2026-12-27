@@ -10,7 +10,7 @@
 // Sees: the start screen (the mark, the serif wordmark, no recent project); a folder that holds no project refused in
 // one sentence; the sample cancelled while it is written leaving no folder; the sample written with its progress and
 // opened at <launcher origin>/p/<id>/ with its map drawn (the bundled basemap's files found under the prefix), Data
-// open, a test run from the page and counted on the rail, the address (#level=...) kept through a reload, and Export's
+// open on its Study home, a test run from the page and counted on the rail, the address (#level=...) kept through a reload, and Export's
 // download link (an address the server sends) under the prefix and answering; back
 // on the start screen, the sample listed as a recent project with its outline, and its card opening the same address;
 // the start screen opened with a view in its address (one from before the launcher) saying so, and the sample opening
@@ -154,9 +154,9 @@ async function fillStudy(page, { h3, to }) {
     await page.screenshot({ path: path.join(shots, "start-sample-opened.png") });
     await page.locator('.rail-item[data-section="data"]').click();
     const firstKey = (await (await fetch(new URL("api/datasets", sampleUrl))).json())[0]?.key;
-    const listed = await page.locator('#section-panel[data-section="data"]:not([hidden]) article.dataset h4').first()
-      .textContent({ timeout: 20000 }).catch(() => null);
-    ok(!!firstKey && !!listed && listed.startsWith(firstKey), `Data opens and lists the project's datasets (${listed})`);
+    const listed = await page.locator('#section-panel[data-section="data"]:not([hidden]) .study-home .study-health > li').first()
+      .getAttribute("data-key", { timeout: 20000 }).catch(() => null);
+    ok(!!firstKey && listed === firstKey, `Data opens on the Study home, a health line per dataset (${listed})`);
     await page.keyboard.press("Escape");
     const before = Number(await page.locator('.rail-item[data-section="test"] .rail-mark-count, .rail-item[data-section="log"] .rail-mark-count').first().textContent({ timeout: 5000 }).catch(() => "0")) || 0;
     const ran = await runTest(page);

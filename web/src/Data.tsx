@@ -22,6 +22,7 @@ import { ParentMap } from "./ParentMap";
 import { Discarded, Removal, useUsage } from "./Remove";
 import { CodebookEditor } from "./Codebook";
 import { HealthLine, useHealth } from "./Health";
+import { StudyHome } from "./StudyHome";
 import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
@@ -321,6 +322,8 @@ export function DataValue(props: { dataset: Dataset; column: string; value: numb
 // --- the sheet -----------------------------------------------------------------------------------
 
 type Step =
+  /** The Study home (StudyHome.tsx): where Data opens once a dataset exists. */
+  | { kind: "home" }
   | { kind: "start" }
   /** file: kept to read another of its sheets. */
   | { kind: "preview"; preview: FilePreview; file: File }
@@ -336,19 +339,21 @@ type Step =
   /** Choose a file to add (the drop); retry: a CSV whose preview failed, to read in a reading chosen. */
   | { kind: "add"; retry?: File };
 
-/** The data sheet's tabs: the datasets (and Browse), adding a file, boundary years; also their address (`view=`). */
-export type DataTab = "datasets" | "add" | "boundary";
+/** The data sheet's tabs: the Study home, the datasets (and Browse), adding a file, boundary years; also their address
+ * (`view=`). */
+export type DataTab = "home" | "datasets" | "add" | "boundary";
 
 /** What the rail, the palette, an address or the map's drop zone asks of the data sheet: a tab, and a file to add
  * (dropped on the map); `n` makes each new. */
 export interface DataStart { step: DataTab; n: number; file?: File }
 
 const DATA_TABS: { tab: DataTab; text: string }[] = [
-  { tab: "datasets", text: "Datasets" }, { tab: "add", text: "Add data" }, { tab: "boundary", text: "Boundary years" },
+  { tab: "home", text: "Home" }, { tab: "datasets", text: "Datasets" }, { tab: "add", text: "Add data" }, { tab: "boundary", text: "Boundary years" },
 ];
 
-/** A tab's first step. */
-const stepOf = (t: DataTab | undefined): Step => (t === "boundary" ? { kind: "boundary", preview: null } : t === "add" ? { kind: "add" } : { kind: "start" });
+/** A tab's first step; Data opens on the Study home (Add data instead while the project has no dataset). */
+const stepOf = (t: DataTab | undefined): Step => (t === "boundary" ? { kind: "boundary", preview: null } : t === "add" ? { kind: "add" }
+  : t === "datasets" ? { kind: "start" } : { kind: "home" });
 
 /** Only a table's matches can be reviewed from its pinned file (lines have none; a bridged
  * table's are matched again from Boundary years). */
@@ -465,6 +470,8 @@ export function DataSheet(props: {
   onFormula?: (line: string, unit: string) => void;
   /** The tab shown, each time it changes (App writes it in the address). */
   onTab?: (tab: DataTab) => void;
+  /** Open the analysis log (App), from the Study home. */
+  onLog?: () => void;
 }) {
   const [step, setStep] = useState<Step>(stepOf(props.start?.step));
   useEffect(() => {
@@ -472,7 +479,12 @@ export function DataSheet(props: {
     if (props.start?.file) void upload(props.start.file);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.start?.n]);
-  const tab: DataTab = step.kind === "start" || step.kind === "browse" ? "datasets" : step.kind === "boundary" ? "boundary" : "add";
+  const tab: DataTab = step.kind === "home" ? "home" : step.kind === "start" || step.kind === "browse" ? "datasets" : step.kind === "boundary" ? "boundary" : "add";
+  // With no dataset there is no study to show a home of: Data keeps opening on Add data, the drop zone.
+  const empty = props.datasets?.length === 0;
+  useEffect(() => {
+    if (empty && step.kind === "home") setStep({ kind: "add" });
+  }, [empty, step.kind]);
   const onTab = props.onTab;
   useEffect(() => onTab?.(tab), [tab, onTab]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -562,7 +574,9 @@ export function DataSheet(props: {
 
   let title = "Data";
   let kicker = props.datasets ? plural(props.datasets.length, "dataset") : "Datasets";
-  if (step.kind === "add") {
+  if (step.kind === "home") {
+    title = "Study home";
+  } else if (step.kind === "add") {
     title = "Add data";
     kicker = "Add data: a file";
   } else if (step.kind === "preview") {
@@ -617,6 +631,10 @@ export function DataSheet(props: {
               raster, polygons and lines are placed on every unit of every level and on every hexagon.</p>
           </>
         )}
+
+        {step.kind === "home" && (props.datasets?.length
+          ? <StudyHome datasets={props.datasets} announce={props.announce} onLog={() => props.onLog?.()} />
+          : <Skeleton rows={3} />)}
 
         {step.kind === "start" && (
           <>
@@ -750,7 +768,6 @@ function DatasetList(props: {
   return (
     <section className="datasets" aria-labelledby="datasets-title">
       <h3 id="datasets-title">In this project <span className="count num">{count(props.datasets.length)}</span></h3>
-      <BackupLine />
       <button type="button" className="btn browse-all" onClick={() => props.onBrowse(null)}>Browse all variables</button>
       {props.datasets.map((d) => {
         const exact = (d.matches.exact_code ?? 0) + (d.matches.exact_name ?? 0);
@@ -791,20 +808,6 @@ function DatasetList(props: {
       {discarded}
     </section>
   );
-}
-
-/** The Study home's backup line (GET /api/backup; docs/VISION_1_0.md, Study home): back up this folder, git holds the
- * recipes, not the data, and when git last committed it. Nothing is shown while it is read or when it cannot be. */
-function BackupLine() {
-  const [text, setText] = useState<string | null>(null);
-  useEffect(() => {
-    let stop = false;
-    api.backup().then((b) => !stop && setText(b.text), () => undefined);
-    return () => {
-      stop = true;
-    };
-  }, []);
-  return text ? <p className="note backup-line">{text}</p> : null;
 }
 
 /** A column's first rows look like numbers (empty, NA and . are missing): a suggestion to tick it,

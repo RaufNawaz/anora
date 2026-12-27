@@ -286,8 +286,13 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `docs/TROUBLESHOOTING.md`, the page for each case (torn, edited, conflict markers, merge refusals, the bundle's);
   `tests/unit/test_log_repair.py`. The Study home's backup line: `backup` in `src/anora/analysis/anchor.py` (when git
   last committed the folder, or that it is not under version control, pointing at the troubleshooting page), served
-  as `GET /api/backup` in `server/paper_routes.py`, shown atop Data's dataset list (`BackupLine` in `web/src/Data.tsx`,
-  where the Study home will open; no Study home view yet); `test_paper_anchor.py`, `verify_data.cjs`.
+  as `GET /api/backup` in `server/paper_routes.py`, shown on the Study home (`BackupLine` in `web/src/StudyHome.tsx`);
+  `test_paper_anchor.py`, `verify_data.cjs`.
+- The Study home (docs/VISION_1_0.md; SPEC_NAVIGATION section 10): `web/src/StudyHome.tsx`, Data's Home tab (`home`
+  in `Data.tsx`'s `DATA_TABS` and App's `SECTIONS`), where Data opens once a dataset exists: the frame (GET
+  /api/project, /api/checks), each dataset's health line (`healthItems` in `Health.tsx`), the log's count and latest
+  tests with a link to it, the stale tests, `ChainBadge.tsx` and the backup line; no route of its own. Checked by
+  `web/scripts/verify_data.cjs` (`studyHome`).
 - The course in the rail (PLAN_1_0 0.4 COURSE-RAIL, decision 1): `src/anora/course.py` (`SEES`, the sentence the
   sheet starts with; `sheet`, `student`, `pack`: a student's project with `course_sheet.toml`; `hand_in`: the zip under
   `build/handin/`, verified first; `grade_folder` and `table`), `anora course pack` and `anora course handin`, the routes
