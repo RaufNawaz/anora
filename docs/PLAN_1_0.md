@@ -641,7 +641,10 @@ write to an open project; the map's drawn column is kept per project in `build/`
 (PARITY.md); A14's check compares the text; the desktop app opens `mailto:` links in the mail program as well as
 web links in the browser; its installers are built on v* tags as well as by hand; the AppImage ships beside the
 `.deb` although over the 300 MB budget (about 334 MB), named as the larger download wherever the installers are
-listed.
+listed. A14's check keeps the input tables (`tables/*.json.gz`) exact and is run on the Mac with Playwright
+1.61.1 (a re-recording here moved three `pf_per_1000km2` values by 2.7e-14 relative); the Conley comment in the generated
+code stays the viewer's, and a note beside the code (the Code tab, the package README) says where `cent_lat` and
+`cent_lon` are.
 
 ## 0.2 to 0.5, in outline (March – September 2027)
 
