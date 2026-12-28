@@ -147,7 +147,8 @@ def test_stop_and_resume_between_two_looks_of_the_wait_runs_once_without_an_erro
     monkeypatch.setattr(jb.Jobs, "_wait", spy)
     cp = cp_of(tmp_path)
     job = q.submit("read", fn, handle=True, checkpoint=cp, job_id="job1")
-    j = wait_for(q, job)
+    # not "stopped": the job is stopped, briefly, between the worker's Stop and Resume, and a look may land there
+    j = wait_for(q, job, states=("done", "failed", "cancelled"))
     assert j["result"] == "on" and calls == [1, "stopped", 1] and not errors and not cp.folder.exists()
 
 
