@@ -6,21 +6,24 @@
 // Test, Code, Paper, AI, Settings). On each:
 //   axe-core finds no serious or critical rule (an absolute bar here, not verify_a11y's baseline);
 //   every control shown (button, input, select, textarea, link, summary) can be seen: it has a boundary of its own (a
-//     border or an outline that is not none, 0 wide or transparent; a background, or a ::before or ::after mark, in a
-//     colour other than what is behind it), or the system draws it (a checkbox, radio or other native input, a select
-//     left in its native look), or it is underlined text (a link), or it is one of a bordered set (a group, toolbar,
-//     tab list or nav, such as the level switcher and the rail, whose own boundary shows), or its parent or grandparent
-//     draws a border round it or under it (MapLibre's attribution strip, a table's heading rule), or it is a row of a
-//     list (the only control in its item; the Code view's files); and its words or its icon (an SVG's stroke or fill, an
-//     image, a background image) are not drawn in a transparent colour or in the colour behind them;
+//     border or an outline that is not none, 0 wide or transparent; a background, or a ::before or ::after mark as wide
+//     or as tall as the control (a bar or a rule, not a dot), in a colour other than what is behind it), or the system
+//     draws it (a checkbox, radio or other native input, a select left in its native look), or it is underlined text (or
+//     a link in running text, drawn in LinkText), or it is a member of one of the sets MEMBERS names, whose box shows a
+//     boundary of its own (the rail, the level switcher, the segmented views, an open file's tab, MapLibre's zoom
+//     buttons and attribution strip, a table's heading rule), or a row of the Code view's file tree; no other box, set
+//     or list stands in for a control's own boundary, so a new borderless button anywhere goes red; and its words or its
+//     icon (an SVG's stroke or fill, an image, a background image) are not drawn in a transparent colour or in the
+//     colour behind them;
 //   the pressed or current item of each set (aria-pressed, aria-current, aria-selected: the selected rail item, the
 //     level switcher, the segmented views, the Code view's open file, which the check opens) differs from a sibling of
 //     its class in something forced colours keep (a border, an outline, a background or mark in another colour, an
 //     underline, the weight);
 //   the focus after each of the first Tab presses (up to TABS; from the page's start, or from a section's heading) has a
-//     ring: an outline that is not none, 0 wide or transparent, or a border wider or in another style than its
-//     unfocused self's;
+//     ring: an outline that is not none, 0 wide, transparent or in the colour behind it, or a border wider or in another
+//     style than its unfocused self's;
 //   no text is drawn in a transparent colour (color, or -webkit-text-fill-color).
+// First the check tries itself on a page of its own (selfTest): it must find the planted faults there, or it fails.
 // Read-only: it opens views and changes nothing. A screenshot of each view in the folder. Exits 1 on any failure.
 //
 //   NODE_PATH=tools/browser/node_modules node web/scripts/verify_forced_colors.cjs <server url> <screenshot folder>
@@ -113,11 +116,13 @@ function inspect() {
     !["none", "hidden"].includes(s[`border${k}Style`]) && !clear(s[`border${k}Color`]) && !same(s[`border${k}Color`], back));
   const ring = (s, back) => parseFloat(s.outlineWidth) > 0 && s.outlineStyle !== "none" && !clear(s.outlineColor) && !same(s.outlineColor, back);
   const fill = (b, back) => !clear(b) && !same(b, back);
+  /** A ::before or ::after that bounds it: as wide or as tall as the element (a bar, a rule, a backdrop; a dot is not). */
   const mark = (el, back) => ["::before", "::after"].some((p) => {
-    const s = css(el, p);
-    return s.content !== "none" && s.display !== "none" && (fill(s.backgroundColor, back) || shows(s, back));
+    const s = css(el, p), r = el.getBoundingClientRect();
+    return s.content !== "none" && s.display !== "none" && (fill(s.backgroundColor, back) || shows(s, back)) &&
+      (parseFloat(s.width) >= r.width - 2 || parseFloat(s.height) >= r.height - 2);
   });
-  /** A boundary of its own: a border, an outline, a background or a mark in a colour other than what is behind it. */
+  /** A boundary of its own: a border, an outline, a background or a bounding mark in a colour other than what is behind it. */
   const own = (el) => { const s = css(el), back = behind(el); return shows(s, back) || ring(s, back) || fill(s.backgroundColor, back) || mark(el, back); };
   const visible = (el) => {
     const r = el.getBoundingClientRect(), s = css(el);
@@ -133,14 +138,22 @@ function inspect() {
     if (el.tagName === "SELECT") return s.appearance !== "none";
     return el.tagName === "INPUT" && ["checkbox", "radio", "range", "color", "file"].includes(el.type) && s.appearance !== "none";
   };
-  const underlined = (el) => css(el).textDecorationLine.includes("underline") || (el.tagName === "A" && same(css(el).color, LINK));
+  /** Underlined, or a link in running text drawn in LinkText (a link styled as a button, .btn, needs its own boundary). */
+  const underlined = (el) => css(el).textDecorationLine.includes("underline") || (el.tagName === "A" && css(el).display === "inline" && same(css(el).color, LINK));
   const SET = "[role=group], [role=toolbar], [role=tablist], [role=radiogroup], [role=tree], [role=menubar], nav, fieldset, .maplibregl-ctrl-group";
-  /** One of a bordered set: the nearest group, toolbar, tab list or nav around it shows a boundary of its own. */
-  const inSet = (el) => { const g = el.parentElement?.closest(SET); return !!g && (own(g) || shows(css(g), behind(g))); };
-  /** In a box drawn round it or on a rule it sits on: its parent or grandparent shows a border of its own. */
-  const boxed = (el) => [el.parentElement, el.parentElement?.parentElement].some((g) => g && g !== document.body && shows(css(g), behind(g)));
-  /** A row of a list: the only control in its item, in a list of three rows or more. */
-  const row = (el) => { const li = el.parentElement?.closest("li"); return !!li && li.querySelectorAll(CONTROLS).length === 1 && (li.parentElement?.children.length ?? 0) >= 3; };
+  /** The only controls that may lean on a box round them, each named with the box that must show a boundary of its own. */
+  const MEMBERS = [
+    [".rail-item", ".rail"],                                          // the rail, ruled at its edge
+    [".level-btn", ".levels"],                                        // the level switcher
+    [".cj-view", ".cj-views"],                                        // the segmented views
+    [".code-tab > button", ".code-tab"],                              // an open file's tab and its close button
+    [".maplibregl-ctrl-group > button", ".maplibregl-ctrl-group"],    // MapLibre's zoom buttons
+    [".maplibregl-ctrl-attrib-button", ".maplibregl-ctrl-attrib"],   // MapLibre's attribution strip
+    [".browse-sort", "th"],                                           // a table's sort buttons, on its heading rule
+  ];
+  const member = (el) => MEMBERS.some(([m, box]) => { const g = el.matches(m) && el.parentElement?.closest(box); return !!g && own(g); });
+  /** A row of the Code view's file tree: the only control in its item, in a list of three rows or more. */
+  const row = (el) => { const li = el.matches(".code-tree .code-node") && el.parentElement?.closest("li"); return !!li && li.querySelectorAll(CONTROLS).length === 1 && (li.parentElement?.children.length ?? 0) >= 3; };
   /** Its words or its icon are drawn in a colour that shows. */
   const content = (el) => {
     const s = css(el), back = behind(el);
@@ -161,8 +174,8 @@ function inspect() {
     const s = css(el);
     if (el.tagName === "INPUT" && ["checkbox", "radio"].includes(el.type) && s.appearance === "none" && !own(el)) { unseen.push(`${describe(el)}: no boundary`); continue; }
     if (native(el)) continue;
-    const bounded = own(el) || underlined(el) || inSet(el) || boxed(el) || row(el);
-    if (!bounded) unseen.push(`${describe(el)}: no border, outline, background or underline that shows, in no bordered set or box, and no row of a list`);
+    const bounded = own(el) || underlined(el) || member(el) || row(el);
+    if (!bounded) unseen.push(`${describe(el)}: no border, outline, background or underline of its own that shows`);
     else if (!["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName) && !content(el)) unseen.push(`${describe(el)}: its words and icon are drawn in a colour that does not show`);
   }
   // The pressed or current item of each set, against a sibling that is not.
@@ -198,20 +211,63 @@ function focusRing() {
   const el = document.activeElement;
   if (!el || el === document.body) return { name: "nothing", ring: false, why: "nothing has the focus" };
   const css = getComputedStyle;
-  const clear = (c) => /rgba\([^)]*,\s*0\)$/.test(c) || c === "transparent";
+  // As inspect's: a colour's channels, and whether two colours are the same to the eye.
+  const rgba = (c) => {
+    const m = /rgba?\(([^)]+)\)/.exec(c || "");
+    if (!m) return c === "transparent" ? [0, 0, 0, 0] : [0, 0, 0, 1];
+    const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+  };
+  const clear = (c) => rgba(c)[3] === 0;
+  const same = (a, b) => { const x = rgba(a), y = rgba(b); return x.slice(0, 3).every((v, i) => Math.abs(v - y[i]) < 8); };
+  /** What the ring is drawn on: the nearest ancestor's background that is not transparent, else Canvas. */
+  let back = null;
+  for (let e = el.parentElement; e && !back; e = e.parentElement) { const b = css(e).backgroundColor; if (!clear(b)) back = b; }
+  if (!back) { const probe = document.createElement("span"); probe.style.color = "Canvas"; document.body.append(probe); back = css(probe).color; probe.remove(); }
   const s = css(el);
   const name = `${el.tagName.toLowerCase()}${typeof el.className === "string" && el.className ? "." + el.className.trim().split(/\s+/)[0] : ""} "${(el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 30)}"`;
-  if (parseFloat(s.outlineWidth) > 0 && s.outlineStyle !== "none" && !clear(s.outlineColor)) return { name, ring: true, why: `outline ${s.outlineWidth} ${s.outlineStyle}` };
+  const outline = parseFloat(s.outlineWidth) > 0 && s.outlineStyle !== "none" && !clear(s.outlineColor);
+  if (outline && !same(s.outlineColor, back)) return { name, ring: true, why: `outline ${s.outlineWidth} ${s.outlineStyle}` };
   // Widths and styles only: forced colours draw a border's colour change in the same system colour, and a colour can be
   // read mid-transition.
   const now = ["Top", "Right", "Bottom", "Left"].map((k) => `${s[`border${k}Width`]} ${s[`border${k}Style`]}`).join();
-  return { name, ring: false, why: `no outline (outline ${s.outlineWidth} ${s.outlineStyle}) and no border its unfocused self lacks (${now})`, border: now };
+  return { name, ring: false, why: `no outline that shows (outline ${s.outlineWidth} ${s.outlineStyle} ${s.outlineColor} on ${back}) and no border its unfocused self lacks (${now})`, border: now };
+}
+
+/** The check on a page of its own, in forced colours: borderless buttons in a bordered box, in a list's rows and with
+ *  a dot for a mark, a link styled as a button with no border, and a focus ring drawn in Canvas on Canvas must all be
+ *  found; a bordered button and a Highlight ring must not. */
+async function selfTest(browser) {
+  const context = await browser.newContext({ viewport: { width: 800, height: 600 }, colorScheme: "light" });
+  const page = await context.newPage();
+  await page.emulateMedia({ forcedColors: "active", colorScheme: "light" });
+  await page.setContent(`<style>
+    .box { border: 1px solid; padding: 8px; } .bare { border: 0; background: none; } a.btn { display: inline-flex; text-decoration: none; }
+    .dot::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: CanvasText; }
+    #lost:focus { outline: 2px solid Canvas; } #kept { border: 1px solid; } #kept:focus { outline: 2px solid Highlight; }
+  </style>
+  <div class="box"><button class="bare">In a box</button></div>
+  <ul class="box"><li><button class="bare">Row one</button></li><li><button class="bare">Row two</button></li><li><button class="bare">Row three</button></li></ul>
+  <button class="bare dot">A dot</button> <a class="btn" href="#x">A link button</a> <button id="lost">Lost ring</button> <button id="kept">Kept</button>`);
+  const r = await page.evaluate(inspect);
+  const missed = ["In a box", "Row one", "A dot", "A link button"].filter((n) => !r.unseen.some((u) => u.includes(`"${n}"`)));
+  if (missed.length) fail("self-test", `a control with no boundary of its own passed: ${missed.join(", ")}`);
+  if (r.unseen.some((u) => u.includes('"Kept"'))) fail("self-test", "a bordered button was called unseen");
+  await page.focus("#lost");
+  if ((await page.evaluate(focusRing)).ring) fail("self-test", "a focus ring in Canvas on Canvas passed as a ring");
+  await page.focus("#kept");
+  if (!(await page.evaluate(focusRing)).ring) fail("self-test", "a Highlight focus ring was not seen");
+  await context.close();
 }
 
 (async () => {
   const browser = await launch();
   let views = 0;
   try {
+    console.log("self-test");
+    const before = failures.length;
+    await selfTest(browser);
+    if (failures.length === before) ok("it finds the planted controls with no boundary and the Canvas ring, and passes the bordered button and the Highlight ring");
     for (const scheme of SCHEMES) {
       // bypassCSP: axe is injected as a script of the check's own, which the served page's policy rightly refuses.
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme, bypassCSP: true });
@@ -231,7 +287,7 @@ function focusRing() {
           else ok(`axe-core ${AXE_VERSION}: no serious or critical rule`);
           const r = await page.evaluate(inspect);
           if (r.unseen.length) fail(ctx, `${r.unseen.length} of ${r.controls} controls cannot be seen: ${r.unseen.slice(0, 6).join("; ")}`);
-          else ok(`every one of ${r.controls} controls has a boundary that shows (its own, the system's, an underline or its set's) and words or an icon that show`);
+          else ok(`every one of ${r.controls} controls has a boundary that shows (its own, the system's, an underline, or its named set's) and words or an icon that show`);
           if (r.unmarked.length) fail(ctx, r.unmarked.join("; "));
           else if (r.sets.length) ok(`the pressed or current item stands out from its set: ${r.sets.join(", ")}`);
           if (r.clearText.length) fail(ctx, `text drawn in a transparent colour: ${r.clearText.slice(0, 6).join("; ")}`);
