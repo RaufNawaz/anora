@@ -259,6 +259,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `web/dist`; `tools/check_wheel.sh` (run by `.github/workflows/wheel.yml`) builds the wheel, installs it with the
   constraints file, runs `anora demo` and `anora open` and fetches the page. Monaco's TypeScript service is aliased to
   `web/src/monacoNoTs.ts` in `web/vite.config.ts`, so its 6.96 MB worker is not built.
+  Before serving, check_wheel.sh reruns the sample's first test, exports and verifies its package as a zip, and must
+  fail a copy with one estimate changed by `tools/release/change_estimate.py` (A3, the 1.0 gate's first result).
 - A release: `.github/workflows/release.yml` (on a pushed `v*` tag, or by hand) builds the wheel, the
   constraints file from `uv.lock` and `SHA256SUMS`, checks them with `tools/check_wheel.sh` and, run on a tag,
   attaches them to a draft release; `docs/INSTALL.md` is the one page a person follows with those three files. Both

@@ -183,6 +183,36 @@ The plan's 1.47 s (Testland, 26 December, its baseline's sandbox) was measured b
 are not read as a trend. Rauf's Mac and Windows laptop: not measured (`uv run python tools/perf/ready.py <project>` on
 each).
 
+## The installed wheel to the sample's first result (PLAN_1_0 A3, the 1.0 gate; 28 December 2026)
+
+`tools/check_wheel.sh` no longer stops once `anora open` serves the page and `/manual/`. Before serving, the installed
+anora alone (`$WORK/bin/anora`, PYTHONPATH unset, in a working folder outside the checkout, which the script now
+requires; it also checks that `import anora` resolves inside the uv tool folder) reruns the sample's first logged test
+in Python (`anora run sample-1 --lang python`, exit 0 and its `pass` line), exports the package (`anora export
+package --zip`), verifies the zip (`anora verify package.zip --lang python`: exit 0, `Nothing failed.` and `run python
+#sample-1` passed), and verifies a copy in which `tools/release/change_estimate.py` multiplied sample-1's
+`clinics_per_10k` b by 1.01, sealed the log again from that line and wrote MANIFEST.sha256 again: that must exit
+non-zero with `files` and `chain` passing and `run python #sample-1` FAILing, so only the rerun can catch it. It prints
+each step's seconds and those from the start of `uv tool install` to the first pass line.
+
+Run here at d06a2ce plus this change, a sandbox number and not one of Rauf's machines (Linux, 4 CPUs, load average
+0.6 to 1.2 from other work, uv 0.11.32, the system's Python 3.12.3, so uv downloaded no Python; web/dist and
+manual/site built first and the wheel built by the script, as `wheel.yml` does; 6,717,148-byte wheel):
+
+| uv cache | install | demo | run | export | verify | changed copy (exit 1) | open to the page | install to first pass |
+|---|---|---|---|---|---|---|---|---|
+| empty (`UV_CACHE_DIR` new), first run | 4.1 s | 10.5 s | 3.1 s | 1.7 s | 9.1 s | 10.3 s | 2.1 s | 19.6 s |
+| empty, second run | 4.1 s | 11.1 s | 3.1 s | 1.6 s | 9.1 s | 10.8 s | 2.1 s | 20.1 s |
+| warm | 0.1 s | 10.7 s | 2.9 s | 1.6 s | 9.3 s | 10.2 s | 2.1 s | 15.7 s |
+
+With an empty cache uv fetched 58 packages from PyPI through the sandbox's proxy ("Prepared 58 packages in 3.15s", then 3.17s).
+The whole script, wheel build included, took 40 to 45 s. Against the 1.0 gate's 10 minutes from the download page this
+leaves out downloading uv and the two files, Python where the machine has no 3.12, and a person reading the page; it is
+the machine's share only. `anora demo` took 10.5 to 11.1 s here, over the 5 s budget for "Sample built offline" on the
+reference machines and within CI's 15 s; this run is not that budget's measure (the sandbox was loaded). Checked: with
+`FACTOR = 1.0` in change_estimate.py (the copy unchanged) the script exits 1 at the negative control; a WORK_DIR inside
+the checkout is refused, exit 1. Not run: on macOS or Windows, on a hosted runner, and on Rauf's machines.
+
 ## On GitHub: pull request #1's runs (read 28 December 2026)
 
 Read from the GitHub REST API (`gh api repos/RaufNawaz/anora/actions/runs?branch=claude/confident-carson-64fvcl`,

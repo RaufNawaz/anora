@@ -10,6 +10,7 @@
 # the page served); audit, weekly (Mondays 04:41 UTC; the daily jobs skip that run): npm audit against its record (F9;
 # ci.yml runs it on every push too) and pip-audit on the Python constraints the release ships, exported from uv.lock;
 # canary, on the same weekly run: tools/ci/canary.py asks for every pinned URL (PLAN_1_0 P5), its report kept.
+# The wheel's check also reruns the sample's first test and verifies its exported package (A3).
 # A schedule runs on the default branch, main; a run by hand runs only from main, and runs every job.
 name: nightly
 
