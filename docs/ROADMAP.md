@@ -199,6 +199,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
 - The methods reference, `docs/CHECKS.md` (README's estimator paragraph points there): each check's `reference` and
   `proved_by` (the tests that compare it with Stata, R, PySAL or statsmodels, or "none yet") in `registry.py`, and
   `ESTIMATORS` there for what every logged test reports; `tests/unit/test_registry.py` collects every proving test.
+- The comparisons with statsmodels, scipy, esda and spreg of what only the viewer's goldens, or nothing, backed (the
+  added-variable plot, the residual correlogram, Moran's I of the residuals, the joint Wald test, fragility, the rank
+  correlations, Benjamini-Hochberg): `tests/unit/test_reference_checks.py`; esda's and spreg's numbers in
+  `tests/unit/esda_moran_resid.json`, made outside the project's environment by the script in the test's docstring.
 - "Read with care"'s order (PLAN_1_0 decision 20): `care_order` in `src/anora/analysis/flags.py` (`CARE_ORDER`), applied
   at display in `analysis/jobs.py` `entry_view` (the page, the package's `results/log.json`) and `api.py` `flags`;
   `flags()` and the log are unchanged; `ReadWithCare` in `web/src/ResultExtras.tsx` shows three, "and N more" and

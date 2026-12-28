@@ -5,8 +5,8 @@ its name on the result card, the question it answers (QUESTIONS), when it applie
 first that fails is the reason the card gives), the line `anora check` shows, the Python API's docstring, its
 arguments (Param) with the route's own checks of them, the query arguments that name variables outside the test
 (blinding), the words the command palette finds it by, and the command its numbers are compared with (`reference`:
-Stata, R, PySAL or statsmodels, or "none yet") with the tests that compare them (`proved_by`). ESTIMATORS does the
-same for what every logged test reports. From them come:
+Stata, R, PySAL, statsmodels or scipy, or "none yet") with the tests that compare them (`proved_by`). ESTIMATORS does
+the same for what every logged test reports. From them come:
 
     the route              GET /api/analyses/{id}/<key>          anora.server.analysis_more (check_route)
     the registry's route   GET /api/analyses/checks              the card's "All checks" and the palette
@@ -338,8 +338,10 @@ CHECKS: tuple[Check, ...] = (
           "(GET /api/analyses/{id}/correlogram).",
           words="Moran's I of the residuals by distance band", params=(Param("perms", "int", 999),), pre=_perms,
           method="residual_correlogram", rank_p="permutations",
-          reference="none yet",
-          proved_by=()),
+          reference=("PySAL esda `Moran(e, w, transformation=\"B\")` on each band's binary weights; the residuals "
+                     "statsmodels `OLS(...).resid` (Poisson `GLM(...).resid_pearson`)"),
+          proved_by=_t("unit/test_reference_checks.py", "test_correlogram_matches_esda",
+                       "test_correlogram_reads_statsmodels_residuals")),
     Check("gwr", "gwr_of", "Geographically weighted regression", 1, ("ols",),
           "geographically weighted regression",
           "An OLS test as a geographically weighted regression (mgwr's; GET /api/analyses/{id}/gwr).",
@@ -540,8 +542,9 @@ CHECKS: tuple[Check, ...] = (
           "The added-variable plot's points of an OLS test's explanatory variable x; the slope is its coefficient "
           "(GET /api/analyses/{id}/avplot).",
           words="partial regression plot avplot", params=(X0,), post=_x_named,
-          reference="none yet",
-          proved_by=()),
+          reference=("statsmodels `OLS(y, W).resid` and `OLS(x, W).resid`, W every other regressor; the slope is "
+                     "`OLS(y, X).params`' coefficient of x"),
+          proved_by=_t("unit/test_reference_checks.py", "test_avplot_matches_statsmodels")),
     Check("quantile", "quantile_of", "Quantile regression", 4, ("ols",),
           "quantile regression (q=)",
           "An OLS test refitted as a quantile regression at q (Stata's qreg, R's rq; GET /api/analyses/{id}/quantile).",
@@ -656,6 +659,7 @@ _RUN = (_t("parity/test_codegen_run.py", "test_stata", "test_r", "test_python") 
              "test_generated_python_runs", "test_run_spec"))
 _VIEWER = "the Shrines viewer's JavaScript (its goldens); no Stata, R or PySAL command yet"
 _SYNTH = _t("parity/test_synthetic.py", "test_run_spec")
+_REF = "unit/test_reference_checks.py"
 
 ESTIMATORS: tuple[Estimator, ...] = (
     Estimator("ols-classical", "OLS, classical standard errors",
@@ -677,16 +681,30 @@ ESTIMATORS: tuple[Estimator, ...] = (
               "user-written command (acreg, fixest's `conley()`) may use another kernel or factor",
               _t("parity/test_conley.py", "test_conley_sek") + _SYNTH),
     Estimator("moran", "Moran's I of the residuals",
-              "the Shrines viewer's JavaScript (its goldens); R spdep's `lm.morantest`, which the generated R code "
-              "names as the same test for OLS, is not run by a test", _t("parity/test_moran.py", "test_moran_of") + _SYNTH),
-    Estimator("wald", "Joint Wald test of the named terms", _VIEWER, _t("parity/test_run.py", "test_run_spec") + _SYNTH),
-    Estimator("fragility", "Fragility (the most influential unit, and each province, refitted away)", _VIEWER,
-              _t("parity/test_robust.py", "test_fragility") + _SYNTH),
+              "spreg's Moran test of OLS residuals (`diagnostics_sp.MoranRes`, the test R spdep's `lm.morantest` runs, "
+              "which the generated R code names) and esda `Moran` (for the permutation form, its I only) on libpysal "
+              "`KNN` weights; the Shrines viewer's JavaScript (its goldens)",
+              _t(_REF, "test_residual_moran_matches_spreg") + _t("parity/test_moran.py", "test_moran_of") + _SYNTH),
+    Estimator("wald", "Joint Wald test of the named terms",
+              "statsmodels `OLS(...).fit(use_t=True).f_test(R)` (OLS: F = W / q on n - k df, G - 1 clustered) and "
+              "Poisson `GLM(...).wald_test(R, cov_p=V, use_f=False)` (W on chi-square(q)); the Shrines viewer's "
+              "JavaScript (its goldens)",
+              _t(_REF, "test_wald_ols_matches_statsmodels_f_test", "test_wald_poisson_matches_statsmodels_wald_test")
+              + _t("parity/test_run.py", "test_run_spec") + _SYNTH),
+    Estimator("fragility", "Fragility (the most influential unit, and each province, refitted away)",
+              "statsmodels `OLSInfluence` (Poisson `GLM(...).get_influence()`) for the leverage and Cook's distance, "
+              "and `OLS` or Poisson `GLM` on the units kept for each refit; the Shrines viewer's JavaScript (its "
+              "goldens)", _t(_REF, "test_fragility_matches_statsmodels") + _t("parity/test_robust.py", "test_fragility")
+              + _SYNTH),
     Estimator("placebo", "Spatial-noise placebo", _VIEWER, _t("parity/test_robust.py", "test_placebo") + _SYNTH),
-    Estimator("corr", "Rank correlations with a permutation p", _VIEWER,
-              _t("parity/test_corr.py", "test_spearman", "test_corr_perm") + _SYNTH),
-    Estimator("bh", "Benjamini-Hochberg across the log", _VIEWER,
-              _t("parity/test_run.py", "test_bh") + _t("parity/test_synthetic.py", "test_bh")),
+    Estimator("corr", "Rank correlations with a permutation p",
+              "scipy `spearmanr` and `pearsonr` for rho and r; their permutation p, the Shrines viewer's JavaScript "
+              "(its goldens) only", _t(_REF, "test_spearman_matches_scipy")
+              + _t("parity/test_corr.py", "test_spearman", "test_corr_perm") + _SYNTH),
+    Estimator("bh", "Benjamini-Hochberg across the log",
+              "statsmodels `multipletests(p, method=\"fdr_bh\")`; the Shrines viewer's JavaScript (its goldens)",
+              _t(_REF, "test_bh_matches_statsmodels") + _t("parity/test_run.py", "test_bh")
+              + _t("parity/test_synthetic.py", "test_bh")),
 )
 
 _BY_KEY = {c.key: c for c in CHECKS}
@@ -741,7 +759,7 @@ def reference_md() -> str:
            f"except those whose p is a rank among permutations or sign patterns ({ranks}), which show it with a note "
            "saying so; each is refused while the plan blinds a variable it reads. The full description of each is "
            "its row in docs/API.md."), "",
-           ("Reference is the command (Stata, R, PySAL or statsmodels) whose numbers a test in this repository "
+           ("Reference is the command (Stata, R, PySAL, statsmodels or scipy) whose numbers a test in this repository "
            "compares with the check's, and Proved by names those tests (each file, then its tests); \"none yet\" "
            "where no test compares the check with another implementation. The estimators every logged test reports "
            "are listed the same way at the end."), ""]
