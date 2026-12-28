@@ -7,6 +7,7 @@ relative link resolves to a file in the repository, and every version and runner
 repository (nothing invented)."""
 from __future__ import annotations
 
+import importlib.util
 import re
 import tomllib
 from pathlib import Path
@@ -195,3 +196,18 @@ def test_the_readme_contributing_and_both_troubleshooting_pages_lead_to_it_and_r
     roadmap = read("docs/ROADMAP.md")
     where = roadmap.split("## Where things live", 1)[1].split("\n## ", 1)[0]
     assert "`docs/SUPPORT.md`" in where and "`.github/ISSUE_TEMPLATE/`" in where and "test_support_docs.py" in where
+
+
+def test_the_public_tree_carries_the_support_files_and_everything_support_md_links():
+    """tools/release/public_tree.py leaves out what it names restricted, and keeps the rest: the support statement, the
+    issue forms and every file SUPPORT.md links must be kept, and none may hold one of its content markers, so that the
+    clean tree a public repository starts from has its tracker's forms and a support page whose links resolve."""
+    spec = importlib.util.spec_from_file_location("public_tree", REPO / "tools" / "release" / "public_tree.py")
+    tree = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tree)
+    linked = {(SUPPORT.parent / link.partition("#")[0]).resolve() for link in LINK.findall(_text())
+              if link.partition("#")[0]}
+    for p in {SUPPORT, *TEMPLATES.iterdir(), *linked}:
+        rel = p.relative_to(REPO).as_posix()
+        assert tree.restricted(rel) is None, rel
+        assert tree.markers(rel, p.read_bytes()) == [], rel
