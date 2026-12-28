@@ -244,7 +244,7 @@ def _download(s, url: str, timeout: float, retries: int, max_bytes: int):
                         return None, n
                     h.update(block)
             return h.hexdigest(), n
-        except (requests.ConnectionError, requests.Timeout) as exc:
+        except requests.RequestException as exc:      # ChunkedEncodingError too: a body cut short of its length
             if attempt == retries:
                 raise Unreachable(f"the download broke off {retries + 1} times ({_why(exc)})") from exc
     raise AssertionError("unreachable")
@@ -292,6 +292,8 @@ def check(e: Entry, *, timeout: float = TIMEOUT_S, max_bytes: int = MAX_BYTES, r
         return done("ok", "SHA-256 and size match" if e.size is not None else "SHA-256 matches")
     except Unreachable as exc:
         return done("unreachable", str(exc))
+    except (requests.RequestException, ValueError) as exc:     # e.g. a Location that does not parse: one URL, not the run
+        return done("unreachable", _why(exc))
 
 
 # ---- the command ---------------------------------------------------------------------------------------------------

@@ -34,7 +34,8 @@ canary = _tool()
 
 class Stub(BaseHTTPRequestHandler):
     """Paths: /ok.bin, /other.bin (another file), /gone, /moved (301), /temp (302 to /ok.bin), /nohead.bin (HEAD 405),
-    /slow (answers after 1 s), /slow-get (its GET does), /big.bin (100 bytes), /redirect-loop. Every request is recorded."""
+    /slow (answers after 1 s), /slow-get (its GET does), /big.bin (100 bytes), /redirect-loop, /cut.bin (says 1000
+    bytes, sends 10 and closes), /bad-location (302 to an address that does not parse). Every request is recorded."""
 
     seen: ClassVar[list] = []
 
@@ -80,6 +81,16 @@ class Stub(BaseHTTPRequestHandler):
             return self._send(200, BODY)
         if p == "/big.bin":
             return self._send(200, b"x" * 100)
+        if p == "/cut.bin":
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            if self.command == "GET":
+                self.wfile.write(b"x" * 10)
+            self.close_connection = True
+            return None
+        if p == "/bad-location":
+            return self._send(302, headers={"Location": "http://[::1"})
         return self._send(500)
 
     do_GET = _answer
@@ -286,3 +297,22 @@ def test_a_download_that_times_out_is_asked_three_times_at_most(stub):
     r = check(entry(f"{stub}/slow-get", SHA), timeout=0.2)
     assert r.status == "unreachable" and "timed out" in r.why
     assert [m for m, _, _ in Stub.seen].count("GET") == 1 + canary.MAX_RETRIES
+
+
+def test_a_download_cut_short_is_retried_then_unreachable_and_the_run_goes_on(stub, tmp_path, monkeypatch):
+    """A body that ends before its Content-Length (requests' ChunkedEncodingError) is asked again within the retries,
+    then reported, and the URLs after it are still checked and the report written."""
+    r = check(entry(f"{stub}/cut.bin", "0" * 64))
+    assert r.status == "unreachable" and "broke off" in r.why and "ChunkedEncodingError" in r.why, r
+    assert [m for m, _, _ in Stub.seen].count("GET") == 1 + canary.MAX_RETRIES
+
+    monkeypatch.setattr(canary, "collect", lambda: [entry(f"{stub}/cut.bin", "0" * 64), entry(f"{stub}/ok.bin", SHA)])
+    out = tmp_path / "canary.json"
+    assert canary.main(["--json", str(out), "--timeout", "2"]) == 1
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    assert [x["status"] for x in rep["results"]] == ["unreachable", "ok"]
+
+
+def test_a_location_that_does_not_parse_is_unreachable(stub):
+    r = check(entry(f"{stub}/bad-location", SHA))
+    assert r.status == "unreachable" and "ValueError" in r.why, r
