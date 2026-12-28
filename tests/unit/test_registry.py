@@ -121,9 +121,18 @@ def test_each_check_and_logged_estimator_names_its_reference_and_the_test_that_p
         for node in d.proved_by:
             assert re.fullmatch(r"tests/[\w/]+\.py::test_\w+", node), (name, node)
             assert (ROOT / node.split("::")[0]).is_file(), (name, node)
-    md = registry.reference_md()
-    assert all(d.reference in md for d in declarations())
-    assert all(f"`{n.split('::')[1]}`" in md for d in declarations() for n in d.proved_by)
+    rows = {}                       # each table row's cells, split on unescaped pipes as GFM (GitHub) splits them
+    for table in re.findall(r"(?m)((?:^\|.*\n)+)", registry.reference_md()):
+        head, _, *body = [[c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)[1:-1]]
+                          for line in table.splitlines()]
+        for cells in body:
+            assert len(cells) == len(head), cells
+            rows[cells[0]] = dict(zip(head, cells))
+    for d in declarations():
+        row = rows[d.name]
+        assert row["Reference"] == d.reference, d.name
+        assert all(f"`{n.split('::')[1]}`" in row["Proved by"] for n in d.proved_by), d.name
+        assert (row["Proved by"] == "none yet") == (d.proved_by == ()), d.name
 
 
 def test_each_proving_test_is_collected_by_pytest():

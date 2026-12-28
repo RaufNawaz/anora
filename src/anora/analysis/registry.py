@@ -724,6 +724,11 @@ def _proved(nodes: tuple[str, ...]) -> str:
     return "; ".join(f"`{p}`: {', '.join(ts)}" for p, ts in by.items()) or "none yet"
 
 
+def _row(*cells: str) -> str:
+    """A table row, each `|` in a cell escaped: GFM ends a cell at a bare pipe even inside a code span."""
+    return "| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |"
+
+
 def reference_md() -> str:
     """docs/CHECKS.md: the methods reference, one row per check and per logged estimator, generated from the
     declarations."""
@@ -747,8 +752,8 @@ def reference_md() -> str:
             when = " and ".join(applies[a] for a in c.applies) or "any test"
             q_ = _sig(c, route=True)
             route = f"`GET /api/analyses/{{id}}/{c.key}{'?' + q_ if q_ else ''}`"
-            out.append(f"| {c.name} | {when} | {c.help} | {route} | `{c.cli}` | `.{c.method}({_sig(c, route=False)})` "
-                       f"| {c.reference} | {_proved(c.proved_by)} |")
+            out.append(_row(c.name, when, c.help, route, f"`{c.cli}`", f"`.{c.method}({_sig(c, route=False)})`",
+                            c.reference, _proved(c.proved_by)))
         out.append("")
     out += ["## The logged estimators", "",
             ("What every logged test reports (anora.stats.run.run_spec), fixed effects as dummies (Stata's `i.g`, "
@@ -756,7 +761,7 @@ def reference_md() -> str:
              "in the private repository only, and tests/parity/synthetic/); the generated code's runs compare Stata, R "
              "and Python with them, and skip, saying so, where the program is not installed."), "",
             "| Estimator | Reference | Proved by |", "|---|---|---|"]
-    out += [f"| {e.name} | {e.reference} | {_proved(e.proved_by)} |" for e in ESTIMATORS]
+    out += [_row(e.name, e.reference, _proved(e.proved_by)) for e in ESTIMATORS]
     out.append("")
     return "\n".join(out)
 

@@ -16,7 +16,7 @@ tested with Stata, R and Python code that reproduces each estimate to 1e-6; a ta
 analysis log; paper outputs; map figures (quantile, equal-interval or natural-breaks classes); pre-registration; referee rounds; a co-author review
 sheet; replication packages that a referee can check with one command; an Explore view (distributions,
 scatters with a binned scatter adjusted for controls, local Moran's I clusters and Getis-Ord Gi* or Gi hot spots
-on the map, the outcome blinded); and the checks of a logged test, each with the Stata, R, PySAL or statsmodels command it is compared with and the test that proves it, as are the estimators every logged test reports: [docs/CHECKS.md](docs/CHECKS.md) (the Explore view's descriptive tools are in [docs/API.md](docs/API.md)).
+on the map, the outcome blinded); and the checks of a logged test and the estimators every logged test reports, each with the command its numbers are compared with and the tests that compare them, or "none yet": [docs/CHECKS.md](docs/CHECKS.md) (the Explore view's descriptive tools are in [docs/API.md](docs/API.md)).
 
 To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teaching a course: [docs/TEACHING.md](docs/TEACHING.md). The Python scripting API:
 [docs/API.md](docs/API.md). The plan and its decisions: [PLAN.md](PLAN.md). The vision for a usable 1.0 (26 December 2026), its alpha plan and a design concept board:
