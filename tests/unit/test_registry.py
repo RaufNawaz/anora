@@ -104,6 +104,48 @@ def test_the_methods_reference_is_generated_from_the_registry():
     assert all(c.name in head for c in registry.CHECKS if c.rank_p)       # a rank's p is shown, not withheld
 
 
+def declarations():
+    return [*registry.CHECKS, *registry.ESTIMATORS]
+
+
+def test_each_check_and_logged_estimator_names_its_reference_and_the_test_that_proves_it():
+    """Every check and every logged estimator declares the command it is compared with (Stata, R, PySAL, statsmodels
+    or the Shrines viewer's goldens) and the tests that compare them, or "none yet" and no test."""
+    assert len({e.kind for e in registry.ESTIMATORS}) == len(registry.ESTIMATORS) > 0
+    for d in declarations():
+        name = getattr(d, "key", None) or d.kind
+        assert isinstance(d.reference, str) and d.reference.strip(), name
+        assert isinstance(d.proved_by, tuple), name
+        assert (d.reference == "none yet") == (d.proved_by == ()), name
+        assert len(set(d.proved_by)) == len(d.proved_by), name
+        for node in d.proved_by:
+            assert re.fullmatch(r"tests/[\w/]+\.py::test_\w+", node), (name, node)
+            assert (ROOT / node.split("::")[0]).is_file(), (name, node)
+    md = registry.reference_md()
+    assert all(d.reference in md for d in declarations())
+    assert all(f"`{n.split('::')[1]}`" in md for d in declarations() for n in d.proved_by)
+
+
+def test_each_proving_test_is_collected_by_pytest():
+    """Each proved_by names a test pytest collects (in a public tree, the parity modules that read the Pakistan
+    goldens are not collected: tests/conftest.py)."""
+    import conftest  # tests/ is on sys.path (tests/conftest.py puts it there)
+    skip = {f"tests/{m}" for m in conftest.collect_ignore}
+    nodes = sorted({n for d in declarations() for n in d.proved_by if n.split("::")[0] not in skip})
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")])}
+    r = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *nodes],
+                       cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    got = {line.split("[")[0] for line in r.stdout.splitlines() if "::" in line}
+    assert set(nodes) <= got, sorted(set(nodes) - got)
+
+
+def test_the_readme_points_to_the_methods_reference():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "[docs/CHECKS.md](docs/CHECKS.md)" in readme
+    assert "LM tests for a spatial lag or error after OLS" not in readme     # the paragraph is docs/CHECKS.md now
+
+
 def test_the_reference_is_written_as_utf8_with_lf_whatever_the_locale(tmp_path):
     """--write writes the file itself (Windows' redirected stdout is cp1252, PowerShell 5.1's `>` UTF-16)."""
     out = tmp_path / "CHECKS.md"
