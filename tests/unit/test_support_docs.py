@@ -181,3 +181,17 @@ def test_the_forms_name_no_outside_address():
     for p in TEMPLATES.iterdir():
         repo = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["urls"]["Repository"]
         assert not re.search(r"https?://", p.read_text(encoding="utf-8").replace(repo, "")), p.name
+
+
+def test_the_readme_contributing_and_both_troubleshooting_pages_lead_to_it_and_roadmap_says_where_it_lives():
+    def read(p: str) -> str:
+        return (REPO / p).read_text(encoding="utf-8")
+    assert "](docs/SUPPORT.md)" in read("README.md")
+    assert "](docs/SUPPORT.md)" in read("CONTRIBUTING.md")
+    assert "](SUPPORT.md)" in read("docs/TROUBLESHOOTING.md")
+    # The manual is served from the app with no repository beside it, so it names the file rather than linking it.
+    manual = read("manual/docs/troubleshooting.md")
+    assert "`docs/SUPPORT.md`" in manual.split("## Reporting a problem", 1)[1]
+    roadmap = read("docs/ROADMAP.md")
+    where = roadmap.split("## Where things live", 1)[1].split("\n## ", 1)[0]
+    assert "`docs/SUPPORT.md`" in where and "`.github/ISSUE_TEMPLATE/`" in where and "test_support_docs.py" in where

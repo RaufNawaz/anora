@@ -121,7 +121,7 @@ When something goes wrong and you want help, make a problem report and attach it
 
 or, in the app, Settings > About > "Save a problem report", which shows the whole text in a box first; Save downloads
 it as `anora-problem-report.txt`, Copy puts it on the clipboard. Anora sends it nowhere: you read it and attach it
-yourself.
+yourself. Where to send it and which reports come first: [SUPPORT.md](SUPPORT.md) (a draft).
 
 It says which Anora, Python and system you run, the extras and key packages installed, the page's renderer and
 settings (theme, basemap, hexagons; never the AI key or your CSS), the project's `format_version` and counts

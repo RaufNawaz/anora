@@ -130,5 +130,8 @@ name from the project is in it: the home folder is written as `~`, the project f
 dataset, variable, unit, file and label name as a numbered placeholder (`<dataset 1>`). A folder outside your home and
 the project is written as it is, so read the paths before you send it.
 
+Where to send it, what to add and which reports come first is in the support statement, `docs/SUPPORT.md` in Anora's
+repository (a draft until its terms are set).
+
 If something went wrong in a terminal, copy the whole window's text, from the command you typed to the end, and send
 it with the version (`uv tool list` shows it).

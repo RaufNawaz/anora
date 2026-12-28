@@ -21,6 +21,7 @@ on the map, the outcome blinded); and the checks of a logged test and the estima
 To set up on a machine, macOS or Windows: [docs/SETUP.md](docs/SETUP.md). Teaching a course: [docs/TEACHING.md](docs/TEACHING.md). The Python scripting API:
 [docs/API.md](docs/API.md). The plan and its decisions: [PLAN.md](PLAN.md). The vision for a usable 1.0 (26 December 2026), its alpha plan and a design concept board:
 [docs/VISION_1_0.md](docs/VISION_1_0.md), [docs/PLAN_1_0.md](docs/PLAN_1_0.md), [design/concept-1.0/](design/concept-1.0/).
+What is supported and how to report a problem (a draft until its terms are set): [docs/SUPPORT.md](docs/SUPPORT.md).
 
 ## Commands
 

@@ -6,6 +6,8 @@ repository opens. Until then the copyright in Anora's own code stays whole with 
 stays open: a permissive licence, a copyleft one, or a paid edition beside an open one. There is no LICENSE file and no
 licence line in `pyproject.toml` or `CITATION.cff`, on purpose (`tests/unit/test_licences.py` holds that).
 
+To report a problem or suggest something rather than change the code: [docs/SUPPORT.md](docs/SUPPORT.md) (a draft).
+
 ## Outside contributions need a signed agreement first
 
 **Call (decision 9): outside contributions are not accepted without a signed contributor agreement that lets Rauf

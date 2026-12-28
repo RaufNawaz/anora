@@ -432,6 +432,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   the `PUBLIC_TREE` file public_tree.py build writes (elsewhere a missing `tests/parity/pakistan/` is an error) and
   gives test_synthetic test_run's rules from test_run.py itself; ci.yml's
   `public-tree` job runs the fast tests in the public tree; `tests/unit/test_public_tree_suite.py`.
+- The support statement and the tracker's issue forms (PLAN_1_0 P6, drafts; the terms are Rauf's, the tracker opens
+  with decision 9): `docs/SUPPORT.md` (its `support-status` line says DRAFT or FINAL) and `.github/ISSUE_TEMPLATE/`
+  (`bug_report.yml`, `wrong_number.yml`, `feature_request.yml`, `config.yml`); `tests/unit/test_support_docs.py`.
 
 ## Open decisions for Rauf (3 December 2026, when the build loop stopped)
 
