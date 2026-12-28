@@ -111,10 +111,13 @@ licences for replication; bundling boundary files whose licence forbids redistri
   each pair's contrast written there; flat edges), `web/src/fonts.css` (Source Serif 4 and Geist Mono, latin, from
   the pinned `@fontsource-variable` packages), `web/src/Mark.tsx` (the seven-cell mark; `web/index.html`'s favicon is
   its 16 px form), `.seal` and `.seal-soft` in `app.css` on what is recorded; `web/scripts/sheet.check.ts`
-  (`npm run check:sheet`, CI's web job) holds them to it. PLAN_1_0's 0.4 Sheet row stays open: none of its checks
-  passes yet (no test renders every export kind and looks for `--accent`; axe finds no serious or critical rule in
-  `web/scripts/fixtures/axe_baseline.json` since the palette button's name holds its visible "Ctrl K"; the
-  VoiceOver, NVDA and High Contrast passes and WebKit not run). Also left: the serif in exported figures (`figure.ts` sets Helvetica, the PDF's
+  (`npm run check:sheet`, CI's web job) holds them to it. PLAN_1_0's 0.4 Sheet row stays open, though its automated
+  checks pass (`web/scripts/verify_exports.cjs` makes every export kind, light and dark: the map's figure as PNG, SVG
+  and PDF, every Paper output in each format, the log and the replication package, and finds no `--accent`, `var(--`
+  or colour of the person's CSS in any; axe finds no serious or critical rule in
+  `web/scripts/fixtures/axe_baseline.json` since the palette button's name holds its visible "Ctrl K", nor in the
+  forced colours of `web/scripts/verify_forced_colors.cjs`, Chromium's High Contrast): the VoiceOver and NVDA passes,
+  High Contrast on Windows itself and WebKit not run. Also left: the serif in exported figures (`figure.ts` sets Helvetica, the PDF's
   standard font, so a PDF needs no embedded face) and in the methods paragraph (previewed as its Markdown or TeX
   source); the 32 px headline number (no view shows one yet); the log's hash sealed once anchored; `.tag-accent`'s
   status tags still in the blue.
