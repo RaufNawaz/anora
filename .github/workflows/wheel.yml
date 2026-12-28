@@ -1,5 +1,6 @@
 # Door A (docs/PLAN_1_0.md A1): the wheel carries the map and the manual; installed with the constraints file,
 # `anora demo` and `anora open` serve them. The wheel's size is printed in the job's last line.
+# A3: the installed anora reruns the sample's first test, exports and verifies its package, and fails a changed copy.
 name: wheel
 on:
   pull_request:

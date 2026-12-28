@@ -3,6 +3,7 @@
 # wheel installs and serves the sample (tools/check_wheel.sh); keep the three files as the run's artifact, and on a v*
 # tag (pushed, or Run workflow from the tag) attach them to a DRAFT release in this repository, never a published one
 # (Rauf's ruling of 26 December 2026; it is published by hand). A tag other than "v" + __version__ fails at once.
+# check_wheel.sh also reruns the sample's first test and verifies its exported package (A3; a changed copy must fail).
 name: release
 on:
   push:
