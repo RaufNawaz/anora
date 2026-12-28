@@ -3,9 +3,9 @@
 # bundle under DIR (default desktop/src-tauri/target), THIRD_PARTY_NOTICES.txt and sbom.cdx.json must sit at the top
 # of the app's resource folder, beside sidecar/, where tauri.conf.json puts them and the sidecar looks for them
 # (ANORA_NOTICES, desktop/sidecar/anora_sidecar.py). Each installer is looked into, not its build folder: the .deb
-# (dpkg-deb), the AppImage (extracted), the NSIS .exe (7-Zip's listing), the macOS .app and the .dmg (mounted).
-# Exits 1 when one lacks either file, or when no installer is found. .github/workflows/desktop.yml runs it before the
-# upload. Usage: desktop/scripts/check_notices.sh [DIR]
+# (dpkg-deb), the AppImage (extracted; not Tauri's own linuxdeploy AppImages in appimage/tools/), the NSIS .exe
+# (7-Zip's listing), the macOS .app and the .dmg (mounted). Exits 1 when one lacks either file, or when no installer
+# is found. .github/workflows/desktop.yml runs it before the upload. Usage: desktop/scripts/check_notices.sh [DIR]
 set -euo pipefail
 dir=$(cd "${1:-$(dirname "$0")/../src-tauri/target}" && pwd)       # absolute: the AppImage is run from elsewhere
 bad=0 seen=0
@@ -45,7 +45,8 @@ while IFS= read -r -d '' f; do
   esac
   holds "$list" "$(basename "$f")" || bad=1
 done < <(find "$dir" -path '*/release/bundle/*' \( \( -type f \( -name '*.deb' -o -name '*.AppImage' \
-  -o -name '*-setup.exe' -o -name '*.dmg' \) -not -name 'rw.*' \) -o \( -type d -name '*.app' -prune \) \) -print0)
+  -o -name '*-setup.exe' -o -name '*.dmg' \) -not -name 'rw.*' -not -path '*/appimage/tools/*' \) \
+  -o \( -type d -name '*.app' -prune \) \) -print0)
 
 [ "$seen" -gt 0 ] || { echo "no installer found under $dir" >&2; exit 1; }
 exit "$bad"

@@ -52,6 +52,8 @@ def test_the_sidecar_build_writes_the_desktop_notices_after_its_packages_are_ins
         notices[0] += 1
     assert '--site "$site"' in call                                   # the staged sidecar's site-packages
     assert '--out "$root/build/licences/desktop"' in call             # where tauri.conf.json takes them from
+    # -I ignores PYTHONUTF8: without -X utf8 Windows decodes cargo metadata's UTF-8 (a crate author's Á) as cp1252
+    assert '"$py" -I -X utf8 ' in call, call
     assert not lines[_at(lines, r"tools/release/licences\.py\"? notices desktop")[0]].startswith(" "), \
         "the call is inside a branch, so some builds would skip it"
     # each installer's build stages the sidecar (and so writes the notices) before Tauri bundles it
@@ -135,6 +137,8 @@ def test_desktop_yml_fails_a_bundle_without_both_files_before_it_is_uploaded():
     assert len(checks) == 1 and built < checks[0] < upload, (built, checks, upload)
     assert ": " not in re.search(r"name: (.+)", steps[checks[0]]).group(1)       # actionlint's rule for a step name
     assert "if:" not in steps[checks[0]]                                         # on every system
+    collect = next(s for s in steps if "Collect them" in s)
+    assert "-not -path '*/appimage/tools/*'" in collect              # Tauri's linuxdeploy tools are not uploaded
 
 
 def _bundle(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -196,8 +200,13 @@ def test_check_notices_looks_into_each_installer(tmp_path):
         nsis.mkdir(parents=True)
         shutil.move(root / "Anora_0.1.0_x64-setup.exe", nsis)
         made.append("Anora_0.1.0_x64-setup.exe")
+    # Tauri leaves its own linuxdeploy AppImages in appimage/tools/: neither is an Anora installer, nor uploaded
+    tools = target / "release" / "bundle" / "appimage" / "tools"
+    tools.mkdir(parents=True)
+    (tools / "linuxdeploy-plugin-appimage.AppImage").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
     r = _check(target)
     assert r.returncode == 0, r.stderr
+    assert "linuxdeploy" not in r.stdout + r.stderr
     for name in made:
         assert f"{name}: THIRD_PARTY_NOTICES.txt and sbom.cdx.json beside sidecar/" in r.stdout, (name, r.stdout)
     (app / "sbom.cdx.json").unlink()

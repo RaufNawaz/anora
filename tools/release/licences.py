@@ -477,7 +477,7 @@ def cargo_metadata(root: Path) -> dict | None:
         return None
     try:
         r = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", "--manifest-path",
-                            str(manifest)], capture_output=True, text=True, check=True, timeout=600)
+                            str(manifest)], capture_output=True, encoding="utf-8", check=True, timeout=600)
     except (OSError, subprocess.SubprocessError):
         return None
     return json.loads(r.stdout)

@@ -462,3 +462,20 @@ def test_no_licence_is_chosen_and_outside_contributions_wait_for_an_agreement():
     assert not [line for line in (REPO / "CITATION.cff").read_text().splitlines() if line.startswith("license")]
     text = (REPO / "CONTRIBUTING.md").read_text()
     assert "signed contributor agreement" in text and "relicense" in text
+
+
+def test_cargo_metadata_decodes_cargo_output_as_utf8(monkeypatch, tmp_path):
+    """text=True alone decodes with the locale's code page (cp1252 on a Windows runner), where a crate author's "Á"
+    (C3 81) does not decode and the UnicodeDecodeError escapes cargo_metadata."""
+    import subprocess
+    manifest = tmp_path / "desktop" / "src-tauri" / "Cargo.toml"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("", encoding="utf-8")
+    out = json.dumps({"authors": ["Emilio Cobos \u00c1lvarez"]}, ensure_ascii=False).encode("utf-8")
+
+    def run(cmd, **kw):
+        enc = kw.get("encoding") or ("cp1252" if kw.get("text") else None)
+        return subprocess.CompletedProcess(cmd, 0, out.decode(enc) if enc else out, "")
+
+    monkeypatch.setattr(L.subprocess, "run", run)
+    assert L.cargo_metadata(tmp_path) == {"authors": ["Emilio Cobos \u00c1lvarez"]}

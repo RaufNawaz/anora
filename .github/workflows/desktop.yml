@@ -96,7 +96,7 @@ jobs:
           mkdir -p out
           find desktop/src-tauri/target -path '*/release/bundle/*' -type f \
             \( -name '*.deb' -o -name '*.AppImage' -o -name '*-setup.exe' -o -name '*.dmg' \) -not -name 'rw.*' \
-            -exec cp {} out/ \;
+            -not -path '*/appimage/tools/*' -exec cp {} out/ \;
           ls out/* >/dev/null
           cd out
           for f in *; do mv "$f" "${f// /_}"; done
