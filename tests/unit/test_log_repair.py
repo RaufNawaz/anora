@@ -83,7 +83,8 @@ def test_the_command(tmp_path, capsys):
     assert cli.main(["log", "repair", "--project", str(root)]) == 0
     assert "intact" in capsys.readouterr().out
     lines = (root / lg.LOG).read_text(encoding="utf-8").split("\n")
-    lines[2] = lines[2][:-3] + '0"}'
+    last = lines[2][-3]                                             # the hash's last digit, set to one it is not
+    lines[2] = lines[2][:-3] + ("1" if last == "0" else "0") + '"}'  # (a fixed "0" left 1 hash in 16 unchanged)
     (root / lg.LOG).write_text("\n".join(lines), encoding="utf-8")
     assert cli.main(["log", "repair", "--project", str(root)]) == cli.EXIT_ERROR
     assert "anora log repair moves only a torn last line" in capsys.readouterr().err
