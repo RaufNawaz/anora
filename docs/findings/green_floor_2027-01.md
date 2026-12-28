@@ -117,6 +117,54 @@ bytes (303,166 unpacked), the SBOM 8,395 (125,160) and `_build.py` 187. Without 
 sample's log beginning with an "opened-by" event carrying that commit and lock whole, and the map and the manual
 served from the installed wheel. Not yet measured on a hosted runner: wheel.yml has not run on GitHub.
 
+## The CI project becomes `anora demo`'s sample (F5's sample fixture, 27 December 2026)
+
+`ci.yml`'s and `nightly.yml`'s browser jobs now run `uv run --locked anora demo /tmp/ci/sample` and every check with
+`VERIFY_FIXTURE=web/scripts/fixtures/sample.json`. The fixture's files (`web/scripts/fixtures/sample/`) are
+Testland's, row for row and value for value, under the sample's names (`fixtures/make_sample.py`;
+`tests/unit/test_sample_fixture.py` holds them to it and to the sample). The sample is not bare: it holds three
+datasets of its own (one, `district_survey`, with two keys to decide), a sealed plan, six tests (`sample-5`
+hidden) and a paper. Five scripts assumed a project with none of these and were made neutral, each with the same
+number of `ok(` lines as before (counted with `grep -c "ok("` at c1d18d7 and after):
+
+| Script | What the sample showed | Change |
+|---|---|---|
+| `verify_conjecture.cjs` (28) | "hidden, still counted" was there before Hide (`sample-5`) | waits for the server's hidden count to rise by one and fall back; Show is pressed on the hidden test's own row |
+| `verify_extras.cjs` (24) | the uncounted "Exploratory: logged after the plan was sealed" line among Read with care's flags | the server's flags are compared without that line (`verify_care.cjs` checks it) |
+| `verify_maps.cjs` (32) | the page opens at provinces, whose columns compare two then offers; the composite takes in the sample's welfare; the figure's compare two took other columns | opens at the fixture's level; unticks every composite part but test_a and test_b; picks both for the figure |
+| `verify_paper.cjs` (22) | the sample's tests are ticked for its own paper | unticks every test but its two |
+| `verify_remove.cjs` (17) | the rail's dot stays after the discard for `district_survey` | GET /api/datasets after the discard must no longer count the discarded dataset toward the keys to decide, and must count exactly the project's own that did before (`district_survey` on the sample, none on Testland); then the dot must stay while one is left, else clear (review, 28 December: the dot alone no longer tested the discard on the sample) |
+
+Four scripts truly need a project with no plan, and keep Testland (`tools/ci/make_ci_project.py`, given to
+`browser_checks.sh` as `NO_PLAN_BASE`, with `fixtures/testland.json`): `verify_plan.cjs`, `verify_explore.cjs` and
+`verify_care.cjs` draft and seal a plan, and `verify_workbench.cjs` writes one for its blinding step; on the sample
+each stops at "this project already has a plan" (or PUT /api/plan's 409), and a sealed plan cannot be undone or
+removed from a copy without breaking its log. Run here (Chromium 1243, SwiftShader): every script "all passed" on
+the sample, those four on Testland, and the five changed scripts on Testland as well. One full run here (17 min 16 s) was red
+on `verify_plate.cjs` alone: GET /api/jobs/... answered 500 when `prereg.state` read a line of
+`analyses/log.jsonl` part-written (`JSONDecodeError` in `log._raw`), a race between the job's read and a write
+that does not depend on the project; run again on its own, it passed twice. It is an issue for the log's reader, not
+a reason to keep Testland. A second full run (16 min 17 s, with other work loading the machine) was red on
+`verify_data.cjs` alone: ArrowUp in the match review read the focus at once and found the row below; run again on its
+own it passed twice, and the step now waits up to 5 s for the focus to move (same `ok(` count, 49), passing after.
+`browser_checks.sh` exits 2 when `NO_PLAN_BASE` names a folder it cannot enter (before, a mistyped path became an
+empty value and the four ran on the sample's plan, red as if the product were), and with no `NO_PLAN_BASE` and a BASE
+that has a plan it skips the four, naming them on stderr and in the summary (`tests/unit/test_ci_project.py`).
+
+## The scheduled gates (PLAN_1_0 "Daily on main" and "Weekly", 27 December 2026)
+
+`nightly.yml` gains a second schedule, `41 4 * * 1` (Mondays), and two jobs. `wheel`, daily with the others: A1's
+`tools/check_wheel.sh` (the wheel with the map and the manual inside, installed as a uv tool into a fresh folder with
+the constraints file, `anora demo`, `anora open`, the page and `/manual/` served); here it passed (a 6,615,992-byte
+wheel, 173 files of the map and 38 of the manual). `audit`, on the Monday schedule only (the daily jobs skip it; a run
+by hand runs all): `npm audit --omit=dev` against `docs/findings/npm_audit_2027-01.md` (here: critical 0, high 9,
+moderate 4, each as recorded, "within the record") and `uvx pip-audit -r constraints.txt --no-deps --disable-pip` on
+the constraints the release ships (`uv export --locked --format requirements-txt --no-hashes --extra geo --extra
+server --no-emit-project`, release.yml's step; every line is pinned, so pip-audit asks PyPI's advisory data about
+each pin without installing anything): here, 62 pinned packages, "No known vulnerabilities found". The daily runs of every
+check three times on each engine are the browser job's (WebKit: docs/findings/webkit_2027-01.md). Neither schedule
+has run on GitHub.
+
 ## Not measured
 
 The hosted runner's time per job and the monthly minutes: no run on GitHub yet. The daily run on `main` (`cron:

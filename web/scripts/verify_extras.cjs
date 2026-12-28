@@ -248,7 +248,8 @@ async function runOne(browser, size, theme, n) {
         // in the plate's part D, above the result in full (PLAN_1_0 0.3)
         under: !!(table && care && care.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING) && !!care.closest(".plate .plate-d"),
         title: care?.querySelector("h4")?.textContent,
-        flags: [...(care?.querySelectorAll(".cj-flag") ?? [])].map((li) => ({
+        // the server's flags; the uncounted Exploratory line (a project with a sealed plan, as the sample) is not one
+        flags: [...(care?.querySelectorAll(".cj-flag:not(.cj-flag-exploratory)") ?? [])].map((li) => ({
           severity: li.classList.contains("cj-flag-warning") ? "warning" : "note",
           icon: !!li.querySelector("svg.cj-flag-icon"), text: li.textContent,
         })),

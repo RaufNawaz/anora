@@ -1,5 +1,5 @@
 // Browser check of mapping a parent value in the match review (decision 18, ParentMap.tsx), against a
-// running Anora server serving a THROWAWAY COPY of the fixture's project (VERIFY_FIXTURE, fixture.cjs; Testland in
+// running Anora server serving a THROWAWAY COPY of the fixture's project (VERIFY_FIXTURE, fixture.cjs; the sample in
 // CI: tools/ci/browser_checks.sh). It adds the fixture's parents dataset itself (Testland's parent_survey.csv:
 // provinces spelt "Moor", "Marsh", "Fell", "North"; "Fallowfeld" misspelt; "Nowhere Hills" in no province), nothing
 // decided, and writes matches/ and a layer into the copy.
@@ -14,7 +14,7 @@
 // mappings recorded with the person's name (GET .../parents); confirms the fuzzy key with its own Enter, leaves the
 // orphan out with x, imports (no check FAILs, the parent mapping counted in the exact line), undoes nothing. No
 // console error but the blocked basemap. Exits 1 on any failure.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");   // VERIFY_ENGINE: chromium (default) or webkit
 const token = require("./token.cjs");
 const fs = require("fs");
 const path = require("path");
@@ -41,8 +41,7 @@ const ok = (m) => console.log(`  ok   ${m}`);
 const text = async (loc) => (await loc.innerText()).replace(/\s+/g, " ").trim();
 
 (async () => {
-  const browser = token.browser(await chromium.launch());
-  await token.session(url);
+  const browser = await launch();   // the server's session for this check's pages (token.browser, token.session)
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error" && !/openfreemap|Failed to load resource|ERR_|basemap|style/i.test(m.text())) errors.push(m.text()); });

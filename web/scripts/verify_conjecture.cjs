@@ -340,18 +340,22 @@ async function runOne(browser, size, theme, n) {
     else if (!m.startsWith(`${all.m} distinct`)) fail(ctx, `log says "${m}", the server ${all.m} hypotheses`);
     else ok(`log: ${shown.length} tests, BH over ${all.m} distinct hypotheses, as the server's`);
     if (size.name === "desktop" && theme === "dark") {
-      // Hiding a test takes it off the list only: the family keeps it, and the list says so.
+      // Hiding a test takes it off the list only: the family keeps it, and the list says so. The project may hold
+      // hidden tests already (the sample hides one), so the list's count of hidden tests is what must move.
       const first = all.entries.find((e) => !e.cleared);
+      const hidden0 = all.hidden;
+      const hiddenIs = (n) => page.waitForFunction((n) => Number((document.querySelector("[data-host=cj] .cj-log-sum")?.textContent ?? "")
+        .match(/(\d+) hidden, still counted/)?.[1] ?? 0) === n, n, { timeout: 15000 });
       await act(page.locator("[data-host=cj] .cj-log-actions .link", { hasText: /^Hide/ }).first());
-      await page.waitForFunction(() => /hidden, still counted/.test(document.querySelector("[data-host=cj] .cj-log-sum")?.textContent ?? ""), null, { timeout: 15000 })
+      await hiddenIs(hidden0 + 1)
         .then(() => ok("a hidden test is said to be still counted"), () => fail(ctx, "no 'hidden, still counted' after Hide"));
       const after = await api("GET", "/api/analyses");
       if (after.m !== all.m || !after.entries.find((e) => String(e.id) === String(first.id))?.cleared) fail(ctx, `after hiding: m ${after.m} (was ${all.m})`);
       else ok(`test #${first.id} hidden; still ${after.m} hypotheses in the family`);
       await shot(page, ctx, "log-hidden");
       await act(page.locator("[data-host=cj] .cj-show-hidden input"));
-      await act(page.locator("[data-host=cj] .cj-log-actions .link", { hasText: /^Show/ }).first());
-      await page.waitForFunction(() => !/hidden, still counted/.test(document.querySelector("[data-host=cj] .cj-log-sum")?.textContent ?? ""), null, { timeout: 15000 })
+      await act(page.locator("[data-host=cj] .cj-log-actions").getByRole("button", { name: `Show test #${first.id}`, exact: true }));
+      await hiddenIs(hidden0)
         .then(() => ok("shown again"), () => fail(ctx, "Show did not bring the test back"));
     }
     const logWord = causal(await page.locator("[data-host=cj] .cj-log").innerText());

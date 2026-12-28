@@ -4,9 +4,9 @@
 #
 #   tools/ci/browser_checks.sh BASE OUT [SCRIPT ...]
 #
-# BASE is the project tools/ci/make_ci_project.py built (Testland; never written to: each check gets `cp -r` of it,
-# as the write-type scripts' headers require); OUT holds the copies, the server logs and the screenshots, one folder
-# per script. Without SCRIPT, every one in CHECKS. Each script's own summary line is printed at the end; the exit is 1
+# BASE is the CI project, `anora demo`'s sample (never written to: each check gets `cp -r` of it, as the write-type
+# scripts' headers require); OUT holds the copies, the server logs and the screenshots, one folder per script.
+# Without SCRIPT, every one in CHECKS. Each script's own summary line is printed at the end; the exit is 1
 # naming every script that failed (or whose server did not start), else 0.
 #
 # How each copy is prepared, from the scripts' headers:
@@ -40,7 +40,16 @@
 #   `anora start` ($ANORA) on AUX_PORT itself, on the same folder, to open the copy there too; its last step imports
 #   the fixture's datasets itself and copies the copy beside it (project-two), a second project for the launcher.
 #
-# Environment: VERIFY_FIXTURE (default web/scripts/fixtures/testland.json), ANORA and PYTHON (default .venv/bin/anora
+# NO_PLAN_BASE, when set, is a project with no plan (Testland, which tools/ci/make_ci_project.py builds): the four
+# checks in NO_PLAN write a plan of their own, which the sample's sealed plan refuses for good, so they get a
+# copy of it, with NO_PLAN_FIXTURE (default web/scripts/fixtures/testland.json; docs/findings/green_floor_2027-01.md).
+# A NO_PLAN_BASE that cannot be entered exits 2; with none and a BASE that has a plan, the four are skipped, named.
+#
+# VERIFY_ENGINES (default VERIFY_ENGINE, else chromium) names the engines to run every script on, one after another
+# ("chromium webkit": every script on Chromium, then every one on WebKit; web/scripts/launch.cjs reads VERIFY_ENGINE);
+# an engine but Chromium writes its folders as <script>.<engine> and names itself in the summary.
+#
+# Environment: VERIFY_FIXTURE (default web/scripts/fixtures/sample.json), ANORA and PYTHON (default .venv/bin/anora
 # and .venv/bin/python, which `uv sync --locked` makes), PORT and AUX_PORT (default 8850, above the ports `anora open`
 # moves on to when its own is taken, and 8790), and the checks' own (NODE_PATH, VERIFY_SOFTWARE_GL, VERIFY_ENGINE).
 # Run from the repository's root.
@@ -52,6 +61,7 @@ verify_paper.cjs verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cj
 verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs verify_software_gl.cjs verify_report.cjs
 verify_course.cjs verify_course_lecturer.cjs verify_settings_file.cjs verify_check_viewed.cjs verify_exports.cjs
 verify_resume.cjs"
+NO_PLAN="verify_explore.cjs verify_plan.cjs verify_care.cjs verify_workbench.cjs"
 
 if [ $# -lt 2 ]; then
   sed -n '4,6p' "$0" >&2
@@ -61,7 +71,16 @@ BASE=$(cd "$1" && pwd) || exit 2
 mkdir -p "$2" && OUT=$(cd "$2" && pwd) || exit 2
 shift 2
 SCRIPTS=${*:-$CHECKS}
-export VERIFY_FIXTURE=${VERIFY_FIXTURE:-web/scripts/fixtures/testland.json}
+FIXTURE=${VERIFY_FIXTURE:-web/scripts/fixtures/sample.json}
+NO_PLAN_BASE=${NO_PLAN_BASE:-}
+if [ -n "$NO_PLAN_BASE" ]; then NO_PLAN_BASE=$(cd "$NO_PLAN_BASE" && pwd) || exit 2; fi
+skip=""
+if [ -z "$NO_PLAN_BASE" ] && [ -f "$BASE/analyses/plan.toml" ]; then
+  for s in $SCRIPTS; do [[ " $NO_PLAN " == *" $s "* ]] && skip="$skip $s"; done
+  [ -z "$skip" ] || echo "skipped, as BASE has a plan and NO_PLAN_BASE is not set:$skip" >&2
+fi
+RUNS=""
+for engine in ${VERIFY_ENGINES:-${VERIFY_ENGINE:-chromium}}; do for s in $SCRIPTS; do RUNS="$RUNS $engine:$s"; done; done
 ANORA=${ANORA:-.venv/bin/anora}
 PYTHON=${PYTHON:-.venv/bin/python}
 PORT=${PORT:-8850}
@@ -111,14 +130,25 @@ start() {
 
 failed=""
 summary=""
-for s in $SCRIPTS; do
+for run in $RUNS; do
+  engine=${run%%:*} s=${run#*:}
+  export VERIFY_ENGINE=$engine
   name=${s%.cjs}
+  label=$s
+  [ "$engine" = chromium ] || { name="$name.$engine"; label="$s ($engine)"; }
+  if [[ " $skip " == *" $s "* ]]; then summary="$summary$label: skipped (no NO_PLAN_BASE)"$'\n'; continue; fi
   dir="$OUT/$name"
   rm -rf "$dir"
   mkdir -p "$dir"
   copy="$dir/project"
-  cp -r "$BASE" "$copy"
-  echo "::group::$s"
+  base=$BASE
+  export VERIFY_FIXTURE=$FIXTURE
+  if [ -n "$NO_PLAN_BASE" ] && [[ " $NO_PLAN " == *" $s "* ]]; then
+    base=$NO_PLAN_BASE
+    export VERIFY_FIXTURE=${NO_PLAN_FIXTURE:-web/scripts/fixtures/testland.json}
+  fi
+  cp -r "$base" "$copy"
+  echo "::group::$label"
   # Every server a throwaway settings folder: the page writes there (the basemap's grant, the network ledger).
   mkdir -p "$dir/settings"
   env=(ANORA_SETTINGS_DIR="$dir/settings")
@@ -214,8 +244,8 @@ for s in $SCRIPTS; do
   unset VERIFY_FAKE_AI VERIFY_FAKE_R VERIFY_ANORA VERIFY_AUX_PORT VERIFY_SESSION PYTHON_KEYRING_BACKEND VERIFY_RESTART
   [ "$s" = verify_conjecture.cjs ] && unset VERIFY_INITIALS
   echo "::endgroup::"
-  [ $ok = 1 ] || failed="$failed $s"
-  summary="$summary$s: $line"$'\n'
+  [ $ok = 1 ] || failed="$failed $label"
+  summary="$summary$label: $line"$'\n'
 done
 
 printf '\n%s' "$summary"

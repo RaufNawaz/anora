@@ -1,8 +1,9 @@
 # The green floor's CI (docs/PLAN_1_0.md, F2; the commands under "Quality gates"). Linux only.
 # Four jobs: python (the lock, lint, the fast tests with the non-hexagon Pakistan goldens, the goldens
 # guard), web (typecheck, map classes, build), audit (npm audit against its record, F9) and browser
-# (every browser check that runs on the CI project, Testland, under SwiftShader: tools/ci/browser_checks.sh). The
-# full suite, the hexagon goldens, Stata and R run on Rauf's machines (F6, G1).
+# (every browser check on the CI project, the sample, on Chromium under SwiftShader; WebKit runs in nightly.yml until
+# its run is green: tools/ci/browser_checks.sh). The full suite, the hexagon goldens, Stata and R run on Rauf's
+# machines (F6, G1).
 # A fifth, public-tree, runs the fast tests in the tree a public repository would hold: no tests/parity/pakistan/.
 name: ci
 
@@ -77,7 +78,7 @@ jobs:
 
   audit:
     # npm audit has no ignore list: the findings judged unreachable are recorded, and this is red only when
-    # the audit says more than the record (F9). The plan's weekly run needs a schedule; until then, every run.
+    # the audit says more than the record (F9). Every run, and weekly with pip-audit in nightly.yml's audit job.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -93,10 +94,11 @@ jobs:
   browser:
     needs: web
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       PORT: "8850"
       PROJECT: /tmp/ci/sample
+      NO_PLAN_BASE: /tmp/ci/testland
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -116,16 +118,20 @@ jobs:
         run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
       - name: The manual (verify_report.cjs opens it from Settings, About)
         run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
-      - name: Playwright and Chromium
+      - name: Playwright and Chromium (WebKit runs nightly until its run is green, Rauf 28 Dec 2026)
         run: |
           npm ci --prefix tools/browser
           npx --prefix tools/browser playwright install --with-deps chromium
-      - name: The CI project (until A4's anora demo)
-        run: uv run --locked python tools/ci/make_ci_project.py "$PROJECT"
-      - name: The browser checks under SwiftShader, each on a fresh copy with its own server
+      - name: The CI project, anora demo's sample; Testland for the four checks that write a plan of their own
+        run: |
+          uv run --locked anora demo "$PROJECT"
+          uv run --locked python tools/ci/make_ci_project.py "$NO_PLAN_BASE"
+      - name: The browser checks on Chromium (SwiftShader), each on a fresh copy with its own server
         env:
           NODE_PATH: tools/browser/node_modules
           VERIFY_SOFTWARE_GL: "1"
+          VERIFY_FIXTURE: web/scripts/fixtures/sample.json
+          VERIFY_ENGINES: chromium
         run: tools/ci/browser_checks.sh "$PROJECT" shots
       - name: Keep the screenshots and the logs
         if: failure()

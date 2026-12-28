@@ -1,7 +1,8 @@
 // The project a browser check runs on (docs/PLAN_1_0.md, F5): VERIFY_FIXTURE names a JSON file that says what the
 // write-type check scripts need to know about it. Without VERIFY_FIXTURE it is fixtures/pak-ocha.json, a throwaway
 // copy of the laptop's Pakistan project, which holds exactly what the scripts hard-coded before; fixtures/testland.json
-// is the offline project fixtures/make_testland.py builds. Files are relative to the JSON. Its fields:
+// is the offline project fixtures/make_testland.py builds, fixtures/sample.json `anora demo`'s sample (CI's project,
+// its files in fixtures/sample/ from fixtures/make_sample.py). Files are relative to the JSON. Its fields:
 //   level, unit, unit_label, fe, fe_label, key_column: the level the checks work at, its unit-of-analysis key and the
 //     start of its name in the Test form's menu, the coarser level's key and name for fixed effects, and the key
 //     column of the CSVs;

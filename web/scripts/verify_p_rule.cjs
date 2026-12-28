@@ -1,5 +1,5 @@
 // Browser check of the p rule for on-demand checks (decision 2; PRule.tsx, more.withhold_p), against a
-// running Anora server serving a THROWAWAY COPY of the fixture's project (VERIFY_FIXTURE, fixture.cjs; Testland in
+// running Anora server serving a THROWAWAY COPY of the fixture's project (VERIFY_FIXTURE, fixture.cjs; the sample in
 // CI: tools/ci/browser_checks.sh). It imports the fixture's few dataset itself (Testland: few_values.csv, 5
 // districts) and logs an OLS of its y on its x there: 5 units less 2 coefficients, 3 residual degrees of freedom,
 // fewer than 10. That test is the latest.
@@ -17,7 +17,7 @@
 // clustered answer, F(2, 2) = 2965.39 with p withheld, few false); the sentence must say "p withheld", never
 // "their covariance is singular", and Show anyway must put the p back. No console error but the blocked
 // basemap. Exits 1 on any failure.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");   // VERIFY_ENGINE: chromium (default) or webkit
 const token = require("./token.cjs");
 const fs = require("fs");
 const path = require("path");
@@ -36,8 +36,7 @@ const ok = (m) => console.log(`  ok   ${m}`);
 const fp = (x) => (x === null ? "—" : x < 0.0001 ? "< 0.0001" : x.toFixed(4));
 
 (async () => {
-  const browser = token.browser(await chromium.launch());
-  await token.session(url);
+  const browser = await launch();   // the server's session for this check's pages (token.browser, token.session)
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error" && !/openfreemap|Failed to load resource|ERR_|basemap|style/i.test(m.text())) errors.push(m.text()); });
