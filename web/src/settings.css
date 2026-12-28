@@ -150,3 +150,4 @@
 .settings-sheet .note[role="status"] { overflow-wrap: anywhere; }
 /* Settings, About: the version, Check for updates and the automatic check (PLAN_1_0 P6, Updates.tsx). */
 .updates-about { margin-top: 16px; }
+.notices-about { margin-top: 16px; }

@@ -123,7 +123,11 @@ The desktop notices list every crate and every python-build-standalone target, a
   environment with the geo and server extras) before the build, `hatch_build.py` puts the two files in as
   `anora/THIRD_PARTY_NOTICES.txt` and `anora/sbom.cdx.json`, and `tools/check_wheel.sh` refuses a wheel without them
   or with another version's. Not `--strict`: the wheel's 24 missing texts above would stop every build until they
-  are supplied. The installers (`notices desktop` in `desktop.yml`) and the 24 texts are still to do (the 0.5
+  are supplied. Since 28 December 2026 the desktop build makes a pair for each installer too:
+  `desktop/scripts/build_sidecar.sh` runs `notices desktop` on the staged sidecar, `tauri.conf.json` bundles both and
+  `desktop.yml` checks each installer for them (desktop/README.md says where they land; no installer has been built
+  with them yet); not `--strict` and without `--pbs-licences` (the sidecar uses the stripped archive, which has no
+  licence folder), so python-build-standalone's texts are listed as not found. The 24 texts are still to do (the 0.5
   licence task in docs/PLAN_1_0.md).
 - The 33 libraries above: confirm and record. The allowlist carries each with its reason until then.
 - Data licences (GADM, OCHA, the Pakistan fixtures) are not dependencies: `tools/release/public_tree.py` keeps the

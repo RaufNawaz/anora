@@ -15,6 +15,7 @@ import { plural } from "./format";
 import { api, type User } from "./api";
 import { InitialsField } from "./Initials";
 import { NetworkGroup } from "./Network";
+import { NoticesAbout } from "./Notices";
 import { AboutGroup } from "./Report";
 import { UpdatesAbout } from "./Updates";
 import "./settings.css";
@@ -276,7 +277,7 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
         <p className="note">Export makes one file of every setting and your CSS, to import on another computer.</p>
       </section>
 
-      <AboutGroup theme={props.theme} announce={props.announce}><UpdatesAbout announce={props.announce} /><RemoveSettings announce={props.announce} /></AboutGroup>
+      <AboutGroup theme={props.theme} announce={props.announce}><UpdatesAbout announce={props.announce} /><NoticesAbout announce={props.announce} /><RemoveSettings announce={props.announce} /></AboutGroup>
     </Sheet>
   );
 }

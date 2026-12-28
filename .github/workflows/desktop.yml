@@ -87,6 +87,10 @@ jobs:
         run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
       - name: The installers
         run: desktop/scripts/build.sh ${{ matrix.system }}
+      # build_sidecar.sh writes the third-party notices and the SBOM (tools/release/licences.py notices desktop);
+      # each installer must carry both beside its sidecar/ (decision 9)
+      - name: Each installer carries THIRD_PARTY_NOTICES.txt and sbom.cdx.json
+        run: desktop/scripts/check_notices.sh
       - name: Collect them, with their SHA-256
         run: |
           mkdir -p out

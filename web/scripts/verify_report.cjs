@@ -10,7 +10,10 @@
 // agent carries replaced by placeholders; no dataset key, column, file or label, no unit name
 // or id and no variable of the project in it (each read from the server's own /api/datasets, /api/variables and
 // /api/levels/<n>/units), and placeholders where they were; Save downloads exactly the text shown, Copy puts it on
-// the clipboard; nothing of the AI settings; no page error. Then the manual (PLAN_1_0 0.5 MANUAL; anora.server.manual):
+// the clipboard; nothing of the AI settings; no page error. The third-party notices (PLAN_1_0 0.5, the licence task):
+// About's "Show the third-party notices" shows, read-only and in the page, exactly the text the server serves at
+// manual/THIRD_PARTY_NOTICES.txt, and "Save the SBOM" downloads its sbom.cdx.json; where this copy carries none (a
+// checkout, as CI's), About shows the server's sentence saying so. Then the manual (PLAN_1_0 0.5 MANUAL; anora.server.manual):
 // About's "The manual" opens manual/ under the page's own address in a new tab, which finds the manual's heading, carries
 // the page's security policy, searches offline (the search box finds the network ledger's page), goes to a second page,
 // and asks no other host and no inline script of the policy; the palette (Ctrl+K) finds "The manual" and opens it too.
@@ -88,6 +91,25 @@ const holds = (text, name) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![
   await about.locator("button", { hasText: /^Copy$/ }).click();
   await page.waitForTimeout(300);
   ok(await page.evaluate(() => navigator.clipboard.readText()) === text, "Copy puts the same text on the clipboard");
+  // The third-party notices: what the server serves for this copy, shown in the page (or its sentence when it has none).
+  const served = await fetch(new URL("manual/THIRD_PARTY_NOTICES.txt", url));
+  const servedText = await served.text();
+  const before = page.url();
+  await about.locator("button", { hasText: "Show the third-party notices" }).click();
+  if (served.ok) {
+    const notices = page.locator("#settings-notices");
+    ok(await notices.waitFor({ timeout: 10000 }).then(() => true, () => false) && await notices.inputValue() === servedText
+      && await notices.evaluate((e) => e.readOnly), `About shows this copy's third-party notices in full, read-only (${servedText.length} characters)`);
+    const [sbomDownload] = await Promise.all([page.waitForEvent("download"), about.locator("a", { hasText: "Save the SBOM" }).click()]);
+    const sbom = JSON.parse(fs.readFileSync(await sbomDownload.path(), "utf8"));
+    ok(sbomDownload.suggestedFilename() === "sbom.cdx.json" && sbom.bomFormat === "CycloneDX",
+      `Save the SBOM downloads ${sbomDownload.suggestedFilename()}, CycloneDX ${sbom.specVersion}, ${sbom.components?.length} components`);
+  } else {
+    const said = about.locator(".notices-about [role=alert]");
+    ok(served.status === 404 && await said.waitFor({ timeout: 10000 }).then(() => true, () => false)
+      && (await said.textContent()).trim() === servedText.trim(), `this copy carries no notices, and About says so: ${servedText.trim()}`);
+  }
+  ok(page.url() === before, "the page stays where it was");
   ok(errors.length === 0, `no page error ${errors.join("; ")}`);
 
   // The manual, from About: a new tab at manual/ under this page's address.

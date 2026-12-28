@@ -111,4 +111,8 @@ for m in [i.name for i in pkgutil.walk_packages(anora.__path__, "anora.")] + ["p
 print("import check:", "every module imports" if not bad else "FAILED\n" + "\n".join(bad))
 raise SystemExit(1 if bad else 0)'
 fi
+# the third-party notices and the SBOM of what this sidecar holds (decision 9; tools/release/licences.py), read from its
+# own site-packages now that its packages are installed and trimmed; tauri.conf.json puts both at the top of every
+# installer's resource folder, beside sidecar/ (desktop/scripts/check_notices.sh checks the installers)
+"$py" -I "$root/tools/release/licences.py" notices desktop --site "$site" --out "$root/build/licences/desktop"
 echo "sidecar for $target staged in $stage: $(du -sh "$stage" | cut -f1); $(basename "$wheel")"

@@ -37,6 +37,14 @@ matched to units and the README gives the raw file's SHA-256. `anora bundle` pri
 `sources.tsv` records it, and says so when none is recorded. Restricted data travel only under your own data
 agreement.
 
+## The software inside Anora
+
+Anora is built with other people's software: Python packages, the map's JavaScript packages, the desktop app's
+interpreter and its Rust crates, the basemap and the manual's theme. Settings, About, **Show the third-party notices**
+shows the list this copy carries, each part with its licence and the licence text it asks for, and **Save the SBOM**
+saves the same list as a software bill of materials (`sbom.cdx.json`, CycloneDX). The Python package and every desktop
+installer carry the two files: the desktop app beside its `sidecar` folder, the package inside its own folder.
+
 ## The sample
 
 The sample's files are made up for the sample and carry CC0-1.0.

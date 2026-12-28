@@ -5,6 +5,7 @@ Content-Security-Policy. The built site itself, when present, loads nothing from
 (the policy would refuse one)."""
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -116,6 +117,72 @@ def test_the_open_project_serves_the_manual_under_its_prefix(site, mounted, buil
     assert c.get(base + "manual/install/").text == "<h1>Install</h1>"
     to = c.get(base + "manual", follow_redirects=False)
     assert to.status_code == 307 and to.headers["location"] == "manual/"
+
+
+# ---- the third-party notices and the SBOM, beside the manual (PLAN_1_0 0.5, the licence task; decision 9) ----------
+@pytest.fixture
+def notices(tmp_path, monkeypatch):
+    """Each place a copy keeps its notices, out of the way until a test puts a copy there with put(folder, label)."""
+    monkeypatch.setenv(manual.NOTICES_ENV, "")
+    monkeypatch.delenv(manual.NOTICES_ENV)
+    monkeypatch.setattr(manual, "PACKAGE_NOTICES", tmp_path / "no-wheel" / "anora")
+    monkeypatch.setattr(manual, "CHECKOUT_NOTICES", tmp_path / "no-checkout" / "build" / "licences" / "wheel")
+
+    def put(folder: Path, label: str) -> Path:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "THIRD_PARTY_NOTICES.txt").write_text(f"Third-party software in Anora 0.1.0 ({label})\n",
+                                                         encoding="utf-8")
+        (folder / "sbom.cdx.json").write_text(json.dumps({"bomFormat": "CycloneDX", "label": label}), encoding="utf-8")
+        return folder
+    return put
+
+
+def test_the_desktop_apps_own_notices_are_served_before_the_wheels(frame_dir, dist, site, notices, tmp_path,
+                                                                     monkeypatch):
+    notices(manual.PACKAGE_NOTICES, "wheel")
+    monkeypatch.setenv(manual.NOTICES_ENV, str(notices(tmp_path / "Anora" / "resources", "desktop")))
+    with TestClient(create_app(frame_dir, web_dist=dist), base_url=BASE) as c:
+        r = c.get("/manual/THIRD_PARTY_NOTICES.txt")
+        assert r.status_code == 200 and r.text == "Third-party software in Anora 0.1.0 (desktop)\n" and has_policy(r)
+        assert r.headers["content-type"] == "text/plain; charset=utf-8"
+        s = c.get("/manual/sbom.cdx.json")
+        assert s.status_code == 200 and s.json()["label"] == "desktop"
+        assert s.headers["content-type"].startswith("application/json")
+        monkeypatch.delenv(manual.NOTICES_ENV)                  # door A: the wheel's copy (hatch_build.py puts it there)
+        assert "(wheel)" in c.get("/manual/THIRD_PARTY_NOTICES.txt").text
+        assert c.get("/manual/sbom.cdx.json").json()["label"] == "wheel"
+        assert HEADING in c.get("/manual/").text                # the manual itself is unchanged
+
+
+def test_a_desktop_app_without_its_notices_says_so_and_never_shows_the_wheels(frame_dir, dist, site, notices,
+                                                                              tmp_path, monkeypatch):
+    notices(manual.PACKAGE_NOTICES, "wheel")
+    (tmp_path / "resources").mkdir()
+    monkeypatch.setenv(manual.NOTICES_ENV, str(tmp_path / "resources"))
+    with TestClient(create_app(frame_dir, web_dist=dist), base_url=BASE) as c:
+        for name in ("THIRD_PARTY_NOTICES.txt", "sbom.cdx.json"):
+            r = c.get(f"/manual/{name}")
+            assert r.status_code == 404 and r.text == manual.NO_NOTICES and has_policy(r), name
+
+
+def test_a_checkout_serves_the_notices_it_made_and_otherwise_says_how(frame_dir, dist, unbuilt, notices):
+    with TestClient(create_app(frame_dir, web_dist=dist), base_url=BASE) as c:
+        r = c.get("/manual/THIRD_PARTY_NOTICES.txt")
+        assert r.status_code == 404 and "tools/release/licences.py notices" in r.text
+        assert r.headers["content-type"] == "text/plain; charset=utf-8"
+        notices(manual.CHECKOUT_NOTICES, "wheel")
+        assert c.get("/manual/THIRD_PARTY_NOTICES.txt").text.endswith("(wheel)\n")    # found at the next request
+        assert "The manual is not built yet" in c.get("/manual/").text
+
+
+def test_the_open_project_serves_the_notices_under_its_prefix(site, mounted, built, notices, tmp_path,  # noqa: F811
+                                                              monkeypatch):
+    monkeypatch.setenv(manual.NOTICES_ENV, str(notices(tmp_path / "resources", "desktop")))
+    c, _ = mounted
+    base = c.post("/api/start/open", json={"path": str(built)}, headers=W).json()["url"]
+    assert c.get(base + "manual/THIRD_PARTY_NOTICES.txt").text.endswith("(desktop)\n")
+    assert c.get(base + "manual/sbom.cdx.json").json()["label"] == "desktop"
+    assert c.get("/manual/sbom.cdx.json").json()["label"] == "desktop"           # and the start screen's server
 
 
 SITE = Path(__file__).resolve().parents[2] / "manual" / "site"

@@ -420,6 +420,13 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `tests/parity/pakistan/` and boundary or project data left out; `check DIR`: by path, content markers and the bytes
   of every restricted file); it never runs `git init` or pushes; `tests/unit/test_public_tree.py`. `CONTRIBUTING.md`:
   no outside contribution without a signed agreement.
+- Third-party notices in each desktop installer (PLAN_1_0 0.5, the licence task): `desktop/scripts/build_sidecar.sh`
+  runs `notices desktop` on the staged sidecar's site-packages into `build/licences/desktop/`;
+  `desktop/src-tauri/tauri.conf.json` bundles both files beside `sidecar/`; `desktop/scripts/check_notices.sh` looks
+  into each installer (desktop.yml, before the upload); the sidecar names its resource folder in `ANORA_NOTICES`;
+  `src/anora/server/manual.py` serves this copy's files at `manual/THIRD_PARTY_NOTICES.txt` and
+  `manual/sbom.cdx.json`; `web/src/Notices.tsx` shows them in Settings, About; `tests/unit/test_desktop_notices.py`,
+  `tests/unit/test_manual.py`, `web/scripts/verify_report.cjs`.
 - The suite without the Pakistan goldens (PLAN_1_0 0.5, goldens in two places): `tests/conftest.py` (`PAKISTAN`,
   `pakistan_modules`, `test_run_rules`) leaves out the parity modules that import `goldens` or `pk` in a tree with
   the `PUBLIC_TREE` file public_tree.py build writes (elsewhere a missing `tests/parity/pakistan/` is an error) and

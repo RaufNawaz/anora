@@ -16,15 +16,22 @@ child is not stopped with its parent by default. Run from a terminal (input a te
 
 `anora_sidecar.py --remove-settings` removes Anora's settings instead (anora.userstate: the settings folder's files and
 the AI key in the keychain) and prints what it removed: the Windows uninstaller runs it when its "delete the
-application data" box is ticked (desktop/src-tauri/windows/hooks.nsh), before the sidecar itself is removed."""
+application data" box is ticked (desktop/src-tauri/windows/hooks.nsh), before the sidecar itself is removed.
+
+The third-party notices and the SBOM of the installed app sit one folder up from this file (RESOURCES); the sidecar
+names that folder in ANORA_NOTICES, so Settings, About shows the desktop app's own copy, not the wheel's."""
 from __future__ import annotations
 
 import os
 import signal
 import sys
 import threading
+from pathlib import Path
 
 DEFAULT_PORT = 8750
+# the app's resource folder, one up from this file's sidecar/: tauri.conf.json bundles THIRD_PARTY_NOTICES.txt and
+# sbom.cdx.json there (made by tools/release/licences.py notices desktop in desktop/scripts/build_sidecar.sh)
+RESOURCES = Path(__file__).resolve().parent.parent
 GRACE_SECONDS = 5.0
 
 
@@ -58,6 +65,7 @@ def main(argv: list[str]) -> int:
     if sys.stdin is not None and not sys.stdin.isatty():
         threading.Thread(target=_stop_when_input_closes, daemon=True, name="anora-sidecar-parent").start()
     os.environ["ANORA_DESKTOP"] = "1"       # so Check for updates gives the desktop app's way to update (anora.updates)
+    os.environ["ANORA_NOTICES"] = str(RESOURCES)    # so About shows this app's own notices (anora.server.manual)
     from anora.cli import main as anora
     return anora(["start", "--no-browser", "--port", str(port)])
 
