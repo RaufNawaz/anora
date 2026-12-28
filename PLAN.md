@@ -4,11 +4,14 @@ A standalone application that does for any country what `pipeline/gis/` and its 
 Pakistan in the Shrines repository: bring up the country's boundaries, load datasets onto them,
 analyse them on a map, and get the code for every step.
 
-Status (26 December 2026): **built, pre-alpha, not released.** Phases 1 to 9 of `docs/VISION.md` are
-built (README.md lists what), with the workbench, the left rail and Settings added on 11 December. Not
-yet true: the last recorded full pass of the test suite predates 2 December; four views (the Code view,
-Browse, the formula box with its notes preview, the AI panel) are opened by no browser check; CI
-(`.github/workflows/ci.yml`) is written and has not run on GitHub. The plan from here to a usable 1.0 is
+Status (28 December 2026): **built, pre-alpha, not released.** Phases 1 to 9 of `docs/VISION.md` are
+built (README.md lists what), with the workbench, the left rail and Settings added on 11 December. CI
+(`.github/workflows/ci.yml`) has run green on GitHub on pull request #1 (newest green: head 7c23fc9, run
+52324900736); its browser job opens the Code view, Browse, the formula box with its notes preview and the AI
+panel with `web/scripts/verify_workbench.cjs`, which passes there on Chromium. Not yet true: no CI run on
+`main` (it gets one when the pull request merges); the nightly (`nightly.yml`) and WebKit have never run;
+the last recorded full pass of the test suite predates 2 December (CI runs the fast set), and F6 has no
+results from Rauf's machines. The plan from here to a usable 1.0 is
 `docs/VISION_1_0.md` and `docs/PLAN_1_0.md`; this document is the plan of 26 November, kept as the record
 of its decisions. The technical design for the first two phases is
 `docs/SPEC_PHASE_0_1.md`; where it and this plan differ (the project store, section 3), it is

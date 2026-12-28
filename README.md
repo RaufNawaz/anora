@@ -3,11 +3,13 @@
 A local-first research workbench: bring up any country's boundaries, join datasets to them,
 analyse on a map, and export the code that reproduces every step.
 
-Status (26 December 2026): pre-alpha, not released. Phases 1 to 9 of [docs/VISION.md](docs/VISION.md) are built,
+Status (28 December 2026): pre-alpha, not released. Phases 1 to 9 of [docs/VISION.md](docs/VISION.md) are built,
 with the workbench (a Code view, a data browser, a formula box, an optional AI panel), a left rail and Settings
-added on 11 December. Not yet true: the last recorded full pass of the test suite predates 2 December; four views
-(Code, Browse, the formula box, the AI panel) are opened by no browser check; CI is written and has not run on
-GitHub. Built: boundaries
+added on 11 December. CI has run green on GitHub on pull request #1 (newest green: head 7c23fc9, run 52324900736),
+and its browser job opens the four workbench views (Code, Browse, the formula box, the AI panel) with
+`web/scripts/verify_workbench.cjs`, which passes there on Chromium. Not yet true: no CI run on `main` (it gets one
+when the pull request merges); the nightly and WebKit have never run; the last recorded full pass of the test suite
+predates 2 December (CI runs the fast set), and the full suite on Rauf's machines (F6) has no results. Built: boundaries
 for any country, checked and browsed on a map; datasets joined by code or name (tables, Excel,
 points, rasters, other polygons, lines, tables on old boundaries through a crosswalk); conjectures
 tested with Stata, R and Python code that reproduces each estimate to 1e-6; a tamper-evident

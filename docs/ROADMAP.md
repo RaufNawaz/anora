@@ -430,16 +430,18 @@ licences for replication; bundling boundary files whose licence forbids redistri
 4. Gi*: a unit with no neighbour is left out; spdep gives Gi* of it alone.
 5. Box and percentile map ties: mapclassify's rule (now) or GeoDa's.
 
-Known limits: the Explore charts added on 2-3 December (rates, map classes, clusters' profile) are read in a browser by
-`verify_explore.cjs` (PLAN_1_0 F7) on Testland only; the full test suite was last run before them (only the touched
-test files since). The browser checks of PLAN_1_0 F4, F5, F7, F8, F14, F15 and A10 have run on Chromium on Testland
-in the sandbox only: their named runs in CI, on WebKit and on the Pakistan copy are still to be made, so those tasks
-stay open until they are.
-The Browse table (11 December 2026) was checked by `tsc` and its own tests only; it has not been opened in a browser.
-The workbench (11 December 2026: the Browse table, the Code view, the formula box and notes preview, the AI panel) was
-merged from five parallel builds and checked by `tsc`, the build and the touched test files only: none of it has been
-opened in a browser, and the full test suite has not been run since. Rauf postponed both until the laptop is on a
-charger. Not built: a variable kept from a file holding a formula-box line does not yet record the formula and its
+Known limits (28 December 2026): the Explore charts added on 2-3 December (rates, map classes, clusters' profile) are
+read in a browser by `verify_explore.cjs` (PLAN_1_0 F7) on Testland only; the full test suite was last run before them
+(CI runs the fast set; only the touched test files otherwise). CI has run green on GitHub on pull request #1 (newest
+green: head 7c23fc9, run 52324900736): the browser checks of PLAN_1_0 F4, F5, F7, F8, F14, F15 and A10 pass there on
+Chromium under SwiftShader, on the sample and, for the four that write a plan, on Testland
+(docs/findings/green_floor_2027-01.md). Still to be made: a CI run on `main` (it gets one when the pull request
+merges), the nightly (never run), the runs on WebKit (never run) and on the Pakistan copy, so those tasks stay open
+until they are.
+The workbench (11 December 2026: the Browse table, the Code view, the formula box and notes preview, the AI panel) is
+opened by `web/scripts/verify_workbench.cjs`, which passes on Chromium in GitHub CI (on Testland); not on WebKit. The
+full test suite has not been run since, and F6's runs on Rauf's machines have no results yet.
+Not built: a variable kept from a file holding a formula-box line does not yet record the formula and its
 LaTeX in its codebook entry (spec 7 C); the inserted line would need to carry the formula, e.g. as a comment.
 On the CI project (`tools/ci/make_ci_project.py`, 26 December 2026), `verify.cjs` under SwiftShader gave 280 ok and
 13 FAIL; each is resolved (docs/findings/green_floor_2027-01.md): the hexagon chosen had its middle off the map, the
