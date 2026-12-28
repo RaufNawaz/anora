@@ -185,6 +185,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `verify_a11y.cjs` runs axe-core (from `tools/browser`, F2, through `NODE_PATH`) on each rail section and fails on a
   serious or critical rule a page's `fixtures/axe_baseline.json` lacks, or one naming more elements (recorded on the
   project `tools/ci/make_ci_project.py` builds).
+  `verify_forced_colors.cjs` opens the same views in forced colours (High Contrast as Chromium emulates it, light and
+  dark) and fails on a serious or critical axe rule, a control with no boundary that shows, a pressed or current item
+  that looks as its siblings do, a Tab stop with no ring, or text in a transparent colour.
   `verify_hosts.cjs` lists every host the page and the server reach (the server through `tools/ci/record_proxy.py`,
   which records and refuses; a canary, an AI at hosts-canary.invalid asked for its models, must reach it) and fails on
   any but 127.0.0.1; it is also the ledger's privacy test (below).

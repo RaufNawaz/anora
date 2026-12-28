@@ -18,7 +18,7 @@
 #     (which writes the person's CSS into its throwaway settings folder, and puts it back);
 #   the fixture's datasets imported first (`node web/scripts/fixture.cjs <url>`): verify.cjs and verify_a11y (so the
 #     toolbar's Data picker and the datasets' pages are on what they measure and scan; axe_baseline.json was recorded
-#     on a project with datasets), verify_explore, verify_rounds, verify_review (whose copy is also a git
+#     on a project with datasets), verify_forced_colors (the same views in High Contrast), verify_explore, verify_rounds, verify_review (whose copy is also a git
 #     repository with one commit), verify_workbench (with tools/ci/fake_ai.py on AUX_PORT and a throwaway settings
 #     folder), verify_hosts (the server's four proxy variables pointing at tools/ci/record_proxy.py on AUX_PORT,
 #     and its R the stand-in tools/ci/fake_rscript.py, its packages absent until the check says yes) and
@@ -57,7 +57,7 @@
 # Run from the repository's root.
 set -u
 
-CHECKS="verify.cjs verify_a11y.cjs verify_hosts.cjs verify_workbench.cjs verify_explore.cjs verify_review.cjs
+CHECKS="verify.cjs verify_a11y.cjs verify_forced_colors.cjs verify_hosts.cjs verify_workbench.cjs verify_explore.cjs verify_review.cjs
 verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify_maps.cjs
 verify_paper.cjs verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
 verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs verify_software_gl.cjs verify_report.cjs
@@ -234,7 +234,7 @@ for run in $RUNS; do
     line="the server did not start"
   else
     case $s in
-      verify.cjs | verify_a11y.cjs | verify_explore.cjs | verify_rounds.cjs | verify_review.cjs | verify_workbench.cjs | verify_hosts.cjs | verify_remove.cjs | verify_report.cjs | verify_check_viewed.cjs)
+      verify.cjs | verify_a11y.cjs | verify_forced_colors.cjs | verify_explore.cjs | verify_rounds.cjs | verify_review.cjs | verify_workbench.cjs | verify_hosts.cjs | verify_remove.cjs | verify_report.cjs | verify_check_viewed.cjs)
         node web/scripts/fixture.cjs "$URL" || { ok=0; line="fixture.cjs could not import the fixture's datasets"; } ;;
     esac
     if [ $ok = 1 ]; then

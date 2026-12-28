@@ -1182,7 +1182,10 @@ ul.measured li + li { margin-top: 2px; }
    lineage's own row and the sheet's grip need marks that survive; the glass is solid. */
 @media (forced-colors: active) {
   :root { --glass: Canvas; --glass-sheet: Canvas; }
-  .level-btn[aria-pressed="true"] { border-bottom: 3px solid Highlight; text-decoration: underline 2px; text-underline-offset: 4px; }
+  .level-btn[aria-pressed="true"], .cj-view[aria-pressed="true"] { border-bottom: 3px solid Highlight; text-decoration: underline 2px; text-underline-offset: 4px; }
+  /* The forced colour named: Chromium resolves -webkit-text-fill-color's currentColor from the authored colour, which
+     axe reads (the pill's and the seal's ink measured on Canvas). */
+  .level-btn[aria-pressed="true"], .level-btn[aria-pressed="true"] .n, .seal, .tag.seal { color: CanvasText; }
   .levels::before { display: none; }
   .lineage .here .lv::after { background: CanvasText; }
   .sheet-grip { background: CanvasText; }
