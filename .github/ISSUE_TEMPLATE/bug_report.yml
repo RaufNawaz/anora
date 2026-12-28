@@ -1,0 +1,80 @@
+# The bug form (docs/SUPPORT.md, "How to report a problem"; PLAN_1_0 P6). A draft for the public tracker, which opens
+# with the public repository (decision 9). Its fields follow the problem report (src/anora/report.py) and SUPPORT.md's
+# list of what to include. tests/unit/test_support_docs.py checks it against GitHub's issue-form schema.
+name: Something is wrong
+description: Anora stops, refuses, shows something it should not, or will not install. For a number that differs from Stata, R or Python, use "A wrong number".
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting it. Please attach a problem report: Settings, About, **Save a problem report**, or `anora report --out report.txt` in a terminal. Anora makes it on your computer and sends it nowhere; read it before you attach it. It writes your home folder as `~`, the project folder as `<project>` and every dataset, variable, unit, test, file and label name as a numbered placeholder; a folder outside your home and the project is written as it is.
+
+        Attach no dataset, no project folder and no boundary file: GADM's boundaries may not be passed on, and data held under an agreement travel only as it allows (docs/SUPPORT.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings, About ("This is Anora ..."), or what `anora --version` prints.
+      placeholder: "anora 0.1.0 (commit 0123456789ab, lock abababababab)"
+    validations:
+      required: true
+  - type: dropdown
+    id: door
+    attributes:
+      label: How Anora was installed
+      options:
+        - "door A: the Python package (uv tool install of the release's wheel)"
+        - "door B: the desktop app (.dmg, .exe, .deb or AppImage)"
+        - "a source checkout (a developer's set-up, docs/SETUP.md)"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and its version
+      description: The problem report's `system` line says it.
+    validations:
+      required: true
+  - type: textarea
+    id: did
+    attributes:
+      label: What you did
+      description: The steps, in order, from opening Anora or the command you typed.
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What Anora showed or printed. If it happened in a terminal, paste the whole window's text, from the command you typed to the end.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Did it lose data or stop the install?
+      description: Reports that lose data or block install are triaged first, after a wrong number (docs/SUPPORT.md, "Which reports come first").
+      options:
+        - "neither"
+        - "it lost data (a dataset, a log line, a file)"
+        - "it blocks install"
+  - type: textarea
+    id: report
+    attributes:
+      label: The problem report
+      description: Drag the saved anora-problem-report.txt here, or paste it. Settings, About, "Save a problem report" shows the whole text first; `anora report` prints it in a terminal.
+    validations:
+      required: true
+  - type: checkboxes
+    id: no-private-data
+    attributes:
+      label: Before you send it
+      options:
+        - label: I read the problem report and what I attached, and they hold no private data, no dataset and no restricted boundary file (GADM's or any other whose licence does not allow passing it on).
+          required: true

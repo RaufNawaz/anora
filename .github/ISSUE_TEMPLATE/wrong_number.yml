@@ -1,0 +1,69 @@
+# The wrong-number form: the highest-severity kind of report, triaged first (docs/SUPPORT.md, "Which reports come
+# first"; PLAN_1_0's 1.0 gate: "no open bug that gives a wrong number, loses data or blocks install"). A draft for the
+# public tracker, which opens with the public repository (decision 9). tests/unit/test_support_docs.py checks it.
+name: A wrong number
+description: A number Anora shows differs from the test's own Stata, R or Python code, or from the reference command it is compared with.
+labels: ["wrong number"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A wrong number is triaged before any other report. `anora run <id> --lang stata`, `--lang r` or `--lang python` runs a logged test's generated code on this computer and prints each term's relative difference from the log; it accepts a relative difference of 1e-6 or an absolute one of 1e-12. The checks and the commands they are compared with are listed in docs/CHECKS.md.
+
+        If your variable names are private, replace them in what you paste. A wrong number shown on the made-up sample (`anora demo`) or on made-up data needs none of your data. Attach no dataset and no boundary file.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings, About ("This is Anora ..."), or what `anora --version` prints.
+    validations:
+      required: true
+  - type: input
+    id: log-id
+    attributes:
+      label: The test's id in the analysis log
+      description: The `id` of its line in analyses/log.jsonl, as the Log shows it.
+    validations:
+      required: true
+  - type: textarea
+    id: test
+    attributes:
+      label: The test
+      description: Its kind, its standard errors (robust, clustered, Conley), its fixed effects and weights, and the number of units it used.
+    validations:
+      required: true
+  - type: textarea
+    id: reference-command
+    attributes:
+      label: The reference command
+      description: The Stata, R or Python command you compared with, or the `anora run` line you typed.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: reference-output
+    attributes:
+      label: Its output
+      description: The whole output of that command.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: anora-numbers
+    attributes:
+      label: What Anora shows
+      description: The numbers that differ, as Anora shows them (the result, a table or the Log), beside the reference's.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The problem report
+      description: Drag the saved anora-problem-report.txt here, or paste it (Settings, About, "Save a problem report"; or `anora report`).
+  - type: checkboxes
+    id: no-private-data
+    attributes:
+      label: Before you send it
+      options:
+        - label: I read what I attached and pasted, and it holds no private data, no dataset and no restricted boundary file (GADM's or any other whose licence does not allow passing it on).
+          required: true

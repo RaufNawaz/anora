@@ -1,0 +1,10 @@
+# The issue chooser (docs/SUPPORT.md; PLAN_1_0 P6): only the three forms, no blank issue; the links lead to files in
+# this repository (its address is pyproject.toml's Repository). tests/unit/test_support_docs.py checks both.
+blank_issues_enabled: false
+contact_links:
+  - name: The support statement
+    url: https://github.com/RaufNawaz/anora/blob/main/docs/SUPPORT.md
+    about: What is supported, how to make a problem report and which reports come first (a draft until its terms are set).
+  - name: Troubleshooting
+    url: https://github.com/RaufNawaz/anora/blob/main/manual/docs/troubleshooting.md
+    about: The manual's Troubleshooting page, the same one Anora serves at /manual/; it ends with how to make a problem report.
