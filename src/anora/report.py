@@ -68,21 +68,21 @@ MAX_WALKED = 20_000
 ROUTES = ("/api/analyses/export.{fmt}", "/api/analyses/{test}/{act}", "/api/analyses/{test}/{act}/{lang}",
           "/api/code/runs/{job}", "/api/course/handin/{file}.zip", "/api/crosswalks/{dataset}", "/api/datasets/{dataset}",
           "/api/datasets/{dataset}/{act}", "/api/datasets/{dataset}/layer/{variable}", "/api/export/{file}.referee.md",
-          "/api/export/{file}.zip", "/api/jobs/{job}", "/api/layers/{dataset}/{variable}", "/api/levels/{level}/{act}",
-          "/api/rounds/requests/{job}/answer", "/api/start/jobs/{job}", "/api/start/jobs/{job}/cancel",
+          "/api/export/{file}.zip", "/api/jobs/{job}", "/api/jobs/{job}/{act}", "/api/layers/{dataset}/{variable}",
+          "/api/levels/{level}/{act}", "/api/rounds/requests/{job}/answer", "/api/start/jobs/{job}", "/api/start/jobs/{job}/{act}",
           "/api/units/{unit}")
 ROUTE_LITERALS = {"/api/datasets/health", "/api/datasets/usage", "/api/analyses/adjust", "/api/analyses/checks",
                   "/api/analyses/rerun"}                  # routes without parameters that a template above would take
 # The parts of the routes without parameters.
 ROUTE_WORDS = {"add-to-main", "adjust", "ai", "amend", "analyses", "anchor", "answer", "appendix", "backup", "build", "bygroup",
                "check", "checks", "clear", "close", "clusters", "code", "coefplot", "columns", "conjectures",
-               "connect", "correlations", "correlogram", "course", "crosswalks", "debrief", "grade", "handin", "pack", "task", "datasets", "describe", "disconnect", "explore",
+               "connect", "correlations", "correlogram", "course", "crosswalks", "debrief", "discard", "grade", "handin", "pack", "task", "datasets", "describe", "disconnect", "explore",
                "export", "file", "forget", "formula", "grid", "health", "inequality", "install", "keep", "labels",
                "language", "ledger", "lisa", "manifest", "message", "methods", "models", "network", "new", "notice",
                "numbers", "oaxaca", "open", "paper", "plan", "power", "preview", "project", "quantiles", "r", "rates",
-               "remove", "rename", "report", "requests", "rerun", "review", "revoke", "rounds", "rows", "run", "run-all",
-               "sample", "scale", "seal", "segregation", "settings", "spatial", "start", "state", "submit", "sumstats", "table",
-               "tools", "tree", "usage", "user", "variables", "view", "weights"}
+               "remove", "rename", "report", "requests", "rerun", "resume", "review", "revoke", "rounds", "rows", "run", "run-all",
+               "sample", "scale", "seal", "segregation", "settings", "spatial", "start", "state", "stop", "submit", "sumstats", "table",
+               "tools", "tree", "unfinished", "usage", "user", "variables", "view", "weights"}
 _ROUTE_RX = [re.compile("".join(f"(?P<{x}>[^/]+?)" if x and i % 2 else re.escape(x)
                                 for i, x in enumerate(re.split(r"\{(\w+)\}", t)))) for t in ROUTES]
 # Anora's own folder and file names in a project (a path under <project>/ keeps them), and the kind of a name in each.
