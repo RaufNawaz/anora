@@ -2,8 +2,8 @@
 
 *First entries 26 December 2026, in the Linux sandbox (Python 3.12.3 for the locked environment, Node 22.24.0,
 Playwright 1.63.0 with its Chromium 1243, because Playwright 1.61.1's Chromium could not be downloaded there:
-`cdn.playwright.dev` is blocked). These are not hosted-runner times: the first runs of
-`.github/workflows/ci.yml` on GitHub replace them, with the monthly minutes they imply. F6 adds the full suite on
+`cdn.playwright.dev` is blocked). These are not hosted-runner times: those of
+`.github/workflows/ci.yml`'s runs on GitHub are under "On GitHub" below, with the monthly minutes they imply. F6 adds the full suite on
 both machines; G3 the performance budgets.*
 
 ## Each command of `ci.yml`, run here
@@ -103,7 +103,7 @@ skip R), and still a failure where R is found but cannot run it; CI's runners in
 Here, under `VERIFY_SOFTWARE_GL=1` (Playwright 1.63.0's Chromium, as above), `browser_checks.sh` on the CI project
 passed 3 runs of 3, every one of its 13 scripts "all passed" each time (`verify.cjs` 301 ok, 0 FAIL in each;
 `verify_conjecture.cjs` "all passed (4 skipped)", R absent): 26 min 23 s for the three, about 9 min a run, of which
-`verify.cjs` takes 3.5 min. Not yet run on GitHub.
+`verify.cjs` takes 3.5 min. On GitHub since: "On GitHub" below.
 
 ## The wheel's size against its budget (A1, A2, decision 9; 27 December 2026)
 
@@ -115,7 +115,9 @@ the manual (`anora/manual`, 38 files) 0.89 MB and the rest 0.89 MB, of which the
 bytes (303,166 unpacked), the SBOM 8,395 (125,160) and `_build.py` 187. Without the notices and SBOM it was
 6,616,320 bytes. check_wheel.sh passed on it: `anora 0.1.0-dev (commit e034a4a465a0, lock 3035f64390c2)`, the
 sample's log beginning with an "opened-by" event carrying that commit and lock whole, and the map and the manual
-served from the installed wheel. Not yet measured on a hosted runner: wheel.yml has not run on GitHub.
+served from the installed wheel. On a hosted runner, wheel.yml's job on pull request #1 (run 52309091375, head
+2245a8e) built `anora-0.1.0.dev0-py3-none-any.whl` of 6,698,759 bytes, the map and the manual served from the
+installed wheel (read from the job's log).
 
 ## The CI project becomes `anora demo`'s sample (F5's sample fixture, 27 December 2026)
 
@@ -181,16 +183,71 @@ The plan's 1.47 s (Testland, 26 December, its baseline's sandbox) was measured b
 are not read as a trend. Rauf's Mac and Windows laptop: not measured (`uv run python tools/perf/ready.py <project>` on
 each).
 
+## On GitHub: pull request #1's runs (read 28 December 2026)
+
+Read from the GitHub REST API (`gh api repos/RaufNawaz/anora/actions/runs?branch=claude/confident-carson-64fvcl`,
+then `.../runs/<id>/jobs` and `.../runs/<id>/timing`) at 15:46 UTC: 18 runs on the branch, every one a
+`pull_request` run of PR #1 (head `claude/confident-carson-64fvcl`, base `main`), 9 of `ci` and 9 of `wheel`, from
+27 December 17:12 UTC to 28 December 15:21 UTC; none on `main` (the API lists 0 runs there) and none of
+`nightly.yml`. Each job ran on GitHub's `ubuntu-24.04` (`wheel`: `ubuntu-latest`) hosted runner. A job's time is
+its `completed_at` less its `started_at`; "minutes" are each job's time rounded up to the whole minute, as GitHub
+counts minutes ("GitHub rounds the minutes and partial minutes each job uses up to the nearest whole minute",
+github/docs `content/billing/reference/actions-runner-pricing.md`), summed over the run's jobs. The `public-tree`
+job joined at 44cafc1.
+
+| Run (`ci`) | Head | Result | audit | web | python | public-tree | browser | Minutes | Start to end |
+|---|---|---|---|---|---|---|---|---|---|
+| 52143182587 | 8be5c9b | failure | 0:16 | 0:30 | 9:15 (fast tests red) | — | 15:04 (checks red) | 28 | 15:39 |
+| 52147645218 | 212d77d | failure | 0:12 | 0:29 | 9:56 (fast tests red) | — | 15:06 | 28 | 15:42 |
+| 52183774583 | 44cafc1 | failure | 0:08 | 0:27 | 12:10 (fast tests red) | 10:52 (red) | 17:00 | 43 | 17:33 |
+| 52186665690 | 9c42b8d | success | 0:10 | 0:19 | 12:36 | 9:33 | 18:40 | 44 | 19:04 |
+| 52218342374 | ea8efa6 | success | 0:09 | 0:21 | 9:27 | 8:20 | 19:09 | 41 | 19:35 |
+| 52265194745 | 364ad3c | failure | 0:08 | 0:23 | 13:00 | 7:46 | 17:04 (checks red) | 41 | 17:34 |
+| 52268229629 | 4b86801 | failure | 0:11 | 0:26 | 9:20 | 8:42 (red) | 14:29 | 36 | 15:00 |
+| 52309091321 | 2245a8e | success | 0:07 | 0:33 | 9:24 | 8:44 | 17:24 | 39 | 18:03 |
+| 52324900736 | 7c23fc9 | success | 0:07 | 0:25 | 8:12 | 11:42 | 24:00 | 47 | 24:29 |
+
+`wheel`, one job a run: 0:41 to 0:54 in each of its 9 runs (52143182620, 52147645214, 52183774552, 52186665681,
+52218342372, 52265194724, 52268229624, 52309091375, 52324900717), every one green, so 1 minute a run.
+
+In the newest green run, 52324900736 (head 7c23fc9), the python job's fast tests gave "2704 passed, 2 skipped, 113
+deselected, 2 xfailed" in 7 min 29 s, and the browser job (`VERIFY_ENGINES: chromium`, Chromium 149.0.7827.55 under
+SwiftShader) ended "every browser check passed", `verify_workbench.cjs` among them ("all passed"). The browser job ran
+Chromium only: WebKit runs in `nightly.yml` until its run is green (Rauf's ruling of 28 December), and that has not run.
+
+The minutes they imply:
+
+- **Per run.** A `ci` run with all five jobs took 36 to 47 minutes (7 runs, median 41); with the four jobs before
+  `public-tree`, 28. With its `wheel` run, a push to a pull request is about 42 minutes (41 + 1, the medians), and
+  15 to 24.5 minutes from start to end, since the jobs run side by side; the python job alone took 8 to 13 minutes
+  (the plan's risk 5 said "about 10 min").
+- **These two days.** The 18 runs come to 356 minutes (347 of `ci`, 9 of `wheel`) for 9 pushes in 22 hours.
+- **Per month.** The plan names no number of pushes a month. Its one fixed rate is F2's daily run on `main`: 30 runs
+  of `ci.yml`'s jobs at the median 41 minutes would be about 1,230 minutes a month (in the tree the daily run is
+  `nightly.yml`, which runs the whole suite, every check three times and a wheel job, so more; it has not run, so its
+  minutes are not known). Each push to a pull request adds about 42.
+
+Billing: GitHub reports the repository as public (`gh api repos/RaufNawaz/anora`: `"visibility": "public"`,
+`"private": false`), and for every one of the 18 runs its timing endpoint reports 0 billable milliseconds (`UBUNTU`
+`total_ms: 0`). GitHub's billing documentation says "The use of standard GitHub-hosted runners is free: In public
+repositories" (github/docs `content/billing/concepts/product-billing/github-actions.md`, read from its source on
+GitHub on 28 December 2026: docs.github.com is not reachable from this sandbox). On a private repository the same
+page prices a standard Linux runner at $0.006 a minute "as a guide", so about $0.25 a push and about $7.40 a month
+for the daily runs above. The plan treats the repository as private (decision 9, Rauf, 27 December 2026: "private
+now"; the quality gates' heading); that the repository reads as public on GitHub is for Rauf to confirm.
+
 ## Not measured
 
-The hosted runner's time per job and the monthly minutes: no run on GitHub yet. The daily run on `main` (`cron:
+The hosted runner's time per job and the monthly minutes are above ("On GitHub"); a run on `main` (none yet: `ci.yml`
+runs there when PR #1 merges) and the nightly are not measured. The daily run on `main` (`cron:
 "17 3 * * *"` in the plan) is not in `ci.yml`: this lane's workflows trigger only on pull requests, pushes to
 `main` and a manual run, and a schedule needs Rauf's word (Actions minutes on the private repository). Rauf ruled
 on 26 December 2026 that CI gains a nightly run on main: `.github/workflows/nightly.yml` runs F2's three jobs at
 03:17 UTC, the python one on the whole suite but Stata, R and network (the 41 slow hexagon goldens included: 41
 passed in 60 s here; the whole suite was not run here), the web one as in `ci.yml`, and `verify.cjs` on the CI
 project; its browser loop, run here, gave the same 280 ok and 13 FAIL as above in 3 min 56 s, so its browser job
-is red, as the push job is, until F5 and F8.
+is red, as the push job is, until F5 and F8. (Since then `ci.yml`'s browser job runs every check on the sample and
+is green on GitHub: "On GitHub" above.)
 
 For the merge with `claude/confident-carson-64fvcl` after d821920: `verify_care.cjs` (fixture imported, seals a plan)
 joins `CHECKS` in `tools/ci/browser_checks.sh` and its fixture-import case; `verify_initials.cjs` (`anora demo` and a
@@ -210,7 +267,8 @@ run has its own concurrency group (its sha): in the shared group GitHub cancelle
 one queued, and the cancelled push's commits would never be checked. `tests/unit/test_parity_change.py` builds a
 throwaway repository and branch for each case (the plan's "a throwaway branch goes red", done locally), and one case
 checks that `ci.yml` gives each push run its own group: 14 passed.
-`actionlint` reports nothing on `ci.yml`; the workflow has not run on GitHub (it cannot run in this sandbox).
+`actionlint` reports nothing on `ci.yml`. On GitHub the step runs in each python job of PR #1, against `origin/main`
+(run 52309091321: "parity_change: ok, a 'parity change:' line is in commit(s) 614d87a").
 
 On this branch against `origin/main` it is green, naming the four Pakistan goldens, both manifests and the 36
 synthetic files, because K1b's commit (614d87a) has the line. The check reads the whole branch, so that one line
