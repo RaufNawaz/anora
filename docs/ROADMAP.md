@@ -165,6 +165,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   `release.yml` and `wheel.yml` before the build; `tools/check_wheel.sh` holds the installed `anora --version` to them.
 - `src/anora/server/port.py`: the server's port (`bind_port`: 127.0.0.1, the asked port or the next free one up to
   8799, listening before `serve` prints its ready line).
+- `tools/perf/ready.py <project>`: the "Server ready" budget (PLAN_1_0 G3): `anora open` on a free port, no browser,
+  timed to the first 200 from `/api/project`, each run's server stopped; numbers in docs/findings/green_floor_2027-01.md.
 - `src/anora/applog.py`: Anora's own log file, `<settings folder>/logs/anora.log` (five of 1 MB; the versions at
   start, warnings, and each failing route's type and frames, never its message), started by `serve`.
 - The browser checks: `web/scripts/verify*.cjs`, each started through `web/scripts/launch.cjs` (`VERIFY_ENGINE=chromium|webkit`,

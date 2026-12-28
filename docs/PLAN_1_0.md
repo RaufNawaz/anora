@@ -541,6 +541,10 @@ machine, and the public repository's CI runs the synthetic goldens (decision 9).
 | Installer (door B) | Linux site-packages gzipped: 228 MB | not measured | 300 MB | from the 0.3 spike |
 | Note to the sample's result card | the collaborator's machine | not measured | 10 min | G2 |
 
+Server ready, G3 (28 December 2026): `tools/perf/ready.py`, 10 runs each, in the Linux sandbox (a sandbox number, not
+one of Rauf's machines; 4 CPUs, other work running): Testland median 1.80 s, maximum 1.99 s; the sample median 1.75 s,
+maximum 1.95 s (docs/findings/green_floor_2027-01.md). Rauf's Mac and Windows laptop: not measured.
+
 Hosted runners are too noisy for timing budgets; only the sample's CI bound fails a push.
 
 ### Accessibility

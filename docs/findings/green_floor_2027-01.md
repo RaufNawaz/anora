@@ -165,6 +165,22 @@ each pin without installing anything): here, 62 pinned packages, "No known vulne
 check three times on each engine are the browser job's (WebKit: docs/findings/webkit_2027-01.md). Neither schedule
 has run on GitHub.
 
+## Server ready (PLAN_1_0 G3, 28 December 2026)
+
+`tools/perf/ready.py <project> --runs 10` starts `anora open --no-browser` on a free port, polls GET `/api/project`
+every 50 ms until it answers 200, prints the seconds from the start to that answer, and stops the server (its whole
+process group) after each run. Run in the Linux sandbox, a sandbox number and not one of Rauf's machines (4 CPUs,
+load average about 1 from other work, Python 3.12.3, the tree at 7c23fc9, warm disk):
+
+| Project | Runs | Median | Maximum | Budget |
+|---|---|---|---|---|
+| Testland (`tools/ci/make_ci_project.py`) | 10 | 1.80 s | 1.99 s | 3 s |
+| the sample (`anora demo`) | 10 | 1.75 s | 1.95 s | 3 s |
+
+The plan's 1.47 s (Testland, 26 December, its baseline's sandbox) was measured before this script existed, so the two
+are not read as a trend. Rauf's Mac and Windows laptop: not measured (`uv run python tools/perf/ready.py <project>` on
+each).
+
 ## Not measured
 
 The hosted runner's time per job and the monthly minutes: no run on GitHub yet. The daily run on `main` (`cron:
