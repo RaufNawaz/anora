@@ -644,7 +644,10 @@ web links in the browser; its installers are built on v* tags as well as by hand
 listed. A14's check keeps the input tables (`tables/*.json.gz`) exact and is run on the Mac with Playwright
 1.61.1 (a re-recording here moved three `pf_per_1000km2` values by 2.7e-14 relative); the Conley comment in the generated
 code stays the viewer's, and a note beside the code (the Code tab, the package README) says where `cent_lat` and
-`cent_lon` are.
+`cent_lon` are. 28 December: WebKit runs in the nightly browser job only (`VERIFY_ENGINES: chromium webkit` in
+`nightly.yml`); every pull request's browser job stays on Chromium until the nightly WebKit run is green, then WebKit
+joins it. The checks that cannot run on WebKit as written (a clipboard-write permission WebKit lacks, the phone run's
+Chromium-only touch drag) are made to work there first.
 
 ## 0.2 to 0.5, in outline (March – September 2027)
 
