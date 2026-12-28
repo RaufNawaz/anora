@@ -40,6 +40,7 @@
 # NO_PLAN_BASE, when set, is a project with no plan (Testland, which tools/ci/make_ci_project.py builds): the four
 # checks in NO_PLAN write a plan of their own, which the sample's sealed plan refuses for good, so they get a
 # copy of it, with NO_PLAN_FIXTURE (default web/scripts/fixtures/testland.json; docs/findings/green_floor_2027-01.md).
+# A NO_PLAN_BASE that cannot be entered exits 2; with none and a BASE that has a plan, the four are skipped, named.
 #
 # VERIFY_ENGINES (default VERIFY_ENGINE, else chromium) names the engines to run every script on, one after another
 # ("chromium webkit": every script on Chromium, then every one on WebKit; web/scripts/launch.cjs reads VERIFY_ENGINE);
@@ -67,7 +68,13 @@ mkdir -p "$2" && OUT=$(cd "$2" && pwd) || exit 2
 shift 2
 SCRIPTS=${*:-$CHECKS}
 FIXTURE=${VERIFY_FIXTURE:-web/scripts/fixtures/sample.json}
-NO_PLAN_BASE=${NO_PLAN_BASE:+$(cd "$NO_PLAN_BASE" && pwd)}
+NO_PLAN_BASE=${NO_PLAN_BASE:-}
+if [ -n "$NO_PLAN_BASE" ]; then NO_PLAN_BASE=$(cd "$NO_PLAN_BASE" && pwd) || exit 2; fi
+skip=""
+if [ -z "$NO_PLAN_BASE" ] && [ -f "$BASE/analyses/plan.toml" ]; then
+  for s in $SCRIPTS; do [[ " $NO_PLAN " == *" $s "* ]] && skip="$skip $s"; done
+  [ -z "$skip" ] || echo "skipped, as BASE has a plan and NO_PLAN_BASE is not set:$skip" >&2
+fi
 RUNS=""
 for engine in ${VERIFY_ENGINES:-${VERIFY_ENGINE:-chromium}}; do for s in $SCRIPTS; do RUNS="$RUNS $engine:$s"; done; done
 ANORA=${ANORA:-.venv/bin/anora}
@@ -125,6 +132,7 @@ for run in $RUNS; do
   name=${s%.cjs}
   label=$s
   [ "$engine" = chromium ] || { name="$name.$engine"; label="$s ($engine)"; }
+  if [[ " $skip " == *" $s "* ]]; then summary="$summary$label: skipped (no NO_PLAN_BASE)"$'\n'; continue; fi
   dir="$OUT/$name"
   rm -rf "$dir"
   mkdir -p "$dir"

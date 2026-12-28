@@ -66,7 +66,8 @@ function files(root) {
   };
   const sets = await call("GET", "api/datasets");
   // Datasets of the project's own with keys to decide keep the rail's dot after PENDING goes (the sample's survey).
-  const waiting = sets.filter((d) => !d.retired && (d.unresolved > 0 || d.failed)).map((d) => d.key);
+  const waitingKeys = (list) => list.filter((d) => !d.retired && (d.unresolved > 0 || d.failed)).map((d) => d.key).sort();
+  const waiting = waitingKeys(sets);
   const columns = (k) => sets.find((d) => d.key === k)?.columns.map((c) => c.name) ?? [];
   const RETIRED = columns(VALUES);
   const [x, y] = [RETIRED[0], columns(FX.outcome.key)[0]];
@@ -113,8 +114,12 @@ function files(root) {
   await card(PENDING).getByRole("button", { name: `Discard ${PENDING}` }).click();
   await page.locator("[data-host=data] .discarded li", { hasText: PENDING }).waitFor({ timeout: 30000 });
   if (await card(PENDING).count()) fail(`${PENDING}'s card is still listed after the discard`);
-  if (Boolean(await dot()) !== waiting.length > 0) fail(waiting.length ? `the rail's dot went, ${waiting.join(", ")} still to decide` : "the rail's dot is still there after the discard");
-  else ok(`discarded: the card is gone and the rail's dot ${waiting.length ? `stays for ${waiting.join(", ")}` : "cleared"}`);
+  // PENDING's own share of the dot: the server counts it no more (on the sample the dot stays for its own survey).
+  const left = waitingKeys(await call("GET", "api/datasets"));
+  if (left.includes(PENDING)) fail(`${PENDING} still counts toward the keys to decide after the discard: ${left.join(", ")}`);
+  else if (left.join() !== waiting.join()) fail(`keys to decide after the discard in ${left.join(", ") || "none"}, before ${PENDING} came in ${waiting.join(", ") || "none"}`);
+  else if (Boolean(await dot()) !== waiting.length > 0) fail(waiting.length ? `the rail's dot went, ${waiting.join(", ")} still to decide` : "the rail's dot is still there after the discard");
+  else ok(`discarded: the card is gone, ${PENDING} no longer counts toward the keys to decide, and the rail's dot ${waiting.length ? `stays for ${waiting.join(", ")}` : "cleared"}`);
   const after = files(folder);
   const moved = Object.keys(before).filter((k) => !(k in after));
   const kept = moved.filter((k) => Object.keys(after).some((a) => a.startsWith("build/discarded/") && a.endsWith(k) && after[a] === before[k]));

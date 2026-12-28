@@ -245,7 +245,7 @@ async function runOne(browser, size, theme) {
     ...(phone ? { hasTouch: true, isMobile: true } : {}),
     acceptDownloads: true,
   });
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(url).origin });
+  await context.grantPermissions(launch.clipboard, { origin: new URL(url).origin });   // the engine's (launch.cjs)
   const page = await context.newPage();
   const errors = [];
   const watch = (p) => {

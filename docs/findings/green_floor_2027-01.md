@@ -121,7 +121,7 @@ number of `ok(` lines as before (counted with `grep -c "ok("` at c1d18d7 and aft
 | `verify_extras.cjs` (24) | the uncounted "Exploratory: logged after the plan was sealed" line among Read with care's flags | the server's flags are compared without that line (`verify_care.cjs` checks it) |
 | `verify_maps.cjs` (32) | the page opens at provinces, whose columns compare two then offers; the composite takes in the sample's welfare; the figure's compare two took other columns | opens at the fixture's level; unticks every composite part but test_a and test_b; picks both for the figure |
 | `verify_paper.cjs` (22) | the sample's tests are ticked for its own paper | unticks every test but its two |
-| `verify_remove.cjs` (17) | the rail's dot stays after the discard for `district_survey` | the dot must stay while a dataset of the project's own has keys to decide, else clear |
+| `verify_remove.cjs` (17) | the rail's dot stays after the discard for `district_survey` | GET /api/datasets after the discard must no longer count the discarded dataset toward the keys to decide, and must count exactly the project's own that did before (`district_survey` on the sample, none on Testland); then the dot must stay while one is left, else clear (review, 28 December: the dot alone no longer tested the discard on the sample) |
 
 Four scripts truly need a project with no plan, and keep Testland (`tools/ci/make_ci_project.py`, given to
 `browser_checks.sh` as `NO_PLAN_BASE`, with `fixtures/testland.json`): `verify_plan.cjs`, `verify_explore.cjs` and
@@ -135,6 +135,9 @@ that does not depend on the project; run again on its own, it passed twice. It i
 a reason to keep Testland. A second full run (16 min 17 s, with other work loading the machine) was red on
 `verify_data.cjs` alone: ArrowUp in the match review read the focus at once and found the row below; run again on its
 own it passed twice, and the step now waits up to 5 s for the focus to move (same `ok(` count, 49), passing after.
+`browser_checks.sh` exits 2 when `NO_PLAN_BASE` names a folder it cannot enter (before, a mistyped path became an
+empty value and the four ran on the sample's plan, red as if the product were), and with no `NO_PLAN_BASE` and a BASE
+that has a plan it skips the four, naming them on stderr and in the summary (`tests/unit/test_ci_project.py`).
 
 ## The scheduled gates (PLAN_1_0 "Daily on main" and "Weekly", 27 December 2026)
 

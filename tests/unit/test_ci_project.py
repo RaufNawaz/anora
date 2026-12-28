@@ -7,7 +7,9 @@ from __future__ import annotations
 import csv
 import importlib.util
 import json
+import os
 import socket
+import subprocess
 from pathlib import Path
 
 import pandas as pd
@@ -109,3 +111,31 @@ def test_refuses_an_existing_folder(built, capsys):
     folder, _ = built
     assert _tool().main([str(folder)]) == 2
     assert "already exists" in capsys.readouterr().err
+
+
+def _checks(tmp_path, *scripts, **env):
+    """tools/ci/browser_checks.sh on a stand-in sample (a folder with analyses/plan.toml) and the scripts named."""
+    base = tmp_path / "sample"
+    (base / "analyses").mkdir(parents=True)
+    (base / "analyses" / "plan.toml").write_text("", encoding="utf-8")
+    run_env = {k: v for k, v in os.environ.items() if k not in ("NO_PLAN_BASE", "VERIFY_ENGINES")}
+    return subprocess.run(["bash", str(REPO / "tools" / "ci" / "browser_checks.sh"), str(base), str(tmp_path / "out"),
+                           *scripts], check=False, cwd=REPO, env={**run_env, **env}, capture_output=True, text=True,
+                          timeout=60)
+
+
+def test_a_no_plan_base_that_cannot_be_entered_stops_the_runner(tmp_path):
+    """A mistyped NO_PLAN_BASE used to become an empty value, and the four checks that write a plan then ran on the
+    sample's sealed plan and failed as if the product had."""
+    r = _checks(tmp_path, "verify_plan.cjs", NO_PLAN_BASE=str(tmp_path / "no-such"))
+    assert r.returncode == 2, (r.stdout, r.stderr)
+    assert not (tmp_path / "out" / "verify_plan").exists()
+
+
+def test_without_no_plan_base_the_four_plan_checks_are_skipped_and_named(tmp_path):
+    r = _checks(tmp_path, "verify_plan.cjs", "verify_explore.cjs", "verify_care.cjs", "verify_workbench.cjs")
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    for s in ("verify_plan.cjs", "verify_explore.cjs", "verify_care.cjs", "verify_workbench.cjs"):
+        assert f"{s}: skipped" in r.stdout
+    assert "NO_PLAN_BASE" in r.stderr
+    assert not (tmp_path / "out" / "verify_plan").exists()

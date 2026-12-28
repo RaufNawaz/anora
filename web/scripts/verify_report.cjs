@@ -49,7 +49,7 @@ const holds = (text, name) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![
   const planted = [datasets[0].key, finest[0].name];
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true,
     userAgent: `Mozilla/5.0 (verify_report; ${planted.join("; ")})` });
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(url).origin });
+  await context.grantPermissions(launch.clipboard, { origin: new URL(url).origin });   // the engine's (launch.cjs)
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));

@@ -147,7 +147,7 @@ async function runOne(browser, theme) {
   const ctx = `desktop-${theme}`;
   console.log(`\n${ctx}`);
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: theme, acceptDownloads: true });
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(url).origin });
+  await context.grantPermissions(launch.clipboard, { origin: new URL(url).origin });   // the engine's (launch.cjs)
   const page = await context.newPage();
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error" && !m.text().includes(BASEMAP_HOST)) errors.push(m.text()); });

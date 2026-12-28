@@ -33,5 +33,9 @@ async function launch({ gpu = false } = {}) {
 }
 launch.ENGINE = ENGINE;
 launch.renderer = "";
+// The clipboard permissions a context is granted: WebKit's Playwright knows "clipboard-read" but no "clipboard-write"
+// (it throws "Unknown permission" when the context makes its page), so WebKit's pages write it on the click's gesture
+// alone; whether Copy passes so is the first WebKit run's to say (docs/findings/webkit_2027-01.md).
+launch.clipboard = ENGINE === "webkit" ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"];
 
 module.exports = launch;

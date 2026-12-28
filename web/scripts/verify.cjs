@@ -476,8 +476,18 @@ async function noCellWord(page, ctx, where) {
   else ok(`${where}: no "cell" in visible text`);
 }
 
-/** A touch drag (real touch events, through the DevTools protocol) from (x, y0) to (x, y1). */
+/** A touch drag (real touch events, through the DevTools protocol) from (x, y0) to (x, y1). The protocol is Chromium's
+ * and Playwright moves no finger elsewhere (its touchscreen only taps), so on WebKit the drag is the mouse's: the same
+ * pointer handlers (Panels.tsx's useSheetDrag), pointerType "mouse", not a finger. */
 async function touchDrag(page, x, y0, y1) {
+  if (launch.ENGINE !== "chromium") {
+    await page.mouse.move(x, y0);
+    await page.mouse.down();
+    for (let k = 1; k <= 10; k++) await page.mouse.move(x, y0 + ((y1 - y0) * k) / 10);
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+    return;
+  }
   const cdp = await page.context().newCDPSession(page);
   try {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
@@ -1126,7 +1136,7 @@ async function runOne(browser, size, theme) {
         const hs = heights(up);
         if (down.snap !== "peek" || up.snap !== "half" || down.height > hs.peek + 2 || up.height > hs.half + 2) {
           fail(ctx, `drag on the handle: down -> ${down.snap} (${Math.round(down.height)} px), up to the middle -> ${up.snap} (${Math.round(up.height)} px); heights ${JSON.stringify(hs)}`);
-        } else ok(`drag on the handle: down -> peek (${Math.round(down.height)} px), up to the middle -> half (${Math.round(up.height)} px)`);
+        } else ok(`drag on the handle${launch.ENGINE === "chromium" ? "" : " (the mouse's)"}: down -> peek (${Math.round(down.height)} px), up to the middle -> half (${Math.round(up.height)} px)`);
         // The button steps through the same heights: half -> full -> peek -> half.
         const steps = [];
         for (let k = 0; k < 3; k++) {
