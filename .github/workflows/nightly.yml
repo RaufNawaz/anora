@@ -8,7 +8,8 @@
 # The plan's other quality gates (PLAN_1_0 "Daily on main" and "Weekly"): wheel, daily, A1's check (tools/check_wheel.sh:
 # the wheel with the map inside, installed into a fresh folder with the constraints file, `anora demo`, `anora open`,
 # the page served); audit, weekly (Mondays 04:41 UTC; the daily jobs skip that run): npm audit against its record (F9;
-# ci.yml runs it on every push too) and pip-audit on the Python constraints the release ships, exported from uv.lock.
+# ci.yml runs it on every push too) and pip-audit on the Python constraints the release ships, exported from uv.lock;
+# canary, on the same weekly run: tools/ci/canary.py asks for every pinned URL (PLAN_1_0 P5), its report kept.
 # A schedule runs on the default branch, main; a run by hand runs only from main, and runs every job.
 name: nightly
 
@@ -227,3 +228,26 @@ jobs:
           uv export --locked --format requirements-txt --no-hashes --extra geo --extra server --no-emit-project \
             -o "$RUNNER_TEMP/constraints.txt"
           uvx pip-audit -r "$RUNNER_TEMP/constraints.txt" --no-deps --disable-pip
+
+  canary:
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '17 3 * * *'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: Install from the lock (the canary reads the boundary providers' addresses by import)
+        run: uv sync --locked --python 3.12 --extra geo
+      - name: Every pinned URL answers, and every pinned SHA-256 and size still match (tools/ci/canary.py)
+        run: uv run --locked python tools/ci/canary.py --json "$RUNNER_TEMP/canary.json"
+      - name: Keep the canary's report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: canary-report
+          path: ${{ runner.temp }}/canary.json
+          if-no-files-found: ignore
+          retention-days: 30

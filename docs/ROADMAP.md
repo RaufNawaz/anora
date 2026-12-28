@@ -153,6 +153,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   x64: the whole suite with R (sandwich, lmtest; no Stata on hosted runners) and the web build with its checks.
   Its `wheel` job runs A1's `tools/check_wheel.sh` daily, and its `audit` job, weekly (Mondays), `npm audit` against
   the record and `uvx pip-audit` on the constraints exported from `uv.lock`.
+  Its `canary` job, on that weekly run: `tools/ci/canary.py` asks for every pinned URL and checks its SHA-256 and size
+  (PLAN_1_0 P5; a new pinned download joins its `collect()`, which `tests/unit/test_canary.py` holds to its sources).
   `audit-baseline` line when a finding is fixed).
 - Removing data (decision 5): `src/anora/ingest/remove.py` (what holds a dataset, discard to `build/discarded/<date>/<key>/`
   with its Undo, the retired list `recipes/retired.tsv`, kept out of the recipe so data ids stay), its routes at the
