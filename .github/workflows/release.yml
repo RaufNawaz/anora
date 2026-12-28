@@ -35,6 +35,10 @@ jobs:
             echo "the tag is $GITHUB_REF_NAME but src/anora/__init__.py says version '$v'" >&2; exit 1
           fi
           [ -f uv.lock ] || { echo "the release's constraints come from uv.lock, which is missing (PLAN_1_0 F1)" >&2; exit 1; }
+      - name: This version's format fixtures are committed, and every earlier 1.x project opens (PLAN_1_0 P5)
+        run: |
+          uv run --locked --extra geo --extra server python tools/release/save_format_fixture.py "$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/anora/__init__.py)" --check
+          uv run --locked --extra geo --extra server --extra dev pytest -q tests/unit/test_formats.py
       - name: Which commit and uv.lock the wheel is built from (src/anora/_build.py, A2)
         run: python3 tools/release/write_build.py
       - name: Third-party notices and SBOM, which the wheel carries (hatch_build.py; decision 9)

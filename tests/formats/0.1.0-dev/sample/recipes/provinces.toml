@@ -1,0 +1,28 @@
+# Anora dataset recipe: how this dataset is read and matched to the frame. Tracked in git;
+# `anora rebuild` replays it with the verdicts in matches/<key>.tsv. Codebook fields per column:
+# label, unit (of measure), direction, year, caveat (text, empty when not stated); count,
+# population, rate (true or false; rate: a rate or share, whose total means nothing) and
+# native_level (the level the value was really measured at) are left out until stated.
+# Nothing here is filled in by Anora.
+
+[source]
+file = "districts.xlsx"
+sha256 = "b06b9aa9afe8fbbc67ad310919ebc600e64d4c69d07ca0bf2aad1cbc0b977649"
+format = "xlsx"
+rows = 4
+sheet = "provinces"
+
+[match]
+level = 1
+key_column = "province"
+by = "name"
+parent_column = ""
+
+[[columns]]
+name = "health_budget_pp"
+label = "Health budget per person (made up for the sample)"
+unit = "currency units a year"
+direction = ""
+year = ""
+caveat = "made up for the sample"
+rate = true

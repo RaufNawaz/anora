@@ -1,0 +1,12 @@
+check,measured,reference,result,detail
+rows_read,"1,140 rows read from clinics.csv",SHA-256 a6a995fa072ebdf973e66404f27599a4250dbcc6d93a2efac43ebc67e5ce0ba3,pass,
+coordinates,0 coordinates not a number; 0 rows without a coordinate,"every row has a latitude and a longitude that are numbers (rows numbered from 1, the header not counted)",pass,
+range,0 rows with a latitude outside -90..90 or a longitude outside -180..180,latitude and longitude in degrees (a swapped pair or projected metres fail here),pass,
+outside,0 points outside the study area,FAIL above 0 (the limit given); points outside are not counted,pass,
+duplicates,0 sets of identical rows,identical rows are each counted; a repeated point may be an entry error,pass,
+coordinates_private,"the file holds point coordinates, often personal data: they stay in build/sources/datasets/clinics/clinics.csv (not tracked, never sent); the layer holds counts","contains_coordinates = true in the recipe, so an export can leave the file out",pass,
+counted_0,"country (level 0): 1,140 of 1,140 points fall in a unit","the units of a level, or the hexagons, may not cover the whole study area",pass,
+counted_1,"province (level 1): 1,140 of 1,140 points fall in a unit","the units of a level, or the hexagons, may not cover the whole study area",pass,
+counted_2,"district (level 2): 1,140 of 1,140 points fall in a unit","the units of a level, or the hexagons, may not cover the whole study area",pass,
+counted_hex,"hexagons (H3 resolution 5): 1,131 of 1,140 points fall in a unit; 9 in none","the units of a level, or the hexagons, may not cover the whole study area",warn,
+one_value_per_id,0 ids with two different values,"an id two levels share is written once, so both levels must give it one value",pass,

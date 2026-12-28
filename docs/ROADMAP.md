@@ -346,6 +346,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   other side's seal or round; `tests/unit/test_log_merge.py` holds the 0.4 gate (two git branches of the sample
   merged). Open: a test id logged on both branches still stops git on `analyses/units/<id>.json` (add/add), resolved
   by hand as `docs/TROUBLESHOOTING.md` says.
+- Format fixtures (PLAN_1_0 P5): `tests/formats/<version>/` (the sample at format 1, a merged copy at format 2,
+  `fixtures.json`), written once per release by `tools/release/save_format_fixture.py <version>` and kept for every
+  1.x; `tests/unit/test_formats.py` opens, verifies and reruns each with the current build; release.yml fails a tag
+  whose fixtures are not committed. The Calls: docs/SPEC_PHASE_0_1.md section 3, "Format fixtures".
 - Review after a pull (PLAN_1_0 REVIEW-AFTER-PULL): `after_pull` and `moved_p` in `src/anora/analysis/review.py`
   (per person, new and hidden tests, each adjusted p moved; a merged log compared by line hash). R first for an
   R-using co-author: `code_langs` there (nothing records a language, so the reader's own reruns and code runs in the

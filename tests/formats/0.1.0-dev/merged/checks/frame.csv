@@ -1,0 +1,8 @@
+check,measured,reference,result,detail
+parents,0 units without exactly one parent; 0 units more than 0.1% outside their parent,0 units without exactly one parent; area outside the parent below 0.1% of the unit (warn) and 5% (FAIL),pass,
+coverage,"provinces: gaps 0.0 km² (0.0000%), overlaps 0.0 km² (0.0000%); districts: gaps 0.0 km² (0.0000%), overlaps 0.0 km² (0.0000%)","gaps and overlaps each below 0.01% of the study area's 317,623.4 km² (warn) and 0.1% (FAIL)",pass,
+ids_and_geometry,53 units; 0 problems,ids present and unique within each level; every geometry a non-empty valid Polygon or MultiPolygon (FAIL); an id used at two levels (warn),pass,
+grid_mapping,"1,152 hexagons; 0 (0.00%) with their centres outside every unit, assigned to the nearest unit; 0 problems","every hexagon in the crosswalk exactly once, with a unit at every level, each inside the unit one level up",pass,
+neighbours,254 contiguity rows over 52 units below the country level; 0 islands,"symmetric pairs of known units, no self-pairs; a unit with no neighbour is listed as an island",pass,
+area_sums,"provinces: sum 317,623.4 km², difference 0.0 km² (0.0000%); districts: sum 317,623.4 km², difference 0.0 km² (0.0000%)","each level's sum within 0.01% (warn) and 0.1% (FAIL) of the study area's 317,623.4 km²",pass,
+distortion,"worst linear scale error 0.05% at 36.25° S, 118.64° W over the study area (1,152 hexagon centres and 380 outline vertices); areal scale error under 0.000001%",below 2% (warn above; never a failure),pass,projection: +proj=laea +lat_0=-33 +lon_0=-118 +datum=WGS84 +units=m +no_defs
