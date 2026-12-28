@@ -37,19 +37,39 @@ def test_the_status_line_is_there_once_and_says_draft_or_final():
     assert STATUS.findall(_text()) in (["DRAFT"], ["FINAL"])
 
 
-def test_a_draft_says_so_and_keeps_a_placeholder_for_each_term_until_rauf_sets_them():
-    text = _text()
+def _status_problems(text: str) -> list[str]:
+    """What the status line's DRAFT or FINAL says is wrong with the text. FINAL reads the prose with HTML comments
+    taken out and line breaks as spaces, so the instructions in the comment never count and a placeholder broken over
+    two lines does."""
     status = STATUS.findall(text)[0]
     heading = text.splitlines()[0]
     rows = [line for line in text.splitlines() if line.startswith("| ")]
     if status == "DRAFT":
-        assert heading.startswith("# ") and "DRAFT" in heading
+        problems = [] if heading.startswith("# ") and "DRAFT" in heading else ["the heading does not say DRAFT"]
         for term in TERMS:
             row = [r for r in rows if term in r.split("|")[1]]
-            assert row and PLACEHOLDER in row[0], term
-    else:
-        assert "DRAFT" not in heading
-        assert PLACEHOLDER not in text
+            if not (row and PLACEHOLDER in row[0]):
+                problems.append(f"no placeholder for {term}")
+        return problems
+    prose = " ".join(re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL).split())
+    return (["the heading says DRAFT"] if "DRAFT" in heading else []) + (
+        ["a placeholder is left"] if PLACEHOLDER in prose else [])
+
+
+def test_a_draft_says_so_and_keeps_a_placeholder_for_each_term_until_rauf_sets_them():
+    assert _status_problems(_text()) == []
+
+
+def test_the_flip_the_file_documents_passes_and_a_half_flip_does_not():
+    text = _text()
+    comments = " ".join(" ".join(c.split()) for c in re.findall(r"<!--.*?-->", text, flags=re.DOTALL))
+    assert PLACEHOLDER not in comments, "the instructions name no placeholder"
+    status = re.sub(r"(<!-- support-status: )\w+", r"\1FINAL", text, count=1)
+    flipped = re.sub(r"\*\*TO BE SET BY\s+RAUF\.?\*\*", "**Set.**", status)
+    flipped = "# Support\n" + flipped.split("\n", 1)[1]
+    assert _status_problems(flipped) == []
+    assert _status_problems("# Support\n" + status.split("\n", 1)[1]) == ["a placeholder is left"]
+    assert _status_problems(flipped.replace("# Support\n", "# Support (DRAFT)\n", 1)) == ["the heading says DRAFT"]
 
 
 def test_every_relative_link_resolves_to_a_file_in_the_repository_and_none_leaves_it():
@@ -152,6 +172,10 @@ def test_the_bug_form_asks_for_what_the_problem_report_and_support_md_ask_for():
     assert "boundary" in " ".join(o["label"] for o in check)
     for key in ("version", "door", "system", "expected", "happened"):
         assert items[key].get("validations", {}).get("required"), key
+    # An install that failed leaves no Anora to make a report with; its output goes in "What happened" instead.
+    assert not items["report"].get("validations", {}).get("required")
+    assert "install" in items["report"]["attributes"]["description"]
+    assert "install" in items["happened"]["attributes"]["description"]
 
 
 def test_the_wrong_number_form_asks_for_the_test_the_reference_and_the_log_id():

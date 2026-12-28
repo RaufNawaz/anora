@@ -51,7 +51,7 @@ body:
     id: happened
     attributes:
       label: What happened
-      description: What Anora showed or printed. If it happened in a terminal, paste the whole window's text, from the command you typed to the end.
+      description: What Anora showed or printed. If it happened in a terminal, paste the whole window's text, from the command you typed to the end. If the install failed, say the command or installer you ran and paste its whole output.
       render: text
     validations:
       required: true
@@ -68,9 +68,7 @@ body:
     id: report
     attributes:
       label: The problem report
-      description: Drag the saved anora-problem-report.txt here, or paste it. Settings, About, "Save a problem report" shows the whole text first; `anora report` prints it in a terminal.
-    validations:
-      required: true
+      description: Drag the saved anora-problem-report.txt here, or paste it. Settings, About, "Save a problem report" shows the whole text first; `anora report` prints it in a terminal. Needed whenever Anora runs; if the install failed there is no Anora to make it, and the installer's output in "What happened" takes its place.
   - type: checkboxes
     id: no-private-data
     attributes:

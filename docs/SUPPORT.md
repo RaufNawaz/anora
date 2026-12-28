@@ -2,8 +2,9 @@
 
 <!-- support-status: DRAFT -->
 <!-- The line above is what tests/unit/test_support_docs.py reads. While it says DRAFT, the test expects the heading to
-say DRAFT and every "TO BE SET BY RAUF" placeholder to be here; when Rauf has set the terms, he replaces the
-placeholders, takes DRAFT out of the heading and changes the line to FINAL, and the test then expects no placeholder. -->
+say DRAFT and each term in "Terms" to keep its bold placeholder; when Rauf has set the terms, he replaces every bold
+placeholder (the four terms and the one in the next paragraph), takes DRAFT out of the heading and changes the line to
+FINAL, and the test then expects no placeholder outside this comment. -->
 
 This is a draft of Anora's support statement, which docs/PLAN_1_0.md lists for 1.0 (P6, "the support statement and
 public tracker"). What Anora is and how it installs is read from this repository, with where from. The terms (how fast
