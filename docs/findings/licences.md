@@ -125,8 +125,9 @@ The desktop notices list every crate and every python-build-standalone target, a
   or with another version's. Not `--strict`: the wheel's 24 missing texts above would stop every build until they
   are supplied. Since 28 December 2026 the desktop build makes a pair for each installer too:
   `desktop/scripts/build_sidecar.sh` runs `notices desktop` on the staged sidecar, `tauri.conf.json` bundles both and
-  `desktop.yml` checks each installer for them (desktop/README.md says where they land; no installer has been built
-  with them yet); not `--strict` and without `--pbs-licences` (the sidecar uses the stripped archive, which has no
+  `desktop.yml` checks each installer for them (desktop/README.md says where they land; the `.deb`, the AppImage and
+  the cross-built NSIS `.exe` were built with them on 28 December 2026 and `check_notices.sh` passed on each:
+  docs/findings/door_b_spike.md); not `--strict` and without `--pbs-licences` (the sidecar uses the stripped archive, which has no
   licence folder), so python-build-standalone's texts are listed as not found. The 24 texts are still to do (the 0.5
   licence task in docs/PLAN_1_0.md).
 - The 33 libraries above: confirm and record. The allowlist carries each with its reason until then.

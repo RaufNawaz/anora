@@ -12,13 +12,14 @@ bad=0 seen=0
 
 # $1: the installer's files, one path a line; $2: its name
 holds() {
-  local side top f
+  local side top f where
   side=$(grep -m1 '/sidecar/anora_sidecar\.py$' <<<"$1") || { echo "$2: no sidecar/anora_sidecar.py inside" >&2; return 1; }
   top=${side%/sidecar/anora_sidecar.py}
+  where=${top#/} && where=${where:-"the installer's top folder"}     # an NSIS .exe lists $INSTDIR's files at its top
   for f in THIRD_PARTY_NOTICES.txt sbom.cdx.json; do
-    grep -qxF "$top/$f" <<<"$1" || { echo "$2: no $f beside its sidecar/ folder (${top#/})" >&2; return 1; }
+    grep -qxF "$top/$f" <<<"$1" || { echo "$2: no $f beside its sidecar/ folder ($where)" >&2; return 1; }
   done
-  echo "$2: THIRD_PARTY_NOTICES.txt and sbom.cdx.json beside sidecar/ in ${top#/}"
+  echo "$2: THIRD_PARTY_NOTICES.txt and sbom.cdx.json beside sidecar/ in $where"
 }
 
 # each path with a leading slash and forward slashes, so a listing's top level and Windows' separators compare alike

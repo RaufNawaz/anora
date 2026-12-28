@@ -141,6 +141,26 @@ the webview staying, a `file:` link refused, the manual in the same window and b
 0 with one sidecar running, the start page's CSP refused an inline script. As before, the proxy saw two connections to
 example.org during the run (the preconnect noted above); no page loaded.
 
+`desktop/scripts/check_notices.sh` on the three real installers (the first time it met any; Tauri's own linuxdeploy
+AppImages in `appimage/tools/` skipped), exit 0 in 6.7 s:
+
+```
+Anora_0.1.0_x64-setup.exe: THIRD_PARTY_NOTICES.txt and sbom.cdx.json beside sidecar/ in the installer's top folder
+Anora_0.1.0_amd64.deb: THIRD_PARTY_NOTICES.txt and sbom.cdx.json beside sidecar/ in usr/lib/Anora
+Anora_0.1.0_amd64.AppImage: THIRD_PARTY_NOTICES.txt and sbom.cdx.json beside sidecar/ in usr/lib/Anora
+```
+
+7-Zip lists the NSIS installer's files at its top (`$INSTDIR`), so the first run printed the `.exe`'s line ending in
+"in " with no place; it now names the top folder (`test_desktop_notices.py`). The real `.deb` unpacked, its
+`sbom.cdx.json` deleted and packed again: "no sbom.cdx.json beside its sidecar/ folder (usr/lib/Anora)", exit 1. The
+AppImage's own sidecar (extracted, run on port 9988) served `manual/THIRD_PARTY_NOTICES.txt` and `manual/sbom.cdx.json`
+byte for byte as bundled (the files Settings, About reads). The notices step wrote "111 required texts
+not found" for the Linux sidecar (51 python-build-standalone, 32 crates, 24 npm, 4 PyPI packages not installed on
+Linux), as docs/findings/licences.md lists them, and 118 for the Windows one (the 4 PyPI become 7: cryptography,
+jeepney, pycparser, secretstorage and the three pyobjc packages are not installed on Windows; and 4 native libraries
+that only Linux wheels carry). Not run: check_notices.sh on Windows (7-Zip's own listing there) and on macOS (the
+`.app` and `hdiutil` for the `.dmg`).
+
 Not tested at this head: the `.deb` installed with `dpkg -i` (done at the earlier head, above); the `.exe` run on
 Windows, or the MSVC shell desktop.yml builds there; macOS (the `.app` and `.dmg`); signing (every bundle is
 unsigned); desktop.yml on GitHub's runners.

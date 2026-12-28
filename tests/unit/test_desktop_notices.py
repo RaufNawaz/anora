@@ -209,6 +209,11 @@ def test_check_notices_looks_into_each_installer(tmp_path):
     assert "linuxdeploy" not in r.stdout + r.stderr
     for name in made:
         assert f"{name}: THIRD_PARTY_NOTICES.txt and sbom.cdx.json beside sidecar/" in r.stdout, (name, r.stdout)
+    # every line says where: 7-Zip lists an NSIS installer's files at its top ($INSTDIR), which once printed "in "
+    assert not re.search(r" in $", r.stdout, re.MULTILINE), r.stdout
+    if "Anora_0.1.0_x64-setup.exe" in made:
+        assert "Anora_0.1.0_x64-setup.exe: THIRD_PARTY_NOTICES.txt and sbom.cdx.json beside sidecar/ in the " \
+               "installer's top folder" in r.stdout, r.stdout
     (app / "sbom.cdx.json").unlink()
     r = _check(target)
     assert r.returncode == 1 and "Anora.app: no sbom.cdx.json beside its sidecar/ folder" in r.stderr
