@@ -108,6 +108,43 @@ pins unchanged) and checks with `shasum -a 256` where `sha256sum` is missing. A 
 lane's rule for workflows added here: pull requests, pushes to main and by hand only); to build on each tag, add
 `push: tags: ["v*"]` (Call).
 
+## The installers built again at 576ce82 (28 December 2026)
+
+Built from commit 576ce82 in a fresh worktree in this sandbox (Ubuntu 24.04, the tools listed under "What was
+built"), the way desktop.yml's steps do it: web/dist (`npm run build`) and manual/site (`mkdocs build --strict`)
+first, `npm ci` in `desktop/`, then `desktop/scripts/build.sh linux` (which stages the sidecar with
+`build_sidecar.sh x86_64-unknown-linux-gnu`), then `build.sh windows`. desktop.yml itself has still never run.
+
+| | `.deb` | AppImage | NSIS `.exe` (cross-built) |
+|---|---|---|---|
+| Size | **155,265,408 bytes** (after build.sh's xz pass; Tauri's gzip one: 234.04 MiB) | 333,220,344 bytes | **122,675,177 bytes** |
+| SHA-256 (not kept) | `32acf25b79991bca…` | `bff66eb497f12661…` | `1d7af56730b46fb5…` |
+| The sidecar staged | 741 MB (`du -sh`) | the same | 583,949,108 bytes |
+| `build.sh`, wall clock | 7 min 18 s for both (`target/` empty; Cargo's crates already downloaded) | | 7 min 6 s |
+| Other | Installed-Size 745,653 KiB; 11,051 entries; Depends `libwebkit2gtk-4.1-0, libgtk-3-0` | | the shell built for `x86_64-pc-windows-gnu` with mingw-w64 (build.sh's route on Linux) |
+
+The sidecar's import check printed "import check: every module imports" (Linux; it cannot run on the Windows
+sidecar). The Windows shell was not built with MSVC through `cargo-xwin`, as desktop.yml's Windows job would build it
+natively: its first build downloads Microsoft's CRT and SDK from aka.ms, which the sandbox's proxy refused (403).
+The shell built here asks for glibc 2.39 (its newest versioned symbol, `objdump -T`), this sandbox's; desktop.yml
+builds on ubuntu-22.04 so that its `.deb` asks for the oldest. The `.deb`'s Depends names no libc6 version, so
+nothing but where it is built keeps it off an older system (not tried on one).
+
+`drive.py` on the AppImage, run as before (Xvfb, openbox as window manager, `dbus-run-session`): FUSE mounted it
+this time, so it ran as built, without `APPIMAGE_EXTRACT_AND_RUN`. **41 ok, 0 failed, 2 seen**; the start screen at
+4.1 s from the WebDriver session's start; the whole run 35.7 s. The save dialogs: a blob, a blob the page revokes at
+once and the test's Python code from the server each opened the real GTK dialog titled "Save <the page's name>", and
+each file landed where the name typed into it said (8, 8 and 3,627 characters); Escape in a fourth left the file
+nowhere and nothing waiting in the app's cache; nothing landed in the working folder. The clipboard: "resolved; the
+system clipboard holds 'anora door B'" (`xclip`). Also passed: the outside links reached the stand-in browser with
+the webview staying, a `file:` link refused, the manual in the same window and back each way, a second launch exited
+0 with one sidecar running, the start page's CSP refused an inline script. As before, the proxy saw two connections to
+example.org during the run (the preconnect noted above); no page loaded.
+
+Not tested at this head: the `.deb` installed with `dpkg -i` (done at the earlier head, above); the `.exe` run on
+Windows, or the MSVC shell desktop.yml builds there; macOS (the `.app` and `.dmg`); signing (every bundle is
+unsigned); desktop.yml on GitHub's runners.
+
 ## What was built
 
 | Piece | What it does |
