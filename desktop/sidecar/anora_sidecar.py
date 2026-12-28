@@ -57,6 +57,7 @@ def main(argv: list[str]) -> int:
         return 2
     if sys.stdin is not None and not sys.stdin.isatty():
         threading.Thread(target=_stop_when_input_closes, daemon=True, name="anora-sidecar-parent").start()
+    os.environ["ANORA_DESKTOP"] = "1"       # so Check for updates gives the desktop app's way to update (anora.updates)
     from anora.cli import main as anora
     return anora(["start", "--no-browser", "--port", str(port)])
 

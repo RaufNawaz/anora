@@ -67,13 +67,14 @@ was published, and a link to its release page. The request carries no query and 
 project (its User-Agent is `anora-update-check`), and each check is a Request line in the network ledger with the
 answer.
 
-On a later day than the first time you open Anora, one line at the top of the map asks once whether Anora may check by
+A day or more after you first open Anora, one line at the top of the map asks once whether Anora may check by
 itself, once a day: it is off until you say yes. After either answer it is never shown again; Settings, About,
 **Check by itself** changes it, and each change is a Permission line in the ledger. When it is on, Anora checks at most
 once a day when it opens, and shows a small note only when a newer version is out.
 
 Anora downloads and installs nothing: to update, follow the release page and [Install, Updating](install.md#updating).
-The desktop app shows the same link and does not update itself (that needs signed builds, which are not decided).
+The desktop app shows the same link and says to install the new release's desktop app from it; it does not update
+itself (that needs signed builds, which are not decided).
 Your choice is kept in `updates.json` in Anora's settings folder. To turn every check off on a computer, for example
 one that must not reach the internet, set the environment variable `ANORA_UPDATE_FEED` to `off` before starting Anora.
 

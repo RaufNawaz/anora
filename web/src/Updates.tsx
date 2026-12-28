@@ -1,16 +1,17 @@
 // The updater (PLAN_1_0 P6; decision 15, "Never unasked; asked once, off by default"; src/anora/updates.py,
 // src/anora/server/update_routes.py). Settings, About: this version, "Check for updates" and its answer inline, and the
-// automatic check, on or off. The map's status line: the one question about the automatic check, on a launch after
-// the day Anora was first opened here (the server says when: never on the first launch), gone for good after Yes or
+// automatic check, on or off. The map's status line: the one question about the automatic check, on a launch a whole
+// day or more after Anora was first opened here (the server says when: never in the first session), gone for good after Yes or
 // No; and, when the automatic check is on and found a newer version, a small note with its release page, which the
 // person can hide. Nothing is downloaded or installed: door A updates as the manual's Install page says, and the
-// desktop app (door B) is shown the same link, opened in the system's browser; there is no Tauri updater, since it
+// desktop app (door B, which the server names as "door": "desktop") is shown the same link, opened in the system's
+// browser, and told to install the new desktop app from it, never the uv command; there is no Tauri updater, since it
 // needs signed builds and signing is not decided (decision 8).
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { apiUrl, request, WRITE_TOKEN } from "./api";
 
-export interface UpdateState { auto: "ask" | "on" | "off"; ask: boolean; due: boolean; current: string; host: string | null; off: string | null }
+export interface UpdateState { auto: "ask" | "on" | "off"; ask: boolean; due: boolean; current: string; host: string | null; off: string | null; door: "desktop" | "package" }
 export type UpdateCheck =
   | { checked: true; current: string; latest: string; newer: boolean; url: string; published: string | null; host: string; t: string }
   | { checked: false; next: string };
@@ -21,11 +22,16 @@ export const updatesApi = {
   state: () => request<UpdateState>("GET", apiUrl("/api/updates")),
   setAuto: (auto: "on" | "off", from: "question" | "settings") =>
     request<UpdateState>("PUT", apiUrl("/api/updates"), { headers: W, body: JSON.stringify({ auto, from }) }, null),
-  check: (auto: boolean) => request<UpdateCheck>("POST", apiUrl("/api/updates/check"), { headers: W, body: JSON.stringify({ auto }) }, null),
+  // The server gives the whole answer at most 10 s (updates.TIMEOUT_S); this limit is a little above it.
+  check: (auto: boolean) => request<UpdateCheck>("POST", apiUrl("/api/updates/check"), { headers: W, body: JSON.stringify({ auto }) }, 20_000),
 };
 
-/** How to move to the new version, as the manual's Install page says. */
-const HOW = "To update, download its files from the release page, run uv tool uninstall anora, then install them as the manual's Install page says; your projects are not touched.";
+/** How to move to the new version: the manual's Install page for door A, the new desktop app for door B. */
+function how(door: UpdateState["door"] | undefined): string {
+  return door === "desktop"
+    ? "To update, install the new release's desktop app from the release page; your projects are not touched."
+    : "To update, download its files from the release page, run uv tool uninstall anora, then install them as the manual's Install page says; your projects are not touched.";
+}
 
 /** The answer of a check, in words. */
 function said(c: Extract<UpdateCheck, { checked: true }>): string {
@@ -62,9 +68,9 @@ export function UpdatesLine(props: { announce: (text: string) => void }) {
 
   if (found) {
     return (
-      <span className="pill updates-line" role="status">Anora {found.latest} is out (this is {found.current}).
-        <a className="link" href={found.url} target="_blank" rel="noopener noreferrer">The release page</a>
-        <button type="button" className="icon-btn" aria-label="Hide this note" title={HOW} onClick={() => setFound(null)}><X size={14} /></button>
+      <span className="pill updates-line" role="status">Anora {found.latest} is out (this is {found.current}).{" "}
+        <a className="link" href={found.url} target="_blank" rel="noopener noreferrer">The release page</a>. {how(st?.door)}
+        <button type="button" className="icon-btn" aria-label="Hide this note" title="Hide this note" onClick={() => setFound(null)}><X size={14} /></button>
       </span>
     );
   }
@@ -132,7 +138,7 @@ export function UpdatesAbout(props: { announce: (text: string) => void }) {
           </div>
           {result && (
             <p className="note updates-result" role="status">{said(result)}{result.newer && <>{" "}
-              <a className="link" href={result.url} target="_blank" rel="noopener noreferrer">The release page</a>. {HOW}</>}</p>
+              <a className="link" href={result.url} target="_blank" rel="noopener noreferrer">The release page</a>. {how(st.door)}</>}</p>
           )}
           {problem && <p className="settings-warn updates-result" role="alert">{problem}</p>}
           <div className="settings-row">
@@ -140,7 +146,7 @@ export function UpdatesAbout(props: { announce: (text: string) => void }) {
             <div className="settings-seg" role="radiogroup" aria-labelledby="settings-updates-auto">
               {(["on", "off"] as const).map((v) => (
                 <label key={v}>
-                  <input type="radio" name="settings-updates-auto" value={v} checked={(st.auto === "ask" ? "off" : st.auto) === v}
+                  <input type="radio" name="settings-updates-auto" value={v} checked={st.auto === v}
                     onChange={() => void auto(v)} />
                   {v === "on" ? "Once a day" : "Off"}
                 </label>

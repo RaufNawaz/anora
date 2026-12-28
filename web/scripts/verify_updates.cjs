@@ -14,7 +14,8 @@
 // updates asks the feed once and shows the newer version and its release page inline, a ledger line naming the host and
 // the answer; "Once a day" in Settings makes the next launch check by itself and show the note with the release page,
 // and the launch after that, within the day, asks nothing; not yet asked again, the question's Yes turns the check on
-// and the question never comes back; no page error.
+// and the question never comes back; not yet asked, Settings shows neither choice picked and its Off turns the check
+// off for good; no page error.
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
@@ -109,7 +110,9 @@ async function open(page) {
   await page.waitForTimeout(500);
   ok(held().auto === "on", `Settings turns the automatic check on (${held().auto})`);
   await open(page);
-  ok(await note.isVisible() && /Anora 99\.0\.0 is out/.test(await note.innerText()), "the next launch shows the note of a newer version");
+  const noted = (await note.innerText().catch(() => "")).replace(/\s+/g, " ");
+  ok(await note.isVisible() && /Anora 99\.0\.0 is out/.test(noted) && /uv tool uninstall anora/.test(noted),
+    `the next launch shows the note of a newer version and how to update: ${JSON.stringify(noted.slice(0, 200))}`);
   ok(await note.getByRole("link", { name: "The release page" }).getAttribute("href") === RELEASE.html_url, "with the release page's link");
   ok(asked.length === 2, `the automatic check asked once (${asked.length - 1})`);
   await page.screenshot({ path: path.join(shots, "note.png") });
@@ -129,6 +132,22 @@ async function open(page) {
   ok(await ask.count() === 0 && held().auto === "on", `Yes: the question goes and the check is on (${held().auto})`);
   await open(page);
   ok(await ask.count() === 0, "after Yes the question never comes back");
+
+  // Not yet asked, Settings' Off is an answer too: neither choice shows as picked, and Off keeps the question away.
+  fs.writeFileSync(FILE, JSON.stringify({ first_seen: yesterday() }));
+  await open(page);
+  ok(await ask.isVisible(), "not yet asked, the question shows");
+  await page.locator(".rail-item[data-section=settings]").click();
+  const off = page.locator(".settings-sheet input[name=settings-updates-auto][value=off]");
+  await off.waitFor({ timeout: 10000 });
+  await off.scrollIntoViewIfNeeded();
+  ok(!(await off.isChecked()) && !(await page.locator(".settings-sheet input[name=settings-updates-auto][value=on]").isChecked()),
+    "not yet asked, Settings shows neither choice picked");
+  await off.click();
+  await page.waitForTimeout(500);
+  ok(held().auto === "off" && await off.isChecked(), `Settings' Off turns the check off (${held().auto})`);
+  await open(page);
+  ok(await ask.count() === 0, "after Settings' Off the question never comes back");
 
   ok(errors.length === 0, `no page error ${errors.join("; ")}`);
   console.log(out.join("\n"));

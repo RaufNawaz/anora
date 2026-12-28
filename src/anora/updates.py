@@ -6,15 +6,17 @@ Anora's version. Two things call it:
 - "Check for updates" in Settings, About (POST /api/updates/check, anora.server.update_routes), each time it is
   pressed;
 - the automatic check, only once the person said yes to it: at most once a day, when the page opens. Until they
-  answer, the setting is "ask", which behaves as off. The page asks once, on a launch after the day Anora was first
-  opened here (never on the first, never over a dialog), and after either answer never again; Settings changes it.
+  answer, the setting is "ask", which behaves as off. The page asks once, on a launch a whole day or more after
+  Anora was first opened here (never in the first session, never over a dialog), and after either answer never
+  again; Settings changes it.
 
 What is sent: a GET of the feed's address with the User-Agent "anora-update-check" and nothing of this computer, the
 person or a project (no query, cookie or version). What is written: one network-ledger line a check (anora.ledger),
 its host, status or error, bytes, and in its action what the answer was. A check never downloads or installs
 anything: the answer is the latest version, whether it is newer, its release page and the date it was published.
 Door A updates as the manual's Install page says (uv tool uninstall anora, then the new files); door B (the desktop
-app) is shown the same link. There is no Tauri updater: it needs signed builds, and signing is not decided (decision
+app, whose sidecar sets ANORA_DESKTOP=1, so state() says "door": "desktop") is shown the same link and told to install
+the new release's desktop app from it, never the uv command. There is no Tauri updater: it needs signed builds, and signing is not decided (decision
 8), so the desktop app never updates itself.
 
 The feed. GitHub's REST "latest release" for the repository pyproject.toml names under [project.urls] (Repository),
@@ -37,6 +39,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -45,9 +48,10 @@ from anora import ledger
 
 FILE = "updates.json"
 FEED_ENV = "ANORA_UPDATE_FEED"
+DESKTOP_ENV = "ANORA_DESKTOP"     # "1": served by the desktop app's sidecar (desktop/sidecar/anora_sidecar.py)
 STATES = ("ask", "on", "off")
 DAY = timedelta(hours=24)
-TIMEOUT_S = 10.0                  # seconds for the whole answer; the connection gets 5 of them
+TIMEOUT_S = 10.0                  # seconds for the whole answer (_ask); the connection gets 5 of them
 USER_AGENT = "anora-update-check"
 MAX_BYTES = 1 << 20
 ACTIONS = {False: "Check for updates, in Settings: About", True: "the daily automatic update check you turned on"}
@@ -197,9 +201,11 @@ def _auto(held: dict) -> str:
 
 
 def state(now: datetime | None = None) -> dict:
-    """What the page needs when it opens: {"auto": "ask" | "on" | "off", "ask": whether to ask the one question now,
-    "due": whether an automatic check would ask now, "current": this version, "host": the feed's host or None, "off":
-    why no check may ask, or None}. The first call records first_seen (a file that cannot be written is let be)."""
+    """What the page needs when it opens: {"auto": "ask" | "on" | "off", "ask": whether to ask the one question now (a
+    whole day after first_seen, so never in the first session, whatever the time zone), "due": whether an automatic
+    check would ask now, "current": this version, "host": the feed's host or None, "off": why no check may ask, or
+    None, "door": "desktop" (the desktop app) or "package" (installed with uv)}. The first call records first_seen (a
+    file that cannot be written is let be)."""
     import anora
     now = now or _now()
     with _lock:
@@ -212,9 +218,10 @@ def state(now: datetime | None = None) -> dict:
     off = _off_reason()
     auto = _auto(held)
     last = _parse(held.get("last_auto"))
-    return {"auto": auto, "ask": auto == "ask" and off is None and now.date() > first.date(),
+    return {"auto": auto, "ask": auto == "ask" and off is None and now - first >= DAY,
             "due": auto == "on" and off is None and not (last is not None and timedelta(0) <= now - last < DAY),
-            "current": anora.__version__, "host": None if off else ledger.host_of(feed_url() or ""), "off": off}
+            "current": anora.__version__, "host": None if off else ledger.host_of(feed_url() or ""), "off": off,
+            "door": "desktop" if os.environ.get(DESKTOP_ENV) == "1" else "package"}
 
 
 def set_auto(value: str, action: str) -> str:
@@ -238,27 +245,55 @@ def set_auto(value: str, action: str) -> str:
 
 # ---- a check ---------------------------------------------------------------------------------------------------
 
-def _ask(url: str):
-    """The feed's answer (httpx), through the OS's proxy and trust store, as the AI connector asks."""
+def _ask(url: str) -> tuple[int, str, bytes]:
+    """The feed's status, final address and body, through the OS's proxy and trust store, as the AI connector asks.
+    TIMEOUT_S bounds the whole answer, not each read: the request runs in its own thread, which stops reading at the
+    deadline, and the check stops waiting for it then (httpx.ReadTimeout), so a feed that sends a little at a time, or
+    its headers slowly, cannot hold a check longer. The body is read up to MAX_BYTES and one chunk more, no further."""
     import httpx
 
     from anora import netsettings
-    timeout = httpx.Timeout(TIMEOUT_S, connect=min(5.0, TIMEOUT_S))
-    with httpx.Client(timeout=timeout, trust_env=False, follow_redirects=True, proxy=netsettings.proxy_for(url),
-                      verify=netsettings.ssl_context()) as client:
-        return client.get(url, headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"})
+    deadline = time.monotonic() + TIMEOUT_S
+    got: dict = {}
+
+    def run() -> None:
+        timeout = httpx.Timeout(TIMEOUT_S, connect=min(5.0, TIMEOUT_S))
+        headers = {"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"}
+        try:
+            with httpx.Client(timeout=timeout, trust_env=False, follow_redirects=True,
+                              proxy=netsettings.proxy_for(url), verify=netsettings.ssl_context()) as client, \
+                    client.stream("GET", url, headers=headers) as r:
+                body = bytearray()
+                for chunk in r.iter_bytes():
+                    body += chunk
+                    if time.monotonic() > deadline:
+                        return                                          # the check has stopped waiting
+                    if len(body) > MAX_BYTES:
+                        break
+                got["answer"] = (r.status_code, str(r.url), bytes(body))
+        except Exception as e:  # noqa: BLE001 - raised again in the check's own thread, as it would be there
+            got["error"] = e
+
+    worker = threading.Thread(target=run, daemon=True, name="anora-update-check")
+    worker.start()
+    worker.join(TIMEOUT_S)
+    if "error" in got:
+        raise got["error"]
+    if "answer" not in got:                                             # still reading, or stopped at the deadline
+        raise httpx.ReadTimeout(f"no whole answer within {TIMEOUT_S:g} seconds")
+    return got["answer"]
 
 
-def _release(r) -> dict:
-    """The tag, page and date of a feed's answer; UpdateError when it is not a release."""
+def _release(final: str, body: bytes) -> dict:
+    """The tag, page and date of a feed's answer; UpdateError when it is not a release (or longer than MAX_BYTES)."""
     try:
-        data = json.loads(r.content[:MAX_BYTES])
+        data = json.loads(body) if len(body) <= MAX_BYTES else None
     except ValueError:
         data = None
     page = data.get("html_url") if isinstance(data, dict) else None
     if (not isinstance(data, dict) or not isinstance(data.get("tag_name"), str)
             or not isinstance(page, str) or urlsplit(page).scheme not in ("https", "http")):
-        raise UpdateError(f"{ledger.host_of(str(r.url))}'s answer is not a release Anora can read")
+        raise UpdateError(f"{ledger.host_of(final)}'s answer is not a release Anora can read")
     published = _parse(data.get("published_at"))
     return {"tag": data["tag_name"], "url": page, "published": published.date().isoformat() if published else None}
 
@@ -289,7 +324,7 @@ def check(auto: bool = False, now: datetime | None = None) -> dict:
     action = ACTIONS[auto]
     current = anora.__version__
     try:
-        r = _ask(url)
+        status, final, body = _ask(url)
     except httpx.TimeoutException as e:
         ledger.request("GET", url, f"{action}; no answer", error=type(e).__name__)
         raise UpdateError(f"{host} did not answer within {TIMEOUT_S:g} seconds; try again later") from None
@@ -299,16 +334,16 @@ def check(auto: bool = False, now: datetime | None = None) -> dict:
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:      # ValueError: a proxy httpx cannot use
         ledger.request("GET", url, f"{action}; no answer", error=type(e).__name__)
         raise UpdateError(f"Anora could not reach {host}: no network, or a proxy blocks it") from None
-    note = {"status": r.status_code, "sent": 0, "received": len(r.content)}
-    if r.status_code >= 400:
-        ledger.request("GET", url, f"{action}; refused (HTTP {r.status_code})", **note)
-        if r.status_code == 404:
+    note = {"status": status, "sent": 0, "received": len(body)}
+    if status >= 400:
+        ledger.request("GET", url, f"{action}; refused (HTTP {status})", **note)
+        if status == 404:
             raise UpdateError(f"{host} has no published release to show (HTTP 404)")
-        if r.status_code in (403, 429):
-            raise UpdateError(f"{host} refused the check (HTTP {r.status_code}); try again later")
-        raise UpdateError(f"{host} answered HTTP {r.status_code}; try again later")
+        if status in (403, 429):
+            raise UpdateError(f"{host} refused the check (HTTP {status}); try again later")
+        raise UpdateError(f"{host} answered HTTP {status}; try again later")
     try:
-        rel = _release(r)
+        rel = _release(final, body)
         newer = is_newer(current, rel["tag"])
     except UpdateError:
         ledger.request("GET", url, f"{action}; the answer is not a release Anora can read", **note)

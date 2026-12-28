@@ -38,6 +38,7 @@ class Feed(BaseHTTPRequestHandler):
     """The stub release feed: answers what `reply` holds (status, body bytes, seconds to wait first)."""
 
     reply: tuple[int, bytes, float] = (200, b"{}", 0.0)
+    trickle: float = 0.0                 # seconds between the body's bytes, sent one at a time
     seen: ClassVar[list[dict]] = []
 
     def do_GET(self):
@@ -50,7 +51,12 @@ class Feed(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            if not Feed.trickle:
+                self.wfile.write(body)
+            for i in range(len(body) if Feed.trickle else 0):
+                self.wfile.write(body[i:i + 1])
+                self.wfile.flush()
+                time.sleep(Feed.trickle)
         except OSError:          # the check gave up waiting (the timeout test) and closed the connection
             pass
 
@@ -58,8 +64,9 @@ class Feed(BaseHTTPRequestHandler):
         pass
 
 
-def answer(obj, status: int = 200, wait: float = 0.0):
+def answer(obj, status: int = 200, wait: float = 0.0, trickle: float = 0.0):
     Feed.reply = (status, obj if isinstance(obj, bytes) else json.dumps(obj).encode(), wait)
+    Feed.trickle = trickle
 
 
 @pytest.fixture
@@ -199,6 +206,26 @@ def test_a_feed_that_does_not_answer_in_time_is_said_so(feed, monkeypatch):
     assert line["error"] == "ReadTimeout"
 
 
+def test_a_feed_that_trickles_its_answer_is_stopped_at_the_limit_for_the_whole_answer(feed, monkeypatch):
+    monkeypatch.setattr(updates, "TIMEOUT_S", 0.6)
+    answer(release("v9.0.0"), trickle=0.05)                 # each byte within the limit, the whole answer not
+    start = time.monotonic()
+    with pytest.raises(updates.UpdateError, match="did not answer within 0.6 seconds"):
+        updates.check(auto=False, now=NOW)
+    assert time.monotonic() - start < 1.5
+    (line,) = lines()
+    assert line["error"] == "ReadTimeout" and "no answer" in line["action"]
+
+
+def test_an_answer_longer_than_the_limit_is_not_read_to_its_end(feed, monkeypatch):
+    monkeypatch.setattr(updates, "MAX_BYTES", 200)
+    answer(release("v9.0.0", body="x" * 200_000))
+    with pytest.raises(updates.UpdateError, match="not a release Anora can read"):
+        updates.check(auto=False, now=NOW)
+    (line,) = lines()
+    assert line["status"] == 200 and line["received"] <= 200 + 65536 and "not a release" in line["action"]
+
+
 @pytest.mark.parametrize("body", [b"not json", b"[1, 2]", json.dumps({"name": "no tag"}).encode(),
                                   json.dumps(release("v1.0.0", html_url="javascript:alert(1)")).encode()])
 def test_an_answer_that_is_not_a_release_is_said_so(feed, body):
@@ -265,6 +292,29 @@ def test_the_question_is_asked_on_a_later_day_and_never_after_an_answer(feed):
     assert updates.state(now=NOW + timedelta(days=2))["ask"] is False
     updates.set_auto("on", "Settings")
     assert updates.state(now=NOW + timedelta(days=3))["ask"] is False
+
+
+def test_the_question_waits_a_whole_day_not_a_change_of_date_in_utc(feed):
+    late = datetime(2027, 3, 1, 23, 50, tzinfo=UTC)                   # 15:50 in California, 04:50 in Pakistan
+    assert updates.state(now=late)["ask"] is False
+    assert updates.state(now=late + timedelta(minutes=15))["ask"] is False   # a reload in the first session
+    assert updates.state(now=late + timedelta(hours=23))["ask"] is False
+    assert updates.state(now=late + timedelta(hours=24))["ask"] is True
+
+
+def test_the_desktop_app_is_told_apart_so_it_is_not_given_the_uv_command(feed, monkeypatch):
+    import importlib.util
+    import sys
+    monkeypatch.setenv(updates.DESKTOP_ENV, "")                       # put back as it was after the test
+    assert updates.state(now=NOW)["door"] == "package"
+    spec = importlib.util.spec_from_file_location("anora_sidecar", ROOT / "desktop" / "sidecar" / "anora_sidecar.py")
+    sidecar = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sidecar)
+    import anora.cli
+    monkeypatch.setattr(anora.cli, "main", lambda argv: 0)
+    monkeypatch.setattr(sys, "stdin", None)                            # no input to watch
+    assert sidecar.main(["--port", "8750"]) == 0                       # the desktop app's sidecar says so
+    assert updates.state(now=NOW)["door"] == "desktop"
 
 
 def test_turned_off_on_this_computer_nothing_is_asked(monkeypatch):

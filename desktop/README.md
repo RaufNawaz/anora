@@ -4,7 +4,8 @@ PLAN_1_0 0.3's door B spike, made usable in 0.5 (DOORB-05): a Tauri 2 shell arou
 Anora's locked environment as a sidecar. Decision 8 (27 December 2026): built and released on GitHub, unsigned until
 signing is decided. What it measured and what failed is in `docs/findings/door_b_spike.md`. It has no updater: Tauri's
 needs signed builds, so until signing is decided Settings, About's Check for updates shows the release page's link, as
-for door A (`src/anora/updates.py`, PLAN_1_0 P6).
+for door A, and says to install the new desktop app from it (the sidecar sets `ANORA_DESKTOP=1` so the page knows;
+`src/anora/updates.py`, PLAN_1_0 P6).
 
 | Path | What |
 |---|---|
