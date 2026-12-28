@@ -278,8 +278,11 @@ async function runOne(browser, theme) {
     await page.locator(".rail-item[data-section=paper]").click();
     await page.locator("[data-host=cj] .cj-views .cj-view", { hasText: /^Paper outputs$/ }).click();
     await page.waitForSelector("[data-host=cj] .paper");
-    const box = page.locator(`[data-host=cj] .paper-tests input[value="${test}"]`);
-    if (!(await box.isChecked())) await box.click();
+    // Only this check's test ticked: a project may hold others, ticked for its own paper (the sample's), and tests on
+    // other variables leave out the outputs that need one dataset (summary statistics, correlations, ...).
+    for (const box of await page.locator("[data-host=cj] .paper-tests input").all()) {
+      if ((await box.isChecked()) !== ((await box.getAttribute("value")) === test)) await box.click();
+    }
     await page.locator("[data-host=cj] .paper-sumstats").waitFor({ timeout: 15000 }).catch(() => {});
     const links = await page.evaluate(() => [...document.querySelectorAll("[data-host=cj] a.paper-download")].map((a) => ({
       part: a.closest("section.paper-part")?.querySelector("h3")?.textContent, format: a.dataset.format, href: a.getAttribute("href"),
