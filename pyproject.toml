@@ -16,6 +16,9 @@ dependencies = [
   "truststore>=0.10",
 ]
 
+[project.urls]
+Repository = "https://github.com/RaufNawaz/anora"   # the updater's release feed (anora.updates)
+
 [project.scripts]
 anora = "anora.cli:main"
 

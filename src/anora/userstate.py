@@ -6,6 +6,7 @@ Anora keeps outside every project, in its settings folder (anora.ai.settings.fol
     user.json, recent.json          the initials, the start screen's recent projects (anora.userconf)
     settings.json                   the page's settings (anora.userconf)
     network.json                    the hosts opted into (anora.ledger)
+    updates.json                    the automatic update check's answer (anora.updates)
     logs/anora.log*, logs/ledger.jsonl*    the app log and the network ledger (anora.applog, anora.ledger)
     the temporary files their writes leave if stopped half-way (<stem>.tmp, <name>.<random>.tmp)
 
@@ -21,14 +22,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from anora import applog, ledger, userconf
+from anora import applog, ledger, updates, userconf
 from anora.ai import grants, settings
 
 LOG_STEMS = (applog.FILE, ledger.FILE)
 
 
 def _names() -> tuple[str, ...]:
-    return (settings.FILE, grants.FILE, userconf.FILE, userconf.RECENT_FILE, userconf.SETTINGS_FILE, ledger.GRANTS)
+    return (settings.FILE, grants.FILE, userconf.FILE, userconf.RECENT_FILE, userconf.SETTINGS_FILE, ledger.GRANTS,
+            updates.FILE)
 
 
 def written(folder: Path) -> list[Path]:

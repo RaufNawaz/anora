@@ -65,5 +65,7 @@ The R script Anora writes for you to run yourself installs them when they are mi
 
 ## Updating
 
+Settings, About, **Check for updates** says whether a newer release is out and links to its page; Anora asks nothing
+of the internet for it unless you press it or say yes to checking once a day ([Updates](network.md#updates)).
 To move to a new release, remove the old one (`uv tool uninstall anora`) and install the new files as in step 2. Your
 projects are folders of files and are not touched.

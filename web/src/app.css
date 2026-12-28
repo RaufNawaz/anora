@@ -570,6 +570,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .software-line .btn, .software-line .icon-btn { margin-left: 8px; pointer-events: auto; vertical-align: middle; }
 /* One line where the map is wide enough: the status line, at left 50%, would otherwise wrap at half the map's width. */
 .status-line:has(.software-line) { width: max-content; }
+/* The updater's question and its note of a newer version (PLAN_1_0 P6, Updates.tsx): only their controls take the pointer. */
+.updates-line .btn, .updates-line .icon-btn, .updates-line .link { margin-left: 8px; pointer-events: auto; vertical-align: middle; }
+.status-line:has(.updates-line) { width: max-content; }
 /* The phone's bar has no Data, so no Browse. */
 @media (max-width: 719px) { .software-line .software-browse { display: none; } }
 

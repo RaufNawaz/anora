@@ -330,6 +330,7 @@ licences for replication; bundling boundary files whose licence forbids redistri
   present, with CI's stand-in R `tools/ci/fake_rscript.py`) and `verify_maps.cjs ... offline` (the policy on and off
   with the choice). The start screen (`server/launcher.py`) carries the same policy through the same middleware
   (`test_launcher.py`, `verify_start.cjs`).
+- The updater (PLAN_1_0 P6, decision 15): `src/anora/updates.py` (the feed from pyproject's `[project.urls]` Repository, `ANORA_UPDATE_FEED`, PEP 440 order, `updates.json` in the settings folder, one ledger line a check), its routes in `src/anora/server/update_routes.py`, Settings' About part and the status line's question in `web/src/Updates.tsx`; `tests/unit/test_updates.py`, `verify_updates.cjs`.
 - The OS proxy settings, PAC included, and the OS trust store (PLAN_1_0 0.3): `src/anora/netsettings.py`
   (`proxy_for`, `ssl_context`, `session`; truststore and pypac, chosen in `docs/findings/proxy_and_trust_store.md`),
   used by `fetch.py` and `ai/providers.py`; on Linux by `tests/unit/test_netsettings.py`. Not done until the plan's

@@ -61,6 +61,18 @@ The result says where Anora looked. Set `ANORA_STATA` or `ANORA_RSCRIPT` to the 
 again ([Install](install.md#stata-and-r-optional)). If R lacks sandwich or lmtest, Anora names them and runs nothing
 until they are installed.
 
+## Check for updates gives no answer
+
+| What it says | What to do |
+|---|---|
+| "Anora could not reach api.github.com: no network, or a proxy blocks it" | connect to the internet, or see [behind a proxy](first-study.md#behind-a-proxy); nothing else in Anora needs it |
+| "api.github.com refused the check (HTTP 403)" or "(HTTP 429)" | GitHub limits how often one address may ask; try again later |
+| "api.github.com has no published release to show (HTTP 404)" | no release is published where this Anora looks yet; the release page you installed from is the place to look |
+| "did not answer within 10 seconds" | try again later |
+| "update checks are turned off on this computer (ANORA_UPDATE_FEED=off)" | someone set `ANORA_UPDATE_FEED` to `off` for this computer; unset it and start Anora again to check |
+
+Each attempt is a line in the [network ledger](network.md#updates), with what came back.
+
 ## A setting or your CSS hides something
 
 Open the page's address with `?safe` after the path: there neither your settings nor your CSS apply, and Settings

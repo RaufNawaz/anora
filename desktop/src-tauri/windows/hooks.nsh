@@ -41,6 +41,8 @@
   Delete "${FOLDER}\network.json"
   Delete "${FOLDER}\network.tmp"
   Delete "${FOLDER}\network.json.*.tmp"
+  Delete "${FOLDER}\updates.json"
+  Delete "${FOLDER}\updates.json.*.tmp"
   Delete "${FOLDER}\logs\anora.log"
   Delete "${FOLDER}\logs\anora.log.1"
   Delete "${FOLDER}\logs\anora.log.2"

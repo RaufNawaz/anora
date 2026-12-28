@@ -148,3 +148,5 @@
 
 /* Remove Anora's settings says the folder it emptied, a long path that must wrap within the sheet. */
 .settings-sheet .note[role="status"] { overflow-wrap: anywhere; }
+/* Settings, About: the version, Check for updates and the automatic check (PLAN_1_0 P6, Updates.tsx). */
+.updates-about { margin-top: 16px; }

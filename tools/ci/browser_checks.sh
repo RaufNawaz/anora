@@ -32,6 +32,8 @@
 # verify_initials.cjs runs on `anora demo`'s sample (written in place of the copy, offline) with a throwaway settings
 # folder whose user.json does not exist yet, as its header asks.
 # verify_software_gl.cjs runs on the bare copy and imports nothing: what it saves is a setting.
+# verify_updates.cjs runs on the bare copy with a throwaway settings folder, which it reads and writes, and the
+#   server's ANORA_UPDATE_FEED pointing at the stub release feed the check serves itself on AUX_PORT.
 # verify_course.cjs runs on a student's project in place of the copy: `anora demo`'s sample (offline), a course with
 # one task from sample-1 and `anora course pack` of it; it is given the project's folder, whose log it edits.
 # verify_course_lecturer.cjs runs on the forking-paths lab's project in place of the copy (`anora course lab`, offline)
@@ -60,7 +62,7 @@ verify_rounds.cjs verify_conjecture.cjs verify_data.cjs verify_extras.cjs verify
 verify_paper.cjs verify_paper_lines_crosswalk.cjs verify_plan.cjs verify_care.cjs verify_start.cjs verify_plate.cjs verify_p_rule.cjs
 verify_parent_map.cjs verify_remove.cjs verify_initials.cjs verify_follow.cjs verify_software_gl.cjs verify_report.cjs
 verify_course.cjs verify_course_lecturer.cjs verify_settings_file.cjs verify_check_viewed.cjs verify_exports.cjs
-verify_resume.cjs"
+verify_resume.cjs verify_updates.cjs"
 NO_PLAN="verify_explore.cjs verify_plan.cjs verify_care.cjs verify_workbench.cjs"
 
 if [ $# -lt 2 ]; then
@@ -218,6 +220,9 @@ for run in $RUNS; do
       { "$ANORA" course lab "$copy" && "$PYTHON" tools/ci/course_zips.py "$copy" "$dir/zips"; } > "$dir/course.log" 2>&1 ||
         echo "the lab or its zips could not be made: see $dir/course.log" >&2
       args+=("$copy" "$dir/zips") ;;
+    verify_updates.cjs)
+      env=(ANORA_SETTINGS_DIR="$dir/settings" ANORA_UPDATE_FEED="http://127.0.0.1:$AUX_PORT/releases/latest")
+      args=("$URL" "$dir/settings" "$AUX_PORT" "$dir/shots") ;;
     verify_conjecture.cjs)
       mkdir -p "$dir/settings"
       env=(ANORA_SETTINGS_DIR="$dir/settings")

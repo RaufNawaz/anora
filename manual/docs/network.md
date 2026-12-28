@@ -15,6 +15,7 @@ in the network ledger, which you can read in Settings.
 | An AI | the provider you connect (api.anthropic.com, api.openai.com, or the address you give) | only once you connect one with your own key, and only what you grant |
 | R packages | R's own package repository (cloud.r-project.org unless your R names another) | only after you say yes to installing sandwich and lmtest |
 | Stata and R | whatever they reach on their own | when Anora reruns a test in them |
+| Checking for a newer Anora | api.github.com | only when you press **Check for updates** in Settings, About, or, if you said yes to checking by itself, at most once a day when Anora opens |
 
 The sample, a project built from local files, the map's own basemap (Natural Earth's land, lakes and ice come with
 Anora) and this manual need no network.
@@ -57,6 +58,24 @@ only. A host is added to it only when you opt in (the OpenFreeMap basemap, which
 lets it through), and a request the policy refuses is a Blocked line in the ledger. Your own CSS can still name
 another site (a `url(` or an `@import`); Settings warns when it does, since that site would learn each time Anora is
 opened.
+
+## Updates
+
+Anora never checks for a newer version unasked. **Check for updates** in Settings, About asks api.github.com for the
+latest release's version number when you press it, and says the answer there: whether a newer version is out, when it
+was published, and a link to its release page. The request carries no query and no detail of you, this computer or a
+project (its User-Agent is `anora-update-check`), and each check is a Request line in the network ledger with the
+answer.
+
+On a later day than the first time you open Anora, one line at the top of the map asks once whether Anora may check by
+itself, once a day: it is off until you say yes. After either answer it is never shown again; Settings, About,
+**Check by itself** changes it, and each change is a Permission line in the ledger. When it is on, Anora checks at most
+once a day when it opens, and shows a small note only when a newer version is out.
+
+Anora downloads and installs nothing: to update, follow the release page and [Install, Updating](install.md#updating).
+The desktop app shows the same link and does not update itself (that needs signed builds, which are not decided).
+Your choice is kept in `updates.json` in Anora's settings folder. To turn every check off on a computer, for example
+one that must not reach the internet, set the environment variable `ANORA_UPDATE_FEED` to `off` before starting Anora.
 
 ## The AI
 

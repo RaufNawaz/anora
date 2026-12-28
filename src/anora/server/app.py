@@ -154,6 +154,7 @@ from anora.server.port import bind_port
 from anora.server.report_routes import add_report_routes
 from anora.server.review_routes import add_review_routes
 from anora.server.rounds_routes import add_rounds_routes
+from anora.server.update_routes import add_update_routes
 from anora.server.user_routes import add_user_routes
 from anora.server.view_routes import add_view_routes
 
@@ -424,7 +425,7 @@ class HostGuard:
 MAX_BODY_BYTES = 200 * 1024 * 1024
 READ_METHODS = ("GET", "HEAD")
 READ_POSTS = ("/api/conjectures/check", "/api/formula/check", "/api/formula/preview", "/api/report")   # write nothing
-SETTINGS_WRITES = ("/api/ledger", "/api/network", "/api/settings")   # the settings folder, never the project
+SETTINGS_WRITES = ("/api/ledger", "/api/network", "/api/settings", "/api/updates", "/api/updates/check")   # the settings folder, never the project
 
 
 class WriteGuard:
@@ -1030,6 +1031,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     add_user_routes(app, path)
     add_view_routes(app, proj)      # the column drawn on the map, in build/view.json
     add_ledger_routes(app)
+    add_update_routes(app)          # Check for updates (anora.server.update_routes)
     add_report_routes(app, path)
     add_manual(app)                 # the manual at /manual/ (anora.server.manual), before the front end's mount
 

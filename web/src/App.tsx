@@ -27,6 +27,7 @@ import { safe, setSettings, shown, useSettings } from "./settingsStore";
 import { SettingsSheet } from "./Settings";
 import { SNAPS, snapHeights, type Snap } from "./sheet";
 import Toasts from "./Toasts";
+import { UpdatesLine } from "./Updates";
 import Tooltip, { type TooltipHandle } from "./Tooltip";
 import { prefersReducedMotion, useTheme } from "./theme";
 import { cssVar } from "./basemap";
@@ -1786,6 +1787,7 @@ export default function App() {
           <MapDrop onFile={(file) => { setDataStart({ step: "add", n: Date.now(), file }); openSection("data"); }} />
 
           <div className="status-line">
+            <UpdatesLine announce={announce} />
             {waiting && pillShown && <span className="pill pill-loading">Loading</span>}
             {mapFatal && <span className="pill pill-error" role="alert">{mapFatal}</span>}
             {SOFTWARE_GL && level === "hexagons" && (
