@@ -8,8 +8,9 @@ stopped when the run ends: answered, timed out, failed, or Ctrl+C. Exit 0 when e
 out or the server exited before answering; 130 on Ctrl+C. The read needs no launch cookie (only changes do,
 anora.server.token). --anora names the command that runs Anora (default: this Python with this checkout's src first
 on PYTHONPATH), e.g. --anora anora for an installed one; `open --project <project> --no-browser --port <N>` is
-appended to it. The port is the one the server's ready line names when it prints one (bind_port moves to the next
-free port when the asked one is taken), else the asked one."""
+appended to it (on Windows its backslashes are kept). Only the port the server's ready line names is polled, once
+that line is printed (bind_port listens before it, and moves to the next free port when the asked one is taken), so
+another server already answering on the asked port is never the one timed."""
 from __future__ import annotations
 
 import argparse
@@ -40,6 +41,13 @@ class NotReady(Exception):
 def anora_command() -> list[str]:
     """The default command: this Python running anora.cli.main (the checkout has no anora/__main__.py)."""
     return [sys.executable, "-c", "import sys; from anora.cli import main; sys.argv[0] = 'anora'; sys.exit(main())"]
+
+
+def split_command(text: str, nt: bool = os.name == "nt") -> list[str]:
+    """--anora's words: POSIX rules, except on Windows, where a backslash is a path separator, not an escape."""
+    if not nt:
+        return shlex.split(text)
+    return [w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w for w in shlex.split(text, posix=False)]
 
 
 def free_port() -> int:
@@ -85,12 +93,15 @@ def once(project, port: int, timeout: float, command: list[str]) -> float:
              else {"start_new_session": True})  # its own group: Ctrl+C here reaches only this script, which stops it
     with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as out:
         t0 = time.perf_counter()
-        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env, **group)
+        try:
+            p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env, **group)
+        except OSError as e:
+            raise NotReady(f"could not start {command[0]}: {e}") from None
         try:
             while True:
                 out.seek(0)
                 m = READY_LINE.search(out.read())
-                if _answers(int(m.group(1)) if m else port):
+                if m and _answers(int(m.group(1))):     # not before: something else may answer on the asked port
                     return time.perf_counter() - t0
                 if p.poll() is not None:
                     out.seek(0)
@@ -110,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeout", type=float, default=60, help="seconds a run may wait for its 200 (default 60)")
     ap.add_argument("--anora", default=None, help="the command that runs Anora (default: this Python, this checkout)")
     args = ap.parse_args(argv)
-    command = shlex.split(args.anora) if args.anora else anora_command()
+    command = split_command(args.anora) if args.anora else anora_command()
     times: list[float] = []
     try:
         for i in range(1, args.runs + 1):
