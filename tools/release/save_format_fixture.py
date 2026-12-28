@@ -16,7 +16,7 @@ for every 1.x and never saved again: this refuses a folder that exists.
 
 Usage, from the repository root:
     python tools/release/save_format_fixture.py 0.1.0-dev            # write tests/formats/0.1.0-dev/
-    python tools/release/save_format_fixture.py 0.1.0 --check        # the release job: 0 when it is there; else
+    python tools/release/save_format_fixture.py 0.1.0 --check        # the release job, on a tag: 0 when it is there; else
                                                                      # write it, say to commit it, and exit 1
 """
 from __future__ import annotations

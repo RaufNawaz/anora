@@ -123,3 +123,14 @@ def test_a_format_above_this_builds_opens_read_only_and_nothing_is_rewritten(fol
     with pytest.raises(proj.ProjectError, match="read-only"):
         p.save()
     assert files(root) == before
+
+
+def test_the_release_job_asks_for_committed_fixtures_only_on_a_tag():
+    """A run of release.yml by hand on main, whose version has no fixtures yet, builds without failing; a tag fails
+    without them, and the fixtures are tested on every run."""
+    text = (FORMATS.parents[1] / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    steps = re.split(r"\n      - ", text)
+    check = [s for s in steps if "save_format_fixture.py" in s and "--check" in s]
+    test = [s for s in steps if "tests/unit/test_formats.py" in s]
+    assert len(check) == 1 and "if: github.ref_type == 'tag'" in check[0]
+    assert len(test) == 1 and "if:" not in test[0]
