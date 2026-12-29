@@ -148,6 +148,10 @@ export interface Dataset {
 /** GET /api/datasets as sent: level is null for every kind but a table (useDataLayer fills it in). */
 export type ListedDataset = Omit<Dataset, "level"> & { level: number | null };
 
+/** The largest body the server takes (src/anora/server/app.py, MAX_BODY_BYTES; tests/unit/test_server_data.py pins
+ * the two together): a larger file is refused in the page before it is sent (DropZone.tsx, tooLarge). */
+export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
+
 /** POST /api/datasets: the upload, stored by its hash, and a preview of it. */
 export interface Preview {
   filename: string;

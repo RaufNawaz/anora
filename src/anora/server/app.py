@@ -145,7 +145,7 @@ from anora.server.crosswalk_routes import add_crosswalk_routes
 from anora.server.explore_routes import add_explore_routes
 from anora.server.export_routes import add_export_routes
 from anora.server.formula_routes import add_formula_routes
-from anora.server.ingest_routes import add_ingest_routes, project_or_404
+from anora.server.ingest_routes import add_ingest_routes, project_or_404, upload_too_large
 from anora.server.ledger_routes import ContentSecurityPolicy, add_ledger_routes
 from anora.server.manual import add_manual
 from anora.server.paper_routes import add_paper_routes
@@ -422,6 +422,8 @@ class HostGuard:
         await self.app(scope, receive, send)
 
 
+# Kept: the upload's preview (ingest_routes.py, describe_file) reads a table or polygons whole into memory, so lifting
+# it trades this 413 for running out of memory. The 413 for an upload names `anora data add` (upload_too_large).
 MAX_BODY_BYTES = 200 * 1024 * 1024
 READ_METHODS = ("GET", "HEAD")
 READ_POSTS = ("/api/conjectures/check", "/api/formula/check", "/api/formula/preview", "/api/report")   # write nothing
@@ -461,6 +463,8 @@ class WriteGuard:
             return (411, "refused: a body must state its Content-Length") if "transfer-encoding" in h else None
         if not length.isdigit():
             return 400, f"refused: Content-Length {length!r}"
+        if int(length) > self.max_body and scope.get("path", "").endswith("/api/datasets"):   # /p/<id>/ too
+            return 413, upload_too_large(scope, int(length), self.max_body)
         if int(length) > self.max_body:
             return 413, f"refused: the body is {int(length):,} bytes; the limit is {self.max_body:,}"
         return None

@@ -1,4 +1,4 @@
-# Troubleshooting: backups, a broken chain, merging, the data bundle and reporting a problem
+# Troubleshooting: backups, a broken chain, merging, the data bundle, a file over the upload limit and reporting a problem
 
 What to do when the analysis log (`analyses/log.jsonl`) will not verify, a merge is refused, or a co-author's data
 will not go in. Nothing in Anora rewrites a line of the log that carries a hash: every case below either moves an
@@ -111,6 +111,24 @@ nothing unless every file passes. It refuses, naming each file:
 
 Restricted data travel only under your own data agreement: `anora bundle` prints each file's licence as
 `sources.tsv` records it.
+
+## A file over the upload limit (200 MB)
+
+The page adds a file by sending it to the server (`POST /api/datasets`), which takes a body of up to 200 MB
+(`MAX_BODY_BYTES` in `src/anora/server/app.py`; `web/src/api.ts` repeats it as `MAX_UPLOAD_BYTES`, and
+`tests/unit/test_server_data.py` checks that they agree). The page checks a file's size before it sends it, so a larger
+file, chosen or dropped in Data, dropped on the map or chosen in Boundary years, is never sent; the page says its size,
+the limit and the command that adds it from disk. A request sent anyway is refused with 413 and the same sentence
+(naming `anora data add`), before the body is read, so a browser may show only that the connection failed.
+
+    anora data add FILE --project FOLDER [--level N --key COL | ...]   anora data add --help lists every kind
+    anora crosswalk add POLYGONS --project FOLDER --id COL              old boundaries, for Boundary years
+
+The commands read the file where it is, so no limit applies; they copy it into `build/sources/` and read a table, or
+old polygons, whole into memory. The limit is kept because the upload's preview (`describe_file` in
+`src/anora/server/ingest_routes.py`) also reads the whole file into memory: without it a large upload would end in the
+server running out of memory instead of a 413. The desktop app runs Anora without an `anora` command
+(`desktop/scripts/build_sidecar.sh` removes the console scripts), so there the file has to be made smaller than 200 MB.
 
 ## Reporting a problem
 

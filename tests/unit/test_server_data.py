@@ -67,7 +67,7 @@ def test_write_guard(setup):
     assert r.status_code == 403 and "X-Anora" in r.json()["detail"]
     assert upload(c, headers={"X-Anora": "yes"}).status_code == 403
     r = upload(c, body=b"code,pop\n" + b"x,1\n" * 300)
-    assert r.status_code == 413 and "limit is 1,000" in r.json()["detail"]
+    assert r.status_code == 413 and "over the 1,000 bytes" in r.json()["detail"]
     for method in ("put", "delete", "patch"):
         assert getattr(c, method)("/api/datasets/pop/verdicts").status_code == 403, method
     assert c.get("/api/datasets").status_code == 200                       # reads need no header
@@ -286,3 +286,54 @@ def test_undo_takes_the_discard_its_row_names(setup):
     assert r.status_code == 200 and r.json()["folder"] == first, r.text
     assert [d["folder"] for d in c.get("/api/datasets/usage").json()["discarded"]] == [second]
     assert c.post("/api/datasets/pop/restore", params={"folder": "build/x"}, headers=W).status_code == 404
+
+
+def test_an_upload_over_the_limit_names_the_command_that_adds_it_from_disk(setup):
+    # PLAN_1_0 0.1 Alpha gate and P5 (1): the 413 for an upload says the limit and the way forward, and stores nothing.
+    p, c = setup
+    r = upload(c, name="big.csv", body=b"code,pop\n" + b"x,1\n" * 300)
+    d = r.json()["detail"]
+    assert r.status_code == 413, r.text
+    assert d.startswith("big.csv is 1,209 bytes, over the 1,000 bytes limit for a file added in the page."), d
+    assert "anora data add <path to big.csv> --project <the project folder>" in d and "--level and --key" in d
+    assert "has no size limit" in d and "The desktop app has no anora command" in d
+    assert not p.uploads_dir.is_dir() or not any(p.uploads_dir.iterdir())
+
+
+def test_the_limit_is_said_in_mb():
+    from anora.server.app import MAX_BODY_BYTES
+    from anora.server.ingest_routes import too_large
+    d = too_large("survey.dta", 312 * 2**20 + 1, MAX_BODY_BYTES)
+    assert d.startswith("survey.dta is 312.1 MB, over the 200 MB limit for a file added in the page."), d
+    assert "smaller than 200 MB" in d
+    assert too_large("", 300 * 2**20, MAX_BODY_BYTES).startswith("The file is 300 MB, over the 200 MB")
+
+
+def test_the_upload_through_the_start_screen_gets_the_same_413():
+    # Under `anora start` the launcher's own WriteGuard sees /p/<id>/api/datasets first.
+    from anora.server.app import WriteGuard
+    guard = WriteGuard(None, max_body=1000)
+    guard.session.holds = lambda *_: True
+    scope = {"type": "http", "method": "POST", "path": "/p/0123456789ab/api/datasets", "query_string": b"filename=a%20b.csv",
+             "headers": [(b"x-anora", b"1"), (b"content-length", b"5000")], "server": ("127.0.0.1", 8750)}
+    status, detail = guard.refusal(scope)
+    assert status == 413 and detail.startswith("a b.csv is 5,000 bytes, over the 1,000 bytes") and "anora data add" in detail
+
+
+def test_another_route_over_the_limit_keeps_the_plain_413(setup):
+    _, c = setup
+    r = c.post("/api/analyses/rerun", content=b"[" + b" " * 2000 + b"]", headers=W)
+    assert r.status_code == 413 and r.json()["detail"] == "refused: the body is 2,002 bytes; the limit is 1,000"
+
+
+def test_the_page_has_the_same_limit_as_the_server():
+    # web/src/api.ts's MAX_UPLOAD_BYTES: the page refuses a larger file before sending it (Data, Crosswalk, Log).
+    import math
+    import re
+    from pathlib import Path
+
+    from anora.server.app import MAX_BODY_BYTES
+    api = (Path(__file__).resolve().parents[2] / "web" / "src" / "api.ts").read_text(encoding="utf-8")
+    m = re.search(r"^export const MAX_UPLOAD_BYTES = ([\d *]+);$", api, re.MULTILINE)
+    assert m, "api.ts has no MAX_UPLOAD_BYTES"
+    assert math.prod(int(x) for x in m.group(1).split("*")) == MAX_BODY_BYTES
