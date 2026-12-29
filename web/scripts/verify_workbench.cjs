@@ -85,7 +85,8 @@ async function newContext(browser, size, theme) {
   const errors = [];
   page.on("console", (m) => {
     if (m.type() === "error" && !m.text().includes(BASEMAP_HOST) && !(m.location()?.url ?? "").includes(BASEMAP_HOST)
-      && !/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(m.text());
+      && !/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED/.test(m.text()))
+      errors.push(m.text().startsWith("Failed to load resource") ? `${m.text()} ${m.location()?.url ?? ""}` : m.text());   // the browser's line names no address
   });
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   return { context, page, errors, act: (l) => (phone ? l.tap() : l.click()) };
@@ -418,8 +419,8 @@ async function desktop(browser) {
   await browse(page, act, ctx, false);
   await ai(page, act, ctx);
   // The refused saves' and the refused Add to main's 409s, and the reads of the note deleted elsewhere (404), are
-  // expected: the page's own lines, and the browser's, which name no address.
-  const unexpected = errors.filter((e) => !/\/api\/code\/(file|add-to-main): 409:|\/api\/code\/file\?path=code%2Fnotes%2Fnote_[a-z0-9]+\.md: 404:|^Failed to load resource: .* (409 \(Conflict\)|404 \(Not Found\))$/.test(e));
+  // expected: the page's own lines, and the browser's for those addresses only.
+  const unexpected = errors.filter((e) => !/\/api\/code\/(file|add-to-main): 409:|\/api\/code\/file\?path=code%2Fnotes%2Fnote_[a-z0-9]+\.md: 404:|^Failed to load resource: .* (409 \(Conflict\) \S+\/api\/code\/(file|add-to-main)(\?\S*)?|404 \(Not Found\) \S+\/api\/code\/file\?path=code%2Fnotes%2Fnote_[a-z0-9]+\.md)$/.test(e));
   if (unexpected.length) fail(ctx, `console errors: ${unexpected.join(" | ")}`);
   await context.close();
   await browseKey(browser, ctx);

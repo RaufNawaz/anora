@@ -123,7 +123,7 @@ def add_to_main(project_dir, rel: str, write: bool = False, base_sha256: str | N
         sha = files.write(project_dir, main, after, now)["sha256"]      # after was made from the bytes read as now
     except Conflict:
         raise Conflict(f"{main} changed since it was shown; look at the change again") from None
-    wv.set_made(project_dir, main, set(wv.made(project_dir).get(main, [])) | set(wv.owned_by(project_dir, rel)))
+    wv.set_made(project_dir, main, wv.owned_by(project_dir, rel), add=True)
     return {"main": main, "before": before, "after": after, "sha256": sha}
 
 

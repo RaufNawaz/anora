@@ -19,6 +19,7 @@ from anora import workbench as wb
 from anora.server.app import create_app
 from anora.workbench import Conflict, conjecture, files
 from anora.workbench import run as wr
+from anora.workbench import variables as wv
 
 FINE = sp.FINE_KEY
 OLD = b"x = 1\n"
@@ -198,6 +199,37 @@ def test_two_adds_to_main_from_one_base_at_once_one_is_written(two, monkeypatch)
     assert out == [main, "conflict"]
     text = (two / main).read_text(encoding="utf-8")
     assert "g1 = 1" in text and "g2 = 1" not in text
+
+
+def made_read_slowly(monkeypatch):
+    """variables.made paused 0.3 s after it reads made.json: a second writer reads it before the first writes."""
+    real = wv.made
+
+    def slow(project_dir):
+        m = real(project_dir)
+        time.sleep(0.3)
+        return m
+
+    monkeypatch.setattr(wv, "made", slow)
+    return real
+
+
+def test_add_to_main_and_a_run_recording_its_made_names_at_once_keep_both(two, monkeypatch):
+    """Add to main's made names and a run's (set_made) are one read-modify-write of made.json each, not interleaved."""
+    real = made_read_slowly(monkeypatch)
+    out = at_once(lambda: conjecture.add_to_main(two, "code/g1.py", True, None)["main"],
+                  lambda: wv.set_made(two, "code/g2.py", ["z"]))
+    assert out == [f"code/main_{FINE}.py", None]
+    assert real(two) == {f"code/main_{FINE}.py": [], "code/g2.py": ["z"]}
+
+
+def test_a_rename_and_a_run_recording_its_made_names_at_once_keep_both(two, monkeypatch):
+    wv.set_made(two, "code/g1.py", ["y"])
+    real = made_read_slowly(monkeypatch)
+    out = at_once(lambda: files.rename(two, "code/g1.py", "code/h.py")["path"],
+                  lambda: wv.set_made(two, "code/g2.py", ["z"]))
+    assert out == ["code/h.py", None]
+    assert real(two) == {"code/h.py": ["y"], "code/g2.py": ["z"]}
 
 
 # --- The course -----------------------------------------------------------------------------------------------------
