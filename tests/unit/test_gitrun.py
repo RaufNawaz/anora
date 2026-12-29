@@ -130,6 +130,9 @@ def test_a_filter_named_with_an_equals_sign_or_marked_required_is_emptied(tmp_pa
     assert anchor.backup(repo)["changed"] is True
     assert gitrun.run(repo, "add", "a.txt", "b.md", write=True).returncode == 0
     assert sorted(p.name for p in marks.iterdir()) == []
+    # the control: a.txt changed again, so plain git must clean it (with the index just written, whether git looks
+    # at an unchanged file again depends on its timestamps, which made this line pass or fail by timing)
+    (repo / "a.txt").write_text("three\n", encoding="utf-8")
     subprocess.run(["git", "add", "a.txt"], cwd=repo, capture_output=True, check=False)
     assert (marks / "eq").exists()                                # plain git does run it
 
