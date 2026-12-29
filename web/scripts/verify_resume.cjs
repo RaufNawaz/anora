@@ -15,9 +15,9 @@
 // restart under Unfinished with Resume and Discard, resumed by Range (the stand-in's last request "bytes=N-", 206),
 // to the same parts, hexagons and file, and the study built from it the same frame, byte for byte, as the reference;
 // a second such read discarded, its checkpoint folder gone and nothing else; then, in the sample written from the start
-// screen, three tests started and the server killed at once: after the restart the study's New test lists those it left
-// under Unfinished (Unfinished.tsx) with Resume and Discard, Resume runs one again and logs it once, Discard forgets the
-// others and logs nothing; no page error.
+// screen, six tests queued at once and the server killed as soon as they are: after the restart the study's New test lists
+// those it left (at least two, or the check fails) under Unfinished (Unfinished.tsx) with Resume and Discard, Resume runs
+// one again and logs it once, Discard forgets the others and logs nothing; no page error.
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -176,9 +176,11 @@ async function restart() {
     ok(!fs.existsSync(path.join(jobs, id2)) && JSON.stringify(held().sort()) === JSON.stringify(others),
       "Discard: its checkpoint folder removed, nothing else");
 
-    // 6. Tests the server died under, in a study (Unfinished.tsx): the sample written from the start screen, three tests
-    // started there and the server killed at once; after the restart the study's New test lists those not done under
-    // Unfinished with Resume and Discard; Resume logs one once, Discard forgets the rest.
+    // 6. Tests the server died under, in a study (Unfinished.tsx): the sample written from the start screen, six tests
+    // queued there together and the server killed as soon as all six are queued; after the restart the study's New test
+    // lists those not done under Unfinished with Resume and Discard; Resume logs one once, Discard forgets the rest. The
+    // tests queue runs one at a time (analysis/jobs.py), so at most one or two finish before the kill; at least two must
+    // be left, or Discard would never be pressed, and the check fails rather than pass without it.
     await startScreen();
     await page.getByRole("button", { name: "Open the sample" }).click();
     const sample = path.join(work, "sample");
@@ -199,12 +201,11 @@ async function restart() {
       y: { key: "welfare", tf: "none" }, x: [{ key: "clinics_per_10k", tf: "none", sign: "+" }], c: [], model: "ols",
       se: "hc1", fe: null, exposure: null, weights: "contig", k: 6, perms: 20000, mperms: 9999, seed: n, places: null, composite: null });
     const studyJobs = path.join(sample, "build", "jobs");
-    const queued = [];
-    for (const n of [1, 2, 3]) queued.push((await studyApi("POST", "api/conjectures", spec(n))).job);
+    const queued = (await Promise.all([1, 2, 3, 4, 5, 6].map((n) => studyApi("POST", "api/conjectures", spec(n))))).map((r) => r.job);
     await die();
     server?.kill();
     const left = queued.filter((j) => fs.existsSync(path.join(studyJobs, j)));
-    ok(left.length > 0, `killed with tests queued or running: ${left.length} of 3 checkpoints kept in the study's build/jobs`);
+    ok(left.length >= 2, `killed with tests queued or running: ${left.length} of 6 checkpoints kept in the study's build/jobs (at least 2, so one is resumed and one discarded)`);
     await restart();
     await startScreen();
     await page.locator(".start-card", { hasText: "Sample country" }).first().locator(".start-card-open").click();
@@ -219,7 +220,7 @@ async function restart() {
       && /Anora stopped before it finished/.test(t) && /Resume/.test(t) && /Discard/.test(t)),
     `after the restart, New test lists them under Unfinished with Resume and Discard: ${JSON.stringify(rows.map(([j, , t]) => [j, t.slice(0, 90)]))}`);
     await page.screenshot({ path: path.join(shots, "unfinished-tests.png") });
-    if (rows.length) {
+    if (rows.length >= 2) {
       const [jobId, , text] = rows[0];
       const statement = /Districts with more clinics have higher welfare \(resume check \d\)/.exec(text)?.[0];
       await page.locator(`.cj-unfinished li[data-job="${jobId}"]`).getByRole("button", { name: "Resume" }).click();
@@ -236,7 +237,7 @@ async function restart() {
       }
       ok(!(await page.locator(".cj-unfinished").count()) && rows.slice(1).every(([j]) => !fs.existsSync(path.join(studyJobs, j)))
         && (await logged()).length === after.length, `Discard forgot the other ${rows.length - 1}, logging nothing; Unfinished is gone`);
-    }
+    } else ok(false, `Resume and Discard not pressed: ${rows.length} under Unfinished, fewer than two`);
     ok(errors.length === 0, `no page error${errors.length ? `: ${errors.join("; ")}` : ""}`);
   } catch (e) {
     ok(false, `the check stopped: ${e.message.split("\n")[0]}`);
