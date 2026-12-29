@@ -32,3 +32,5 @@ jobs:
       - name: Third-party notices and SBOM, which the wheel carries (hatch_build.py; decision 9)
         run: uv run --locked --extra geo --extra server python tools/release/licences.py notices wheel
       - run: tools/check_wheel.sh "$RUNNER_TEMP/wheel"
+      - name: The wheel against the plan's 10 MB budget (tools/perf/budgets.py)
+        run: python3 tools/perf/budgets.py --wheel "$RUNNER_TEMP"/wheel/dist/anora-*-py3-none-any.whl

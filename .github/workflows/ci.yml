@@ -124,7 +124,7 @@ jobs:
           npx --prefix tools/browser playwright install --with-deps chromium
       - name: The CI project, anora demo's sample; Testland for the four checks that write a plan of their own
         run: |
-          uv run --locked anora demo "$PROJECT"
+          uv run --locked python tools/perf/budgets.py --ci --demo "$PROJECT"
           uv run --locked python tools/ci/make_ci_project.py "$NO_PLAN_BASE"
       - name: The browser checks on Chromium (SwiftShader), each on a fresh copy with its own server
         env:

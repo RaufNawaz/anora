@@ -546,6 +546,7 @@ one of Rauf's machines; 4 CPUs, other work running): Testland median 1.80 s, max
 maximum 1.95 s (docs/findings/green_floor_2027-01.md). Rauf's Mac and Windows laptop: not measured.
 
 Hosted runners are too noisy for timing budgets; only the sample's CI bound fails a push.
+`tools/perf/budgets.py --ci --demo` in `ci.yml`'s browser job is that bound (sandbox numbers: docs/findings/green_floor_2027-01.md).
 
 ### Accessibility
 

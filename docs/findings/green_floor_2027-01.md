@@ -213,6 +213,33 @@ reference machines and within CI's 15 s; this run is not that budget's measure (
 `FACTOR = 1.0` in change_estimate.py (the copy unchanged) the script exits 1 at the negative control; a WORK_DIR inside
 the checkout is refused, exit 1. Not run: on macOS or Windows, on a hosted runner, and on Rauf's machines.
 
+## The budgets checker (PLAN_1_0 P5's budgets row, "only the sample's CI bound fails a push"; 28 December 2026)
+
+`tools/perf/budgets.py` holds the plan's machine-independent budgets as data, each read from its row of the
+"Performance budgets" table: the sample built offline in 15 s in CI (`--ci`) or 5 s on the reference machines
+(`--reference`), the wheel at most 10 MB (read as 10,000,000 bytes) and "Server ready" in 3 s (the slowest of
+`--runs` runs of `tools/perf/ready.py`'s own `once`). It prints measured against budget per row and exits 1 when one is
+over or failed (a demo that exits non-zero, cannot start or outlasts `--timeout` is FAILED, its output printed),
+0 when all are within, 2 on a usage error. `ci.yml`'s browser job now builds its project with `budgets.py --ci --demo
+"$PROJECT"` in place of the bare `anora demo "$PROJECT"`, so a sample slower than 15 s fails the push, and
+`wheel.yml` checks the built wheel with `--wheel`. The GPU rows are left out (no self-hosted job is added).
+
+Run here at 355313e plus this change, a sandbox number and not one of Rauf's machines (Linux, 4 CPUs, load average
+1.0 to 1.7 from other work, the full test suite of another lane possibly running, so slower than a quiet machine;
+Python 3.12.3, the checkout's src on PYTHONPATH):
+
+| Command | Measured | Budget | Exit |
+|---|---|---|---|
+| `budgets.py --ci --demo <new folder>`, four runs | 8.95, 8.97, 8.71, 8.60 s | 15 s | 0 each |
+| `budgets.py --reference --demo <new folder>` | 9.46 s | 5 s | 1 (OVER) |
+| `budgets.py --ci --demo <a folder already holding the sample>` | `anora demo` exited 2 ("is not empty") | 15 s | 1 (FAILED) |
+| `--ci --demo` with the CI bound planted at 0.1 s (`BUDGETS` replaced from `python -c`, not in the tool) | 8.62 s | 0.1 s | 1 (OVER) |
+| `budgets.py --ready <the sample>`, 5 runs | slowest 1.73 s, median 1.63 s | 3 s | 0 |
+| `budgets.py --wheel` on the wheel built here as `wheel.yml` builds it | 6,716,816 bytes | 10,000,000 bytes | 0 |
+
+Over the 5 s reference bound here, as A3's demo times above were; that bound is for Rauf's Mac and Windows laptop, not
+measured. Not run: on a hosted runner, on macOS or Windows, on Rauf's machines.
+
 ## On GitHub: pull request #1's runs (read 28 December 2026)
 
 Read from the GitHub REST API (`gh api repos/RaufNawaz/anora/actions/runs?branch=claude/confident-carson-64fvcl`,
