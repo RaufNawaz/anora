@@ -96,7 +96,8 @@ def add_to_main(project_dir, rel: str, write: bool = False, base_sha256: str | N
     nothing is written and sha256 is the main file's now (None when absent), to pass back as base_sha256; with write
     True the main file is written (Conflict unless base_sha256 is its version now, None: there was none, checked
     again with the write under files.write's lock) and sha256 is the new one. The
-    main file then counts the names rel owns as made by it, so its table leaves them out (Stata's gen would fail).
+    main file then counts the names rel owns as made by it (and those kept from rel later: variables.keep), so its
+    table leaves them out (Stata's gen would fail).
     Returns {main, before, after, sha256}."""
     from anora.workbench import COMMENT, Conflict, WorkbenchError, files, main_path, need_language
     from anora.workbench import variables as wv

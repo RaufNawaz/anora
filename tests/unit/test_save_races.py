@@ -309,6 +309,74 @@ def test_two_keeps_of_two_names_at_once_get_two_numbers(two, monkeypatch):
     assert sorted(r.options["number"] for r in wv.code_variables(two).values()) == [1, 2]
 
 
+def test_a_new_name_kept_after_its_own_file_is_renamed_or_deleted_is_refused(two):
+    """The run's file is what rebuilds the variable: a keep never names a file that is gone as its owner."""
+    gap = 'd["gap"] = d["welfare"] - d["lights"]\n'
+    run = ran(two, "g3", gap)
+    files.rename(two, "code/g3.py", "code/h.py")
+    with pytest.raises(Conflict, match=r"code/g3.py was renamed or deleted since this run; run it again"):
+        wv.keep(two, run, [{"name": "gap", "label": "Gap"}])
+    run = ran(two, "g4", gap)
+    files.delete(two, "code/g4.py")
+    with pytest.raises(Conflict, match=r"code/g4.py was renamed or deleted since this run"):
+        wv.keep(two, run, [{"name": "gap", "label": "Gap"}])
+    assert "gap" not in wv.code_variables(two)
+
+
+def test_a_rename_and_a_keep_of_a_new_name_from_its_file_at_once_refuse_the_keep(two, monkeypatch):
+    run = ran(two, "g3", 'd["gap"] = d["welfare"] - d["lights"]\n')
+    assert "gap" in wv.made(two)["code/g3.py"]         # so the rename writes made.json, slowed, holding its lock
+    slowed(monkeypatch, wv.proj, "write_text")
+    out = at_once(lambda: files.rename(two, "code/g3.py", "code/h.py")["path"],
+                  lambda: wv.keep(two, run, [{"name": "gap", "label": "Gap"}]))
+    assert out == ["code/h.py", "conflict"]
+    assert "gap" not in wv.code_variables(two)
+
+
+def writing_a_recipe(monkeypatch):
+    """project.write_text paused 0.3 s, and an Event set as the first write starts: the keep has asked its checks."""
+    real, started = wv.proj.write_text, threading.Event()
+
+    def slow(*a, **k):
+        started.set()
+        time.sleep(0.3)
+        return real(*a, **k)
+
+    monkeypatch.setattr(wv.proj, "write_text", slow)
+    return started
+
+
+def test_a_keep_and_a_delete_of_its_file_at_once_keep_the_file(two, monkeypatch):
+    run = ran(two, "g3", 'd["gap"] = d["welfare"] - d["lights"]\n')
+    started = writing_a_recipe(monkeypatch)
+    out = at_once(lambda: wv.keep(two, run, [{"name": "gap", "label": "Gap"}]),
+                  lambda: started.wait(30) and files.delete(two, "code/g3.py"))
+    assert out == [["gap"], "conflict"]
+    assert (two / "code/g3.py").is_file() and wv.code_variables(two)["gap"].options["path"] == "code/g3.py"
+
+
+def test_a_name_kept_after_add_to_main_is_left_out_of_the_main_files_table(two):
+    """The main file holds g3's code, which makes gap: its table must not load gap too (Stata's gen would fail)."""
+    from anora.analysis.jobs import ContextCache
+    run = ran(two, "g3", 'd["gap"] = d["welfare"] - d["lights"]\n')
+    main = conjecture.add_to_main(two, "code/g3.py", True, None)["main"]
+    assert wv.made(two)[main] == []
+    assert wv.keep(two, run, [{"name": "gap", "label": "Gap"}]) == ["gap"]
+    assert wv.made(two)[main] == ["gap"]
+    assert "gap" not in wr.tb.columns(two, ContextCache(two).get()[0], main, FINE)
+    assert "gap" not in wv.made(two).get("code/g2.py", [])
+
+
+def test_a_keep_and_add_to_main_at_once_leave_the_name_out_of_the_main_files_table(two, monkeypatch):
+    run = ran(two, "g3", 'd["gap"] = d["welfare"] - d["lights"]\n')
+    started = writing_a_recipe(monkeypatch)            # Add to main lands while the keep writes
+    out = at_once(lambda: wv.keep(two, run, [{"name": "gap", "label": "Gap"}]),
+                  lambda: started.wait(30) and conjecture.add_to_main(two, "code/g3.py", True, None)["main"])
+    main = f"code/main_{FINE}.py"
+    assert out == [["gap"], main]
+    assert wv.made(two)[main] == ["gap"]
+
+
 # --- The course -----------------------------------------------------------------------------------------------------
 
 ENTRY = {"id": "rauf-1", "spec": {"unit": FINE, "y": {"key": "welfare", "tf": "none"}},

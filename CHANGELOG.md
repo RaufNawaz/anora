@@ -50,7 +50,10 @@ Not released. The alpha's green floor and its plumbing (docs/PLAN_1_0.md), so fa
   file owns it, when it keeps, not as the run saw it: a variable kept from another file since the run now needs
   "replace" (409 without it), where its values were replaced unasked, and a file renamed since stays its owner,
   where the recipe went back to the old name. Two keeps at once, or a keep and a rename, are one at a time, so two
-  new variables no longer get the same number.
+  new variables no longer get the same number. A keep from a run whose file was renamed or deleted since is refused
+  (409, "run it again"), where the variable was kept as owned by a file that is gone; a keep and a delete of its file
+  are one at a time too. A variable kept from a file after Add to main put that file's code in a main file is now
+  left out of the main file's table, which loaded it while the main file's code made it again.
 - Formats: unchanged (project `format_version` 1, log v2).
 
 ## 0.0.1

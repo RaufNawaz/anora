@@ -29,7 +29,7 @@ MADE = Path("build") / "code" / "made.json"
 SAME = 1e-12                    # relative difference under which two columns are the same variable
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,29}$")
 _MADE = threading.Lock()        # each change to made.json, and to a kept variable's recipe (keep, a rename), is one
-                                # read-modify-write; taken last
+                                # read-modify-write; taken last (after files._WRITING, by keep and a rename)
 
 
 def dataset_key(name: str) -> str:
@@ -184,9 +184,20 @@ def is_main(rel: str) -> bool:
     return PurePosixPath(rel).parent.as_posix() == "code" and PurePosixPath(rel).name.startswith("main_")
 
 
+def _mains_holding(project_dir, rel: str) -> list[str]:
+    """The main files holding rel's code (Add to main's "---- from <rel>" block)."""
+    head = re.compile(r"---- from " + re.escape(rel) + r"(?:, test [^\n]*)? ----")
+    return [m for f in sorted(Path(project_dir).glob("code/main_*")) if f.is_file()
+            and is_main(m := f.relative_to(project_dir).as_posix())
+            and head.search(f.read_text(encoding="utf-8", errors="replace"))]
+
+
 def keep(project_dir, run: dict, picks: list[dict]) -> list[str]:
     """Keep the picked new variables of a finished run, each {"name", "label", "replace"}: a label is required, a
-    refused name is refused, and a name that exists with other values needs replace. Returns the names kept."""
+    refused name is refused, and a name that exists with other values needs replace; Conflict when the run's file
+    was renamed or deleted since. A name a file owns whose code a main file holds (Add to main) is made by that main
+    file too. Returns the names kept."""
+    from anora.workbench import files
     if run.get("state") != "done" or not run.get("ok"):
         raise WorkbenchError("only a run that finished can give variables")
     new = {x["name"]: x for x in run.get("new") or []}
@@ -202,13 +213,15 @@ def keep(project_dir, run: dict, picks: list[dict]) -> list[str]:
             raise WorkbenchError(f"{name}: give it a label to keep it")
         asked.append((name, label, pk.get("replace")))
     kept = []
-    # Looked up once: each _store changes the layers, so a Context asked for after it is built again. Outside _MADE,
-    # which is taken last.
+    # Looked up once: each _store changes the layers, so a Context asked for after it is built again. Outside the
+    # locks below (the context cache has its own).
     level = _level(project_dir, run["unit"]) if asked else None
-    with _MADE:
+    with files._WRITING, _MADE:        # a rename's order; no rename or delete lands between the checks and the write
+        if not (Path(project_dir) / run["path"]).is_file():
+            raise Conflict(f"{run['path']} was renamed or deleted since this run; run it again")
         # Whether the name exists, with which values and owner, is asked now, not as the run saw it: a keep or a
         # rename since (or at once, from another thread) would otherwise be written over.
-        code, todo = code_variables(project_dir), []
+        code, todo, mains = code_variables(project_dir), [], {}
         for name, label, replace in asked:
             r = code.get(name)
             owner = r.options.get("path") if r else None
@@ -225,6 +238,13 @@ def keep(project_dir, run: dict, picks: list[dict]) -> list[str]:
                 owner = run["path"]
             _store(project_dir, run, name, label, owner, level)
             kept.append(name)
+            for main in [] if is_main(owner) else _mains_holding(project_dir, owner):
+                mains.setdefault(main, set()).add(name)
+        if mains:                       # their tables leave the name out (Stata's gen would fail)
+            m = made(project_dir)
+            for k, names in mains.items():
+                m[k] = sorted(names | set(m.get(k, [])))
+            proj.write_text(Path(project_dir) / MADE, json.dumps(m, indent=1, sort_keys=True) + "\n")
     return kept
 
 
