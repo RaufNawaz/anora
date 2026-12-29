@@ -28,7 +28,8 @@ from anora.workbench import Conflict, WorkbenchError
 MADE = Path("build") / "code" / "made.json"
 SAME = 1e-12                    # relative difference under which two columns are the same variable
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,29}$")
-_MADE = threading.Lock()        # each change to made.json is one read-modify-write (a run, Add to main, a rename)
+_MADE = threading.Lock()        # each change to made.json, and to a kept variable's recipe (keep, a rename), is one
+                                # read-modify-write; taken last
 
 
 def dataset_key(name: str) -> str:
@@ -83,11 +84,11 @@ def moved(project_dir, src: str, dst: str) -> None:
     """A file renamed: its kept variables and its made names follow it."""
     from anora.ingest import recipe as rc
     p = proj.load(project_dir)
-    for r in code_variables(project_dir).values():
-        if r.options.get("path") == src:
-            r.options["path"], r.file = dst, PurePosixPath(dst).name
-            rc.write_recipe(p, r)
     with _MADE:
+        for r in code_variables(project_dir).values():
+            if r.options.get("path") == src:
+                r.options["path"], r.file = dst, PurePosixPath(dst).name
+                rc.write_recipe(p, r)
         m = made(project_dir)
         if src in m:                    # src's made names are dst's now: a new file at src may make them again
             m[dst] = m.pop(src)
@@ -190,7 +191,7 @@ def keep(project_dir, run: dict, picks: list[dict]) -> list[str]:
         raise WorkbenchError("only a run that finished can give variables")
     new = {x["name"]: x for x in run.get("new") or []}
     refused = {x["name"]: x["why"] for x in run.get("refused") or []}
-    todo = []
+    asked = []
     for pk in picks:
         name, label = pk.get("name"), str(pk.get("label") or "").strip()
         if name in refused:
@@ -199,21 +200,31 @@ def keep(project_dir, run: dict, picks: list[dict]) -> list[str]:
             raise WorkbenchError(f"{name!r} is not a new variable of this run")
         if not label:
             raise WorkbenchError(f"{name}: give it a label to keep it")
-        x = new[name]
-        if x["exists"] and not x["same"] and not pk.get("replace"):
-            raise Conflict(f"{name} exists with other values (made by {x['owner']}); keep it with replace to replace them")
-        todo.append((name, label, x))
+        asked.append((name, label, pk.get("replace")))
     kept = []
-    # Looked up once: each _store changes the layers, so a Context asked for after it is built again.
-    level = _level(project_dir, run["unit"]) if todo else None
-    for name, label, x in todo:
-        owner = x["owner"]
-        # A main file takes a name over for good; otherwise the file kept from owns it, unless only the same values
-        # were made again.
-        if owner is None or is_main(run["path"]) or (not x["same"] and not is_main(owner)):
-            owner = run["path"]
-        _store(project_dir, run, name, label, owner, level)
-        kept.append(name)
+    # Looked up once: each _store changes the layers, so a Context asked for after it is built again. Outside _MADE,
+    # which is taken last.
+    level = _level(project_dir, run["unit"]) if asked else None
+    with _MADE:
+        # Whether the name exists, with which values and owner, is asked now, not as the run saw it: a keep or a
+        # rename since (or at once, from another thread) would otherwise be written over.
+        code, todo = code_variables(project_dir), []
+        for name, label, replace in asked:
+            r = code.get(name)
+            owner = r.options.get("path") if r else None
+            same = r is not None and same_values(_values(project_dir, run, name), layer_values(project_dir, name))
+            if r is not None and not same and not replace:
+                since = "" if new[name]["exists"] else " (kept since this run: run the file again to choose replace)"
+                raise Conflict(f"{name} exists with other values (made by {owner}); keep it with replace to replace "
+                               f"them{since}")
+            todo.append((name, label, owner, same))
+        for name, label, owner, same in todo:
+            # A main file takes a name over for good; otherwise the file kept from owns it, unless only the same values
+            # were made again.
+            if owner is None or is_main(run["path"]) or (not same and not is_main(owner)):
+                owner = run["path"]
+            _store(project_dir, run, name, label, owner, level)
+            kept.append(name)
     return kept
 
 
@@ -222,8 +233,9 @@ def refresh(project_dir, run: dict) -> list[str]:
     new = {x["name"] for x in run.get("new") or []}
     names = [n for n in owned_by(project_dir, run["path"]) if n in new]
     level = _level(project_dir, run["unit"]) if names else None
-    for n in names:
-        _store(project_dir, run, n, None, run["path"], level)
+    with _MADE:
+        for n in names:
+            _store(project_dir, run, n, None, run["path"], level)
     return names
 
 
