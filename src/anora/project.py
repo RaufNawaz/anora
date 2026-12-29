@@ -187,9 +187,18 @@ def atomic(path: Path, *, binary: bool = False, newline: str | None = "\n"):
     in place with os.replace, so a crash, an exception or a full disk mid-write leaves the old file as it was and no
     temporary file (one a hard crash leaves is ignored by its name). Text is UTF-8, `newline` as for open(). An
     existing file keeps its mode, a new one gets open()'s; a symbolic link keeps its link, the file it names
-    written; a file open() could not write is refused as open() refuses it."""
+    written; a file open() could not write is refused as open() refuses it. A FIFO, a device or /dev/stdout is not a
+    file to replace: it is written in place, as open() writes it."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        special = not stat.S_ISREG(os.stat(path).st_mode)                # os.stat follows links: /dev/stdout to a pipe
+    except OSError:
+        special = False
+    if special:
+        with (open(path, "wb") if binary else open(path, "w", encoding="utf-8", newline=newline)) as f:
+            yield f
+        return
     target = Path(os.path.realpath(path)) if path.is_symlink() else path
     mode = stat.S_IMODE(os.stat(target).st_mode) if target.exists() else None
     if mode is not None and not os.access(target, os.W_OK):

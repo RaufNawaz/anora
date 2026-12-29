@@ -243,3 +243,60 @@ def test_the_log_is_started_and_upgraded_whole(p, monkeypatch):
     monkeypatch.undo()
     assert path.read_bytes() == v1 and sorted(os.listdir(path.parent)) == ["log.jsonl", "log.v1.jsonl"]
     assert lg.upgrade(p.folder)["upgraded"] is True and lg.log_format(p.folder) == 2
+
+
+def test_the_match_verdicts_survive_a_full_disk(p, monkeypatch):
+    from anora.ingest import recipe as rc
+    rows = [{"source_key": f"K{i:03d}", "source_parent": "East", "unit_id": f"D{i}", "unit_name": f"Unit {i}",
+             "how": "confirmed", "decided": "2026-12-01T00:00:00+00:00", "by": "someone"} for i in range(200)]
+    path = rc.write_matches(p, "survey", rows)
+    old, before = path.read_bytes(), _listing(p.folder)
+    _full_disk(monkeypatch)
+    with pytest.raises(OSError):
+        rc.write_matches(p, "survey", [*rows, {**rows[0], "source_key": "NEW"}])
+    monkeypatch.undo()
+    assert path.read_bytes() == old and _listing(p.folder) == before   # a person's verdicts, which nothing rebuilds
+    assert len(rc.read_matches(p, "survey")) == 200
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs here")
+def test_a_fifo_is_written_in_place(tmp_path):
+    import threading
+    fifo, got = tmp_path / "fifo", []
+    os.mkfifo(fifo)
+    reader = threading.Thread(target=lambda: got.append(fifo.read_bytes()), daemon=True)
+    reader.start()
+    proj.write_text(fifo, "hello\n")
+    reader.join(5)
+    assert got == [b"hello\n"] and stat.S_ISFIFO(os.stat(fifo).st_mode)
+    assert _listing(tmp_path) == ["fifo"]
+
+
+def test_a_device_is_written_in_place(tmp_path):
+    dev = tmp_path / "null"
+    try:
+        os.mknod(dev, stat.S_IFCHR | 0o666, os.makedev(1, 3))          # the device /dev/null is
+    except (AttributeError, OSError):
+        pytest.skip("cannot make a device node here")
+    proj.write_text(dev, "gone\n")
+    proj.write_bytes(dev, b"gone\n")
+    assert stat.S_ISCHR(os.stat(dev).st_mode) and _listing(tmp_path) == ["null"]
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/stdout"), reason="no /dev/stdout here")
+def test_dev_stdout_into_a_pipe_is_written(tmp_path):
+    code = "from anora import project as proj; proj.write_text('/dev/stdout', 'through the pipe\\n')"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, check=False)
+    assert out.returncode == 0, out.stderr.decode()
+    assert out.stdout == b"through the pipe\n"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs here")
+def test_an_error_writing_a_fifo_is_raised(tmp_path):
+    import threading
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    threading.Thread(target=fifo.read_bytes, daemon=True).start()
+    with pytest.raises(ValueError, match="the caller's"), proj.atomic(fifo) as f:
+        f.write("x")
+        raise ValueError("the caller's")
