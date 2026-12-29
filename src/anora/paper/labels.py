@@ -17,9 +17,15 @@ The order puts the terms it names in that order among the places they take; a te
 Labels change only the words of the regression table (anora.paper.tables); every number stays the logged one, and
 methods, numbers.tex and the appendix keep the codebook's names. An explanatory variable is a hypothesis: its row is
 never left out. Without the file every table is what it was before the composer.
+
+The composer writes the whole file from what it last read, so `replace` writes only over that version: base_sha256
+is the SHA-256 of the bytes it read (`read_and_sha256`; None: there was no file), and LabelsConflict, nothing
+written, when the file differs now (another tab, or an edit by hand), as analysis.prereg.replace_plan does.
 """
 from __future__ import annotations
 
+import hashlib
+import threading
 import tomllib
 from pathlib import Path
 
@@ -31,6 +37,12 @@ EMPTY = {"labels": {}, "order": [], "omit": []}
 HEAD = ("# paper/labels.toml: the names Anora's regression table gives its rows, the order of its terms and the rows\n"
         "# it leaves out, written by the table composer (Paper, Results table). Edit by hand if you like: a term is\n"
         "# the variable's key, transform(key) for a transformed one, or \"constant\". Numbers are never changed here.\n")
+# A check of the base and the write it guards, as one step for this process (the server's threads).
+_WRITING = threading.Lock()
+
+
+class LabelsConflict(c.PaperError):
+    """paper/labels.toml is no longer the version the writer read (another tab, or an edit by hand)."""
 
 
 def term_of(key, tf: str = "none") -> str:
@@ -58,17 +70,33 @@ def _clean(d) -> dict:
 def read(root) -> dict:
     """{labels: {term: label}, order: [term], omit: [term]} from the project's paper/labels.toml; EMPTY's shape when
     there is none. PaperError when the file is not valid TOML or has the wrong shape."""
+    return read_and_sha256(root)[0]
+
+
+def read_and_sha256(root) -> tuple[dict, str | None]:
+    """The labels and the SHA-256 of the bytes they were parsed from (None: no file), from one read (GET
+    /api/paper/labels's pair: a write between two reads would pair the old labels with the new file's hash)."""
     path = Path(root) / PATH
     if not path.is_file():
-        return {"labels": {}, "order": [], "omit": []}
+        return {"labels": {}, "order": [], "omit": []}, None
+    data = path.read_bytes()
     try:
-        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        raw = tomllib.loads(data.decode("utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
         raise c.PaperError(f"paper/labels.toml is not valid TOML: {e}") from None
     rows = {} if raw.get("rows") is None else raw["rows"]
     if not isinstance(rows, dict):
         raise c.PaperError("paper/labels.toml's [rows] must be a table")
-    return _clean({"labels": raw.get("labels"), "order": rows.get("order"), "omit": rows.get("omit")})
+    return (_clean({"labels": raw.get("labels"), "order": rows.get("order"), "omit": rows.get("omit")}),
+            hashlib.sha256(data).hexdigest())
+
+
+def _same_base(root, base_sha256: str | None) -> None:
+    """LabelsConflict unless paper/labels.toml is still the version read as base_sha256 (None: there was none)."""
+    path = Path(root) / PATH
+    if (hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None) != base_sha256:
+        raise LabelsConflict("the table's labels changed since they were read (paper/labels.toml: another tab, or an "
+                             "edit by hand); read them again and make the change there")
 
 
 def explanatory(log: list[dict]) -> set[str]:
@@ -76,16 +104,35 @@ def explanatory(log: list[dict]) -> set[str]:
     return {term_of(t["key"], t["tf"]) for e in log for t in e.get("terms") or [] if t["role"] == "x"}
 
 
-def write(root, d: dict, log: list[dict] | None = None) -> Path:
-    """Write paper/labels.toml from {labels, order, omit} (the same content, the same bytes). PaperError for a part of
-    the wrong shape, or an explanatory variable of a test in log among the rows to leave out."""
+def _text(d: dict, log: list[dict] | None) -> tuple[dict, str]:
+    """{labels, order, omit} checked and the file's text. PaperError for a part of the wrong shape, or an explanatory
+    variable of a test in log among the rows to leave out."""
     d = _clean(d)
     held = sorted(set(d["omit"]) & explanatory(log or []))
     if held:
         raise c.PaperError(f"{', '.join(held)} {'is an explanatory variable' if len(held) == 1 else 'are explanatory '
                            'variables'} of a logged test: a hypothesis's row stays in its table")
-    body = proj.toml_dumps({"labels": d["labels"], "rows": {"order": d["order"], "omit": d["omit"]}})
-    return proj.write_text(Path(root) / PATH, HEAD + "\n" + body)
+    return d, HEAD + "\n" + proj.toml_dumps({"labels": d["labels"], "rows": {"order": d["order"], "omit": d["omit"]}})
+
+
+def write(root, d: dict, log: list[dict] | None = None) -> Path:
+    """Write paper/labels.toml from {labels, order, omit} (the same content, the same bytes), whatever it holds now.
+    PaperError for a part of the wrong shape, or an explanatory variable of a test in log among the rows to leave
+    out."""
+    return proj.write_text(Path(root) / PATH, _text(d, log)[1])
+
+
+def replace(root, d: dict, log: list[dict] | None, base_sha256: str | None) -> tuple[dict, str]:
+    """Write paper/labels.toml as write does, only over the version read (PUT /api/paper/labels): base_sha256 is the
+    SHA-256 the writer read (None: it saw no file); LabelsConflict, nothing written, when the file differs now.
+    Returns the labels written and the SHA-256 of the bytes written (the next base), not of the file once the lock
+    is let go."""
+    d, text = _text(d, log)
+    _same_base(root, base_sha256)
+    with _WRITING:
+        _same_base(root, base_sha256)
+        proj.write_text(Path(root) / PATH, text)
+    return d, hashlib.sha256(text.encode("utf-8")).hexdigest()   # write_text's bytes: UTF-8, LF
 
 
 def ordered(L: dict, terms: list[tuple]) -> list[tuple]:

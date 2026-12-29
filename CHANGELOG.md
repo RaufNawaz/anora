@@ -32,6 +32,10 @@ Not released. The alpha's green floor and its plumbing (docs/PLAN_1_0.md), so fa
   plan.toml has changed since; a seal that sends it seals only the plan that was read. The view then reads the plan
   again and keeps the unsaved edits below to copy. Two new planned tests saved at once are numbered, where they were
   refused as "two planned tests are called None".
+- The table composer can no longer undo row labels, order or rows left out changed elsewhere (another tab, or
+  paper/labels.toml edited by hand while the composer is open). `GET /api/paper/labels` gives `file_sha256`; `PUT`
+  needs it back as `base_sha256` and answers 409, writing nothing, when the file has changed since. The composer
+  then reads the file again and says the last change was not saved.
 - Formats: unchanged (project `format_version` 1, log v2).
 
 ## 0.0.1

@@ -251,14 +251,16 @@ def test_the_labels_route_reads_and_writes_the_file(project, tmp_path):
         r = cl.get(f"/api/paper/labels?ids={ids[0]},{ids[1]}")
         assert r.status_code == 200 and r.json()["labels"] == {} and r.json()["path"] == "paper/labels.toml"
         assert [x["term"] for x in r.json()["terms"]] == [SHRINES, "lights", "constant"]
-        body = {"labels": {SHRINES: "Shrines (log)"}, "order": [], "omit": ["constant"]}
+        body = {"labels": {SHRINES: "Shrines (log)"}, "order": [], "omit": ["constant"], "base_sha256": None}
         assert cl.put("/api/paper/labels", json=body).status_code == 403          # the write guard's header
         r = cl.put(f"/api/paper/labels?ids={ids[0]}", json=body, headers=HEADERS)
         assert r.status_code == 200 and r.json()["terms"][0]["label"] == "Shrines (log)"
+        body["base_sha256"] = r.json()["file_sha256"]                            # the version now read
         assert lb.read(root)["labels"] == {SHRINES: "Shrines (log)"}
         md = cl.get(f"/api/paper/table?ids={ids[0]}&format=md").text
         assert "Shrines (log)" in md and "| Constant |" not in md
         r = cl.put("/api/paper/labels", json={**body, "omit": [SHRINES]}, headers=HEADERS)
         assert r.status_code == 400 and "explanatory variable" in r.json()["detail"]
         assert lb.read(root)["omit"] == ["constant"]                               # refused: nothing written
-        assert cl.put("/api/paper/labels", json={"labels": []}, headers=HEADERS).status_code == 400
+        assert cl.put("/api/paper/labels", json={"labels": [], "base_sha256": body["base_sha256"]},
+                      headers=HEADERS).status_code == 400

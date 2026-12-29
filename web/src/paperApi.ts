@@ -7,8 +7,9 @@ import { apiUrl, get, send } from "./api";
  * never left out. label null: the codebook's name is used. */
 export interface LabelTerm { term: string; role: "x" | "c" | "const"; name: string; label: string | null; shown: boolean }
 
-/** paper/labels.toml as the server read it, with the ticked tests' rows. */
-export interface Labels { path: string; labels: Record<string, string>; order: string[]; omit: string[]; terms: LabelTerm[] }
+/** paper/labels.toml as the server read it, with the ticked tests' rows. file_sha256: the SHA-256 of the bytes read
+ * (null: no file), sent back as base_sha256 so a save never writes over a version it did not read (409). */
+export interface Labels { path: string; labels: Record<string, string>; order: string[]; omit: string[]; terms: LabelTerm[]; file_sha256: string | null }
 
 export type LabelsBody = Pick<Labels, "labels" | "order" | "omit">;
 
@@ -16,7 +17,8 @@ const q = (ids: string) => (ids ? `?ids=${encodeURIComponent(ids)}` : "");
 
 export const paperApi = {
   labels: (ids: string) => get<Labels>(apiUrl(`/api/paper/labels${q(ids)}`)),
-  saveLabels: (ids: string, body: LabelsBody) => send<Labels>("PUT", apiUrl(`/api/paper/labels${q(ids)}`), body),
+  saveLabels: (ids: string, body: LabelsBody, base: string | null) =>
+    send<Labels>("PUT", apiUrl(`/api/paper/labels${q(ids)}`), { ...body, base_sha256: base }),
 };
 
 /** One anchored event in the log (src/anora/analysis/anchor.py): the hash it anchored and how. */

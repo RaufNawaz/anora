@@ -1,13 +1,18 @@
 // The table composer (PLAN_1_0 0.4): rename, reorder and leave out the rows of the results table. Each change is
 // written to the project's paper/labels.toml at once (PUT /api/paper/labels, paperApi.ts), so the table's live preview,
 // every export and `anora paper table` use the same labels. Only the words change: every number stays the logged one,
-// and an explanatory variable's row cannot be left out.
+// and an explanatory variable's row cannot be left out. Each save sends the file_sha256 of the version it was made
+// from; when the file has changed since (another tab, or an edit by hand: a 409), the file is read again and the
+// change is not saved, so the composer never puts back the labels, order or rows left out it had read.
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { capitalise } from "./format";
 import { mergeOrder } from "./order";
 import { Failure, Skeleton } from "./Panels";
 import { paperApi, type Labels, type LabelsBody, type LabelTerm } from "./paperApi";
+
+/** Shown when paper/labels.toml changed elsewhere since the composer read it. */
+const CHANGED = "The table's labels changed elsewhere (another tab, or paper/labels.toml edited by hand). They have been reloaded; your last change was not saved.";
 
 export default function Composer(props: { ids: string; onSaved: () => void; announce: (t: string) => void }) {
   const [data, setData] = useState<Labels | null>(null);
@@ -16,11 +21,21 @@ export default function Composer(props: { ids: string; onSaved: () => void; anno
   // Only the answer to the latest request is shown: a read for newly ticked tests that answers after a save would
   // otherwise put the old rows back.
   const seq = useRef(0);
+  // Requests go one after another, so a save made before the last one answered is sent with the hash that one wrote
+  // (shown meanwhile as "pending:<n>", resolved in wrote), and a read answers after the saves before it.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const wrote = useRef(new Map<string, string | null>());
+  const [reloads, setReloads] = useState(0);    // a reload after a conflict resets the label boxes' typed text
+  function inTurn<T>(f: () => Promise<T>): Promise<T> {
+    const p = queue.current.then(f, f);
+    queue.current = p.catch(() => undefined);
+    return p;
+  }
 
   useEffect(() => {
     const mine = ++seq.current;
     setError(null);
-    paperApi.labels(props.ids).then((r) => mine === seq.current && setData(r))
+    inTurn(() => paperApi.labels(props.ids)).then((r) => mine === seq.current && setData(r))
       .catch((e) => mine === seq.current && setError(capitalise((e as Error).message)));
   }, [props.ids, attempt]);
 
@@ -28,21 +43,42 @@ export default function Composer(props: { ids: string; onSaved: () => void; anno
   if (!data) return <Skeleton rows={2} />;
   const body = (): LabelsBody => ({ labels: data.labels, order: data.order, omit: data.omit });
 
-  /** Show the change at once (terms as they will read), then write it; the server's answer replaces it. */
+  /** Show the change at once (terms as they will read), then write it over the version it was made from; the
+   * server's answer replaces it. */
   async function save(next: LabelsBody, terms: LabelTerm[], said: string) {
     const mine = ++seq.current;
     const before = data!;
+    const pending = `pending:${mine}`;
     setError(null);
-    setData({ ...before, ...next, terms });
-    try {
-      const r = await paperApi.saveLabels(props.ids, next);
-      if (mine === seq.current) setData(r);
-      props.onSaved();
-      props.announce(said);
-    } catch (e) {
-      if (mine === seq.current) setData(before);     // the change was not written: the rows as they were
-      setError(capitalise((e as Error).message));
-    }
+    setData({ ...before, ...next, terms, file_sha256: pending });
+    await inTurn(async () => {
+      const from = before.file_sha256;
+      const base = from?.startsWith("pending:") ? wrote.current.get(from) : from;
+      if (base === undefined) {                     // made from a change that was not saved: not sent either
+        const now = await paperApi.labels(props.ids).catch(() => null);
+        if (now && mine === seq.current) { setData(now); setReloads((n) => n + 1); }
+        return;
+      }
+      try {
+        const r = await paperApi.saveLabels(props.ids, next, base);
+        wrote.current.set(pending, r.file_sha256);
+        if (mine === seq.current) setData(r);
+        props.onSaved();
+        props.announce(said);
+      } catch (e) {
+        const now = await paperApi.labels(props.ids).catch(() => null);
+        if (now && now.file_sha256 !== base) {       // a 409: the file changed elsewhere; show it as it is
+          seq.current++;
+          setData(now);
+          setReloads((n) => n + 1);
+          setError(CHANGED);
+          props.onSaved();
+          return;
+        }
+        if (mine === seq.current) setData(before);   // the change was not written: the rows as they were
+        setError(capitalise((e as Error).message));
+      }
+    });
   }
 
   function rename(term: string, name: string, text: string) {
@@ -80,7 +116,7 @@ export default function Composer(props: { ids: string; onSaved: () => void; anno
           const name = t.label ?? t.name;
           return (
             <li key={t.term} className="composer-row" data-term={t.term}>
-              <input key={`${t.term}:${t.label ?? ""}`} className="composer-label" defaultValue={t.label ?? ""} placeholder={t.name}
+              <input key={`${t.term}:${t.label ?? ""}:${reloads}`} className="composer-label" defaultValue={t.label ?? ""} placeholder={t.name}
                 aria-label={`Label for ${t.name} in the table`} spellCheck={false}
                 onBlur={(ev) => rename(t.term, t.name, ev.currentTarget.value)}
                 onKeyDown={(ev) => { if (ev.key === "Enter") ev.currentTarget.blur(); }} />
